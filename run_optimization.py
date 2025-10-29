@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""
+SCRIPT DE OPTIMIZACIÓN RÁPIDA
+==============================
+Ejecuta optimización automática de parámetros de forma simple
+
+Uso:
+    python run_optimization.py              # Optimización híbrida (recomendado)
+    python run_optimization.py --quick      # Optimización rápida (5-10 min)
+    python run_optimization.py --thorough   # Optimización exhaustiva (30-60 min)
+"""
+
+import sys
+import argparse
+from datetime import datetime
+from optimizer_engine import HybridOptimizer, ParameterSpace
+from tradebot_consolidated import TradingConfig
+
+
+def quick_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
+    """
+    Optimización rápida (~5-10 minutos)
+    - Grid Search limitado: 30 combinaciones
+    - Random Search: 50 iteraciones
+    - NO usa Genetic Algorithm
+    """
+    print("⚡ MODO RÁPIDO - Optimización en ~5-10 minutos")
+
+    config = TradingConfig(csv_path=csv_path, initial_capital=capital, verbose=False)
+    param_space = ParameterSpace()
+
+    optimizer = HybridOptimizer(config, param_space)
+    optimizer.load_data()
+
+    # Grid Search limitado
+    print("\n🔍 Fase 1/2: Grid Search limitado...")
+    grid_results = optimizer.grid_search(max_combinations=30)
+
+    # Random Search
+    print("\n🎲 Fase 2/2: Random Search...")
+    random_results = optimizer.random_search(n_iterations=50)
+
+    # Combinar y encontrar mejor
+    all_results = grid_results + random_results
+    optimizer.all_results = all_results
+    optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+    return optimizer
+
+
+def standard_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
+    """
+    Optimización estándar (~15-20 minutos)
+    - Grid Search: 50 combinaciones
+    - Random Search: 100 iteraciones
+    - Genetic Algorithm: 30 individuos, 10 generaciones
+    """
+    print("🎯 MODO ESTÁNDAR - Optimización en ~15-20 minutos")
+
+    config = TradingConfig(csv_path=csv_path, initial_capital=capital, verbose=False)
+    param_space = ParameterSpace()
+
+    optimizer = HybridOptimizer(config, param_space)
+    best_result = optimizer.optimize(method='hybrid')
+
+    return optimizer
+
+
+def thorough_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
+    """
+    Optimización exhaustiva (~30-60 minutos)
+    - Grid Search: 100 combinaciones
+    - Random Search: 200 iteraciones
+    - Genetic Algorithm: 50 individuos, 20 generaciones
+    """
+    print("🔬 MODO EXHAUSTIVO - Optimización en ~30-60 minutos")
+
+    config = TradingConfig(csv_path=csv_path, initial_capital=capital, verbose=False)
+    param_space = ParameterSpace()
+
+    optimizer = HybridOptimizer(config, param_space)
+    optimizer.load_data()
+
+    print("\n🔍 Fase 1/3: Grid Search extenso...")
+    grid_results = optimizer.grid_search(max_combinations=100)
+
+    print("\n🎲 Fase 2/3: Random Search extenso...")
+    random_results = optimizer.random_search(n_iterations=200)
+
+    print("\n🧬 Fase 3/3: Genetic Algorithm...")
+    genetic_results = optimizer.genetic_algorithm(population_size=50, generations=20)
+
+    # Combinar todos los resultados
+    all_results = grid_results + random_results + genetic_results
+    optimizer.all_results = all_results
+    optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+    return optimizer
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Optimización automática de parámetros del tradebot',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Ejemplos:
+  python run_optimization.py                      # Optimización estándar (recomendado)
+  python run_optimization.py --quick              # Rápida (5-10 min)
+  python run_optimization.py --thorough           # Exhaustiva (30-60 min)
+  python run_optimization.py --csv mi_data.csv    # Con datos custom
+        """
+    )
+
+    parser.add_argument('--quick', action='store_true',
+                       help='Optimización rápida (~5-10 min)')
+    parser.add_argument('--thorough', action='store_true',
+                       help='Optimización exhaustiva (~30-60 min)')
+    parser.add_argument('--csv', type=str, default='OHLC_data.csv',
+                       help='Archivo CSV con datos OHLC')
+    parser.add_argument('--capital', type=float, default=100000,
+                       help='Capital inicial')
+    parser.add_argument('--output', type=str, default='optimization_results.json',
+                       help='Archivo de salida')
+
+    args = parser.parse_args()
+
+    # Determinar modo
+    if args.quick:
+        mode = 'quick'
+    elif args.thorough:
+        mode = 'thorough'
+    else:
+        mode = 'standard'
+
+    print("="*70)
+    print("🚀 OPTIMIZACIÓN AUTOMÁTICA DE PARÁMETROS")
+    print("="*70)
+    print(f"📊 Datos: {args.csv}")
+    print(f"💰 Capital: €{args.capital:,.0f}")
+    print(f"⚙️ Modo: {mode.upper()}")
+    print(f"⏰ Inicio: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("="*70)
+
+    try:
+        start_time = datetime.now()
+
+        # Ejecutar optimización según modo
+        if mode == 'quick':
+            optimizer = quick_optimization(args.csv, args.capital)
+        elif mode == 'thorough':
+            optimizer = thorough_optimization(args.csv, args.capital)
+        else:
+            optimizer = standard_optimization(args.csv, args.capital)
+
+        end_time = datetime.now()
+        elapsed = (end_time - start_time).total_seconds()
+
+        # Mostrar resultados
+        optimizer.print_final_summary()
+
+        # Guardar
+        optimizer.save_results(args.output)
+
+        print(f"\n⏱️ Tiempo total: {elapsed/60:.1f} minutos")
+        print(f"\n✅ ¡Optimización completada!")
+        print(f"\n📝 PRÓXIMOS PASOS:")
+        print(f"   1. Revisa los parámetros óptimos arriba")
+        print(f"   2. Usa estos parámetros en tu tradebot")
+        print(f"   3. Ejecuta backtesting de validación")
+        print(f"   4. Considera paper trading antes de live")
+
+    except KeyboardInterrupt:
+        print("\n\n⚠️ Optimización interrumpida por usuario (Ctrl+C)")
+        sys.exit(1)
+
+    except Exception as e:
+        print(f"\n❌ Error durante optimización: {e}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
