@@ -810,11 +810,21 @@ class BacktestEngine:
                 )
 
                 if exit_price is not None:
+                    # Aplicar slippage al salir
+                    # Cerrar LONG (vender): vendes más barato
+                    # Cerrar SHORT (comprar): compras más caro
+                    if position.side == 'LONG':
+                        exit_price_with_slippage = exit_price * (1 - self.config.slippage)
+                    else:  # SHORT
+                        exit_price_with_slippage = exit_price * (1 + self.config.slippage)
+
                     # Cerrar posición
                     if position.side == 'LONG':
-                        pnl = (exit_price - position.entry_price) * position.size
+                        pnl = (exit_price_with_slippage - position.entry_price) * position.size
                     else:
-                        pnl = (position.entry_price - exit_price) * position.size
+                        pnl = (position.entry_price - exit_price_with_slippage) * position.size
+
+                    exit_price = exit_price_with_slippage  # Usar precio con slippage para el registro
 
                     # Aplicar costos
                     pnl -= (position.entry_price + exit_price) * position.size * self.config.commission
@@ -841,7 +851,14 @@ class BacktestEngine:
 
                     # Abrir posición
                     side = 'LONG' if signal > 0 else 'SHORT'
-                    entry_price = current_price * (1 + self.config.slippage)
+
+                    # Aplicar slippage según el lado
+                    # LONG: compras más caro (desfavorable)
+                    # SHORT: vendes más barato (desfavorable)
+                    if side == 'LONG':
+                        entry_price = current_price * (1 + self.config.slippage)
+                    else:  # SHORT
+                        entry_price = current_price * (1 - self.config.slippage)
 
                     position = Trade(
                         entry_time=current_time,
@@ -854,9 +871,13 @@ class BacktestEngine:
         # Cerrar posición final si queda abierta
         if position is not None:
             exit_price = df.iloc[-1]['close']
+
+            # Aplicar slippage al salir
             if position.side == 'LONG':
+                exit_price = exit_price * (1 - self.config.slippage)  # Vendes más barato
                 pnl = (exit_price - position.entry_price) * position.size
-            else:
+            else:  # SHORT
+                exit_price = exit_price * (1 + self.config.slippage)  # Compras más caro
                 pnl = (position.entry_price - exit_price) * position.size
 
             pnl -= (position.entry_price + exit_price) * position.size * self.config.commission
