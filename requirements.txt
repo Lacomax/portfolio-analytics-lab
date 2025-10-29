@@ -1,0 +1,60 @@
+# DAX Trading System v2.0 - Requirements
+# Core data processing and numerical computing
+numpy>=1.21.0
+pandas>=1.3.0
+numba>=0.56.0
+
+# Machine learning and statistical analysis
+scikit-learn>=1.0.0
+scipy>=1.7.0
+
+# Visualization and plotting
+matplotlib>=3.5.0
+seaborn>=0.11.0
+
+# Optional: High-performance computing (install if available)
+# polars>=0.15.0  # 10x faster than pandas for large datasets
+# cupy-cuda11x>=10.0.0  # GPU acceleration (requires NVIDIA GPU)
+
+# Development and testing (optional)
+pytest>=6.0.0
+jupyter>=1.0.0
+
+# Data validation
+openpyxl>=3.0.0  # Excel file support
+
+# Performance monitoring
+psutil>=5.8.0
+memory-profiler>=0.60.0
+
+# Time zone handling
+pytz>=2021.3
+
+# Statistical testing
+statsmodels>=0.13.0
+
+# Optional: Advanced optimization
+# optuna>=3.0.0  # Bayesian optimization
+# hyperopt>=0.2.7  # Alternative optimization
+
+# Optional: Deep learning (if using neural networks)
+# torch>=1.10.0
+# tensorflow>=2.8.0
+
+# Optional: Real-time data (for live trading)
+# websockets>=10.0
+# asyncio>=3.4.3
+# requests>=2.25.0
+
+# Optional: Database support
+# sqlalchemy>=1.4.0
+# sqlite3  # Built into Python
+
+# Optional: Configuration management
+# pyyaml>=6.0
+# configparser  # Built into Python
+
+# Development tools (optional)
+# black>=22.0.0  # Code formatting
+# flake8>=4.0.0  # Linting
+# mypy>=0.910  # Type checking
