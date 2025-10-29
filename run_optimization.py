@@ -17,28 +17,72 @@ from optimizer_engine import HybridOptimizer, ParameterSpace
 from tradebot_consolidated import TradingConfig
 
 
-def quick_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
+def ultra_quick_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
     """
-    Optimización rápida (~5-10 minutos)
-    - Grid Search limitado: 30 combinaciones
-    - Random Search: 50 iteraciones
-    - NO usa Genetic Algorithm
+    Optimización ultra rápida (~2-3 minutos)
+    - Grid Search: 5 combinaciones
+    - Random Search: 10 iteraciones
+    - Solo para testing rápido
     """
-    print("⚡ MODO RÁPIDO - Optimización en ~5-10 minutos")
+    print("⚡⚡ MODO ULTRA RÁPIDO - Test en ~2-3 minutos")
+    print("⚠️ Resultados preliminares - usa --quick o modo estándar para mejores resultados")
 
     config = TradingConfig(csv_path=csv_path, initial_capital=capital, verbose=False)
     param_space = ParameterSpace()
+    param_space.test_inversion = False
+
+    optimizer = HybridOptimizer(config, param_space)
+    optimizer.load_data()
+
+    print("\n🔍 Fase 1/2: Grid Search mínimo...")
+    grid_results = optimizer.grid_search(max_combinations=5)
+
+    print("\n🎲 Fase 2/2: Random Search mínimo...")
+    random_results = optimizer.random_search(n_iterations=10)
+
+    all_results = grid_results + random_results
+    optimizer.all_results = all_results
+
+    if len(all_results) > 0:
+        optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+        normal_results = [r for r in all_results if not r.is_inverted]
+        if len(normal_results) > 0:
+            optimizer.worst_result = min(normal_results, key=lambda x: x.fitness_score)
+            print("\n🔄 Probando inversión del peor...")
+            optimizer.worst_inverted_result = optimizer._evaluate_parameters(
+                optimizer.worst_result.parameters, test_inverted=True
+            )
+            if optimizer.worst_inverted_result.fitness_score > optimizer.best_result.fitness_score:
+                optimizer.best_result = optimizer.worst_inverted_result
+
+    return optimizer
+
+
+def quick_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000):
+    """
+    Optimización rápida (~5-10 minutos)
+    - Grid Search limitado: 15 combinaciones (solo normales)
+    - Random Search: 25 iteraciones (solo normales)
+    - NO prueba inversiones durante búsqueda (para velocidad)
+    - Solo compara mejor vs peor invertido al final
+    """
+    print("⚡ MODO RÁPIDO - Optimización en ~5-10 minutos")
+    print("📊 Total: ~40 backtests (velocidad optimizada)")
+
+    config = TradingConfig(csv_path=csv_path, initial_capital=capital, verbose=False)
+    param_space = ParameterSpace()
+    param_space.test_inversion = False  # NO probar inversiones durante búsqueda
 
     optimizer = HybridOptimizer(config, param_space)
     optimizer.load_data()
 
     # Grid Search limitado
-    print("\n🔍 Fase 1/2: Grid Search limitado...")
-    grid_results = optimizer.grid_search(max_combinations=30)
+    print("\n🔍 Fase 1/2: Grid Search limitado (solo normales)...")
+    grid_results = optimizer.grid_search(max_combinations=15)
 
     # Random Search
-    print("\n🎲 Fase 2/2: Random Search...")
-    random_results = optimizer.random_search(n_iterations=50)
+    print("\n🎲 Fase 2/2: Random Search (solo normales)...")
+    random_results = optimizer.random_search(n_iterations=25)
 
     # Combinar todos los resultados
     all_results = grid_results + random_results
@@ -177,16 +221,25 @@ def main():
         epilog="""
 Ejemplos:
   python run_optimization.py                      # Optimización estándar (recomendado)
-  python run_optimization.py --quick              # Rápida (5-10 min)
-  python run_optimization.py --thorough           # Exhaustiva (30-60 min)
+  python run_optimization.py --ultra              # Ultra rápida (2-3 min, 15 backtests)
+  python run_optimization.py --quick              # Rápida (5-10 min, 40 backtests)
+  python run_optimization.py --thorough           # Exhaustiva (30-60 min, 400+ backtests)
   python run_optimization.py --csv mi_data.csv    # Con datos custom
+
+Velocidades (FDAX 1min/5min con 14k barras):
+  --ultra:    2-3 minutos  (testing rápido, resultados preliminares)
+  --quick:    5-10 minutos (bueno para iteraciones rápidas)
+  estándar:   15-20 minutos (recomendado para uso normal)
+  --thorough: 30-60 minutos (mejor exploración del espacio)
         """
     )
 
+    parser.add_argument('--ultra', action='store_true',
+                       help='Optimización ultra rápida (~2-3 min, 15 backtests, testing)')
     parser.add_argument('--quick', action='store_true',
-                       help='Optimización rápida (~5-10 min)')
+                       help='Optimización rápida (~5-10 min, 40 backtests)')
     parser.add_argument('--thorough', action='store_true',
-                       help='Optimización exhaustiva (~30-60 min)')
+                       help='Optimización exhaustiva (~30-60 min, 400+ backtests)')
     parser.add_argument('--csv', type=str, default='OHLC_data.csv',
                        help='Archivo CSV con datos OHLC')
     parser.add_argument('--capital', type=float, default=100000,
@@ -197,7 +250,9 @@ Ejemplos:
     args = parser.parse_args()
 
     # Determinar modo
-    if args.quick:
+    if args.ultra:
+        mode = 'ultra'
+    elif args.quick:
         mode = 'quick'
     elif args.thorough:
         mode = 'thorough'
@@ -217,7 +272,9 @@ Ejemplos:
         start_time = datetime.now()
 
         # Ejecutar optimización según modo
-        if mode == 'quick':
+        if mode == 'ultra':
+            optimizer = ultra_quick_optimization(args.csv, args.capital)
+        elif mode == 'quick':
             optimizer = quick_optimization(args.csv, args.capital)
         elif mode == 'thorough':
             optimizer = thorough_optimization(args.csv, args.capital)
