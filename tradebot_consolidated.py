@@ -84,8 +84,9 @@ class TradingConfig:
     enable_bollinger_bands: bool = True
     enable_mean_reversion: bool = True
     enable_momentum: bool = True
-    enable_gap_trading: bool = True
+    enable_gap_trading: bool = False  # Deshabilitado por defecto (solo para mercados con gaps)
     enable_vwap: bool = True
+    enable_sma_crossover: bool = True  # NUEVA ESTRATEGIA
     enable_ensemble: bool = True
 
     # Pesos de estrategias (se optimizan automáticamente)
@@ -117,11 +118,12 @@ class TradingConfig:
     def __post_init__(self):
         if self.strategy_weights is None:
             self.strategy_weights = {
-                'bollinger_bands': 0.25,
+                'bollinger_bands': 0.20,
                 'mean_reversion': 0.20,
-                'momentum': 0.25,
-                'gap_trading': 0.15,
-                'vwap': 0.15
+                'momentum': 0.20,
+                'gap_trading': 0.05,  # Reducido (solo si hay gaps)
+                'vwap': 0.15,
+                'sma_crossover': 0.20  # NUEVA ESTRATEGIA
             }
 
         # Crear directorio de salida
@@ -409,7 +411,7 @@ class BaseStrategy:
 
 
 class BollingerBandsStrategy(BaseStrategy):
-    """Estrategia de Bollinger Bands con sistema de alertas"""
+    """Estrategia de Bollinger Bands con sistema de alertas - VERSIÓN AGRESIVA"""
 
     def __init__(self, config: TradingConfig, period: int = 20, std_dev: float = 2.0):
         super().__init__("BollingerBands", config)
@@ -429,25 +431,28 @@ class BollingerBandsStrategy(BaseStrategy):
 
         for i in range(self.period + 1, len(df)):
             price = df.loc[i, 'close']
+            pos = bb_position.iloc[i]
 
-            # Condiciones de sobrecompra/sobreventa
-            if bb_position.iloc[i] < 0.1:  # Cerca del límite inferior
+            # THRESHOLDS MÁS RELAJADOS: 0.25/0.75 en vez de 0.1/0.9
+            if pos < 0.3:  # Cerca del límite inferior
                 # Señal LONG (mean reversion)
                 df.loc[i, 'signal_bb'] = 1
-                df.loc[i, 'confidence_bb'] = 1.0 - bb_position.iloc[i]  # Más bajo = más confianza
+                # Confianza inversamente proporcional a la posición
+                df.loc[i, 'confidence_bb'] = max(0.3, 1.0 - (pos / 0.3))
 
-            elif bb_position.iloc[i] > 0.9:  # Cerca del límite superior
+            elif pos > 0.7:  # Cerca del límite superior
                 # Señal SHORT (mean reversion)
                 df.loc[i, 'signal_bb'] = -1
-                df.loc[i, 'confidence_bb'] = bb_position.iloc[i]  # Más alto = más confianza
+                # Confianza proporcional a qué tan alto está
+                df.loc[i, 'confidence_bb'] = max(0.3, (pos - 0.7) / 0.3)
 
         return df
 
 
 class MeanReversionStrategy(BaseStrategy):
-    """Estrategia de reversión a la media con RSI"""
+    """Estrategia de reversión a la media con RSI - VERSIÓN AGRESIVA"""
 
-    def __init__(self, config: TradingConfig, rsi_oversold: int = 30, rsi_overbought: int = 70):
+    def __init__(self, config: TradingConfig, rsi_oversold: int = 40, rsi_overbought: int = 60):
         super().__init__("MeanReversion", config)
         self.rsi_oversold = rsi_oversold
         self.rsi_overbought = rsi_overbought
@@ -470,21 +475,20 @@ class MeanReversionStrategy(BaseStrategy):
             deviation = (price.iloc[i] - sma_20.iloc[i]) / sma_20.iloc[i]
             vol = volatility.iloc[i]
 
-            # Solo operar en baja volatilidad
-            if vol > 0.02:
-                continue
+            # ELIMINADO: Filtro de volatilidad (genera muy pocas señales)
+            # RELAJADO: thresholds de desviación reducidos a 0.3% (antes 1%)
 
-            # Long: RSI oversold + precio bajo SMA
-            if rsi.iloc[i] < self.rsi_oversold and deviation < -0.01:
+            # Long: RSI oversold (ahora 40 en vez de 30)
+            if rsi.iloc[i] < self.rsi_oversold and deviation < -0.003:
                 df.loc[i, 'signal_mr'] = 1
                 # Confianza basada en qué tan oversold está
-                df.loc[i, 'confidence_mr'] = (self.rsi_oversold - rsi.iloc[i]) / self.rsi_oversold
+                df.loc[i, 'confidence_mr'] = max(0.3, (self.rsi_oversold - rsi.iloc[i]) / self.rsi_oversold)
 
-            # Short: RSI overbought + precio sobre SMA
-            elif rsi.iloc[i] > self.rsi_overbought and deviation > 0.01:
+            # Short: RSI overbought (ahora 60 en vez de 70)
+            elif rsi.iloc[i] > self.rsi_overbought and deviation > 0.003:
                 df.loc[i, 'signal_mr'] = -1
                 # Confianza basada en qué tan overbought está
-                df.loc[i, 'confidence_mr'] = (rsi.iloc[i] - self.rsi_overbought) / (100 - self.rsi_overbought)
+                df.loc[i, 'confidence_mr'] = max(0.3, (rsi.iloc[i] - self.rsi_overbought) / (100 - self.rsi_overbought))
 
         return df
 
@@ -611,6 +615,52 @@ class VWAPStrategy(BaseStrategy):
         return df
 
 
+class SMA_CrossoverStrategy(BaseStrategy):
+    """Estrategia de cruce de medias móviles - Simple y efectiva"""
+
+    def __init__(self, config: TradingConfig, fast_period: int = 10, slow_period: int = 50):
+        super().__init__("SMA_Crossover", config)
+        self.fast_period = fast_period
+        self.slow_period = slow_period
+
+    def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Genera señales basadas en cruce de SMAs"""
+        df = df.copy()
+        df['signal_sma'] = 0
+        df['confidence_sma'] = 0.0
+
+        fast_sma = df[f'sma_{self.fast_period}']
+        slow_sma = df[f'sma_{self.slow_period}']
+
+        for i in range(self.slow_period + 1, len(df)):
+            if pd.isna(fast_sma.iloc[i]) or pd.isna(slow_sma.iloc[i]):
+                continue
+
+            # Calcular separación entre SMAs
+            separation = (fast_sma.iloc[i] - slow_sma.iloc[i]) / slow_sma.iloc[i]
+
+            # Detectar cruce alcista (Golden Cross)
+            if fast_sma.iloc[i] > slow_sma.iloc[i] and fast_sma.iloc[i-1] <= slow_sma.iloc[i-1]:
+                df.loc[i, 'signal_sma'] = 1
+                df.loc[i, 'confidence_sma'] = 0.7  # Alta confianza en cruces
+
+            # Detectar cruce bajista (Death Cross)
+            elif fast_sma.iloc[i] < slow_sma.iloc[i] and fast_sma.iloc[i-1] >= slow_sma.iloc[i-1]:
+                df.loc[i, 'signal_sma'] = -1
+                df.loc[i, 'confidence_sma'] = 0.7
+
+            # Mantener señal si ya está en tendencia
+            elif abs(separation) > 0.002:  # 0.2% separación
+                if separation > 0:
+                    df.loc[i, 'signal_sma'] = 1
+                    df.loc[i, 'confidence_sma'] = min(abs(separation) * 100, 0.5)
+                else:
+                    df.loc[i, 'signal_sma'] = -1
+                    df.loc[i, 'confidence_sma'] = min(abs(separation) * 100, 0.5)
+
+        return df
+
+
 # ============================================================================
 # STRATEGY MANAGER Y ENSEMBLE
 # ============================================================================
@@ -639,6 +689,9 @@ class StrategyManager:
 
         if self.config.enable_vwap:
             self.strategies['vwap'] = VWAPStrategy(self.config)
+
+        if self.config.enable_sma_crossover:
+            self.strategies['sma_crossover'] = SMA_CrossoverStrategy(self.config)
 
     def generate_all_signals(self, df: pd.DataFrame) -> pd.DataFrame:
         """Genera señales de todas las estrategias"""
@@ -676,13 +729,13 @@ class StrategyManager:
                     weighted_signal += signal * confidence * weight
                     total_confidence += confidence * weight
 
-            # Convertir a señal discreta
-            if weighted_signal > 0.3:
+            # Convertir a señal discreta - THRESHOLDS RELAJADOS: 0.15 en vez de 0.3
+            if weighted_signal > 0.15:
                 df.loc[i, 'signal_ensemble'] = 1
-                df.loc[i, 'confidence_ensemble'] = min(weighted_signal, 1.0)
-            elif weighted_signal < -0.3:
+                df.loc[i, 'confidence_ensemble'] = min(weighted_signal * 2, 1.0)  # Amplificar confianza
+            elif weighted_signal < -0.15:
                 df.loc[i, 'signal_ensemble'] = -1
-                df.loc[i, 'confidence_ensemble'] = min(abs(weighted_signal), 1.0)
+                df.loc[i, 'confidence_ensemble'] = min(abs(weighted_signal) * 2, 1.0)
 
         return df
 
@@ -781,8 +834,8 @@ class BacktestEngine:
                 signal = row[signal_column]
                 confidence = row[confidence_column]
 
-                # Filtro de confianza mínima
-                if abs(signal) > 0 and confidence >= 0.5:
+                # Filtro de confianza mínima - RELAJADO: 0.25 en vez de 0.5
+                if abs(signal) > 0 and confidence >= 0.25:
                     # Calcular tamaño de posición
                     position_size = self._calculate_position_size(capital, row)
 
