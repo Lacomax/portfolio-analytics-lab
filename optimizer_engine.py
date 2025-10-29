@@ -102,6 +102,8 @@ class HybridOptimizer:
         self.data_loader = DataLoader(config)
         self.df = None
         self.best_result = None
+        self.worst_result = None  # Nuevo: rastrear el peor resultado
+        self.worst_inverted_result = None  # Nuevo: peor invertido
         self.all_results: List[OptimizationResult] = []
 
     def load_data(self):
@@ -620,9 +622,34 @@ class HybridOptimizer:
         # Guardar todos los resultados
         self.all_results = all_results
 
-        # Encontrar el mejor
+        # Encontrar el mejor Y el peor
         if len(all_results) > 0:
             self.best_result = max(all_results, key=lambda x: x.fitness_score)
+            self.worst_result = min(all_results, key=lambda x: x.fitness_score)
+
+            # NUEVO: Probar si el peor invertido supera al mejor normal
+            print("\n" + "="*70)
+            print("🔄 PROBANDO INVERSIÓN DEL PEOR RESULTADO")
+            print("="*70)
+            print(f"🏆 Mejor resultado normal: PnL={self.best_result.pnl:.2f}")
+            print(f"💀 Peor resultado normal:  PnL={self.worst_result.pnl:.2f}")
+            print(f"\n🔬 Invirtiendo el peor resultado y re-evaluando...")
+
+            # Evaluar el peor con inversión
+            self.worst_inverted_result = self._evaluate_parameters(
+                self.worst_result.parameters,
+                test_inverted=True
+            )
+
+            print(f"✅ Peor invertido: PnL={self.worst_inverted_result.pnl:.2f}")
+
+            # Comparar: ¿El peor invertido supera al mejor normal?
+            if self.worst_inverted_result.fitness_score > self.best_result.fitness_score:
+                print(f"\n🎉 ¡EUREKA! El PEOR invertido ({self.worst_inverted_result.pnl:.2f}) supera al MEJOR normal ({self.best_result.pnl:.2f})")
+                print(f"   Usando el peor invertido como resultado final")
+                self.best_result = self.worst_inverted_result
+            else:
+                print(f"\n✅ El mejor normal ({self.best_result.pnl:.2f}) sigue siendo mejor que el peor invertido ({self.worst_inverted_result.pnl:.2f})")
 
         return self.best_result
 
@@ -638,7 +665,22 @@ class HybridOptimizer:
         print("🏆 RESULTADO FINAL DE OPTIMIZACIÓN")
         print("="*70)
 
-        print(f"\n📊 RENDIMIENTO:")
+        # Mostrar comparación si hay peor resultado
+        if self.worst_result and self.worst_inverted_result:
+            print(f"\n📊 COMPARACIÓN DE RESULTADOS:")
+            print(f"   🏆 Mejor normal:       PnL={self.best_result.pnl:>12,.2f}  (Fitness={self.best_result.fitness_score:>8.2f})")
+            if self.worst_result.is_inverted:
+                print(f"   💀 Peor normal:        PnL={self.worst_result.pnl:>12,.2f}  (Fitness={self.worst_result.fitness_score:>8.2f}) [ya invertido]")
+            else:
+                print(f"   💀 Peor normal:        PnL={self.worst_result.pnl:>12,.2f}  (Fitness={self.worst_result.fitness_score:>8.2f})")
+            print(f"   🔄 Peor INVERTIDO:     PnL={self.worst_inverted_result.pnl:>12,.2f}  (Fitness={self.worst_inverted_result.fitness_score:>8.2f})")
+
+            if best.pnl == self.worst_inverted_result.pnl:
+                print(f"\n   🎉 ¡RESULTADO FINAL! Se usó el PEOR INVERTIDO porque supera al mejor normal")
+            else:
+                print(f"\n   ✅ RESULTADO FINAL: Se usó el mejor normal porque supera al peor invertido")
+
+        print(f"\n📊 RENDIMIENTO FINAL:")
         print(f"   PnL Total:         €{best.pnl:>12,.2f}")
         print(f"   Return:            {best.total_return*100:>12.2f}%")
         print(f"   Sharpe Ratio:      {best.sharpe_ratio:>12.2f}")
@@ -683,9 +725,19 @@ class HybridOptimizer:
         # Preparar datos para JSON
         results_dict = {
             'best_result': self.best_result.to_dict() if self.best_result else None,
+            'worst_result': self.worst_result.to_dict() if self.worst_result else None,
+            'worst_inverted_result': self.worst_inverted_result.to_dict() if self.worst_inverted_result else None,
             'all_results': [r.to_dict() for r in self.all_results[:100]],  # Top 100
             'timestamp': datetime.now().isoformat(),
-            'total_evaluations': len(self.all_results)
+            'total_evaluations': len(self.all_results),
+            'comparison': {
+                'best_vs_worst_inverted': {
+                    'winner': 'worst_inverted' if (self.worst_inverted_result and self.best_result and
+                                                   self.worst_inverted_result.fitness_score > self.best_result.fitness_score) else 'best_normal',
+                    'best_pnl': self.best_result.pnl if self.best_result else None,
+                    'worst_inverted_pnl': self.worst_inverted_result.pnl if self.worst_inverted_result else None
+                }
+            }
         }
 
         # Guardar
