@@ -713,21 +713,34 @@ class StrategyManager:
 
         weights = self.config.strategy_weights
 
+        # Mapeo correcto de estrategias a columnas
+        strategy_column_map = {
+            'bollinger_bands': 'bb',
+            'mean_reversion': 'mr',
+            'momentum': 'mom',
+            'gap_trading': 'gap',
+            'vwap': 'vwap',
+            'sma_crossover': 'sma'
+        }
+
         for i in range(len(df)):
             weighted_signal = 0.0
             total_confidence = 0.0
 
             for strategy_name in self.strategies.keys():
-                signal_col = f'signal_{strategy_name.split("_")[0]}'  # bb, mr, mom, gap, vwap
-                conf_col = f'confidence_{strategy_name.split("_")[0]}'
+                # Usar mapeo correcto
+                col_suffix = strategy_column_map.get(strategy_name, strategy_name)
+                signal_col = f'signal_{col_suffix}'
+                conf_col = f'confidence_{col_suffix}'
 
                 if signal_col in df.columns and conf_col in df.columns:
                     signal = df.loc[i, signal_col]
                     confidence = df.loc[i, conf_col]
                     weight = weights.get(strategy_name, 0.0)
 
-                    weighted_signal += signal * confidence * weight
-                    total_confidence += confidence * weight
+                    if not pd.isna(signal) and not pd.isna(confidence):
+                        weighted_signal += signal * confidence * weight
+                        total_confidence += confidence * weight
 
             # Convertir a señal discreta - THRESHOLDS RELAJADOS: 0.15 en vez de 0.3
             if weighted_signal > 0.15:
