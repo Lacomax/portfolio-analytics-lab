@@ -40,10 +40,46 @@ def quick_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 100000)
     print("\n🎲 Fase 2/2: Random Search...")
     random_results = optimizer.random_search(n_iterations=50)
 
-    # Combinar y encontrar mejor
+    # Combinar todos los resultados
     all_results = grid_results + random_results
     optimizer.all_results = all_results
-    optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+    # Encontrar mejor de TODOS y peor de los NORMALES (no invertidos)
+    if len(all_results) > 0:
+        # Mejor de TODOS (normal o invertido)
+        optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+        # Peor de los NORMALES solamente (para evitar doble inversión)
+        normal_results = [r for r in all_results if not r.is_inverted]
+        if len(normal_results) > 0:
+            optimizer.worst_result = min(normal_results, key=lambda x: x.fitness_score)
+
+            # COMPARAR: Mejor (de todos) vs Peor normal invertido
+            print("\n" + "="*70)
+            print("🔄 PROBANDO INVERSIÓN DEL PEOR RESULTADO NORMAL")
+            print("="*70)
+            print(f"🏆 Mejor de todos:       PnL={optimizer.best_result.pnl:>12,.2f} (invertido={optimizer.best_result.is_inverted})")
+            print(f"💀 Peor normal:          PnL={optimizer.worst_result.pnl:>12,.2f}")
+            print(f"\n🔬 Invirtiendo el peor resultado normal...")
+
+            # Evaluar peor invertido
+            optimizer.worst_inverted_result = optimizer._evaluate_parameters(
+                optimizer.worst_result.parameters,
+                test_inverted=True
+            )
+
+            print(f"✅ Peor normal invertido: PnL={optimizer.worst_inverted_result.pnl:>12,.2f}")
+
+            # Comparar
+            if optimizer.worst_inverted_result.fitness_score > optimizer.best_result.fitness_score:
+                print(f"\n🎉 ¡EUREKA! El PEOR invertido supera al MEJOR de todos")
+                print(f"   Diferencia: +€{optimizer.worst_inverted_result.pnl - optimizer.best_result.pnl:,.2f}")
+                optimizer.best_result = optimizer.worst_inverted_result
+            else:
+                print(f"\n✅ El mejor de todos sigue siendo mejor")
+                print(f"   Diferencia: +€{optimizer.best_result.pnl - optimizer.worst_inverted_result.pnl:,.2f}")
+        else:
+            print("\n⚠️ No hay resultados normales (todos ya invertidos), saltando comparación")
 
     return optimizer
 
@@ -93,7 +129,43 @@ def thorough_optimization(csv_path: str = 'OHLC_data.csv', capital: float = 1000
     # Combinar todos los resultados
     all_results = grid_results + random_results + genetic_results
     optimizer.all_results = all_results
-    optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+    # Encontrar mejor de TODOS y peor de los NORMALES (no invertidos)
+    if len(all_results) > 0:
+        # Mejor de TODOS (normal o invertido)
+        optimizer.best_result = max(all_results, key=lambda x: x.fitness_score)
+
+        # Peor de los NORMALES solamente (para evitar doble inversión)
+        normal_results = [r for r in all_results if not r.is_inverted]
+        if len(normal_results) > 0:
+            optimizer.worst_result = min(normal_results, key=lambda x: x.fitness_score)
+
+            # COMPARAR: Mejor (de todos) vs Peor normal invertido
+            print("\n" + "="*70)
+            print("🔄 PROBANDO INVERSIÓN DEL PEOR RESULTADO NORMAL")
+            print("="*70)
+            print(f"🏆 Mejor de todos:       PnL={optimizer.best_result.pnl:>12,.2f} (invertido={optimizer.best_result.is_inverted})")
+            print(f"💀 Peor normal:          PnL={optimizer.worst_result.pnl:>12,.2f}")
+            print(f"\n🔬 Invirtiendo el peor resultado normal...")
+
+            # Evaluar peor invertido
+            optimizer.worst_inverted_result = optimizer._evaluate_parameters(
+                optimizer.worst_result.parameters,
+                test_inverted=True
+            )
+
+            print(f"✅ Peor normal invertido: PnL={optimizer.worst_inverted_result.pnl:>12,.2f}")
+
+            # Comparar
+            if optimizer.worst_inverted_result.fitness_score > optimizer.best_result.fitness_score:
+                print(f"\n🎉 ¡EUREKA! El PEOR invertido supera al MEJOR de todos")
+                print(f"   Diferencia: +€{optimizer.worst_inverted_result.pnl - optimizer.best_result.pnl:,.2f}")
+                optimizer.best_result = optimizer.worst_inverted_result
+            else:
+                print(f"\n✅ El mejor de todos sigue siendo mejor")
+                print(f"   Diferencia: +€{optimizer.best_result.pnl - optimizer.worst_inverted_result.pnl:,.2f}")
+        else:
+            print("\n⚠️ No hay resultados normales (todos ya invertidos), saltando comparación")
 
     return optimizer
 

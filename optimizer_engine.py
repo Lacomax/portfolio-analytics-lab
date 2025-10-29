@@ -622,34 +622,42 @@ class HybridOptimizer:
         # Guardar todos los resultados
         self.all_results = all_results
 
-        # Encontrar el mejor Y el peor
+        # Encontrar mejor de TODOS y peor de los NORMALES (no invertidos)
         if len(all_results) > 0:
+            # Mejor de TODOS (normal o invertido)
             self.best_result = max(all_results, key=lambda x: x.fitness_score)
-            self.worst_result = min(all_results, key=lambda x: x.fitness_score)
 
-            # NUEVO: Probar si el peor invertido supera al mejor normal
-            print("\n" + "="*70)
-            print("🔄 PROBANDO INVERSIÓN DEL PEOR RESULTADO")
-            print("="*70)
-            print(f"🏆 Mejor resultado normal: PnL={self.best_result.pnl:.2f}")
-            print(f"💀 Peor resultado normal:  PnL={self.worst_result.pnl:.2f}")
-            print(f"\n🔬 Invirtiendo el peor resultado y re-evaluando...")
+            # Peor de los NORMALES solamente (para evitar doble inversión)
+            normal_results = [r for r in all_results if not r.is_inverted]
+            if len(normal_results) > 0:
+                self.worst_result = min(normal_results, key=lambda x: x.fitness_score)
 
-            # Evaluar el peor con inversión
-            self.worst_inverted_result = self._evaluate_parameters(
-                self.worst_result.parameters,
-                test_inverted=True
-            )
+                # NUEVO: Probar si el peor invertido supera al mejor de todos
+                print("\n" + "="*70)
+                print("🔄 PROBANDO INVERSIÓN DEL PEOR RESULTADO NORMAL")
+                print("="*70)
+                print(f"🏆 Mejor de todos:       PnL={self.best_result.pnl:>12,.2f} (invertido={self.best_result.is_inverted})")
+                print(f"💀 Peor normal:          PnL={self.worst_result.pnl:>12,.2f}")
+                print(f"\n🔬 Invirtiendo el peor resultado normal...")
 
-            print(f"✅ Peor invertido: PnL={self.worst_inverted_result.pnl:.2f}")
+                # Evaluar el peor con inversión
+                self.worst_inverted_result = self._evaluate_parameters(
+                    self.worst_result.parameters,
+                    test_inverted=True
+                )
 
-            # Comparar: ¿El peor invertido supera al mejor normal?
-            if self.worst_inverted_result.fitness_score > self.best_result.fitness_score:
-                print(f"\n🎉 ¡EUREKA! El PEOR invertido ({self.worst_inverted_result.pnl:.2f}) supera al MEJOR normal ({self.best_result.pnl:.2f})")
-                print(f"   Usando el peor invertido como resultado final")
-                self.best_result = self.worst_inverted_result
+                print(f"✅ Peor normal invertido: PnL={self.worst_inverted_result.pnl:>12,.2f}")
+
+                # Comparar: ¿El peor invertido supera al mejor de todos?
+                if self.worst_inverted_result.fitness_score > self.best_result.fitness_score:
+                    print(f"\n🎉 ¡EUREKA! El PEOR invertido supera al MEJOR de todos")
+                    print(f"   Diferencia: +€{self.worst_inverted_result.pnl - self.best_result.pnl:,.2f}")
+                    self.best_result = self.worst_inverted_result
+                else:
+                    print(f"\n✅ El mejor de todos sigue siendo mejor")
+                    print(f"   Diferencia: +€{self.best_result.pnl - self.worst_inverted_result.pnl:,.2f}")
             else:
-                print(f"\n✅ El mejor normal ({self.best_result.pnl:.2f}) sigue siendo mejor que el peor invertido ({self.worst_inverted_result.pnl:.2f})")
+                print("\n⚠️ No hay resultados normales (todos ya invertidos), saltando comparación")
 
         return self.best_result
 
