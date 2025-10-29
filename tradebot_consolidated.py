@@ -411,7 +411,7 @@ class BaseStrategy:
 
 
 class BollingerBandsStrategy(BaseStrategy):
-    """Estrategia de Bollinger Bands con sistema de alertas - VERSIÓN AGRESIVA"""
+    """Estrategia de Bollinger Bands - Solo señales en zonas extremas"""
 
     def __init__(self, config: TradingConfig, period: int = 20, std_dev: float = 2.0):
         super().__init__("BollingerBands", config)
@@ -430,21 +430,21 @@ class BollingerBandsStrategy(BaseStrategy):
         bb_position = df[f'bb_position_{self.period}']
 
         for i in range(self.period + 1, len(df)):
-            price = df.loc[i, 'close']
+            if pd.isna(bb_position.iloc[i]):
+                continue
+
             pos = bb_position.iloc[i]
 
-            # THRESHOLDS MÁS RELAJADOS: 0.25/0.75 en vez de 0.1/0.9
-            if pos < 0.3:  # Cerca del límite inferior
-                # Señal LONG (mean reversion)
+            # SOLO señales en zonas EXTREMAS: <0.1 o >0.9
+            # Esto reduce señales falsas dramáticamente
+            if pos < 0.1:  # Tocando banda inferior
                 df.loc[i, 'signal_bb'] = 1
-                # Confianza inversamente proporcional a la posición
-                df.loc[i, 'confidence_bb'] = max(0.3, 1.0 - (pos / 0.3))
+                # Alta confianza cuando está muy cerca de la banda
+                df.loc[i, 'confidence_bb'] = min(0.9, (0.1 - pos) / 0.1)
 
-            elif pos > 0.7:  # Cerca del límite superior
-                # Señal SHORT (mean reversion)
+            elif pos > 0.9:  # Tocando banda superior
                 df.loc[i, 'signal_bb'] = -1
-                # Confianza proporcional a qué tan alto está
-                df.loc[i, 'confidence_bb'] = max(0.3, (pos - 0.7) / 0.3)
+                df.loc[i, 'confidence_bb'] = min(0.9, (pos - 0.9) / 0.1)
 
         return df
 
@@ -581,11 +581,11 @@ class GapTradingStrategy(BaseStrategy):
 
 
 class VWAPStrategy(BaseStrategy):
-    """Estrategia de reversión a VWAP"""
+    """Estrategia de reversión a VWAP - Solo desviaciones extremas"""
 
-    def __init__(self, config: TradingConfig, deviation_threshold: float = 0.003):
+    def __init__(self, config: TradingConfig, deviation_threshold: float = 0.015):
         super().__init__("VWAP", config)
-        self.deviation_threshold = deviation_threshold
+        self.deviation_threshold = deviation_threshold  # 1.5% para DAX volátil
 
     def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
         """Genera señales basadas en desviación de VWAP"""
@@ -602,15 +602,16 @@ class VWAPStrategy(BaseStrategy):
 
             deviation = (price.iloc[i] - vwap.iloc[i]) / vwap.iloc[i]
 
-            # Long: precio significativamente bajo VWAP
+            # Long: precio SIGNIFICATIVAMENTE bajo VWAP (>1.5%)
             if deviation < -self.deviation_threshold:
                 df.loc[i, 'signal_vwap'] = 1
-                df.loc[i, 'confidence_vwap'] = min(abs(deviation) / 0.01, 1.0)
+                # Confianza proporcional a la desviación
+                df.loc[i, 'confidence_vwap'] = min(abs(deviation) / 0.03, 0.9)
 
-            # Short: precio significativamente sobre VWAP
+            # Short: precio SIGNIFICATIVAMENTE sobre VWAP (>1.5%)
             elif deviation > self.deviation_threshold:
                 df.loc[i, 'signal_vwap'] = -1
-                df.loc[i, 'confidence_vwap'] = min(deviation / 0.01, 1.0)
+                df.loc[i, 'confidence_vwap'] = min(deviation / 0.03, 0.9)
 
         return df
 
