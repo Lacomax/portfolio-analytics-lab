@@ -1,0 +1,333 @@
+{
+  "best_result": {
+    "parameters": {
+      "rsi_oversold": 30,
+      "rsi_overbought": 55,
+      "bb_threshold_lower": 0.1,
+      "bb_threshold_upper": 0.7,
+      "confidence_threshold": 0.35,
+      "ensemble_threshold": 0.3500000000000001
+    },
+    "pnl": -447.28313588876335,
+    "total_return": -0.004472831358887633,
+    "sharpe_ratio": -2.89789936382239,
+    "max_drawdown": 0.005606274236873766,
+    "num_trades": 102,
+    "win_rate": 0.4019607843137255,
+    "profit_factor": 0.6714919806463197,
+    "is_inverted": false,
+    "fitness_score": -37.425104756236365
+  },
+  "worst_result": null,
+  "worst_inverted_result": null,
+  "all_results": [
+    {
+      "parameters": {
+        "rsi_oversold": 30,
+        "rsi_overbought": 55,
+        "bb_threshold_lower": 0.1,
+        "bb_threshold_upper": 0.7,
+        "confidence_threshold": 0.35,
+        "ensemble_threshold": 0.3500000000000001
+      },
+      "pnl": -447.28313588876335,
+      "total_return": -0.004472831358887633,
+      "sharpe_ratio": -2.89789936382239,
+      "max_drawdown": 0.005606274236873766,
+      "num_trades": 102,
+      "win_rate": 0.4019607843137255,
+      "profit_factor": 0.6714919806463197,
+      "is_inverted": false,
+      "fitness_score": -37.425104756236365
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 60,
+        "bb_threshold_lower": 0.4,
+        "bb_threshold_upper": 0.8999999999999999,
+        "confidence_threshold": 0.35,
+        "ensemble_threshold": 0.15
+      },
+      "pnl": -2725.9771445621736,
+      "total_return": -0.027259771445621736,
+      "sharpe_ratio": -4.749113741658657,
+      "max_drawdown": 0.028648559940514257,
+      "num_trades": 534,
+      "win_rate": 0.3651685393258427,
+      "profit_factor": 0.5131420696098308,
+      "is_inverted": false,
+      "fitness_score": -69.9772049709643
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 35,
+        "rsi_overbought": 75,
+        "bb_threshold_lower": 0.30000000000000004,
+        "bb_threshold_upper": 0.6,
+        "confidence_threshold": 0.39999999999999997,
+        "ensemble_threshold": 0.15
+      },
+      "pnl": -2647.8626176060643,
+      "total_return": -0.026478626176060643,
+      "sharpe_ratio": -4.865755662813054,
+      "max_drawdown": 0.027936404364197177,
+      "num_trades": 510,
+      "win_rate": 0.3588235294117647,
+      "profit_factor": 0.503954716160602,
+      "is_inverted": false,
+      "fitness_score": -71.71210657276374
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 25,
+        "rsi_overbought": 60,
+        "bb_threshold_lower": 0.4,
+        "bb_threshold_upper": 0.7999999999999999,
+        "confidence_threshold": 0.25,
+        "ensemble_threshold": 0.2
+      },
+      "pnl": -2647.8626176060643,
+      "total_return": -0.026478626176060643,
+      "sharpe_ratio": -4.865755662813054,
+      "max_drawdown": 0.027936404364197177,
+      "num_trades": 510,
+      "win_rate": 0.3588235294117647,
+      "profit_factor": 0.503954716160602,
+      "is_inverted": false,
+      "fitness_score": -71.71210657276374
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 65,
+        "bb_threshold_lower": 0.2,
+        "bb_threshold_upper": 0.8999999999999999,
+        "confidence_threshold": 0.39999999999999997,
+        "ensemble_threshold": 0.2
+      },
+      "pnl": -2647.8626176060643,
+      "total_return": -0.026478626176060643,
+      "sharpe_ratio": -4.865755662813054,
+      "max_drawdown": 0.027936404364197177,
+      "num_trades": 510,
+      "win_rate": 0.3588235294117647,
+      "profit_factor": 0.503954716160602,
+      "is_inverted": false,
+      "fitness_score": -71.71210657276374
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 60,
+        "bb_threshold_lower": 0.4,
+        "bb_threshold_upper": 0.6,
+        "confidence_threshold": 0.35,
+        "ensemble_threshold": 0.30000000000000004
+      },
+      "pnl": -2614.8141531002766,
+      "total_return": -0.026148141531002766,
+      "sharpe_ratio": -5.6894791855182785,
+      "max_drawdown": 0.027450604354585986,
+      "num_trades": 447,
+      "win_rate": 0.3378076062639821,
+      "profit_factor": 0.447580328964257,
+      "is_inverted": false,
+      "fitness_score": -84.57922282041531
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 25,
+        "rsi_overbought": 70,
+        "bb_threshold_lower": 0.4,
+        "bb_threshold_upper": 0.7999999999999999,
+        "confidence_threshold": 0.39999999999999997,
+        "ensemble_threshold": 0.30000000000000004
+      },
+      "pnl": -2614.8141531002766,
+      "total_return": -0.026148141531002766,
+      "sharpe_ratio": -5.6894791855182785,
+      "max_drawdown": 0.027450604354585986,
+      "num_trades": 447,
+      "win_rate": 0.3378076062639821,
+      "profit_factor": 0.447580328964257,
+      "is_inverted": false,
+      "fitness_score": -84.57922282041531
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 60,
+        "bb_threshold_lower": 0.30000000000000004,
+        "bb_threshold_upper": 0.7999999999999999,
+        "confidence_threshold": 0.35,
+        "ensemble_threshold": 0.30000000000000004
+      },
+      "pnl": -2614.8141531002766,
+      "total_return": -0.026148141531002766,
+      "sharpe_ratio": -5.6894791855182785,
+      "max_drawdown": 0.027450604354585986,
+      "num_trades": 447,
+      "win_rate": 0.3378076062639821,
+      "profit_factor": 0.447580328964257,
+      "is_inverted": false,
+      "fitness_score": -84.57922282041531
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 26,
+        "rsi_overbought": 72,
+        "bb_threshold_lower": 0.326305392634473,
+        "bb_threshold_upper": 0.8620470747769231,
+        "confidence_threshold": 0.2898398085745645,
+        "ensemble_threshold": 0.1836796055448562,
+        "stop_loss_atr": 2.3962890000234403,
+        "take_profit_atr": 3.5944335000351604
+      },
+      "pnl": -2587.721063950463,
+      "total_return": -0.025877210639504628,
+      "sharpe_ratio": -4.628755495569295,
+      "max_drawdown": 0.027403762103015945,
+      "num_trades": 521,
+      "win_rate": 0.3666026871401152,
+      "profit_factor": 0.5210992822622639,
+      "is_inverted": false,
+      "fitness_score": -67.90421115898789
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 34,
+        "rsi_overbought": 62,
+        "bb_threshold_lower": 0.3406472709628555,
+        "bb_threshold_upper": 0.871008268079607,
+        "confidence_threshold": 0.2255940981638578,
+        "ensemble_threshold": 0.18967350249243747,
+        "stop_loss_atr": 2.863768109137448,
+        "take_profit_atr": 4.295652163706172
+      },
+      "pnl": -2579.91784799131,
+      "total_return": -0.025799178479913098,
+      "sharpe_ratio": -4.689597087192289,
+      "max_drawdown": 0.027125712798992056,
+      "num_trades": 514,
+      "win_rate": 0.36186770428015563,
+      "profit_factor": 0.516695455676241,
+      "is_inverted": false,
+      "fitness_score": -68.84194811107292
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 35,
+        "rsi_overbought": 56,
+        "bb_threshold_lower": 0.25356039501350114,
+        "bb_threshold_upper": 0.7028637524305678,
+        "confidence_threshold": 0.3229804210218916,
+        "ensemble_threshold": 0.2129446286129263,
+        "stop_loss_atr": 1.3426671712571012,
+        "take_profit_atr": 3.844915169780611
+      },
+      "pnl": -2710.724092433724,
+      "total_return": -0.02710724092433724,
+      "sharpe_ratio": -5.019372246628821,
+      "max_drawdown": 0.028149132621503016,
+      "num_trades": 506,
+      "win_rate": 0.35375494071146246,
+      "profit_factor": 0.4932026179861643,
+      "is_inverted": false,
+      "fitness_score": -74.19524691686452
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 56,
+        "bb_threshold_lower": 0.3743434999244478,
+        "bb_threshold_upper": 0.6126652464658086,
+        "confidence_threshold": 0.38978536352893056,
+        "ensemble_threshold": 0.23674788982098216,
+        "stop_loss_atr": 2.923086691439617,
+        "take_profit_atr": 3.226936395159062
+      },
+      "pnl": -2746.9861327413964,
+      "total_return": -0.027469861327413966,
+      "sharpe_ratio": -5.256814528281925,
+      "max_drawdown": 0.02873787311474701,
+      "num_trades": 492,
+      "win_rate": 0.34552845528455284,
+      "profit_factor": 0.47600845852391366,
+      "is_inverted": false,
+      "fitness_score": -77.98863439632102
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 38,
+        "rsi_overbought": 68,
+        "bb_threshold_lower": 0.27498694136448687,
+        "bb_threshold_upper": 0.6593811133133363,
+        "confidence_threshold": 0.3075262320817369,
+        "ensemble_threshold": 0.3327468387052818,
+        "stop_loss_atr": 1.4321180536990206,
+        "take_profit_atr": 3.3914978688212716
+      },
+      "pnl": -2362.371188330566,
+      "total_return": -0.02362371188330566,
+      "sharpe_ratio": -5.3381507094546965,
+      "max_drawdown": 0.024929550965544847,
+      "num_trades": 428,
+      "win_rate": 0.34813084112149534,
+      "profit_factor": 0.46832493837556355,
+      "is_inverted": false,
+      "fitness_score": -78.74856448501717
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 40,
+        "rsi_overbought": 67,
+        "bb_threshold_lower": 0.16049069904254196,
+        "bb_threshold_upper": 0.843272482637516,
+        "confidence_threshold": 0.22669114055834122,
+        "ensemble_threshold": 0.3471575236802217,
+        "stop_loss_atr": 1.9061731762715524,
+        "take_profit_atr": 2.508250055370021
+      },
+      "pnl": -2409.7013856436242,
+      "total_return": -0.024097013856436242,
+      "sharpe_ratio": -5.517595833995342,
+      "max_drawdown": 0.02540221992840887,
+      "num_trades": 424,
+      "win_rate": 0.3443396226415094,
+      "profit_factor": 0.45587643311474974,
+      "is_inverted": false,
+      "fitness_score": -81.6309633615626
+    },
+    {
+      "parameters": {
+        "rsi_oversold": 25,
+        "rsi_overbought": 58,
+        "bb_threshold_lower": 0.10651847123088376,
+        "bb_threshold_upper": 0.7002862077239881,
+        "confidence_threshold": 0.24530382947604712,
+        "ensemble_threshold": 0.26796930206880715,
+        "stop_loss_atr": 1.567915411697479,
+        "take_profit_atr": 2.8755034431612225
+      },
+      "pnl": -2639.229781258822,
+      "total_return": -0.02639229781258822,
+      "sharpe_ratio": -5.582920711773234,
+      "max_drawdown": 0.027694434093199414,
+      "num_trades": 459,
+      "win_rate": 0.3420479302832244,
+      "profit_factor": 0.4548517495179133,
+      "is_inverted": false,
+      "fitness_score": -82.94230032640618
+    }
+  ],
+  "timestamp": "2025-10-30T08:08:22.678882",
+  "total_evaluations": 15,
+  "comparison": {
+    "best_vs_worst_inverted": {
+      "winner": "best_normal",
+      "best_pnl": -447.28313588876335,
+      "worst_inverted_pnl": null
+    }
+  }
+}
