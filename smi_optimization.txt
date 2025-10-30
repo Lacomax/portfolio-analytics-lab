@@ -1,0 +1,86 @@
+
+======================================================================
+🚀 MULTI-STRATEGY BACKTESTER - DAX INTRADÍA
+======================================================================
+Sistema profesional con walk-forward analysis
+======================================================================
+
+📊 Cargando datos...
+✅ Datos cargados: 14,628 barras
+   Período: 2024-04-05 14:11:00 a 2025-03-11 11:30:00
+
+======================================================================
+Opciones:
+1. Test SMI con parámetros por defecto
+2. Optimizar parámetros SMI
+3. Comparar todas las estrategias
+4. Walk-Forward Analysis (SMA)
+5. Walk-Forward Analysis (SMI)
+======================================================================
+
+Selecciona opción (1-5): 
+======================================================================
+🔍 OPTIMIZANDO PARÁMETROS SMI
+======================================================================
+Probando diferentes combinaciones...
+(Esto puede tomar 3-5 minutos)
+
+   Progreso: 5/48 | Mejor PnL: €-358.00 (pullback=3, SL=30, TP=80)
+   Progreso: 10/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 15/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 20/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 25/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 30/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 35/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 40/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+   Progreso: 45/48 | Mejor PnL: €392.00 (pullback=3, SL=70, TP=80)
+
+✅ Optimización completada: 48 configuraciones probadas
+
+======================================================================
+🏆 TOP 5 MEJORES CONFIGURACIONES SMI
+======================================================================
+
+#1 - Pullback=3 | SL=70 | TP=80
+   PnL: €392.00 (0.39%)
+   Trades: 4 | Win Rate: 50.0%
+   Profit Factor: 1.11 | Sharpe: 0.72
+
+#2 - Pullback=5 | SL=70 | TP=80
+   PnL: €392.00 (0.39%)
+   Trades: 4 | Win Rate: 50.0%
+   Profit Factor: 1.11 | Sharpe: 0.72
+
+#3 - Pullback=7 | SL=70 | TP=80
+   PnL: €392.00 (0.39%)
+   Trades: 4 | Win Rate: 50.0%
+   Profit Factor: 1.11 | Sharpe: 0.72
+
+#4 - Pullback=10 | SL=70 | TP=80
+   PnL: €392.00 (0.39%)
+   Trades: 4 | Win Rate: 50.0%
+   Profit Factor: 1.11 | Sharpe: 0.72
+
+#5 - Pullback=3 | SL=30 | TP=80
+   PnL: €-358.00 (-0.36%)
+   Trades: 4 | Win Rate: 25.0%
+   Profit Factor: 0.85 | Sharpe: -1.03
+
+🏆 Ejecutando backtest con mejores parámetros...
+
+======================================================================
+📊 Capital inicial:    €     100,000
+💰 Capital final:      €     100,392
+📈 PnL Total:          €      392.00
+📊 Return:                     0.39%
+
+🎯 Trades:                        4
+✅ Ganadores:                     2 (50.0%)
+❌ Perdedores:                    2
+
+💵 Ganancia promedio:  €    1,973.00
+💸 Pérdida promedio:   €   -1,777.00
+📊 Profit Factor:              1.11
+📈 Sharpe Ratio:               0.72
+📉 Max Drawdown:              -5.61%
+======================================================================
