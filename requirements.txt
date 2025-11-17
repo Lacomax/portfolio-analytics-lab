@@ -50,9 +50,32 @@ statsmodels>=0.13.0
 # sqlalchemy>=1.4.0
 # sqlite3  # Built into Python
 
-# Optional: Configuration management
-# pyyaml>=6.0
-# configparser  # Built into Python
+# Configuration management
+pyyaml>=6.0  # REQUERIDO para config.yaml
+python-dotenv>=1.0.0  # Para variables de entorno
+
+# Interactive Brokers
+ib-async>=1.0.2  # Sucesor de ib_insync (archivado)
+
+# Telegram notifications
+python-telegram-bot[async]>=20.7
+
+# Utilities
+tqdm>=4.65.0  # Progress bars
+loguru>=0.7.2  # Logging avanzado
+click>=8.1.0  # CLI interface
+colorama>=0.4.6  # Terminal colors
+
+# Data providers (opcional)
+tvDatafeed>=2.1.0  # TradingView data
+yfinance>=0.2.28  # Yahoo Finance
+
+# Advanced optimization
+scikit-optimize>=0.9.0  # Bayesian optimization
+
+# Async support
+aiohttp>=3.8.5
+nest-asyncio>=1.5.7
 
 # Development tools (optional)
 # black>=22.0.0  # Code formatting
