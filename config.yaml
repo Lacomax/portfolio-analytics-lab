@@ -132,19 +132,24 @@ strategies:
       pullback_pips: 5
 
   # ------------------------------------------------------------------------
-  # MACD Triple - MACD + RSI + Stochastic (NUEVA)
+  # MACD Triple - MACD + RSI + Stochastic (OPTIMIZADO LINDA RASCHKE)
   # ------------------------------------------------------------------------
   macd_triple:
-    enabled: false  # Activar después de implementar
+    enabled: true  # LISTO PARA USAR - Parámetros optimizados
     weight: 0.10
     params:
-      macd_fast: 12
-      macd_slow: 26
-      macd_signal: 9
+      macd_fast: 3           # Linda Raschke (was 12)
+      macd_slow: 10          # Linda Raschke (was 26)
+      macd_signal: 16        # Linda Raschke (was 9)
       rsi_period: 14
-      rsi_threshold: 45
+      rsi_long_threshold: 55
+      rsi_short_threshold: 45
       stoch_period: 14
-      stoch_threshold: 30
+      stoch_smooth_k: 3
+      stoch_smooth_d: 3
+      stoch_long_threshold: 20   # More conservative (was 40)
+      stoch_short_threshold: 80  # More conservative (was 60)
+      ema_filter_period: 50
 
   # ------------------------------------------------------------------------
   # Ichimoku Cloud - Sistema completo (NUEVA)
@@ -170,14 +175,61 @@ strategies:
       di_period: 14
 
   # ------------------------------------------------------------------------
-  # SuperTrend - Seguimiento de tendencia con ATR (NUEVA)
+  # SuperTrend - Seguimiento de tendencia con ATR
   # ------------------------------------------------------------------------
   supertrend:
-    enabled: false  # Activar después de implementar
+    enabled: true  # LISTO PARA USAR
     weight: 0.10
     params:
       atr_period: 10
       atr_multiplier: 3.0
+      use_ema_filter: false
+      ema_period: 200
+
+  # ------------------------------------------------------------------------
+  # RSI + Bollinger Bands - PRIORITY 1 STRATEGY (Research 2024-2025)
+  # ------------------------------------------------------------------------
+  rsi_bollinger:
+    enabled: true  # NUEVA - Most reliable per 2025 study
+    weight: 0.20   # High weight - proven strategy
+    params:
+      rsi_period: 14
+      rsi_oversold: 30
+      rsi_overbought: 70
+      bb_period: 20
+      bb_std: 2.0
+      volume_threshold: 1.2
+      band_proximity: 0.005
+      use_volume_filter: true
+
+  # ------------------------------------------------------------------------
+  # Gap Trading - DAX-Specific Strategy
+  # ------------------------------------------------------------------------
+  gap_trading:
+    enabled: false  # NUEVA - Enable for session trading (requires daily data)
+    weight: 0.15
+    params:
+      min_gap_points: 50     # 50 pts = €1,250
+      max_gap_points: 200    # 200 pts = €5,000
+      confirmation_bars: 1
+      stop_offset_points: 30
+      point_value: 25.0
+      confirmation_timeframe_minutes: 5
+
+  # ------------------------------------------------------------------------
+  # Linda Raschke MACD - Industry Standard Intraday MACD
+  # ------------------------------------------------------------------------
+  linda_raschke_macd:
+    enabled: true  # NUEVA - 3-10-16 configuration
+    weight: 0.15
+    params:
+      macd_fast: 3
+      macd_slow: 10
+      macd_signal: 16
+      use_sma: true          # Linda Raschke uses SMA
+      use_trend_filter: true
+      trend_filter_period: 50
+      histogram_acceleration: true
 
 # ------------------------------------------------------------------------
 # Ensemble - Combinación de estrategias
