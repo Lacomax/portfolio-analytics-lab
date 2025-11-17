@@ -51,3 +51,16 @@ Thumbs.db
 *.tmp
 *.bak
 *.cache
+
+# Test results y logs
+test_results.txt
+logs/
+logs_test/
+
+# Environment files (contienen credenciales)
+.env
+
+# Optimization results
+walk_forward_results.json
+*.png
+*.jpg
