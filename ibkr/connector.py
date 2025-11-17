@@ -42,6 +42,15 @@ try:
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
+    # Create dummy classes for type hints
+    class IB: pass
+    class Contract: pass
+    class Stock: pass
+    class Future: pass
+    class Order: pass
+    class MarketOrder: pass
+    class LimitOrder: pass
+    class StopOrder: pass
     print("⚠️  WARNING: ib-async not installed. Install with: pip install ib-async")
 
 
@@ -97,7 +106,8 @@ class IBKRConnector:
                  timeout: int = 30,
                  auto_reconnect: bool = True,
                  max_reconnect_attempts: int = 5,
-                 readonly: bool = False):
+                 readonly: bool = False,
+                 account_id: Optional[str] = None):
         """
         Inicializa el conector IBKR
 
@@ -109,6 +119,7 @@ class IBKRConnector:
             auto_reconnect: Reconectar automáticamente si se pierde conexión
             max_reconnect_attempts: Máximo número de intentos de reconexión
             readonly: Si True, no permite ejecutar órdenes (modo lectura)
+            account_id: ID de cuenta (opcional, se detecta automáticamente si no se especifica)
         """
         if not IB_ASYNC_AVAILABLE:
             raise ImportError("ib-async is required. Install with: pip install ib-async")
@@ -120,6 +131,7 @@ class IBKRConnector:
         self.auto_reconnect = auto_reconnect
         self.max_reconnect_attempts = max_reconnect_attempts
         self.readonly = readonly
+        self.account_id = account_id
 
         # IB object
         self.ib: Optional[IB] = None

@@ -40,6 +40,15 @@ try:
     TELEGRAM_AVAILABLE = True
 except ImportError:
     TELEGRAM_AVAILABLE = False
+    # Create dummy classes for type hints
+    class Update: pass
+    class Bot: pass
+    class Application: pass
+    class CommandHandler: pass
+    class MessageHandler: pass
+    class filters: pass
+    class ContextTypes:
+        DEFAULT_TYPE = None
     print("⚠️  WARNING: python-telegram-bot not installed. Install with: pip install python-telegram-bot[async]")
 
 
