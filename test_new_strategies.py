@@ -56,6 +56,9 @@ try:
     # Drop any rows with NaN values
     df = df.dropna()
 
+    # Reset index again after dropna to ensure consecutive indices
+    df = df.reset_index(drop=True)
+
     # Add volume column if missing (required by some strategies)
     if 'volume' not in df.columns:
         print("   ⚠️ Columna 'volume' no encontrada - generando volumen sintético")
