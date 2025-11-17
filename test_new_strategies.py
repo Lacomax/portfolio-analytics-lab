@@ -26,21 +26,51 @@ print("="*80)
 # Load data
 print("\n📊 Cargando datos...")
 try:
+    # Read CSV with mixed date format
     df = pd.read_csv('OHLC_data.csv')
+
+    # Filter out duplicate headers (rows that contain "Time" or "time" in first column)
+    df = df[~df['time'].astype(str).str.match(r'^[Tt]ime$')]
+
+    # Reset index after filtering
+    df = df.reset_index(drop=True)
+
     print(f"✅ Datos cargados: {len(df)} barras")
 
-    # Show data info
-    if 'time' in df.columns:
-        df['time'] = pd.to_datetime(df['time'])
-        print(f"   Período: {df['time'].min()} a {df['time'].max()}")
-        print(f"   Timeframe: ~{(df['time'].iloc[1] - df['time'].iloc[0]).seconds // 60} minutos")
+    # Convert time column with proper format
+    df['time'] = pd.to_datetime(df['time'], format='%Y/%m/%d %H:%M')
+    print(f"   Período: {df['time'].min()} a {df['time'].max()}")
+
+    # Calculate timeframe
+    if len(df) > 1:
+        time_diff = (df['time'].iloc[1] - df['time'].iloc[0])
+        minutes = time_diff.total_seconds() / 60
+        print(f"   Timeframe: ~{minutes:.0f} minutos")
+
+    # Convert price columns to float
+    df['open'] = pd.to_numeric(df['open'], errors='coerce')
+    df['high'] = pd.to_numeric(df['high'], errors='coerce')
+    df['low'] = pd.to_numeric(df['low'], errors='coerce')
+    df['close'] = pd.to_numeric(df['close'], errors='coerce')
+
+    # Drop any rows with NaN values
+    df = df.dropna()
+
+    # Add volume column if missing (required by some strategies)
+    if 'volume' not in df.columns:
+        print("   ⚠️ Columna 'volume' no encontrada - generando volumen sintético")
+        # Generate synthetic volume based on price movement
+        df['volume'] = np.abs(df['close'] - df['open']) * 100 + np.random.randint(100, 1000, len(df))
 
     print(f"   Columnas: {', '.join(df.columns)}")
     print(f"   Precio promedio: €{df['close'].mean():.2f}")
     print(f"   Rango: €{df['close'].min():.2f} - €{df['close'].max():.2f}")
+    print(f"   Datos finales después de limpieza: {len(df)} barras")
 
 except Exception as e:
     print(f"❌ Error cargando datos: {e}")
+    import traceback
+    traceback.print_exc()
     exit(1)
 
 print("\n" + "="*80)
