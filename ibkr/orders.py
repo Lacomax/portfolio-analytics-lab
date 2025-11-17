@@ -1,0 +1,534 @@
+#!/usr/bin/env python3
+"""
+ORDER MANAGER - Interactive Brokers Order Management
+=====================================================
+Gestión profesional de órdenes con IB
+
+Features:
+- Market, Limit, Stop, Stop-Limit orders
+- Bracket orders (con SL y TP automáticos)
+- Trailing stop orders
+- Order status tracking
+- Modificación y cancelación de órdenes
+- Validación de órdenes antes de enviar
+
+Requires:
+    pip install ib-async
+"""
+
+from typing import Optional, Dict, List, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+import logging
+
+try:
+    from ib_async import IB, Contract, Order, MarketOrder, LimitOrder, StopOrder
+    from ib_async import Trade, OrderStatus
+    IB_ASYNC_AVAILABLE = True
+except ImportError:
+    IB_ASYNC_AVAILABLE = False
+
+
+logger = logging.getLogger(__name__)
+
+
+class OrderType(Enum):
+    """Tipos de orden"""
+    MARKET = "MKT"
+    LIMIT = "LMT"
+    STOP = "STP"
+    STOP_LIMIT = "STP LMT"
+    TRAILING_STOP = "TRAIL"
+
+
+class OrderSide(Enum):
+    """Lado de la orden"""
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class TimeInForce(Enum):
+    """Time in force"""
+    DAY = "DAY"  # Válida por el día
+    GTC = "GTC"  # Good Till Canceled
+    IOC = "IOC"  # Immediate or Cancel
+    GTD = "GTD"  # Good Till Date
+    FOK = "FOK"  # Fill or Kill
+
+
+@dataclass
+class OrderRequest:
+    """
+    Request para crear una orden
+
+    Example:
+        order_req = OrderRequest(
+            contract=contract,
+            action='BUY',
+            quantity=1,
+            order_type=OrderType.LIMIT,
+            limit_price=18500.0,
+            stop_loss=18450.0,
+            take_profit=18600.0
+        )
+    """
+    contract: any  # Contract object
+    action: str  # 'BUY' o 'SELL'
+    quantity: float
+    order_type: OrderType = OrderType.MARKET
+    limit_price: Optional[float] = None
+    stop_price: Optional[float] = None
+    trailing_amount: Optional[float] = None
+    time_in_force: TimeInForce = TimeInForce.DAY
+
+    # Bracket order (SL/TP)
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+
+    # Advanced options
+    outside_rth: bool = False  # Permitir fuera de horario regular
+    transmit: bool = True  # Transmitir inmediatamente
+    parent_id: Optional[int] = None  # Para órdenes bracket
+
+
+@dataclass
+class OrderInfo:
+    """Información de una orden"""
+    order_id: int
+    contract: any
+    action: str
+    quantity: float
+    order_type: str
+    limit_price: Optional[float]
+    stop_price: Optional[float]
+    status: str
+    filled_quantity: float
+    remaining_quantity: float
+    avg_fill_price: Optional[float]
+    last_fill_price: Optional[float]
+    commission: Optional[float]
+    submit_time: Optional[datetime]
+    fill_time: Optional[datetime]
+
+    def to_dict(self) -> Dict:
+        return {
+            'order_id': self.order_id,
+            'symbol': self.contract.symbol if hasattr(self.contract, 'symbol') else 'Unknown',
+            'action': self.action,
+            'quantity': self.quantity,
+            'order_type': self.order_type,
+            'limit_price': self.limit_price,
+            'stop_price': self.stop_price,
+            'status': self.status,
+            'filled_quantity': self.filled_quantity,
+            'remaining_quantity': self.remaining_quantity,
+            'avg_fill_price': self.avg_fill_price,
+            'last_fill_price': self.last_fill_price,
+            'commission': self.commission,
+            'submit_time': str(self.submit_time) if self.submit_time else None,
+            'fill_time': str(self.fill_time) if self.fill_time else None
+        }
+
+
+class OrderManager:
+    """
+    Gestor de órdenes para Interactive Brokers
+
+    Gestiona el ciclo completo de órdenes:
+    - Creación y validación
+    - Envío a IB
+    - Tracking de estado
+    - Modificación
+    - Cancelación
+    """
+
+    def __init__(self, ib: IB, account_id: str):
+        """
+        Inicializa Order Manager
+
+        Args:
+            ib: Instancia de IB conectada
+            account_id: ID de cuenta
+        """
+        if not IB_ASYNC_AVAILABLE:
+            raise ImportError("ib-async is required")
+
+        self.ib = ib
+        self.account_id = account_id
+
+        # Tracking de órdenes
+        self.active_orders: Dict[int, Trade] = {}  # order_id -> Trade
+        self.completed_orders: List[Trade] = []
+
+        # Callbacks
+        self.on_order_filled: Optional[Callable] = None
+        self.on_order_cancelled: Optional[Callable] = None
+        self.on_order_error: Optional[Callable] = None
+
+        logger.info(f"OrderManager initialized for account {account_id}")
+
+    def create_order(self, order_request: OrderRequest) -> Optional[int]:
+        """
+        Crea y envía una orden a IB
+
+        Args:
+            order_request: OrderRequest con detalles de la orden
+
+        Returns:
+            Order ID si exitoso, None si falla
+        """
+        try:
+            # Validar request
+            if not self._validate_order_request(order_request):
+                logger.error("Order request validation failed")
+                return None
+
+            # Crear orden según tipo
+            if order_request.order_type == OrderType.MARKET:
+                order = MarketOrder(
+                    action=order_request.action,
+                    totalQuantity=order_request.quantity
+                )
+
+            elif order_request.order_type == OrderType.LIMIT:
+                if order_request.limit_price is None:
+                    logger.error("Limit price required for LIMIT order")
+                    return None
+
+                order = LimitOrder(
+                    action=order_request.action,
+                    totalQuantity=order_request.quantity,
+                    lmtPrice=order_request.limit_price
+                )
+
+            elif order_request.order_type == OrderType.STOP:
+                if order_request.stop_price is None:
+                    logger.error("Stop price required for STOP order")
+                    return None
+
+                order = StopOrder(
+                    action=order_request.action,
+                    totalQuantity=order_request.quantity,
+                    stopPrice=order_request.stop_price
+                )
+
+            elif order_request.order_type == OrderType.TRAILING_STOP:
+                if order_request.trailing_amount is None:
+                    logger.error("Trailing amount required for TRAILING_STOP")
+                    return None
+
+                order = Order()
+                order.action = order_request.action
+                order.totalQuantity = order_request.quantity
+                order.orderType = "TRAIL"
+                order.trailStopPrice = order_request.trailing_amount
+
+            else:
+                logger.error(f"Unsupported order type: {order_request.order_type}")
+                return None
+
+            # Configurar opciones comunes
+            order.tif = order_request.time_in_force.value
+            order.outsideRth = order_request.outside_rth
+            order.transmit = order_request.transmit
+
+            # Si tiene bracket orders (SL/TP), crear órdenes adicionales
+            if order_request.stop_loss or order_request.take_profit:
+                bracket_orders = self._create_bracket_orders(order_request, order)
+                for bracket_order in bracket_orders:
+                    trade = self.ib.placeOrder(order_request.contract, bracket_order)
+                    self.active_orders[trade.order.orderId] = trade
+                    logger.info(f"Bracket order placed: ID={trade.order.orderId}")
+
+            # Enviar orden principal
+            trade = self.ib.placeOrder(order_request.contract, order)
+
+            # Guardar en tracking
+            order_id = trade.order.orderId
+            self.active_orders[order_id] = trade
+
+            logger.info(f"✅ Order placed: ID={order_id}, {order_request.action} {order_request.quantity} {order_request.contract.symbol}")
+
+            return order_id
+
+        except Exception as e:
+            logger.error(f"❌ Error placing order: {e}")
+            return None
+
+    def _create_bracket_orders(self, order_request: OrderRequest, parent_order: Order) -> List[Order]:
+        """
+        Crea órdenes bracket (Stop Loss y Take Profit)
+
+        Returns:
+            Lista de órdenes bracket
+        """
+        bracket_orders = []
+
+        # Determinar acción opuesta
+        opposite_action = 'SELL' if order_request.action == 'BUY' else 'BUY'
+
+        # Stop Loss
+        if order_request.stop_loss:
+            sl_order = StopOrder(
+                action=opposite_action,
+                totalQuantity=order_request.quantity,
+                stopPrice=order_request.stop_loss
+            )
+            sl_order.parentId = parent_order.orderId
+            sl_order.transmit = False
+            bracket_orders.append(sl_order)
+
+        # Take Profit
+        if order_request.take_profit:
+            tp_order = LimitOrder(
+                action=opposite_action,
+                totalQuantity=order_request.quantity,
+                lmtPrice=order_request.take_profit
+            )
+            tp_order.parentId = parent_order.orderId
+            tp_order.transmit = True  # Última orden transmite todas
+            bracket_orders.append(tp_order)
+
+        return bracket_orders
+
+    def _validate_order_request(self, order_request: OrderRequest) -> bool:
+        """
+        Valida un order request antes de enviar
+
+        Returns:
+            True si válido, False si no
+        """
+        # Validar cantidad
+        if order_request.quantity <= 0:
+            logger.error(f"Invalid quantity: {order_request.quantity}")
+            return False
+
+        # Validar acción
+        if order_request.action not in ['BUY', 'SELL']:
+            logger.error(f"Invalid action: {order_request.action}")
+            return False
+
+        # Validar limit price si es orden LIMIT
+        if order_request.order_type == OrderType.LIMIT and not order_request.limit_price:
+            logger.error("Limit price required for LIMIT order")
+            return False
+
+        # Validar stop price si es orden STOP
+        if order_request.order_type == OrderType.STOP and not order_request.stop_price:
+            logger.error("Stop price required for STOP order")
+            return False
+
+        # Validar trailing amount si es TRAILING_STOP
+        if order_request.order_type == OrderType.TRAILING_STOP and not order_request.trailing_amount:
+            logger.error("Trailing amount required for TRAILING_STOP")
+            return False
+
+        return True
+
+    def cancel_order(self, order_id: int) -> bool:
+        """
+        Cancela una orden
+
+        Args:
+            order_id: ID de la orden a cancelar
+
+        Returns:
+            True si cancelación exitosa
+        """
+        try:
+            if order_id not in self.active_orders:
+                logger.warning(f"Order {order_id} not found in active orders")
+                return False
+
+            trade = self.active_orders[order_id]
+            self.ib.cancelOrder(trade.order)
+
+            logger.info(f"✅ Order {order_id} cancelled")
+            return True
+
+        except Exception as e:
+            logger.error(f"❌ Error cancelling order {order_id}: {e}")
+            return False
+
+    def modify_order(self, order_id: int, new_quantity: Optional[float] = None,
+                    new_limit_price: Optional[float] = None,
+                    new_stop_price: Optional[float] = None) -> bool:
+        """
+        Modifica una orden existente
+
+        Args:
+            order_id: ID de la orden
+            new_quantity: Nueva cantidad (opcional)
+            new_limit_price: Nuevo precio límite (opcional)
+            new_stop_price: Nuevo precio stop (opcional)
+
+        Returns:
+            True si modificación exitosa
+        """
+        try:
+            if order_id not in self.active_orders:
+                logger.warning(f"Order {order_id} not found")
+                return False
+
+            trade = self.active_orders[order_id]
+            order = trade.order
+
+            # Modificar parámetros
+            if new_quantity is not None:
+                order.totalQuantity = new_quantity
+
+            if new_limit_price is not None:
+                order.lmtPrice = new_limit_price
+
+            if new_stop_price is not None:
+                order.auxPrice = new_stop_price
+
+            # Re-enviar orden modificada
+            self.ib.placeOrder(trade.contract, order)
+
+            logger.info(f"✅ Order {order_id} modified")
+            return True
+
+        except Exception as e:
+            logger.error(f"❌ Error modifying order {order_id}: {e}")
+            return False
+
+    def get_order_status(self, order_id: int) -> Optional[OrderInfo]:
+        """
+        Obtiene el estado de una orden
+
+        Args:
+            order_id: ID de la orden
+
+        Returns:
+            OrderInfo con información de la orden
+        """
+        trade = self.active_orders.get(order_id)
+        if not trade:
+            # Buscar en órdenes completadas
+            for completed_trade in self.completed_orders:
+                if completed_trade.order.orderId == order_id:
+                    trade = completed_trade
+                    break
+
+        if not trade:
+            logger.warning(f"Order {order_id} not found")
+            return None
+
+        # Crear OrderInfo
+        order_info = OrderInfo(
+            order_id=trade.order.orderId,
+            contract=trade.contract,
+            action=trade.order.action,
+            quantity=trade.order.totalQuantity,
+            order_type=trade.order.orderType,
+            limit_price=trade.order.lmtPrice if hasattr(trade.order, 'lmtPrice') else None,
+            stop_price=trade.order.auxPrice if hasattr(trade.order, 'auxPrice') else None,
+            status=trade.orderStatus.status,
+            filled_quantity=trade.orderStatus.filled,
+            remaining_quantity=trade.orderStatus.remaining,
+            avg_fill_price=trade.orderStatus.avgFillPrice if trade.orderStatus.avgFillPrice > 0 else None,
+            last_fill_price=trade.orderStatus.lastFillPrice if hasattr(trade.orderStatus, 'lastFillPrice') else None,
+            commission=sum([fill.commissionReport.commission for fill in trade.fills if fill.commissionReport]) if trade.fills else None,
+            submit_time=None,  # TODO: Extract from trade log
+            fill_time=None
+        )
+
+        return order_info
+
+    def get_all_active_orders(self) -> List[OrderInfo]:
+        """
+        Obtiene todas las órdenes activas
+
+        Returns:
+            Lista de OrderInfo
+        """
+        result = []
+        for order_id in list(self.active_orders.keys()):
+            order_info = self.get_order_status(order_id)
+            if order_info:
+                result.append(order_info)
+
+        return result
+
+    def cancel_all_orders(self) -> int:
+        """
+        Cancela todas las órdenes activas
+
+        Returns:
+            Número de órdenes canceladas
+        """
+        count = 0
+        for order_id in list(self.active_orders.keys()):
+            if self.cancel_order(order_id):
+                count += 1
+
+        logger.info(f"✅ Cancelled {count} orders")
+        return count
+
+    def __repr__(self):
+        return f"OrderManager(account={self.account_id}, active_orders={len(self.active_orders)})"
+
+
+# ==============================================================================
+# EJEMPLO DE USO
+# ==============================================================================
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s | %(levelname)-8s | %(message)s'
+    )
+
+    print("="*70)
+    print("ORDER MANAGER - Example")
+    print("="*70)
+
+    if not IB_ASYNC_AVAILABLE:
+        print("\n❌ ib-async not installed")
+        print("   Install with: pip install ib-async")
+        exit(1)
+
+    print("\n📝 OrderRequest example:")
+    print("""
+    from ibkr.connector import IBKRConnector
+    from ibkr.orders import OrderManager, OrderRequest, OrderType
+
+    # Connect to IB
+    connector = IBKRConnector(host='127.0.0.1', port=7497)
+    connector.connect()
+
+    # Create order manager
+    order_mgr = OrderManager(connector.ib, connector.account_id)
+
+    # Create contract
+    contract = connector.create_contract('FDAX', 'FUT', 'EUREX', 'EUR')
+
+    # Create order request with bracket (SL/TP)
+    order_req = OrderRequest(
+        contract=contract,
+        action='BUY',
+        quantity=1,
+        order_type=OrderType.LIMIT,
+        limit_price=18500.0,
+        stop_loss=18450.0,  # SL 50 points below
+        take_profit=18600.0  # TP 100 points above
+    )
+
+    # Place order
+    order_id = order_mgr.create_order(order_req)
+    print(f"Order placed: {order_id}")
+
+    # Check status
+    status = order_mgr.get_order_status(order_id)
+    print(f"Status: {status.status}")
+
+    # Modify order (if needed)
+    order_mgr.modify_order(order_id, new_limit_price=18505.0)
+
+    # Cancel order (if needed)
+    order_mgr.cancel_order(order_id)
+    """)
+
+    print("\n" + "="*70)
