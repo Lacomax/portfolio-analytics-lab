@@ -1,0 +1,175 @@
+# =============================================================================
+# AUTONOMOUS TRADING CONFIGURATION
+# =============================================================================
+# Configuration for autonomous trading with Claude
+# Inspired by Claude_Prophet (Reddit experiment: 7.6% vs market 4.52%)
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Trading Strategy
+# -----------------------------------------------------------------------------
+trading:
+  strategy: mean_reversion
+  symbols:
+    - SPY
+    - QQQ
+    - IWM
+
+  # Risk Management (NEVER VIOLATE)
+  risk_management:
+    max_position_pct: 0.20        # Max 20% portfolio per position
+    max_positions: 3              # Max 3 concurrent positions
+    target_gain_pct: 0.12         # Target: +12% gain per trade
+    stop_loss_pct: 0.08           # Stop loss: -8% per trade
+    max_daily_loss_pct: 0.05      # Circuit breaker: -5% daily loss
+    trail_stop_activation_pct: 0.05  # Activate trailing stop at +5%
+
+  # Timing
+  timing:
+    check_interval_seconds: 300   # 5 minutes between market checks
+    position_review_interval_seconds: 1800  # 30 minutes for position review
+    market_start_buffer_minutes: 15  # Avoid first 15 minutes
+    market_end_buffer_minutes: 15    # Avoid last 15 minutes
+
+  # Market Hours (US Eastern)
+  market_hours:
+    open: "09:30"
+    close: "16:00"
+    timezone: "America/New_York"
+
+# -----------------------------------------------------------------------------
+# Memory System
+# -----------------------------------------------------------------------------
+memory:
+  db_path: "data/trade_memory.db"
+  similarity_threshold: 0.7      # Min similarity for relevant setups
+  lookback_trades: 1000          # How many trades to search
+  min_similar_trades: 3          # Minimum similar trades for recommendation
+
+  # Memory feedback settings
+  feedback:
+    save_skipped_trades: true    # Important for learning
+    save_market_conditions: true
+    conditions_log_interval: 60  # Seconds between condition logs
+
+# -----------------------------------------------------------------------------
+# AI Models
+# -----------------------------------------------------------------------------
+models:
+  primary: "claude-opus-4-5-20251101"
+  fallback: "claude-sonnet-4-5-20251120"
+  max_tokens: 4096
+  temperature: 0.7
+
+# -----------------------------------------------------------------------------
+# Broker Configuration
+# -----------------------------------------------------------------------------
+broker:
+  provider: "ibkr"               # ibkr, alpaca, paper
+  paper_trading: true            # IMPORTANT: Start with paper trading
+
+  # Interactive Brokers settings
+  ibkr:
+    host: "127.0.0.1"
+    port: 7497                   # 7497=paper TWS, 4002=Gateway paper
+    client_id: 1
+    timeout: 30
+
+# -----------------------------------------------------------------------------
+# Strategies Configuration
+# -----------------------------------------------------------------------------
+strategies:
+  mean_reversion:
+    enabled: true
+    description: "Buy oversold, sell overbought with RSI and VWAP"
+    entry_rules: |
+      - RSI < 35 (oversold) AND price below VWAP → BUY
+      - RSI > 65 (overbought) AND price above VWAP → SHORT
+      - Volume ratio > 1.2x confirms signal
+      - Bollinger position < 0.2 → BUY
+      - Bollinger position > 0.8 → SHORT
+    params:
+      rsi_oversold: 35
+      rsi_overbought: 65
+      volume_threshold: 1.2
+      bb_lower_threshold: 0.2
+      bb_upper_threshold: 0.8
+
+  momentum:
+    enabled: true
+    description: "Trade breakouts with momentum confirmation"
+    entry_rules: |
+      - Price breaks 20-period high with 1.5x volume → BUY
+      - Price breaks 20-period low with 1.5x volume → SHORT
+      - MACD histogram confirms direction
+    params:
+      breakout_period: 20
+      volume_multiplier: 1.5
+
+  scalping:
+    enabled: false
+    description: "Quick scalps on strong signals"
+    entry_rules: |
+      - STRONG_BUY signal → BUY
+      - STRONG_SELL signal → SHORT
+      - Quick exit: 2-3% target
+    params:
+      target_pct: 0.03
+      stop_pct: 0.015
+      max_hold_minutes: 60
+
+# -----------------------------------------------------------------------------
+# Notifications
+# -----------------------------------------------------------------------------
+notifications:
+  telegram:
+    enabled: false
+    token: ""
+    chat_id: ""
+
+  signals: true
+  trades: true
+  daily_report: true
+  errors: true
+
+# -----------------------------------------------------------------------------
+# Logging
+# -----------------------------------------------------------------------------
+logging:
+  level: "INFO"
+  dir: "logs"
+  files:
+    main: "trading.log"
+    trades: "trades.log"
+    errors: "errors.log"
+  rotation: "100 MB"
+  retention: "30 days"
+
+# -----------------------------------------------------------------------------
+# Session Defaults
+# -----------------------------------------------------------------------------
+session:
+  default_end_time: "16:01"
+  default_capital: 100000.0
+  auto_close_positions_at_end: false
+  save_session_summary: true
+  summary_dir: "results/sessions"
+
+# -----------------------------------------------------------------------------
+# Circuit Breakers (AUTOMATIC STOPS)
+# -----------------------------------------------------------------------------
+circuit_breakers:
+  max_daily_loss_pct: 0.05       # Stop if daily loss > 5%
+  max_consecutive_losses: 3      # Pause after 3 losses in a row
+  max_position_loss_pct: 0.08    # Exit position if loss > 8%
+  cool_down_minutes: 30          # Wait time after circuit breaker
+
+# -----------------------------------------------------------------------------
+# Performance Targets (Based on Claude_Prophet)
+# -----------------------------------------------------------------------------
+targets:
+  monthly_return_pct: 5.0        # Target: >5% monthly
+  max_drawdown_pct: 15.0         # Max acceptable drawdown
+  win_rate_pct: 55.0             # Target win rate
+  profit_factor: 1.5             # Target profit factor
+  sharpe_ratio: 1.5              # Target Sharpe ratio

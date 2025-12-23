@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""
+Autonomous Trader
+=================
+Autonomous trading system using Claude Opus 4.5 with MCP tools.
+
+Inspired by Claude_Prophet's architecture:
+- Runs autonomously until market close
+- Uses MCP tools for efficient operation
+- Memory feedback loop for learning
+- Circuit breakers for risk management
+
+Reference: https://github.com/JakeNesler/Claude_Prophet
+"""
+
+import asyncio
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Tuple
+from dataclasses import dataclass, asdict
+
+try:
+    import anthropic
+    ANTHROPIC_AVAILABLE = True
+except ImportError:
+    ANTHROPIC_AVAILABLE = False
+    print("WARNING: anthropic not installed. Install with: pip install anthropic")
+
+from src.mcp_server import TradingMCPServer, RiskLimits
+from src.memory import TradeMemoryManager
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TradingStrategy:
+    """Trading strategy configuration"""
+    name: str
+    entry_rules: str
+    symbols: List[str]
+    target_pct: float = 0.12
+    stop_loss_pct: float = 0.08
+    max_position_pct: float = 0.20
+    max_positions: int = 3
+    check_interval_seconds: int = 300
+
+
+@dataclass
+class SessionConfig:
+    """Trading session configuration"""
+    strategy: TradingStrategy
+    initial_capital: float = 100000.0
+    max_daily_loss_pct: float = 0.05
+    end_time: str = "16:01"
+    model: str = "claude-opus-4-5-20251101"
+    paper_trading: bool = True
+
+
+@dataclass
+class SessionSummary:
+    """Summary of a completed trading session"""
+    session_id: str
+    start_time: datetime
+    end_time: datetime
+    initial_value: float
+    final_value: float
+    total_pnl: float
+    total_pnl_pct: float
+    total_trades: int
+    winning_trades: int
+    losing_trades: int
+    win_rate: float
+    stop_reason: str
+    status: str
+
+
+class AutonomousTrader:
+    """
+    Autonomous trading agent powered by Claude.
+
+    Features:
+    - Runs continuously until market close or circuit breaker
+    - Uses MCP tools for efficient trading operations
+    - Memory feedback loop for improved decisions
+    - Comprehensive risk management
+    """
+
+    def __init__(
+        self,
+        anthropic_api_key: Optional[str] = None,
+        broker_client: Any = None,
+        memory_db_path: str = "data/trade_memory.db",
+        prompts_dir: str = "prompts",
+        paper_trading: bool = True
+    ):
+        """
+        Initialize the autonomous trader.
+
+        Args:
+            anthropic_api_key: Anthropic API key (or from ANTHROPIC_API_KEY env)
+            broker_client: Broker client for order execution
+            memory_db_path: Path to trade memory database
+            prompts_dir: Directory containing prompt templates
+            paper_trading: Whether in paper trading mode
+        """
+        if not ANTHROPIC_AVAILABLE:
+            raise ImportError("anthropic package required. Install: pip install anthropic")
+
+        self.api_key = anthropic_api_key or os.getenv("ANTHROPIC_API_KEY")
+        if not self.api_key:
+            raise ValueError("Anthropic API key required")
+
+        self.client = anthropic.Anthropic(api_key=self.api_key)
+        self.broker_client = broker_client
+        self.prompts_dir = Path(prompts_dir)
+        self.paper_trading = paper_trading
+
+        # Initialize MCP server
+        self.mcp_server = TradingMCPServer(
+            broker_client=broker_client,
+            memory_db_path=memory_db_path,
+            paper_trading=paper_trading
+        )
+
+        # Session state
+        self.session_id: Optional[str] = None
+        self.running: bool = False
+        self.conversation_history: List[Dict] = []
+        self.token_usage: Dict[str, int] = {"input": 0, "output": 0}
+
+        logger.info(f"AutonomousTrader initialized (paper={paper_trading})")
+
+    async def run_trading_session(
+        self,
+        config: SessionConfig
+    ) -> SessionSummary:
+        """
+        Run an autonomous trading session.
+
+        Args:
+            config: Session configuration
+
+        Returns:
+            SessionSummary with results
+        """
+        # Generate session ID
+        self.session_id = f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+        start_time = datetime.now()
+
+        logger.info(f"Starting autonomous trading session: {self.session_id}")
+        logger.info(f"Strategy: {config.strategy.name}")
+        logger.info(f"Symbols: {config.strategy.symbols}")
+        logger.info(f"Capital: ${config.initial_capital:,.2f}")
+
+        # Start MCP server session
+        self.mcp_server.start_session(
+            session_id=self.session_id,
+            strategy=config.strategy.name,
+            symbols=config.strategy.symbols,
+            initial_capital=config.initial_capital
+        )
+
+        # Load and prepare prompt
+        system_prompt = self._prepare_system_prompt(config)
+        user_prompt = self._prepare_user_prompt(config)
+
+        # Initialize conversation
+        self.conversation_history = []
+        self.running = True
+        stop_reason = "COMPLETED"
+
+        try:
+            # Main trading loop
+            while self.running:
+                # Check if we should stop
+                should_stop, reason = self._check_should_stop(config)
+                if should_stop:
+                    stop_reason = reason
+                    logger.info(f"Stopping session: {reason}")
+                    break
+
+                # Send message to Claude
+                response = await self._send_message(
+                    system_prompt=system_prompt,
+                    model=config.model
+                )
+
+                # Process response
+                await self._process_response(response)
+
+                # Check for tool use in response
+                if not self._has_pending_tool_calls(response):
+                    # No tool calls, wait before next iteration
+                    await asyncio.sleep(1)
+
+        except KeyboardInterrupt:
+            stop_reason = "USER_INTERRUPTED"
+            logger.info("Session interrupted by user")
+
+        except Exception as e:
+            stop_reason = f"ERROR: {str(e)}"
+            logger.error(f"Session error: {e}")
+
+        finally:
+            self.running = False
+
+        # End session
+        end_time = datetime.now()
+        portfolio_status = await self.mcp_server.get_portfolio_status()
+
+        self.mcp_server.end_session(
+            status="COMPLETED" if "ERROR" not in stop_reason else "ERROR",
+            reason=stop_reason
+        )
+
+        # Generate summary
+        initial_value = config.initial_capital
+        final_value = portfolio_status["total_value"]
+        total_pnl = final_value - initial_value
+        total_pnl_pct = (total_pnl / initial_value) * 100
+
+        # Get trade statistics from memory
+        stats = self.mcp_server.memory_manager.get_success_rate(days_lookback=1)
+
+        summary = SessionSummary(
+            session_id=self.session_id,
+            start_time=start_time,
+            end_time=end_time,
+            initial_value=initial_value,
+            final_value=final_value,
+            total_pnl=total_pnl,
+            total_pnl_pct=total_pnl_pct,
+            total_trades=stats.total_trades,
+            winning_trades=stats.winning_trades,
+            losing_trades=stats.losing_trades,
+            win_rate=stats.win_rate,
+            stop_reason=stop_reason,
+            status="COMPLETED" if "ERROR" not in stop_reason else "ERROR"
+        )
+
+        logger.info(f"Session {self.session_id} completed:")
+        logger.info(f"  P&L: ${total_pnl:+,.2f} ({total_pnl_pct:+.2f}%)")
+        logger.info(f"  Trades: {stats.total_trades} (Win rate: {stats.win_rate:.1%})")
+        logger.info(f"  Stop reason: {stop_reason}")
+
+        return summary
+
+    def _prepare_system_prompt(self, config: SessionConfig) -> str:
+        """Prepare system prompt from template"""
+        template_path = self.prompts_dir / "autonomous_trading.md"
+
+        if template_path.exists():
+            with open(template_path, 'r') as f:
+                template = f.read()
+        else:
+            # Use inline template if file not found
+            template = self._get_default_template()
+
+        # Replace variables
+        now = datetime.now()
+        max_loss = config.initial_capital * config.max_daily_loss_pct
+
+        replacements = {
+            "{{DATE}}": now.strftime("%Y-%m-%d"),
+            "{{START_TIME}}": now.strftime("%H:%M"),
+            "{{END_TIME}}": config.end_time,
+            "{{MODEL}}": config.model.replace("claude-", "").replace("-20251101", ""),
+            "{{STRATEGY_NAME}}": config.strategy.name,
+            "{{ENTRY_RULES}}": config.strategy.entry_rules,
+            "{{TARGET_PCT}}": str(int(config.strategy.target_pct * 100)),
+            "{{STOP_LOSS_PCT}}": str(int(config.strategy.stop_loss_pct * 100)),
+            "{{MAX_POSITION_PCT}}": str(int(config.strategy.max_position_pct * 100)),
+            "{{MAX_POSITIONS}}": str(config.strategy.max_positions),
+            "{{SYMBOLS}}": json.dumps(config.strategy.symbols),
+            "{{PORTFOLIO_VALUE}}": f"{config.initial_capital:,.0f}",
+            "{{MAX_LOSS}}": f"{max_loss:,.0f}",
+            "{{MAX_DAILY_LOSS_PCT}}": str(int(config.max_daily_loss_pct * 100))
+        }
+
+        prompt = template
+        for key, value in replacements.items():
+            prompt = prompt.replace(key, value)
+
+        return prompt
+
+    def _prepare_user_prompt(self, config: SessionConfig) -> str:
+        """Prepare initial user prompt"""
+        return f"""Begin autonomous trading session.
+
+Strategy: {config.strategy.name}
+Symbols: {', '.join(config.strategy.symbols)}
+Capital: ${config.initial_capital:,.2f}
+End time: {config.end_time}
+
+Start by checking current time and market status, then get market snapshots for your symbols.
+Work continuously until end time or circuit breaker."""
+
+    def _get_default_template(self) -> str:
+        """Get default prompt template if file not found"""
+        return """# AUTONOMOUS TRADING SESSION
+
+You are an autonomous trading agent. Your mission: maximize returns while managing risk.
+
+## AVAILABLE TOOLS
+1. wait_and_check_time(seconds) - Pause and check time
+2. get_market_snapshot(symbols) - Get market data
+3. find_similar_historical_setups(conditions, reasoning) - Query memory
+4. execute_trade(symbol, action, quantity, reasoning) - Place trades
+5. get_portfolio_status() - Check portfolio
+6. save_decision_to_memory(symbol, action, reasoning) - Record decisions
+
+## STRATEGY: {{STRATEGY_NAME}}
+Entry Rules: {{ENTRY_RULES}}
+Target: {{TARGET_PCT}}%
+Stop Loss: {{STOP_LOSS_PCT}}%
+
+## SYMBOLS: {{SYMBOLS}}
+
+## RISK LIMITS
+- Max {{MAX_POSITION_PCT}}% per position
+- Max {{MAX_POSITIONS}} positions
+- Max daily loss: {{MAX_DAILY_LOSS_PCT}}%
+
+Begin trading. Use wait_and_check_time(300) between checks.
+Stop at {{END_TIME}} or if circuit breaker triggers."""
+
+    async def _send_message(
+        self,
+        system_prompt: str,
+        model: str
+    ) -> Any:
+        """Send message to Claude and get response"""
+        # Build messages
+        messages = self.conversation_history.copy()
+
+        if not messages:
+            messages.append({
+                "role": "user",
+                "content": "Begin autonomous trading. Check time and market status first."
+            })
+
+        # Get tools
+        tools = self._convert_tools_to_anthropic_format()
+
+        # Send to Claude
+        response = self.client.messages.create(
+            model=model,
+            max_tokens=4096,
+            system=system_prompt,
+            messages=messages,
+            tools=tools
+        )
+
+        # Track token usage
+        self.token_usage["input"] += response.usage.input_tokens
+        self.token_usage["output"] += response.usage.output_tokens
+
+        return response
+
+    async def _process_response(self, response: Any):
+        """Process Claude's response and handle tool calls"""
+        # Add assistant message to history
+        assistant_message = {"role": "assistant", "content": []}
+
+        for block in response.content:
+            if block.type == "text":
+                assistant_message["content"].append({
+                    "type": "text",
+                    "text": block.text
+                })
+                # Log Claude's text output
+                if block.text.strip():
+                    logger.info(f"Claude: {block.text[:200]}...")
+
+            elif block.type == "tool_use":
+                assistant_message["content"].append({
+                    "type": "tool_use",
+                    "id": block.id,
+                    "name": block.name,
+                    "input": block.input
+                })
+
+                # Execute tool
+                logger.info(f"Tool call: {block.name}({json.dumps(block.input)[:100]}...)")
+                result = await self.mcp_server.execute_tool(block.name, block.input)
+                logger.info(f"Tool result: {json.dumps(result)[:200]}...")
+
+                # Add tool result to conversation
+                self.conversation_history.append(assistant_message)
+                self.conversation_history.append({
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": json.dumps(result)
+                    }]
+                })
+
+                # Clear assistant message for next iteration
+                assistant_message = {"role": "assistant", "content": []}
+
+        # Add final assistant message if it has content
+        if assistant_message["content"]:
+            self.conversation_history.append(assistant_message)
+
+        # Check for stop condition in response
+        if response.stop_reason == "end_turn":
+            # Claude finished its turn, continue loop
+            pass
+
+    def _has_pending_tool_calls(self, response: Any) -> bool:
+        """Check if response has tool calls"""
+        for block in response.content:
+            if block.type == "tool_use":
+                return True
+        return False
+
+    def _convert_tools_to_anthropic_format(self) -> List[Dict]:
+        """Convert MCP tools to Anthropic format"""
+        return self.mcp_server.get_tools()
+
+    def _check_should_stop(self, config: SessionConfig) -> Tuple[bool, str]:
+        """Check if trading should stop"""
+        now = datetime.now()
+
+        # Check end time
+        end_hour, end_minute = map(int, config.end_time.split(":"))
+        end_time = now.replace(hour=end_hour, minute=end_minute, second=0)
+
+        if now >= end_time:
+            return True, "END_TIME_REACHED"
+
+        # Check market status
+        market_status = self.mcp_server._get_market_status(now)
+        if market_status in ["CLOSED_WEEKEND", "POST_MARKET"]:
+            return True, f"MARKET_{market_status}"
+
+        # Check daily loss limit
+        daily_loss_pct = abs(self.mcp_server.daily_pnl) / self.mcp_server.portfolio_value
+        if self.mcp_server.daily_pnl < 0 and daily_loss_pct >= config.max_daily_loss_pct:
+            return True, f"DAILY_LOSS_LIMIT ({daily_loss_pct*100:.1f}%)"
+
+        # Check consecutive losses circuit breaker
+        if self.mcp_server.consecutive_losses >= 3:
+            # Log but don't stop - let Claude decide
+            logger.warning("Circuit breaker: 3 consecutive losses")
+
+        return False, ""
+
+    def stop(self):
+        """Stop the trading session"""
+        self.running = False
+        logger.info("Stop requested")
+
+
+# ============================================================================
+# Predefined Strategies
+# ============================================================================
+
+MEAN_REVERSION_STRATEGY = TradingStrategy(
+    name="Mean Reversion",
+    entry_rules="""
+- RSI < 35 (oversold) AND price below VWAP → BUY
+- RSI > 65 (overbought) AND price above VWAP → SHORT
+- Volume ratio > 1.2x average confirms the signal
+- Bollinger position < 0.2 (near lower band) → BUY
+- Bollinger position > 0.8 (near upper band) → SHORT
+""",
+    symbols=["SPY", "QQQ", "IWM"],
+    target_pct=0.10,
+    stop_loss_pct=0.06,
+    max_position_pct=0.20,
+    max_positions=3
+)
+
+MOMENTUM_STRATEGY = TradingStrategy(
+    name="Momentum Breakout",
+    entry_rules="""
+- Price breaks above 20-period high with volume 1.5x average → BUY
+- Price breaks below 20-period low with volume 1.5x average → SHORT
+- MACD histogram increasing → confirms momentum
+- RSI 50-70 for longs, 30-50 for shorts (not extreme)
+""",
+    symbols=["SPY", "QQQ", "NVDA", "AMD"],
+    target_pct=0.15,
+    stop_loss_pct=0.08,
+    max_position_pct=0.15,
+    max_positions=3
+)
+
+SCALPING_STRATEGY = TradingStrategy(
+    name="Quick Scalp",
+    entry_rules="""
+- STRONG_BUY signal from snapshot → BUY
+- STRONG_SELL signal from snapshot → SHORT
+- Quick exit: target 2-3%, stop 1.5%
+- Hold time: 15-60 minutes max
+- Only trade high-volume stocks
+""",
+    symbols=["SPY", "QQQ", "AAPL", "TSLA"],
+    target_pct=0.03,
+    stop_loss_pct=0.015,
+    max_position_pct=0.25,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
+
+# ============================================================================
+# Main Entry Point
+# ============================================================================
+
+async def main():
+    """Example usage of AutonomousTrader"""
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s | %(levelname)-8s | %(message)s'
+    )
+
+    print("=" * 70)
+    print("Autonomous Trader - Demo")
+    print("=" * 70)
+
+    # Check for API key
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        print("\nNo ANTHROPIC_API_KEY found in environment.")
+        print("Set it with: export ANTHROPIC_API_KEY=your-key")
+        print("\nRunning in demo mode (simulated)...")
+
+        # Demo without actual API calls
+        from src.mcp_server import TradingMCPServer
+
+        server = TradingMCPServer(paper_trading=True)
+        server.start_session("demo", "mean_reversion", ["SPY", "QQQ"], 100000)
+
+        print("\nSimulating trading session...")
+        result = await server.get_market_snapshot(["SPY", "QQQ"])
+        print(f"Market snapshot: {json.dumps(result, indent=2)}")
+
+        result = await server.execute_trade(
+            symbol="SPY",
+            action="BUY",
+            quantity=50,
+            reasoning="Demo trade - RSI oversold"
+        )
+        print(f"Trade executed: {json.dumps(result, indent=2)}")
+
+        result = await server.get_portfolio_status()
+        print(f"Portfolio: {json.dumps(result, indent=2)}")
+
+        server.end_session()
+        return
+
+    # Real trading session
+    trader = AutonomousTrader(
+        anthropic_api_key=api_key,
+        paper_trading=True
+    )
+
+    config = SessionConfig(
+        strategy=MEAN_REVERSION_STRATEGY,
+        initial_capital=100000.0,
+        max_daily_loss_pct=0.05,
+        end_time="16:01",
+        model="claude-opus-4-5-20251101",
+        paper_trading=True
+    )
+
+    print(f"\nStarting autonomous trading:")
+    print(f"  Strategy: {config.strategy.name}")
+    print(f"  Symbols: {config.strategy.symbols}")
+    print(f"  Capital: ${config.initial_capital:,.2f}")
+    print(f"  Model: {config.model}")
+    print("\nPress Ctrl+C to stop\n")
+
+    try:
+        summary = await trader.run_trading_session(config)
+
+        print("\n" + "=" * 70)
+        print("SESSION SUMMARY")
+        print("=" * 70)
+        print(f"Session ID: {summary.session_id}")
+        print(f"Duration: {summary.end_time - summary.start_time}")
+        print(f"P&L: ${summary.total_pnl:+,.2f} ({summary.total_pnl_pct:+.2f}%)")
+        print(f"Trades: {summary.total_trades} (Win rate: {summary.win_rate:.1%})")
+        print(f"Status: {summary.status}")
+        print(f"Stop reason: {summary.stop_reason}")
+
+    except KeyboardInterrupt:
+        print("\nSession interrupted by user")
+        trader.stop()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
