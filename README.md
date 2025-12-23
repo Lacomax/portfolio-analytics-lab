@@ -64,6 +64,65 @@ Sistema completo de trading algorítmico con optimización avanzada, métricas p
 
 ---
 
+## 🧠 NEW: Autonomous Trading with Claude (v2.0)
+
+**Inspired by Claude_Prophet - The Reddit experiment that achieved 7.6% returns vs market's 4.52% in one month!**
+
+### What's New
+
+Based on the successful Reddit experiment by user Quiet_Pudding8805, we've added:
+
+#### Vector Database Trade Memory
+- **SQLite-based memory system** stores every trade decision with market context
+- **Vector embeddings** enable similarity search for historical setups
+- **Success rate tracking** by symbol, strategy, and time period
+- Query: "On Dec 5, similar RSI+volume led to +3.2% gain"
+
+#### MCP Server with 6 Trading Tools
+| Tool | Purpose |
+|------|---------|
+| `wait_and_check_time(seconds)` | Token efficiency - pause between checks |
+| `get_market_snapshot(symbols)` | Compact market data with signals |
+| `find_similar_historical_setups()` | Query memory for similar trades |
+| `execute_trade()` | Trading with risk checks |
+| `get_portfolio_status()` | Portfolio summary |
+| `save_decision_to_memory()` | Record decisions (including SKIPs) |
+
+#### Autonomous Trading Engine
+- Runs continuously until market close or circuit breaker
+- Uses Claude Opus 4.5 for decision making
+- Memory feedback loop for learning from past trades
+- Built-in risk management and circuit breakers
+
+### Quick Start - Autonomous Mode
+
+```bash
+# Set your API key
+export ANTHROPIC_API_KEY=your-key
+
+# Run autonomous trading
+python -m src.autonomous_trader
+```
+
+### Key Insights from Claude_Prophet
+
+1. **Token Efficiency**: Use `wait()` tool to pause between market checks
+2. **Memory Matters**: Vector DB helps find similar setups for better decisions
+3. **Both Sides**: Always look for bullish AND bearish setups
+4. **No Emotions**: Claude eliminates emotional trading mistakes
+5. **Paper Trading Warning**: Real slippage will be worse than paper fills
+
+### Performance Target
+
+Based on Claude_Prophet results:
+- **Monthly Return**: >5% (achieved 7.6%)
+- **vs Market**: Beat by >2% (achieved +3.08%)
+- **Max Drawdown**: <15% (achieved ~11%)
+
+Reference: https://github.com/JakeNesler/Claude_Prophet
+
+---
+
 ## 📁 Estructura del Proyecto
 
 ```
@@ -73,6 +132,21 @@ tradebot/
 │   ├── optimizer_engine.py         # Motor de optimización básico
 │   ├── multi_strategy_backtest.py  # Backtest multi-estrategia
 │   └── run_optimization.py         # Script de optimización general
+│
+├── 🤖 AUTONOMOUS TRADING (NEW v2.0)
+│   └── src/
+│       ├── memory/                  # Vector-based trade memory
+│       │   ├── memory_manager.py   # TradeMemoryManager
+│       │   └── schema.sql          # Database schema
+│       ├── mcp_server/             # MCP server with 6 tools
+│       │   └── server.py           # TradingMCPServer
+│       └── autonomous_trader.py    # Autonomous trading engine
+│
+├── 📋 PROMPTS & CONFIG (NEW)
+│   ├── prompts/
+│   │   └── autonomous_trading.md   # Agent prompt template
+│   └── config/
+│       └── trading_config.yaml     # Autonomous trading params
 │
 ├── 🧠 ADVANCED STRATEGIES
 │   └── strategies/
