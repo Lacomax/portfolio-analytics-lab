@@ -81,3 +81,15 @@ nest-asyncio>=1.5.7
 # black>=22.0.0  # Code formatting
 # flake8>=4.0.0  # Linting
 # mypy>=0.910  # Type checking
+
+# Claude_Prophet Features (optional but recommended)
+# Semantic embeddings for trade similarity search
+sentence-transformers>=2.2.0
+
+# AI news analysis
+google-generativeai>=0.3.0  # Gemini API
+anthropic>=0.18.0  # Claude API
+
+# Real news sources
+feedparser>=6.0.0  # RSS parsing
+beautifulsoup4>=4.12.0  # Web scraping
