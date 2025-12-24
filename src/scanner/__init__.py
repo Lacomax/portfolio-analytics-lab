@@ -1,19 +1,21 @@
 """
-Market Scanner Module
-=====================
-Scan multiple symbols for trading opportunities.
+Market Scanner module for finding trading opportunities across symbols.
 """
 
-from .market_scanner import (
+from .scanner import (
     MarketScanner,
     ScanResult,
     ScanFilter,
-    SignalStrength
+    FilterType,
+    SetupType,
+    ScannerConfig,
 )
 
 __all__ = [
-    'MarketScanner',
-    'ScanResult',
-    'ScanFilter',
-    'SignalStrength'
+    "MarketScanner",
+    "ScanResult",
+    "ScanFilter",
+    "FilterType",
+    "SetupType",
+    "ScannerConfig",
 ]
