@@ -1,7 +1,7 @@
 """
-Data Quality Module
-===================
-Tools for validating and cleaning market data.
+Data Module
+===========
+Tools for loading, validating, and cleaning market data.
 """
 
 from .quality import (
@@ -12,10 +12,27 @@ from .quality import (
     IssueSeverity
 )
 
+from .loader import (
+    DataLoader,
+    DataConfig,
+    DataSource,
+    Interval,
+    DataInfo,
+    DataCache,
+)
+
 __all__ = [
+    # Quality
     'DataQualityChecker',
     'QualityReport',
     'DataIssue',
     'IssueType',
-    'IssueSeverity'
+    'IssueSeverity',
+    # Loader
+    'DataLoader',
+    'DataConfig',
+    'DataSource',
+    'Interval',
+    'DataInfo',
+    'DataCache',
 ]
