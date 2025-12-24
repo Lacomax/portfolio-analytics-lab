@@ -123,6 +123,103 @@ Reference: https://github.com/JakeNesler/Claude_Prophet
 
 ---
 
+## 🏗️ Strategy Builder - Fluent API
+
+**New in v2.1: Declarative strategy composition with a fluent builder pattern.**
+
+### Quick Example
+
+```python
+from src.builder import StrategyBuilder, Indicator, SizingMethod
+
+strategy = (
+    StrategyBuilder("RSI Mean Reversion")
+    .entry_long()
+        .when(Indicator.RSI(14) < 30)
+        .and_(Indicator.PRICE() > Indicator.SMA(200))
+    .exit_long()
+        .when(Indicator.RSI(14) > 70)
+        .or_(Indicator.PRICE() < Indicator.SMA(50))
+    .entry_short()
+        .when(Indicator.RSI(14) > 70)
+        .and_(Indicator.PRICE() < Indicator.SMA(200))
+    .exit_short()
+        .when(Indicator.RSI(14) < 30)
+    .filter_time(start_hour=9, end_hour=16)
+    .filter_volatility(min_atr_percent=0.5, max_atr_percent=3.0)
+    .position_size(SizingMethod.RISK_PERCENT, risk_percent=0.02)
+    .risk_manager(stop_loss=0.02, take_profit=0.04)
+    .build()
+)
+
+# Run backtest
+result = strategy.run(ohlcv_data, initial_capital=100000)
+print(result.summary())
+```
+
+### Available Indicators
+
+| Category | Indicators |
+|----------|------------|
+| **Price** | PRICE, OPEN, HIGH, LOW, CLOSE |
+| **Volume** | VOLUME, VOLUME_MA |
+| **Moving Averages** | SMA, EMA |
+| **Oscillators** | RSI, STOCHASTIC_K, STOCHASTIC_D, WILLIAMS_R, CCI |
+| **Trend** | MACD, MACD_SIGNAL, MACD_HISTOGRAM, ADX, MOMENTUM, ROC |
+| **Volatility** | ATR, BOLLINGER_UPPER, BOLLINGER_MIDDLE, BOLLINGER_LOWER |
+| **Other** | VWAP, CUSTOM (user-defined functions) |
+
+### Comparison Operators
+
+```python
+# Standard comparisons
+Indicator.RSI(14) > 70      # Greater than
+Indicator.RSI(14) >= 70     # Greater than or equal
+Indicator.RSI(14) < 30      # Less than
+Indicator.RSI(14) <= 30     # Less than or equal
+Indicator.RSI(14) == 50     # Equal
+Indicator.RSI(14) != 50     # Not equal
+
+# Crossover detection
+Indicator.SMA(10).crosses_above(Indicator.SMA(20))
+Indicator.MACD().crosses_below(Indicator.MACD_SIGNAL())
+```
+
+### Filters
+
+```python
+# Time filter - only trade during specific hours
+.filter_time(start_hour=9, start_minute=30, end_hour=16)
+
+# Volatility filter - require minimum ATR
+.filter_volatility(min_atr_percent=0.5, max_atr_percent=3.0)
+
+# Trend filter - only long in uptrend
+.filter_trend(require_uptrend_for_long=True, trend_ma_period=50)
+```
+
+### Position Sizing
+
+```python
+from src.builder import SizingMethod
+
+.position_size(SizingMethod.FIXED_AMOUNT, fixed_amount=10000)
+.position_size(SizingMethod.FIXED_SHARES, fixed_shares=100)
+.position_size(SizingMethod.RISK_PERCENT, risk_percent=0.02)
+.position_size(SizingMethod.VOLATILITY_ADJUSTED)
+.position_size(SizingMethod.EQUAL_WEIGHT)
+```
+
+### Performance Metrics
+
+The `StrategyResult` includes:
+- Total/Annual return, Sharpe ratio, Max drawdown
+- Win rate, Profit factor, Total trades
+- Average win/loss, Best/worst trade
+- Equity curve for visualization
+
+---
+
 ## 📁 Estructura del Proyecto
 
 ```
@@ -140,6 +237,8 @@ tradebot/
 │       │   └── schema.sql          # Database schema
 │       ├── mcp_server/             # MCP server with 6 tools
 │       │   └── server.py           # TradingMCPServer
+│       ├── builder/                 # Strategy Builder (NEW)
+│       │   └── strategy_builder.py # Fluent API for strategies
 │       └── autonomous_trader.py    # Autonomous trading engine
 │
 ├── 📋 PROMPTS & CONFIG (NEW)
@@ -801,7 +900,7 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**23+ New Quantitative Modules with 2270+ Tests:**
+**24+ New Quantitative Modules with 2419+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
@@ -828,6 +927,7 @@ Para problemas o preguntas:
 | **Order Manager** | Order lifecycle and fill tracking | 47 |
 | **Position Sizer** | Kelly/fixed/volatility-based sizing | 52 |
 | **Volatility Estimator** | GARCH, Parkinson, Yang-Zhang estimators | 67 |
+| **Strategy Builder** | Fluent API for composing trading strategies | 148 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
@@ -841,7 +941,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 20+ professional modules and 2000+ tests
+**v2.1.0** - Quantitative Trading Suite with 24+ professional modules and 2400+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
