@@ -159,13 +159,25 @@ class PortfolioOptimizer:
 
         # Calculate expected returns and covariance
         self.expected_returns = np.mean(self.returns, axis=0) * 252  # Annualized
-        self.cov_matrix = np.cov(self.returns.T) * 252  # Annualized
+        cov = np.cov(self.returns.T) * 252  # Annualized
+
+        # Handle single asset case - np.cov returns scalar
+        if self.n_assets == 1:
+            self.cov_matrix = np.array([[cov]]) if np.isscalar(cov) else cov.reshape(1, 1)
+        else:
+            self.cov_matrix = cov
 
         # Ensure covariance matrix is positive definite
         self._ensure_positive_definite()
 
     def _ensure_positive_definite(self):
         """Ensure covariance matrix is positive definite"""
+        # Skip for single asset (1x1 matrix is always valid if positive)
+        if self.n_assets == 1:
+            if self.cov_matrix[0, 0] <= 0:
+                self.cov_matrix[0, 0] = 1e-8
+            return
+
         eigenvalues = np.linalg.eigvalsh(self.cov_matrix)
         if np.min(eigenvalues) < 0:
             # Add small value to diagonal
