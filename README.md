@@ -801,10 +801,11 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**21+ New Quantitative Modules with 2100+ Tests:**
+**22+ New Quantitative Modules with 2200+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
+| **Machine Learning** | LSTM, Random Forest, Gradient Boosting, Ensemble models | 71 |
 | **Strategy Optimizer** | Grid/random/genetic search, walk-forward optimization | 77 |
 | **Backtester Engine** | Event-driven backtesting with slippage/commission models | 59 |
 | **Reporting Engine** | Multi-format reports (JSON/HTML/Markdown/CSV) | 52 |
@@ -828,7 +829,7 @@ Para problemas o preguntas:
 | **Volatility Estimator** | GARCH, Parkinson, Yang-Zhang estimators | 67 |
 
 ### 🔮 Futuro (v3.0)
-- [ ] Machine Learning integration (LSTM, Random Forest)
+- [x] Machine Learning integration (LSTM, Random Forest)
 - [ ] Sentiment analysis con news/social media
 - [ ] Portfolio optimization multi-activos
 - [ ] Web dashboard para monitorización
