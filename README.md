@@ -799,6 +799,33 @@ Para problemas o preguntas:
 - [x] Walk-forward validation
 - [x] Ejemplos y documentación completa
 
+### ✅ Completado (v2.1) - Quantitative Trading Suite
+
+**20+ New Quantitative Modules with 2000+ Tests:**
+
+| Module | Description | Tests |
+|--------|-------------|-------|
+| **Strategy Optimizer** | Grid/random/genetic search, walk-forward optimization | 77 |
+| **Backtester Engine** | Event-driven backtesting with slippage/commission models | 59 |
+| **Reporting Engine** | Multi-format reports (JSON/HTML/Markdown/CSV) | 52 |
+| **Alpha Model** | Signal combination with decay and correlation analysis | 55 |
+| **Event Calendar** | Economic events, market schedules, blackout periods | 52 |
+| **Smart Order Router** | TWAP/VWAP/POV/Iceberg algorithms | 52 |
+| **Risk Dashboard** | Real-time risk monitoring and alerts | 47 |
+| **Portfolio Rebalancer** | Threshold/tax-aware rebalancing | 53 |
+| **Pair Trader** | Cointegration testing, spread trading | 56 |
+| **Market Scanner** | Momentum/breakout/mean-reversion detection | 53 |
+| **Trade Journal** | Comprehensive trade logging and analysis | 66 |
+| **Signal Generator** | Technical indicator-based signals | 61 |
+| **Market Regime Detector** | Trend/mean-reversion/volatility detection | 69 |
+| **Multi-Strategy Allocator** | Dynamic capital allocation across strategies | 102 |
+| **Monte Carlo Simulator** | Portfolio risk and drawdown simulation | 48 |
+| **Drawdown Manager** | Real-time drawdown monitoring and circuit breakers | 45 |
+| **Liquidity Analyzer** | Volume/spread/market impact analysis | 58 |
+| **Order Manager** | Order lifecycle and fill tracking | 47 |
+| **Position Sizer** | Kelly/fixed/volatility-based sizing | 52 |
+| **Volatility Estimator** | GARCH, Parkinson, Yang-Zhang estimators | 67 |
+
 ### 🔮 Futuro (v3.0)
 - [ ] Machine Learning integration (LSTM, Random Forest)
 - [ ] Sentiment analysis con news/social media
@@ -810,6 +837,8 @@ Para problemas o preguntas:
 - [ ] Mobile app para notificaciones
 
 ---
+
+**v2.1.0** - Quantitative Trading Suite with 20+ professional modules and 2000+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
