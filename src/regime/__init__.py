@@ -1,23 +1,23 @@
 """
-Market Regime Detection Module
-==============================
-Identifies market conditions to optimize trading strategy selection.
+Market Regime Detector module for adaptive trading strategies.
 """
 
 from .detector import (
     RegimeDetector,
-    MarketRegime,
-    TrendDirection,
-    VolatilityLevel,
-    RegimeState,
-    RegimeChange
+    Regime,
+    RegimeType,
+    TrendRegime,
+    VolatilityRegime,
+    MarketPhase,
+    RegimeChange,
 )
 
 __all__ = [
-    'RegimeDetector',
-    'MarketRegime',
-    'TrendDirection',
-    'VolatilityLevel',
-    'RegimeState',
-    'RegimeChange'
+    "RegimeDetector",
+    "Regime",
+    "RegimeType",
+    "TrendRegime",
+    "VolatilityRegime",
+    "MarketPhase",
+    "RegimeChange",
 ]

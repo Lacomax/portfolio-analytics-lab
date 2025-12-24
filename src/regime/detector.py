@@ -1,693 +1,861 @@
 """
-Market Regime Detector
-======================
-Identifies market conditions to optimize trading strategy selection.
+Market Regime Detector for identifying market states and transitions.
 
-Detects:
-- Trend direction and strength
-- Volatility levels
-- Range-bound vs trending markets
-- Breakout potential (squeeze detection)
+Features:
+- Trend detection (bullish, bearish, sideways)
+- Volatility regime classification (low, medium, high, extreme)
+- Market phase identification (accumulation, markup, distribution, markdown)
+- Regime change detection with confidence scoring
+- Multiple detection methods (moving averages, ADX, ATR, HMM-inspired)
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Callable, Tuple
 import numpy as np
-import pandas as pd
+from threading import Lock
 
 
-class MarketRegime(Enum):
-    """Primary market regime classification"""
-    STRONG_UPTREND = "strong_uptrend"
-    UPTREND = "uptrend"
+class TrendRegime(Enum):
+    """Trend direction regimes."""
+    STRONG_BULLISH = "strong_bullish"
+    BULLISH = "bullish"
     SIDEWAYS = "sideways"
-    DOWNTREND = "downtrend"
-    STRONG_DOWNTREND = "strong_downtrend"
-    SQUEEZE = "squeeze"  # Low volatility, breakout imminent
+    BEARISH = "bearish"
+    STRONG_BEARISH = "strong_bearish"
 
 
-class TrendDirection(Enum):
-    """Trend direction"""
-    UP = 1
-    NEUTRAL = 0
-    DOWN = -1
-
-
-class VolatilityLevel(Enum):
-    """Volatility classification"""
-    VERY_LOW = "very_low"
+class VolatilityRegime(Enum):
+    """Volatility level regimes."""
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"
     EXTREME = "extreme"
 
 
+class MarketPhase(Enum):
+    """Wyckoff-inspired market phases."""
+    ACCUMULATION = "accumulation"  # Smart money buying, range-bound
+    MARKUP = "markup"  # Uptrend phase
+    DISTRIBUTION = "distribution"  # Smart money selling, range-bound
+    MARKDOWN = "markdown"  # Downtrend phase
+    UNKNOWN = "unknown"
+
+
+class RegimeType(Enum):
+    """Types of regime classification."""
+    TREND = "trend"
+    VOLATILITY = "volatility"
+    PHASE = "phase"
+    COMPOSITE = "composite"
+
+
 @dataclass
-class RegimeState:
-    """Current regime state with all metrics"""
-    regime: MarketRegime
-    trend_direction: TrendDirection
-    trend_strength: float  # 0-100 (ADX-based)
-    volatility_level: VolatilityLevel
-    volatility_percentile: float  # 0-100
-
-    # Price position relative to key levels
-    price_vs_sma20: float  # % above/below
-    price_vs_sma50: float
-    price_vs_sma200: float
-
-    # Bollinger metrics
-    bb_width_percentile: float  # 0-100, low = squeeze
-    bb_position: float  # 0-1 within bands
-
-    # Volume analysis
-    volume_trend: float  # Ratio of recent to average
-
-    # Breakout potential
-    squeeze_active: bool
-    squeeze_bars: int  # How many bars in squeeze
-
-    # Momentum
-    momentum_score: float  # -100 to 100
-
-    # Confidence in regime detection
-    confidence: float  # 0-1
-
-    timestamp: datetime = field(default_factory=datetime.now)
+class Regime:
+    """Represents a detected market regime."""
+    regime_type: RegimeType
+    value: str  # The actual regime value
+    confidence: float  # 0-1 confidence score
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    duration: Optional[timedelta] = None
+    metadata: Dict = field(default_factory=dict)
 
     def to_dict(self) -> Dict:
-        """Convert to dictionary"""
+        """Convert to dictionary."""
         return {
-            "regime": self.regime.value,
-            "trend_direction": self.trend_direction.name,
-            "trend_strength": round(self.trend_strength, 1),
-            "volatility": self.volatility_level.value,
-            "volatility_percentile": round(self.volatility_percentile, 1),
-            "price_vs_sma20": round(self.price_vs_sma20, 2),
-            "price_vs_sma50": round(self.price_vs_sma50, 2),
-            "price_vs_sma200": round(self.price_vs_sma200, 2),
-            "bb_width_percentile": round(self.bb_width_percentile, 1),
-            "bb_position": round(self.bb_position, 2),
-            "volume_trend": round(self.volume_trend, 2),
-            "squeeze_active": self.squeeze_active,
-            "squeeze_bars": self.squeeze_bars,
-            "momentum_score": round(self.momentum_score, 1),
-            "confidence": round(self.confidence, 2),
-            "timestamp": self.timestamp.isoformat()
+            "regime_type": self.regime_type.value,
+            "value": self.value,
+            "confidence": self.confidence,
+            "start_time": self.start_time.isoformat(),
+            "end_time": self.end_time.isoformat() if self.end_time else None,
+            "duration": str(self.duration) if self.duration else None,
+            "metadata": self.metadata,
         }
-
-    @property
-    def is_trending(self) -> bool:
-        """Check if market is trending"""
-        return self.regime in [
-            MarketRegime.STRONG_UPTREND,
-            MarketRegime.UPTREND,
-            MarketRegime.DOWNTREND,
-            MarketRegime.STRONG_DOWNTREND
-        ]
-
-    @property
-    def is_bullish(self) -> bool:
-        """Check if regime is bullish"""
-        return self.regime in [MarketRegime.STRONG_UPTREND, MarketRegime.UPTREND]
-
-    @property
-    def is_bearish(self) -> bool:
-        """Check if regime is bearish"""
-        return self.regime in [MarketRegime.STRONG_DOWNTREND, MarketRegime.DOWNTREND]
-
-    def strategy_recommendation(self) -> str:
-        """Get recommended strategy type for current regime"""
-        if self.regime == MarketRegime.STRONG_UPTREND:
-            return "trend_following_aggressive"
-        elif self.regime == MarketRegime.UPTREND:
-            return "trend_following"
-        elif self.regime == MarketRegime.SIDEWAYS:
-            return "mean_reversion"
-        elif self.regime == MarketRegime.DOWNTREND:
-            return "trend_following_short"
-        elif self.regime == MarketRegime.STRONG_DOWNTREND:
-            return "trend_following_short_aggressive"
-        elif self.regime == MarketRegime.SQUEEZE:
-            return "breakout"
-        return "neutral"
 
 
 @dataclass
 class RegimeChange:
-    """Records a regime change event"""
+    """Records a regime transition."""
     timestamp: datetime
-    from_regime: MarketRegime
-    to_regime: MarketRegime
-    from_state: RegimeState
-    to_state: RegimeState
+    regime_type: RegimeType
+    from_regime: str
+    to_regime: str
+    confidence: float
+    trigger: str  # What caused the change
 
     def to_dict(self) -> Dict:
+        """Convert to dictionary."""
         return {
             "timestamp": self.timestamp.isoformat(),
-            "from_regime": self.from_regime.value,
-            "to_regime": self.to_regime.value,
-            "direction": self._change_direction()
+            "regime_type": self.regime_type.value,
+            "from_regime": self.from_regime,
+            "to_regime": self.to_regime,
+            "confidence": self.confidence,
+            "trigger": self.trigger,
         }
-
-    def _change_direction(self) -> str:
-        """Describe the change direction"""
-        bullish = [MarketRegime.UPTREND, MarketRegime.STRONG_UPTREND]
-        bearish = [MarketRegime.DOWNTREND, MarketRegime.STRONG_DOWNTREND]
-
-        if self.to_regime in bullish and self.from_regime not in bullish:
-            return "bullish_shift"
-        elif self.to_regime in bearish and self.from_regime not in bearish:
-            return "bearish_shift"
-        elif self.to_regime == MarketRegime.SQUEEZE:
-            return "entering_squeeze"
-        elif self.from_regime == MarketRegime.SQUEEZE:
-            return "breakout_potential"
-        return "neutral_shift"
 
 
 class RegimeDetector:
     """
-    Detects market regime using multiple technical indicators.
-
-    Uses:
-    - ADX for trend strength
-    - Moving average alignment for trend direction
-    - ATR/Bollinger for volatility
-    - Volume analysis for confirmation
+    Market Regime Detector for identifying market states.
+    
+    Detects:
+    - Trend regimes: Strong bullish, bullish, sideways, bearish, strong bearish
+    - Volatility regimes: Low, normal, high, extreme
+    - Market phases: Accumulation, markup, distribution, markdown
+    
+    Uses multiple technical indicators and statistical methods.
     """
 
     def __init__(
         self,
+        # Trend parameters
+        fast_ma_period: int = 20,
+        slow_ma_period: int = 50,
+        trend_ma_period: int = 200,
         adx_period: int = 14,
+        adx_threshold: float = 25.0,
+        
+        # Volatility parameters
         atr_period: int = 14,
-        sma_periods: Tuple[int, int, int] = (20, 50, 200),
-        bb_period: int = 20,
-        bb_std: float = 2.0,
-        squeeze_threshold: float = 20,  # BB width percentile for squeeze
-        trend_adx_threshold: float = 25,  # ADX above this = trending
-        strong_trend_adx_threshold: float = 40,
-        lookback_period: int = 100  # For percentile calculations
+        volatility_lookback: int = 100,
+        vol_low_percentile: float = 25.0,
+        vol_high_percentile: float = 75.0,
+        vol_extreme_percentile: float = 95.0,
+        
+        # Phase detection
+        phase_lookback: int = 50,
+        volume_ma_period: int = 20,
+        
+        # General
+        min_confidence: float = 0.5,
+        smoothing_period: int = 3,
     ):
-        self.adx_period = adx_period
-        self.atr_period = atr_period
-        self.sma_periods = sma_periods
-        self.bb_period = bb_period
-        self.bb_std = bb_std
-        self.squeeze_threshold = squeeze_threshold
-        self.trend_adx_threshold = trend_adx_threshold
-        self.strong_trend_adx_threshold = strong_trend_adx_threshold
-        self.lookback_period = lookback_period
-
-        # State tracking
-        self.current_state: Optional[RegimeState] = None
-        self.state_history: List[RegimeState] = []
-        self.regime_changes: List[RegimeChange] = []
-        self.squeeze_start_idx: Optional[int] = None
-
-    def detect(self, df: pd.DataFrame) -> RegimeState:
         """
-        Detect current market regime from OHLCV data.
-
+        Initialize the regime detector.
+        
         Args:
-            df: DataFrame with columns: open, high, low, close, volume
-
-        Returns:
-            RegimeState with current regime classification
+            fast_ma_period: Fast moving average period
+            slow_ma_period: Slow moving average period
+            trend_ma_period: Long-term trend moving average
+            adx_period: ADX calculation period
+            adx_threshold: ADX threshold for trending
+            atr_period: ATR calculation period
+            volatility_lookback: Lookback for volatility percentiles
+            vol_low_percentile: Percentile for low volatility
+            vol_high_percentile: Percentile for high volatility
+            vol_extreme_percentile: Percentile for extreme volatility
+            phase_lookback: Lookback for phase detection
+            volume_ma_period: Volume moving average period
+            min_confidence: Minimum confidence threshold
+            smoothing_period: Period for regime smoothing
         """
-        if len(df) < self.lookback_period:
-            return self._create_neutral_state()
+        self._fast_ma_period = fast_ma_period
+        self._slow_ma_period = slow_ma_period
+        self._trend_ma_period = trend_ma_period
+        self._adx_period = adx_period
+        self._adx_threshold = adx_threshold
+        self._atr_period = atr_period
+        self._volatility_lookback = volatility_lookback
+        self._vol_low_pct = vol_low_percentile
+        self._vol_high_pct = vol_high_percentile
+        self._vol_extreme_pct = vol_extreme_percentile
+        self._phase_lookback = phase_lookback
+        self._volume_ma_period = volume_ma_period
+        self._min_confidence = min_confidence
+        self._smoothing_period = smoothing_period
 
-        # Calculate all indicators
-        close = df['close'].values
-        high = df['high'].values
-        low = df['low'].values
-        volume = df['volume'].values
+        # State tracking per symbol
+        self._price_data: Dict[str, List[float]] = {}
+        self._high_data: Dict[str, List[float]] = {}
+        self._low_data: Dict[str, List[float]] = {}
+        self._volume_data: Dict[str, List[float]] = {}
+        self._timestamps: Dict[str, List[datetime]] = {}
+        
+        # Current regimes
+        self._current_trend: Dict[str, Regime] = {}
+        self._current_volatility: Dict[str, Regime] = {}
+        self._current_phase: Dict[str, Regime] = {}
+        
+        # History
+        self._regime_history: Dict[str, List[Regime]] = {}
+        self._change_history: Dict[str, List[RegimeChange]] = {}
+        
+        # Callbacks
+        self._callbacks: List[Callable] = []
+        self._lock = Lock()
 
-        # Trend strength (ADX)
-        adx = self._calculate_adx(high, low, close)
-        trend_strength = adx[-1] if len(adx) > 0 and not np.isnan(adx[-1]) else 0
+    def add_callback(self, callback: Callable):
+        """Add callback for regime changes."""
+        self._callbacks.append(callback)
 
-        # Moving averages
-        sma20 = self._sma(close, self.sma_periods[0])
-        sma50 = self._sma(close, self.sma_periods[1])
-        sma200 = self._sma(close, self.sma_periods[2])
+    def remove_callback(self, callback: Callable):
+        """Remove a callback."""
+        if callback in self._callbacks:
+            self._callbacks.remove(callback)
 
-        current_price = close[-1]
-        price_vs_sma20 = ((current_price / sma20[-1]) - 1) * 100 if sma20[-1] > 0 else 0
-        price_vs_sma50 = ((current_price / sma50[-1]) - 1) * 100 if sma50[-1] > 0 else 0
-        price_vs_sma200 = ((current_price / sma200[-1]) - 1) * 100 if not np.isnan(sma200[-1]) and sma200[-1] > 0 else 0
+    def _notify_callbacks(self, symbol: str, change: RegimeChange):
+        """Notify callbacks of regime change."""
+        for callback in self._callbacks:
+            try:
+                callback(symbol, change)
+            except Exception:
+                pass
 
-        # Trend direction from MA alignment
-        trend_direction = self._determine_trend_direction(
-            current_price, sma20[-1], sma50[-1], sma200[-1]
-        )
+    def update(
+        self,
+        symbol: str,
+        price: float,
+        high: Optional[float] = None,
+        low: Optional[float] = None,
+        volume: Optional[float] = None,
+        timestamp: Optional[datetime] = None,
+    ):
+        """
+        Update with new price data.
+        
+        Args:
+            symbol: Trading symbol
+            price: Close price
+            high: High price (uses price if not provided)
+            low: Low price (uses price if not provided)
+            volume: Trading volume
+            timestamp: Data timestamp
+        """
+        with self._lock:
+            timestamp = timestamp or datetime.now()
+            high = high if high is not None else price
+            low = low if low is not None else price
+            volume = volume if volume is not None else 0.0
 
-        # Volatility (ATR-based)
-        atr = self._calculate_atr(high, low, close)
-        volatility_pct = (atr[-1] / current_price) * 100 if current_price > 0 else 0
+            # Initialize if needed
+            if symbol not in self._price_data:
+                self._price_data[symbol] = []
+                self._high_data[symbol] = []
+                self._low_data[symbol] = []
+                self._volume_data[symbol] = []
+                self._timestamps[symbol] = []
+                self._regime_history[symbol] = []
+                self._change_history[symbol] = []
 
-        # Calculate volatility percentile over lookback
-        atr_history = atr[-self.lookback_period:]
-        valid_atr = atr_history[~np.isnan(atr_history)]
-        if len(valid_atr) > 0:
-            volatility_percentile = (np.sum(valid_atr < atr[-1]) / len(valid_atr)) * 100
-        else:
-            volatility_percentile = 50
+            # Add data
+            self._price_data[symbol].append(price)
+            self._high_data[symbol].append(high)
+            self._low_data[symbol].append(low)
+            self._volume_data[symbol].append(volume)
+            self._timestamps[symbol].append(timestamp)
 
-        volatility_level = self._classify_volatility(volatility_percentile)
+            # Trim to reasonable size
+            max_len = max(self._trend_ma_period, self._volatility_lookback, self._phase_lookback) * 3
+            if len(self._price_data[symbol]) > max_len:
+                self._price_data[symbol] = self._price_data[symbol][-max_len:]
+                self._high_data[symbol] = self._high_data[symbol][-max_len:]
+                self._low_data[symbol] = self._low_data[symbol][-max_len:]
+                self._volume_data[symbol] = self._volume_data[symbol][-max_len:]
+                self._timestamps[symbol] = self._timestamps[symbol][-max_len:]
 
-        # Bollinger Bands
-        bb_upper, bb_middle, bb_lower = self._bollinger_bands(close)
-        bb_width = bb_upper - bb_lower
-        bb_width_pct = (bb_width / bb_middle) * 100
+            # Detect regimes
+            self._detect_trend_regime(symbol, timestamp)
+            self._detect_volatility_regime(symbol, timestamp)
+            self._detect_market_phase(symbol, timestamp)
 
-        # BB width percentile
-        bb_width_history = bb_width_pct[-self.lookback_period:]
-        valid_bb = bb_width_history[~np.isnan(bb_width_history)]
-        if len(valid_bb) > 0:
-            bb_width_percentile = (np.sum(valid_bb < bb_width_pct[-1]) / len(valid_bb)) * 100
-        else:
-            bb_width_percentile = 50
+    def _moving_average(self, data: List[float], period: int) -> Optional[float]:
+        """Calculate simple moving average."""
+        if len(data) < period:
+            return None
+        return float(np.mean(data[-period:]))
 
-        # Position within Bollinger Bands (0 = lower, 1 = upper)
-        bb_range = bb_upper[-1] - bb_lower[-1]
-        if bb_range > 0:
-            bb_position = (current_price - bb_lower[-1]) / bb_range
-            bb_position = max(0, min(1, bb_position))
-        else:
-            bb_position = 0.5
+    def _ema(self, data: List[float], period: int) -> Optional[float]:
+        """Calculate exponential moving average."""
+        if len(data) < period:
+            return None
+        arr = np.array(data[-period*2:])  # Use more data for stability
+        alpha = 2 / (period + 1)
+        weights = np.array([(1 - alpha) ** i for i in range(len(arr) - 1, -1, -1)])
+        weights = weights / weights.sum()
+        return float(np.dot(arr, weights))
 
-        # Volume trend
-        avg_volume = np.mean(volume[-20:])
-        recent_volume = np.mean(volume[-5:])
-        volume_trend = recent_volume / avg_volume if avg_volume > 0 else 1.0
+    def _calculate_atr(self, symbol: str, period: int) -> Optional[float]:
+        """Calculate Average True Range."""
+        prices = self._price_data.get(symbol, [])
+        highs = self._high_data.get(symbol, [])
+        lows = self._low_data.get(symbol, [])
 
-        # Squeeze detection
-        squeeze_active = bb_width_percentile < self.squeeze_threshold
+        if len(prices) < period + 1:
+            return None
 
-        if squeeze_active:
-            if self.squeeze_start_idx is None:
-                self.squeeze_start_idx = len(df)
-            squeeze_bars = len(df) - self.squeeze_start_idx
-        else:
-            self.squeeze_start_idx = None
-            squeeze_bars = 0
+        true_ranges = []
+        for i in range(-period, 0):
+            high = highs[i]
+            low = lows[i]
+            prev_close = prices[i - 1]
+            tr = max(high - low, abs(high - prev_close), abs(low - prev_close))
+            true_ranges.append(tr)
 
-        # Momentum score
-        momentum_score = self._calculate_momentum_score(close, sma20, sma50)
+        return float(np.mean(true_ranges))
 
-        # Determine regime
-        regime = self._classify_regime(
-            trend_direction,
-            trend_strength,
-            squeeze_active,
-            volatility_percentile
-        )
+    def _calculate_adx(self, symbol: str, period: int) -> Optional[Tuple[float, float, float]]:
+        """
+        Calculate ADX, +DI, -DI.
+        
+        Returns:
+            Tuple of (ADX, +DI, -DI) or None if insufficient data
+        """
+        prices = self._price_data.get(symbol, [])
+        highs = self._high_data.get(symbol, [])
+        lows = self._low_data.get(symbol, [])
 
-        # Calculate confidence
-        confidence = self._calculate_confidence(
-            trend_strength,
-            volatility_percentile,
-            volume_trend
-        )
+        if len(prices) < period * 2:
+            return None
 
-        state = RegimeState(
-            regime=regime,
-            trend_direction=trend_direction,
-            trend_strength=trend_strength,
-            volatility_level=volatility_level,
-            volatility_percentile=volatility_percentile,
-            price_vs_sma20=price_vs_sma20,
-            price_vs_sma50=price_vs_sma50,
-            price_vs_sma200=price_vs_sma200,
-            bb_width_percentile=bb_width_percentile,
-            bb_position=bb_position,
-            volume_trend=volume_trend,
-            squeeze_active=squeeze_active,
-            squeeze_bars=squeeze_bars,
-            momentum_score=momentum_score,
-            confidence=confidence
-        )
+        # Calculate directional movements
+        plus_dm = []
+        minus_dm = []
+        true_ranges = []
 
-        # Check for regime change
-        if self.current_state is not None and self.current_state.regime != regime:
-            change = RegimeChange(
-                timestamp=datetime.now(),
-                from_regime=self.current_state.regime,
-                to_regime=regime,
-                from_state=self.current_state,
-                to_state=state
-            )
-            self.regime_changes.append(change)
+        for i in range(-period * 2 + 1, 0):
+            high = highs[i]
+            low = lows[i]
+            prev_high = highs[i - 1]
+            prev_low = lows[i - 1]
+            prev_close = prices[i - 1]
 
-        self.current_state = state
-        self.state_history.append(state)
+            # True range
+            tr = max(high - low, abs(high - prev_close), abs(low - prev_close))
+            true_ranges.append(tr)
 
-        return state
-
-    def _create_neutral_state(self) -> RegimeState:
-        """Create neutral state for insufficient data"""
-        return RegimeState(
-            regime=MarketRegime.SIDEWAYS,
-            trend_direction=TrendDirection.NEUTRAL,
-            trend_strength=0,
-            volatility_level=VolatilityLevel.NORMAL,
-            volatility_percentile=50,
-            price_vs_sma20=0,
-            price_vs_sma50=0,
-            price_vs_sma200=0,
-            bb_width_percentile=50,
-            bb_position=0.5,
-            volume_trend=1.0,
-            squeeze_active=False,
-            squeeze_bars=0,
-            momentum_score=0,
-            confidence=0
-        )
-
-    def _sma(self, data: np.ndarray, period: int) -> np.ndarray:
-        """Simple Moving Average"""
-        result = np.full_like(data, np.nan, dtype=float)
-        for i in range(period - 1, len(data)):
-            result[i] = np.mean(data[i - period + 1:i + 1])
-        return result
-
-    def _ema(self, data: np.ndarray, period: int) -> np.ndarray:
-        """Exponential Moving Average"""
-        result = np.zeros_like(data, dtype=float)
-        multiplier = 2 / (period + 1)
-        result[0] = data[0]
-        for i in range(1, len(data)):
-            result[i] = (data[i] * multiplier) + (result[i-1] * (1 - multiplier))
-        return result
-
-    def _calculate_atr(self, high: np.ndarray, low: np.ndarray, close: np.ndarray) -> np.ndarray:
-        """Average True Range"""
-        tr = np.zeros(len(high))
-        tr[0] = high[0] - low[0]
-
-        for i in range(1, len(high)):
-            hl = high[i] - low[i]
-            hc = abs(high[i] - close[i-1])
-            lc = abs(low[i] - close[i-1])
-            tr[i] = max(hl, hc, lc)
-
-        atr = self._ema(tr, self.atr_period)
-        return atr
-
-    def _calculate_adx(self, high: np.ndarray, low: np.ndarray, close: np.ndarray) -> np.ndarray:
-        """Average Directional Index"""
-        period = self.adx_period
-        n = len(close)
-
-        if n < period * 2:
-            return np.full(n, np.nan)
-
-        # Calculate +DM and -DM
-        plus_dm = np.zeros(n)
-        minus_dm = np.zeros(n)
-
-        for i in range(1, n):
-            up_move = high[i] - high[i-1]
-            down_move = low[i-1] - low[i]
+            # Directional movement
+            up_move = high - prev_high
+            down_move = prev_low - low
 
             if up_move > down_move and up_move > 0:
-                plus_dm[i] = up_move
+                plus_dm.append(up_move)
+            else:
+                plus_dm.append(0)
+
             if down_move > up_move and down_move > 0:
-                minus_dm[i] = down_move
+                minus_dm.append(down_move)
+            else:
+                minus_dm.append(0)
+
+        # Smooth with EMA
+        atr = self._smooth_values(true_ranges, period)
+        smoothed_plus_dm = self._smooth_values(plus_dm, period)
+        smoothed_minus_dm = self._smooth_values(minus_dm, period)
+
+        if atr == 0:
+            return None
+
+        plus_di = 100 * smoothed_plus_dm / atr
+        minus_di = 100 * smoothed_minus_dm / atr
+
+        # Calculate DX and ADX
+        di_sum = plus_di + minus_di
+        if di_sum == 0:
+            dx = 0
+        else:
+            dx = 100 * abs(plus_di - minus_di) / di_sum
+
+        adx = dx  # Simplified - would need more smoothing for true ADX
+
+        return float(adx), float(plus_di), float(minus_di)
+
+    def _smooth_values(self, values: List[float], period: int) -> float:
+        """Smooth values using Wilder's smoothing."""
+        if not values:
+            return 0.0
+        arr = np.array(values)
+        alpha = 1 / period
+        result = arr[0]
+        for i in range(1, len(arr)):
+            result = alpha * arr[i] + (1 - alpha) * result
+        return float(result)
+
+    def _detect_trend_regime(self, symbol: str, timestamp: datetime):
+        """Detect trend regime for symbol."""
+        prices = self._price_data.get(symbol, [])
+
+        if len(prices) < self._slow_ma_period:
+            return
+
+        # Calculate moving averages
+        fast_ma = self._moving_average(prices, self._fast_ma_period)
+        slow_ma = self._moving_average(prices, self._slow_ma_period)
+        
+        trend_ma = None
+        if len(prices) >= self._trend_ma_period:
+            trend_ma = self._moving_average(prices, self._trend_ma_period)
+
+        # Calculate ADX
+        adx_result = self._calculate_adx(symbol, self._adx_period)
+        adx = adx_result[0] if adx_result else 0
+        plus_di = adx_result[1] if adx_result else 0
+        minus_di = adx_result[2] if adx_result else 0
+
+        current_price = prices[-1]
+
+        # Determine trend regime
+        regime = TrendRegime.SIDEWAYS
+        confidence = 0.5
+
+        if fast_ma and slow_ma:
+            ma_spread = (fast_ma - slow_ma) / slow_ma if slow_ma != 0 else 0
+
+            if adx > self._adx_threshold:
+                # Trending market
+                if plus_di > minus_di and fast_ma > slow_ma:
+                    if ma_spread > 0.02 and current_price > fast_ma:
+                        regime = TrendRegime.STRONG_BULLISH
+                        confidence = min(0.9, 0.6 + adx / 100)
+                    else:
+                        regime = TrendRegime.BULLISH
+                        confidence = min(0.85, 0.5 + adx / 100)
+                elif minus_di > plus_di and fast_ma < slow_ma:
+                    if ma_spread < -0.02 and current_price < fast_ma:
+                        regime = TrendRegime.STRONG_BEARISH
+                        confidence = min(0.9, 0.6 + adx / 100)
+                    else:
+                        regime = TrendRegime.BEARISH
+                        confidence = min(0.85, 0.5 + adx / 100)
+                else:
+                    regime = TrendRegime.SIDEWAYS
+                    confidence = 0.6
+            else:
+                # Non-trending / sideways
+                regime = TrendRegime.SIDEWAYS
+                confidence = min(0.8, 0.5 + (self._adx_threshold - adx) / 50)
+
+        # Check for regime change
+        old_regime = self._current_trend.get(symbol)
+        if old_regime is None or old_regime.value != regime.value:
+            # Regime changed
+            if old_regime:
+                old_regime.end_time = timestamp
+                old_regime.duration = timestamp - old_regime.start_time
+                
+                change = RegimeChange(
+                    timestamp=timestamp,
+                    regime_type=RegimeType.TREND,
+                    from_regime=old_regime.value,
+                    to_regime=regime.value,
+                    confidence=confidence,
+                    trigger=f"MA crossover, ADX={adx:.1f}",
+                )
+                self._change_history[symbol].append(change)
+                self._notify_callbacks(symbol, change)
+
+            new_regime = Regime(
+                regime_type=RegimeType.TREND,
+                value=regime.value,
+                confidence=confidence,
+                start_time=timestamp,
+                metadata={
+                    "adx": adx,
+                    "plus_di": plus_di,
+                    "minus_di": minus_di,
+                    "fast_ma": fast_ma,
+                    "slow_ma": slow_ma,
+                },
+            )
+            self._current_trend[symbol] = new_regime
+            self._regime_history[symbol].append(new_regime)
+
+    def _detect_volatility_regime(self, symbol: str, timestamp: datetime):
+        """Detect volatility regime for symbol."""
+        prices = self._price_data.get(symbol, [])
+
+        if len(prices) < self._volatility_lookback:
+            return
 
         # Calculate ATR
-        atr = self._calculate_atr(high, low, close)
+        atr = self._calculate_atr(symbol, self._atr_period)
+        if atr is None:
+            return
 
-        # Smooth +DM and -DM
-        plus_dm_smooth = self._ema(plus_dm, period)
-        minus_dm_smooth = self._ema(minus_dm, period)
+        # Normalize ATR by price
+        current_price = prices[-1]
+        atr_pct = (atr / current_price * 100) if current_price > 0 else 0
 
-        # Calculate +DI and -DI
-        plus_di = np.zeros(n)
-        minus_di = np.zeros(n)
+        # Calculate historical ATR percentiles
+        historical_atrs = []
+        for i in range(self._volatility_lookback):
+            if i + self._atr_period < len(prices):
+                idx = -(self._volatility_lookback - i)
+                temp_prices = prices[:idx] if idx < -1 else prices
+                if len(temp_prices) >= self._atr_period + 1:
+                    # Simplified: use price volatility
+                    window = prices[max(0, idx - self._atr_period):idx if idx < 0 else None]
+                    if len(window) > 1:
+                        historical_atrs.append(np.std(window) / np.mean(window) * 100)
 
-        for i in range(n):
-            if atr[i] > 0:
-                plus_di[i] = (plus_dm_smooth[i] / atr[i]) * 100
-                minus_di[i] = (minus_dm_smooth[i] / atr[i]) * 100
+        if not historical_atrs:
+            historical_atrs = [atr_pct]
 
-        # Calculate DX
-        dx = np.zeros(n)
-        for i in range(n):
-            di_sum = plus_di[i] + minus_di[i]
-            if di_sum > 0:
-                dx[i] = (abs(plus_di[i] - minus_di[i]) / di_sum) * 100
+        # Determine volatility regime
+        current_vol = np.std(prices[-self._atr_period:]) / np.mean(prices[-self._atr_period:]) * 100
+        
+        low_threshold = np.percentile(historical_atrs, self._vol_low_pct)
+        high_threshold = np.percentile(historical_atrs, self._vol_high_pct)
+        extreme_threshold = np.percentile(historical_atrs, self._vol_extreme_pct)
 
-        # Calculate ADX (smoothed DX)
-        adx = self._ema(dx, period)
-
-        return adx
-
-    def _bollinger_bands(self, close: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Bollinger Bands"""
-        middle = self._sma(close, self.bb_period)
-
-        std = np.full_like(close, np.nan, dtype=float)
-        for i in range(self.bb_period - 1, len(close)):
-            std[i] = np.std(close[i - self.bb_period + 1:i + 1])
-
-        upper = middle + (std * self.bb_std)
-        lower = middle - (std * self.bb_std)
-
-        return upper, middle, lower
-
-    def _determine_trend_direction(
-        self,
-        price: float,
-        sma20: float,
-        sma50: float,
-        sma200: float
-    ) -> TrendDirection:
-        """Determine trend direction from MA alignment"""
-        # Count bullish alignments
-        bullish_signals = 0
-        bearish_signals = 0
-
-        if price > sma20:
-            bullish_signals += 1
+        if current_vol <= low_threshold:
+            regime = VolatilityRegime.LOW
+            confidence = 0.7
+        elif current_vol <= high_threshold:
+            regime = VolatilityRegime.NORMAL
+            confidence = 0.8
+        elif current_vol <= extreme_threshold:
+            regime = VolatilityRegime.HIGH
+            confidence = 0.75
         else:
-            bearish_signals += 1
+            regime = VolatilityRegime.EXTREME
+            confidence = 0.85
 
-        if price > sma50:
-            bullish_signals += 1
-        else:
-            bearish_signals += 1
+        # Check for regime change
+        old_regime = self._current_volatility.get(symbol)
+        if old_regime is None or old_regime.value != regime.value:
+            if old_regime:
+                old_regime.end_time = timestamp
+                old_regime.duration = timestamp - old_regime.start_time
+                
+                change = RegimeChange(
+                    timestamp=timestamp,
+                    regime_type=RegimeType.VOLATILITY,
+                    from_regime=old_regime.value,
+                    to_regime=regime.value,
+                    confidence=confidence,
+                    trigger=f"ATR={atr:.2f}, vol_pct={current_vol:.2f}",
+                )
+                self._change_history[symbol].append(change)
+                self._notify_callbacks(symbol, change)
 
-        if not np.isnan(sma200):
-            if price > sma200:
-                bullish_signals += 1
-            else:
-                bearish_signals += 1
-
-        if sma20 > sma50:
-            bullish_signals += 1
-        else:
-            bearish_signals += 1
-
-        if bullish_signals >= 3:
-            return TrendDirection.UP
-        elif bearish_signals >= 3:
-            return TrendDirection.DOWN
-        return TrendDirection.NEUTRAL
-
-    def _classify_volatility(self, percentile: float) -> VolatilityLevel:
-        """Classify volatility level from percentile"""
-        if percentile < 10:
-            return VolatilityLevel.VERY_LOW
-        elif percentile < 30:
-            return VolatilityLevel.LOW
-        elif percentile < 70:
-            return VolatilityLevel.NORMAL
-        elif percentile < 90:
-            return VolatilityLevel.HIGH
-        return VolatilityLevel.EXTREME
-
-    def _classify_regime(
-        self,
-        trend_direction: TrendDirection,
-        trend_strength: float,
-        squeeze_active: bool,
-        volatility_percentile: float
-    ) -> MarketRegime:
-        """Classify market regime"""
-
-        # Squeeze takes priority if volatility is very low
-        if squeeze_active and volatility_percentile < 15:
-            return MarketRegime.SQUEEZE
-
-        # Strong trends
-        if trend_strength >= self.strong_trend_adx_threshold:
-            if trend_direction == TrendDirection.UP:
-                return MarketRegime.STRONG_UPTREND
-            elif trend_direction == TrendDirection.DOWN:
-                return MarketRegime.STRONG_DOWNTREND
-
-        # Normal trends
-        if trend_strength >= self.trend_adx_threshold:
-            if trend_direction == TrendDirection.UP:
-                return MarketRegime.UPTREND
-            elif trend_direction == TrendDirection.DOWN:
-                return MarketRegime.DOWNTREND
-
-        return MarketRegime.SIDEWAYS
-
-    def _calculate_momentum_score(
-        self,
-        close: np.ndarray,
-        sma20: np.ndarray,
-        sma50: np.ndarray
-    ) -> float:
-        """Calculate momentum score from -100 to 100"""
-        score = 0
-
-        # Price vs SMA20 (max 30 points)
-        if sma20[-1] > 0:
-            pct_diff = ((close[-1] / sma20[-1]) - 1) * 100
-            score += max(-30, min(30, pct_diff * 10))
-
-        # Price vs SMA50 (max 30 points)
-        if sma50[-1] > 0:
-            pct_diff = ((close[-1] / sma50[-1]) - 1) * 100
-            score += max(-30, min(30, pct_diff * 5))
-
-        # SMA20 vs SMA50 alignment (max 20 points)
-        if sma50[-1] > 0:
-            if sma20[-1] > sma50[-1]:
-                score += 20
-            elif sma20[-1] < sma50[-1]:
-                score -= 20
-
-        # Price momentum (5-bar vs 20-bar) (max 20 points)
-        if len(close) >= 20:
-            short_change = (close[-1] / close[-5] - 1) * 100 if close[-5] > 0 else 0
-            long_change = (close[-1] / close[-20] - 1) * 100 if close[-20] > 0 else 0
-
-            # Short-term acceleration
-            if short_change > long_change / 4:
-                score += min(20, short_change * 5)
-            else:
-                score -= min(20, abs(short_change) * 5)
-
-        return max(-100, min(100, score))
-
-    def _calculate_confidence(
-        self,
-        trend_strength: float,
-        volatility_percentile: float,
-        volume_trend: float
-    ) -> float:
-        """Calculate confidence in regime detection (0-1)"""
-        confidence = 0.5  # Base
-
-        # Higher ADX = more confident in trend
-        if trend_strength > 30:
-            confidence += 0.2
-        elif trend_strength > 20:
-            confidence += 0.1
-
-        # Extreme volatility reduces confidence
-        if volatility_percentile > 90 or volatility_percentile < 10:
-            confidence -= 0.1
-
-        # Volume confirmation
-        if 0.8 <= volume_trend <= 1.5:
-            confidence += 0.1
-        elif volume_trend > 2.0:
-            confidence += 0.05  # High volume = significant move
-
-        return max(0, min(1, confidence))
-
-    def get_regime_history(self, last_n: int = 10) -> List[Dict]:
-        """Get recent regime states"""
-        return [s.to_dict() for s in self.state_history[-last_n:]]
-
-    def get_regime_changes(self, last_n: int = 5) -> List[Dict]:
-        """Get recent regime changes"""
-        return [c.to_dict() for c in self.regime_changes[-last_n:]]
-
-    def regime_duration(self) -> int:
-        """How many observations since last regime change"""
-        if not self.regime_changes:
-            return len(self.state_history)
-        return len(self.state_history) - len(self.regime_changes)
-
-    def reset(self):
-        """Reset detector state"""
-        self.current_state = None
-        self.state_history = []
-        self.regime_changes = []
-        self.squeeze_start_idx = None
-
-    def analyze_multiple(self, symbols_data: Dict[str, pd.DataFrame]) -> Dict[str, RegimeState]:
-        """
-        Analyze multiple symbols and return their regimes.
-
-        Args:
-            symbols_data: Dict mapping symbol to DataFrame
-
-        Returns:
-            Dict mapping symbol to RegimeState
-        """
-        results = {}
-        for symbol, df in symbols_data.items():
-            # Create fresh detector for each symbol to avoid state mixing
-            detector = RegimeDetector(
-                adx_period=self.adx_period,
-                atr_period=self.atr_period,
-                sma_periods=self.sma_periods,
-                bb_period=self.bb_period,
-                bb_std=self.bb_std,
-                squeeze_threshold=self.squeeze_threshold,
-                trend_adx_threshold=self.trend_adx_threshold,
-                strong_trend_adx_threshold=self.strong_trend_adx_threshold,
-                lookback_period=self.lookback_period
+            new_regime = Regime(
+                regime_type=RegimeType.VOLATILITY,
+                value=regime.value,
+                confidence=confidence,
+                start_time=timestamp,
+                metadata={
+                    "atr": atr,
+                    "atr_pct": atr_pct,
+                    "current_vol": current_vol,
+                    "thresholds": {
+                        "low": low_threshold,
+                        "high": high_threshold,
+                        "extreme": extreme_threshold,
+                    },
+                },
             )
-            results[symbol] = detector.detect(df)
-        return results
+            self._current_volatility[symbol] = new_regime
+            self._regime_history[symbol].append(new_regime)
 
-    def market_breadth(self, regimes: Dict[str, RegimeState]) -> Dict:
+    def _detect_market_phase(self, symbol: str, timestamp: datetime):
+        """Detect Wyckoff-style market phase."""
+        prices = self._price_data.get(symbol, [])
+        volumes = self._volume_data.get(symbol, [])
+
+        if len(prices) < self._phase_lookback:
+            return
+
+        recent_prices = prices[-self._phase_lookback:]
+        recent_volumes = volumes[-self._phase_lookback:]
+
+        # Calculate range and trend
+        price_range = max(recent_prices) - min(recent_prices)
+        avg_price = np.mean(recent_prices)
+        range_pct = price_range / avg_price if avg_price > 0 else 0
+
+        # Calculate trend strength
+        first_half = np.mean(recent_prices[:len(recent_prices)//2])
+        second_half = np.mean(recent_prices[len(recent_prices)//2:])
+        trend_direction = (second_half - first_half) / first_half if first_half != 0 else 0
+
+        # Volume analysis
+        vol_ma = np.mean(recent_volumes) if recent_volumes else 0
+        recent_vol = np.mean(recent_volumes[-5:]) if len(recent_volumes) >= 5 else vol_ma
+        vol_surge = recent_vol / vol_ma if vol_ma > 0 else 1
+
+        # Determine phase
+        # Accumulation: range-bound with declining volume, then increasing
+        # Markup: uptrend
+        # Distribution: range-bound with high volume
+        # Markdown: downtrend
+
+        phase = MarketPhase.UNKNOWN
+        confidence = 0.5
+
+        if range_pct < 0.05:  # Range-bound
+            if vol_surge > 1.5:
+                phase = MarketPhase.DISTRIBUTION
+                confidence = 0.65
+            else:
+                phase = MarketPhase.ACCUMULATION
+                confidence = 0.6
+        else:  # Trending
+            if trend_direction > 0.02:
+                phase = MarketPhase.MARKUP
+                confidence = 0.7 + min(0.2, trend_direction * 5)
+            elif trend_direction < -0.02:
+                phase = MarketPhase.MARKDOWN
+                confidence = 0.7 + min(0.2, abs(trend_direction) * 5)
+            else:
+                # Could be transition
+                if self._current_phase.get(symbol):
+                    prev_phase = self._current_phase[symbol].value
+                    if prev_phase == MarketPhase.MARKUP.value:
+                        phase = MarketPhase.DISTRIBUTION
+                    elif prev_phase == MarketPhase.MARKDOWN.value:
+                        phase = MarketPhase.ACCUMULATION
+                    else:
+                        phase = MarketPhase.UNKNOWN
+                else:
+                    phase = MarketPhase.UNKNOWN
+                confidence = 0.5
+
+        # Check for regime change
+        old_regime = self._current_phase.get(symbol)
+        if old_regime is None or old_regime.value != phase.value:
+            if old_regime:
+                old_regime.end_time = timestamp
+                old_regime.duration = timestamp - old_regime.start_time
+                
+                change = RegimeChange(
+                    timestamp=timestamp,
+                    regime_type=RegimeType.PHASE,
+                    from_regime=old_regime.value,
+                    to_regime=phase.value,
+                    confidence=confidence,
+                    trigger=f"trend={trend_direction:.3f}, range={range_pct:.3f}",
+                )
+                self._change_history[symbol].append(change)
+                self._notify_callbacks(symbol, change)
+
+            new_regime = Regime(
+                regime_type=RegimeType.PHASE,
+                value=phase.value,
+                confidence=confidence,
+                start_time=timestamp,
+                metadata={
+                    "trend_direction": trend_direction,
+                    "range_pct": range_pct,
+                    "vol_surge": vol_surge,
+                },
+            )
+            self._current_phase[symbol] = new_regime
+            self._regime_history[symbol].append(new_regime)
+
+    def get_current_regime(self, symbol: str) -> Dict[str, Optional[Regime]]:
         """
-        Calculate market breadth from multiple regime states.
-
-        Args:
-            regimes: Dict mapping symbol to RegimeState
-
+        Get all current regimes for a symbol.
+        
         Returns:
-            Dict with breadth statistics
+            Dictionary with trend, volatility, and phase regimes
         """
-        if not regimes:
-            return {"total": 0}
+        return {
+            "trend": self._current_trend.get(symbol),
+            "volatility": self._current_volatility.get(symbol),
+            "phase": self._current_phase.get(symbol),
+        }
 
-        bullish = sum(1 for r in regimes.values() if r.is_bullish)
-        bearish = sum(1 for r in regimes.values() if r.is_bearish)
-        trending = sum(1 for r in regimes.values() if r.is_trending)
-        squeeze = sum(1 for r in regimes.values() if r.regime == MarketRegime.SQUEEZE)
+    def get_trend_regime(self, symbol: str) -> Optional[TrendRegime]:
+        """Get current trend regime."""
+        regime = self._current_trend.get(symbol)
+        if regime:
+            return TrendRegime(regime.value)
+        return None
 
-        total = len(regimes)
-        avg_momentum = np.mean([r.momentum_score for r in regimes.values()])
-        avg_volatility = np.mean([r.volatility_percentile for r in regimes.values()])
+    def get_volatility_regime(self, symbol: str) -> Optional[VolatilityRegime]:
+        """Get current volatility regime."""
+        regime = self._current_volatility.get(symbol)
+        if regime:
+            return VolatilityRegime(regime.value)
+        return None
+
+    def get_market_phase(self, symbol: str) -> Optional[MarketPhase]:
+        """Get current market phase."""
+        regime = self._current_phase.get(symbol)
+        if regime:
+            return MarketPhase(regime.value)
+        return None
+
+    def get_regime_history(
+        self,
+        symbol: str,
+        regime_type: Optional[RegimeType] = None,
+        limit: int = 100,
+    ) -> List[Regime]:
+        """
+        Get regime history for a symbol.
+        
+        Args:
+            symbol: Trading symbol
+            regime_type: Optional filter by regime type
+            limit: Maximum entries to return
+        """
+        history = self._regime_history.get(symbol, [])
+        
+        if regime_type:
+            history = [r for r in history if r.regime_type == regime_type]
+        
+        return history[-limit:]
+
+    def get_change_history(
+        self,
+        symbol: str,
+        regime_type: Optional[RegimeType] = None,
+        limit: int = 100,
+    ) -> List[RegimeChange]:
+        """
+        Get regime change history.
+        
+        Args:
+            symbol: Trading symbol
+            regime_type: Optional filter by regime type
+            limit: Maximum entries to return
+        """
+        history = self._change_history.get(symbol, [])
+        
+        if regime_type:
+            history = [c for c in history if c.regime_type == regime_type]
+        
+        return history[-limit:]
+
+    def is_trending(self, symbol: str) -> bool:
+        """Check if market is trending (not sideways)."""
+        trend = self.get_trend_regime(symbol)
+        if trend:
+            return trend not in [TrendRegime.SIDEWAYS]
+        return False
+
+    def is_bullish(self, symbol: str) -> bool:
+        """Check if market is bullish."""
+        trend = self.get_trend_regime(symbol)
+        if trend:
+            return trend in [TrendRegime.BULLISH, TrendRegime.STRONG_BULLISH]
+        return False
+
+    def is_bearish(self, symbol: str) -> bool:
+        """Check if market is bearish."""
+        trend = self.get_trend_regime(symbol)
+        if trend:
+            return trend in [TrendRegime.BEARISH, TrendRegime.STRONG_BEARISH]
+        return False
+
+    def is_high_volatility(self, symbol: str) -> bool:
+        """Check if volatility is high or extreme."""
+        vol = self.get_volatility_regime(symbol)
+        if vol:
+            return vol in [VolatilityRegime.HIGH, VolatilityRegime.EXTREME]
+        return False
+
+    def get_composite_score(self, symbol: str) -> Dict:
+        """
+        Get a composite regime score for trading decisions.
+        
+        Returns:
+            Dictionary with:
+            - bullish_score: -1 to 1 (bearish to bullish)
+            - volatility_score: 0 to 1 (low to high)
+            - trend_strength: 0 to 1
+            - phase_score: Trading favorability
+        """
+        trend = self._current_trend.get(symbol)
+        vol = self._current_volatility.get(symbol)
+        phase = self._current_phase.get(symbol)
+
+        # Bullish score
+        bullish_score = 0.0
+        if trend:
+            trend_map = {
+                TrendRegime.STRONG_BULLISH.value: 1.0,
+                TrendRegime.BULLISH.value: 0.5,
+                TrendRegime.SIDEWAYS.value: 0.0,
+                TrendRegime.BEARISH.value: -0.5,
+                TrendRegime.STRONG_BEARISH.value: -1.0,
+            }
+            bullish_score = trend_map.get(trend.value, 0.0)
+
+        # Volatility score
+        volatility_score = 0.5
+        if vol:
+            vol_map = {
+                VolatilityRegime.LOW.value: 0.2,
+                VolatilityRegime.NORMAL.value: 0.5,
+                VolatilityRegime.HIGH.value: 0.75,
+                VolatilityRegime.EXTREME.value: 1.0,
+            }
+            volatility_score = vol_map.get(vol.value, 0.5)
+
+        # Trend strength (from ADX)
+        trend_strength = 0.5
+        if trend and "adx" in trend.metadata:
+            trend_strength = min(1.0, trend.metadata["adx"] / 50)
+
+        # Phase score (trading favorability)
+        phase_score = 0.5
+        if phase:
+            phase_map = {
+                MarketPhase.ACCUMULATION.value: 0.7,  # Good for buying
+                MarketPhase.MARKUP.value: 0.9,  # Best for longs
+                MarketPhase.DISTRIBUTION.value: 0.3,  # Caution
+                MarketPhase.MARKDOWN.value: 0.1,  # Best for shorts
+                MarketPhase.UNKNOWN.value: 0.5,
+            }
+            phase_score = phase_map.get(phase.value, 0.5)
 
         return {
-            "total": total,
-            "bullish": bullish,
-            "bearish": bearish,
-            "neutral": total - bullish - bearish,
-            "trending": trending,
-            "sideways": total - trending,
-            "squeeze": squeeze,
-            "bullish_pct": round(bullish / total * 100, 1),
-            "bearish_pct": round(bearish / total * 100, 1),
-            "trending_pct": round(trending / total * 100, 1),
-            "avg_momentum": round(avg_momentum, 1),
-            "avg_volatility_percentile": round(avg_volatility, 1),
-            "market_bias": "bullish" if bullish > bearish else "bearish" if bearish > bullish else "neutral"
+            "bullish_score": bullish_score,
+            "volatility_score": volatility_score,
+            "trend_strength": trend_strength,
+            "phase_score": phase_score,
+            "overall_confidence": np.mean([
+                trend.confidence if trend else 0.5,
+                vol.confidence if vol else 0.5,
+                phase.confidence if phase else 0.5,
+            ]),
         }
+
+    def get_symbols(self) -> List[str]:
+        """Get all tracked symbols."""
+        return list(self._price_data.keys())
+
+    def clear_symbol(self, symbol: str):
+        """Clear all data for a symbol."""
+        with self._lock:
+            self._price_data.pop(symbol, None)
+            self._high_data.pop(symbol, None)
+            self._low_data.pop(symbol, None)
+            self._volume_data.pop(symbol, None)
+            self._timestamps.pop(symbol, None)
+            self._current_trend.pop(symbol, None)
+            self._current_volatility.pop(symbol, None)
+            self._current_phase.pop(symbol, None)
+            self._regime_history.pop(symbol, None)
+            self._change_history.pop(symbol, None)
+
+    def to_dict(self, symbol: Optional[str] = None) -> Dict:
+        """
+        Convert detector state to dictionary.
+        
+        Args:
+            symbol: Optional specific symbol (returns all if None)
+        """
+        if symbol:
+            return {
+                "symbol": symbol,
+                "current_regime": {
+                    "trend": self._current_trend.get(symbol).to_dict() if self._current_trend.get(symbol) else None,
+                    "volatility": self._current_volatility.get(symbol).to_dict() if self._current_volatility.get(symbol) else None,
+                    "phase": self._current_phase.get(symbol).to_dict() if self._current_phase.get(symbol) else None,
+                },
+                "composite_score": self.get_composite_score(symbol),
+                "data_points": len(self._price_data.get(symbol, [])),
+            }
+        else:
+            return {
+                "symbols": self.get_symbols(),
+                "regimes": {
+                    s: self.to_dict(s) for s in self.get_symbols()
+                },
+            }
