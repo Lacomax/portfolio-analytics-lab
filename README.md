@@ -900,7 +900,7 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**24+ New Quantitative Modules with 2419+ Tests:**
+**25+ New Quantitative Modules with 2486+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
@@ -928,6 +928,7 @@ Para problemas o preguntas:
 | **Position Sizer** | Kelly/fixed/volatility-based sizing | 52 |
 | **Volatility Estimator** | GARCH, Parkinson, Yang-Zhang estimators | 67 |
 | **Strategy Builder** | Fluent API for composing trading strategies | 148 |
+| **Execution Analytics** | Advanced TCA, slippage, market impact, quality scoring | 67 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
