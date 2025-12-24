@@ -1,15 +1,16 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 6 efficient trading tools.
+Model Context Protocol server with 44 trading tools.
 
-Tools:
-1. wait_and_check_time - Token efficiency
-2. get_market_snapshot - Compact market data
-3. find_similar_historical_setups - Memory queries
-4. execute_trade - Trading with risk checks
-5. get_portfolio_status - Portfolio summary
-6. save_decision_to_memory - Decision logging
+v2.0 - Full Claude_Prophet implementation:
+- Trading Operations (6 tools)
+- Market Data (10 tools)
+- Options Trading (6 tools)
+- Intelligence & Analysis (8 tools)
+- Vector Memory (4 tools)
+- Position Management (4 tools)
+- Logging & Utilities (6 tools)
 
 Inspired by Claude_Prophet's architecture.
 """
@@ -20,10 +21,19 @@ from .server import (
     RiskLimits
 )
 
+from .server_v2 import (
+    TradingMCPServerV2,
+    RiskLimits as RiskLimitsV2
+)
+
 __all__ = [
+    # v1 (backward compatible)
     'TradingMCPServer',
     'PortfolioPosition',
-    'RiskLimits'
+    'RiskLimits',
+    # v2 (full implementation)
+    'TradingMCPServerV2',
+    'RiskLimitsV2'
 ]
 
-__version__ = '1.0.0'
+__version__ = '2.0.0'
