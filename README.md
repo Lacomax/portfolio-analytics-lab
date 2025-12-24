@@ -801,10 +801,11 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**22+ New Quantitative Modules with 2200+ Tests:**
+**23+ New Quantitative Modules with 2270+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
+| **Data Loader** | Multi-source data loading with caching and validation | 49 |
 | **Machine Learning** | LSTM, Random Forest, Gradient Boosting, Ensemble models | 71 |
 | **Strategy Optimizer** | Grid/random/genetic search, walk-forward optimization | 77 |
 | **Backtester Engine** | Event-driven backtesting with slippage/commission models | 59 |
