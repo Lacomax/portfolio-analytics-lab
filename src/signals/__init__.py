@@ -1,21 +1,23 @@
 """
-Signal processing module.
-
-Provides signal aggregation and combination from multiple strategies.
+Signal Generator module for creating trading signals from technical indicators.
 """
 
-from .aggregator import (
-    SignalAggregator,
-    StrategySignal,
-    AggregatedSignal,
-    StrategyPerformance,
-    AggregationMethod
+from .generator import (
+    SignalGenerator,
+    Signal,
+    SignalType,
+    SignalStrength,
+    Indicator,
+    IndicatorType,
+    SignalConfig,
 )
 
 __all__ = [
-    'SignalAggregator',
-    'StrategySignal',
-    'AggregatedSignal',
-    'StrategyPerformance',
-    'AggregationMethod'
+    "SignalGenerator",
+    "Signal",
+    "SignalType",
+    "SignalStrength",
+    "Indicator",
+    "IndicatorType",
+    "SignalConfig",
 ]
