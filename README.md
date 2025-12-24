@@ -900,7 +900,7 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**27+ New Quantitative Modules with 2636+ Tests:**
+**28+ New Quantitative Modules with 2703+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
@@ -931,6 +931,7 @@ Para problemas o preguntas:
 | **Execution Analytics** | Advanced TCA, slippage, market impact, quality scoring | 67 |
 | **Backtesting Visualization** | Equity curves, drawdowns, heatmaps, dashboards, HTML reports | 88 |
 | **News Intelligence** | Multi-source aggregation, AI analysis, market themes, catalysts | 62 |
+| **Time Series Forecasting** | SMA/EMA, Holt-Winters, regression, ensemble, auto-selection | 67 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
@@ -944,7 +945,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 27+ professional modules and 2636+ tests
+**v2.1.0** - Quantitative Trading Suite with 28+ professional modules and 2703+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
