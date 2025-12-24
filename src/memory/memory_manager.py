@@ -24,6 +24,14 @@ from typing import Dict, List, Optional, Tuple, Any
 from dataclasses import dataclass, asdict, field
 import logging
 
+# Import semantic embeddings (optional, falls back to hash-based)
+try:
+    from .embeddings import SemanticEmbeddings, SENTENCE_TRANSFORMERS_AVAILABLE
+    HAS_SEMANTIC_EMBEDDINGS = True
+except ImportError:
+    HAS_SEMANTIC_EMBEDDINGS = False
+    SENTENCE_TRANSFORMERS_AVAILABLE = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -131,15 +139,27 @@ class TradeMemoryManager:
     - Memory feedback loop for better decisions
     """
 
-    def __init__(self, db_path: str = "data/trade_memory.db"):
+    def __init__(self, db_path: str = "data/trade_memory.db", use_semantic_embeddings: bool = True):
         """
         Initialize the trade memory manager.
 
         Args:
             db_path: Path to SQLite database file
+            use_semantic_embeddings: Use 384-dim semantic embeddings if available
         """
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Initialize semantic embeddings if available and requested
+        self._semantic_embeddings = None
+        if use_semantic_embeddings and HAS_SEMANTIC_EMBEDDINGS:
+            self._semantic_embeddings = SemanticEmbeddings()
+            if SENTENCE_TRANSFORMERS_AVAILABLE:
+                logger.info("Using 384-dim semantic embeddings (sentence-transformers)")
+            else:
+                logger.info("Using fallback hash-based embeddings")
+        else:
+            logger.info("Using legacy hash-based embeddings")
 
         self._init_database()
         logger.info(f"TradeMemoryManager initialized with database: {self.db_path}")
@@ -616,17 +636,28 @@ class TradeMemoryManager:
         """
         Create embedding vector from conditions and reasoning.
 
-        Uses a combination of:
+        Uses semantic embeddings (384-dim) if available, otherwise falls back
+        to a combination of:
         1. Normalized market condition features
-        2. Simple text hash for reasoning (lightweight alternative to full embeddings)
+        2. Simple text hash for reasoning
 
         Args:
             conditions: Market conditions
             reasoning: Trade reasoning text
 
         Returns:
-            Numpy array of embedding
+            Numpy array of embedding (384-dim if semantic, 16-dim if legacy)
         """
+        # Use semantic embeddings if available
+        if self._semantic_embeddings is not None:
+            return self._semantic_embeddings.embed_trade_decision(
+                symbol=conditions.symbol,
+                action="",  # Action is typically in reasoning
+                reasoning=reasoning,
+                conditions=conditions.to_dict()
+            )
+
+        # Legacy hash-based embedding (16 features)
         # Market conditions vector (8 features)
         conditions_vec = conditions.to_vector()
 
@@ -663,8 +694,13 @@ class TradeMemoryManager:
             vec2: Second vector
 
         Returns:
-            Similarity score between 0 and 1
+            Similarity score between -1 and 1
         """
+        # Use semantic embeddings similarity if available
+        if self._semantic_embeddings is not None:
+            return self._semantic_embeddings.cosine_similarity(vec1, vec2)
+
+        # Legacy similarity calculation
         if len(vec1) != len(vec2):
             # Handle dimension mismatch by padding or truncating
             min_len = min(len(vec1), len(vec2))

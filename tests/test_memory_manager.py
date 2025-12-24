@@ -40,7 +40,14 @@ def temp_db():
 @pytest.fixture
 def memory_manager(temp_db):
     """Create a memory manager with temporary database"""
-    return TradeMemoryManager(temp_db)
+    # Use legacy embeddings for consistent test behavior
+    return TradeMemoryManager(temp_db, use_semantic_embeddings=False)
+
+
+@pytest.fixture
+def memory_manager_semantic(temp_db):
+    """Create a memory manager with semantic embeddings (if available)"""
+    return TradeMemoryManager(temp_db, use_semantic_embeddings=True)
 
 
 @pytest.fixture
@@ -248,14 +255,28 @@ class TestSimilaritySearch:
     """Tests for similarity search"""
 
     def test_create_embedding(self, memory_manager, sample_conditions):
-        """Test embedding creation"""
+        """Test legacy embedding creation (16-dim)"""
         embedding = memory_manager._create_embedding(
             sample_conditions,
             "RSI oversold, expecting bounce"
         )
 
         assert isinstance(embedding, np.ndarray)
-        assert len(embedding) == 16  # 8 conditions + 8 text features
+        # Legacy embeddings are 16-dim (8 conditions + 8 text features)
+        assert len(embedding) == 16
+        # Should be normalized
+        assert abs(np.linalg.norm(embedding) - 1.0) < 0.01
+
+    def test_create_embedding_semantic(self, memory_manager_semantic, sample_conditions):
+        """Test semantic embedding creation (384-dim if available)"""
+        embedding = memory_manager_semantic._create_embedding(
+            sample_conditions,
+            "RSI oversold, expecting bounce"
+        )
+
+        assert isinstance(embedding, np.ndarray)
+        # Semantic embeddings are 384-dim, legacy are 16-dim
+        assert len(embedding) in [16, 384]
         # Should be normalized
         assert abs(np.linalg.norm(embedding) - 1.0) < 0.01
 
