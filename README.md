@@ -801,7 +801,7 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**20+ New Quantitative Modules with 2000+ Tests:**
+**21+ New Quantitative Modules with 2100+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
@@ -810,6 +810,7 @@ Para problemas o preguntas:
 | **Reporting Engine** | Multi-format reports (JSON/HTML/Markdown/CSV) | 52 |
 | **Alpha Model** | Signal combination with decay and correlation analysis | 55 |
 | **Event Calendar** | Economic events, market schedules, blackout periods | 52 |
+| **REST API** | HTTP endpoints for remote control with auth and rate limiting | 85 |
 | **Smart Order Router** | TWAP/VWAP/POV/Iceberg algorithms | 52 |
 | **Risk Dashboard** | Real-time risk monitoring and alerts | 47 |
 | **Portfolio Rebalancer** | Threshold/tax-aware rebalancing | 53 |
@@ -833,7 +834,7 @@ Para problemas o preguntas:
 - [ ] Web dashboard para monitorización
 - [ ] Backtesting con datos tick-by-tick
 - [ ] Integración con más brokers
-- [ ] API REST para control remoto
+- [x] API REST para control remoto
 - [ ] Mobile app para notificaciones
 
 ---
