@@ -20,8 +20,17 @@ from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import json
-import matplotlib.pyplot as plt
-import seaborn as sns
+try:
+    import matplotlib.pyplot as plt
+    HAS_MATPLOTLIB = True
+except ImportError:
+    HAS_MATPLOTLIB = False
+
+try:
+    import seaborn as sns
+    HAS_SEABORN = True
+except ImportError:
+    HAS_SEABORN = False
 
 
 @dataclass
@@ -360,6 +369,10 @@ class WalkForwardAnalyzer:
         Args:
             save_path: Path to save plot
         """
+        if not HAS_MATPLOTLIB:
+            print("matplotlib not available for plotting")
+            return
+
         if not self.results:
             print("No results to plot")
             return
