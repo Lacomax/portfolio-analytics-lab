@@ -1,23 +1,21 @@
 """
-Trade Journal Module
-====================
-Comprehensive trade logging and performance analysis.
+Trade Journal module for tracking and analyzing past trades.
 """
 
-from .trade_journal import (
+from .journal import (
     TradeJournal,
-    TradeRecord,
-    TradeStats,
-    TradeFilter,
+    Trade,
+    TradeStatus,
     TradeSide,
-    TradeStatus
+    TradeStats,
+    JournalEntry,
 )
 
 __all__ = [
-    'TradeJournal',
-    'TradeRecord',
-    'TradeStats',
-    'TradeFilter',
-    'TradeSide',
-    'TradeStatus'
+    "TradeJournal",
+    "Trade",
+    "TradeStatus",
+    "TradeSide",
+    "TradeStats",
+    "JournalEntry",
 ]
