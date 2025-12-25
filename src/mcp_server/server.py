@@ -41,7 +41,8 @@ from src.memory import (
 from src.ensemble import (
     StrategyEnsemble,
     EnsembleSignal,
-    create_ensemble_mcp_tools
+    create_ensemble_mcp_tools,
+    SignalScanner
 )
 
 logger = logging.getLogger(__name__)
@@ -126,7 +127,13 @@ class TradingMCPServer:
         # Cache for market data used by ensemble
         self._ensemble_data_cache: Dict[str, pd.DataFrame] = {}
 
-        logger.info(f"TradingMCPServer initialized with ensemble (paper={paper_trading})")
+        # Signal Scanner for multi-symbol opportunity detection
+        self.scanner = SignalScanner(
+            min_confidence=0.3,
+            min_consensus=0.2
+        )
+
+        logger.info(f"TradingMCPServer initialized with ensemble + scanner (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -338,6 +345,26 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["strategy_name", "was_correct", "return_pct"]
+                }
+            },
+            {
+                "name": "scan_for_opportunities",
+                "description": "Scan multiple symbols for ensemble trading opportunities. Returns top signals ranked by strength.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "List of symbols to scan. Defaults to major ETFs and stocks if not provided."
+                        },
+                        "top_n": {
+                            "type": "integer",
+                            "description": "Number of top opportunities to return (default: 5)",
+                            "default": 5
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -1215,6 +1242,62 @@ class TradingMCPServer:
         }
 
     # =========================================================================
+    # TOOL 11: scan_for_opportunities
+    # =========================================================================
+
+    async def scan_for_opportunities(
+        self,
+        symbols: Optional[List[str]] = None,
+        top_n: int = 5
+    ) -> Dict:
+        """
+        Scan multiple symbols for trading opportunities.
+
+        Uses the ensemble system to identify the strongest signals
+        across a watchlist of symbols.
+
+        Args:
+            symbols: List of symbols to scan (defaults to major ETFs/stocks)
+            top_n: Number of top opportunities to return
+
+        Returns:
+            Dict with top opportunities and summary
+        """
+        # Get top opportunities
+        opportunities = self.scanner.get_top_opportunities(symbols, top_n)
+
+        # Format for compact MCP response
+        result = {
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "opportunities_found": len(opportunities),
+            "top_opportunities": []
+        }
+
+        for opp in opportunities:
+            result["top_opportunities"].append({
+                "symbol": opp.symbol,
+                "direction": opp.direction,
+                "confidence": round(opp.confidence, 2),
+                "consensus": f"{opp.agreeing_strategies}/{opp.total_strategies}",
+                "strength": round(opp.strength_score, 2),
+                "price": round(opp.current_price, 2),
+                "recommendation": opp.recommendation
+            })
+
+        # Add summary
+        if opportunities:
+            best = opportunities[0]
+            result["best_opportunity"] = {
+                "symbol": best.symbol,
+                "direction": best.direction,
+                "strength": round(best.strength_score, 2)
+            }
+        else:
+            result["message"] = "No strong opportunities found in scanned symbols"
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1290,7 +1373,8 @@ class TradingMCPServer:
             "get_ensemble_signal": self.get_ensemble_signal,
             "get_strategy_rankings": self.get_strategy_rankings,
             "get_divergence_analysis": self.get_divergence_analysis,
-            "update_strategy_outcome": self.update_strategy_outcome
+            "update_strategy_outcome": self.update_strategy_outcome,
+            "scan_for_opportunities": self.scan_for_opportunities
         }
 
         if tool_name not in tool_map:
