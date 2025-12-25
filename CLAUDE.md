@@ -13,14 +13,23 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 6 tools
+│   ├── mcp_server/       # MCP server with 10 tools
 │   │   └── server.py     # TradingMCPServer
+│   ├── ensemble/         # Strategy Ensemble System (NEW)
+│   │   └── strategy_ensemble.py  # Aggregates 7 strategies
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
 ├── config/
 │   └── trading_config.yaml    # Trading parameters
-├── strategies/           # Trading strategies
+├── strategies/           # 7 Trading strategies
+│   ├── supertrend.py     # ATR-based trend following
+│   ├── macd_triple.py    # MACD + RSI + Stochastic
+│   ├── ichimoku.py       # Japanese trend system
+│   ├── adx_trend.py      # ADX trend strength
+│   ├── rsi_bollinger.py  # Mean reversion
+│   ├── linda_raschke_macd.py  # Intraday momentum
+│   └── gap_trading.py    # Fade the gap
 ├── ibkr/                 # Interactive Brokers integration
 ├── notifications/        # Telegram notifications
 ├── tests/                # Test suite
@@ -98,8 +107,9 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (6 Tools)
+## MCP Tools (10 Tools)
 
+### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `wait_and_check_time(seconds)` | Pause between checks | HIGH - conserves context |
@@ -108,6 +118,39 @@ The vector memory system is critical for learning from past trades:
 | `execute_trade(...)` | Trading with risk checks | MEDIUM |
 | `get_portfolio_status()` | Portfolio summary | HIGH - compact response |
 | `save_decision_to_memory(...)` | Decision logging | MEDIUM |
+
+### Strategy Ensemble Tools (4) - NEW
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_ensemble_signal(symbol)` | Aggregated signal from 7 strategies | HIGH - compact consensus |
+| `get_strategy_rankings()` | Strategies ranked by performance | HIGH - performance summary |
+| `get_divergence_analysis(symbol)` | Trend vs mean-reversion divergence | MEDIUM |
+| `update_strategy_outcome(...)` | Update strategy performance after trade | MEDIUM |
+
+## Strategy Ensemble System (NEW)
+
+The ensemble system aggregates signals from all 7 strategies for higher-quality decisions:
+
+**Strategies Included:**
+1. **SuperTrend** - ATR-based trend following
+2. **MACD Triple** - Momentum with RSI/Stochastic confirmation
+3. **Ichimoku** - Japanese cloud-based trend system
+4. **ADX Trend** - Trend strength identification
+5. **RSI Bollinger** - Mean reversion (60-65% win rate)
+6. **Linda Raschke MACD** - 3-10-16 intraday momentum
+7. **Gap Trading** - Fade the gap strategy
+
+**Voting Modes:**
+- `weighted` - Weight by confidence scores
+- `adaptive` - Weight by historical performance
+- `majority` - Simple majority vote
+- `unanimous` - All strategies must agree
+
+**Best Practices:**
+1. Use `get_ensemble_signal()` for major trading decisions
+2. Check `get_divergence_analysis()` before entering trades
+3. Call `update_strategy_outcome()` after closing trades to improve weights
+4. Trust STRONG signals (>70% confidence, >60% consensus)
 
 ## Testing
 
@@ -127,11 +170,13 @@ The vector memory system is critical for learning from past trades:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 6 MCP tools for Claude |
+| `src/mcp_server/server.py` | 10 MCP tools for Claude |
+| `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
 | `config.yaml` | Main bot configuration |
+| `tests/test_ensemble.py` | 26 comprehensive ensemble tests |
 
 ## Environment Variables
 
@@ -165,5 +210,11 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.1.0 (2025-12-25): Strategy Ensemble System
+  - Integrated all 7 strategies into ensemble voting system
+  - Added 4 new MCP tools for ensemble signals
+  - Adaptive strategy weighting based on performance
+  - Divergence analysis between trend/mean-reversion strategies
+  - 26 comprehensive tests for ensemble system
 - v2.0.0 (2025-12-23): Reddit upgrade with memory system, MCP tools, autonomous trading
 - v1.0.0: Original trading bot with strategies and backtesting

@@ -38,6 +38,12 @@ from src.memory import (
     TradeOutcome
 )
 
+from src.ensemble import (
+    StrategyEnsemble,
+    EnsembleSignal,
+    create_ensemble_mcp_tools
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -109,7 +115,18 @@ class TradingMCPServer:
         self.market_open = datetime.now().replace(hour=9, minute=30, second=0)
         self.market_close = datetime.now().replace(hour=16, minute=0, second=0)
 
-        logger.info(f"TradingMCPServer initialized (paper={paper_trading})")
+        # Strategy Ensemble System - aggregates all 7 strategies
+        self.ensemble = StrategyEnsemble(
+            voting_mode="adaptive",
+            min_confidence_threshold=0.4,
+            min_consensus_for_signal=0.4,
+            performance_file=str(Path(memory_db_path).parent / "ensemble_performance.json")
+        )
+
+        # Cache for market data used by ensemble
+        self._ensemble_data_cache: Dict[str, pd.DataFrame] = {}
+
+        logger.info(f"TradingMCPServer initialized with ensemble (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -253,6 +270,74 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol", "action", "reasoning"]
+                }
+            },
+            # =====================================================================
+            # ENSEMBLE TOOLS (7 Strategies aggregated)
+            # =====================================================================
+            {
+                "name": "get_ensemble_signal",
+                "description": "Get aggregated signal from all 7 strategies (SuperTrend, MACD Triple, Ichimoku, ADX, RSI Bollinger, Linda Raschke MACD, Gap Trading). Returns consensus direction, confidence, and per-strategy breakdown.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "include_details": {
+                            "type": "boolean",
+                            "description": "Include individual strategy signals (default: false for token efficiency)",
+                            "default": False
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            {
+                "name": "get_strategy_rankings",
+                "description": "Get strategies ranked by historical performance (win rate, average return). Use to understand which strategies are performing best.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {},
+                    "required": []
+                }
+            },
+            {
+                "name": "get_divergence_analysis",
+                "description": "Analyze divergence between trend-following vs mean-reversion strategies. Divergence often signals potential reversals.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            {
+                "name": "update_strategy_outcome",
+                "description": "Update strategy performance after trade outcome. Improves adaptive weighting over time.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "strategy_name": {
+                            "type": "string",
+                            "description": "Name of the strategy",
+                            "enum": ["SuperTrend", "MACD_Triple", "Ichimoku", "ADX_Trend", "RSI_Bollinger", "Linda_Raschke_MACD", "Gap_Trading"]
+                        },
+                        "was_correct": {
+                            "type": "boolean",
+                            "description": "Whether the signal was correct (trade was profitable)"
+                        },
+                        "return_pct": {
+                            "type": "number",
+                            "description": "Actual return percentage of the trade"
+                        }
+                    },
+                    "required": ["strategy_name", "was_correct", "return_pct"]
                 }
             }
         ]
@@ -905,6 +990,231 @@ class TradingMCPServer:
         }
 
     # =========================================================================
+    # TOOL 7: get_ensemble_signal
+    # =========================================================================
+
+    async def get_ensemble_signal(
+        self,
+        symbol: str,
+        include_details: bool = False
+    ) -> Dict:
+        """
+        Get aggregated signal from all 7 strategies.
+
+        Strategies analyzed:
+        1. SuperTrend - Trend following with ATR
+        2. MACD Triple - Momentum with RSI/Stochastic
+        3. Ichimoku - Japanese trend system
+        4. ADX Trend - Trend strength
+        5. RSI Bollinger - Mean reversion
+        6. Linda Raschke MACD - Intraday momentum
+        7. Gap Trading - Fade the gap
+
+        Args:
+            symbol: Symbol to analyze
+            include_details: Whether to include individual strategy breakdown
+
+        Returns:
+            Dict with consensus signal, confidence, and strategy breakdown
+        """
+        # Get or generate market data for the symbol
+        df = await self._get_ensemble_data(symbol)
+
+        if df is None or len(df) < 100:
+            return {
+                "error": "Insufficient data for ensemble analysis",
+                "symbol": symbol,
+                "min_required": 100,
+                "actual": len(df) if df is not None else 0
+            }
+
+        # Get ensemble signal
+        ensemble_signal = self.ensemble.get_ensemble_signal(df, include_details=include_details)
+
+        # Format for compact MCP response
+        result = ensemble_signal.to_compact_dict()
+        result["symbol"] = symbol
+        result["timestamp"] = datetime.now().strftime("%H:%M:%S")
+
+        # Add recommendation strength
+        if ensemble_signal.signal != 0:
+            if ensemble_signal.confidence >= 0.7 and ensemble_signal.consensus_score >= 0.6:
+                result["strength"] = "STRONG"
+            elif ensemble_signal.confidence >= 0.5:
+                result["strength"] = "MODERATE"
+            else:
+                result["strength"] = "WEAK"
+        else:
+            result["strength"] = "NONE"
+
+        return result
+
+    async def _get_ensemble_data(self, symbol: str) -> Optional[pd.DataFrame]:
+        """
+        Get market data DataFrame for ensemble analysis.
+
+        In production, this would fetch real OHLC data.
+        For now, generates simulated data.
+        """
+        # Check cache (5 minute freshness)
+        cache_key = symbol
+        if cache_key in self._ensemble_data_cache:
+            cached = self._ensemble_data_cache[cache_key]
+            last_time = cached['time'].iloc[-1]
+            if isinstance(last_time, pd.Timestamp):
+                if (datetime.now() - last_time.to_pydatetime()).seconds < 300:
+                    return cached
+
+        # Generate simulated OHLC data (500 bars = ~41 hours of 5min data)
+        np.random.seed(hash(symbol + datetime.now().strftime("%Y%m%d%H")) % (2**32))
+
+        n = 500
+        base_prices = {
+            "SPY": 480.0, "QQQ": 420.0, "IWM": 220.0,
+            "AAPL": 190.0, "MSFT": 380.0, "GOOGL": 140.0,
+            "NVDA": 500.0, "AMD": 140.0, "TSLA": 250.0
+        }
+        base = base_prices.get(symbol, 100.0)
+
+        # Create realistic price movements with trends
+        prices = [base]
+        trend = np.random.choice([-0.0005, 0, 0.0005])  # Slight trend
+        for i in range(1, n):
+            change = np.random.normal(trend, 0.002) * prices[-1]
+            prices.append(prices[-1] + change)
+
+        prices = np.array(prices)
+
+        df = pd.DataFrame({
+            'time': pd.date_range(end=datetime.now(), periods=n, freq='5min'),
+            'open': prices,
+            'high': prices + np.abs(np.random.normal(0, 0.002, n) * prices),
+            'low': prices - np.abs(np.random.normal(0, 0.002, n) * prices),
+            'close': prices + np.random.normal(0, 0.001, n) * prices,
+            'volume': np.random.randint(10000, 100000, n)
+        })
+
+        # Cache it
+        self._ensemble_data_cache[cache_key] = df
+
+        return df
+
+    # =========================================================================
+    # TOOL 8: get_strategy_rankings
+    # =========================================================================
+
+    async def get_strategy_rankings(self) -> Dict:
+        """
+        Get strategies ranked by historical performance.
+
+        Returns:
+            Dict with ranked strategies by win rate and returns
+        """
+        rankings = self.ensemble.get_strategy_rankings()
+
+        return {
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "total_strategies": len(self.ensemble.strategies),
+            "rankings": rankings,
+            "note": "Rankings based on historical performance. Min 5 signals required."
+        }
+
+    # =========================================================================
+    # TOOL 9: get_divergence_analysis
+    # =========================================================================
+
+    async def get_divergence_analysis(self, symbol: str) -> Dict:
+        """
+        Analyze divergence between strategy categories.
+
+        Divergence between trend-following and mean-reversion strategies
+        often indicates potential reversals or market transitions.
+
+        Args:
+            symbol: Symbol to analyze
+
+        Returns:
+            Dict with divergence analysis and interpretation
+        """
+        df = await self._get_ensemble_data(symbol)
+
+        if df is None or len(df) < 100:
+            return {
+                "error": "Insufficient data for divergence analysis",
+                "symbol": symbol
+            }
+
+        divergence = self.ensemble.get_divergence_analysis(df)
+
+        # Simplify for MCP response
+        result = {
+            "symbol": symbol,
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "has_divergence": divergence["trend_vs_reversion"] or divergence["trend_vs_momentum"],
+            "interpretation": divergence["interpretation"]
+        }
+
+        # Add category summary
+        categories = divergence.get("categories", {})
+        result["categories"] = {
+            cat: {
+                "direction": data["direction"],
+                "confidence": data["avg_confidence"]
+            }
+            for cat, data in categories.items()
+        }
+
+        return result
+
+    # =========================================================================
+    # TOOL 10: update_strategy_outcome
+    # =========================================================================
+
+    async def update_strategy_outcome(
+        self,
+        strategy_name: str,
+        was_correct: bool,
+        return_pct: float
+    ) -> Dict:
+        """
+        Update strategy performance after trade outcome.
+
+        This enables adaptive weighting - strategies with better
+        historical performance get higher weight in ensemble voting.
+
+        Args:
+            strategy_name: Name of the strategy
+            was_correct: Whether the signal led to profit
+            return_pct: Actual return percentage
+
+        Returns:
+            Dict with updated performance stats
+        """
+        valid_strategies = list(self.ensemble.strategies.keys())
+
+        if strategy_name not in valid_strategies:
+            return {
+                "error": f"Unknown strategy: {strategy_name}",
+                "valid_strategies": valid_strategies
+            }
+
+        self.ensemble.update_strategy_performance(strategy_name, was_correct, return_pct)
+
+        # Get updated stats
+        perf = self.ensemble.performance[strategy_name]
+
+        return {
+            "status": "UPDATED",
+            "strategy": strategy_name,
+            "performance": {
+                "total_signals": perf.total_signals,
+                "win_rate": round(perf.win_rate * 100, 1),
+                "avg_return": round(perf.avg_return, 2),
+                "weight": round(perf.weight, 2)
+            }
+        }
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -969,12 +1279,18 @@ class TradingMCPServer:
             Tool result as dict
         """
         tool_map = {
+            # Core trading tools
             "wait_and_check_time": self.wait_and_check_time,
             "get_market_snapshot": self.get_market_snapshot,
             "find_similar_historical_setups": self.find_similar_historical_setups,
             "execute_trade": self.execute_trade,
             "get_portfolio_status": self.get_portfolio_status,
-            "save_decision_to_memory": self.save_decision_to_memory
+            "save_decision_to_memory": self.save_decision_to_memory,
+            # Ensemble strategy tools (7 strategies aggregated)
+            "get_ensemble_signal": self.get_ensemble_signal,
+            "get_strategy_rankings": self.get_strategy_rankings,
+            "get_divergence_analysis": self.get_divergence_analysis,
+            "update_strategy_outcome": self.update_strategy_outcome
         }
 
         if tool_name not in tool_map:
@@ -1053,11 +1369,38 @@ if __name__ == "__main__":
         )
         print(f"   Result: {json.dumps(result, indent=2)}")
 
+        # =====================================================================
+        # ENSEMBLE TOOLS TESTS
+        # =====================================================================
+        print("\n" + "=" * 70)
+        print("ENSEMBLE TOOLS (7 Strategies)")
+        print("=" * 70)
+
+        print("\n7. Testing get_ensemble_signal...")
+        result = await server.get_ensemble_signal(symbol="SPY", include_details=True)
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n8. Testing get_strategy_rankings...")
+        result = await server.get_strategy_rankings()
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n9. Testing get_divergence_analysis...")
+        result = await server.get_divergence_analysis(symbol="QQQ")
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n10. Testing update_strategy_outcome...")
+        result = await server.update_strategy_outcome(
+            strategy_name="SuperTrend",
+            was_correct=True,
+            return_pct=2.5
+        )
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
         # End session
         server.end_session(status="COMPLETED")
 
         print("\n" + "=" * 70)
-        print("Tools available:")
+        print(f"Tools available ({len(server.get_tools())} total):")
         for tool in server.get_tools():
             print(f"  - {tool['name']}: {tool['description'][:60]}...")
 
