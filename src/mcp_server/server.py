@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 25 efficient trading tools.
+Model Context Protocol server with 26 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -58,6 +58,7 @@ from src.breadth import MarketBreadthAnalyzer, MarketBreadthSignal, BreadthIndic
 from src.seasonality import SeasonalityAnalyzer, SeasonalityReport
 from src.sector_rotation import SectorRotationAnalyzer, Sector
 from src.momentum import MomentumAnalyzer, MomentumSignal, MomentumStrength
+from src.order_flow import OrderFlowAnalyzer, FlowDirection, VolumeBar
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +229,15 @@ class TradingMCPServer:
             stoch_d=3
         )
 
-        logger.info(f"TradingMCPServer initialized with 25 tools (paper={paper_trading})")
+        # Order Flow Analyzer for volume and order flow analysis
+        self.order_flow_analyzer = OrderFlowAnalyzer(
+            obv_lookback=20,
+            mfi_period=14,
+            imbalance_lookback=20,
+            volume_lookback=20
+        )
+
+        logger.info(f"TradingMCPServer initialized with 26 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -783,6 +792,26 @@ class TradingMCPServer:
                             "type": "string",
                             "description": "Benchmark for relative strength (default: SPY)",
                             "default": "SPY"
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            # Order Flow Analysis
+            {
+                "name": "get_order_flow_analysis",
+                "description": "Get comprehensive order flow analysis with OBV, VWAP, MFI, A/D, and volume profile. Returns flow direction, institutional activity signals, and volume breakouts. Use to detect accumulation/distribution and smart money activity.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "lookback_days": {
+                            "type": "integer",
+                            "description": "Number of days to analyze (default: 30)",
+                            "default": 30
                         }
                     },
                     "required": ["symbol"]
@@ -3962,6 +3991,211 @@ class TradingMCPServer:
         return current > prev
 
     # =========================================================================
+    # TOOL 26: get_order_flow_analysis
+    # =========================================================================
+
+    async def get_order_flow_analysis(
+        self,
+        symbol: str,
+        lookback_days: int = 30
+    ) -> Dict:
+        """
+        Get comprehensive order flow analysis with volume-based indicators.
+
+        Combines OBV, VWAP, MFI, A/D, and volume profile for flow direction.
+
+        Args:
+            symbol: Symbol to analyze
+            lookback_days: Number of days to analyze
+
+        Returns:
+            Dict with order flow indicators, composite signal, and trading implications
+        """
+        # Get price data with volume
+        df = await self._get_price_data(symbol, days=lookback_days)
+        if df is None or len(df) < 20:
+            return {"error": f"Insufficient data for {symbol}"}
+
+        # Reset analyzer
+        self.order_flow_analyzer.reset()
+
+        # Feed historical data
+        for i in range(len(df)):
+            ts = df.index[i] if hasattr(df.index[i], 'isoformat') else datetime.now()
+            bar = VolumeBar(
+                timestamp=ts,
+                open=df['open'].iloc[i] if 'open' in df.columns else df['close'].iloc[i],
+                high=df['high'].iloc[i] if 'high' in df.columns else df['close'].iloc[i],
+                low=df['low'].iloc[i] if 'low' in df.columns else df['close'].iloc[i],
+                close=df['close'].iloc[i],
+                volume=int(df['volume'].iloc[i]) if 'volume' in df.columns else 1000000
+            )
+            self.order_flow_analyzer.update(bar)
+
+        # Get current readings
+        current_price = df['close'].iloc[-1]
+
+        # Get composite signal
+        flow_direction, flow_confidence = self.order_flow_analyzer.get_composite_signal()
+
+        # Get summary
+        summary = self.order_flow_analyzer.get_summary()
+
+        # Get volume profile
+        vol_profile = self.order_flow_analyzer.get_volume_profile()
+
+        # Get recent signals
+        recent_signals = self.order_flow_analyzer.get_recent_signals(5)
+
+        # Calculate trading implications
+        if flow_direction == FlowDirection.STRONG_BUYING:
+            trade_bias = "LONG"
+            action = "TRADE"
+            position_adj = 1.2
+        elif flow_direction == FlowDirection.BUYING:
+            trade_bias = "LONG"
+            action = "CONSIDER"
+            position_adj = 1.0
+        elif flow_direction == FlowDirection.STRONG_SELLING:
+            trade_bias = "SHORT"
+            action = "TRADE"
+            position_adj = 1.2
+        elif flow_direction == FlowDirection.SELLING:
+            trade_bias = "SHORT"
+            action = "CONSIDER"
+            position_adj = 1.0
+        else:
+            trade_bias = "NEUTRAL"
+            action = "WAIT"
+            position_adj = 0.8
+
+        # Check for divergences
+        divergences = []
+        obv_div = self.order_flow_analyzer.obv.get_divergence(
+            self.order_flow_analyzer.prices, 20
+        ) if len(self.order_flow_analyzer.prices) >= 20 else None
+        mfi_div = self.order_flow_analyzer.mfi.get_divergence(
+            self.order_flow_analyzer.prices, 14
+        ) if len(self.order_flow_analyzer.prices) >= 14 else None
+
+        if obv_div:
+            divergences.append({"indicator": "OBV", "type": obv_div})
+        if mfi_div:
+            divergences.append({"indicator": "MFI", "type": mfi_div})
+
+        # Check for volume breakout
+        volume_breakouts = self.order_flow_analyzer.volume_breakout.get_recent_breakouts(3)
+
+        result = {
+            "symbol": symbol,
+            "timestamp": datetime.now().isoformat(),
+            "price": round(current_price, 2),
+
+            # Core flow indicators
+            "flow_direction": flow_direction.value,
+            "flow_confidence": round(flow_confidence, 2),
+
+            # Individual indicators
+            "indicators": {
+                "obv": {
+                    "value": round(self.order_flow_analyzer.obv.obv, 0),
+                    "trend": summary.get("obv_trend")
+                },
+                "vwap": {
+                    "value": round(summary.get("vwap", 0), 2),
+                    "deviation_pct": round(self.order_flow_analyzer.vwap.get_deviation(current_price), 2),
+                    "price_vs_vwap": "above" if current_price > summary.get("vwap", 0) else "below"
+                },
+                "mfi": {
+                    "value": round(summary.get("mfi", 50) or 50, 2),
+                    "signal": summary.get("mfi_signal")
+                },
+                "ad_line": {
+                    "value": round(self.order_flow_analyzer.ad.ad_line, 0),
+                    "trend": summary.get("ad_trend")
+                },
+                "relative_volume": round(summary.get("relative_volume", 1.0), 2)
+            },
+
+            # Volume profile
+            "volume_profile": {
+                "poc": round(vol_profile.poc, 2) if vol_profile else None,
+                "value_area_high": round(vol_profile.value_area_high, 2) if vol_profile else None,
+                "value_area_low": round(vol_profile.value_area_low, 2) if vol_profile else None,
+                "price_in_value_area": (vol_profile.value_area_low <= current_price <= vol_profile.value_area_high) if vol_profile else None
+            },
+
+            # Volume breakouts
+            "volume_breakouts": [
+                {
+                    "type": b.get("type"),
+                    "volume_ratio": round(b.get("volume_ratio", 0), 2),
+                    "price": round(b.get("price", 0), 2)
+                }
+                for b in volume_breakouts
+            ],
+
+            # Divergences
+            "divergences": divergences,
+
+            # Institutional activity assessment
+            "institutional_activity": {
+                "accumulation": summary.get("ad_trend") == "accumulation",
+                "distribution": summary.get("ad_trend") == "distribution",
+                "volume_surge": summary.get("relative_volume", 1.0) > 2.0,
+                "smart_money_signal": flow_direction in [FlowDirection.STRONG_BUYING, FlowDirection.STRONG_SELLING] and summary.get("relative_volume", 1.0) > 1.5
+            },
+
+            # Trading implications
+            "trading": {
+                "bias": trade_bias,
+                "action": action,
+                "position_adjustment": round(position_adj, 2),
+                "reason": self._get_flow_trading_reason(
+                    flow_direction, summary, divergences
+                )
+            }
+        }
+
+        return result
+
+    def _get_flow_trading_reason(
+        self,
+        direction: FlowDirection,
+        summary: Dict,
+        divergences: List
+    ) -> str:
+        """Generate trading reason based on order flow"""
+        reasons = []
+
+        if direction == FlowDirection.STRONG_BUYING:
+            reasons.append("Strong institutional buying detected")
+        elif direction == FlowDirection.BUYING:
+            reasons.append("Positive order flow")
+        elif direction == FlowDirection.STRONG_SELLING:
+            reasons.append("Strong institutional selling detected")
+        elif direction == FlowDirection.SELLING:
+            reasons.append("Negative order flow")
+        else:
+            reasons.append("Mixed order flow signals")
+
+        if summary.get("ad_trend") == "accumulation":
+            reasons.append("A/D shows accumulation")
+        elif summary.get("ad_trend") == "distribution":
+            reasons.append("A/D shows distribution")
+
+        if summary.get("relative_volume", 1.0) > 2.0:
+            reasons.append("Volume surge detected")
+
+        for div in divergences:
+            if "bullish" in div["type"]:
+                reasons.append(f"{div['indicator']} bullish divergence")
+            elif "bearish" in div["type"]:
+                reasons.append(f"{div['indicator']} bearish divergence")
+
+        return "; ".join(reasons)
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -4066,7 +4300,9 @@ class TradingMCPServer:
             # Sector rotation analysis
             "get_sector_rotation": self.get_sector_rotation,
             # Momentum dashboard
-            "get_momentum_dashboard": self.get_momentum_dashboard
+            "get_momentum_dashboard": self.get_momentum_dashboard,
+            # Order flow analysis
+            "get_order_flow_analysis": self.get_order_flow_analysis
         }
 
         if tool_name not in tool_map:

@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 25 tools
+│   ├── mcp_server/       # MCP server with 26 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (25 Tools)
+## MCP Tools (26 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -217,6 +217,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_momentum_dashboard(symbol, benchmark)` | RSI, MACD, Stochastic, relative strength combined analysis | HIGH - comprehensive momentum view |
+
+### Order Flow Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_order_flow_analysis(symbol, lookback_days)` | OBV, VWAP, MFI, A/D, volume profile, flow direction | HIGH - institutional activity detection |
 
 ## Strategy Ensemble System (NEW)
 
@@ -526,6 +531,39 @@ Comprehensive momentum analysis combining multiple indicators:
 5. Relative strength > 0 means outperforming market
 6. Combine with other tools for complete analysis
 
+## Order Flow Analysis
+
+Volume-based analysis for detecting institutional activity and smart money:
+
+**Flow Direction Signals:**
+- `STRONG_BUYING` - Strong institutional buying, high conviction long
+- `BUYING` - Positive order flow, favor longs
+- `NEUTRAL` - Mixed signals, be selective
+- `SELLING` - Negative order flow, favor shorts
+- `STRONG_SELLING` - Strong institutional selling, high conviction short
+
+**Key Indicators:**
+- **OBV (On-Balance Volume)** - Cumulative volume flow predicting price changes
+- **VWAP** - Volume-weighted average price (institutional benchmark)
+- **MFI (Money Flow Index)** - Volume-weighted RSI (overbought >80, oversold <20)
+- **A/D (Accumulation/Distribution)** - Money flow into/out of security
+- **Volume Profile** - Volume distribution at price levels with POC and Value Area
+
+**Volume Profile Components:**
+- `POC` (Point of Control) - Price with highest volume (key support/resistance)
+- `Value Area High` - Upper bound of 70% volume range
+- `Value Area Low` - Lower bound of 70% volume range
+
+**Best Practices:**
+1. Call `get_order_flow_analysis(symbol)` before major entries
+2. Price above VWAP = bullish, below = bearish
+3. Accumulation on A/D line = institutional buying
+4. Distribution on A/D line = institutional selling
+5. Volume surge (>2x average) signals potential breakout
+6. OBV divergence from price = pending reversal
+7. MFI extremes (>80 or <20) = caution zones
+8. Trade in direction of smart_money_signal when active
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -588,7 +626,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 25 MCP tools for Claude |
+| `src/mcp_server/server.py` | 26 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -604,6 +642,7 @@ Real-time position monitoring with early warning alerts:
 | `src/seasonality/analyzer.py` | Seasonality pattern detection |
 | `src/sector_rotation/analyzer.py` | Sector rotation analysis |
 | `src/momentum/analyzer.py` | Momentum dashboard analysis |
+| `src/order_flow/analyzer.py` | Order flow analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -641,6 +680,17 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.17.0 (2025-12-25): Order Flow Analysis
+  - Added get_order_flow_analysis MCP tool for institutional activity detection
+  - On-Balance Volume (OBV) with trend analysis
+  - VWAP with deviation tracking
+  - Money Flow Index (MFI) for volume-weighted momentum
+  - Accumulation/Distribution line
+  - Volume profile with Point of Control and Value Area
+  - Volume breakout detection
+  - Flow direction signals (strong_buying/buying/neutral/selling/strong_selling)
+  - Institutional activity assessment
+  - Added get_order_flow_analysis MCP tool (26 tools total)
 - v2.16.0 (2025-12-25): Momentum Dashboard
   - Added get_momentum_dashboard MCP tool for comprehensive momentum analysis
   - RSI analysis with overbought/oversold detection

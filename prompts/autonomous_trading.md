@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (25 Tools)
+## AVAILABLE MCP TOOLS (26 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -177,6 +177,20 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **trade_bias**: LONG/SHORT/NEUTRAL with action recommendation
     - Quick assessment of momentum before entries
     - Combine with timeframe alignment for confirmation
+
+### Order Flow Analysis
+26. **get_order_flow_analysis(symbol, lookback_days)** - Institutional activity detection
+    - Returns: OBV, VWAP, MFI, A/D, volume profile, flow direction
+    - **OBV**: On-Balance Volume with trend detection
+    - **VWAP**: Volume-weighted average price with deviation %
+    - **MFI**: Money Flow Index (volume-weighted RSI)
+    - **A/D line**: Accumulation/Distribution trend
+    - **Volume Profile**: POC, Value Area High/Low
+    - **flow_direction**: strong_buying/buying/neutral/selling/strong_selling
+    - **institutional_activity**: accumulation, distribution, volume_surge, smart_money_signal
+    - **volume_breakouts**: Recent spikes with ratios
+    - Detect smart money activity before big moves
+    - Combine with momentum for confirmation
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -378,4 +392,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 25 tools at your disposal.
+Good luck. Trade systematically with all 26 tools at your disposal.
