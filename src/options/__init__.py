@@ -1,20 +1,35 @@
 """
-Options Trading Module
-======================
-Full options trading support including chains, Greeks, and strategies.
+Options Analytics Module
+========================
+Options pricing, Greeks calculation, and strategy analysis.
+
+Features:
+- Black-Scholes pricing
+- Greeks calculation (Delta, Gamma, Theta, Vega, Rho)
+- Implied volatility solving
+- Option strategy payoff analysis
+- Probability calculations
+- Options chain analysis
 """
 
-from .chain_analyzer import OptionsChainAnalyzer, OptionContract
-from .greeks import GreeksCalculator, Greeks
-from .strategies import OptionsStrategy, LEAPS, Scalp, ProtectivePut
+from .analyzer import (
+    OptionType,
+    OptionContract,
+    OptionGreeks,
+    BlackScholes,
+    ImpliedVolatility,
+    OptionPayoff,
+    OptionStrategy,
+    OptionsAnalyzer,
+)
 
 __all__ = [
-    'OptionsChainAnalyzer',
+    'OptionType',
     'OptionContract',
-    'GreeksCalculator',
-    'Greeks',
-    'OptionsStrategy',
-    'LEAPS',
-    'Scalp',
-    'ProtectivePut'
+    'OptionGreeks',
+    'BlackScholes',
+    'ImpliedVolatility',
+    'OptionPayoff',
+    'OptionStrategy',
+    'OptionsAnalyzer',
 ]

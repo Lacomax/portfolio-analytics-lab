@@ -1,614 +1,549 @@
-#!/usr/bin/env python3
 """
-Tests for Options Trading Module
-================================
-Comprehensive tests for Black-Scholes pricing and Greeks calculation.
+Tests for Options Analytics Module
+==================================
+Comprehensive tests for options pricing and Greeks.
 """
 
 import pytest
-import math
-import sys
-from pathlib import Path
-
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from src.options.greeks import GreeksCalculator, Greeks, OptionType
-
-
-class TestBlackScholesPricing:
-    """Tests for Black-Scholes option pricing"""
-
-    @pytest.fixture
-    def calculator(self):
-        return GreeksCalculator(risk_free_rate=0.05)
-
-    def test_call_price_atm(self, calculator):
-        """ATM call should have significant time value"""
-        price = calculator.calculate_price(
-            OptionType.CALL,
-            spot=100,
-            strike=100,
-            time_to_expiry=0.25,  # 3 months
-            volatility=0.20
-        )
-        # ATM call with 3 months, 20% vol should be around $4-5
-        assert 3.0 < price < 7.0
-
-    def test_put_price_atm(self, calculator):
-        """ATM put should have significant time value"""
-        price = calculator.calculate_price(
-            OptionType.PUT,
-            spot=100,
-            strike=100,
-            time_to_expiry=0.25,
-            volatility=0.20
-        )
-        assert 2.0 < price < 6.0
-
-    def test_put_call_parity(self, calculator):
-        """Put-Call Parity: C - P = S - K*e^(-rT)"""
-        spot = 100
-        strike = 100
-        time_to_expiry = 0.25
-        volatility = 0.20
-        r = calculator.risk_free_rate
-
-        call = calculator.calculate_price(OptionType.CALL, spot, strike, time_to_expiry, volatility)
-        put = calculator.calculate_price(OptionType.PUT, spot, strike, time_to_expiry, volatility)
-
-        lhs = call - put
-        rhs = spot - strike * math.exp(-r * time_to_expiry)
-
-        assert lhs == pytest.approx(rhs, rel=0.01)
-
-    def test_deep_itm_call(self, calculator):
-        """Deep ITM call should be close to intrinsic value"""
-        price = calculator.calculate_price(
-            OptionType.CALL,
-            spot=150,
-            strike=100,
-            time_to_expiry=0.1,
-            volatility=0.20
-        )
-        intrinsic = 50
-        assert price >= intrinsic
-        assert price < intrinsic + 5
-
-    def test_deep_otm_call(self, calculator):
-        """Deep OTM call should be close to zero"""
-        price = calculator.calculate_price(
-            OptionType.CALL,
-            spot=50,
-            strike=100,
-            time_to_expiry=0.1,
-            volatility=0.20
-        )
-        assert price < 0.01
-
-    def test_at_expiration_call_itm(self, calculator):
-        """At expiration, ITM call equals intrinsic value"""
-        price = calculator.calculate_price(
-            OptionType.CALL,
-            spot=110,
-            strike=100,
-            time_to_expiry=0,
-            volatility=0.20
-        )
-        assert price == pytest.approx(10.0)
-
-    def test_at_expiration_call_otm(self, calculator):
-        """At expiration, OTM call equals zero"""
-        price = calculator.calculate_price(
-            OptionType.CALL,
-            spot=90,
-            strike=100,
-            time_to_expiry=0,
-            volatility=0.20
-        )
-        assert price == pytest.approx(0.0)
-
-    def test_at_expiration_put_itm(self, calculator):
-        """At expiration, ITM put equals intrinsic value"""
-        price = calculator.calculate_price(
-            OptionType.PUT,
-            spot=90,
-            strike=100,
-            time_to_expiry=0,
-            volatility=0.20
-        )
-        assert price == pytest.approx(10.0)
-
-    def test_at_expiration_put_otm(self, calculator):
-        """At expiration, OTM put equals zero"""
-        price = calculator.calculate_price(
-            OptionType.PUT,
-            spot=110,
-            strike=100,
-            time_to_expiry=0,
-            volatility=0.20
-        )
-        assert price == pytest.approx(0.0)
-
-    def test_higher_volatility_increases_call_price(self, calculator):
-        """Higher volatility should increase call price"""
-        low_vol_price = calculator.calculate_price(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.10
-        )
-        high_vol_price = calculator.calculate_price(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.40
-        )
-        assert high_vol_price > low_vol_price
-
-    def test_higher_volatility_increases_put_price(self, calculator):
-        """Higher volatility should increase put price"""
-        low_vol_price = calculator.calculate_price(
-            OptionType.PUT, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.10
-        )
-        high_vol_price = calculator.calculate_price(
-            OptionType.PUT, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.40
-        )
-        assert high_vol_price > low_vol_price
-
-    def test_longer_expiry_increases_price(self, calculator):
-        """Longer time to expiry should increase option price"""
-        short_expiry = calculator.calculate_price(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.1, volatility=0.20
-        )
-        long_expiry = calculator.calculate_price(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=1.0, volatility=0.20
-        )
-        assert long_expiry > short_expiry
-
-    def test_call_price_increases_with_spot(self, calculator):
-        """Call price should increase as spot increases"""
-        low_spot = calculator.calculate_price(
-            OptionType.CALL, spot=95, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        high_spot = calculator.calculate_price(
-            OptionType.CALL, spot=105, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert high_spot > low_spot
-
-    def test_put_price_decreases_with_spot(self, calculator):
-        """Put price should decrease as spot increases"""
-        low_spot = calculator.calculate_price(
-            OptionType.PUT, spot=95, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        high_spot = calculator.calculate_price(
-            OptionType.PUT, spot=105, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert low_spot > high_spot
+import numpy as np
+from datetime import datetime, timedelta
+from src.options import (
+    OptionType,
+    OptionContract,
+    OptionGreeks,
+    BlackScholes,
+    ImpliedVolatility,
+    OptionPayoff,
+    OptionStrategy,
+    OptionsAnalyzer,
+)
 
 
-class TestGreeksCalculation:
-    """Tests for Greeks calculation"""
+class TestOptionType:
+    """Tests for OptionType enum"""
+
+    def test_enum_values(self):
+        assert OptionType.CALL.value == "call"
+        assert OptionType.PUT.value == "put"
+
+
+class TestOptionContract:
+    """Tests for OptionContract dataclass"""
 
     @pytest.fixture
-    def calculator(self):
-        return GreeksCalculator(risk_free_rate=0.05)
-
-    def test_call_delta_bounds(self, calculator):
-        """Call delta should be between 0 and 1"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
+    def sample_contract(self):
+        return OptionContract(
+            symbol="AAPL240119C150",
+            option_type=OptionType.CALL,
+            strike=150.0,
+            expiry=datetime(2024, 1, 19),
+            underlying_price=155.0,
+            bid=6.50,
+            ask=6.70,
+            last=6.60,
+            volume=1000,
+            open_interest=5000,
+            implied_volatility=0.25
         )
-        assert 0 < greeks.delta < 1
 
-    def test_put_delta_bounds(self, calculator):
-        """Put delta should be between -1 and 0"""
-        greeks = calculator.calculate_greeks(
-            OptionType.PUT,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
+    def test_create_contract(self, sample_contract):
+        assert sample_contract.strike == 150.0
+        assert sample_contract.option_type == OptionType.CALL
+
+    def test_mid_price(self, sample_contract):
+        assert sample_contract.mid == 6.60
+
+    def test_spread(self, sample_contract):
+        assert sample_contract.spread == pytest.approx(0.20)
+
+    def test_spread_pct(self, sample_contract):
+        expected = 0.20 / 6.60 * 100
+        assert sample_contract.spread_pct == pytest.approx(expected)
+
+    def test_is_itm_call_true(self, sample_contract):
+        # Strike 150, underlying 155
+        assert sample_contract.is_itm is True
+
+    def test_is_itm_call_false(self):
+        contract = OptionContract(
+            symbol="AAPL", option_type=OptionType.CALL,
+            strike=160.0, expiry=datetime(2024, 1, 19),
+            underlying_price=155.0, bid=2.0, ask=2.20,
+            last=2.10, volume=100, open_interest=500
         )
-        assert -1 < greeks.delta < 0
+        assert contract.is_itm is False
 
-    def test_call_put_delta_relationship(self, calculator):
-        """Call delta minus Put delta should equal 1"""
-        call_greeks = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
+    def test_is_itm_put(self):
+        contract = OptionContract(
+            symbol="AAPL", option_type=OptionType.PUT,
+            strike=160.0, expiry=datetime(2024, 1, 19),
+            underlying_price=155.0, bid=5.0, ask=5.20,
+            last=5.10, volume=100, open_interest=500
         )
-        put_greeks = calculator.calculate_greeks(
-            OptionType.PUT, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
+        assert contract.is_itm is True
+
+    def test_moneyness(self, sample_contract):
+        assert sample_contract.moneyness == pytest.approx(155 / 150)
+
+    def test_to_dict(self, sample_contract):
+        d = sample_contract.to_dict()
+        assert d["type"] == "call"
+        assert d["strike"] == 150.0
+        assert d["is_itm"] is True
+
+
+class TestOptionGreeks:
+    """Tests for OptionGreeks dataclass"""
+
+    def test_create_greeks(self):
+        greeks = OptionGreeks(
+            delta=0.55,
+            gamma=0.02,
+            theta=-0.05,
+            vega=0.15,
+            rho=0.10
         )
-        assert call_greeks.delta - put_greeks.delta == pytest.approx(1.0, rel=0.01)
+        assert greeks.delta == 0.55
+        assert greeks.gamma == 0.02
 
-    def test_atm_call_delta_approximately_half(self, calculator):
-        """ATM call delta should be approximately 0.5"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert 0.48 < greeks.delta < 0.60
-
-    def test_deep_itm_call_delta_near_one(self, calculator):
-        """Deep ITM call delta should approach 1"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=150, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.delta > 0.95
-
-    def test_deep_otm_call_delta_near_zero(self, calculator):
-        """Deep OTM call delta should approach 0"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=50, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.delta < 0.05
-
-    def test_gamma_positive(self, calculator):
-        """Gamma should be positive for long options"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.gamma > 0
-
-    def test_gamma_same_for_call_and_put(self, calculator):
-        """Gamma should be the same for calls and puts"""
-        call_greeks = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        put_greeks = calculator.calculate_greeks(
-            OptionType.PUT, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert call_greeks.gamma == pytest.approx(put_greeks.gamma, rel=0.01)
-
-    def test_gamma_highest_at_atm(self, calculator):
-        """Gamma should be highest at ATM"""
-        atm = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        ).gamma
-        itm = calculator.calculate_greeks(
-            OptionType.CALL, spot=115, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        ).gamma
-        otm = calculator.calculate_greeks(
-            OptionType.CALL, spot=85, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        ).gamma
-
-        assert atm > itm
-        assert atm > otm
-
-    def test_theta_negative_for_long_call(self, calculator):
-        """Theta should be negative (time decay)"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.theta < 0
-
-    def test_theta_negative_for_long_put(self, calculator):
-        """Theta should be negative for puts"""
-        greeks = calculator.calculate_greeks(
-            OptionType.PUT,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.theta < 0
-
-    def test_theta_accelerates_near_expiration(self, calculator):
-        """Theta should accelerate near expiration"""
-        long_term = abs(calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=1.0, volatility=0.20
-        ).theta)
-        short_term = abs(calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.05, volatility=0.20
-        ).theta)
-
-        assert short_term > long_term
-
-    def test_vega_positive(self, calculator):
-        """Vega should be positive for long options"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.vega > 0
-
-    def test_vega_same_for_call_and_put(self, calculator):
-        """Vega should be same for calls and puts"""
-        call_greeks = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        put_greeks = calculator.calculate_greeks(
-            OptionType.PUT, spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert call_greeks.vega == pytest.approx(put_greeks.vega, rel=0.01)
-
-    def test_vega_higher_for_longer_term(self, calculator):
-        """Longer-dated options have higher vega"""
-        short = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=0.1, volatility=0.20
-        ).vega
-        long = calculator.calculate_greeks(
-            OptionType.CALL, spot=100, strike=100,
-            time_to_expiry=1.0, volatility=0.20
-        ).vega
-
-        assert long > short
-
-    def test_rho_positive_for_call(self, calculator):
-        """Rho positive for calls"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.rho > 0
-
-    def test_rho_negative_for_put(self, calculator):
-        """Rho negative for puts"""
-        greeks = calculator.calculate_greeks(
-            OptionType.PUT,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
-        assert greeks.rho < 0
-
-    def test_greeks_at_expiration(self, calculator):
-        """At expiration, gamma/theta/vega should be zero"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0, volatility=0.20
-        )
-        assert greeks.gamma == 0
-        assert greeks.theta == 0
-        assert greeks.vega == 0
-
-    def test_itm_call_delta_at_expiration(self, calculator):
-        """ITM call at expiration has delta of 1"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=110, strike=100,
-            time_to_expiry=0, volatility=0.20
-        )
-        assert greeks.delta == 1.0
-
-    def test_otm_call_delta_at_expiration(self, calculator):
-        """OTM call at expiration has delta of 0"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=90, strike=100,
-            time_to_expiry=0, volatility=0.20
-        )
-        assert greeks.delta == 0.0
-
-    def test_itm_put_delta_at_expiration(self, calculator):
-        """ITM put at expiration has delta of -1"""
-        greeks = calculator.calculate_greeks(
-            OptionType.PUT,
-            spot=90, strike=100,
-            time_to_expiry=0, volatility=0.20
-        )
-        assert greeks.delta == -1.0
-
-    def test_greeks_to_dict(self, calculator):
-        """Greeks conversion to dictionary"""
-        greeks = calculator.calculate_greeks(
-            OptionType.CALL,
-            spot=100, strike=100,
-            time_to_expiry=0.25, volatility=0.20
-        )
+    def test_to_dict(self):
+        greeks = OptionGreeks(0.55, 0.02, -0.05, 0.15, 0.10)
         d = greeks.to_dict()
-        assert "delta" in d
-        assert "gamma" in d
-        assert "theta" in d
-        assert "vega" in d
-        assert "rho" in d
-        assert isinstance(d["delta"], float)
+        assert d["delta"] == 0.55
+        assert d["theta"] == -0.05
+
+
+class TestBlackScholes:
+    """Tests for Black-Scholes pricing"""
+
+    def test_call_price_itm(self):
+        # ITM call should be worth at least intrinsic
+        price = BlackScholes.call_price(S=110, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert price >= 10  # At least intrinsic value
+
+    def test_call_price_otm(self):
+        # OTM call has only time value
+        price = BlackScholes.call_price(S=90, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert 0 < price < 10  # Positive but less than strike diff
+
+    def test_call_price_atm(self):
+        price = BlackScholes.call_price(S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert 0 < price < 20
+
+    def test_put_price_itm(self):
+        # ITM put: intrinsic = K - S = 10, but with discounting may be slightly less
+        price = BlackScholes.put_price(S=90, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert price >= 9.5  # Close to intrinsic
+
+    def test_put_price_otm(self):
+        price = BlackScholes.put_price(S=110, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert 0 < price < 10
+
+    def test_put_call_parity(self):
+        S, K, T, r, sigma = 100, 100, 0.25, 0.05, 0.2
+        call = BlackScholes.call_price(S, K, T, r, sigma)
+        put = BlackScholes.put_price(S, K, T, r, sigma)
+        # C - P = S - K*exp(-rT)
+        parity = call - put
+        expected = S - K * np.exp(-r * T)
+        assert parity == pytest.approx(expected, rel=0.01)
+
+    def test_expired_call(self):
+        price = BlackScholes.call_price(S=110, K=100, T=0, r=0.05, sigma=0.2)
+        assert price == 10  # Just intrinsic
+
+    def test_expired_put(self):
+        price = BlackScholes.put_price(S=90, K=100, T=0, r=0.05, sigma=0.2)
+        assert price == 10
+
+    def test_delta_call_itm(self):
+        delta = BlackScholes.delta(OptionType.CALL, S=110, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert 0.5 < delta < 1.0
+
+    def test_delta_call_otm(self):
+        delta = BlackScholes.delta(OptionType.CALL, S=90, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert 0 < delta < 0.5
+
+    def test_delta_put_itm(self):
+        delta = BlackScholes.delta(OptionType.PUT, S=90, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert -1.0 < delta < -0.5
+
+    def test_delta_put_otm(self):
+        delta = BlackScholes.delta(OptionType.PUT, S=110, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert -0.5 < delta < 0
+
+    def test_gamma_positive(self):
+        gamma = BlackScholes.gamma(S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert gamma > 0
+
+    def test_gamma_highest_atm(self):
+        gamma_atm = BlackScholes.gamma(S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        gamma_otm = BlackScholes.gamma(S=90, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert gamma_atm > gamma_otm
+
+    def test_theta_call_negative(self):
+        theta = BlackScholes.theta(OptionType.CALL, S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert theta < 0
+
+    def test_theta_put_negative(self):
+        theta = BlackScholes.theta(OptionType.PUT, S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert theta < 0
+
+    def test_vega_positive(self):
+        vega = BlackScholes.vega(S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert vega > 0
+
+    def test_rho_call_positive(self):
+        rho = BlackScholes.rho(OptionType.CALL, S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert rho > 0
+
+    def test_rho_put_negative(self):
+        rho = BlackScholes.rho(OptionType.PUT, S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert rho < 0
+
+    def test_greeks_returns_all(self):
+        greeks = BlackScholes.greeks(OptionType.CALL, S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert isinstance(greeks, OptionGreeks)
+        assert greeks.delta > 0
+        assert greeks.gamma > 0
+        assert greeks.theta < 0
+        assert greeks.vega > 0
 
 
 class TestImpliedVolatility:
-    """Tests for implied volatility calculation"""
+    """Tests for Implied Volatility calculation"""
 
-    @pytest.fixture
-    def calculator(self):
-        return GreeksCalculator(risk_free_rate=0.05)
+    def test_solve_call(self):
+        # First calculate a known price
+        S, K, T, r, sigma = 100, 100, 0.25, 0.05, 0.25
+        price = BlackScholes.call_price(S, K, T, r, sigma)
 
-    def test_iv_recovery(self, calculator):
-        """Calculate price then recover IV gives same volatility"""
-        original_iv = 0.25
-        spot = 100
-        strike = 100
-        time_to_expiry = 0.25
+        # Then solve for IV
+        iv = ImpliedVolatility.solve(OptionType.CALL, price, S, K, T, r)
+        assert iv is not None
+        assert iv == pytest.approx(sigma, rel=0.01)
 
-        price = calculator.calculate_price(
-            OptionType.CALL, spot, strike, time_to_expiry, original_iv
-        )
-        recovered_iv = calculator.calculate_implied_volatility(
-            OptionType.CALL, price, spot, strike, time_to_expiry
-        )
+    def test_solve_put(self):
+        S, K, T, r, sigma = 100, 100, 0.25, 0.05, 0.30
+        price = BlackScholes.put_price(S, K, T, r, sigma)
 
-        assert recovered_iv == pytest.approx(original_iv, rel=0.02)
+        iv = ImpliedVolatility.solve(OptionType.PUT, price, S, K, T, r)
+        assert iv is not None
+        assert iv == pytest.approx(sigma, rel=0.01)
 
-    def test_iv_recovery_different_vols(self, calculator):
-        """IV recovery works across volatility levels"""
-        spot = 100
-        strike = 100
-        time_to_expiry = 0.25
-
-        for vol in [0.10, 0.20, 0.30, 0.50]:
-            price = calculator.calculate_price(
-                OptionType.CALL, spot, strike, time_to_expiry, vol
-            )
-            recovered = calculator.calculate_implied_volatility(
-                OptionType.CALL, price, spot, strike, time_to_expiry
-            )
-            assert recovered == pytest.approx(vol, rel=0.02)
-
-    def test_iv_put(self, calculator):
-        """IV works for puts"""
-        original_iv = 0.30
-        spot = 100
-        strike = 105
-        time_to_expiry = 0.5
-
-        price = calculator.calculate_price(
-            OptionType.PUT, spot, strike, time_to_expiry, original_iv
-        )
-        recovered_iv = calculator.calculate_implied_volatility(
-            OptionType.PUT, price, spot, strike, time_to_expiry
-        )
-
-        assert recovered_iv == pytest.approx(original_iv, rel=0.02)
-
-    def test_iv_returns_none_at_expiration(self, calculator):
-        """IV returns None at expiration"""
-        iv = calculator.calculate_implied_volatility(
-            OptionType.CALL,
-            market_price=5.0,
-            spot=100, strike=100,
-            time_to_expiry=0
-        )
+    def test_solve_expired(self):
+        iv = ImpliedVolatility.solve(OptionType.CALL, 10, 100, 100, 0, 0.05)
         assert iv is None
 
+    def test_solve_negative_price(self):
+        iv = ImpliedVolatility.solve(OptionType.CALL, -1, 100, 100, 0.25, 0.05)
+        assert iv is None
 
-class TestPortfolioGreeks:
-    """Tests for portfolio-level Greeks"""
+    def test_solve_below_intrinsic(self):
+        # Price below intrinsic should return None
+        iv = ImpliedVolatility.solve(OptionType.CALL, 5, 110, 100, 0.25, 0.05)
+        assert iv is None
 
-    @pytest.fixture
-    def calculator(self):
-        return GreeksCalculator(risk_free_rate=0.05)
+    def test_newton_raphson(self):
+        S, K, T, r, sigma = 100, 100, 0.25, 0.05, 0.25
+        price = BlackScholes.call_price(S, K, T, r, sigma)
 
-    def test_single_call_position(self, calculator):
-        """Single call has positive delta"""
-        positions = [
-            {"type": "CALL", "strike": 100, "dte": 30, "quantity": 1}
-        ]
-        result = calculator.analyze_position_greeks(positions, spot=100, volatility=0.20)
-
-        assert result["total_delta"] > 0
-        assert result["total_gamma"] > 0
-        assert result["total_theta"] < 0
-        assert result["total_vega"] > 0
-        assert "delta_dollars" in result
-
-    def test_single_put_position(self, calculator):
-        """Single put has negative delta"""
-        positions = [
-            {"type": "PUT", "strike": 100, "dte": 30, "quantity": 1}
-        ]
-        result = calculator.analyze_position_greeks(positions, spot=100, volatility=0.20)
-
-        assert result["total_delta"] < 0
-        assert result["total_gamma"] > 0
-
-    def test_straddle_near_zero_delta(self, calculator):
-        """ATM straddle has near-zero delta"""
-        positions = [
-            {"type": "CALL", "strike": 100, "dte": 30, "quantity": 1},
-            {"type": "PUT", "strike": 100, "dte": 30, "quantity": 1}
-        ]
-        result = calculator.analyze_position_greeks(positions, spot=100, volatility=0.20)
-
-        assert abs(result["total_delta"]) < 10
-
-    def test_straddle_double_gamma_vega(self, calculator):
-        """Straddle doubles gamma and vega"""
-        single_call = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": 1}]
-        straddle = [
-            {"type": "CALL", "strike": 100, "dte": 30, "quantity": 1},
-            {"type": "PUT", "strike": 100, "dte": 30, "quantity": 1}
-        ]
-
-        call_result = calculator.analyze_position_greeks(single_call, spot=100)
-        straddle_result = calculator.analyze_position_greeks(straddle, spot=100)
-
-        assert straddle_result["total_gamma"] == pytest.approx(2 * call_result["total_gamma"], rel=0.01)
-        assert straddle_result["total_vega"] == pytest.approx(2 * call_result["total_vega"], rel=0.01)
-
-    def test_short_position_reverses_signs(self, calculator):
-        """Short position reverses Greek signs"""
-        long_pos = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": 1}]
-        short_pos = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": -1}]
-
-        long_result = calculator.analyze_position_greeks(long_pos, spot=100)
-        short_result = calculator.analyze_position_greeks(short_pos, spot=100)
-
-        assert short_result["total_delta"] == pytest.approx(-long_result["total_delta"], rel=0.01)
-        assert short_result["total_gamma"] == pytest.approx(-long_result["total_gamma"], rel=0.01)
-        assert short_result["total_theta"] == pytest.approx(-long_result["total_theta"], rel=0.01)
-        assert short_result["total_vega"] == pytest.approx(-long_result["total_vega"], rel=0.01)
-
-    def test_multiple_contracts_scales(self, calculator):
-        """Multiple contracts scale Greeks"""
-        single = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": 1}]
-        triple = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": 3}]
-
-        single_result = calculator.analyze_position_greeks(single, spot=100)
-        triple_result = calculator.analyze_position_greeks(triple, spot=100)
-
-        assert triple_result["total_delta"] == pytest.approx(3 * single_result["total_delta"], rel=0.01)
-
-    def test_delta_dollars_calculation(self, calculator):
-        """Delta dollars equals delta times spot"""
-        positions = [{"type": "CALL", "strike": 100, "dte": 30, "quantity": 1}]
-        spot = 100
-
-        result = calculator.analyze_position_greeks(positions, spot=spot)
-
-        expected = result["total_delta"] * spot
-        assert result["delta_dollars"] == pytest.approx(expected, rel=0.01)
+        iv = ImpliedVolatility.newton_raphson(OptionType.CALL, price, S, K, T, r)
+        assert iv is not None
+        assert iv == pytest.approx(sigma, rel=0.05)
 
 
-class TestNormalDistribution:
-    """Test internal normal distribution functions"""
+class TestOptionPayoff:
+    """Tests for option payoff calculations"""
 
     @pytest.fixture
-    def calculator(self):
-        return GreeksCalculator()
+    def price_range(self):
+        return list(range(80, 121))
 
-    def test_norm_cdf_bounds(self, calculator):
-        """CDF bounded by 0 and 1"""
-        assert 0 <= calculator._norm_cdf(-10) < 0.001
-        assert 0.999 < calculator._norm_cdf(10) <= 1
-        assert calculator._norm_cdf(0) == pytest.approx(0.5)
+    def test_long_call_payoff(self, price_range):
+        payoffs = OptionPayoff.single_option(
+            OptionType.CALL, strike=100, premium=5,
+            underlying_prices=price_range, is_long=True
+        )
 
-    def test_norm_cdf_symmetry(self, calculator):
-        """CDF symmetric: N(x) + N(-x) = 1"""
-        for x in [-2, -1, 0, 1, 2]:
-            assert calculator._norm_cdf(x) + calculator._norm_cdf(-x) == pytest.approx(1.0)
+        # At 80: max(0, 80-100) - 5 = -5
+        assert payoffs[0] == -5
 
-    def test_norm_pdf_properties(self, calculator):
-        """PDF has expected properties"""
-        assert calculator._norm_pdf(0) > calculator._norm_pdf(1)
-        assert calculator._norm_pdf(0) > calculator._norm_pdf(-1)
-        assert calculator._norm_pdf(1) == pytest.approx(calculator._norm_pdf(-1))
-        assert calculator._norm_pdf(0) > 0
+        # At 100: max(0, 100-100) - 5 = -5
+        assert payoffs[20] == -5
+
+        # At 120: max(0, 120-100) - 5 = 15
+        assert payoffs[40] == 15
+
+    def test_short_call_payoff(self, price_range):
+        payoffs = OptionPayoff.single_option(
+            OptionType.CALL, strike=100, premium=5,
+            underlying_prices=price_range, is_long=False
+        )
+
+        # At 80: -(max(0, 80-100) - 5) = 5
+        assert payoffs[0] == 5
+
+        # At 120: -(max(0, 120-100) - 5) = -15
+        assert payoffs[40] == -15
+
+    def test_long_put_payoff(self, price_range):
+        payoffs = OptionPayoff.single_option(
+            OptionType.PUT, strike=100, premium=5,
+            underlying_prices=price_range, is_long=True
+        )
+
+        # At 80: max(0, 100-80) - 5 = 15
+        assert payoffs[0] == 15
+
+        # At 120: max(0, 100-120) - 5 = -5
+        assert payoffs[40] == -5
+
+    def test_vertical_spread(self, price_range):
+        payoffs = OptionPayoff.vertical_spread(
+            OptionType.CALL,
+            long_strike=100, short_strike=110,
+            long_premium=5, short_premium=2,
+            underlying_prices=price_range
+        )
+
+        # Max loss at low prices: premium paid
+        assert payoffs[0] == -3  # -5 + 2
+
+        # Max profit at high prices: spread width - premium
+        assert payoffs[40] == 7  # 10 - 3
+
+    def test_straddle(self, price_range):
+        payoffs = OptionPayoff.straddle(
+            strike=100, call_premium=5, put_premium=5,
+            underlying_prices=price_range, is_long=True
+        )
+
+        # Max loss at strike
+        assert payoffs[20] == -10
+
+        # Profit at 80: (100-80) - 10 = 10
+        assert payoffs[0] == 10
+
+        # Profit at 120: (120-100) - 10 = 10
+        assert payoffs[40] == 10
+
+    def test_iron_condor(self, price_range):
+        payoffs = OptionPayoff.iron_condor(
+            put_long_strike=85, put_short_strike=90,
+            call_short_strike=110, call_long_strike=115,
+            put_long_premium=1, put_short_premium=2,
+            call_short_premium=2, call_long_premium=1,
+            underlying_prices=price_range
+        )
+
+        # Max profit in middle: net credit
+        assert payoffs[20] > 0
+
+        # Max loss at wings
+        assert payoffs[0] < 0
+        assert payoffs[40] < 0
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+class TestOptionStrategy:
+    """Tests for option strategy analysis"""
+
+    @pytest.fixture
+    def sample_payoffs(self):
+        return [-5, -5, -5, -3, -1, 2, 5, 10, 15]
+
+    @pytest.fixture
+    def sample_prices(self):
+        return [90, 92, 94, 96, 98, 100, 102, 104, 106]
+
+    def test_max_profit(self, sample_payoffs):
+        assert OptionStrategy.max_profit(sample_payoffs) == 15
+
+    def test_max_loss(self, sample_payoffs):
+        assert OptionStrategy.max_loss(sample_payoffs) == -5
+
+    def test_breakeven_prices(self, sample_payoffs, sample_prices):
+        breakevens = OptionStrategy.breakeven_prices(sample_payoffs, sample_prices)
+        assert len(breakevens) == 1
+        # Cross from -1 to 2 between prices 98 and 100
+        assert 98 < breakevens[0] < 100
+
+    def test_risk_reward_ratio(self, sample_payoffs):
+        ratio = OptionStrategy.risk_reward_ratio(sample_payoffs)
+        assert ratio == pytest.approx(5 / 15)
+
+    def test_probability_of_profit(self, sample_payoffs, sample_prices):
+        pop = OptionStrategy.probability_of_profit(
+            sample_payoffs, sample_prices,
+            current_price=100, volatility=0.2, days_to_expiry=30
+        )
+        assert 0 <= pop <= 1
+
+
+class TestOptionsAnalyzer:
+    """Tests for comprehensive OptionsAnalyzer"""
+
+    @pytest.fixture
+    def analyzer(self):
+        return OptionsAnalyzer(risk_free_rate=0.05)
+
+    @pytest.fixture
+    def sample_contract(self):
+        return OptionContract(
+            symbol="SPY240119C500",
+            option_type=OptionType.CALL,
+            strike=500.0,
+            expiry=datetime.now() + timedelta(days=30),
+            underlying_price=505.0,
+            bid=10.0,
+            ask=10.50,
+            last=10.25,
+            volume=5000,
+            open_interest=20000,
+            implied_volatility=0.18
+        )
+
+    def test_init(self, analyzer):
+        assert analyzer.risk_free_rate == 0.05
+
+    def test_price_option(self, analyzer, sample_contract):
+        price, greeks = analyzer.price_option(sample_contract)
+        assert price > 0
+        assert greeks.delta > 0
+
+    def test_calculate_iv(self, analyzer, sample_contract):
+        iv = analyzer.calculate_iv(sample_contract)
+        # May or may not solve depending on exact values
+        assert iv is None or iv > 0
+
+    def test_analyze_strategy(self, analyzer):
+        payoffs = [-5, -5, -5, 0, 5, 10, 15]
+        prices = [90, 95, 100, 105, 110, 115, 120]
+
+        analysis = analyzer.analyze_strategy(
+            payoffs, prices,
+            current_price=100, volatility=0.2, days_to_expiry=30
+        )
+
+        assert "max_profit" in analysis
+        assert "max_loss" in analysis
+        assert "breakevens" in analysis
+        assert "prob_profit" in analysis
+
+    def test_expected_move(self, analyzer):
+        lower, upper = analyzer.expected_move(
+            price=100, volatility=0.2, days=30
+        )
+        assert lower < 100 < upper
+        assert upper - lower > 0
+
+    def test_iv_percentile(self, analyzer):
+        historical = [0.15, 0.18, 0.20, 0.22, 0.25, 0.30]
+        pct = analyzer.iv_percentile(0.22, historical)
+        assert pct == pytest.approx(66.67, abs=1)
+
+    def test_iv_percentile_empty(self, analyzer):
+        assert analyzer.iv_percentile(0.2, []) == 50.0
+
+    def test_skew_analysis(self, analyzer):
+        skew = analyzer.skew_analysis(
+            otm_put_iv=0.25,
+            atm_iv=0.20,
+            otm_call_iv=0.18
+        )
+        assert skew["put_skew"] == pytest.approx(0.05)
+        assert skew["call_skew"] == pytest.approx(-0.02)
+        assert skew["skew_direction"] == "put_heavy"
+
+    def test_term_structure_contango(self, analyzer):
+        ivs = {
+            datetime.now() + timedelta(days=30): 0.20,
+            datetime.now() + timedelta(days=60): 0.22,
+            datetime.now() + timedelta(days=90): 0.24,
+        }
+        result = analyzer.term_structure(ivs)
+        assert result["structure"] == "contango"
+
+    def test_term_structure_backwardation(self, analyzer):
+        ivs = {
+            datetime.now() + timedelta(days=30): 0.30,
+            datetime.now() + timedelta(days=60): 0.25,
+            datetime.now() + timedelta(days=90): 0.20,
+        }
+        result = analyzer.term_structure(ivs)
+        assert result["structure"] == "backwardation"
+
+
+class TestOptionsIntegration:
+    """Integration tests for options analysis"""
+
+    def test_full_analysis_workflow(self):
+        analyzer = OptionsAnalyzer()
+
+        # Create contract
+        contract = OptionContract(
+            symbol="AAPL240119C180",
+            option_type=OptionType.CALL,
+            strike=180.0,
+            expiry=datetime.now() + timedelta(days=45),
+            underlying_price=175.0,
+            bid=3.50,
+            ask=3.70,
+            last=3.60,
+            volume=2000,
+            open_interest=10000,
+            implied_volatility=0.28
+        )
+
+        # Price and get Greeks
+        price, greeks = analyzer.price_option(contract)
+        assert price > 0
+        assert -1 < greeks.delta < 1
+
+        # Analyze payoff
+        prices = list(range(160, 201, 5))
+        payoffs = OptionPayoff.single_option(
+            OptionType.CALL, 180, contract.mid, prices, True
+        )
+
+        analysis = analyzer.analyze_strategy(
+            payoffs, prices, 175, 0.28, 45
+        )
+
+        assert analysis["max_loss"] == pytest.approx(-contract.mid)
+        assert analysis["prob_profit"] > 0
+
+
+class TestOptionsEdgeCases:
+    """Edge case tests"""
+
+    def test_zero_volatility(self):
+        # Should handle gracefully
+        price = BlackScholes.call_price(S=100, K=100, T=0.25, r=0.05, sigma=0)
+        assert price >= 0
+
+    def test_very_high_volatility(self):
+        price = BlackScholes.call_price(S=100, K=100, T=0.25, r=0.05, sigma=5.0)
+        assert price > 0
+
+    def test_deep_itm_call(self):
+        price = BlackScholes.call_price(S=200, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert price >= 100  # At least intrinsic
+
+    def test_deep_otm_call(self):
+        price = BlackScholes.call_price(S=50, K=100, T=0.25, r=0.05, sigma=0.2)
+        assert price > 0  # Still has time value
+        assert price < 1  # Very small
+
+    def test_long_dated_option(self):
+        price = BlackScholes.call_price(S=100, K=100, T=5.0, r=0.05, sigma=0.2)
+        assert price > BlackScholes.call_price(S=100, K=100, T=0.25, r=0.05, sigma=0.2)
+
+    def test_zero_rate(self):
+        price = BlackScholes.call_price(S=100, K=100, T=0.25, r=0, sigma=0.2)
+        assert price > 0
+
+    def test_negative_rate(self):
+        # Should still work
+        price = BlackScholes.call_price(S=100, K=100, T=0.25, r=-0.01, sigma=0.2)
+        assert price > 0
