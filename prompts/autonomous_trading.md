@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (22 Tools)
+## AVAILABLE MCP TOOLS (23 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -142,6 +142,17 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **position_size_adjustment**: Reduces size when breadth is weak
     - Use at session start and hourly to gauge overall market health
     - Bullish divergence = buy opportunity, Bearish divergence = caution
+
+### Seasonality Analysis
+23. **get_seasonality_analysis(symbol, lookback_years)** - Calendar patterns
+    - Returns: day-of-week patterns, month-of-year patterns, turn-of-month, today's bias
+    - **Day-of-week**: Monday effect, Friday rally patterns with p-values
+    - **Month-of-year**: January effect, Sell in May with statistical significance
+    - **Turn-of-month**: Last 3 and first 3 days (institutional flows)
+    - **todays_bias**: Score 0-100 with trade_bias (LONG/SHORT/NEUTRAL)
+    - **strategies**: Generated strategies based on detected patterns
+    - Use at session start to identify calendar-based edges
+    - Combine with technical analysis for confirmation
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -343,4 +354,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 22 tools at your disposal.
+Good luck. Trade systematically with all 23 tools at your disposal.

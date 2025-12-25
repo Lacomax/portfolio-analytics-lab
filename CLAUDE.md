@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 22 tools
+│   ├── mcp_server/       # MCP server with 23 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (22 Tools)
+## MCP Tools (23 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -202,6 +202,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_market_breadth(symbols, lookback_days)` | Market internals: A/D line, McClellan, % above MAs, divergences | HIGH - confirms market health |
+
+### Seasonality Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_seasonality_analysis(symbol, lookback_years)` | Calendar patterns: day-of-week, month-of-year, turn-of-month | HIGH - statistical edge detection |
 
 ## Strategy Ensemble System (NEW)
 
@@ -425,6 +430,30 @@ Comprehensive volatility analysis using 7 advanced estimators:
 4. In HIGH/EXTREME volatility, consider sitting out or hedging
 5. Use volatility regime to select appropriate strategies
 
+## Seasonality Analysis
+
+Calendar-based trading patterns with statistical significance testing:
+
+**Pattern Types:**
+- **Day-of-Week** - Monday effect, Friday rally, mid-week patterns
+- **Month-of-Year** - January effect, Sell in May, Santa Claus rally
+- **Turn-of-Month** - Last 3 and first 3 days of month (institutional flows)
+- **Holiday Effects** - Pre/post holiday returns
+
+**Statistical Testing:**
+- T-statistic and p-value for each pattern
+- Only significant patterns (p < 0.05) flagged as tradeable
+- Sample size and standard deviation reported
+- Win rate for each pattern
+
+**Best Practices:**
+1. Call `get_seasonality_analysis(symbol)` at session start
+2. Check `todays_bias.trade_bias` for directional edge
+3. Focus on `strongest_patterns` for highest conviction
+4. Combine with technical analysis for confirmation
+5. Turn-of-month effect is particularly reliable (institutional flows)
+6. Avoid worst days/months or use for shorting
+
 ## Market Breadth Analysis
 
 Market internals analysis for understanding market health and participation:
@@ -517,7 +546,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 22 MCP tools for Claude |
+| `src/mcp_server/server.py` | 23 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -530,6 +559,7 @@ Real-time position monitoring with early warning alerts:
 | `src/volatility/estimator.py` | 7-estimator volatility forecasting |
 | `src/patterns/detector.py` | Chart pattern recognition |
 | `src/breadth/analyzer.py` | Market breadth analysis |
+| `src/seasonality/analyzer.py` | Seasonality pattern detection |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -567,6 +597,15 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.14.0 (2025-12-25): Seasonality Analysis
+  - Added get_seasonality_analysis MCP tool for calendar pattern trading
+  - Day-of-week patterns with statistical significance
+  - Month-of-year patterns (January effect, Sell in May)
+  - Turn-of-month effects for institutional flow timing
+  - Holiday effects analysis
+  - Today's bias score with trade recommendations
+  - Generated strategies based on detected patterns
+  - Added get_seasonality_analysis MCP tool (23 tools total)
 - v2.13.0 (2025-12-25): Market Breadth Analysis
   - Added get_market_breadth MCP tool for market internals analysis
   - Advance/Decline Line and Ratio for market participation

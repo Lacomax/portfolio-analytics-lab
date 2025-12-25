@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 22 efficient trading tools.
+Model Context Protocol server with 23 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -55,6 +55,7 @@ from src.correlation.analyzer import CorrelationAnalyzer
 from src.volatility import VolatilityEstimator, VolatilityType
 from src.patterns import PatternDetector, PatternScanner, PatternType, PatternDirection
 from src.breadth import MarketBreadthAnalyzer, MarketBreadthSignal, BreadthIndicatorType
+from src.seasonality import SeasonalityAnalyzer, SeasonalityReport
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +206,12 @@ class TradingMCPServer:
             mcclellan_slow=39
         )
 
-        logger.info(f"TradingMCPServer initialized with 22 tools (paper={paper_trading})")
+        # Seasonality Analyzer for calendar patterns
+        self.seasonality_analyzer = SeasonalityAnalyzer(
+            significance_level=0.05
+        )
+
+        logger.info(f"TradingMCPServer initialized with 23 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -702,6 +708,26 @@ class TradingMCPServer:
                         }
                     },
                     "required": []
+                }
+            },
+            # Seasonality Analysis
+            {
+                "name": "get_seasonality_analysis",
+                "description": "Analyze seasonal calendar patterns for trading edges. Returns day-of-week effects (Monday effect), month-of-year effects (January effect, Sell in May), turn-of-month effects, holiday effects, and statistical significance. Use to time entries based on historically favorable patterns.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze for seasonality patterns"
+                        },
+                        "lookback_years": {
+                            "type": "integer",
+                            "description": "Number of years of history to analyze (default: 5)",
+                            "default": 5
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -3275,6 +3301,191 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 23: get_seasonality_analysis
+    # =========================================================================
+
+    async def get_seasonality_analysis(
+        self,
+        symbol: str,
+        lookback_years: int = 5
+    ) -> Dict:
+        """
+        Analyze seasonal calendar patterns for trading edges.
+
+        Detects statistically significant patterns:
+        - Day-of-week effects (Monday effect, Friday effect)
+        - Month-of-year effects (January effect, Sell in May)
+        - Turn-of-month effects
+        - Holiday effects
+
+        Args:
+            symbol: Symbol to analyze
+            lookback_years: Years of history to analyze (default: 5)
+
+        Returns:
+            Dict with seasonal patterns and trading strategies
+        """
+        # Get historical data
+        lookback_days = lookback_years * 252  # Trading days per year
+        df = await self._get_price_data(symbol, days=lookback_days)
+
+        if df is None or len(df) < 252:
+            return {
+                "error": f"Insufficient data for {symbol}",
+                "required_days": 252,
+                "available_days": len(df) if df is not None else 0
+            }
+
+        # Create price series with DatetimeIndex
+        prices = pd.Series(df['close'].values, index=pd.to_datetime(df.index))
+
+        # Run full seasonality analysis
+        report = self.seasonality_analyzer.full_analysis(prices, symbol=symbol)
+
+        # Get current context
+        now = datetime.now()
+        current_day = now.strftime('%A').upper()
+        current_month = now.strftime('%B').upper()
+        day_of_month = now.day
+        days_in_month = (datetime(now.year, now.month % 12 + 1, 1) - timedelta(days=1)).day if now.month < 12 else 31
+
+        # Find current day pattern
+        current_day_pattern = None
+        for p in report.day_of_week_patterns:
+            if p.day.name == current_day:
+                current_day_pattern = p.to_dict()
+                break
+
+        # Find current month pattern
+        current_month_pattern = None
+        for p in report.month_of_year_patterns:
+            if p.month.name == current_month:
+                current_month_pattern = p.to_dict()
+                break
+
+        # Determine turn-of-month status
+        is_turn_of_month = day_of_month <= 3 or day_of_month >= days_in_month - 2
+        tom_active = False
+        if report.turn_of_month and report.turn_of_month.is_significant:
+            tom_active = is_turn_of_month
+
+        # Calculate today's seasonal bias
+        bias_score = 50  # Neutral baseline
+        bias_factors = []
+
+        if current_day_pattern and current_day_pattern.get('is_significant'):
+            day_return = current_day_pattern['mean_return']
+            if day_return > 0.05:
+                bias_score += 15
+                bias_factors.append(f"{current_day}: Strong bullish ({day_return:.2f}%)")
+            elif day_return > 0:
+                bias_score += 8
+                bias_factors.append(f"{current_day}: Mild bullish ({day_return:.2f}%)")
+            elif day_return < -0.05:
+                bias_score -= 15
+                bias_factors.append(f"{current_day}: Strong bearish ({day_return:.2f}%)")
+            else:
+                bias_score -= 8
+                bias_factors.append(f"{current_day}: Mild bearish ({day_return:.2f}%)")
+
+        if current_month_pattern and current_month_pattern.get('is_significant'):
+            month_return = current_month_pattern['mean_return']
+            if month_return > 0.5:
+                bias_score += 20
+                bias_factors.append(f"{current_month}: Strong bullish ({month_return:.2f}%)")
+            elif month_return > 0:
+                bias_score += 10
+                bias_factors.append(f"{current_month}: Mild bullish ({month_return:.2f}%)")
+            elif month_return < -0.5:
+                bias_score -= 20
+                bias_factors.append(f"{current_month}: Strong bearish ({month_return:.2f}%)")
+            else:
+                bias_score -= 10
+                bias_factors.append(f"{current_month}: Mild bearish ({month_return:.2f}%)")
+
+        if tom_active and report.turn_of_month:
+            tom_return = report.turn_of_month.last_n_days_return + report.turn_of_month.first_n_days_return
+            if tom_return > 0:
+                bias_score += 10
+                bias_factors.append(f"Turn of month: Bullish ({tom_return*100:.2f}%)")
+
+        # Clamp bias score
+        bias_score = max(0, min(100, bias_score))
+
+        # Determine recommendation
+        if bias_score >= 65:
+            recommendation = "BULLISH"
+            trade_bias = "LONG"
+            position_adj = 1.1
+        elif bias_score <= 35:
+            recommendation = "BEARISH"
+            trade_bias = "SHORT"
+            position_adj = 1.1
+        else:
+            recommendation = "NEUTRAL"
+            trade_bias = "NEUTRAL"
+            position_adj = 1.0
+
+        # Get best day and month for trading
+        best_day = max(report.day_of_week_patterns, key=lambda p: p.mean_return) if report.day_of_week_patterns else None
+        worst_day = min(report.day_of_week_patterns, key=lambda p: p.mean_return) if report.day_of_week_patterns else None
+        best_month = max(report.month_of_year_patterns, key=lambda p: p.mean_return) if report.month_of_year_patterns else None
+        worst_month = min(report.month_of_year_patterns, key=lambda p: p.mean_return) if report.month_of_year_patterns else None
+
+        result = {
+            "symbol": symbol,
+            "analysis_period_years": lookback_years,
+            "data_points": len(prices),
+
+            # Current context
+            "current_context": {
+                "day": current_day,
+                "month": current_month,
+                "day_of_month": day_of_month,
+                "is_turn_of_month": is_turn_of_month
+            },
+
+            # Today's seasonal bias
+            "todays_bias": {
+                "score": bias_score,
+                "recommendation": recommendation,
+                "trade_bias": trade_bias,
+                "position_adjustment": round(position_adj, 2),
+                "factors": bias_factors
+            },
+
+            # Day of week patterns
+            "day_of_week": {
+                "best_day": best_day.to_dict() if best_day else None,
+                "worst_day": worst_day.to_dict() if worst_day else None,
+                "current_day_pattern": current_day_pattern,
+                "all_patterns": [p.to_dict() for p in report.day_of_week_patterns]
+            },
+
+            # Month of year patterns
+            "month_of_year": {
+                "best_month": best_month.to_dict() if best_month else None,
+                "worst_month": worst_month.to_dict() if worst_month else None,
+                "current_month_pattern": current_month_pattern,
+                "significant_months": [p.to_dict() for p in report.month_of_year_patterns if p.is_significant]
+            },
+
+            # Turn of month
+            "turn_of_month": {
+                "is_active": tom_active,
+                "effect": report.turn_of_month.to_dict() if report.turn_of_month else None
+            },
+
+            # Strongest patterns
+            "strongest_patterns": report.strongest_patterns[:5],
+
+            # Generated strategies
+            "strategies": [s.to_dict() for s in report.strategies]
+        }
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -3373,7 +3584,9 @@ class TradingMCPServer:
             # Trade quality score (composite)
             "get_trade_quality_score": self.get_trade_quality_score,
             # Market breadth analysis
-            "get_market_breadth": self.get_market_breadth
+            "get_market_breadth": self.get_market_breadth,
+            # Seasonality analysis
+            "get_seasonality_analysis": self.get_seasonality_analysis
         }
 
         if tool_name not in tool_map:
