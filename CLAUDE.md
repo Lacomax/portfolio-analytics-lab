@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 16 tools
+│   ├── mcp_server/       # MCP server with 17 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -27,6 +27,8 @@ tradebot/
 │   │   └── analyzer.py   # Trend alignment across timeframes
 │   ├── levels/           # Support/resistance detection
 │   │   └── detector.py   # Key price level identification
+│   ├── stops/            # Trailing stop management
+│   │   └── trailing_manager.py  # Dynamic trailing stops
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
@@ -125,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (16 Tools)
+## MCP Tools (17 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -170,6 +172,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_key_levels(symbol, direction)` | Find support/resistance levels and entry quality | HIGH - optimal entry/exit points |
+
+### Trailing Stop Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `manage_trailing_stop(action, symbol, ...)` | Dynamic trailing stop management | HIGH - protects profits automatically |
 
 ## Strategy Ensemble System (NEW)
 
@@ -224,6 +231,29 @@ Identifies current market state to select optimal strategies:
 2. Match strategies to current regime (tool provides recommendations)
 3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
 4. Reduce position size in HIGH/EXTREME volatility
+
+## Trailing Stop Management
+
+Dynamic trailing stops to protect profits on winning trades:
+
+**Trailing Methods:**
+- `ATR_BASED` - Trail by N * ATR from highest price (default: 2x ATR)
+- `FIXED_PCT` - Trail by fixed percentage from highest price
+- `CHANDELIER` - Classic Chandelier Exit (highest - 3*ATR)
+- `PARABOLIC` - SAR-style acceleration on new highs
+- `SUPPORT_BASED` - Trail to support levels
+- `HYBRID` - Best of ATR and support-based
+
+**Automatic Features:**
+- **Breakeven at 3% gain** - No-lose trade guaranteed
+- **Profit lock at 5% gain** - Locks in 50% of profit
+- Continuous trailing on further gains
+
+**Best Practices:**
+1. Register position with `manage_trailing_stop(action="register", ...)` after entry
+2. Update every 5 minutes with `manage_trailing_stop(action="update", symbol, current_price)`
+3. Exit immediately when action = "exit" (stop triggered)
+4. Remove position after closing with `manage_trailing_stop(action="remove", symbol)`
 
 ## Support/Resistance Levels
 
@@ -333,7 +363,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 16 MCP tools for Claude |
+| `src/mcp_server/server.py` | 17 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -342,6 +372,7 @@ Real-time position monitoring with early warning alerts:
 | `src/ensemble/backtester.py` | Ensemble validation backtester |
 | `src/timeframe/analyzer.py` | Multi-timeframe trend alignment |
 | `src/levels/detector.py` | Support/resistance level detection |
+| `src/stops/trailing_manager.py` | Dynamic trailing stop management |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -379,6 +410,12 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.8.0 (2025-12-25): Trailing Stop Management
+  - Added TrailingStopManager for dynamic stop protection
+  - Multiple trailing methods (ATR, fixed, Chandelier, parabolic, support-based)
+  - Auto breakeven at 3% gain, profit lock at 5% gain
+  - Position tracking with stop history
+  - Added manage_trailing_stop MCP tool (17 tools total)
 - v2.7.0 (2025-12-25): Support/Resistance Level Detection
   - Added LevelDetector for identifying key price levels
   - Swing high/low detection, volume clustering, round numbers

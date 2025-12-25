@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 16 efficient trading tools.
+Model Context Protocol server with 17 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -50,6 +50,7 @@ from src.regime.detector import RegimeDetector, TrendRegime, VolatilityRegime, M
 from src.sizing.sizer import PositionSizer, SizingMethod
 from src.timeframe import MultiTimeframeAnalyzer, resample_to_timeframe
 from src.levels import LevelDetector, get_level_summary
+from src.stops import TrailingStopManager, StopMethod, calculate_optimal_initial_stop
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +170,16 @@ class TradingMCPServer:
             lookback_periods=100
         )
 
-        logger.info(f"TradingMCPServer initialized with 16 tools (paper={paper_trading})")
+        # Trailing Stop Manager for dynamic stop management
+        self.trailing_stop_manager = TrailingStopManager(
+            default_method=StopMethod.ATR_BASED,
+            breakeven_threshold_pct=3.0,
+            profit_lock_threshold_pct=5.0,
+            profit_lock_amount_pct=50.0,
+            atr_multiplier=2.0
+        )
+
+        logger.info(f"TradingMCPServer initialized with 17 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -508,6 +518,43 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Trailing Stop Management
+            {
+                "name": "manage_trailing_stop",
+                "description": "Manage trailing stops for positions. Actions: 'register' (new position), 'update' (check/trail stop), 'query' (get current stop), 'remove' (position closed). Automatically moves to breakeven at 3% gain and locks 50% of profits at 5% gain.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["register", "update", "query", "remove", "summary"],
+                            "description": "Action to perform"
+                        },
+                        "symbol": {
+                            "type": "string",
+                            "description": "Stock symbol"
+                        },
+                        "entry_price": {
+                            "type": "number",
+                            "description": "Entry price (for register)"
+                        },
+                        "initial_stop": {
+                            "type": "number",
+                            "description": "Initial stop loss (for register)"
+                        },
+                        "direction": {
+                            "type": "string",
+                            "enum": ["LONG", "SHORT"],
+                            "description": "Trade direction (for register)"
+                        },
+                        "current_price": {
+                            "type": "number",
+                            "description": "Current price (for update)"
+                        }
+                    },
+                    "required": ["action"]
                 }
             }
         ]
@@ -1996,6 +2043,126 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 17: manage_trailing_stop
+    # =========================================================================
+
+    async def manage_trailing_stop(
+        self,
+        action: str,
+        symbol: Optional[str] = None,
+        entry_price: Optional[float] = None,
+        initial_stop: Optional[float] = None,
+        direction: Optional[str] = None,
+        current_price: Optional[float] = None
+    ) -> Dict:
+        """
+        Manage trailing stops for open positions.
+
+        Purpose: Protect profits with dynamic trailing stops.
+
+        Args:
+            action: register, update, query, remove, or summary
+            symbol: Stock symbol
+            entry_price: Entry price (for register)
+            initial_stop: Initial stop loss (for register)
+            direction: LONG or SHORT (for register)
+            current_price: Current price (for update)
+
+        Returns:
+            Dict with action result and stop information
+        """
+        action = action.lower()
+
+        if action == "summary":
+            return self.trailing_stop_manager.get_summary()
+
+        if action == "register":
+            if not all([symbol, entry_price, initial_stop, direction]):
+                return {"error": "register requires symbol, entry_price, initial_stop, direction"}
+
+            symbol = symbol.upper()
+            direction = direction.upper()
+
+            # Get ATR for the symbol
+            try:
+                df = await self._get_ensemble_data(symbol)
+                if df is not None and len(df) >= 14:
+                    df_copy = df.copy()
+                    df_copy['tr'] = np.maximum(
+                        df_copy['high'] - df_copy['low'],
+                        np.maximum(
+                            abs(df_copy['high'] - df_copy['close'].shift(1)),
+                            abs(df_copy['low'] - df_copy['close'].shift(1))
+                        )
+                    )
+                    atr = df_copy['tr'].tail(14).mean()
+                else:
+                    atr = entry_price * 0.02
+            except Exception:
+                atr = entry_price * 0.02
+
+            position = self.trailing_stop_manager.register_position(
+                symbol=symbol,
+                entry_price=entry_price,
+                initial_stop=initial_stop,
+                direction=direction,
+                atr=atr
+            )
+
+            return {
+                "status": "registered",
+                "position": position.to_dict(),
+                "breakeven_at": f"{self.trailing_stop_manager.breakeven_threshold_pct}% gain",
+                "profit_lock_at": f"{self.trailing_stop_manager.profit_lock_threshold_pct}% gain"
+            }
+
+        if action == "update":
+            if not symbol:
+                return {"error": "update requires symbol"}
+            if not current_price:
+                return {"error": "update requires current_price"}
+
+            symbol = symbol.upper()
+            update = self.trailing_stop_manager.update_stop(symbol, current_price)
+
+            return {
+                "status": "updated",
+                "update": update.to_dict()
+            }
+
+        if action == "query":
+            if not symbol:
+                return {"error": "query requires symbol"}
+
+            symbol = symbol.upper()
+            position = self.trailing_stop_manager.get_position(symbol)
+
+            if position:
+                return {
+                    "status": "found",
+                    "position": position.to_dict()
+                }
+            else:
+                return {
+                    "status": "not_found",
+                    "symbol": symbol
+                }
+
+        if action == "remove":
+            if not symbol:
+                return {"error": "remove requires symbol"}
+
+            symbol = symbol.upper()
+            removed = self.trailing_stop_manager.remove_position(symbol)
+
+            return {
+                "status": "removed" if removed else "not_found",
+                "symbol": symbol
+            }
+
+        return {"error": f"Unknown action: {action}"}
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -2082,7 +2249,9 @@ class TradingMCPServer:
             # Multi-timeframe analysis
             "get_timeframe_alignment": self.get_timeframe_alignment,
             # Support/resistance levels
-            "get_key_levels": self.get_key_levels
+            "get_key_levels": self.get_key_levels,
+            # Trailing stop management
+            "manage_trailing_stop": self.manage_trailing_stop
         }
 
         if tool_name not in tool_map:
