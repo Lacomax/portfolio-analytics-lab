@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 21 efficient trading tools.
+Model Context Protocol server with 22 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -54,6 +54,7 @@ from src.stops import TrailingStopManager, StopMethod, calculate_optimal_initial
 from src.correlation.analyzer import CorrelationAnalyzer
 from src.volatility import VolatilityEstimator, VolatilityType
 from src.patterns import PatternDetector, PatternScanner, PatternType, PatternDirection
+from src.breadth import MarketBreadthAnalyzer, MarketBreadthSignal, BreadthIndicatorType
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,13 @@ class TradingMCPServer:
             min_pattern_bars=10
         )
 
-        logger.info(f"TradingMCPServer initialized with 21 tools (paper={paper_trading})")
+        # Market Breadth Analyzer for market internals
+        self.breadth_analyzer = MarketBreadthAnalyzer(
+            mcclellan_fast=19,
+            mcclellan_slow=39
+        )
+
+        logger.info(f"TradingMCPServer initialized with 22 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -674,6 +681,27 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol", "direction"]
+                }
+            },
+            # Market Breadth Analysis
+            {
+                "name": "get_market_breadth",
+                "description": "Analyze market breadth indicators for overall market health assessment. Returns McClellan Oscillator, Advance/Decline metrics, percentage of stocks above moving averages, and composite signal. Use to confirm market direction before individual trades and detect divergences that precede reversals.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "List of symbols to analyze for market breadth (default: uses session symbols)"
+                        },
+                        "lookback_days": {
+                            "type": "integer",
+                            "description": "Number of days to analyze (default: 20)",
+                            "default": 20
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -3032,6 +3060,221 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 22: get_market_breadth
+    # =========================================================================
+
+    async def get_market_breadth(
+        self,
+        symbols: Optional[List[str]] = None,
+        lookback_days: int = 20
+    ) -> Dict:
+        """
+        Analyze market breadth indicators for overall market health.
+
+        Uses advance/decline data, McClellan Oscillator, and percentage
+        above moving averages to assess market internals.
+
+        Args:
+            symbols: List of symbols to analyze (default: session symbols)
+            lookback_days: Number of days to analyze (default: 20)
+
+        Returns:
+            Dict with breadth indicators, composite signal, and recommendations
+        """
+        # Use session symbols if not provided
+        if not symbols:
+            symbols = list(self.positions.keys()) if self.positions else ["SPY", "QQQ", "IWM"]
+
+        # Reset breadth analyzer for fresh calculation
+        self.breadth_analyzer.reset()
+
+        # Analyze each symbol and aggregate breadth data
+        advances = 0
+        declines = 0
+        unchanged = 0
+        above_ma50 = 0
+        above_ma200 = 0
+        total_symbols = 0
+
+        symbol_details = []
+
+        for symbol in symbols[:50]:  # Limit to 50 symbols for efficiency
+            try:
+                df = await self._get_price_data(symbol, days=lookback_days + 200)
+                if df is None or len(df) < lookback_days:
+                    continue
+
+                total_symbols += 1
+                current_price = df['close'].iloc[-1]
+                prev_price = df['close'].iloc[-2] if len(df) > 1 else current_price
+
+                # Track advances/declines
+                change_pct = ((current_price - prev_price) / prev_price) * 100 if prev_price > 0 else 0
+
+                if change_pct > 0.1:  # More than 0.1% up
+                    advances += 1
+                    status = "advancing"
+                elif change_pct < -0.1:  # More than 0.1% down
+                    declines += 1
+                    status = "declining"
+                else:
+                    unchanged += 1
+                    status = "unchanged"
+
+                # Check above moving averages
+                if len(df) >= 50:
+                    ma50 = df['close'].rolling(50).mean().iloc[-1]
+                    if current_price > ma50:
+                        above_ma50 += 1
+                    is_above_50 = current_price > ma50
+                else:
+                    is_above_50 = None
+
+                if len(df) >= 200:
+                    ma200 = df['close'].rolling(200).mean().iloc[-1]
+                    if current_price > ma200:
+                        above_ma200 += 1
+                    is_above_200 = current_price > ma200
+                else:
+                    is_above_200 = None
+
+                symbol_details.append({
+                    "symbol": symbol,
+                    "status": status,
+                    "change_pct": round(change_pct, 2),
+                    "above_ma50": is_above_50,
+                    "above_ma200": is_above_200
+                })
+
+                # Add price for divergence detection
+                self.breadth_analyzer.add_price(current_price)
+
+            except Exception as e:
+                logger.warning(f"Error analyzing {symbol} for breadth: {e}")
+                continue
+
+        if total_symbols == 0:
+            return {
+                "error": "No symbols could be analyzed",
+                "symbols_requested": len(symbols)
+            }
+
+        # Update breadth analyzer with aggregated data
+        self.breadth_analyzer.update_advance_decline(
+            advances=advances,
+            declines=declines,
+            unchanged=unchanged
+        )
+
+        self.breadth_analyzer.update_percent_above_ma(
+            total_stocks=total_symbols,
+            above_ma50=above_ma50,
+            above_ma200=above_ma200
+        )
+
+        # Get composite signal
+        composite_signal = self.breadth_analyzer.get_composite_signal()
+
+        # Calculate additional metrics
+        ad_ratio = advances / (advances + declines) if (advances + declines) > 0 else 0.5
+        pct_above_50 = (above_ma50 / total_symbols) * 100 if total_symbols > 0 else 50
+        pct_above_200 = (above_ma200 / total_symbols) * 100 if total_symbols > 0 else 50
+
+        # Get McClellan data
+        mcclellan_osc = 0
+        mcclellan_sum = 0
+        if self.breadth_analyzer.mcclellan.history:
+            latest = self.breadth_analyzer.mcclellan.history[-1]
+            mcclellan_osc = latest["oscillator"]
+            mcclellan_sum = latest["summation"]
+
+        # Check for divergence
+        divergence = self.breadth_analyzer.detect_divergence(lookback=min(lookback_days, len(self.breadth_analyzer.price_history)))
+
+        # Generate recommendation
+        signal_value = composite_signal.value
+        if signal_value in ["strong_bullish", "bullish"]:
+            breadth_recommendation = "BULLISH"
+            trade_bias = "LONG"
+            position_adj = 1.0 if signal_value == "strong_bullish" else 0.8
+        elif signal_value in ["strong_bearish", "bearish"]:
+            breadth_recommendation = "BEARISH"
+            trade_bias = "SHORT"
+            position_adj = 1.0 if signal_value == "strong_bearish" else 0.8
+        else:
+            breadth_recommendation = "NEUTRAL"
+            trade_bias = "NEUTRAL"
+            position_adj = 0.7
+
+        # Adjust for divergence
+        divergence_warning = None
+        if divergence:
+            divergence_warning = {
+                "type": divergence.divergence_type.value,
+                "strength": round(divergence.strength, 2),
+                "price_trend": divergence.price_trend,
+                "breadth_trend": divergence.breadth_trend
+            }
+            # Divergence suggests caution
+            position_adj *= 0.7
+
+        result = {
+            "timestamp": datetime.now().isoformat(),
+            "symbols_analyzed": total_symbols,
+
+            # Core breadth metrics
+            "advance_decline": {
+                "advances": advances,
+                "declines": declines,
+                "unchanged": unchanged,
+                "ad_ratio": round(ad_ratio, 4),
+                "net_advances": advances - declines
+            },
+
+            # McClellan indicators
+            "mcclellan": {
+                "oscillator": round(mcclellan_osc, 2),
+                "summation_index": round(mcclellan_sum, 2),
+                "signal": self.breadth_analyzer.mcclellan.get_oscillator_signal().value,
+                "is_overbought": self.breadth_analyzer.mcclellan.is_overbought(),
+                "is_oversold": self.breadth_analyzer.mcclellan.is_oversold()
+            },
+
+            # Moving average percentages
+            "percent_above_ma": {
+                "above_ma50": round(pct_above_50, 1),
+                "above_ma200": round(pct_above_200, 1)
+            },
+
+            # Breadth thrust
+            "breadth_thrust": round(self.breadth_analyzer.ad_calculator.get_thrust(), 4),
+
+            # Composite signal
+            "composite_signal": signal_value,
+
+            # Trading implications
+            "recommendation": breadth_recommendation,
+            "trade_bias": trade_bias,
+            "position_size_adjustment": round(position_adj, 2),
+
+            # Divergence warning
+            "divergence": divergence_warning,
+
+            # Top movers
+            "top_advancers": sorted(
+                [s for s in symbol_details if s["status"] == "advancing"],
+                key=lambda x: x["change_pct"],
+                reverse=True
+            )[:5],
+            "top_decliners": sorted(
+                [s for s in symbol_details if s["status"] == "declining"],
+                key=lambda x: x["change_pct"]
+            )[:5]
+        }
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -3128,7 +3371,9 @@ class TradingMCPServer:
             # Chart pattern detection
             "detect_chart_patterns": self.detect_chart_patterns,
             # Trade quality score (composite)
-            "get_trade_quality_score": self.get_trade_quality_score
+            "get_trade_quality_score": self.get_trade_quality_score,
+            # Market breadth analysis
+            "get_market_breadth": self.get_market_breadth
         }
 
         if tool_name not in tool_map:

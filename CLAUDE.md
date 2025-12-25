@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 21 tools
+│   ├── mcp_server/       # MCP server with 22 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (21 Tools)
+## MCP Tools (22 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -197,6 +197,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_trade_quality_score(symbol, direction, existing_positions)` | Composite 0-100 score combining ALL analysis | VERY HIGH - replaces 6+ individual tool calls |
+
+### Market Breadth Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_market_breadth(symbols, lookback_days)` | Market internals: A/D line, McClellan, % above MAs, divergences | HIGH - confirms market health |
 
 ## Strategy Ensemble System (NEW)
 
@@ -420,6 +425,36 @@ Comprehensive volatility analysis using 7 advanced estimators:
 4. In HIGH/EXTREME volatility, consider sitting out or hedging
 5. Use volatility regime to select appropriate strategies
 
+## Market Breadth Analysis
+
+Market internals analysis for understanding market health and participation:
+
+**Breadth Indicators:**
+- **Advance/Decline Line** - Cumulative A/D line showing market participation
+- **A/D Ratio** - Ratio of advancers to decliners (>0.55 bullish, <0.45 bearish)
+- **McClellan Oscillator** - Breadth momentum (>50 bullish, <-50 bearish)
+- **McClellan Summation** - Cumulative oscillator for intermediate trends
+- **% Above MA50/MA200** - Market participation above key moving averages
+
+**Breadth Signals:**
+- `STRONG_BULLISH` - Strong breadth, aggressive longs
+- `BULLISH` - Positive breadth, favor long trades
+- `NEUTRAL` - Mixed signals, be selective
+- `BEARISH` - Negative breadth, favor shorts/cash
+- `STRONG_BEARISH` - Very weak breadth, defensive positioning
+
+**Divergence Detection:**
+- **Bullish Divergence** - Price down, breadth improving (potential bottom)
+- **Bearish Divergence** - Price up, breadth weakening (potential top)
+
+**Best Practices:**
+1. Call `get_market_breadth()` at session start for market health
+2. Use trade_bias (LONG/SHORT/NEUTRAL) to filter trade direction
+3. Watch for divergences - they often precede reversals
+4. High % above MA200 (>80%) suggests overbought market
+5. Low % above MA200 (<20%) suggests oversold market
+6. McClellan Oscillator extremes (+100/-100) are reversal zones
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -482,7 +517,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 21 MCP tools for Claude |
+| `src/mcp_server/server.py` | 22 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -494,6 +529,7 @@ Real-time position monitoring with early warning alerts:
 | `src/stops/trailing_manager.py` | Dynamic trailing stop management |
 | `src/volatility/estimator.py` | 7-estimator volatility forecasting |
 | `src/patterns/detector.py` | Chart pattern recognition |
+| `src/breadth/analyzer.py` | Market breadth analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -531,6 +567,14 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.13.0 (2025-12-25): Market Breadth Analysis
+  - Added get_market_breadth MCP tool for market internals analysis
+  - Advance/Decline Line and Ratio for market participation
+  - McClellan Oscillator and Summation Index for breadth momentum
+  - Percentage above MA50/MA200 for market health
+  - Divergence detection for reversal warnings
+  - Trade bias recommendations (LONG/SHORT/NEUTRAL)
+  - Added get_market_breadth MCP tool (22 tools total)
 - v2.12.0 (2025-12-25): Trade Quality Score - The Master Tool
   - Added get_trade_quality_score as composite scoring tool
   - Combines ALL analysis: ensemble (25%), timeframe (20%), regime (15%), levels (15%), volatility (10%), patterns (10%), correlation (5%)

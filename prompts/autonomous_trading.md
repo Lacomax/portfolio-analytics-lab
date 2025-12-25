@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (21 Tools)
+## AVAILABLE MCP TOOLS (22 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -131,6 +131,17 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **trade_params includes**: entry, stop, target, risk_reward, final_size_multiplier
     - **Use instead of calling 6+ individual tools**
     - Pass existing_positions to check correlation with portfolio
+
+### Market Breadth Analysis
+22. **get_market_breadth(symbols, lookback_days)** - Market internals analysis
+    - Returns: A/D line, McClellan Oscillator, % above MAs, composite signal
+    - **Breadth indicators**: advance_decline, mcclellan (oscillator/summation), percent_above_ma
+    - **Signals**: STRONG_BULLISH, BULLISH, NEUTRAL, BEARISH, STRONG_BEARISH
+    - **Divergence warning**: Detects price/breadth divergences that precede reversals
+    - **trade_bias**: LONG/SHORT/NEUTRAL based on market health
+    - **position_size_adjustment**: Reduces size when breadth is weak
+    - Use at session start and hourly to gauge overall market health
+    - Bullish divergence = buy opportunity, Bearish divergence = caution
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -332,4 +343,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 21 tools at your disposal.
+Good luck. Trade systematically with all 22 tools at your disposal.
