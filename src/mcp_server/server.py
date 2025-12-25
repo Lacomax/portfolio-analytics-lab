@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 30 efficient trading tools.
+Model Context Protocol server with 32 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -62,6 +62,8 @@ from src.order_flow import OrderFlowAnalyzer, FlowDirection, VolumeBar
 from src.sentiment import SentimentAnalyzer, SentimentLevel
 from src.liquidity import LiquidityAnalyzer, LiquidityLevel
 from src.options import OptionsAnalyzer, OptionType, BlackScholes
+from src.calendar import EventCalendar, EventType, EventImpact, CalendarConfig
+from src.stress import StressTester, StressTestConfig, HistoricalScenario, HypotheticalScenario
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +273,26 @@ class TradingMCPServer:
             daily_loss_warning_pct=3.0
         )
 
-        logger.info(f"TradingMCPServer initialized with 30 tools (paper={paper_trading})")
+        # Event Calendar for economic events and blackout periods
+        self.event_calendar = EventCalendar(
+            config=CalendarConfig(
+                blackout_hours_before_high_impact=0.5,
+                blackout_hours_after_high_impact=0.25,
+                alert_hours_before=1.0
+            )
+        )
+
+        # Stress Tester for portfolio stress testing
+        self.stress_tester = StressTester(
+            config=StressTestConfig(
+                confidence_level=0.99,
+                var_horizon_days=10,
+                include_historical=True,
+                include_hypothetical=True
+            )
+        )
+
+        logger.info(f"TradingMCPServer initialized with 32 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -955,6 +976,56 @@ class TradingMCPServer:
                         }
                     },
                     "required": []
+                }
+            },
+            # Event Calendar
+            {
+                "name": "get_event_calendar",
+                "description": "Check upcoming economic events, earnings, FOMC meetings. Identifies blackout periods before high-impact events when trading should be avoided. Critical for avoiding volatility traps.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to check events for (optional - checks market-wide if not specified)"
+                        },
+                        "hours_ahead": {
+                            "type": "number",
+                            "description": "Hours to look ahead for events",
+                            "default": 24
+                        },
+                        "include_low_impact": {
+                            "type": "boolean",
+                            "description": "Include low impact events",
+                            "default": False
+                        }
+                    },
+                    "required": []
+                }
+            },
+            # Stress Testing
+            {
+                "name": "run_stress_test",
+                "description": "Run portfolio stress test against historical (2008, COVID, dotcom) and hypothetical (rate shock, vol spike) scenarios. Essential for understanding tail risk and worst-case losses.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "portfolio": {
+                            "type": "object",
+                            "description": "Portfolio weights as {symbol: weight}, e.g. {'SPY': 0.6, 'QQQ': 0.4}"
+                        },
+                        "portfolio_value": {
+                            "type": "number",
+                            "description": "Total portfolio value",
+                            "default": 100000
+                        },
+                        "scenarios": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Specific scenarios to run (default: all). Options: '2008_financial_crisis', 'covid_crash_2020', 'dotcom_crash', 'black_monday_1987', 'rate_shock_300bp', 'volatility_spike', 'tech_sector_crash', 'stagflation'"
+                        }
+                    },
+                    "required": ["portfolio"]
                 }
             }
         ]
@@ -4998,6 +5069,309 @@ class TradingMCPServer:
         return recommendations
 
     # =========================================================================
+    # TOOL 31: get_event_calendar
+    # =========================================================================
+
+    async def get_event_calendar(
+        self,
+        symbol: Optional[str] = None,
+        hours_ahead: float = 24,
+        include_low_impact: bool = False
+    ) -> Dict:
+        """
+        Check upcoming economic events and trading blackout periods.
+
+        Monitors FOMC meetings, earnings, NFP, GDP releases that can cause
+        volatility spikes. Identifies blackout periods when trading should
+        be avoided.
+
+        Args:
+            symbol: Specific symbol to check (optional)
+            hours_ahead: Hours to look ahead
+            include_low_impact: Include low impact events
+
+        Returns:
+            Dict with upcoming events, blackout status, and recommendations
+        """
+        # Check if in blackout period
+        is_blackout, blackout_event = self.event_calendar.is_blackout_period(
+            symbol=symbol
+        )
+
+        # Get upcoming high impact events
+        high_impact = self.event_calendar.get_high_impact_events(hours=hours_ahead)
+
+        # Filter by symbol if specified
+        if symbol:
+            high_impact = [
+                e for e in high_impact
+                if not e.symbols or symbol in e.symbols
+            ]
+
+        # Get all events if including low impact
+        if include_low_impact:
+            all_events = self.event_calendar.get_upcoming_events(hours=hours_ahead)
+            if symbol:
+                all_events = [
+                    e for e in all_events
+                    if not e.symbols or symbol in e.symbols
+                ]
+        else:
+            all_events = high_impact
+
+        # Check if exposure should be reduced
+        should_reduce, reduce_events = self.event_calendar.should_reduce_exposure(
+            symbol=symbol,
+            hours_ahead=2.0  # Check 2 hours ahead for exposure reduction
+        )
+
+        # Get market session
+        session = self.event_calendar.get_trading_session()
+        is_market_open = self.event_calendar.is_market_open()
+
+        # Format events for output
+        formatted_events = []
+        for event in all_events[:10]:  # Limit to 10 events
+            formatted_events.append({
+                "name": event.name,
+                "type": event.event_type.value,
+                "impact": event.impact.value,
+                "time": event.timestamp.strftime("%Y-%m-%d %H:%M"),
+                "hours_until": round(event.hours_until(), 1),
+                "symbols": event.symbols[:3] if event.symbols else [],
+                "forecast": event.forecast,
+                "previous": event.previous
+            })
+
+        # Determine trading action
+        if is_blackout:
+            action = "AVOID_TRADING"
+            message = f"Blackout period: {blackout_event.name} imminent"
+        elif should_reduce:
+            action = "REDUCE_EXPOSURE"
+            event_names = [e.name for e in reduce_events[:2]]
+            message = f"High impact events approaching: {', '.join(event_names)}"
+        elif len(high_impact) > 0:
+            next_event = high_impact[0]
+            if next_event.hours_until() < 1:
+                action = "CAUTION"
+                message = f"{next_event.name} in {round(next_event.hours_until() * 60)} minutes"
+            else:
+                action = "NORMAL"
+                message = f"Next high impact: {next_event.name} in {round(next_event.hours_until(), 1)}h"
+        else:
+            action = "NORMAL"
+            message = "No high impact events in the next 24 hours"
+
+        return {
+            "timestamp": datetime.now().isoformat(),
+
+            # Blackout status
+            "blackout": {
+                "is_blackout": is_blackout,
+                "event": blackout_event.name if blackout_event else None,
+                "event_time": blackout_event.timestamp.strftime("%H:%M") if blackout_event else None
+            },
+
+            # Market status
+            "market": {
+                "session": session,
+                "is_open": is_market_open,
+                "next_open": self.event_calendar.next_market_open().strftime("%Y-%m-%d %H:%M")
+                if not is_market_open else None
+            },
+
+            # Action recommendation
+            "action": action,
+            "message": message,
+            "should_reduce_exposure": should_reduce,
+
+            # Upcoming events
+            "events": {
+                "high_impact_count": len(high_impact),
+                "total_count": len(all_events),
+                "list": formatted_events
+            },
+
+            # Summary
+            "summary": self.event_calendar.get_calendar_summary(days=7)
+        }
+
+    # =========================================================================
+    # TOOL 32: run_stress_test
+    # =========================================================================
+
+    async def run_stress_test(
+        self,
+        portfolio: Dict[str, float],
+        portfolio_value: float = 100000,
+        scenarios: Optional[List[str]] = None
+    ) -> Dict:
+        """
+        Run portfolio stress test against historical and hypothetical scenarios.
+
+        Tests portfolio against market crashes (2008, COVID, dotcom, black monday)
+        and hypothetical scenarios (rate shocks, vol spikes, tech crash).
+
+        Args:
+            portfolio: Portfolio weights {symbol: weight}
+            portfolio_value: Total portfolio value
+            scenarios: Specific scenarios to run (default: all)
+
+        Returns:
+            Dict with stress test results, worst case, VaR, and recommendations
+        """
+        # Normalize portfolio weights
+        total_weight = sum(portfolio.values())
+        if total_weight > 0:
+            portfolio = {k: v / total_weight for k, v in portfolio.items()}
+
+        # Build scenario list if specific ones requested
+        scenario_objects = None
+        if scenarios:
+            scenario_objects = []
+            for name in scenarios:
+                hist = HistoricalScenario.get(name)
+                hypo = HypotheticalScenario.get(name)
+                if hist:
+                    scenario_objects.append(hist)
+                elif hypo:
+                    scenario_objects.append(hypo)
+
+        # Run stress test
+        report = self.stress_tester.run_stress_test(
+            portfolio=portfolio,
+            scenarios=scenario_objects,
+            portfolio_value=portfolio_value
+        )
+
+        # Format results
+        scenario_results = []
+        for result in sorted(report.results, key=lambda r: r.portfolio_loss_pct)[:10]:
+            scenario_results.append({
+                "scenario": result.scenario.name,
+                "type": result.scenario.scenario_type.value,
+                "severity": result.scenario.severity,
+                "loss_pct": round(result.portfolio_loss_pct, 2),
+                "loss_amount": round(result.portfolio_loss, 2),
+                "var_breach": result.var_breach,
+                "regime": result.regime.value
+            })
+
+        # Get worst performers by scenario
+        worst_case = report.worst_case
+        worst_assets = sorted(
+            worst_case.asset_losses.items(),
+            key=lambda x: x[1]
+        )[:5]
+
+        # Run reverse stress test
+        reverse_test = self.stress_tester.reverse_stress_test(
+            portfolio=portfolio,
+            target_loss_pct=20.0,
+            portfolio_value=portfolio_value
+        )
+
+        # Determine risk level
+        if abs(report.var_99) > 30:
+            risk_level = "EXTREME"
+            action = "REDUCE_SIZE"
+            message = "Portfolio has extreme tail risk. Consider reducing position sizes."
+        elif abs(report.var_99) > 20:
+            risk_level = "HIGH"
+            action = "HEDGING_RECOMMENDED"
+            message = "Significant tail risk. Consider hedging strategies."
+        elif abs(report.var_99) > 10:
+            risk_level = "MODERATE"
+            action = "MONITOR"
+            message = "Moderate risk profile. Continue with current strategy."
+        else:
+            risk_level = "LOW"
+            action = "NORMAL"
+            message = "Portfolio shows resilience to stress scenarios."
+
+        return {
+            "timestamp": datetime.now().isoformat(),
+
+            # Overall assessment
+            "risk_level": risk_level,
+            "action": action,
+            "message": message,
+
+            # Summary statistics
+            "summary": {
+                "portfolio_value": portfolio_value,
+                "scenarios_tested": len(report.results),
+                "var_99_pct": round(report.var_99, 2),
+                "expected_shortfall_pct": round(report.expected_shortfall, 2),
+                "expected_loss_pct": round(report.expected_loss, 2),
+                "scenarios_breaching_var": report.scenarios_breaching_var
+            },
+
+            # Worst case scenario
+            "worst_case": {
+                "scenario": worst_case.scenario.name,
+                "description": worst_case.scenario.description,
+                "loss_pct": round(worst_case.portfolio_loss_pct, 2),
+                "loss_amount": round(worst_case.portfolio_loss, 2),
+                "worst_assets": [
+                    {"symbol": s, "loss_pct": round(l, 2)}
+                    for s, l in worst_assets
+                ]
+            },
+
+            # All scenario results
+            "scenarios": scenario_results,
+
+            # Reverse stress test
+            "reverse_stress": {
+                "target_loss_pct": reverse_test.target_loss_pct,
+                "scenarios_causing_target": len(reverse_test.found_scenarios),
+                "scenario_names": [s.name for s in reverse_test.found_scenarios[:5]]
+            },
+
+            # Recommendations
+            "recommendations": self._get_stress_recommendations(
+                report, portfolio
+            )
+        }
+
+    def _get_stress_recommendations(
+        self,
+        report,
+        portfolio: Dict[str, float]
+    ) -> List[str]:
+        """Generate recommendations based on stress test results"""
+        recommendations = []
+
+        # Check for extreme losses
+        if abs(report.var_99) > 30:
+            recommendations.append("CRITICAL: 99% VaR exceeds 30%. Reduce overall exposure.")
+
+        if report.worst_case.portfolio_loss_pct < -40:
+            recommendations.append(f"Worst case ({report.worst_case.scenario.name}) shows {abs(report.worst_case.portfolio_loss_pct):.0f}% loss. Consider tail hedges.")
+
+        # Check concentration
+        max_weight = max(portfolio.values()) if portfolio else 0
+        if max_weight > 0.4:
+            recommendations.append(f"Concentration risk: largest position is {max_weight*100:.0f}% of portfolio.")
+
+        # Check for specific vulnerabilities
+        for result in report.results:
+            if result.is_critical and "tech" in result.scenario.name.lower():
+                recommendations.append("High tech exposure vulnerability. Consider sector diversification.")
+                break
+
+        # Suggest hedges
+        if abs(report.var_99) > 15:
+            recommendations.append("Consider buying put protection or VIX calls for tail risk.")
+
+        if not recommendations:
+            recommendations.append("Portfolio shows reasonable stress resilience.")
+
+        return recommendations
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -5112,7 +5486,11 @@ class TradingMCPServer:
             # Options analytics
             "get_options_analytics": self.get_options_analytics,
             # Risk dashboard
-            "get_risk_dashboard": self.get_risk_dashboard
+            "get_risk_dashboard": self.get_risk_dashboard,
+            # Event calendar
+            "get_event_calendar": self.get_event_calendar,
+            # Stress testing
+            "run_stress_test": self.run_stress_test
         }
 
         if tool_name not in tool_map:

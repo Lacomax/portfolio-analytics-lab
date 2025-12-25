@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (30 Tools)
+## AVAILABLE MCP TOOLS (32 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -240,6 +240,30 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - Use at session start and periodically for comprehensive risk check
     - More detailed than get_risk_status for dashboard/reporting
 
+### Event Calendar
+31. **get_event_calendar(symbol, hours_ahead, include_low_impact)** - Economic event tracking
+    - Returns: Upcoming events, blackout status, market session, trading recommendations
+    - **blackout**: is_blackout, event name and time if in blackout period
+    - **market**: session (pre_market/regular/after_hours/closed), is_open, next_open
+    - **events**: List of upcoming events with type, impact, time, forecast
+    - **action**: AVOID_TRADING (blackout) / REDUCE_EXPOSURE / CAUTION / NORMAL
+    - Event types: earnings, fed_meeting, economic_data, gdp, employment, inflation
+    - Use at session start to check for FOMC, NFP, earnings
+    - Avoid trading 30min before and 15min after high-impact events
+
+### Stress Testing
+32. **run_stress_test(portfolio, portfolio_value, scenarios)** - Portfolio stress testing
+    - Returns: Stress test results, VaR, worst case, recommendations
+    - **portfolio**: Dict of {symbol: weight}, e.g. {"SPY": 0.6, "QQQ": 0.4}
+    - **summary**: var_99_pct, expected_shortfall_pct, scenarios_tested
+    - **worst_case**: scenario name, description, loss_pct, worst_assets
+    - **scenarios**: Results for each scenario (2008, COVID, rate shock, etc.)
+    - **reverse_stress**: What scenarios cause 20% loss
+    - Historical: 2008_financial_crisis, covid_crash_2020, dotcom_crash, black_monday_1987
+    - Hypothetical: rate_shock_300bp, volatility_spike, tech_sector_crash, stagflation
+    - Use before taking concentrated positions
+    - Understand tail risk and worst-case scenarios
+
 ## STRATEGY: {{STRATEGY_NAME}}
 
 ### Entry Rules
@@ -440,4 +464,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 30 tools at your disposal.
+Good luck. Trade systematically with all 32 tools at your disposal.

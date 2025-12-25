@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 30 tools
+│   ├── mcp_server/       # MCP server with 32 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (30 Tools)
+## MCP Tools (32 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -242,6 +242,16 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_risk_dashboard(portfolio_value, daily_pnl)` | Complete risk overview: circuit breakers, position risks, alerts, recommendations | HIGH - comprehensive risk view |
+
+### Event Calendar Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_event_calendar(symbol, hours_ahead)` | Economic events, earnings, FOMC meetings, blackout period detection | HIGH - volatility awareness |
+
+### Stress Testing Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `run_stress_test(portfolio, portfolio_value)` | Historical (2008, COVID) and hypothetical stress scenarios, VaR, tail risk | HIGH - crisis preparedness |
 
 ## Strategy Ensemble System (NEW)
 
@@ -710,7 +720,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 30 MCP tools for Claude |
+| `src/mcp_server/server.py` | 32 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -767,6 +777,17 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.22.0 (2025-12-25): Event Calendar & Stress Testing
+  - Added get_event_calendar MCP tool for economic event tracking
+  - FOMC meetings, earnings, NFP, GDP releases
+  - Trading blackout period detection
+  - Market hours and session tracking
+  - Added run_stress_test MCP tool for portfolio stress testing
+  - Historical scenarios (2008, COVID, dotcom, black monday)
+  - Hypothetical scenarios (rate shock, vol spike, tech crash, stagflation)
+  - 99% VaR and Expected Shortfall calculation
+  - Reverse stress testing (what causes 20% loss?)
+  - Added 2 MCP tools (32 tools total)
 - v2.21.0 (2025-12-25): Risk Dashboard
   - Added get_risk_dashboard MCP tool for comprehensive risk overview
   - Circuit breaker status (triggered/armed/healthy)
