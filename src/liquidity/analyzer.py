@@ -1,1103 +1,827 @@
 """
-Liquidity Analyzer
-==================
-Analyze market liquidity and estimate execution costs.
-
-Features:
-- Bid/ask spread analysis
-- Slippage estimation
-- Volume profile analysis
-- Market impact modeling
-- Optimal execution sizing
-- Liquidity scoring
+Liquidity Analysis Implementation
+=================================
+Market liquidity metrics and execution quality analysis.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
+from typing import Optional, List, Dict, Tuple, Any
 import numpy as np
 from collections import deque
 
 
 class LiquidityLevel(Enum):
-    """Liquidity classification levels."""
-    HIGHLY_LIQUID = "highly_liquid"      # Tight spreads, high volume
-    LIQUID = "liquid"                     # Normal spreads, good volume
-    MODERATE = "moderate"                 # Wider spreads, average volume
-    ILLIQUID = "illiquid"                 # Wide spreads, low volume
-    VERY_ILLIQUID = "very_illiquid"       # Very wide spreads, minimal volume
+    """Liquidity classification levels"""
+    VERY_HIGH = "very_high"
+    HIGH = "high"
+    NORMAL = "normal"
+    LOW = "low"
+    VERY_LOW = "very_low"
 
 
 @dataclass
-class Quote:
-    """Market quote with bid/ask data."""
-    symbol: str
+class SpreadMetrics:
+    """Bid-ask spread metrics"""
+    timestamp: datetime
     bid: float
     ask: float
-    bid_size: float
-    ask_size: float
-    timestamp: datetime = field(default_factory=datetime.now)
+    mid: float
+    spread_abs: float  # Absolute spread
+    spread_bps: float  # Spread in basis points
+    spread_pct: float  # Spread as percentage
 
-    @property
-    def mid_price(self) -> float:
-        """Mid-point between bid and ask."""
-        return (self.bid + self.ask) / 2
-
-    @property
-    def spread(self) -> float:
-        """Absolute bid-ask spread."""
-        return self.ask - self.bid
-
-    @property
-    def spread_bps(self) -> float:
-        """Spread in basis points."""
-        if self.mid_price == 0:
-            return 0
-        return (self.spread / self.mid_price) * 10000
-
-    @property
-    def spread_pct(self) -> float:
-        """Spread as percentage."""
-        if self.mid_price == 0:
-            return 0
-        return (self.spread / self.mid_price) * 100
-
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> Dict[str, Any]:
         return {
-            "symbol": self.symbol,
+            "timestamp": self.timestamp.isoformat(),
             "bid": self.bid,
             "ask": self.ask,
-            "bid_size": self.bid_size,
-            "ask_size": self.ask_size,
-            "mid_price": round(self.mid_price, 4),
-            "spread": round(self.spread, 4),
-            "spread_bps": round(self.spread_bps, 2),
-            "timestamp": self.timestamp.isoformat()
+            "mid": self.mid,
+            "spread_abs": self.spread_abs,
+            "spread_bps": self.spread_bps,
+            "spread_pct": self.spread_pct,
         }
 
 
 @dataclass
-class OrderBookLevel:
-    """Single level in order book."""
-    price: float
-    size: float
-    order_count: int = 1
+class LiquidityScore:
+    """Overall liquidity assessment"""
+    timestamp: datetime
+    score: float  # 0-100
+    level: LiquidityLevel
+    spread_component: float
+    volume_component: float
+    depth_component: float
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "timestamp": self.timestamp.isoformat(),
+            "score": self.score,
+            "level": self.level.value,
+            "spread_component": self.spread_component,
+            "volume_component": self.volume_component,
+            "depth_component": self.depth_component,
+        }
 
 
 @dataclass
-class OrderBook:
-    """Full order book with multiple levels."""
-    symbol: str
-    bids: List[OrderBookLevel] = field(default_factory=list)
-    asks: List[OrderBookLevel] = field(default_factory=list)
-    timestamp: datetime = field(default_factory=datetime.now)
+class MarketImpact:
+    """Market impact estimation"""
+    timestamp: datetime
+    order_size: int
+    expected_impact_pct: float
+    expected_slippage: float
+    recommended_algo: str
+    urgency: str
 
-    @property
-    def best_bid(self) -> Optional[float]:
-        """Best bid price."""
-        if not self.bids:
-            return None
-        return self.bids[0].price
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "timestamp": self.timestamp.isoformat(),
+            "order_size": self.order_size,
+            "expected_impact_pct": self.expected_impact_pct,
+            "expected_slippage": self.expected_slippage,
+            "recommended_algo": self.recommended_algo,
+            "urgency": self.urgency,
+        }
 
-    @property
-    def best_ask(self) -> Optional[float]:
-        """Best ask price."""
-        if not self.asks:
-            return None
-        return self.asks[0].price
 
-    @property
-    def mid_price(self) -> Optional[float]:
-        """Mid-point price."""
-        if self.best_bid is None or self.best_ask is None:
-            return None
-        return (self.best_bid + self.best_ask) / 2
+@dataclass
+class ExecutionQuality:
+    """Trade execution quality metrics"""
+    timestamp: datetime
+    fill_price: float
+    arrival_price: float
+    vwap: float
+    implementation_shortfall: float
+    slippage_bps: float
+    quality_score: float  # 0-100
 
-    @property
-    def spread(self) -> Optional[float]:
-        """Bid-ask spread."""
-        if self.best_bid is None or self.best_ask is None:
-            return None
-        return self.best_ask - self.best_bid
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "timestamp": self.timestamp.isoformat(),
+            "fill_price": self.fill_price,
+            "arrival_price": self.arrival_price,
+            "vwap": self.vwap,
+            "implementation_shortfall": self.implementation_shortfall,
+            "slippage_bps": self.slippage_bps,
+            "quality_score": self.quality_score,
+        }
 
-    @property
-    def total_bid_depth(self) -> float:
-        """Total size on bid side."""
-        return sum(level.size for level in self.bids)
 
-    @property
-    def total_ask_depth(self) -> float:
-        """Total size on ask side."""
-        return sum(level.size for level in self.asks)
+class SpreadAnalyzer:
+    """
+    Bid-Ask Spread Analyzer
 
-    @property
-    def imbalance(self) -> float:
-        """Order book imbalance (positive = more bids)."""
-        total = self.total_bid_depth + self.total_ask_depth
-        if total == 0:
-            return 0
-        return (self.total_bid_depth - self.total_ask_depth) / total
+    Tracks and analyzes bid-ask spreads for liquidity assessment.
+    """
 
-    def depth_at_price(self, price: float, side: str = "bid") -> float:
-        """Get cumulative depth at price level."""
-        levels = self.bids if side == "bid" else self.asks
-        depth = 0
-        for level in levels:
-            if side == "bid" and level.price >= price:
-                depth += level.size
-            elif side == "ask" and level.price <= price:
-                depth += level.size
-        return depth
-
-    def vwap_for_size(self, size: float, side: str = "buy") -> Optional[float]:
+    def __init__(self, window: int = 100):
         """
-        Calculate VWAP to fill given size.
+        Args:
+            window: Number of quotes to track
+        """
+        self.window = window
+        self.spreads: deque = deque(maxlen=window)
+        self.history: List[SpreadMetrics] = []
+
+    def update(
+        self,
+        bid: float,
+        ask: float,
+        timestamp: Optional[datetime] = None
+    ) -> SpreadMetrics:
+        """
+        Update with new quote data.
 
         Args:
-            size: Order size to fill
-            side: "buy" or "sell"
+            bid: Bid price
+            ask: Ask price
+            timestamp: Quote timestamp
 
         Returns:
-            VWAP or None if insufficient liquidity
+            SpreadMetrics for current quote
         """
-        levels = self.asks if side == "buy" else self.bids
-        remaining = size
-        total_value = 0.0
+        ts = timestamp or datetime.now()
 
-        for level in levels:
-            fill_size = min(remaining, level.size)
-            total_value += fill_size * level.price
-            remaining -= fill_size
-            if remaining <= 0:
-                break
+        mid = (bid + ask) / 2
+        spread_abs = ask - bid
+        spread_pct = (spread_abs / mid) * 100 if mid > 0 else 0.0
+        spread_bps = spread_pct * 100  # Basis points
 
-        if remaining > 0:
-            return None  # Insufficient liquidity
+        metrics = SpreadMetrics(
+            timestamp=ts,
+            bid=bid,
+            ask=ask,
+            mid=mid,
+            spread_abs=spread_abs,
+            spread_bps=spread_bps,
+            spread_pct=spread_pct,
+        )
 
-        return total_value / size
+        self.spreads.append(spread_bps)
+        self.history.append(metrics)
 
-    def to_dict(self) -> Dict:
-        return {
-            "symbol": self.symbol,
-            "best_bid": self.best_bid,
-            "best_ask": self.best_ask,
-            "mid_price": self.mid_price,
-            "spread": self.spread,
-            "total_bid_depth": self.total_bid_depth,
-            "total_ask_depth": self.total_ask_depth,
-            "imbalance": round(self.imbalance, 4),
-            "bid_levels": len(self.bids),
-            "ask_levels": len(self.asks),
-            "timestamp": self.timestamp.isoformat()
-        }
+        return metrics
 
+    def get_average_spread(self) -> float:
+        """Get average spread in basis points"""
+        if not self.spreads:
+            return 0.0
+        return np.mean(list(self.spreads))
 
-@dataclass
-class SlippageEstimate:
-    """Estimated slippage for an order."""
-    symbol: str
-    side: str  # "buy" or "sell"
-    size: float
-    reference_price: float  # Mid price at time of estimate
-    expected_fill_price: float
-    slippage_absolute: float
-    slippage_bps: float
-    slippage_pct: float
-    market_impact: float  # Estimated permanent impact
-    confidence: float  # 0-1 confidence in estimate
-    method: str  # Estimation method used
+    def get_spread_volatility(self) -> float:
+        """Get spread volatility"""
+        if len(self.spreads) < 2:
+            return 0.0
+        return np.std(list(self.spreads))
 
-    def to_dict(self) -> Dict:
-        return {
-            "symbol": self.symbol,
-            "side": self.side,
-            "size": self.size,
-            "reference_price": round(self.reference_price, 4),
-            "expected_fill_price": round(self.expected_fill_price, 4),
-            "slippage_absolute": round(self.slippage_absolute, 4),
-            "slippage_bps": round(self.slippage_bps, 2),
-            "slippage_pct": round(self.slippage_pct, 4),
-            "market_impact": round(self.market_impact, 4),
-            "confidence": round(self.confidence, 2),
-            "method": self.method
-        }
+    def get_spread_percentile(self, current_spread: float) -> float:
+        """Get percentile of current spread vs history"""
+        if not self.spreads:
+            return 50.0
+        return sum(s <= current_spread for s in self.spreads) / len(self.spreads) * 100
+
+    def is_spread_widening(self, lookback: int = 10) -> bool:
+        """Check if spread is widening"""
+        if len(self.spreads) < lookback:
+            return False
+
+        recent = list(self.spreads)[-lookback:]
+        first_half = np.mean(recent[:lookback//2])
+        second_half = np.mean(recent[lookback//2:])
+
+        return second_half > first_half * 1.1  # 10% wider
+
+    def reset(self):
+        """Reset analyzer"""
+        self.spreads.clear()
+        self.history.clear()
 
 
-@dataclass
-class LiquidityMetrics:
-    """Comprehensive liquidity metrics for a symbol."""
-    symbol: str
-    spread_avg: float
-    spread_bps_avg: float
-    spread_std: float
-    volume_avg: float
-    volume_std: float
-    depth_bid_avg: float
-    depth_ask_avg: float
-    imbalance_avg: float
-    liquidity_score: float  # 0-100
-    liquidity_level: LiquidityLevel
-    timestamp: datetime = field(default_factory=datetime.now)
-
-    def to_dict(self) -> Dict:
-        return {
-            "symbol": self.symbol,
-            "spread_avg": round(self.spread_avg, 4),
-            "spread_bps_avg": round(self.spread_bps_avg, 2),
-            "spread_std": round(self.spread_std, 4),
-            "volume_avg": round(self.volume_avg, 2),
-            "volume_std": round(self.volume_std, 2),
-            "depth_bid_avg": round(self.depth_bid_avg, 2),
-            "depth_ask_avg": round(self.depth_ask_avg, 2),
-            "imbalance_avg": round(self.imbalance_avg, 4),
-            "liquidity_score": round(self.liquidity_score, 1),
-            "liquidity_level": self.liquidity_level.value,
-            "timestamp": self.timestamp.isoformat()
-        }
-
-
-@dataclass
-class VolumeProfile:
-    """Volume distribution by price."""
-    symbol: str
-    price_levels: List[float]
-    volumes: List[float]
-    poc: float  # Point of control (highest volume price)
-    value_area_high: float
-    value_area_low: float
-    total_volume: float
-
-    def to_dict(self) -> Dict:
-        return {
-            "symbol": self.symbol,
-            "poc": round(self.poc, 4),
-            "value_area_high": round(self.value_area_high, 4),
-            "value_area_low": round(self.value_area_low, 4),
-            "total_volume": round(self.total_volume, 2),
-            "num_levels": len(self.price_levels)
-        }
-
-
-class LiquidityAnalyzer:
+class DepthEstimator:
     """
-    Analyze market liquidity and estimate execution costs.
+    Market Depth Estimator
 
-    Usage:
-        analyzer = LiquidityAnalyzer()
-
-        # Add quote data
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 150))
-
-        # Get spread analysis
-        spread = analyzer.get_spread_metrics("AAPL")
-
-        # Estimate slippage
-        slippage = analyzer.estimate_slippage("AAPL", 1000, "buy")
-
-        # Get liquidity score
-        metrics = analyzer.get_liquidity_metrics("AAPL")
+    Estimates market depth from volume and price impact.
     """
 
     def __init__(
         self,
-        history_size: int = 1000,
-        adv_window: int = 20,
-        spread_percentiles: Tuple[float, ...] = (25, 50, 75, 90, 99)
+        window: int = 50,
+        adv_period: int = 20
     ):
         """
-        Initialize liquidity analyzer.
-
         Args:
-            history_size: Number of quotes to keep per symbol
-            adv_window: Window for ADV calculation
-            spread_percentiles: Percentiles to calculate for spread
+            window: Analysis window
+            adv_period: Average daily volume period
         """
-        self._history_size = history_size
-        self._adv_window = adv_window
-        self._spread_percentiles = spread_percentiles
+        self.window = window
+        self.adv_period = adv_period
 
-        # Quote history per symbol
-        self._quotes: Dict[str, deque] = {}
+        self.volumes: deque = deque(maxlen=adv_period)
+        self.prices: deque = deque(maxlen=window)
+        self.trades: List[Dict[str, Any]] = []
 
-        # Volume history per symbol
-        self._volumes: Dict[str, deque] = {}
-
-        # Order book cache
-        self._order_books: Dict[str, OrderBook] = {}
-
-        # Trade history for impact analysis
-        self._trades: Dict[str, List[Dict]] = {}
-
-    # ==================== Data Input ====================
-
-    def add_quote(self, quote: Quote):
-        """Add a quote to history."""
-        symbol = quote.symbol
-
-        if symbol not in self._quotes:
-            self._quotes[symbol] = deque(maxlen=self._history_size)
-
-        self._quotes[symbol].append(quote)
-
-    def add_quotes(self, quotes: List[Quote]):
-        """Add multiple quotes."""
-        for quote in quotes:
-            self.add_quote(quote)
-
-    def add_volume(self, symbol: str, volume: float, timestamp: Optional[datetime] = None):
-        """Add volume observation."""
-        if symbol not in self._volumes:
-            self._volumes[symbol] = deque(maxlen=self._history_size)
-
-        self._volumes[symbol].append({
-            "volume": volume,
-            "timestamp": timestamp or datetime.now()
-        })
-
-    def update_order_book(self, order_book: OrderBook):
-        """Update cached order book."""
-        self._order_books[order_book.symbol] = order_book
-
-    def record_trade(
+    def update(
         self,
-        symbol: str,
-        side: str,
-        size: float,
         price: float,
-        reference_price: float
+        volume: int,
+        timestamp: Optional[datetime] = None
     ):
-        """Record actual trade for impact analysis."""
-        if symbol not in self._trades:
-            self._trades[symbol] = []
+        """
+        Update with new trade data.
 
-        self._trades[symbol].append({
-            "side": side,
-            "size": size,
+        Args:
+            price: Trade price
+            volume: Trade volume
+            timestamp: Trade timestamp
+        """
+        ts = timestamp or datetime.now()
+
+        self.prices.append(price)
+        self.volumes.append(volume)
+        self.trades.append({
+            "timestamp": ts,
             "price": price,
-            "reference_price": reference_price,
-            "slippage_bps": ((price - reference_price) / reference_price) * 10000
-                            if side == "buy" else
-                            ((reference_price - price) / reference_price) * 10000,
-            "timestamp": datetime.now()
+            "volume": volume,
         })
 
-        # Keep limited history
-        if len(self._trades[symbol]) > self._history_size:
-            self._trades[symbol] = self._trades[symbol][-self._history_size:]
+    def get_adv(self) -> float:
+        """Get Average Daily Volume"""
+        if not self.volumes:
+            return 0.0
+        return np.mean(list(self.volumes))
 
-    # ==================== Spread Analysis ====================
-
-    def get_spread_metrics(self, symbol: str) -> Dict:
+    def get_depth_estimate(self) -> float:
         """
-        Get spread statistics for symbol.
-
-        Args:
-            symbol: Trading symbol
+        Estimate market depth as multiple of ADV.
 
         Returns:
-            Dict with spread metrics
+            Estimated depth (volume that can be traded
+            with minimal impact)
         """
-        if symbol not in self._quotes or len(self._quotes[symbol]) == 0:
-            return {"symbol": symbol, "error": "No quote data"}
-
-        quotes = list(self._quotes[symbol])
-        spreads = [q.spread for q in quotes]
-        spreads_bps = [q.spread_bps for q in quotes]
-
-        result = {
-            "symbol": symbol,
-            "count": len(quotes),
-            "spread_current": spreads[-1],
-            "spread_bps_current": spreads_bps[-1],
-            "spread_mean": np.mean(spreads),
-            "spread_median": np.median(spreads),
-            "spread_std": np.std(spreads),
-            "spread_bps_mean": np.mean(spreads_bps),
-            "spread_bps_median": np.median(spreads_bps),
-            "spread_bps_std": np.std(spreads_bps),
-        }
-
-        # Add percentiles
-        for pct in self._spread_percentiles:
-            result[f"spread_p{int(pct)}"] = np.percentile(spreads, pct)
-            result[f"spread_bps_p{int(pct)}"] = np.percentile(spreads_bps, pct)
-
-        return result
-
-    def get_spread_time_series(
-        self,
-        symbol: str,
-        window: int = 100
-    ) -> List[Dict]:
-        """Get recent spread time series."""
-        if symbol not in self._quotes:
-            return []
-
-        quotes = list(self._quotes[symbol])[-window:]
-        return [
-            {
-                "timestamp": q.timestamp.isoformat(),
-                "spread": q.spread,
-                "spread_bps": q.spread_bps,
-                "mid_price": q.mid_price
-            }
-            for q in quotes
-        ]
-
-    # ==================== Volume Analysis ====================
-
-    def get_volume_metrics(self, symbol: str) -> Dict:
-        """Get volume statistics for symbol."""
-        if symbol not in self._volumes or len(self._volumes[symbol]) == 0:
-            return {"symbol": symbol, "error": "No volume data"}
-
-        volumes = [v["volume"] for v in self._volumes[symbol]]
-
-        return {
-            "symbol": symbol,
-            "count": len(volumes),
-            "volume_current": volumes[-1],
-            "volume_mean": np.mean(volumes),
-            "volume_median": np.median(volumes),
-            "volume_std": np.std(volumes),
-            "adv": np.mean(volumes[-self._adv_window:]),
-            "volume_min": min(volumes),
-            "volume_max": max(volumes)
-        }
-
-    def get_adv(self, symbol: str) -> float:
-        """Get average daily volume."""
-        if symbol not in self._volumes or len(self._volumes[symbol]) == 0:
-            return 0
-
-        volumes = [v["volume"] for v in self._volumes[symbol]]
-        window = min(self._adv_window, len(volumes))
-        return np.mean(volumes[-window:])
-
-    def get_relative_volume(self, symbol: str, current_volume: float) -> float:
-        """
-        Get current volume relative to ADV.
-
-        Args:
-            symbol: Trading symbol
-            current_volume: Current period volume
-
-        Returns:
-            Ratio of current to average volume
-        """
-        adv = self.get_adv(symbol)
+        adv = self.get_adv()
         if adv == 0:
-            return 0
-        return current_volume / adv
+            return 0.0
 
-    # ==================== Slippage Estimation ====================
+        # Estimate based on price stability
+        if len(self.prices) < 10:
+            return adv * 0.1  # Conservative
 
-    def estimate_slippage(
+        price_volatility = np.std(list(self.prices)) / np.mean(list(self.prices))
+
+        # Lower volatility = more depth
+        if price_volatility < 0.001:
+            depth_factor = 0.2
+        elif price_volatility < 0.005:
+            depth_factor = 0.1
+        elif price_volatility < 0.01:
+            depth_factor = 0.05
+        else:
+            depth_factor = 0.02
+
+        return adv * depth_factor
+
+    def estimate_liquidity_level(self) -> LiquidityLevel:
+        """Classify liquidity level based on depth"""
+        adv = self.get_adv()
+
+        if adv >= 10_000_000:  # 10M+ shares
+            return LiquidityLevel.VERY_HIGH
+        elif adv >= 1_000_000:  # 1M+
+            return LiquidityLevel.HIGH
+        elif adv >= 100_000:  # 100K+
+            return LiquidityLevel.NORMAL
+        elif adv >= 10_000:  # 10K+
+            return LiquidityLevel.LOW
+        else:
+            return LiquidityLevel.VERY_LOW
+
+    def reset(self):
+        """Reset estimator"""
+        self.volumes.clear()
+        self.prices.clear()
+        self.trades.clear()
+
+
+class MarketImpactModel:
+    """
+    Market Impact Model
+
+    Estimates expected market impact for different order sizes.
+    Uses square-root market impact model.
+    """
+
+    def __init__(
         self,
-        symbol: str,
-        size: float,
-        side: str,
-        method: str = "auto"
-    ) -> SlippageEstimate:
+        volatility: float = 0.02,
+        participation_rate: float = 0.1
+    ):
         """
-        Estimate slippage for a given order.
+        Args:
+            volatility: Daily volatility estimate
+            participation_rate: Expected participation rate
+        """
+        self.volatility = volatility
+        self.participation_rate = participation_rate
+
+    def estimate_impact(
+        self,
+        order_size: int,
+        adv: float,
+        price: float,
+        is_buy: bool = True,
+        urgency: str = "normal"
+    ) -> MarketImpact:
+        """
+        Estimate market impact for an order.
 
         Args:
-            symbol: Trading symbol
-            size: Order size
-            side: "buy" or "sell"
-            method: Estimation method (auto, book, historical, model)
+            order_size: Order size in shares
+            adv: Average daily volume
+            price: Current price
+            is_buy: Buy order (vs sell)
+            urgency: "low", "normal", "high"
 
         Returns:
-            SlippageEstimate object
+            MarketImpact estimate
         """
-        # Get reference price
-        mid_price = self._get_mid_price(symbol)
-        if mid_price is None:
-            mid_price = 0
+        if adv == 0:
+            adv = 1  # Prevent division by zero
 
-        # Auto-select method
-        if method == "auto":
-            if symbol in self._order_books:
-                method = "book"
-            elif symbol in self._trades and len(self._trades[symbol]) >= 10:
-                method = "historical"
-            else:
-                method = "model"
+        # Participation rate (how much of volume we'll consume)
+        participation = order_size / adv
 
-        # Calculate based on method
-        if method == "book":
-            return self._estimate_from_book(symbol, size, side, mid_price)
-        elif method == "historical":
-            return self._estimate_from_history(symbol, size, side, mid_price)
+        # Square-root impact model: Impact = sigma * sqrt(Q/V)
+        impact_pct = self.volatility * np.sqrt(participation) * 100
+
+        # Adjust for urgency
+        if urgency == "high":
+            impact_pct *= 1.5
+        elif urgency == "low":
+            impact_pct *= 0.7
+
+        # Calculate expected slippage
+        slippage = price * (impact_pct / 100)
+        if not is_buy:
+            slippage = -slippage
+
+        # Recommend algorithm based on participation
+        if participation > 0.5:
+            algo = "TWAP"  # Time-weighted for large orders
+        elif participation > 0.2:
+            algo = "VWAP"  # Volume-weighted for medium
+        elif participation > 0.05:
+            algo = "IS"    # Implementation shortfall
         else:
-            return self._estimate_from_model(symbol, size, side, mid_price)
+            algo = "DMA"   # Direct market access for small
 
-    def _estimate_from_book(
-        self,
-        symbol: str,
-        size: float,
-        side: str,
-        mid_price: float
-    ) -> SlippageEstimate:
-        """Estimate slippage from order book."""
-        book = self._order_books.get(symbol)
-
-        if book is None:
-            return self._estimate_from_model(symbol, size, side, mid_price)
-
-        vwap = book.vwap_for_size(size, side)
-
-        if vwap is None:
-            # Insufficient liquidity - use model with penalty
-            estimate = self._estimate_from_model(symbol, size, side, mid_price)
-            estimate.slippage_bps *= 2  # Double the estimate
-            estimate.confidence *= 0.5
-            return estimate
-
-        slippage_abs = abs(vwap - mid_price)
-        slippage_bps = (slippage_abs / mid_price) * 10000 if mid_price > 0 else 0
-        slippage_pct = (slippage_abs / mid_price) * 100 if mid_price > 0 else 0
-
-        # Estimate market impact (permanent price move)
-        adv = self.get_adv(symbol) or 1000000
-        participation = size / adv
-        market_impact = slippage_bps * 0.3 * participation  # Rough impact estimate
-
-        return SlippageEstimate(
-            symbol=symbol,
-            side=side,
-            size=size,
-            reference_price=mid_price,
-            expected_fill_price=vwap,
-            slippage_absolute=slippage_abs,
-            slippage_bps=slippage_bps,
-            slippage_pct=slippage_pct,
-            market_impact=market_impact,
-            confidence=0.8,
-            method="book"
+        return MarketImpact(
+            timestamp=datetime.now(),
+            order_size=order_size,
+            expected_impact_pct=impact_pct,
+            expected_slippage=slippage,
+            recommended_algo=algo,
+            urgency=urgency,
         )
 
-    def _estimate_from_history(
+    def estimate_optimal_horizon(
         self,
-        symbol: str,
-        size: float,
-        side: str,
-        mid_price: float
-    ) -> SlippageEstimate:
-        """Estimate slippage from historical trades."""
-        trades = self._trades.get(symbol, [])
-
-        # Filter to same side
-        same_side = [t for t in trades if t["side"] == side]
-
-        if len(same_side) < 5:
-            return self._estimate_from_model(symbol, size, side, mid_price)
-
-        # Regression of slippage vs size
-        sizes = np.array([t["size"] for t in same_side])
-        slippages = np.array([t["slippage_bps"] for t in same_side])
-
-        # Simple linear fit
-        if np.std(sizes) > 0:
-            slope, intercept = np.polyfit(sizes, slippages, 1)
-            estimated_slippage_bps = slope * size + intercept
-        else:
-            estimated_slippage_bps = np.mean(slippages)
-
-        # Ensure non-negative
-        estimated_slippage_bps = max(0, estimated_slippage_bps)
-
-        slippage_abs = (estimated_slippage_bps / 10000) * mid_price
-        expected_price = mid_price + slippage_abs if side == "buy" else mid_price - slippage_abs
-
-        return SlippageEstimate(
-            symbol=symbol,
-            side=side,
-            size=size,
-            reference_price=mid_price,
-            expected_fill_price=expected_price,
-            slippage_absolute=slippage_abs,
-            slippage_bps=estimated_slippage_bps,
-            slippage_pct=(estimated_slippage_bps / 100),
-            market_impact=estimated_slippage_bps * 0.3,
-            confidence=0.7,
-            method="historical"
-        )
-
-    def _estimate_from_model(
-        self,
-        symbol: str,
-        size: float,
-        side: str,
-        mid_price: float
-    ) -> SlippageEstimate:
-        """Estimate slippage using market impact model."""
-        # Get spread as base
-        spread_bps = self._get_spread_bps(symbol)
-
-        # Get ADV
-        adv = self.get_adv(symbol) or 1000000
-
-        # Participation rate
-        participation = size / adv
-
-        # Square root market impact model
-        # Slippage = spread/2 + impact
-        # Impact proportional to sqrt(participation)
-        spread_cost = spread_bps / 2
-        impact_cost = 10 * np.sqrt(participation) * 10000  # 10bps per 1% participation
-
-        estimated_slippage_bps = spread_cost + impact_cost
-
-        slippage_abs = (estimated_slippage_bps / 10000) * mid_price
-        expected_price = mid_price + slippage_abs if side == "buy" else mid_price - slippage_abs
-
-        return SlippageEstimate(
-            symbol=symbol,
-            side=side,
-            size=size,
-            reference_price=mid_price,
-            expected_fill_price=expected_price,
-            slippage_absolute=slippage_abs,
-            slippage_bps=estimated_slippage_bps,
-            slippage_pct=(estimated_slippage_bps / 100),
-            market_impact=impact_cost * 0.5,  # Half impact is permanent
-            confidence=0.5,
-            method="model"
-        )
-
-    # ==================== Liquidity Scoring ====================
-
-    def get_liquidity_metrics(self, symbol: str) -> LiquidityMetrics:
+        order_size: int,
+        adv: float
+    ) -> int:
         """
-        Calculate comprehensive liquidity metrics.
+        Estimate optimal trading horizon in minutes.
 
         Args:
-            symbol: Trading symbol
+            order_size: Order size
+            adv: Average daily volume
 
         Returns:
-            LiquidityMetrics object
+            Recommended trading horizon in minutes
         """
-        # Get spread data
-        spread_metrics = self.get_spread_metrics(symbol)
-        spread_avg = spread_metrics.get("spread_mean", 0.01)
-        spread_bps_avg = spread_metrics.get("spread_bps_mean", 10)
-        spread_std = spread_metrics.get("spread_std", 0.005)
+        participation = order_size / adv if adv > 0 else 1
 
-        # Get volume data
-        volume_metrics = self.get_volume_metrics(symbol)
-        volume_avg = volume_metrics.get("volume_mean", 0)
-        volume_std = volume_metrics.get("volume_std", 0)
+        if participation > 0.5:
+            return 390  # Full day
+        elif participation > 0.2:
+            return 195  # Half day
+        elif participation > 0.1:
+            return 60   # 1 hour
+        elif participation > 0.05:
+            return 30   # 30 minutes
+        else:
+            return 5    # Quick execution
 
-        # Get depth data
-        book = self._order_books.get(symbol)
-        depth_bid_avg = book.total_bid_depth if book else 0
-        depth_ask_avg = book.total_ask_depth if book else 0
-        imbalance_avg = book.imbalance if book else 0
 
-        # Calculate liquidity score (0-100)
-        score = self._calculate_liquidity_score(
-            spread_bps_avg,
-            volume_avg,
-            depth_bid_avg + depth_ask_avg
-        )
+class LiquidityRiskAnalyzer:
+    """
+    Liquidity Risk Analyzer
 
-        # Determine liquidity level
-        level = self._classify_liquidity(score)
+    Assesses and monitors liquidity risk.
+    """
 
-        return LiquidityMetrics(
-            symbol=symbol,
-            spread_avg=spread_avg,
-            spread_bps_avg=spread_bps_avg,
-            spread_std=spread_std,
-            volume_avg=volume_avg,
-            volume_std=volume_std,
-            depth_bid_avg=depth_bid_avg,
-            depth_ask_avg=depth_ask_avg,
-            imbalance_avg=imbalance_avg,
-            liquidity_score=score,
-            liquidity_level=level
-        )
+    def __init__(
+        self,
+        spread_threshold_bps: float = 50.0,
+        volume_threshold_pct: float = 20.0
+    ):
+        """
+        Args:
+            spread_threshold_bps: Spread threshold for illiquidity
+            volume_threshold_pct: Volume drop threshold
+        """
+        self.spread_threshold_bps = spread_threshold_bps
+        self.volume_threshold_pct = volume_threshold_pct
 
-    def _calculate_liquidity_score(
+        self.spread_history: deque = deque(maxlen=100)
+        self.volume_history: deque = deque(maxlen=50)
+        self.alerts: List[Dict[str, Any]] = []
+
+    def update(
         self,
         spread_bps: float,
-        volume: float,
-        depth: float
-    ) -> float:
-        """Calculate liquidity score 0-100."""
-        # Spread component (lower is better)
-        if spread_bps <= 1:
+        volume: int,
+        timestamp: Optional[datetime] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Update with new data and check for liquidity risk.
+
+        Args:
+            spread_bps: Current spread in basis points
+            volume: Current volume
+            timestamp: Current timestamp
+
+        Returns:
+            Alert dict if risk detected, else None
+        """
+        ts = timestamp or datetime.now()
+
+        self.spread_history.append(spread_bps)
+        self.volume_history.append(volume)
+
+        alert = None
+
+        # Check for spread widening
+        if spread_bps > self.spread_threshold_bps:
+            alert = {
+                "timestamp": ts,
+                "type": "spread_warning",
+                "message": f"Spread widened to {spread_bps:.1f} bps",
+                "severity": "high" if spread_bps > self.spread_threshold_bps * 2 else "medium",
+            }
+
+        # Check for volume drop
+        if len(self.volume_history) >= 20:
+            avg_volume = np.mean(list(self.volume_history)[-20:])
+            if avg_volume > 0:
+                current_ratio = volume / avg_volume
+                if current_ratio < (self.volume_threshold_pct / 100):
+                    alert = {
+                        "timestamp": ts,
+                        "type": "volume_warning",
+                        "message": f"Volume dropped to {current_ratio*100:.1f}% of average",
+                        "severity": "high" if current_ratio < 0.1 else "medium",
+                    }
+
+        if alert:
+            self.alerts.append(alert)
+
+        return alert
+
+    def get_liquidity_var(self, confidence: float = 0.95) -> float:
+        """
+        Calculate liquidity-adjusted VaR.
+
+        Args:
+            confidence: VaR confidence level
+
+        Returns:
+            Additional VaR from liquidity risk (in bps)
+        """
+        if len(self.spread_history) < 10:
+            return 0.0
+
+        spreads = list(self.spread_history)
+        percentile = np.percentile(spreads, confidence * 100)
+
+        return percentile
+
+    def is_stressed(self) -> bool:
+        """Check if market is in liquidity stress"""
+        if len(self.spread_history) < 10:
+            return False
+
+        recent_spreads = list(self.spread_history)[-10:]
+        avg_spread = np.mean(recent_spreads)
+
+        return avg_spread > self.spread_threshold_bps
+
+    def get_recent_alerts(self, count: int = 10) -> List[Dict[str, Any]]:
+        """Get recent liquidity alerts"""
+        return self.alerts[-count:]
+
+    def reset(self):
+        """Reset analyzer"""
+        self.spread_history.clear()
+        self.volume_history.clear()
+        self.alerts.clear()
+
+
+class ExecutionAnalyzer:
+    """
+    Execution Quality Analyzer
+
+    Analyzes trade execution quality and tracks performance.
+    """
+
+    def __init__(self):
+        self.executions: List[ExecutionQuality] = []
+
+    def analyze_execution(
+        self,
+        fill_price: float,
+        arrival_price: float,
+        order_size: int,
+        vwap: float,
+        side: str = "buy",
+        timestamp: Optional[datetime] = None
+    ) -> ExecutionQuality:
+        """
+        Analyze a completed execution.
+
+        Args:
+            fill_price: Average fill price
+            arrival_price: Price at order arrival
+            order_size: Order size
+            vwap: VWAP during execution
+            side: "buy" or "sell"
+            timestamp: Execution timestamp
+
+        Returns:
+            ExecutionQuality metrics
+        """
+        ts = timestamp or datetime.now()
+
+        # Implementation shortfall
+        if side == "buy":
+            shortfall = (fill_price - arrival_price) / arrival_price * 100
+        else:
+            shortfall = (arrival_price - fill_price) / arrival_price * 100
+
+        # Slippage vs VWAP
+        if side == "buy":
+            slippage_bps = (fill_price - vwap) / vwap * 10000
+        else:
+            slippage_bps = (vwap - fill_price) / vwap * 10000
+
+        # Quality score (100 = beat VWAP, 0 = significant slippage)
+        if slippage_bps <= 0:
+            quality_score = 100
+        elif slippage_bps < 10:
+            quality_score = 80
+        elif slippage_bps < 25:
+            quality_score = 60
+        elif slippage_bps < 50:
+            quality_score = 40
+        else:
+            quality_score = max(0, 20 - slippage_bps / 10)
+
+        execution = ExecutionQuality(
+            timestamp=ts,
+            fill_price=fill_price,
+            arrival_price=arrival_price,
+            vwap=vwap,
+            implementation_shortfall=shortfall,
+            slippage_bps=slippage_bps,
+            quality_score=quality_score,
+        )
+
+        self.executions.append(execution)
+        return execution
+
+    def get_average_quality(self) -> float:
+        """Get average execution quality score"""
+        if not self.executions:
+            return 0.0
+        return np.mean([e.quality_score for e in self.executions])
+
+    def get_average_slippage(self) -> float:
+        """Get average slippage in basis points"""
+        if not self.executions:
+            return 0.0
+        return np.mean([e.slippage_bps for e in self.executions])
+
+    def get_execution_stats(self) -> Dict[str, Any]:
+        """Get execution statistics"""
+        if not self.executions:
+            return {
+                "count": 0,
+                "avg_quality": 0.0,
+                "avg_slippage_bps": 0.0,
+                "beat_vwap_pct": 0.0,
+            }
+
+        beat_vwap = sum(1 for e in self.executions if e.slippage_bps <= 0)
+
+        return {
+            "count": len(self.executions),
+            "avg_quality": self.get_average_quality(),
+            "avg_slippage_bps": self.get_average_slippage(),
+            "beat_vwap_pct": beat_vwap / len(self.executions) * 100,
+        }
+
+    def reset(self):
+        """Reset analyzer"""
+        self.executions.clear()
+
+
+class LiquidityAnalyzer:
+    """
+    Comprehensive Liquidity Analyzer
+
+    Combines all liquidity analysis components.
+    """
+
+    def __init__(
+        self,
+        volatility: float = 0.02,
+        spread_window: int = 100,
+        adv_period: int = 20
+    ):
+        """
+        Args:
+            volatility: Daily volatility estimate
+            spread_window: Spread analysis window
+            adv_period: ADV calculation period
+        """
+        self.spread_analyzer = SpreadAnalyzer(window=spread_window)
+        self.depth_estimator = DepthEstimator(adv_period=adv_period)
+        self.impact_model = MarketImpactModel(volatility=volatility)
+        self.risk_analyzer = LiquidityRiskAnalyzer()
+        self.execution_analyzer = ExecutionAnalyzer()
+
+        self.last_score: Optional[LiquidityScore] = None
+
+    def update(
+        self,
+        bid: float,
+        ask: float,
+        price: float,
+        volume: int,
+        timestamp: Optional[datetime] = None
+    ) -> Dict[str, Any]:
+        """
+        Update all analyzers with new data.
+
+        Args:
+            bid: Current bid
+            ask: Current ask
+            price: Last trade price
+            volume: Current volume
+            timestamp: Current timestamp
+
+        Returns:
+            Analysis results dict
+        """
+        ts = timestamp or datetime.now()
+
+        # Update components
+        spread = self.spread_analyzer.update(bid, ask, ts)
+        self.depth_estimator.update(price, volume, ts)
+        alert = self.risk_analyzer.update(spread.spread_bps, volume, ts)
+
+        # Calculate liquidity score
+        score = self._calculate_score(spread, ts)
+        self.last_score = score
+
+        return {
+            "timestamp": ts,
+            "spread": spread.to_dict(),
+            "liquidity_score": score.to_dict(),
+            "adv": self.depth_estimator.get_adv(),
+            "depth_estimate": self.depth_estimator.get_depth_estimate(),
+            "liquidity_level": self.depth_estimator.estimate_liquidity_level().value,
+            "is_stressed": self.risk_analyzer.is_stressed(),
+            "alert": alert,
+        }
+
+    def _calculate_score(
+        self,
+        spread: SpreadMetrics,
+        timestamp: datetime
+    ) -> LiquidityScore:
+        """Calculate composite liquidity score"""
+        # Spread component (lower spread = higher score)
+        if spread.spread_bps < 5:
+            spread_score = 100
+        elif spread.spread_bps < 10:
+            spread_score = 80
+        elif spread.spread_bps < 25:
+            spread_score = 60
+        elif spread.spread_bps < 50:
             spread_score = 40
-        elif spread_bps <= 5:
-            spread_score = 35
-        elif spread_bps <= 10:
-            spread_score = 25
-        elif spread_bps <= 25:
-            spread_score = 15
-        elif spread_bps <= 50:
-            spread_score = 5
+        elif spread.spread_bps < 100:
+            spread_score = 20
         else:
             spread_score = 0
 
         # Volume component
-        if volume >= 10000000:
-            volume_score = 35
-        elif volume >= 1000000:
-            volume_score = 30
-        elif volume >= 100000:
-            volume_score = 20
-        elif volume >= 10000:
-            volume_score = 10
-        else:
-            volume_score = 5
+        level = self.depth_estimator.estimate_liquidity_level()
+        volume_scores = {
+            LiquidityLevel.VERY_HIGH: 100,
+            LiquidityLevel.HIGH: 80,
+            LiquidityLevel.NORMAL: 60,
+            LiquidityLevel.LOW: 40,
+            LiquidityLevel.VERY_LOW: 20,
+        }
+        volume_score = volume_scores.get(level, 50)
 
         # Depth component
-        if depth >= 100000:
-            depth_score = 25
-        elif depth >= 10000:
-            depth_score = 20
-        elif depth >= 1000:
-            depth_score = 15
-        elif depth >= 100:
-            depth_score = 10
+        adv = self.depth_estimator.get_adv()
+        depth = self.depth_estimator.get_depth_estimate()
+        if adv > 0:
+            depth_ratio = depth / adv
+            depth_score = min(100, depth_ratio * 500)
         else:
-            depth_score = 5
+            depth_score = 0
 
-        return min(100, spread_score + volume_score + depth_score)
-
-    def _classify_liquidity(self, score: float) -> LiquidityLevel:
-        """Classify liquidity level from score."""
-        if score >= 80:
-            return LiquidityLevel.HIGHLY_LIQUID
-        elif score >= 60:
-            return LiquidityLevel.LIQUID
-        elif score >= 40:
-            return LiquidityLevel.MODERATE
-        elif score >= 20:
-            return LiquidityLevel.ILLIQUID
-        else:
-            return LiquidityLevel.VERY_ILLIQUID
-
-    def compare_liquidity(self, symbols: List[str]) -> List[Dict]:
-        """
-        Compare liquidity across symbols.
-
-        Args:
-            symbols: List of symbols to compare
-
-        Returns:
-            List of metrics sorted by liquidity score
-        """
-        metrics = []
-        for symbol in symbols:
-            m = self.get_liquidity_metrics(symbol)
-            metrics.append(m.to_dict())
-
-        return sorted(metrics, key=lambda x: x["liquidity_score"], reverse=True)
-
-    # ==================== Optimal Execution ====================
-
-    def optimal_order_size(
-        self,
-        symbol: str,
-        target_value: float,
-        max_slippage_bps: float = 10,
-        max_participation: float = 0.05
-    ) -> Dict:
-        """
-        Calculate optimal order size given constraints.
-
-        Args:
-            symbol: Trading symbol
-            target_value: Total value to trade
-            max_slippage_bps: Maximum acceptable slippage in bps
-            max_participation: Maximum participation rate (fraction of ADV)
-
-        Returns:
-            Dict with optimal sizing recommendation
-        """
-        mid_price = self._get_mid_price(symbol) or 100
-        adv = self.get_adv(symbol) or 1000000
-
-        # Target shares
-        target_shares = target_value / mid_price
-
-        # Constraint 1: Participation rate
-        max_from_participation = adv * max_participation
-
-        # Constraint 2: Slippage
-        # Binary search for max size meeting slippage constraint
-        low, high = 0, target_shares
-        max_from_slippage = target_shares
-
-        for _ in range(20):  # Binary search iterations
-            test_size = (low + high) / 2
-            estimate = self.estimate_slippage(symbol, test_size, "buy")
-
-            if estimate.slippage_bps <= max_slippage_bps:
-                low = test_size
-            else:
-                high = test_size
-                max_from_slippage = test_size
-
-        # Take minimum of constraints
-        optimal_size = min(target_shares, max_from_participation, max_from_slippage)
-
-        # Calculate number of orders needed
-        num_orders = max(1, int(np.ceil(target_shares / optimal_size)))
-
-        return {
-            "symbol": symbol,
-            "target_value": target_value,
-            "target_shares": round(target_shares, 2),
-            "optimal_size": round(optimal_size, 2),
-            "num_orders": num_orders,
-            "estimated_slippage_bps": self.estimate_slippage(
-                symbol, optimal_size, "buy"
-            ).slippage_bps,
-            "participation_rate": round(optimal_size / adv * 100, 2),
-            "binding_constraint": (
-                "participation" if optimal_size == max_from_participation
-                else "slippage" if optimal_size == max_from_slippage
-                else "none"
-            )
-        }
-
-    def twap_schedule(
-        self,
-        symbol: str,
-        total_size: float,
-        duration_minutes: int,
-        interval_minutes: int = 5
-    ) -> List[Dict]:
-        """
-        Generate TWAP execution schedule.
-
-        Args:
-            symbol: Trading symbol
-            total_size: Total size to execute
-            duration_minutes: Total execution window
-            interval_minutes: Time between orders
-
-        Returns:
-            List of order schedule entries
-        """
-        num_intervals = duration_minutes // interval_minutes
-        if num_intervals == 0:
-            num_intervals = 1
-
-        size_per_interval = total_size / num_intervals
-
-        schedule = []
-        current_time = datetime.now()
-
-        for i in range(num_intervals):
-            schedule.append({
-                "interval": i + 1,
-                "time": current_time.isoformat(),
-                "size": round(size_per_interval, 2),
-                "cumulative_size": round(size_per_interval * (i + 1), 2),
-                "pct_complete": round((i + 1) / num_intervals * 100, 1)
-            })
-            current_time += timedelta(minutes=interval_minutes)
-
-        return schedule
-
-    def vwap_schedule(
-        self,
-        symbol: str,
-        total_size: float,
-        volume_profile: List[float]
-    ) -> List[Dict]:
-        """
-        Generate VWAP execution schedule based on historical volume profile.
-
-        Args:
-            symbol: Trading symbol
-            total_size: Total size to execute
-            volume_profile: Historical volume by time interval
-
-        Returns:
-            List of order schedule entries
-        """
-        if not volume_profile:
-            # Fallback to TWAP
-            return self.twap_schedule(symbol, total_size, 60, 5)
-
-        total_volume = sum(volume_profile)
-        if total_volume == 0:
-            return self.twap_schedule(symbol, total_size, 60, 5)
-
-        schedule = []
-        cumulative = 0
-
-        for i, vol in enumerate(volume_profile):
-            weight = vol / total_volume
-            size = total_size * weight
-            cumulative += size
-
-            schedule.append({
-                "interval": i + 1,
-                "volume_weight": round(weight, 4),
-                "size": round(size, 2),
-                "cumulative_size": round(cumulative, 2),
-                "pct_complete": round(cumulative / total_size * 100, 1)
-            })
-
-        return schedule
-
-    # ==================== Volume Profile ====================
-
-    def calculate_volume_profile(
-        self,
-        symbol: str,
-        prices: List[float],
-        volumes: List[float],
-        num_bins: int = 20,
-        value_area_pct: float = 0.70
-    ) -> VolumeProfile:
-        """
-        Calculate volume profile from price/volume data.
-
-        Args:
-            symbol: Trading symbol
-            prices: List of prices
-            volumes: List of volumes at each price
-            num_bins: Number of price bins
-            value_area_pct: Percentage for value area
-
-        Returns:
-            VolumeProfile object
-        """
-        if len(prices) == 0 or len(volumes) == 0:
-            return VolumeProfile(
-                symbol=symbol,
-                price_levels=[],
-                volumes=[],
-                poc=0,
-                value_area_high=0,
-                value_area_low=0,
-                total_volume=0
-            )
-
-        # Create bins
-        price_min = min(prices)
-        price_max = max(prices)
-
-        if price_min == price_max:
-            return VolumeProfile(
-                symbol=symbol,
-                price_levels=[price_min],
-                volumes=[sum(volumes)],
-                poc=price_min,
-                value_area_high=price_min,
-                value_area_low=price_min,
-                total_volume=sum(volumes)
-            )
-
-        bin_edges = np.linspace(price_min, price_max, num_bins + 1)
-        bin_volumes = np.zeros(num_bins)
-
-        for price, vol in zip(prices, volumes):
-            bin_idx = min(
-                int((price - price_min) / (price_max - price_min) * num_bins),
-                num_bins - 1
-            )
-            bin_volumes[bin_idx] += vol
-
-        # Point of control
-        poc_idx = np.argmax(bin_volumes)
-        poc = (bin_edges[poc_idx] + bin_edges[poc_idx + 1]) / 2
-
-        # Value area
-        total_vol = sum(bin_volumes)
-        target_vol = total_vol * value_area_pct
-
-        # Expand from POC
-        va_low_idx = poc_idx
-        va_high_idx = poc_idx
-        current_vol = bin_volumes[poc_idx]
-
-        while current_vol < target_vol and (va_low_idx > 0 or va_high_idx < num_bins - 1):
-            vol_below = bin_volumes[va_low_idx - 1] if va_low_idx > 0 else 0
-            vol_above = bin_volumes[va_high_idx + 1] if va_high_idx < num_bins - 1 else 0
-
-            if vol_below >= vol_above and va_low_idx > 0:
-                va_low_idx -= 1
-                current_vol += bin_volumes[va_low_idx]
-            elif va_high_idx < num_bins - 1:
-                va_high_idx += 1
-                current_vol += bin_volumes[va_high_idx]
-            elif va_low_idx > 0:
-                va_low_idx -= 1
-                current_vol += bin_volumes[va_low_idx]
-            else:
-                break
-
-        value_area_low = bin_edges[va_low_idx]
-        value_area_high = bin_edges[va_high_idx + 1]
-
-        return VolumeProfile(
-            symbol=symbol,
-            price_levels=[(bin_edges[i] + bin_edges[i+1])/2 for i in range(num_bins)],
-            volumes=list(bin_volumes),
-            poc=poc,
-            value_area_high=value_area_high,
-            value_area_low=value_area_low,
-            total_volume=total_vol
+        # Composite score
+        total_score = (
+            spread_score * 0.4 +
+            volume_score * 0.4 +
+            depth_score * 0.2
         )
 
-    # ==================== Helper Methods ====================
-
-    def _get_mid_price(self, symbol: str) -> Optional[float]:
-        """Get current mid price for symbol."""
-        if symbol in self._order_books:
-            return self._order_books[symbol].mid_price
-
-        if symbol in self._quotes and len(self._quotes[symbol]) > 0:
-            return self._quotes[symbol][-1].mid_price
-
-        return None
-
-    def _get_spread_bps(self, symbol: str) -> float:
-        """Get current spread in bps."""
-        if symbol in self._quotes and len(self._quotes[symbol]) > 0:
-            return self._quotes[symbol][-1].spread_bps
-        return 10  # Default assumption
-
-    def get_symbols(self) -> List[str]:
-        """Get all tracked symbols."""
-        symbols = set(self._quotes.keys())
-        symbols.update(self._volumes.keys())
-        symbols.update(self._order_books.keys())
-        symbols.update(self._trades.keys())
-        return list(symbols)
-
-    def clear(self, symbol: Optional[str] = None):
-        """Clear data for symbol or all."""
-        if symbol:
-            self._quotes.pop(symbol, None)
-            self._volumes.pop(symbol, None)
-            self._order_books.pop(symbol, None)
-            self._trades.pop(symbol, None)
+        # Determine level
+        if total_score >= 80:
+            level = LiquidityLevel.VERY_HIGH
+        elif total_score >= 65:
+            level = LiquidityLevel.HIGH
+        elif total_score >= 45:
+            level = LiquidityLevel.NORMAL
+        elif total_score >= 25:
+            level = LiquidityLevel.LOW
         else:
-            self._quotes.clear()
-            self._volumes.clear()
-            self._order_books.clear()
-            self._trades.clear()
+            level = LiquidityLevel.VERY_LOW
 
-    def summary(self) -> Dict:
-        """Get analyzer summary."""
-        symbols = self.get_symbols()
+        return LiquidityScore(
+            timestamp=timestamp,
+            score=total_score,
+            level=level,
+            spread_component=spread_score,
+            volume_component=volume_score,
+            depth_component=depth_score,
+        )
+
+    def estimate_impact(
+        self,
+        order_size: int,
+        price: float,
+        is_buy: bool = True,
+        urgency: str = "normal"
+    ) -> MarketImpact:
+        """Estimate market impact for an order"""
+        adv = self.depth_estimator.get_adv()
+        return self.impact_model.estimate_impact(
+            order_size, adv, price, is_buy, urgency
+        )
+
+    def analyze_execution(
+        self,
+        fill_price: float,
+        arrival_price: float,
+        order_size: int,
+        vwap: float,
+        side: str = "buy"
+    ) -> ExecutionQuality:
+        """Analyze an execution"""
+        return self.execution_analyzer.analyze_execution(
+            fill_price, arrival_price, order_size, vwap, side
+        )
+
+    def get_summary(self) -> Dict[str, Any]:
+        """Get comprehensive liquidity summary"""
+        execution_stats = self.execution_analyzer.get_execution_stats()
 
         return {
-            "symbols_tracked": len(symbols),
-            "symbols": symbols[:10],  # First 10
-            "total_quotes": sum(len(q) for q in self._quotes.values()),
-            "total_volume_observations": sum(len(v) for v in self._volumes.values()),
-            "order_books_cached": len(self._order_books),
-            "trades_recorded": sum(len(t) for t in self._trades.values())
+            "current_score": self.last_score.to_dict() if self.last_score else None,
+            "average_spread_bps": self.spread_analyzer.get_average_spread(),
+            "spread_volatility": self.spread_analyzer.get_spread_volatility(),
+            "is_spread_widening": self.spread_analyzer.is_spread_widening(),
+            "adv": self.depth_estimator.get_adv(),
+            "depth_estimate": self.depth_estimator.get_depth_estimate(),
+            "liquidity_level": self.depth_estimator.estimate_liquidity_level().value,
+            "liquidity_var_bps": self.risk_analyzer.get_liquidity_var(),
+            "is_stressed": self.risk_analyzer.is_stressed(),
+            "execution_stats": execution_stats,
         }
+
+    def reset(self):
+        """Reset all analyzers"""
+        self.spread_analyzer.reset()
+        self.depth_estimator.reset()
+        self.risk_analyzer.reset()
+        self.execution_analyzer.reset()
+        self.last_score = None

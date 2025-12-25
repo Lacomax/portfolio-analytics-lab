@@ -1,1100 +1,678 @@
 """
-Tests for Liquidity Analyzer Module
+Tests for Liquidity Analysis Module
 ===================================
-Comprehensive tests for liquidity analysis and slippage estimation.
+Comprehensive tests for market liquidity analysis.
 """
 
 import pytest
-from datetime import datetime, timedelta
 import numpy as np
-
+from datetime import datetime, timedelta
 from src.liquidity import (
+    SpreadMetrics,
+    LiquidityScore,
+    MarketImpact,
+    ExecutionQuality,
+    SpreadAnalyzer,
+    DepthEstimator,
+    MarketImpactModel,
+    LiquidityRiskAnalyzer,
     LiquidityAnalyzer,
-    LiquidityLevel,
-    Quote,
-    OrderBook,
-    OrderBookLevel,
-    SlippageEstimate,
-    LiquidityMetrics,
-    VolumeProfile
 )
-
-
-# ==================== Quote Tests ====================
-
-class TestQuote:
-    """Test Quote dataclass."""
-
-    def test_quote_creation(self):
-        """Test basic quote creation."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=150.00,
-            ask=150.05,
-            bid_size=100,
-            ask_size=150
-        )
-
-        assert quote.symbol == "AAPL"
-        assert quote.bid == 150.00
-        assert quote.ask == 150.05
-        assert quote.bid_size == 100
-        assert quote.ask_size == 150
-
-    def test_mid_price(self):
-        """Test mid price calculation."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=150.00,
-            ask=150.10,
-            bid_size=100,
-            ask_size=100
-        )
-
-        assert quote.mid_price == 150.05
-
-    def test_spread(self):
-        """Test spread calculation."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=150.00,
-            ask=150.05,
-            bid_size=100,
-            ask_size=100
-        )
-
-        assert quote.spread == pytest.approx(0.05)
-
-    def test_spread_bps(self):
-        """Test spread in basis points."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=100.00,
-            ask=100.10,
-            bid_size=100,
-            ask_size=100
-        )
-
-        # Spread = 0.10, mid = 100.05
-        # bps = (0.10 / 100.05) * 10000 ≈ 9.995
-        assert quote.spread_bps == pytest.approx(9.995, rel=0.01)
-
-    def test_spread_bps_zero_price(self):
-        """Test spread bps with zero price."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=0.0,
-            ask=0.0,
-            bid_size=100,
-            ask_size=100
-        )
-
-        assert quote.spread_bps == 0
-
-    def test_spread_pct(self):
-        """Test spread percentage."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=100.00,
-            ask=101.00,
-            bid_size=100,
-            ask_size=100
-        )
-
-        # Spread = 1.00, mid = 100.50
-        # pct = (1.00 / 100.50) * 100 ≈ 0.995%
-        assert quote.spread_pct == pytest.approx(0.995, rel=0.01)
-
-    def test_quote_to_dict(self):
-        """Test quote serialization."""
-        quote = Quote(
-            symbol="AAPL",
-            bid=150.00,
-            ask=150.05,
-            bid_size=100,
-            ask_size=150
-        )
-
-        data = quote.to_dict()
-
-        assert data["symbol"] == "AAPL"
-        assert data["bid"] == 150.00
-        assert data["ask"] == 150.05
-        assert "spread" in data
-        assert "spread_bps" in data
-
-
-# ==================== OrderBook Tests ====================
-
-class TestOrderBook:
-    """Test OrderBook dataclass."""
-
-    def test_orderbook_creation(self):
-        """Test basic order book creation."""
-        book = OrderBook(symbol="AAPL")
-
-        assert book.symbol == "AAPL"
-        assert len(book.bids) == 0
-        assert len(book.asks) == 0
-
-    def test_orderbook_with_levels(self):
-        """Test order book with bid/ask levels."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(150.00, 100),
-                OrderBookLevel(149.95, 200),
-                OrderBookLevel(149.90, 300)
-            ],
-            asks=[
-                OrderBookLevel(150.05, 150),
-                OrderBookLevel(150.10, 250),
-                OrderBookLevel(150.15, 350)
-            ]
-        )
-
-        assert book.best_bid == 150.00
-        assert book.best_ask == 150.05
-        assert book.mid_price == 150.025
-        assert book.spread == pytest.approx(0.05)
-
-    def test_total_depth(self):
-        """Test total depth calculation."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(150.00, 100),
-                OrderBookLevel(149.95, 200)
-            ],
-            asks=[
-                OrderBookLevel(150.05, 150),
-                OrderBookLevel(150.10, 250)
-            ]
-        )
-
-        assert book.total_bid_depth == 300
-        assert book.total_ask_depth == 400
-
-    def test_imbalance(self):
-        """Test order book imbalance."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[OrderBookLevel(150.00, 300)],
-            asks=[OrderBookLevel(150.05, 100)]
-        )
-
-        # Imbalance = (300 - 100) / 400 = 0.5
-        assert book.imbalance == 0.5
-
-    def test_imbalance_empty_book(self):
-        """Test imbalance with empty book."""
-        book = OrderBook(symbol="AAPL")
-
-        assert book.imbalance == 0
-
-    def test_vwap_for_size_buy(self):
-        """Test VWAP calculation for buy order."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[],
-            asks=[
-                OrderBookLevel(150.05, 100),  # Level 1
-                OrderBookLevel(150.10, 200),  # Level 2
-                OrderBookLevel(150.15, 300)   # Level 3
-            ]
-        )
-
-        # Buy 150 shares: 100@150.05 + 50@150.10
-        # VWAP = (100*150.05 + 50*150.10) / 150
-        vwap = book.vwap_for_size(150, "buy")
-
-        expected = (100 * 150.05 + 50 * 150.10) / 150
-        assert vwap == pytest.approx(expected)
-
-    def test_vwap_for_size_sell(self):
-        """Test VWAP calculation for sell order."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(150.00, 100),
-                OrderBookLevel(149.95, 200),
-                OrderBookLevel(149.90, 300)
-            ],
-            asks=[]
-        )
-
-        # Sell 150 shares: 100@150.00 + 50@149.95
-        vwap = book.vwap_for_size(150, "sell")
-
-        expected = (100 * 150.00 + 50 * 149.95) / 150
-        assert vwap == pytest.approx(expected)
-
-    def test_vwap_insufficient_liquidity(self):
-        """Test VWAP with insufficient liquidity."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[],
-            asks=[OrderBookLevel(150.05, 100)]
-        )
-
-        vwap = book.vwap_for_size(200, "buy")
-
-        assert vwap is None
-
-    def test_depth_at_price(self):
-        """Test depth at price level."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(150.00, 100),
-                OrderBookLevel(149.95, 200),
-                OrderBookLevel(149.90, 300)
-            ],
-            asks=[]
-        )
-
-        depth = book.depth_at_price(149.95, "bid")
-
-        # Cumulative at 149.95+: 100 + 200 = 300
-        assert depth == 300
-
-    def test_orderbook_to_dict(self):
-        """Test order book serialization."""
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[OrderBookLevel(150.00, 100)],
-            asks=[OrderBookLevel(150.05, 150)]
-        )
-
-        data = book.to_dict()
-
-        assert data["symbol"] == "AAPL"
-        assert data["best_bid"] == 150.00
-        assert data["best_ask"] == 150.05
-        assert "imbalance" in data
-
-
-# ==================== SlippageEstimate Tests ====================
-
-class TestSlippageEstimate:
-    """Test SlippageEstimate dataclass."""
-
-    def test_slippage_creation(self):
-        """Test slippage estimate creation."""
-        estimate = SlippageEstimate(
-            symbol="AAPL",
-            side="buy",
-            size=1000,
-            reference_price=150.00,
-            expected_fill_price=150.10,
-            slippage_absolute=0.10,
-            slippage_bps=6.67,
-            slippage_pct=0.0667,
-            market_impact=2.0,
-            confidence=0.8,
-            method="book"
-        )
-
-        assert estimate.symbol == "AAPL"
-        assert estimate.slippage_bps == 6.67
-
-    def test_slippage_to_dict(self):
-        """Test slippage serialization."""
-        estimate = SlippageEstimate(
-            symbol="AAPL",
-            side="buy",
-            size=1000,
-            reference_price=150.00,
-            expected_fill_price=150.10,
-            slippage_absolute=0.10,
-            slippage_bps=6.67,
-            slippage_pct=0.0667,
-            market_impact=2.0,
-            confidence=0.8,
-            method="book"
-        )
-
-        data = estimate.to_dict()
-
-        assert data["symbol"] == "AAPL"
-        assert data["slippage_bps"] == 6.67
-        assert data["method"] == "book"
-
-
-# ==================== LiquidityMetrics Tests ====================
-
-class TestLiquidityMetrics:
-    """Test LiquidityMetrics dataclass."""
-
-    def test_metrics_creation(self):
-        """Test metrics creation."""
-        metrics = LiquidityMetrics(
-            symbol="AAPL",
-            spread_avg=0.05,
-            spread_bps_avg=3.3,
-            spread_std=0.02,
-            volume_avg=5000000,
-            volume_std=1000000,
-            depth_bid_avg=50000,
-            depth_ask_avg=48000,
-            imbalance_avg=0.02,
-            liquidity_score=85,
-            liquidity_level=LiquidityLevel.HIGHLY_LIQUID
-        )
-
-        assert metrics.liquidity_score == 85
-        assert metrics.liquidity_level == LiquidityLevel.HIGHLY_LIQUID
-
-    def test_metrics_to_dict(self):
-        """Test metrics serialization."""
-        metrics = LiquidityMetrics(
-            symbol="AAPL",
-            spread_avg=0.05,
-            spread_bps_avg=3.3,
-            spread_std=0.02,
-            volume_avg=5000000,
-            volume_std=1000000,
-            depth_bid_avg=50000,
-            depth_ask_avg=48000,
-            imbalance_avg=0.02,
-            liquidity_score=85,
-            liquidity_level=LiquidityLevel.HIGHLY_LIQUID
-        )
-
-        data = metrics.to_dict()
-
-        assert data["liquidity_score"] == 85
-        assert data["liquidity_level"] == "highly_liquid"
-
-
-# ==================== VolumeProfile Tests ====================
-
-class TestVolumeProfile:
-    """Test VolumeProfile dataclass."""
-
-    def test_profile_creation(self):
-        """Test profile creation."""
-        profile = VolumeProfile(
-            symbol="AAPL",
-            price_levels=[149.0, 150.0, 151.0],
-            volumes=[1000, 5000, 2000],
-            poc=150.0,
-            value_area_high=151.0,
-            value_area_low=149.5,
-            total_volume=8000
-        )
-
-        assert profile.poc == 150.0
-        assert profile.total_volume == 8000
-
-    def test_profile_to_dict(self):
-        """Test profile serialization."""
-        profile = VolumeProfile(
-            symbol="AAPL",
-            price_levels=[149.0, 150.0, 151.0],
-            volumes=[1000, 5000, 2000],
-            poc=150.0,
-            value_area_high=151.0,
-            value_area_low=149.5,
-            total_volume=8000
-        )
-
-        data = profile.to_dict()
-
-        assert data["poc"] == 150.0
-        assert data["num_levels"] == 3
-
-
-# ==================== LiquidityAnalyzer Tests ====================
-
-class TestLiquidityAnalyzerQuotes:
-    """Test quote handling in analyzer."""
-
-    def test_analyzer_creation(self):
-        """Test analyzer initialization."""
-        analyzer = LiquidityAnalyzer()
-
-        assert len(analyzer.get_symbols()) == 0
-
-    def test_add_quote(self):
-        """Test adding a quote."""
-        analyzer = LiquidityAnalyzer()
-        quote = Quote("AAPL", 150.00, 150.05, 100, 150)
-
-        analyzer.add_quote(quote)
-
-        assert "AAPL" in analyzer.get_symbols()
-
-    def test_add_quotes(self):
-        """Test adding multiple quotes."""
-        analyzer = LiquidityAnalyzer()
-        quotes = [
-            Quote("AAPL", 150.00, 150.05, 100, 150),
-            Quote("AAPL", 150.01, 150.06, 100, 150),
-            Quote("GOOGL", 2800.00, 2800.50, 50, 50)
-        ]
-
-        analyzer.add_quotes(quotes)
-
-        symbols = analyzer.get_symbols()
-        assert "AAPL" in symbols
-        assert "GOOGL" in symbols
-
-
-class TestLiquidityAnalyzerSpread:
-    """Test spread analysis."""
-
-    def test_get_spread_metrics(self):
-        """Test spread metrics calculation."""
-        analyzer = LiquidityAnalyzer()
-
-        # Add quotes with varying spreads
-        for i in range(10):
-            spread = 0.05 + i * 0.01
-            analyzer.add_quote(Quote(
-                "AAPL",
-                150.00,
-                150.00 + spread,
-                100,
-                100
-            ))
-
-        metrics = analyzer.get_spread_metrics("AAPL")
-
-        assert metrics["symbol"] == "AAPL"
-        assert metrics["count"] == 10
-        assert "spread_mean" in metrics
-        assert "spread_bps_mean" in metrics
-
-    def test_get_spread_metrics_no_data(self):
-        """Test spread metrics with no data."""
-        analyzer = LiquidityAnalyzer()
-
-        metrics = analyzer.get_spread_metrics("AAPL")
-
-        assert "error" in metrics
-
-    def test_spread_percentiles(self):
-        """Test spread percentile calculation."""
-        analyzer = LiquidityAnalyzer(spread_percentiles=(50, 90, 99))
-
-        for i in range(100):
-            analyzer.add_quote(Quote(
-                "AAPL",
-                150.00,
-                150.00 + (i / 100),
-                100,
-                100
-            ))
-
-        metrics = analyzer.get_spread_metrics("AAPL")
-
-        assert "spread_p50" in metrics
-        assert "spread_p90" in metrics
-        assert "spread_p99" in metrics
-
-    def test_spread_time_series(self):
-        """Test spread time series."""
-        analyzer = LiquidityAnalyzer()
-
-        for i in range(20):
-            analyzer.add_quote(Quote(
-                "AAPL",
-                150.00,
-                150.05 + i * 0.01,
-                100,
-                100
-            ))
-
-        series = analyzer.get_spread_time_series("AAPL", window=10)
-
-        assert len(series) == 10
-        assert "spread" in series[0]
-        assert "spread_bps" in series[0]
-
-
-class TestLiquidityAnalyzerVolume:
-    """Test volume analysis."""
-
-    def test_add_volume(self):
-        """Test adding volume data."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_volume("AAPL", 5000000)
-        analyzer.add_volume("AAPL", 6000000)
-
-        metrics = analyzer.get_volume_metrics("AAPL")
-
-        assert metrics["count"] == 2
-        assert metrics["volume_mean"] == 5500000
-
-    def test_get_adv(self):
-        """Test ADV calculation."""
-        analyzer = LiquidityAnalyzer(adv_window=5)
-
-        for vol in [1000000, 2000000, 3000000, 4000000, 5000000]:
-            analyzer.add_volume("AAPL", vol)
-
-        adv = analyzer.get_adv("AAPL")
-
-        assert adv == 3000000  # Average of all 5
-
-    def test_get_adv_no_data(self):
-        """Test ADV with no data."""
-        analyzer = LiquidityAnalyzer()
-
-        adv = analyzer.get_adv("AAPL")
-
-        assert adv == 0
-
-    def test_relative_volume(self):
-        """Test relative volume calculation."""
-        analyzer = LiquidityAnalyzer(adv_window=5)
-
-        for _ in range(5):
-            analyzer.add_volume("AAPL", 1000000)
-
-        relative = analyzer.get_relative_volume("AAPL", 2000000)
-
-        assert relative == 2.0
-
-    def test_relative_volume_no_adv(self):
-        """Test relative volume with no ADV."""
-        analyzer = LiquidityAnalyzer()
-
-        relative = analyzer.get_relative_volume("AAPL", 1000000)
-
-        assert relative == 0
-
-
-class TestLiquidityAnalyzerSlippage:
-    """Test slippage estimation."""
-
-    def test_estimate_from_book(self):
-        """Test slippage estimation from order book."""
-        analyzer = LiquidityAnalyzer()
-
-        # Set up complete order book with both bids and asks
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(150.00, 500),
-                OrderBookLevel(149.95, 500),
-                OrderBookLevel(149.90, 500)
-            ],
-            asks=[
-                OrderBookLevel(150.05, 500),
-                OrderBookLevel(150.10, 500),
-                OrderBookLevel(150.15, 500)
-            ]
-        )
-        analyzer.update_order_book(book)
-
-        # Add quote for mid price reference
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 500))
-
-        estimate = analyzer.estimate_slippage("AAPL", 600, "buy", method="book")
-
-        assert estimate.symbol == "AAPL"
-        assert estimate.side == "buy"
-        assert estimate.method == "book"
-        assert estimate.slippage_bps > 0
-
-    def test_estimate_from_model(self):
-        """Test slippage estimation from model."""
-        analyzer = LiquidityAnalyzer()
-
-        # Add minimal quote data
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_volume("AAPL", 1000000)
-
-        estimate = analyzer.estimate_slippage("AAPL", 1000, "buy", method="model")
-
-        assert estimate.method == "model"
-        assert estimate.slippage_bps >= 0
-
-    def test_estimate_from_history(self):
-        """Test slippage estimation from historical trades."""
-        analyzer = LiquidityAnalyzer()
-
-        # Record historical trades
-        for i in range(20):
-            analyzer.record_trade(
-                "AAPL",
-                "buy",
-                size=100 * (i + 1),
-                price=150.00 + 0.01 * (i + 1),
-                reference_price=150.00
-            )
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-
-        estimate = analyzer.estimate_slippage("AAPL", 500, "buy", method="historical")
-
-        assert estimate.method == "historical"
-
-    def test_estimate_auto_method(self):
-        """Test automatic method selection."""
-        analyzer = LiquidityAnalyzer()
-
-        # Only quotes - should use model
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-
-        estimate = analyzer.estimate_slippage("AAPL", 100, "buy", method="auto")
-
-        assert estimate.method in ["book", "model", "historical"]
-
-    def test_estimate_buy_vs_sell(self):
-        """Test slippage differs by side."""
-        analyzer = LiquidityAnalyzer()
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_volume("AAPL", 1000000)
-
-        buy_estimate = analyzer.estimate_slippage("AAPL", 1000, "buy")
-        sell_estimate = analyzer.estimate_slippage("AAPL", 1000, "sell")
-
-        # Both should have positive slippage
-        assert buy_estimate.slippage_bps >= 0
-        assert sell_estimate.slippage_bps >= 0
-
-
-class TestLiquidityAnalyzerMetrics:
-    """Test liquidity metrics calculation."""
-
-    def test_get_liquidity_metrics(self):
-        """Test comprehensive metrics."""
-        analyzer = LiquidityAnalyzer()
-
-        # Add data
-        for _ in range(10):
-            analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-            analyzer.add_volume("AAPL", 5000000)
-
-        metrics = analyzer.get_liquidity_metrics("AAPL")
-
-        assert metrics.symbol == "AAPL"
-        assert metrics.liquidity_score >= 0
-        assert metrics.liquidity_score <= 100
-        assert isinstance(metrics.liquidity_level, LiquidityLevel)
-
-    def test_liquidity_score_highly_liquid(self):
-        """Test high liquidity score."""
-        analyzer = LiquidityAnalyzer()
-
-        # Very tight spread, high volume
-        for _ in range(10):
-            analyzer.add_quote(Quote("AAPL", 150.00, 150.01, 10000, 10000))
-            analyzer.add_volume("AAPL", 50000000)
-
-        # Add deep order book
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[OrderBookLevel(149.99, 500000)],
-            asks=[OrderBookLevel(150.01, 500000)]
-        )
-        analyzer.update_order_book(book)
-
-        metrics = analyzer.get_liquidity_metrics("AAPL")
-
-        assert metrics.liquidity_score >= 70
-        assert metrics.liquidity_level in [LiquidityLevel.HIGHLY_LIQUID, LiquidityLevel.LIQUID]
-
-    def test_liquidity_score_illiquid(self):
-        """Test low liquidity score."""
-        analyzer = LiquidityAnalyzer()
-
-        # Wide spread, low volume
-        for _ in range(10):
-            analyzer.add_quote(Quote("PENNY", 1.00, 1.50, 100, 100))
-            analyzer.add_volume("PENNY", 1000)
-
-        metrics = analyzer.get_liquidity_metrics("PENNY")
-
-        assert metrics.liquidity_score < 50
-
-    def test_compare_liquidity(self):
-        """Test comparing liquidity across symbols."""
-        analyzer = LiquidityAnalyzer()
-
-        # Liquid stock
-        for _ in range(10):
-            analyzer.add_quote(Quote("AAPL", 150.00, 150.02, 1000, 1000))
-            analyzer.add_volume("AAPL", 10000000)
-
-        # Illiquid stock
-        for _ in range(10):
-            analyzer.add_quote(Quote("PENNY", 1.00, 1.10, 100, 100))
-            analyzer.add_volume("PENNY", 10000)
-
-        comparison = analyzer.compare_liquidity(["AAPL", "PENNY"])
-
-        assert len(comparison) == 2
-        # AAPL should be more liquid
-        assert comparison[0]["symbol"] == "AAPL"
-
-
-class TestLiquidityAnalyzerExecution:
-    """Test execution optimization."""
-
-    def test_optimal_order_size(self):
-        """Test optimal order size calculation."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_volume("AAPL", 1000000)
-
-        result = analyzer.optimal_order_size(
-            "AAPL",
-            target_value=1000000,  # $1M
-            max_slippage_bps=10,
-            max_participation=0.05
-        )
-
-        assert result["symbol"] == "AAPL"
-        assert result["optimal_size"] > 0
-        assert result["optimal_size"] <= result["target_shares"]
-        assert "binding_constraint" in result
-
-    def test_twap_schedule(self):
-        """Test TWAP schedule generation."""
-        analyzer = LiquidityAnalyzer()
-
-        schedule = analyzer.twap_schedule(
-            "AAPL",
-            total_size=10000,
-            duration_minutes=60,
-            interval_minutes=10
-        )
-
-        assert len(schedule) == 6  # 60/10
-        assert schedule[-1]["cumulative_size"] == 10000
-        assert schedule[-1]["pct_complete"] == 100.0
-
-    def test_twap_schedule_single_interval(self):
-        """Test TWAP with short duration."""
-        analyzer = LiquidityAnalyzer()
-
-        schedule = analyzer.twap_schedule(
-            "AAPL",
-            total_size=1000,
-            duration_minutes=5,
-            interval_minutes=10
-        )
-
-        assert len(schedule) == 1
-        assert schedule[0]["size"] == 1000
-
-    def test_vwap_schedule(self):
-        """Test VWAP schedule generation."""
-        analyzer = LiquidityAnalyzer()
-
-        volume_profile = [100, 200, 300, 200, 100]  # Total = 900
-
-        schedule = analyzer.vwap_schedule(
-            "AAPL",
-            total_size=9000,
-            volume_profile=volume_profile
-        )
-
-        assert len(schedule) == 5
-        # First interval: 100/900 * 9000 = 1000
-        assert schedule[0]["size"] == pytest.approx(1000, rel=0.01)
-        # Third interval (highest): 300/900 * 9000 = 3000
-        assert schedule[2]["size"] == pytest.approx(3000, rel=0.01)
-
-    def test_vwap_schedule_empty_profile(self):
-        """Test VWAP with empty profile falls back to TWAP."""
-        analyzer = LiquidityAnalyzer()
-
-        schedule = analyzer.vwap_schedule(
-            "AAPL",
-            total_size=1000,
-            volume_profile=[]
-        )
-
-        assert len(schedule) > 0
-
-
-class TestLiquidityAnalyzerVolumeProfile:
-    """Test volume profile calculation."""
-
-    def test_calculate_volume_profile(self):
-        """Test basic volume profile."""
-        analyzer = LiquidityAnalyzer()
-
-        prices = [149.0, 149.5, 150.0, 150.0, 150.0, 150.5, 151.0]
-        volumes = [1000, 1500, 3000, 3000, 3000, 2000, 1000]
-
-        profile = analyzer.calculate_volume_profile(
-            "AAPL",
-            prices,
-            volumes,
-            num_bins=10
-        )
-
-        assert profile.symbol == "AAPL"
-        assert profile.total_volume == sum(volumes)
-        # POC should be near 150.0 where volume is highest
-        assert 149.5 <= profile.poc <= 150.5
-
-    def test_calculate_volume_profile_empty(self):
-        """Test volume profile with empty data."""
-        analyzer = LiquidityAnalyzer()
-
-        profile = analyzer.calculate_volume_profile("AAPL", [], [])
-
-        assert profile.total_volume == 0
-        assert profile.poc == 0
-
-    def test_calculate_volume_profile_single_price(self):
-        """Test volume profile with single price."""
-        analyzer = LiquidityAnalyzer()
-
-        prices = [150.0, 150.0, 150.0]
-        volumes = [1000, 2000, 1500]
-
-        profile = analyzer.calculate_volume_profile("AAPL", prices, volumes)
-
-        assert profile.poc == 150.0
-        assert profile.total_volume == 4500
-
-    def test_value_area(self):
-        """Test value area calculation."""
-        analyzer = LiquidityAnalyzer()
-
-        # Create profile with concentrated volume
-        prices = list(range(100, 110))
-        volumes = [100, 200, 500, 1000, 2000, 1000, 500, 200, 100, 50]
-
-        profile = analyzer.calculate_volume_profile(
-            "AAPL",
-            prices,
-            volumes,
-            num_bins=10,
-            value_area_pct=0.70
-        )
-
-        # Value area should contain majority of volume
-        assert profile.value_area_high >= profile.value_area_low
-
-
-class TestLiquidityAnalyzerUtility:
-    """Test utility methods."""
-
-    def test_get_symbols(self):
-        """Test getting tracked symbols."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_volume("GOOGL", 1000000)
-
-        symbols = analyzer.get_symbols()
-
-        assert "AAPL" in symbols
-        assert "GOOGL" in symbols
-
-    def test_clear_symbol(self):
-        """Test clearing data for a symbol."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_quote(Quote("GOOGL", 2800.00, 2800.50, 50, 50))
-
-        analyzer.clear("AAPL")
-
-        symbols = analyzer.get_symbols()
-        assert "AAPL" not in symbols
-        assert "GOOGL" in symbols
-
-    def test_clear_all(self):
-        """Test clearing all data."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_quote(Quote("GOOGL", 2800.00, 2800.50, 50, 50))
-
-        analyzer.clear()
-
-        assert len(analyzer.get_symbols()) == 0
-
-    def test_summary(self):
-        """Test analyzer summary."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.add_quote(Quote("AAPL", 150.00, 150.05, 100, 100))
-        analyzer.add_volume("AAPL", 1000000)
-
-        summary = analyzer.summary()
-
-        assert summary["symbols_tracked"] == 1
-        assert summary["total_quotes"] == 1
-        assert summary["total_volume_observations"] == 1
-
-
-class TestLiquidityAnalyzerOrderBook:
-    """Test order book handling."""
-
-    def test_update_order_book(self):
-        """Test updating order book."""
-        analyzer = LiquidityAnalyzer()
-
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[OrderBookLevel(150.00, 100)],
-            asks=[OrderBookLevel(150.05, 150)]
-        )
-
-        analyzer.update_order_book(book)
-
-        assert "AAPL" in analyzer.get_symbols()
-
-    def test_record_trade(self):
-        """Test recording trades."""
-        analyzer = LiquidityAnalyzer()
-
-        analyzer.record_trade("AAPL", "buy", 100, 150.10, 150.00)
-
-        # Should be available for historical analysis
-        assert "AAPL" in analyzer.get_symbols()
+from src.liquidity.analyzer import LiquidityLevel, ExecutionAnalyzer
 
 
 class TestLiquidityLevel:
-    """Test LiquidityLevel enum."""
+    """Tests for LiquidityLevel enum"""
 
-    def test_liquidity_levels(self):
-        """Test all liquidity levels exist."""
-        assert LiquidityLevel.HIGHLY_LIQUID.value == "highly_liquid"
-        assert LiquidityLevel.LIQUID.value == "liquid"
-        assert LiquidityLevel.MODERATE.value == "moderate"
-        assert LiquidityLevel.ILLIQUID.value == "illiquid"
-        assert LiquidityLevel.VERY_ILLIQUID.value == "very_illiquid"
+    def test_level_values(self):
+        assert LiquidityLevel.VERY_HIGH.value == "very_high"
+        assert LiquidityLevel.LOW.value == "low"
+
+    def test_all_levels_defined(self):
+        levels = list(LiquidityLevel)
+        assert len(levels) == 5
 
 
-class TestIntegration:
-    """Integration tests."""
+class TestSpreadMetrics:
+    """Tests for SpreadMetrics dataclass"""
 
-    def test_full_analysis_workflow(self):
-        """Test complete analysis workflow."""
+    def test_create_metrics(self):
+        metrics = SpreadMetrics(
+            timestamp=datetime(2024, 1, 1),
+            bid=99.95,
+            ask=100.05,
+            mid=100.0,
+            spread_abs=0.10,
+            spread_bps=10.0,
+            spread_pct=0.1
+        )
+        assert metrics.bid == 99.95
+        assert metrics.ask == 100.05
+
+    def test_to_dict(self):
+        metrics = SpreadMetrics(
+            timestamp=datetime(2024, 1, 1),
+            bid=99.95,
+            ask=100.05,
+            mid=100.0,
+            spread_abs=0.10,
+            spread_bps=10.0,
+            spread_pct=0.1
+        )
+        d = metrics.to_dict()
+        assert d["spread_bps"] == 10.0
+        assert "timestamp" in d
+
+
+class TestLiquidityScore:
+    """Tests for LiquidityScore dataclass"""
+
+    def test_create_score(self):
+        score = LiquidityScore(
+            timestamp=datetime(2024, 1, 1),
+            score=75.0,
+            level=LiquidityLevel.HIGH,
+            spread_component=80.0,
+            volume_component=70.0,
+            depth_component=60.0
+        )
+        assert score.score == 75.0
+        assert score.level == LiquidityLevel.HIGH
+
+    def test_to_dict(self):
+        score = LiquidityScore(
+            timestamp=datetime(2024, 1, 1),
+            score=75.0,
+            level=LiquidityLevel.HIGH,
+            spread_component=80.0,
+            volume_component=70.0,
+            depth_component=60.0
+        )
+        d = score.to_dict()
+        assert d["level"] == "high"
+
+
+class TestMarketImpact:
+    """Tests for MarketImpact dataclass"""
+
+    def test_create_impact(self):
+        impact = MarketImpact(
+            timestamp=datetime(2024, 1, 1),
+            order_size=10000,
+            expected_impact_pct=0.5,
+            expected_slippage=0.50,
+            recommended_algo="VWAP",
+            urgency="normal"
+        )
+        assert impact.order_size == 10000
+        assert impact.recommended_algo == "VWAP"
+
+    def test_to_dict(self):
+        impact = MarketImpact(
+            timestamp=datetime(2024, 1, 1),
+            order_size=10000,
+            expected_impact_pct=0.5,
+            expected_slippage=0.50,
+            recommended_algo="VWAP",
+            urgency="normal"
+        )
+        d = impact.to_dict()
+        assert d["recommended_algo"] == "VWAP"
+
+
+class TestExecutionQuality:
+    """Tests for ExecutionQuality dataclass"""
+
+    def test_create_quality(self):
+        quality = ExecutionQuality(
+            timestamp=datetime(2024, 1, 1),
+            fill_price=100.05,
+            arrival_price=100.0,
+            vwap=100.02,
+            implementation_shortfall=0.05,
+            slippage_bps=3.0,
+            quality_score=85.0
+        )
+        assert quality.fill_price == 100.05
+        assert quality.quality_score == 85.0
+
+    def test_to_dict(self):
+        quality = ExecutionQuality(
+            timestamp=datetime(2024, 1, 1),
+            fill_price=100.05,
+            arrival_price=100.0,
+            vwap=100.02,
+            implementation_shortfall=0.05,
+            slippage_bps=3.0,
+            quality_score=85.0
+        )
+        d = quality.to_dict()
+        assert d["slippage_bps"] == 3.0
+
+
+class TestSpreadAnalyzer:
+    """Tests for SpreadAnalyzer"""
+
+    @pytest.fixture
+    def analyzer(self):
+        return SpreadAnalyzer(window=50)
+
+    def test_init(self, analyzer):
+        assert analyzer.window == 50
+
+    def test_update_calculates_metrics(self, analyzer):
+        metrics = analyzer.update(99.95, 100.05)
+        assert metrics.mid == 100.0
+        assert metrics.spread_abs == pytest.approx(0.10)
+        assert metrics.spread_pct == pytest.approx(0.1)
+
+    def test_spread_in_basis_points(self, analyzer):
+        metrics = analyzer.update(99.95, 100.05)
+        assert metrics.spread_bps == pytest.approx(10.0)
+
+    def test_average_spread(self, analyzer):
+        for _ in range(10):
+            analyzer.update(99.95, 100.05)
+        avg = analyzer.get_average_spread()
+        assert avg == pytest.approx(10.0)
+
+    def test_spread_volatility(self, analyzer):
+        # Add varying spreads
+        for i in range(20):
+            spread = 0.05 + (i % 5) * 0.02
+            analyzer.update(100 - spread/2, 100 + spread/2)
+
+        vol = analyzer.get_spread_volatility()
+        assert vol > 0
+
+    def test_spread_volatility_insufficient_data(self, analyzer):
+        analyzer.update(99.95, 100.05)
+        assert analyzer.get_spread_volatility() == 0.0
+
+    def test_spread_percentile(self, analyzer):
+        for i in range(20):
+            analyzer.update(99.95 - i*0.01, 100.05 + i*0.01)
+
+        # Current spread should be at high percentile
+        current = analyzer.spreads[-1]
+        pct = analyzer.get_spread_percentile(current)
+        assert pct > 90  # Should be near top
+
+    def test_spread_percentile_empty(self, analyzer):
+        pct = analyzer.get_spread_percentile(10.0)
+        assert pct == 50.0
+
+    def test_is_spread_widening(self, analyzer):
+        # Add narrow spreads first
+        for _ in range(5):
+            analyzer.update(99.99, 100.01)
+        # Then wider spreads
+        for _ in range(5):
+            analyzer.update(99.90, 100.10)
+
+        assert analyzer.is_spread_widening()
+
+    def test_is_spread_not_widening(self, analyzer):
+        # Consistent spreads
+        for _ in range(15):
+            analyzer.update(99.95, 100.05)
+
+        assert not analyzer.is_spread_widening()
+
+    def test_is_spread_widening_insufficient_data(self, analyzer):
+        analyzer.update(99.95, 100.05)
+        assert not analyzer.is_spread_widening()
+
+    def test_reset(self, analyzer):
+        for _ in range(10):
+            analyzer.update(99.95, 100.05)
+        analyzer.reset()
+        assert len(analyzer.spreads) == 0
+        assert len(analyzer.history) == 0
+
+
+class TestDepthEstimator:
+    """Tests for DepthEstimator"""
+
+    @pytest.fixture
+    def estimator(self):
+        return DepthEstimator(window=50, adv_period=20)
+
+    def test_init(self, estimator):
+        assert estimator.adv_period == 20
+
+    def test_update(self, estimator):
+        estimator.update(100.0, 10000)
+        assert len(estimator.prices) == 1
+        assert len(estimator.volumes) == 1
+
+    def test_get_adv(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 10000)
+        assert estimator.get_adv() == 10000
+
+    def test_get_adv_empty(self, estimator):
+        assert estimator.get_adv() == 0.0
+
+    def test_depth_estimate(self, estimator):
+        for i in range(30):
+            # Low volatility prices
+            estimator.update(100.0 + np.random.randn() * 0.01, 1000000)
+        depth = estimator.get_depth_estimate()
+        assert depth > 0
+
+    def test_depth_estimate_insufficient_data(self, estimator):
+        estimator.update(100.0, 10000)
+        depth = estimator.get_depth_estimate()
+        # Should return conservative estimate
+        assert depth >= 0
+
+    def test_liquidity_level_very_high(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 15_000_000)
+        assert estimator.estimate_liquidity_level() == LiquidityLevel.VERY_HIGH
+
+    def test_liquidity_level_high(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 2_000_000)
+        assert estimator.estimate_liquidity_level() == LiquidityLevel.HIGH
+
+    def test_liquidity_level_normal(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 500_000)
+        assert estimator.estimate_liquidity_level() == LiquidityLevel.NORMAL
+
+    def test_liquidity_level_low(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 50_000)
+        assert estimator.estimate_liquidity_level() == LiquidityLevel.LOW
+
+    def test_liquidity_level_very_low(self, estimator):
+        for _ in range(25):
+            estimator.update(100.0, 5_000)
+        assert estimator.estimate_liquidity_level() == LiquidityLevel.VERY_LOW
+
+    def test_reset(self, estimator):
+        for _ in range(10):
+            estimator.update(100.0, 10000)
+        estimator.reset()
+        assert len(estimator.volumes) == 0
+        assert len(estimator.prices) == 0
+
+
+class TestMarketImpactModel:
+    """Tests for MarketImpactModel"""
+
+    @pytest.fixture
+    def model(self):
+        return MarketImpactModel(volatility=0.02, participation_rate=0.1)
+
+    def test_init(self, model):
+        assert model.volatility == 0.02
+
+    def test_estimate_impact_small_order(self, model):
+        impact = model.estimate_impact(
+            order_size=1000,
+            adv=1_000_000,
+            price=100.0
+        )
+        assert impact.expected_impact_pct < 1.0
+        assert impact.recommended_algo == "DMA"
+
+    def test_estimate_impact_medium_order(self, model):
+        impact = model.estimate_impact(
+            order_size=100_000,
+            adv=1_000_000,
+            price=100.0
+        )
+        assert impact.recommended_algo in ["IS", "VWAP"]
+
+    def test_estimate_impact_large_order(self, model):
+        impact = model.estimate_impact(
+            order_size=500_000,
+            adv=1_000_000,
+            price=100.0
+        )
+        assert impact.expected_impact_pct > 0.5
+        assert impact.recommended_algo in ["VWAP", "TWAP"]
+
+    def test_urgency_affects_impact(self, model):
+        normal = model.estimate_impact(1000, 100000, 100.0, urgency="normal")
+        high = model.estimate_impact(1000, 100000, 100.0, urgency="high")
+        low = model.estimate_impact(1000, 100000, 100.0, urgency="low")
+
+        assert high.expected_impact_pct > normal.expected_impact_pct
+        assert low.expected_impact_pct < normal.expected_impact_pct
+
+    def test_buy_vs_sell_slippage(self, model):
+        buy = model.estimate_impact(1000, 100000, 100.0, is_buy=True)
+        sell = model.estimate_impact(1000, 100000, 100.0, is_buy=False)
+
+        assert buy.expected_slippage > 0
+        assert sell.expected_slippage < 0
+
+    def test_optimal_horizon_small(self, model):
+        horizon = model.estimate_optimal_horizon(1000, 1_000_000)
+        assert horizon <= 30  # Quick execution
+
+    def test_optimal_horizon_large(self, model):
+        horizon = model.estimate_optimal_horizon(500_000, 1_000_000)
+        assert horizon >= 60  # Longer horizon
+
+
+class TestLiquidityRiskAnalyzer:
+    """Tests for LiquidityRiskAnalyzer"""
+
+    @pytest.fixture
+    def analyzer(self):
+        return LiquidityRiskAnalyzer(
+            spread_threshold_bps=50.0,
+            volume_threshold_pct=20.0
+        )
+
+    def test_init(self, analyzer):
+        assert analyzer.spread_threshold_bps == 50.0
+
+    def test_update_no_alert(self, analyzer):
+        alert = analyzer.update(10.0, 100000)
+        assert alert is None
+
+    def test_spread_warning(self, analyzer):
+        alert = analyzer.update(75.0, 100000)
+        assert alert is not None
+        assert alert["type"] == "spread_warning"
+
+    def test_spread_warning_severity(self, analyzer):
+        medium = analyzer.update(75.0, 100000)
+        high = analyzer.update(150.0, 100000)
+
+        assert medium["severity"] == "medium"
+        assert high["severity"] == "high"
+
+    def test_volume_warning(self, analyzer):
+        # Build baseline
+        for _ in range(25):
+            analyzer.update(10.0, 100000)
+
+        # Volume drop
+        alert = analyzer.update(10.0, 10000)  # 10% of average
+        assert alert is not None
+        assert alert["type"] == "volume_warning"
+
+    def test_liquidity_var(self, analyzer):
+        for i in range(20):
+            analyzer.update(10 + i * 2, 100000)
+
+        var = analyzer.get_liquidity_var(0.95)
+        assert var > 0
+
+    def test_liquidity_var_insufficient_data(self, analyzer):
+        analyzer.update(10.0, 100000)
+        assert analyzer.get_liquidity_var() == 0.0
+
+    def test_is_stressed_true(self, analyzer):
+        for _ in range(15):
+            analyzer.update(75.0, 100000)
+        assert analyzer.is_stressed()
+
+    def test_is_stressed_false(self, analyzer):
+        for _ in range(15):
+            analyzer.update(10.0, 100000)
+        assert not analyzer.is_stressed()
+
+    def test_get_recent_alerts(self, analyzer):
+        for _ in range(5):
+            analyzer.update(75.0, 100000)  # Generate alerts
+
+        alerts = analyzer.get_recent_alerts(3)
+        assert len(alerts) <= 3
+
+    def test_reset(self, analyzer):
+        analyzer.update(75.0, 100000)
+        analyzer.reset()
+        assert len(analyzer.spread_history) == 0
+        assert len(analyzer.alerts) == 0
+
+
+class TestExecutionAnalyzer:
+    """Tests for ExecutionAnalyzer"""
+
+    @pytest.fixture
+    def analyzer(self):
+        return ExecutionAnalyzer()
+
+    def test_analyze_good_execution(self, analyzer):
+        quality = analyzer.analyze_execution(
+            fill_price=100.01,
+            arrival_price=100.0,
+            order_size=1000,
+            vwap=100.02,
+            side="buy"
+        )
+        assert quality.slippage_bps < 0  # Beat VWAP
+        assert quality.quality_score == 100
+
+    def test_analyze_poor_execution(self, analyzer):
+        quality = analyzer.analyze_execution(
+            fill_price=101.0,
+            arrival_price=100.0,
+            order_size=1000,
+            vwap=100.2,
+            side="buy"
+        )
+        assert quality.slippage_bps > 50
+        assert quality.quality_score < 50
+
+    def test_sell_side_slippage(self, analyzer):
+        quality = analyzer.analyze_execution(
+            fill_price=99.90,
+            arrival_price=100.0,
+            order_size=1000,
+            vwap=99.95,
+            side="sell"
+        )
+        # Sold below VWAP = bad
+        assert quality.slippage_bps > 0
+
+    def test_average_quality(self, analyzer):
+        analyzer.analyze_execution(100.01, 100.0, 1000, 100.02, "buy")
+        analyzer.analyze_execution(100.05, 100.0, 1000, 100.02, "buy")
+
+        avg = analyzer.get_average_quality()
+        assert 0 <= avg <= 100
+
+    def test_average_slippage(self, analyzer):
+        analyzer.analyze_execution(100.01, 100.0, 1000, 100.02, "buy")
+        analyzer.analyze_execution(100.05, 100.0, 1000, 100.02, "buy")
+
+        slippage = analyzer.get_average_slippage()
+        # Should be mixed
+        assert isinstance(slippage, float)
+
+    def test_execution_stats(self, analyzer):
+        for i in range(10):
+            fill = 100.0 + (i % 3 - 1) * 0.02
+            analyzer.analyze_execution(fill, 100.0, 1000, 100.0, "buy")
+
+        stats = analyzer.get_execution_stats()
+        assert stats["count"] == 10
+        assert "beat_vwap_pct" in stats
+
+    def test_execution_stats_empty(self, analyzer):
+        stats = analyzer.get_execution_stats()
+        assert stats["count"] == 0
+
+    def test_reset(self, analyzer):
+        analyzer.analyze_execution(100.01, 100.0, 1000, 100.02, "buy")
+        analyzer.reset()
+        assert len(analyzer.executions) == 0
+
+
+class TestLiquidityAnalyzer:
+    """Tests for comprehensive LiquidityAnalyzer"""
+
+    @pytest.fixture
+    def analyzer(self):
+        return LiquidityAnalyzer(
+            volatility=0.02,
+            spread_window=50,
+            adv_period=20
+        )
+
+    def test_init(self, analyzer):
+        assert analyzer.spread_analyzer is not None
+        assert analyzer.impact_model is not None
+
+    def test_update(self, analyzer):
+        result = analyzer.update(99.95, 100.05, 100.0, 100000)
+
+        assert "spread" in result
+        assert "liquidity_score" in result
+        assert "adv" in result
+
+    def test_update_multiple(self, analyzer):
+        for i in range(30):
+            result = analyzer.update(99.95, 100.05, 100.0, 100000)
+
+        assert result["adv"] > 0
+        assert result["depth_estimate"] > 0
+
+    def test_liquidity_score_calculated(self, analyzer):
+        for _ in range(30):
+            analyzer.update(99.99, 100.01, 100.0, 1000000)
+
+        assert analyzer.last_score is not None
+        assert analyzer.last_score.score > 50  # Good liquidity
+
+    def test_estimate_impact(self, analyzer):
+        for _ in range(25):
+            analyzer.update(99.95, 100.05, 100.0, 100000)
+
+        impact = analyzer.estimate_impact(10000, 100.0)
+        assert impact.order_size == 10000
+        assert impact.expected_impact_pct > 0
+
+    def test_analyze_execution(self, analyzer):
+        quality = analyzer.analyze_execution(
+            fill_price=100.02,
+            arrival_price=100.0,
+            order_size=1000,
+            vwap=100.01
+        )
+        assert quality is not None
+        assert quality.quality_score >= 0
+
+    def test_summary(self, analyzer):
+        for _ in range(30):
+            analyzer.update(99.95, 100.05, 100.0, 100000)
+
+        summary = analyzer.get_summary()
+        assert "average_spread_bps" in summary
+        assert "liquidity_level" in summary
+        assert "execution_stats" in summary
+
+    def test_stress_detection(self, analyzer):
+        # Wide spreads = stress
+        for _ in range(30):
+            analyzer.update(99.0, 101.0, 100.0, 10000)
+
+        assert analyzer.risk_analyzer.is_stressed()
+
+    def test_reset(self, analyzer):
+        for _ in range(30):
+            analyzer.update(99.95, 100.05, 100.0, 100000)
+
+        analyzer.reset()
+        assert analyzer.last_score is None
+
+
+class TestLiquidityIntegration:
+    """Integration tests for liquidity analysis"""
+
+    def test_high_liquidity_scenario(self):
+        """Test high liquidity market conditions"""
         analyzer = LiquidityAnalyzer()
 
-        # Simulate market data stream
-        for i in range(50):
-            # Quote
-            spread = 0.03 + np.random.random() * 0.04
-            analyzer.add_quote(Quote(
-                "AAPL",
-                150.00 + np.random.random() * 0.5,
-                150.00 + np.random.random() * 0.5 + spread,
-                100 + int(np.random.random() * 100),
-                100 + int(np.random.random() * 100)
-            ))
+        # High liquidity: tight spreads, high volume
+        for _ in range(50):
+            analyzer.update(99.99, 100.01, 100.0, 5_000_000)
 
-            # Volume
-            analyzer.add_volume("AAPL", 5000000 + np.random.random() * 2000000)
+        summary = analyzer.get_summary()
+        assert summary["liquidity_level"] in ["very_high", "high"]
+        assert summary["average_spread_bps"] < 10
 
-        # Update order book
-        book = OrderBook(
-            symbol="AAPL",
-            bids=[
-                OrderBookLevel(149.95, 500),
-                OrderBookLevel(149.90, 1000),
-                OrderBookLevel(149.85, 2000)
-            ],
-            asks=[
-                OrderBookLevel(150.00, 600),
-                OrderBookLevel(150.05, 1200),
-                OrderBookLevel(150.10, 2500)
-            ]
-        )
-        analyzer.update_order_book(book)
-
-        # Get metrics
-        metrics = analyzer.get_liquidity_metrics("AAPL")
-        assert metrics.liquidity_score >= 0
-
-        # Estimate slippage
-        estimate = analyzer.estimate_slippage("AAPL", 1000, "buy")
-        assert estimate.slippage_bps >= 0
-
-        # Get optimal size
-        optimal = analyzer.optimal_order_size("AAPL", 500000, max_slippage_bps=20)
-        assert optimal["optimal_size"] > 0
-
-        # Generate execution schedule
-        schedule = analyzer.twap_schedule("AAPL", optimal["optimal_size"], 60, 5)
-        assert len(schedule) > 0
-
-    def test_multi_symbol_analysis(self):
-        """Test analyzing multiple symbols."""
+    def test_low_liquidity_scenario(self):
+        """Test low liquidity market conditions"""
         analyzer = LiquidityAnalyzer()
 
-        symbols = ["AAPL", "GOOGL", "MSFT", "AMZN"]
+        # Low liquidity: wide spreads, low volume
+        for _ in range(50):
+            analyzer.update(99.0, 101.0, 100.0, 10_000)
 
-        for symbol in symbols:
-            for _ in range(20):
-                spread = 0.02 + np.random.random() * 0.08
-                price = 100 + np.random.random() * 100
-                analyzer.add_quote(Quote(
-                    symbol,
-                    price,
-                    price + spread,
-                    100,
-                    100
-                ))
-                analyzer.add_volume(symbol, 1000000 + np.random.random() * 5000000)
+        summary = analyzer.get_summary()
+        assert summary["liquidity_level"] in ["low", "very_low"]
+        assert summary["average_spread_bps"] > 100
 
-        # Compare liquidity
-        comparison = analyzer.compare_liquidity(symbols)
-
-        assert len(comparison) == 4
-        # Should be sorted by liquidity score
-        scores = [c["liquidity_score"] for c in comparison]
-        assert scores == sorted(scores, reverse=True)
-
-    def test_execution_cost_analysis(self):
-        """Test execution cost analysis for portfolio."""
+    def test_liquidity_deterioration(self):
+        """Test detecting liquidity deterioration"""
         analyzer = LiquidityAnalyzer()
 
-        # Set up data for multiple symbols
-        symbols_data = {
-            "AAPL": (150.00, 0.02, 50000000),   # Liquid
-            "MSFT": (380.00, 0.03, 30000000),   # Liquid
-            "SMALL": (25.00, 0.20, 100000),      # Less liquid
-        }
+        # Good liquidity first
+        for _ in range(20):
+            analyzer.update(99.99, 100.01, 100.0, 1_000_000)
 
-        for symbol, (price, spread_pct, volume) in symbols_data.items():
-            spread = price * spread_pct
-            for _ in range(10):
-                analyzer.add_quote(Quote(symbol, price, price + spread, 100, 100))
-                analyzer.add_volume(symbol, volume)
+        # Capture the spread during transition
+        widening_detected = False
+        for _ in range(10):
+            analyzer.update(99.50, 100.50, 100.0, 100_000)
+            if analyzer.spread_analyzer.is_spread_widening():
+                widening_detected = True
+                break
 
-        # Analyze execution costs for a portfolio trade
-        portfolio_trades = {
-            "AAPL": 100000,   # $100k
-            "MSFT": 100000,   # $100k
-            "SMALL": 100000,  # $100k
-        }
+        # Also check that average spread is now much higher
+        avg_spread = analyzer.spread_analyzer.get_average_spread()
+        assert avg_spread > 50 or widening_detected  # Spread has worsened significantly
 
-        total_cost_bps = 0
-        for symbol, value in portfolio_trades.items():
-            estimate = analyzer.estimate_slippage(
-                symbol,
-                value / symbols_data[symbol][0],  # Convert to shares
-                "buy"
-            )
-            total_cost_bps += estimate.slippage_bps
+    def test_impact_estimation_accuracy(self):
+        """Test impact estimation scales with order size"""
+        analyzer = LiquidityAnalyzer()
 
-        # Small cap should have higher slippage
-        small_estimate = analyzer.estimate_slippage(
-            "SMALL",
-            portfolio_trades["SMALL"] / symbols_data["SMALL"][0],
-            "buy"
-        )
-        aapl_estimate = analyzer.estimate_slippage(
-            "AAPL",
-            portfolio_trades["AAPL"] / symbols_data["AAPL"][0],
-            "buy"
-        )
+        for _ in range(30):
+            analyzer.update(99.95, 100.05, 100.0, 1_000_000)
 
-        # Less liquid stock should have higher slippage
-        assert small_estimate.slippage_bps > aapl_estimate.slippage_bps
+        small = analyzer.estimate_impact(1000, 100.0)
+        large = analyzer.estimate_impact(500000, 100.0)
+
+        assert large.expected_impact_pct > small.expected_impact_pct
+        assert large.recommended_algo != small.recommended_algo
+
+
+class TestLiquidityEdgeCases:
+    """Edge case tests"""
+
+    def test_zero_volume(self):
+        analyzer = LiquidityAnalyzer()
+        result = analyzer.update(99.95, 100.05, 100.0, 0)
+        assert "liquidity_score" in result
+
+    def test_zero_spread(self):
+        analyzer = LiquidityAnalyzer()
+        result = analyzer.update(100.0, 100.0, 100.0, 10000)
+        assert result["spread"]["spread_bps"] == 0
+
+    def test_negative_spread_handled(self):
+        # Crossed market (invalid but should handle)
+        analyzer = LiquidityAnalyzer()
+        result = analyzer.update(100.05, 99.95, 100.0, 10000)
+        assert "spread" in result
+
+    def test_very_high_volume(self):
+        analyzer = LiquidityAnalyzer()
+        result = analyzer.update(99.95, 100.05, 100.0, 10**9)
+        assert result["liquidity_level"] == "very_high"
+
+    def test_impact_with_zero_adv(self):
+        analyzer = LiquidityAnalyzer()
+        # No updates yet, ADV is 0
+        impact = analyzer.estimate_impact(10000, 100.0)
+        assert impact is not None
