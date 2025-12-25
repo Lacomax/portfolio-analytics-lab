@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 33 efficient trading tools.
+Model Context Protocol server with 34 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -65,6 +65,7 @@ from src.options import OptionsAnalyzer, OptionType, BlackScholes
 from src.calendar import EventCalendar, EventType, EventImpact, CalendarConfig
 from src.stress import StressTester, StressTestConfig, HistoricalScenario, HypotheticalScenario
 from src.pairs import PairTrader, PairConfig, SignalType
+from src.news import NewsAnalyzer, MarketIntelligence
 
 logger = logging.getLogger(__name__)
 
@@ -305,7 +306,10 @@ class TradingMCPServer:
             )
         )
 
-        logger.info(f"TradingMCPServer initialized with 33 tools (paper={paper_trading})")
+        # News Analyzer for market intelligence
+        self.news_analyzer = NewsAnalyzer()
+
+        logger.info(f"TradingMCPServer initialized with 34 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -1068,6 +1072,22 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol1", "symbol2", "prices1", "prices2"]
+                }
+            },
+            # News Intelligence
+            {
+                "name": "get_news_intelligence",
+                "description": "Get AI-powered market intelligence from news analysis. Returns overall sentiment, sector breakdown, trading catalysts, themes, and actionable symbols. Use for understanding market mood before trading.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Specific symbols to analyze (optional - defaults to market-wide)"
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -5562,6 +5582,120 @@ class TradingMCPServer:
         }
 
     # =========================================================================
+    # TOOL 34: get_news_intelligence
+    # =========================================================================
+
+    async def get_news_intelligence(
+        self,
+        symbols: Optional[List[str]] = None
+    ) -> Dict:
+        """
+        Get AI-powered market intelligence from news analysis.
+
+        Analyzes recent news to determine overall market sentiment,
+        sector-specific sentiment, trading catalysts, key themes,
+        and actionable symbols.
+
+        Args:
+            symbols: Specific symbols to focus on (optional)
+
+        Returns:
+            Dict with overall sentiment, sectors, catalysts, themes, and risks
+        """
+        try:
+            # Get market intelligence from news analyzer
+            intel = await self.news_analyzer.get_quick_intelligence(symbols=symbols)
+
+            # Map direction to trading action
+            direction_to_action = {
+                "strongly_bullish": "AGGRESSIVE_LONG",
+                "bullish": "FAVOR_LONG",
+                "neutral": "NEUTRAL",
+                "bearish": "FAVOR_SHORT",
+                "strongly_bearish": "AGGRESSIVE_SHORT"
+            }
+
+            action = direction_to_action.get(intel.overall_sentiment.value, "NEUTRAL")
+
+            # Generate trading recommendations based on sentiment
+            recommendations = []
+
+            if intel.overall_sentiment.value in ["strongly_bullish", "bullish"]:
+                recommendations.append("Market sentiment is positive - favor long positions")
+                if intel.actionable_symbols:
+                    recommendations.append(f"Focus on: {', '.join(intel.actionable_symbols[:5])}")
+            elif intel.overall_sentiment.value in ["strongly_bearish", "bearish"]:
+                recommendations.append("Market sentiment is negative - reduce exposure or short")
+                if intel.risk_factors:
+                    recommendations.append(f"Key risks: {', '.join(intel.risk_factors[:2])}")
+            else:
+                recommendations.append("Mixed sentiment - be selective and use tight stops")
+
+            if intel.catalysts:
+                catalyst_symbols = list(set(c.symbol for c in intel.catalysts[:3]))
+                if catalyst_symbols:
+                    recommendations.append(f"Watch catalysts for: {', '.join(catalyst_symbols)}")
+
+            return {
+                "timestamp": datetime.now().isoformat(),
+
+                # Overall market mood
+                "overall": {
+                    "sentiment": intel.overall_sentiment.value,
+                    "action": action,
+                    "confidence": "high" if intel.overall_sentiment.value in ["strongly_bullish", "strongly_bearish"] else "moderate"
+                },
+
+                # Sector breakdown (top 5)
+                "sectors": [
+                    {
+                        "name": s.sector,
+                        "sentiment": s.sentiment.value,
+                        "confidence": round(s.confidence, 2),
+                        "drivers": s.key_drivers[:3]
+                    }
+                    for s in intel.sector_breakdown[:5]
+                ],
+
+                # Trading catalysts
+                "catalysts": [
+                    {
+                        "symbol": c.symbol,
+                        "type": c.catalyst_type,
+                        "impact": c.expected_impact.value,
+                        "timeframe": c.timeframe,
+                        "description": c.description[:100]
+                    }
+                    for c in intel.catalysts[:5]
+                ],
+
+                # Key themes
+                "themes": intel.key_themes[:5],
+
+                # Risk factors
+                "risks": intel.risk_factors[:3],
+
+                # Actionable symbols
+                "actionable_symbols": intel.actionable_symbols[:10],
+
+                # Recommendations
+                "recommendations": recommendations
+            }
+        except Exception as e:
+            logger.error(f"Error in get_news_intelligence: {e}")
+            return {
+                "timestamp": datetime.now().isoformat(),
+                "overall": {"sentiment": "neutral", "action": "NEUTRAL", "confidence": "low"},
+                "sectors": [],
+                "catalysts": [],
+                "themes": [],
+                "risks": [],
+                "actionable_symbols": [],
+                "recommendations": ["Unable to fetch news - proceed with caution"],
+                "error": str(e)
+            }
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -5682,7 +5816,9 @@ class TradingMCPServer:
             # Stress testing
             "run_stress_test": self.run_stress_test,
             # Pair trading
-            "get_pair_analysis": self.get_pair_analysis
+            "get_pair_analysis": self.get_pair_analysis,
+            # News intelligence
+            "get_news_intelligence": self.get_news_intelligence
         }
 
         if tool_name not in tool_map:

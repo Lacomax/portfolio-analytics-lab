@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 33 tools
+│   ├── mcp_server/       # MCP server with 34 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (33 Tools)
+## MCP Tools (34 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -257,6 +257,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_pair_analysis(symbol1, symbol2, prices1, prices2)` | Cointegration test, hedge ratio, z-score, mean-reversion signals | HIGH - market-neutral strategies |
+
+### News Intelligence Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_news_intelligence(symbols)` | AI-powered news analysis: sentiment, sectors, catalysts, actionable symbols | HIGH - market mood awareness |
 
 ## Strategy Ensemble System (NEW)
 
@@ -725,7 +730,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 33 MCP tools for Claude |
+| `src/mcp_server/server.py` | 34 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -782,6 +787,14 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.24.0 (2025-12-25): News Intelligence
+  - Added get_news_intelligence MCP tool for market sentiment
+  - Overall market mood (strongly_bullish to strongly_bearish)
+  - Sector-by-sector sentiment breakdown
+  - Trading catalysts (earnings, product launches, regulatory)
+  - Key market themes and risk factors
+  - Actionable symbols based on news analysis
+  - Added get_news_intelligence MCP tool (34 tools total)
 - v2.23.0 (2025-12-25): Pair Trading Analysis
   - Added get_pair_analysis MCP tool for statistical arbitrage
   - Cointegration testing (Augmented Dickey-Fuller)
