@@ -1293,6 +1293,66 @@ class TradingMCPServer:
         else:
             return "HOLD"
 
+    async def _get_price_data(self, symbol: str, days: int = 60) -> Optional[pd.DataFrame]:
+        """
+        Get historical price data for a symbol.
+
+        Returns DataFrame with columns: open, high, low, close, volume
+        Indexed by datetime.
+        """
+        try:
+            # In production, this would call the broker API for real data
+            if self.broker_client:
+                try:
+                    # Real broker integration would go here
+                    pass
+                except Exception as e:
+                    logger.warning(f"Error fetching historical data for {symbol}: {e}")
+
+            # Generate simulated historical data for testing
+            return self._generate_historical_data(symbol, days)
+
+        except Exception as e:
+            logger.error(f"Error getting price data for {symbol}: {e}")
+            return None
+
+    def _generate_historical_data(self, symbol: str, days: int = 60) -> pd.DataFrame:
+        """Generate simulated historical price data for testing."""
+        base_prices = {
+            "SPY": 480.0, "QQQ": 420.0, "IWM": 220.0,
+            "AAPL": 190.0, "MSFT": 380.0, "GOOGL": 140.0,
+            "NVDA": 500.0, "AMD": 140.0, "TSLA": 250.0,
+            "META": 350.0, "AMZN": 180.0, "NFLX": 500.0,
+        }
+        base_price = base_prices.get(symbol, 100.0)
+
+        # Generate date index
+        end_date = datetime.now()
+        dates = pd.date_range(end=end_date, periods=days, freq='D')
+
+        # Generate random walk prices
+        np.random.seed(hash(symbol) % (2**32))
+        returns = np.random.normal(0.0002, 0.015, days)  # Small positive drift
+        prices = base_price * np.exp(np.cumsum(returns))
+
+        # Generate OHLC
+        daily_range = np.random.uniform(0.005, 0.02, days)
+        opens = prices * (1 + np.random.uniform(-0.005, 0.005, days))
+        highs = prices * (1 + daily_range)
+        lows = prices * (1 - daily_range)
+        closes = prices
+        volumes = np.random.randint(1000000, 50000000, days)
+
+        df = pd.DataFrame({
+            'open': opens,
+            'high': highs,
+            'low': lows,
+            'close': closes,
+            'volume': volumes
+        }, index=dates)
+
+        return df
+
     # =========================================================================
     # TOOL 3: find_similar_historical_setups
     # =========================================================================
