@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 14 efficient trading tools.
+Model Context Protocol server with 15 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -48,6 +48,7 @@ from src.ensemble import (
 from src.risk import RiskMonitor, Position as RiskPosition, RiskConfig
 from src.regime.detector import RegimeDetector, TrendRegime, VolatilityRegime, MarketPhase
 from src.sizing.sizer import PositionSizer, SizingMethod
+from src.timeframe import MultiTimeframeAnalyzer, resample_to_timeframe
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,14 @@ class TradingMCPServer:
             portfolio_value=self.portfolio_value
         )
 
-        logger.info(f"TradingMCPServer initialized with ensemble + scanner + regime + sizer (paper={paper_trading})")
+        # Multi-Timeframe Analyzer for trend confirmation
+        self.mtf_analyzer = MultiTimeframeAnalyzer(
+            fast_ma_period=20,
+            slow_ma_period=50,
+            min_alignment_score=0.6
+        )
+
+        logger.info(f"TradingMCPServer initialized with 15 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -451,6 +459,26 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol", "price"]
+                }
+            },
+            # Multi-Timeframe Analysis
+            {
+                "name": "get_timeframe_alignment",
+                "description": "Analyze trend alignment across multiple timeframes (5m, 15m, 1h, daily). Higher timeframes set the trend, lower timeframes provide entries. Returns alignment score and trade filter recommendation.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "intended_direction": {
+                            "type": "string",
+                            "enum": ["LONG", "SHORT"],
+                            "description": "Intended trade direction to check alignment for (optional)"
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -1715,6 +1743,98 @@ class TradingMCPServer:
         }
 
     # =========================================================================
+    # TOOL 15: get_timeframe_alignment
+    # =========================================================================
+
+    async def get_timeframe_alignment(
+        self,
+        symbol: str,
+        intended_direction: Optional[str] = None
+    ) -> Dict:
+        """
+        Analyze trend alignment across multiple timeframes.
+
+        Concept: Higher timeframes set the trend direction.
+        - Trade LONG only when higher timeframes are also bullish
+        - Trade SHORT only when higher timeframes are also bearish
+        - Avoid when timeframes conflict
+
+        Args:
+            symbol: Symbol to analyze
+            intended_direction: Optional "LONG" or "SHORT" to check alignment
+
+        Returns:
+            Dict with alignment analysis and trade filter
+        """
+        # Get 5-minute data (primary timeframe)
+        df_5m = await self._get_ensemble_data(symbol)
+
+        if df_5m is None or len(df_5m) < 100:
+            return {
+                "error": "Insufficient data for multi-timeframe analysis",
+                "symbol": symbol
+            }
+
+        # Resample to higher timeframes
+        try:
+            df_15m = resample_to_timeframe(df_5m, "15m")
+            df_1h = resample_to_timeframe(df_5m, "1h")
+
+            # For daily, we'd ideally fetch actual daily data
+            # For now, approximate from 5m data
+            df_daily = resample_to_timeframe(df_5m, "daily")
+        except Exception as e:
+            logger.warning(f"Resampling error: {e}")
+            df_15m = None
+            df_1h = None
+            df_daily = None
+
+        # Run multi-timeframe analysis
+        alignment = self.mtf_analyzer.analyze(
+            symbol=symbol,
+            data_5m=df_5m,
+            data_15m=df_15m,
+            data_1h=df_1h,
+            data_daily=df_daily
+        )
+
+        result = {
+            "symbol": symbol,
+            "direction": alignment.direction,
+            "alignment_score": round(alignment.score * 100, 0),
+            "confidence": round(alignment.confidence * 100, 0),
+            "aligned_timeframes": f"{alignment.aligned_count}/{alignment.total_count}",
+            "recommendation": alignment.recommendation,
+            "timeframes": {}
+        }
+
+        # Add timeframe details
+        for tf_name, tf_trend in alignment.timeframes.items():
+            result["timeframes"][tf_name] = {
+                "trend": tf_trend.trend.value,
+                "strength": round(tf_trend.strength * 100, 0),
+                "momentum": tf_trend.momentum,
+                "position": tf_trend.support_resistance
+            }
+
+        # Add warnings if any
+        if alignment.warnings:
+            result["warnings"] = alignment.warnings
+
+        # If intended direction provided, add trade filter
+        if intended_direction:
+            filter_result = self.mtf_analyzer.get_trade_filter(
+                intended_direction, alignment
+            )
+            result["trade_filter"] = {
+                "action": filter_result["action"],
+                "reason": filter_result["reason"],
+                "size_adjustment": round(filter_result["size_adjustment"] * 100, 0)
+            }
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1797,7 +1917,9 @@ class TradingMCPServer:
             # Market regime detection
             "get_market_regime": self.get_market_regime,
             # Position sizing
-            "calculate_position_size": self.calculate_position_size
+            "calculate_position_size": self.calculate_position_size,
+            # Multi-timeframe analysis
+            "get_timeframe_alignment": self.get_timeframe_alignment
         }
 
         if tool_name not in tool_map:

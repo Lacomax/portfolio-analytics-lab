@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 14 tools
+│   ├── mcp_server/       # MCP server with 15 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -23,6 +23,8 @@ tradebot/
 │   │   ├── strategy_ensemble.py  # Aggregates 7 strategies
 │   │   ├── scanner.py    # Multi-symbol opportunity scanner
 │   │   └── backtester.py # Ensemble backtester
+│   ├── timeframe/        # Multi-timeframe analysis
+│   │   └── analyzer.py   # Trend alignment across timeframes
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
@@ -121,7 +123,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (14 Tools)
+## MCP Tools (15 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -156,6 +158,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `calculate_position_size(symbol, price, ...)` | Kelly/ATR/volatility position sizing | HIGH - optimal shares to buy |
+
+### Multi-Timeframe Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_timeframe_alignment(symbol, direction)` | Check trend alignment across 5m/15m/1h/daily | HIGH - prevents counter-trend entries |
 
 ## Strategy Ensemble System (NEW)
 
@@ -210,6 +217,28 @@ Identifies current market state to select optimal strategies:
 2. Match strategies to current regime (tool provides recommendations)
 3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
 4. Reduce position size in HIGH/EXTREME volatility
+
+## Multi-Timeframe Analysis
+
+Confirms trades by checking trend alignment across multiple timeframes:
+
+**Timeframes Analyzed:**
+- `5m` - Short-term momentum (weight: 15%)
+- `15m` - Intraday trend (weight: 20%)
+- `1h` - Medium-term direction (weight: 30%)
+- `daily` - Major trend (weight: 35%)
+
+**Trade Filter Actions:**
+- `PROCEED` (score ≥ 70) - Timeframes aligned, full position size
+- `CAUTION` (score 40-70) - Mixed signals, reduce position 50%
+- `AVOID` (score < 40) - Conflicting timeframes, skip trade
+
+**Best Practices:**
+1. Always check timeframe alignment BEFORE entering trades
+2. Never go long if daily is bearish with high conviction
+3. Never go short if daily is bullish with high conviction
+4. Use size_adjustment to scale position based on alignment
+5. Higher timeframes have more weight - respect the daily trend
 
 ## Position Sizing System
 
@@ -273,13 +302,14 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 14 MCP tools for Claude |
+| `src/mcp_server/server.py` | 15 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
 | `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
 | `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
 | `src/ensemble/backtester.py` | Ensemble validation backtester |
+| `src/timeframe/analyzer.py` | Multi-timeframe trend alignment |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -317,6 +347,12 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.6.0 (2025-12-25): Multi-Timeframe Analysis
+  - Added MultiTimeframeAnalyzer for trend confirmation across timeframes
+  - Analyzes 5m, 15m, 1h, daily with weighted alignment scoring
+  - Trade filter: PROCEED/CAUTION/AVOID based on alignment score
+  - Position size adjustment based on timeframe agreement
+  - Added get_timeframe_alignment MCP tool (15 tools total)
 - v2.5.0 (2025-12-25): Position Sizing System
   - Added Kelly Criterion position sizing (full and half-Kelly)
   - Fixed fractional, ATR-based, and volatility targeting methods
