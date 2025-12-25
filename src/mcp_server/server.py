@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 32 efficient trading tools.
+Model Context Protocol server with 33 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -64,6 +64,7 @@ from src.liquidity import LiquidityAnalyzer, LiquidityLevel
 from src.options import OptionsAnalyzer, OptionType, BlackScholes
 from src.calendar import EventCalendar, EventType, EventImpact, CalendarConfig
 from src.stress import StressTester, StressTestConfig, HistoricalScenario, HypotheticalScenario
+from src.pairs import PairTrader, PairConfig, SignalType
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +293,19 @@ class TradingMCPServer:
             )
         )
 
-        logger.info(f"TradingMCPServer initialized with 32 tools (paper={paper_trading})")
+        # Pair Trader for statistical arbitrage
+        self.pair_trader = PairTrader(
+            config=PairConfig(
+                entry_z_score=2.0,
+                exit_z_score=0.5,
+                stop_loss_z_score=4.0,
+                cointegration_threshold=0.05,
+                min_correlation=0.5,
+                max_half_life=30.0
+            )
+        )
+
+        logger.info(f"TradingMCPServer initialized with 33 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -1026,6 +1039,35 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["portfolio"]
+                }
+            },
+            # Pair Trading Analysis
+            {
+                "name": "get_pair_analysis",
+                "description": "Analyze a pair of assets for statistical arbitrage. Tests cointegration, calculates hedge ratio, z-score, and generates mean-reversion signals. Essential for market-neutral strategies.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol1": {
+                            "type": "string",
+                            "description": "First symbol (e.g., 'AAPL')"
+                        },
+                        "symbol2": {
+                            "type": "string",
+                            "description": "Second symbol (e.g., 'MSFT')"
+                        },
+                        "prices1": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "Price history for symbol1 (at least 60 points)"
+                        },
+                        "prices2": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "Price history for symbol2 (at least 60 points)"
+                        }
+                    },
+                    "required": ["symbol1", "symbol2", "prices1", "prices2"]
                 }
             }
         ]
@@ -5372,6 +5414,154 @@ class TradingMCPServer:
         return recommendations
 
     # =========================================================================
+    # TOOL 33: get_pair_analysis
+    # =========================================================================
+
+    async def get_pair_analysis(
+        self,
+        symbol1: str,
+        symbol2: str,
+        prices1: List[float],
+        prices2: List[float]
+    ) -> Dict:
+        """
+        Analyze a pair of assets for statistical arbitrage trading.
+
+        Tests cointegration between two price series, calculates hedge ratio,
+        spread z-score, half-life, and generates mean-reversion trading signals.
+
+        Args:
+            symbol1: First symbol
+            symbol2: Second symbol
+            prices1: Price history for symbol1 (at least 60 points)
+            prices2: Price history for symbol2 (at least 60 points)
+
+        Returns:
+            Dict with cointegration test, spread stats, and trading signal
+        """
+        import numpy as np
+
+        # Update prices in pair trader
+        for price in prices1:
+            self.pair_trader.update_price(symbol1, price)
+        for price in prices2:
+            self.pair_trader.update_price(symbol2, price)
+
+        # Test cointegration
+        coint_result = self.pair_trader.test_cointegration(symbol1, symbol2)
+
+        # Calculate spread statistics
+        spread_stats = self.pair_trader.calculate_spread(
+            symbol1, symbol2, coint_result.hedge_ratio
+        )
+
+        # Add the pair and generate signal
+        pair = self.pair_trader.add_pair(symbol1, symbol2, run_cointegration=False)
+        pair.cointegration = coint_result
+        signal = self.pair_trader.generate_signal(symbol1, symbol2, coint_result.hedge_ratio)
+
+        # Calculate correlation
+        min_len = min(len(prices1), len(prices2))
+        if min_len >= 20:
+            p1 = np.array(prices1[-min_len:])
+            p2 = np.array(prices2[-min_len:])
+            correlation = float(np.corrcoef(p1, p2)[0, 1])
+        else:
+            correlation = 0.0
+
+        # Determine trading action
+        if signal.signal_type == SignalType.LONG_SPREAD:
+            action = "LONG_SPREAD"
+            trade_instruction = f"BUY {symbol1}, SHORT {symbol2}"
+            trade_rationale = "Spread is too low, expect mean reversion upward"
+        elif signal.signal_type == SignalType.SHORT_SPREAD:
+            action = "SHORT_SPREAD"
+            trade_instruction = f"SHORT {symbol1}, BUY {symbol2}"
+            trade_rationale = "Spread is too high, expect mean reversion downward"
+        elif signal.signal_type in [SignalType.EXIT_LONG, SignalType.EXIT_SHORT]:
+            action = "EXIT"
+            trade_instruction = "Close pair position"
+            trade_rationale = signal.reason
+        else:
+            action = "NO_SIGNAL"
+            trade_instruction = "Wait for entry opportunity"
+            trade_rationale = "Z-score within normal range"
+
+        # Generate recommendations
+        recommendations = []
+        if coint_result.is_cointegrated:
+            if coint_result.confidence == "high":
+                recommendations.append("Strong cointegration - ideal for pair trading")
+            else:
+                recommendations.append("Moderate cointegration - proceed with caution")
+
+            if coint_result.half_life and coint_result.half_life < 10:
+                recommendations.append(f"Fast mean reversion (half-life {coint_result.half_life:.1f} days)")
+            elif coint_result.half_life and coint_result.half_life > 30:
+                recommendations.append(f"Slow mean reversion (half-life {coint_result.half_life:.1f} days) - may tie up capital")
+        else:
+            recommendations.append("NOT cointegrated - avoid pair trading")
+            recommendations.append("Consider looking for alternative pairs")
+
+        if abs(spread_stats.z_score) > 3:
+            recommendations.append(f"Extreme z-score ({spread_stats.z_score:.2f}) - high conviction entry")
+        elif abs(spread_stats.z_score) > 2:
+            recommendations.append(f"Good entry opportunity (z-score {spread_stats.z_score:.2f})")
+
+        return {
+            "timestamp": datetime.now().isoformat(),
+
+            # Pair summary
+            "pair": {
+                "symbol1": symbol1,
+                "symbol2": symbol2,
+                "correlation": round(correlation, 4),
+                "hedge_ratio": round(coint_result.hedge_ratio, 4),
+                "data_points": min_len
+            },
+
+            # Cointegration test
+            "cointegration": {
+                "is_cointegrated": coint_result.is_cointegrated,
+                "p_value": round(coint_result.p_value, 6),
+                "test_statistic": round(coint_result.test_statistic, 4),
+                "confidence": coint_result.confidence,
+                "half_life_days": round(coint_result.half_life, 2) if coint_result.half_life else None,
+                "critical_values": coint_result.critical_values
+            },
+
+            # Current spread status
+            "spread": {
+                "current": round(spread_stats.current_spread, 4),
+                "mean": round(spread_stats.mean, 4),
+                "std": round(spread_stats.std, 4),
+                "z_score": round(spread_stats.z_score, 4),
+                "percentile": round(spread_stats.percentile, 2)
+            },
+
+            # Trading signal
+            "signal": {
+                "action": action,
+                "signal_type": signal.signal_type.value,
+                "strength": round(signal.strength, 2),
+                "trade_instruction": trade_instruction,
+                "rationale": trade_rationale,
+                "entry_z_threshold": 2.0,
+                "exit_z_threshold": 0.5,
+                "stop_z_threshold": 4.0
+            },
+
+            # Position sizing suggestion
+            "position_sizing": {
+                "ratio": f"1:{round(coint_result.hedge_ratio, 2)}",
+                "example": f"100 shares {symbol1} : {round(100 * coint_result.hedge_ratio)} shares {symbol2}"
+            },
+
+            # Recommendations
+            "recommendations": recommendations
+        }
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -5490,7 +5680,9 @@ class TradingMCPServer:
             # Event calendar
             "get_event_calendar": self.get_event_calendar,
             # Stress testing
-            "run_stress_test": self.run_stress_test
+            "run_stress_test": self.run_stress_test,
+            # Pair trading
+            "get_pair_analysis": self.get_pair_analysis
         }
 
         if tool_name not in tool_map:
