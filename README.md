@@ -953,7 +953,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 36+ professional modules and 3364+ tests
+**v2.1.0** - Quantitative Trading Suite with 37+ professional modules and 3444+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
