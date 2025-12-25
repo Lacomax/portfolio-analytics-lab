@@ -937,6 +937,7 @@ Para problemas o preguntas:
 | **Correlation Analysis** | Cross-asset correlation, rolling correlation, diversification scoring | 65 |
 | **Seasonality Analysis** | Day-of-week, month-of-year, holiday effects, turn-of-month patterns | 42 |
 | **Factor Model** | Fama-French 3/5-factor, risk attribution, portfolio optimization | 65 |
+| **Order Flow Analysis** | Volume profile, delta analysis, order book imbalance, footprint charts | 81 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
@@ -950,7 +951,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 33+ professional modules and 3028+ tests
+**v2.1.0** - Quantitative Trading Suite with 34+ professional modules and 3109+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
