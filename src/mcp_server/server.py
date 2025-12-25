@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 20 efficient trading tools.
+Model Context Protocol server with 21 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -198,7 +198,7 @@ class TradingMCPServer:
             min_pattern_bars=10
         )
 
-        logger.info(f"TradingMCPServer initialized with 20 tools (paper={paper_trading})")
+        logger.info(f"TradingMCPServer initialized with 21 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -648,6 +648,32 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Trade Quality Score - Composite analysis
+            {
+                "name": "get_trade_quality_score",
+                "description": "Get a comprehensive trade quality score (0-100) combining ALL analysis: ensemble signal, regime fit, volatility, timeframe alignment, support/resistance positioning, and chart patterns. Returns a single actionable score with recommendation (TRADE/REDUCE/SKIP), suggested entry/stop/target, and optimal position size. Use this ONE tool instead of calling 6+ individual tools for each trade decision.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "direction": {
+                            "type": "string",
+                            "enum": ["LONG", "SHORT"],
+                            "description": "Intended trade direction"
+                        },
+                        "existing_positions": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Symbols already in portfolio (for correlation check)",
+                            "default": []
+                        }
+                    },
+                    "required": ["symbol", "direction"]
                 }
             }
         ]
@@ -2693,6 +2719,319 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 21: get_trade_quality_score
+    # =========================================================================
+
+    async def get_trade_quality_score(
+        self,
+        symbol: str,
+        direction: str,
+        existing_positions: Optional[List[str]] = None
+    ) -> Dict:
+        """
+        Get comprehensive trade quality score combining all analysis.
+
+        This is the MASTER tool that runs all checks and returns:
+        - Overall quality score (0-100)
+        - Component scores for each factor
+        - Final recommendation (TRADE/REDUCE/SKIP)
+        - Suggested entry, stop, target
+        - Optimal position size
+
+        Args:
+            symbol: Symbol to analyze
+            direction: LONG or SHORT
+            existing_positions: Current portfolio symbols
+
+        Returns:
+            Dict with score, recommendation, and trade parameters
+        """
+        symbol = symbol.upper()
+        direction = direction.upper()
+        existing_positions = existing_positions or []
+
+        result = {
+            "symbol": symbol,
+            "direction": direction,
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "components": {},
+            "quality_score": 0,
+            "recommendation": "SKIP",
+            "trade_params": {}
+        }
+
+        # Get market data
+        try:
+            df = await self._get_ensemble_data(symbol)
+        except Exception as e:
+            result["error"] = f"Failed to get data: {str(e)}"
+            return result
+
+        if df is None or len(df) < 50:
+            result["error"] = "Insufficient data for analysis"
+            return result
+
+        current_price = df['close'].iloc[-1]
+        result["current_price"] = round(current_price, 2)
+
+        scores = {}
+        weights = {
+            "ensemble": 25,      # 25% weight
+            "regime": 15,        # 15% weight
+            "volatility": 10,    # 10% weight
+            "timeframe": 20,     # 20% weight
+            "levels": 15,        # 15% weight
+            "patterns": 10,      # 10% weight
+            "correlation": 5     # 5% weight
+        }
+
+        # 1. ENSEMBLE SIGNAL (25%)
+        try:
+            ensemble_result = await self.get_ensemble_signal(symbol)
+            if "error" not in ensemble_result:
+                ensemble_dir = ensemble_result.get("direction", "NEUTRAL")
+                confidence = ensemble_result.get("confidence", 50)
+                consensus = ensemble_result.get("consensus_score", 50)
+
+                # Score: direction match + confidence + consensus
+                if (direction == "LONG" and ensemble_dir == "LONG") or \
+                   (direction == "SHORT" and ensemble_dir == "SHORT"):
+                    dir_score = 40
+                elif ensemble_dir == "NEUTRAL":
+                    dir_score = 20
+                else:
+                    dir_score = 0
+
+                scores["ensemble"] = min(100, dir_score + confidence * 0.3 + consensus * 0.3)
+                result["components"]["ensemble"] = {
+                    "score": round(scores["ensemble"], 1),
+                    "signal": ensemble_dir,
+                    "confidence": confidence,
+                    "consensus": consensus
+                }
+            else:
+                scores["ensemble"] = 50
+        except Exception:
+            scores["ensemble"] = 50
+
+        # 2. MARKET REGIME (15%)
+        try:
+            regime_result = await self.get_market_regime(symbol)
+            if "error" not in regime_result:
+                trend = regime_result.get("trend", {}).get("regime", "SIDEWAYS")
+                vol_regime = regime_result.get("volatility", {}).get("regime", "NORMAL")
+
+                # Score trend alignment
+                if direction == "LONG":
+                    if trend in ["STRONG_BULLISH", "BULLISH"]:
+                        trend_score = 100
+                    elif trend == "SIDEWAYS":
+                        trend_score = 50
+                    else:
+                        trend_score = 20
+                else:  # SHORT
+                    if trend in ["STRONG_BEARISH", "BEARISH"]:
+                        trend_score = 100
+                    elif trend == "SIDEWAYS":
+                        trend_score = 50
+                    else:
+                        trend_score = 20
+
+                # Penalize extreme volatility
+                vol_penalty = {"LOW": 0, "NORMAL": 0, "HIGH": 15, "EXTREME": 30}.get(vol_regime, 0)
+                scores["regime"] = max(0, trend_score - vol_penalty)
+                result["components"]["regime"] = {
+                    "score": round(scores["regime"], 1),
+                    "trend": trend,
+                    "volatility": vol_regime
+                }
+            else:
+                scores["regime"] = 50
+        except Exception:
+            scores["regime"] = 50
+
+        # 3. VOLATILITY (10%)
+        try:
+            vol_result = await self.get_volatility_forecast(symbol)
+            if "error" not in vol_result:
+                vol_regime = vol_result.get("regime", {}).get("level", "NORMAL")
+                position_adj = vol_result.get("regime", {}).get("position_size_adjustment", 1.0)
+
+                # Lower vol = higher score (easier to trade)
+                vol_score = {"LOW": 90, "NORMAL": 80, "HIGH": 50, "EXTREME": 20}.get(vol_regime, 60)
+                scores["volatility"] = vol_score
+                result["components"]["volatility"] = {
+                    "score": round(vol_score, 1),
+                    "regime": vol_regime,
+                    "size_adjustment": position_adj
+                }
+                result["trade_params"]["vol_size_adj"] = position_adj
+            else:
+                scores["volatility"] = 60
+        except Exception:
+            scores["volatility"] = 60
+
+        # 4. TIMEFRAME ALIGNMENT (20%)
+        try:
+            tf_result = await self.get_timeframe_alignment(symbol, direction)
+            if "error" not in tf_result:
+                alignment_score = tf_result.get("alignment_score", 50)
+                tf_action = tf_result.get("trade_filter", {}).get("action", "CAUTION")
+                tf_size_adj = tf_result.get("trade_filter", {}).get("size_adjustment", 1.0)
+
+                scores["timeframe"] = alignment_score
+                result["components"]["timeframe"] = {
+                    "score": round(alignment_score, 1),
+                    "action": tf_action,
+                    "size_adjustment": tf_size_adj
+                }
+                result["trade_params"]["tf_size_adj"] = tf_size_adj
+            else:
+                scores["timeframe"] = 50
+        except Exception:
+            scores["timeframe"] = 50
+
+        # 5. SUPPORT/RESISTANCE LEVELS (15%)
+        try:
+            levels_result = await self.get_key_levels(symbol, direction)
+            if "error" not in levels_result:
+                entry_quality = levels_result.get("entry_quality", {})
+                quality_score = entry_quality.get("score", 50)
+                quality_rating = entry_quality.get("quality", "FAIR")
+
+                scores["levels"] = quality_score
+                result["components"]["levels"] = {
+                    "score": round(quality_score, 1),
+                    "quality": quality_rating,
+                    "position_in_range": levels_result.get("position_in_range")
+                }
+
+                # Get suggested stop/target
+                if entry_quality.get("suggested_stop"):
+                    result["trade_params"]["stop"] = entry_quality["suggested_stop"]
+                if entry_quality.get("suggested_target"):
+                    result["trade_params"]["target"] = entry_quality["suggested_target"]
+            else:
+                scores["levels"] = 50
+        except Exception:
+            scores["levels"] = 50
+
+        # 6. CHART PATTERNS (10%)
+        try:
+            pattern_result = await self.detect_chart_patterns(symbol)
+            if "error" not in pattern_result:
+                signal = pattern_result.get("trading_signal", "NEUTRAL")
+
+                # Score based on pattern signal alignment
+                if direction == "LONG":
+                    if signal in ["STRONG_BUY", "BUY"]:
+                        pattern_score = 100
+                    elif signal == "WATCH_BULLISH":
+                        pattern_score = 70
+                    elif signal == "NEUTRAL":
+                        pattern_score = 50
+                    else:
+                        pattern_score = 20
+                else:  # SHORT
+                    if signal in ["STRONG_SELL", "SELL"]:
+                        pattern_score = 100
+                    elif signal == "WATCH_BEARISH":
+                        pattern_score = 70
+                    elif signal == "NEUTRAL":
+                        pattern_score = 50
+                    else:
+                        pattern_score = 20
+
+                scores["patterns"] = pattern_score
+                result["components"]["patterns"] = {
+                    "score": round(pattern_score, 1),
+                    "signal": signal,
+                    "patterns_found": pattern_result.get("patterns_found", 0)
+                }
+
+                # Use pattern target/stop if available and better
+                best_pattern = pattern_result.get("best_bullish" if direction == "LONG" else "best_bearish")
+                if best_pattern:
+                    if best_pattern.get("target") and "target" not in result["trade_params"]:
+                        result["trade_params"]["target"] = best_pattern["target"]
+                    if best_pattern.get("stop") and "stop" not in result["trade_params"]:
+                        result["trade_params"]["stop"] = best_pattern["stop"]
+            else:
+                scores["patterns"] = 50
+        except Exception:
+            scores["patterns"] = 50
+
+        # 7. CORRELATION (5%)
+        if existing_positions:
+            try:
+                corr_result = await self.check_correlation(symbol, existing_positions)
+                if "error" not in corr_result:
+                    recommendation = corr_result.get("recommendation", "PROCEED")
+                    corr_scores = {"PROCEED": 100, "PROCEED_REDUCED": 70, "CAUTION": 40, "AVOID": 10}
+                    scores["correlation"] = corr_scores.get(recommendation, 50)
+                    result["components"]["correlation"] = {
+                        "score": scores["correlation"],
+                        "recommendation": recommendation,
+                        "max_correlation": corr_result.get("max_correlation")
+                    }
+                else:
+                    scores["correlation"] = 80
+            except Exception:
+                scores["correlation"] = 80
+        else:
+            scores["correlation"] = 100  # No positions = no correlation risk
+            result["components"]["correlation"] = {"score": 100, "note": "No existing positions"}
+
+        # Calculate weighted total score
+        total_score = sum(scores[k] * weights[k] / 100 for k in weights)
+        result["quality_score"] = round(total_score, 1)
+
+        # Determine recommendation
+        if total_score >= 75:
+            result["recommendation"] = "TRADE"
+            result["recommendation_detail"] = "High quality setup - full position size"
+        elif total_score >= 55:
+            result["recommendation"] = "REDUCE"
+            result["recommendation_detail"] = "Moderate quality - reduce position size 50%"
+        else:
+            result["recommendation"] = "SKIP"
+            result["recommendation_detail"] = "Low quality setup - do not trade"
+
+        # Calculate final position size adjustment
+        vol_adj = result["trade_params"].get("vol_size_adj", 1.0)
+        tf_adj = result["trade_params"].get("tf_size_adj", 1.0)
+        quality_adj = 1.0 if result["recommendation"] == "TRADE" else (0.5 if result["recommendation"] == "REDUCE" else 0)
+
+        result["trade_params"]["final_size_multiplier"] = round(vol_adj * tf_adj * quality_adj, 2)
+        result["trade_params"]["entry"] = current_price
+
+        # Set default stop if not calculated
+        if "stop" not in result["trade_params"]:
+            atr = df['close'].diff().abs().rolling(14).mean().iloc[-1]
+            if direction == "LONG":
+                result["trade_params"]["stop"] = round(current_price - 2 * atr, 2)
+            else:
+                result["trade_params"]["stop"] = round(current_price + 2 * atr, 2)
+
+        # Set default target if not calculated
+        if "target" not in result["trade_params"]:
+            risk = abs(current_price - result["trade_params"]["stop"])
+            if direction == "LONG":
+                result["trade_params"]["target"] = round(current_price + 2 * risk, 2)
+            else:
+                result["trade_params"]["target"] = round(current_price - 2 * risk, 2)
+
+        # Calculate risk/reward
+        entry = result["trade_params"]["entry"]
+        stop = result["trade_params"]["stop"]
+        target = result["trade_params"]["target"]
+        risk = abs(entry - stop)
+        reward = abs(target - entry)
+        result["trade_params"]["risk_reward"] = round(reward / risk, 2) if risk > 0 else 0
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -2787,7 +3126,9 @@ class TradingMCPServer:
             # Volatility forecast
             "get_volatility_forecast": self.get_volatility_forecast,
             # Chart pattern detection
-            "detect_chart_patterns": self.detect_chart_patterns
+            "detect_chart_patterns": self.detect_chart_patterns,
+            # Trade quality score (composite)
+            "get_trade_quality_score": self.get_trade_quality_score
         }
 
         if tool_name not in tool_map:

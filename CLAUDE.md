@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 20 tools
+│   ├── mcp_server/       # MCP server with 21 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (20 Tools)
+## MCP Tools (21 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -192,6 +192,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `detect_chart_patterns(symbol, lookback_bars, pattern_types)` | Classic chart pattern recognition with targets | HIGH - actionable patterns with stops/targets |
+
+### Trade Quality Score Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_trade_quality_score(symbol, direction, existing_positions)` | Composite 0-100 score combining ALL analysis | VERY HIGH - replaces 6+ individual tool calls |
 
 ## Strategy Ensemble System (NEW)
 
@@ -316,6 +321,46 @@ Confirms trades by checking trend alignment across multiple timeframes:
 4. Use size_adjustment to scale position based on alignment
 5. Higher timeframes have more weight - respect the daily trend
 
+## Trade Quality Score
+
+The MASTER tool for trade decisions - combines ALL analysis into one call:
+
+**Component Weights:**
+- `ensemble` (25%) - 7-strategy consensus signal
+- `timeframe` (20%) - Multi-timeframe alignment
+- `regime` (15%) - Market regime fit
+- `levels` (15%) - Support/resistance positioning
+- `volatility` (10%) - Volatility regime
+- `patterns` (10%) - Chart pattern confirmation
+- `correlation` (5%) - Portfolio diversification
+
+**Score Interpretation:**
+- `75-100` = TRADE - High quality setup, full position size
+- `55-74` = REDUCE - Moderate quality, reduce position 50%
+- `0-54` = SKIP - Low quality, do not trade
+
+**Output Includes:**
+- Component scores breakdown
+- Final recommendation (TRADE/REDUCE/SKIP)
+- Entry, stop, target prices
+- Risk/reward ratio
+- Final position size multiplier
+
+**Best Practice:**
+Use `get_trade_quality_score()` instead of calling 6+ individual tools:
+```
+# OLD WAY (6+ calls):
+get_ensemble_signal(symbol)
+get_market_regime(symbol)
+get_volatility_forecast(symbol)
+get_timeframe_alignment(symbol, direction)
+get_key_levels(symbol, direction)
+detect_chart_patterns(symbol)
+
+# NEW WAY (1 call):
+get_trade_quality_score(symbol, direction, existing_positions)
+```
+
 ## Chart Pattern Recognition
 
 Automated detection of classic technical chart patterns:
@@ -437,7 +482,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 20 MCP tools for Claude |
+| `src/mcp_server/server.py` | 21 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -486,6 +531,13 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.12.0 (2025-12-25): Trade Quality Score - The Master Tool
+  - Added get_trade_quality_score as composite scoring tool
+  - Combines ALL analysis: ensemble (25%), timeframe (20%), regime (15%), levels (15%), volatility (10%), patterns (10%), correlation (5%)
+  - Returns: quality_score 0-100, recommendation (TRADE/REDUCE/SKIP), trade_params
+  - Replaces 6+ individual tool calls with single comprehensive call
+  - Includes entry, stop, target prices with risk/reward calculation
+  - Added get_trade_quality_score MCP tool (21 tools total)
 - v2.11.0 (2025-12-25): Chart Pattern Recognition
   - Integrated PatternDetector for classic chart pattern detection
   - Reversal patterns: double top/bottom, head & shoulders, triple top/bottom
