@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 6 efficient trading tools.
+Model Context Protocol server with 13 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -46,6 +46,7 @@ from src.ensemble import (
 )
 
 from src.risk import RiskMonitor, Position as RiskPosition, RiskConfig
+from src.regime.detector import RegimeDetector, TrendRegime, VolatilityRegime, MarketPhase
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,17 @@ class TradingMCPServer:
             min_consensus=0.2
         )
 
-        logger.info(f"TradingMCPServer initialized with ensemble + scanner (paper={paper_trading})")
+        # Market Regime Detector for trend/volatility/phase analysis
+        self.regime_detector = RegimeDetector(
+            fast_ma_period=20,
+            slow_ma_period=50,
+            trend_ma_period=200,
+            adx_period=14,
+            atr_period=14,
+            volatility_lookback=100
+        )
+
+        logger.info(f"TradingMCPServer initialized with ensemble + scanner + regime (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -379,6 +390,21 @@ class TradingMCPServer:
                     "type": "object",
                     "properties": {},
                     "required": []
+                }
+            },
+            # Market Regime Detection
+            {
+                "name": "get_market_regime",
+                "description": "Detect current market regime: trend (bullish/bearish/sideways), volatility (low/normal/high/extreme), and Wyckoff phase (accumulation/markup/distribution/markdown). Use before trading to choose appropriate strategies.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze (e.g., 'SPY')"
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -1360,6 +1386,151 @@ class TradingMCPServer:
         return monitor.get_risk_summary()
 
     # =========================================================================
+    # TOOL 13: get_market_regime
+    # =========================================================================
+
+    async def get_market_regime(self, symbol: str) -> Dict:
+        """
+        Detect current market regime for a symbol.
+
+        Returns:
+        - Trend regime: STRONG_BULLISH, BULLISH, SIDEWAYS, BEARISH, STRONG_BEARISH
+        - Volatility regime: LOW, NORMAL, HIGH, EXTREME
+        - Market phase: ACCUMULATION, MARKUP, DISTRIBUTION, MARKDOWN (Wyckoff)
+        - Strategy recommendations based on regime
+
+        Args:
+            symbol: Symbol to analyze
+
+        Returns:
+            Dict with regime analysis and trading recommendations
+        """
+        # Get market data to feed the detector (reuse ensemble data cache)
+        df = await self._get_ensemble_data(symbol)
+
+        # Feed data to regime detector
+        for i in range(len(df)):
+            row = df.iloc[i]
+            self.regime_detector.update(
+                symbol=symbol,
+                price=row['close'],
+                high=row['high'],
+                low=row['low'],
+                volume=row.get('volume', 0),
+                timestamp=row['time'] if 'time' in row else datetime.now()
+            )
+
+        # Get current regimes
+        trend_regime = self.regime_detector.get_trend_regime(symbol)
+        vol_regime = self.regime_detector.get_volatility_regime(symbol)
+        phase = self.regime_detector.get_market_phase(symbol)
+        composite = self.regime_detector.get_composite_score(symbol)
+
+        # Generate strategy recommendations based on regime
+        recommendations = self._get_regime_recommendations(
+            trend_regime, vol_regime, phase
+        )
+
+        # Get recent regime changes
+        changes = self.regime_detector.get_change_history(symbol, limit=3)
+        recent_changes = [c.to_dict() for c in changes] if changes else []
+
+        return {
+            "symbol": symbol,
+            "regime": {
+                "trend": trend_regime.value if trend_regime else "unknown",
+                "volatility": vol_regime.value if vol_regime else "unknown",
+                "phase": phase.value if phase else "unknown"
+            },
+            "scores": {
+                "bullish": round(composite.get("bullish_score", 0), 2),
+                "volatility": round(composite.get("volatility_score", 0), 2),
+                "trend_strength": round(composite.get("trend_strength", 0), 2),
+                "phase_favorability": round(composite.get("phase_score", 0), 2),
+                "confidence": round(composite.get("overall_confidence", 0), 2)
+            },
+            "recommendations": recommendations,
+            "recent_changes": recent_changes[-2:] if recent_changes else [],
+            "strategies": self._get_optimal_strategies(trend_regime, vol_regime)
+        }
+
+    def _get_regime_recommendations(
+        self,
+        trend: Optional[TrendRegime],
+        vol: Optional[VolatilityRegime],
+        phase: Optional[MarketPhase]
+    ) -> List[str]:
+        """Generate trading recommendations based on regime."""
+        recs = []
+
+        if trend:
+            if trend == TrendRegime.STRONG_BULLISH:
+                recs.append("AGGRESSIVE LONG: Strong uptrend - trend-following strategies")
+            elif trend == TrendRegime.BULLISH:
+                recs.append("LONG BIAS: Uptrend in place - favor buying dips")
+            elif trend == TrendRegime.SIDEWAYS:
+                recs.append("RANGE TRADING: No trend - mean reversion strategies work best")
+            elif trend == TrendRegime.BEARISH:
+                recs.append("SHORT BIAS: Downtrend - favor selling rallies")
+            elif trend == TrendRegime.STRONG_BEARISH:
+                recs.append("AGGRESSIVE SHORT: Strong downtrend - short momentum strategies")
+
+        if vol:
+            if vol == VolatilityRegime.LOW:
+                recs.append("LOW VOL: Wide stops, expect breakout - position for move")
+            elif vol == VolatilityRegime.HIGH:
+                recs.append("HIGH VOL: Tight stops, reduce position size")
+            elif vol == VolatilityRegime.EXTREME:
+                recs.append("EXTREME VOL: Consider sitting out or hedging only")
+
+        if phase:
+            if phase == MarketPhase.ACCUMULATION:
+                recs.append("ACCUMULATION: Smart money buying - prepare for markup")
+            elif phase == MarketPhase.MARKUP:
+                recs.append("MARKUP: Best phase for longs - ride the trend")
+            elif phase == MarketPhase.DISTRIBUTION:
+                recs.append("DISTRIBUTION: Smart money selling - prepare for markdown")
+            elif phase == MarketPhase.MARKDOWN:
+                recs.append("MARKDOWN: Avoid longs - best for shorts/hedges")
+
+        return recs
+
+    def _get_optimal_strategies(
+        self,
+        trend: Optional[TrendRegime],
+        vol: Optional[VolatilityRegime]
+    ) -> Dict[str, str]:
+        """Get optimal strategies for current regime."""
+        strategies = {}
+
+        # Trend-following strategies
+        if trend in [TrendRegime.STRONG_BULLISH, TrendRegime.BULLISH]:
+            strategies["SuperTrend"] = "OPTIMAL"
+            strategies["Ichimoku"] = "GOOD"
+            strategies["ADX_Trend"] = "OPTIMAL"
+            strategies["RSI_Bollinger"] = "AVOID"  # Don't fade trends
+        elif trend in [TrendRegime.STRONG_BEARISH, TrendRegime.BEARISH]:
+            strategies["SuperTrend"] = "OPTIMAL"
+            strategies["Ichimoku"] = "GOOD"
+            strategies["ADX_Trend"] = "OPTIMAL"
+            strategies["RSI_Bollinger"] = "AVOID"
+        elif trend == TrendRegime.SIDEWAYS:
+            strategies["SuperTrend"] = "AVOID"
+            strategies["Ichimoku"] = "AVOID"
+            strategies["ADX_Trend"] = "AVOID"
+            strategies["RSI_Bollinger"] = "OPTIMAL"
+            strategies["Gap_Trading"] = "GOOD"
+
+        # Volatility adjustments
+        if vol == VolatilityRegime.EXTREME:
+            strategies["MACD_Triple"] = "CAUTION"
+            strategies["Linda_Raschke_MACD"] = "CAUTION"
+        elif vol == VolatilityRegime.HIGH:
+            strategies["Linda_Raschke_MACD"] = "GOOD"  # Momentum works in vol
+
+        return strategies
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1438,7 +1609,9 @@ class TradingMCPServer:
             "update_strategy_outcome": self.update_strategy_outcome,
             "scan_for_opportunities": self.scan_for_opportunities,
             # Risk monitoring
-            "get_risk_status": self.get_risk_status
+            "get_risk_status": self.get_risk_status,
+            # Market regime detection
+            "get_market_regime": self.get_market_regime
         }
 
         if tool_name not in tool_map:

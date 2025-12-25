@@ -13,8 +13,10 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 12 tools
+│   ├── mcp_server/       # MCP server with 13 tools
 │   │   └── server.py     # TradingMCPServer
+│   ├── regime/           # Market regime detection
+│   │   └── detector.py   # Trend/volatility/phase detection
 │   ├── risk/             # Risk monitoring system
 │   │   └── monitor.py    # RiskMonitor with alerts
 │   ├── ensemble/         # Strategy Ensemble System
@@ -119,7 +121,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (12 Tools)
+## MCP Tools (13 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -145,6 +147,11 @@ The vector memory system is critical for learning from past trades:
 |------|---------|------------------|
 | `get_risk_status()` | Portfolio risk alerts and position monitoring | HIGH - compact risk summary |
 
+### Market Regime Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_market_regime(symbol)` | Detect trend/volatility/phase regime | HIGH - actionable regime info |
+
 ## Strategy Ensemble System (NEW)
 
 The ensemble system aggregates signals from all 7 strategies for higher-quality decisions:
@@ -169,6 +176,35 @@ The ensemble system aggregates signals from all 7 strategies for higher-quality 
 2. Check `get_divergence_analysis()` before entering trades
 3. Call `update_strategy_outcome()` after closing trades to improve weights
 4. Trust STRONG signals (>70% confidence, >60% consensus)
+
+## Market Regime Detection
+
+Identifies current market state to select optimal strategies:
+
+**Trend Regimes:**
+- `STRONG_BULLISH` - Strong uptrend, aggressive longs
+- `BULLISH` - Uptrend, favor buying dips
+- `SIDEWAYS` - Range-bound, mean reversion works
+- `BEARISH` - Downtrend, favor selling rallies
+- `STRONG_BEARISH` - Strong downtrend, aggressive shorts
+
+**Volatility Regimes:**
+- `LOW` - Quiet market, expect breakout, wide stops
+- `NORMAL` - Standard volatility
+- `HIGH` - Elevated volatility, reduce size, tight stops
+- `EXTREME` - Consider sitting out or hedging only
+
+**Wyckoff Market Phases:**
+- `ACCUMULATION` - Smart money buying, prepare for markup
+- `MARKUP` - Best phase for longs, ride the trend
+- `DISTRIBUTION` - Smart money selling, caution
+- `MARKDOWN` - Avoid longs, best for shorts/hedges
+
+**Best Practices:**
+1. Call `get_market_regime()` before trading sessions
+2. Match strategies to current regime (tool provides recommendations)
+3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
+4. Reduce position size in HIGH/EXTREME volatility
 
 ## Risk Monitoring System
 
@@ -211,7 +247,8 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 12 MCP tools for Claude |
+| `src/mcp_server/server.py` | 13 MCP tools for Claude |
+| `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
 | `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
 | `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
@@ -253,12 +290,19 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.4.0 (2025-12-25): Market Regime Detection
+  - Added RegimeDetector integration for trend/volatility/phase analysis
+  - STRONG_BULLISH/BULLISH/SIDEWAYS/BEARISH/STRONG_BEARISH trend detection
+  - LOW/NORMAL/HIGH/EXTREME volatility classification
+  - Wyckoff-inspired market phase detection
+  - Automatic strategy recommendations based on regime
+  - Added get_market_regime MCP tool (13 tools total)
 - v2.3.0 (2025-12-25): Risk Monitoring System
   - Added real-time position risk monitoring with alert levels
   - EMERGENCY/CRITICAL/WARNING/INFO severity levels
   - Stop loss proximity alerts, daily limit circuit breaker
   - Position concentration and exposure monitoring
-  - Added get_risk_status MCP tool (12 tools total)
+  - Added get_risk_status MCP tool
 - v2.2.0 (2025-12-25): Signal Scanner + Backtester
   - Added Signal Scanner for multi-symbol opportunity detection
   - Added Ensemble Backtester for strategy validation
