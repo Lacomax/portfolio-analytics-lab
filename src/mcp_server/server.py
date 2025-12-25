@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 19 efficient trading tools.
+Model Context Protocol server with 20 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -53,6 +53,7 @@ from src.levels import LevelDetector, get_level_summary
 from src.stops import TrailingStopManager, StopMethod, calculate_optimal_initial_stop
 from src.correlation.analyzer import CorrelationAnalyzer
 from src.volatility import VolatilityEstimator, VolatilityType
+from src.patterns import PatternDetector, PatternScanner, PatternType, PatternDirection
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +191,14 @@ class TradingMCPServer:
             ewma_lambda=0.94
         )
 
-        logger.info(f"TradingMCPServer initialized with 19 tools (paper={paper_trading})")
+        # Pattern Detector for chart pattern recognition
+        self.pattern_detector = PatternDetector(
+            pivot_lookback=5,
+            price_tolerance=0.02,
+            min_pattern_bars=10
+        )
+
+        logger.info(f"TradingMCPServer initialized with 20 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -610,6 +618,33 @@ class TradingMCPServer:
                             "type": "boolean",
                             "description": "Include volatility cone analysis (default: false for token efficiency)",
                             "default": False
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            # Chart Pattern Detection
+            {
+                "name": "detect_chart_patterns",
+                "description": "Detect classic chart patterns in price data. Identifies reversal patterns (double top/bottom, head & shoulders, triple top/bottom) and continuation patterns (triangles, wedges, flags, channels). Returns pattern type, direction (bullish/bearish), confidence score, target price, and stop price. Use for timing entries and setting targets.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to scan for patterns"
+                        },
+                        "lookback_bars": {
+                            "type": "integer",
+                            "description": "Number of bars to analyze (default: 100)",
+                            "minimum": 50,
+                            "maximum": 500,
+                            "default": 100
+                        },
+                        "pattern_types": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Specific patterns to look for (optional, default: all). Options: double_top, double_bottom, head_and_shoulders, inverse_head_and_shoulders, ascending_triangle, descending_triangle, symmetrical_triangle, rising_wedge, falling_wedge, bull_flag, bear_flag, channel_up, channel_down"
                         }
                     },
                     "required": ["symbol"]
@@ -2504,6 +2539,160 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 20: detect_chart_patterns
+    # =========================================================================
+
+    async def detect_chart_patterns(
+        self,
+        symbol: str,
+        lookback_bars: int = 100,
+        pattern_types: Optional[List[str]] = None
+    ) -> Dict:
+        """
+        Detect chart patterns in price data.
+
+        Identifies reversal and continuation patterns:
+        - Reversal: double top/bottom, head & shoulders, triple top/bottom
+        - Continuation: triangles, wedges, flags, channels
+
+        Args:
+            symbol: Symbol to scan
+            lookback_bars: Number of bars to analyze
+            pattern_types: Optional filter for specific patterns
+
+        Returns:
+            Dict with detected patterns, targets, and trading signals
+        """
+        symbol = symbol.upper()
+
+        # Get market data
+        try:
+            df = await self._get_ensemble_data(symbol)
+        except Exception as e:
+            return {
+                "error": f"Failed to get data for {symbol}: {str(e)}",
+                "symbol": symbol
+            }
+
+        if df is None or len(df) < lookback_bars:
+            return {
+                "error": f"Insufficient data ({len(df) if df is not None else 0} bars, need {lookback_bars})",
+                "symbol": symbol
+            }
+
+        # Use the last N bars
+        df = df.tail(lookback_bars).copy()
+
+        # Get price arrays
+        highs = df['high'].values
+        lows = df['low'].values
+        closes = df['close'].values
+        current_price = closes[-1]
+
+        # Create scanner and scan for patterns
+        from src.patterns import PatternScanner
+        scanner = PatternScanner(pivot_lookback=5, price_tolerance=0.02)
+        patterns = scanner.scan(highs, lows, closes)
+
+        # Filter by pattern types if specified
+        if pattern_types:
+            pattern_types_lower = [pt.lower() for pt in pattern_types]
+            patterns = [p for p in patterns if p.pattern_type.value in pattern_types_lower]
+
+        result = {
+            "symbol": symbol,
+            "current_price": round(current_price, 2),
+            "bars_analyzed": lookback_bars,
+            "patterns_found": len(patterns),
+            "bullish_patterns": [],
+            "bearish_patterns": [],
+            "trading_signal": "NEUTRAL"
+        }
+
+        best_bullish = None
+        best_bearish = None
+
+        for pattern in patterns:
+            pattern_info = {
+                "type": pattern.pattern_type.value,
+                "status": pattern.status.value,
+                "confidence": round(pattern.confidence * 100, 1),
+                "neckline": round(pattern.neckline, 2) if pattern.neckline else None,
+                "target": round(pattern.target_price, 2) if pattern.target_price else None,
+                "stop": round(pattern.stop_price, 2) if pattern.stop_price else None
+            }
+
+            # Calculate risk/reward
+            if pattern.target_price and pattern.stop_price:
+                if pattern.direction.value == "bullish":
+                    risk = current_price - pattern.stop_price
+                    reward = pattern.target_price - current_price
+                else:
+                    risk = pattern.stop_price - current_price
+                    reward = current_price - pattern.target_price
+
+                if risk > 0:
+                    pattern_info["risk_reward"] = round(reward / risk, 2)
+
+            if pattern.direction.value == "bullish":
+                result["bullish_patterns"].append(pattern_info)
+                if not best_bullish or pattern.confidence > best_bullish.confidence:
+                    best_bullish = pattern
+            else:
+                result["bearish_patterns"].append(pattern_info)
+                if not best_bearish or pattern.confidence > best_bearish.confidence:
+                    best_bearish = pattern
+
+        # Generate trading signal
+        if best_bullish and best_bullish.status.value == "confirmed":
+            if best_bullish.confidence >= 0.7:
+                result["trading_signal"] = "STRONG_BUY"
+            else:
+                result["trading_signal"] = "BUY"
+        elif best_bearish and best_bearish.status.value == "confirmed":
+            if best_bearish.confidence >= 0.7:
+                result["trading_signal"] = "STRONG_SELL"
+            else:
+                result["trading_signal"] = "SELL"
+        elif best_bullish and best_bullish.status.value == "forming":
+            result["trading_signal"] = "WATCH_BULLISH"
+        elif best_bearish and best_bearish.status.value == "forming":
+            result["trading_signal"] = "WATCH_BEARISH"
+
+        # Add best pattern details
+        if best_bullish:
+            result["best_bullish"] = {
+                "type": best_bullish.pattern_type.value,
+                "confidence": round(best_bullish.confidence * 100, 1),
+                "target": round(best_bullish.target_price, 2) if best_bullish.target_price else None,
+                "stop": round(best_bullish.stop_price, 2) if best_bullish.stop_price else None,
+                "status": best_bullish.status.value
+            }
+
+        if best_bearish:
+            result["best_bearish"] = {
+                "type": best_bearish.pattern_type.value,
+                "confidence": round(best_bearish.confidence * 100, 1),
+                "target": round(best_bearish.target_price, 2) if best_bearish.target_price else None,
+                "stop": round(best_bearish.stop_price, 2) if best_bearish.stop_price else None,
+                "status": best_bearish.status.value
+            }
+
+        # Add trading guidance
+        if result["trading_signal"] in ["STRONG_BUY", "BUY"]:
+            result["guidance"] = f"Bullish pattern detected. Target: ${best_bullish.target_price:.2f}, Stop: ${best_bullish.stop_price:.2f}"
+        elif result["trading_signal"] in ["STRONG_SELL", "SELL"]:
+            result["guidance"] = f"Bearish pattern detected. Target: ${best_bearish.target_price:.2f}, Stop: ${best_bearish.stop_price:.2f}"
+        elif result["trading_signal"] == "WATCH_BULLISH":
+            result["guidance"] = f"Bullish pattern forming. Watch for breakout above ${best_bullish.neckline:.2f}" if best_bullish.neckline else "Bullish pattern forming"
+        elif result["trading_signal"] == "WATCH_BEARISH":
+            result["guidance"] = f"Bearish pattern forming. Watch for breakdown below ${best_bearish.neckline:.2f}" if best_bearish.neckline else "Bearish pattern forming"
+        else:
+            result["guidance"] = "No significant patterns detected"
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -2596,7 +2785,9 @@ class TradingMCPServer:
             # Correlation check
             "check_correlation": self.check_correlation,
             # Volatility forecast
-            "get_volatility_forecast": self.get_volatility_forecast
+            "get_volatility_forecast": self.get_volatility_forecast,
+            # Chart pattern detection
+            "detect_chart_patterns": self.detect_chart_patterns
         }
 
         if tool_name not in tool_map:

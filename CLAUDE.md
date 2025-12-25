@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 19 tools
+│   ├── mcp_server/       # MCP server with 20 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (19 Tools)
+## MCP Tools (20 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -187,6 +187,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_volatility_forecast(symbol, horizon, include_cone)` | 7-estimator volatility analysis and forecast | HIGH - actionable vol regime info |
+
+### Chart Pattern Detection Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `detect_chart_patterns(symbol, lookback_bars, pattern_types)` | Classic chart pattern recognition with targets | HIGH - actionable patterns with stops/targets |
 
 ## Strategy Ensemble System (NEW)
 
@@ -311,6 +316,34 @@ Confirms trades by checking trend alignment across multiple timeframes:
 4. Use size_adjustment to scale position based on alignment
 5. Higher timeframes have more weight - respect the daily trend
 
+## Chart Pattern Recognition
+
+Automated detection of classic technical chart patterns:
+
+**Reversal Patterns:**
+- `double_top` / `double_bottom` - Two equal peaks/troughs
+- `head_and_shoulders` / `inverse_head_and_shoulders` - Three peaks, middle highest
+- `triple_top` / `triple_bottom` - Three equal peaks/troughs
+- `rounding_top` / `rounding_bottom` - Gradual reversal
+
+**Continuation Patterns:**
+- `ascending_triangle` / `descending_triangle` / `symmetrical_triangle`
+- `rising_wedge` / `falling_wedge`
+- `bull_flag` / `bear_flag`
+- `channel_up` / `channel_down`
+
+**Pattern Status:**
+- `FORMING` - Pattern not yet complete, watch for confirmation
+- `COMPLETE` - Pattern complete, awaiting breakout
+- `CONFIRMED` - Breakout occurred, trade signal active
+
+**Best Practices:**
+1. Call `detect_chart_patterns()` to find setups
+2. Use provided `target` and `stop` for trade management
+3. Higher confidence (>70%) patterns more reliable
+4. CONFIRMED patterns are actionable immediately
+5. FORMING patterns are watchlist candidates
+
 ## Volatility Forecasting
 
 Comprehensive volatility analysis using 7 advanced estimators:
@@ -404,7 +437,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 19 MCP tools for Claude |
+| `src/mcp_server/server.py` | 20 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -415,6 +448,7 @@ Real-time position monitoring with early warning alerts:
 | `src/levels/detector.py` | Support/resistance level detection |
 | `src/stops/trailing_manager.py` | Dynamic trailing stop management |
 | `src/volatility/estimator.py` | 7-estimator volatility forecasting |
+| `src/patterns/detector.py` | Chart pattern recognition |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -452,6 +486,13 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.11.0 (2025-12-25): Chart Pattern Recognition
+  - Integrated PatternDetector for classic chart pattern detection
+  - Reversal patterns: double top/bottom, head & shoulders, triple top/bottom
+  - Continuation patterns: triangles, wedges, flags, channels
+  - Pattern status: FORMING, COMPLETE, CONFIRMED with targets/stops
+  - Risk/reward calculation for each pattern
+  - Added detect_chart_patterns MCP tool (20 tools total)
 - v2.10.0 (2025-12-25): Volatility Forecasting
   - Integrated VolatilityEstimator with 7 advanced estimators
   - Close-to-Close, Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang, EWMA, GARCH
