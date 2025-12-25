@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 18 tools
+│   ├── mcp_server/       # MCP server with 19 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (18 Tools)
+## MCP Tools (19 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -182,6 +182,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `check_correlation(symbol, existing_symbols)` | Check position correlation before adding | HIGH - prevents concentration risk |
+
+### Volatility Forecast Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_volatility_forecast(symbol, horizon, include_cone)` | 7-estimator volatility analysis and forecast | HIGH - actionable vol regime info |
 
 ## Strategy Ensemble System (NEW)
 
@@ -306,6 +311,37 @@ Confirms trades by checking trend alignment across multiple timeframes:
 4. Use size_adjustment to scale position based on alignment
 5. Higher timeframes have more weight - respect the daily trend
 
+## Volatility Forecasting
+
+Comprehensive volatility analysis using 7 advanced estimators:
+
+**Volatility Estimators:**
+1. **Close-to-Close** - Standard historical volatility
+2. **Parkinson** - High-Low range (5x more efficient)
+3. **Garman-Klass** - OHLC data (most efficient for no-drift)
+4. **Rogers-Satchell** - Works well with trending markets
+5. **Yang-Zhang** - Handles overnight jumps (most robust)
+6. **EWMA** - Exponentially weighted (most reactive to recent data)
+7. **GARCH** - Volatility clustering aware
+
+**Volatility Regimes:**
+- `LOW` (< 15%) - Consider larger positions, breakout imminent, options cheap
+- `NORMAL` (15-25%) - Standard position sizing appropriate
+- `HIGH` (25-40%) - Reduce position size by 30%, widen stops
+- `EXTREME` (> 40%) - Reduce by 50% or sit out, wide stops essential
+
+**Volatility Cone:**
+- Compares current volatility to historical percentile
+- `is_elevated` - Vol above 75th percentile (options expensive)
+- `is_compressed` - Vol below 25th percentile (options cheap, breakout likely)
+
+**Best Practices:**
+1. Call `get_volatility_forecast()` before new positions
+2. Use `position_size_adjustment` from response to scale position size
+3. Watch for `vol_signal: EXPANSION` - big move expected
+4. In HIGH/EXTREME volatility, consider sitting out or hedging
+5. Use volatility regime to select appropriate strategies
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -368,7 +404,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 18 MCP tools for Claude |
+| `src/mcp_server/server.py` | 19 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -378,6 +414,7 @@ Real-time position monitoring with early warning alerts:
 | `src/timeframe/analyzer.py` | Multi-timeframe trend alignment |
 | `src/levels/detector.py` | Support/resistance level detection |
 | `src/stops/trailing_manager.py` | Dynamic trailing stop management |
+| `src/volatility/estimator.py` | 7-estimator volatility forecasting |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -415,6 +452,13 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.10.0 (2025-12-25): Volatility Forecasting
+  - Integrated VolatilityEstimator with 7 advanced estimators
+  - Close-to-Close, Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang, EWMA, GARCH
+  - Volatility forecast with confidence intervals
+  - Volatility cone for percentile rank analysis
+  - Automatic position size adjustment based on volatility regime
+  - Added get_volatility_forecast MCP tool (19 tools total)
 - v2.9.0 (2025-12-25): Portfolio Correlation Check
   - Integrated CorrelationAnalyzer for position correlation checking
   - PROCEED/CAUTION/AVOID recommendations based on correlation

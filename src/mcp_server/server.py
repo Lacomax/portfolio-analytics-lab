@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 18 efficient trading tools.
+Model Context Protocol server with 19 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -52,6 +52,7 @@ from src.timeframe import MultiTimeframeAnalyzer, resample_to_timeframe
 from src.levels import LevelDetector, get_level_summary
 from src.stops import TrailingStopManager, StopMethod, calculate_optimal_initial_stop
 from src.correlation.analyzer import CorrelationAnalyzer
+from src.volatility import VolatilityEstimator, VolatilityType
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +184,13 @@ class TradingMCPServer:
         # Correlation Analyzer for portfolio diversification
         self.correlation_analyzer = CorrelationAnalyzer(default_period=60)
 
-        logger.info(f"TradingMCPServer initialized with 18 tools (paper={paper_trading})")
+        # Volatility Estimator for volatility analysis and forecasting
+        self.volatility_estimator = VolatilityEstimator(
+            annualization_factor=252.0,
+            ewma_lambda=0.94
+        )
+
+        logger.info(f"TradingMCPServer initialized with 19 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -579,6 +586,33 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol", "existing_symbols"]
+                }
+            },
+            # Volatility Forecast
+            {
+                "name": "get_volatility_forecast",
+                "description": "Get comprehensive volatility analysis and forecast for a symbol. Returns current volatility from 7 estimators (Close-to-Close, Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang, EWMA, GARCH), volatility percentile rank, forecast with confidence intervals, and trading recommendations based on volatility regime.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze volatility for"
+                        },
+                        "horizon": {
+                            "type": "integer",
+                            "description": "Forecast horizon in days (default: 5)",
+                            "minimum": 1,
+                            "maximum": 30,
+                            "default": 5
+                        },
+                        "include_cone": {
+                            "type": "boolean",
+                            "description": "Include volatility cone analysis (default: false for token efficiency)",
+                            "default": False
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -2312,6 +2346,164 @@ class TradingMCPServer:
             return "EXCELLENT - strong diversification benefit"
 
     # =========================================================================
+    # TOOL 19: get_volatility_forecast
+    # =========================================================================
+
+    async def get_volatility_forecast(
+        self,
+        symbol: str,
+        horizon: int = 5,
+        include_cone: bool = False
+    ) -> Dict:
+        """
+        Get comprehensive volatility analysis and forecast.
+
+        Uses 7 volatility estimators:
+        1. Close-to-Close: Standard historical volatility
+        2. Parkinson: High-Low range (5x more efficient)
+        3. Garman-Klass: OHLC (most efficient for no-drift)
+        4. Rogers-Satchell: Works with trending markets
+        5. Yang-Zhang: Handles overnight jumps (most robust)
+        6. EWMA: Exponentially weighted (reactive)
+        7. GARCH: Volatility clustering aware
+
+        Args:
+            symbol: Symbol to analyze
+            horizon: Forecast horizon in days (1-30)
+            include_cone: Include full volatility cone
+
+        Returns:
+            Dict with volatility metrics, forecast, and trading guidance
+        """
+        symbol = symbol.upper()
+
+        # Get market data
+        try:
+            df = await self._get_ensemble_data(symbol)
+        except Exception as e:
+            return {
+                "error": f"Failed to get data for {symbol}: {str(e)}",
+                "symbol": symbol
+            }
+
+        if df is None or len(df) < 30:
+            return {
+                "error": "Insufficient data for volatility analysis (need 30+ bars)",
+                "symbol": symbol
+            }
+
+        # Calculate all volatility estimators
+        metrics = self.volatility_estimator.calculate_all(df, symbol, window=20)
+
+        # Get forecast
+        forecast = self.volatility_estimator.forecast(
+            df, symbol, horizon=horizon, method="ewma"
+        )
+
+        # Calculate volatility ratio (short/long term)
+        vol_ratio = self.volatility_estimator.volatility_ratio(
+            df, short_window=5, long_window=20
+        )
+
+        # Calculate clustering (ARCH effects)
+        clustering = self.volatility_estimator.volatility_clustering(df)
+
+        # Build result
+        result = {
+            "symbol": symbol,
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "volatility": {
+                "yang_zhang": round(metrics.yang_zhang * 100, 2),  # Most robust
+                "ewma": round(metrics.ewma * 100, 2),  # Most reactive
+                "average": round(metrics.average * 100, 2),
+                "median": round(metrics.median * 100, 2),
+                "range": [round(metrics.range[0] * 100, 2), round(metrics.range[1] * 100, 2)]
+            },
+            "forecast": {
+                "horizon_days": forecast.horizon,
+                "volatility_pct": round(forecast.forecast * 100, 2),
+                "lower_bound_pct": round(forecast.lower_bound * 100, 2),
+                "upper_bound_pct": round(forecast.upper_bound * 100, 2),
+                "uncertainty": round(forecast.uncertainty_ratio * 100, 1)
+            },
+            "analysis": {
+                "vol_ratio_5_20": round(vol_ratio, 2),
+                "is_expanding": vol_ratio > 1.0,
+                "is_contracting": vol_ratio < 1.0,
+                "clustering_score": clustering["clustering_score"],
+                "high_vol_days_pct": round(
+                    clustering["high_vol_days"] / max(clustering["total_days"], 1) * 100, 1
+                )
+            }
+        }
+
+        # Determine volatility regime and recommendations
+        avg_vol = metrics.average * 100  # Convert to percentage
+        if avg_vol < 15:
+            vol_regime = "LOW"
+            position_adj = 1.2
+            recommendations = [
+                "LOW VOLATILITY: Consider larger position sizes",
+                "Breakout may be imminent - watch for volume expansion",
+                "Options are cheap - consider buying straddles/strangles"
+            ]
+        elif avg_vol < 25:
+            vol_regime = "NORMAL"
+            position_adj = 1.0
+            recommendations = [
+                "NORMAL VOLATILITY: Standard position sizing appropriate",
+                "Regular stop distances work well"
+            ]
+        elif avg_vol < 40:
+            vol_regime = "HIGH"
+            position_adj = 0.7
+            recommendations = [
+                "HIGH VOLATILITY: Reduce position size by 30%",
+                "Widen stops to avoid whipsaws",
+                "Options are expensive - consider selling premium"
+            ]
+        else:
+            vol_regime = "EXTREME"
+            position_adj = 0.5
+            recommendations = [
+                "EXTREME VOLATILITY: Reduce position size by 50% or sit out",
+                "Wide stops essential - expect large swings",
+                "Consider hedging existing positions"
+            ]
+
+        result["regime"] = {
+            "level": vol_regime,
+            "position_size_adjustment": position_adj,
+            "recommendations": recommendations
+        }
+
+        # Add volatility cone if requested
+        if include_cone:
+            cone = self.volatility_estimator.volatility_cone(
+                df, symbol, windows=[5, 10, 20, 30, 60]
+            )
+            result["cone"] = {}
+            for window in cone.windows:
+                if window in cone.current:
+                    percentile = cone.get_percentile_rank(window)
+                    result["cone"][f"{window}d"] = {
+                        "current": round(cone.current.get(window, 0) * 100, 2),
+                        "percentile": round(percentile, 1) if percentile else None,
+                        "is_elevated": cone.is_elevated(window),
+                        "is_compressed": cone.is_compressed(window)
+                    }
+
+        # Add trading signal based on volatility
+        if vol_ratio > 1.5 and vol_regime in ["LOW", "NORMAL"]:
+            result["vol_signal"] = "EXPANSION - volatility breaking out, expect big move"
+        elif vol_ratio < 0.7 and vol_regime in ["HIGH", "EXTREME"]:
+            result["vol_signal"] = "CONTRACTION - volatility falling, expect trend continuation"
+        else:
+            result["vol_signal"] = "STABLE - no significant volatility change"
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -2402,7 +2594,9 @@ class TradingMCPServer:
             # Trailing stop management
             "manage_trailing_stop": self.manage_trailing_stop,
             # Correlation check
-            "check_correlation": self.check_correlation
+            "check_correlation": self.check_correlation,
+            # Volatility forecast
+            "get_volatility_forecast": self.get_volatility_forecast
         }
 
         if tool_name not in tool_map:
