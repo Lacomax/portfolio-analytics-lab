@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 13 efficient trading tools.
+Model Context Protocol server with 14 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -47,6 +47,7 @@ from src.ensemble import (
 
 from src.risk import RiskMonitor, Position as RiskPosition, RiskConfig
 from src.regime.detector import RegimeDetector, TrendRegime, VolatilityRegime, MarketPhase
+from src.sizing.sizer import PositionSizer, SizingMethod
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +147,12 @@ class TradingMCPServer:
             volatility_lookback=100
         )
 
-        logger.info(f"TradingMCPServer initialized with ensemble + scanner + regime (paper={paper_trading})")
+        # Position Sizer for optimal position sizing
+        self.position_sizer = PositionSizer(
+            portfolio_value=self.portfolio_value
+        )
+
+        logger.info(f"TradingMCPServer initialized with ensemble + scanner + regime + sizer (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -405,6 +411,46 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Position Sizing
+            {
+                "name": "calculate_position_size",
+                "description": "Calculate optimal position size using Kelly Criterion, fixed fractional, volatility targeting, or ATR-based methods. Returns shares to buy and rationale.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to size position for"
+                        },
+                        "price": {
+                            "type": "number",
+                            "description": "Entry price"
+                        },
+                        "stop_loss": {
+                            "type": "number",
+                            "description": "Stop loss price (optional, used for fixed fractional)"
+                        },
+                        "method": {
+                            "type": "string",
+                            "enum": ["kelly", "half_kelly", "fixed_fractional", "atr_based", "volatility_target"],
+                            "description": "Sizing method (default: half_kelly)"
+                        },
+                        "win_rate": {
+                            "type": "number",
+                            "description": "Historical win rate 0-1 (for Kelly, default: 0.50)"
+                        },
+                        "avg_win_pct": {
+                            "type": "number",
+                            "description": "Average win % (for Kelly, default: 0.10)"
+                        },
+                        "avg_loss_pct": {
+                            "type": "number",
+                            "description": "Average loss % (for Kelly, default: 0.08)"
+                        }
+                    },
+                    "required": ["symbol", "price"]
                 }
             }
         ]
@@ -1531,6 +1577,144 @@ class TradingMCPServer:
         return strategies
 
     # =========================================================================
+    # TOOL 14: calculate_position_size
+    # =========================================================================
+
+    async def calculate_position_size(
+        self,
+        symbol: str,
+        price: float,
+        stop_loss: Optional[float] = None,
+        method: str = "half_kelly",
+        win_rate: float = 0.50,
+        avg_win_pct: float = 0.10,
+        avg_loss_pct: float = 0.08
+    ) -> Dict:
+        """
+        Calculate optimal position size for a trade.
+
+        Methods:
+        - kelly: Full Kelly Criterion (aggressive)
+        - half_kelly: Half Kelly (recommended - safer)
+        - fixed_fractional: Risk fixed % per trade
+        - atr_based: Size based on ATR volatility
+        - volatility_target: Target specific volatility
+
+        Args:
+            symbol: Symbol to trade
+            price: Entry price
+            stop_loss: Stop loss price (for fixed fractional/ATR)
+            method: Sizing method
+            win_rate: Historical win rate (for Kelly)
+            avg_win_pct: Average win percentage (for Kelly)
+            avg_loss_pct: Average loss percentage (for Kelly)
+
+        Returns:
+            Position size with shares, value, and rationale
+        """
+        # Update sizer with current portfolio value
+        self.position_sizer.update_portfolio_value(self.portfolio_value)
+
+        # Get ATR from market data if needed
+        atr = None
+        volatility = None
+        if method in ["atr_based", "volatility_target"]:
+            df = await self._get_ensemble_data(symbol)
+            if df is not None and len(df) >= 20:
+                # Calculate ATR
+                highs = df['high'].values[-14:]
+                lows = df['low'].values[-14:]
+                closes = df['close'].values[-15:-1]  # Previous closes
+                true_ranges = np.maximum(
+                    highs - lows,
+                    np.maximum(np.abs(highs - closes), np.abs(lows - closes))
+                )
+                atr = np.mean(true_ranges)
+
+                # Calculate volatility (annualized)
+                returns = np.diff(np.log(df['close'].values[-20:]))
+                volatility = np.std(returns) * np.sqrt(252)
+
+        # Calculate position size based on method
+        if method == "kelly":
+            size = self.position_sizer.kelly(
+                symbol=symbol,
+                price=price,
+                win_rate=win_rate,
+                avg_win=avg_win_pct,
+                avg_loss=avg_loss_pct,
+                fraction=1.0
+            )
+        elif method == "half_kelly":
+            size = self.position_sizer.kelly(
+                symbol=symbol,
+                price=price,
+                win_rate=win_rate,
+                avg_win=avg_win_pct,
+                avg_loss=avg_loss_pct,
+                fraction=0.5
+            )
+        elif method == "fixed_fractional":
+            if stop_loss is None:
+                stop_loss = price * 0.92  # Default 8% stop
+            size = self.position_sizer.fixed_fractional(
+                symbol=symbol,
+                price=price,
+                stop_loss=stop_loss,
+                risk_pct=0.02  # Risk 2% per trade
+            )
+        elif method == "atr_based":
+            if atr is None:
+                atr = price * 0.02  # Default 2% ATR
+            size = self.position_sizer.atr_based(
+                symbol=symbol,
+                price=price,
+                atr=atr,
+                atr_multiplier=2.0,
+                risk_pct=0.02
+            )
+        elif method == "volatility_target":
+            if volatility is None:
+                volatility = 0.25  # Default 25% vol
+            size = self.position_sizer.volatility_target(
+                symbol=symbol,
+                price=price,
+                volatility=volatility,
+                target_vol=0.15  # Target 15% portfolio vol
+            )
+        else:
+            # Default to half kelly
+            size = self.position_sizer.kelly(
+                symbol=symbol,
+                price=price,
+                win_rate=win_rate,
+                avg_win=avg_win_pct,
+                avg_loss=avg_loss_pct,
+                fraction=0.5
+            )
+
+        # Get remaining capacity
+        capacity = self.position_sizer.get_remaining_capacity()
+
+        return {
+            "symbol": symbol,
+            "method": method,
+            "shares": size.shares_rounded,
+            "shares_precise": round(size.shares, 2),
+            "value": round(size.value, 2),
+            "weight_pct": round(size.weight * 100, 1),
+            "kelly_fraction": round(size.kelly_fraction * 100, 1) if size.kelly_fraction else None,
+            "risk_amount": round(size.risk_amount, 2) if size.risk_amount else None,
+            "risk_pct": round(size.risk_percent * 100, 1) if size.risk_percent else None,
+            "rationale": size.rationale,
+            "portfolio_value": round(self.portfolio_value, 2),
+            "remaining_capacity": {
+                "positions_available": capacity["positions_available"],
+                "weight_available_pct": round(capacity["weight_available"] * 100, 1)
+            }
+        }
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1611,7 +1795,9 @@ class TradingMCPServer:
             # Risk monitoring
             "get_risk_status": self.get_risk_status,
             # Market regime detection
-            "get_market_regime": self.get_market_regime
+            "get_market_regime": self.get_market_regime,
+            # Position sizing
+            "calculate_position_size": self.calculate_position_size
         }
 
         if tool_name not in tool_map:

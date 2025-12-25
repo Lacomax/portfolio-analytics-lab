@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 13 tools
+│   ├── mcp_server/       # MCP server with 14 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -121,7 +121,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (13 Tools)
+## MCP Tools (14 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -151,6 +151,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_market_regime(symbol)` | Detect trend/volatility/phase regime | HIGH - actionable regime info |
+
+### Position Sizing Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `calculate_position_size(symbol, price, ...)` | Kelly/ATR/volatility position sizing | HIGH - optimal shares to buy |
 
 ## Strategy Ensemble System (NEW)
 
@@ -206,6 +211,27 @@ Identifies current market state to select optimal strategies:
 3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
 4. Reduce position size in HIGH/EXTREME volatility
 
+## Position Sizing System
+
+Optimal position sizing to maximize returns while controlling risk:
+
+**Sizing Methods:**
+- `half_kelly` - Half Kelly Criterion (recommended - safer than full Kelly)
+- `kelly` - Full Kelly Criterion (aggressive - theoretical maximum growth)
+- `fixed_fractional` - Risk fixed % of portfolio per trade (default 2%)
+- `atr_based` - Size based on ATR volatility (tighter stops in volatile markets)
+- `volatility_target` - Target specific portfolio volatility (default 15%)
+
+**Kelly Criterion Formula:**
+Kelly % = W - (1-W)/R where W=win rate, R=win/loss ratio
+
+**Best Practices:**
+1. Use `half_kelly` for most trades (smoother equity curve)
+2. Full Kelly only if very confident in edge
+3. Use `fixed_fractional` when you have a specific stop loss
+4. Use `atr_based` in volatile markets for dynamic stops
+5. Never exceed 20% of portfolio in a single position
+
 ## Risk Monitoring System
 
 Real-time position monitoring with early warning alerts:
@@ -247,7 +273,8 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 13 MCP tools for Claude |
+| `src/mcp_server/server.py` | 14 MCP tools for Claude |
+| `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
 | `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
@@ -290,13 +317,18 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.5.0 (2025-12-25): Position Sizing System
+  - Added Kelly Criterion position sizing (full and half-Kelly)
+  - Fixed fractional, ATR-based, and volatility targeting methods
+  - Automatic portfolio capacity tracking
+  - Added calculate_position_size MCP tool (14 tools total)
 - v2.4.0 (2025-12-25): Market Regime Detection
   - Added RegimeDetector integration for trend/volatility/phase analysis
   - STRONG_BULLISH/BULLISH/SIDEWAYS/BEARISH/STRONG_BEARISH trend detection
   - LOW/NORMAL/HIGH/EXTREME volatility classification
   - Wyckoff-inspired market phase detection
   - Automatic strategy recommendations based on regime
-  - Added get_market_regime MCP tool (13 tools total)
+  - Added get_market_regime MCP tool
 - v2.3.0 (2025-12-25): Risk Monitoring System
   - Added real-time position risk monitoring with alert levels
   - EMERGENCY/CRITICAL/WARNING/INFO severity levels
