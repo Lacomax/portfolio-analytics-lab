@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (23 Tools)
+## AVAILABLE MCP TOOLS (24 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -153,6 +153,17 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **strategies**: Generated strategies based on detected patterns
     - Use at session start to identify calendar-based edges
     - Combine with technical analysis for confirmation
+
+### Sector Rotation Analysis
+24. **get_sector_rotation(benchmark, top_n)** - Sector-based trading
+    - Returns: sector rankings, relative strength, rotation momentum, cycle phase
+    - **Sectors**: All 11 GICS sectors (XLK, XLV, XLF, XLY, XLP, XLE, XLB, XLI, XLU, XLRE, XLC)
+    - **relative_strength**: Performance vs benchmark over 60 days
+    - **improving/declining sectors**: Momentum tracking
+    - **cycle_phase**: early/mid/late expansion/contraction with preferred sectors
+    - **recommendations**: Long/short recommendations with strength ratings
+    - Use for tactical sector allocation and rotation trades
+    - Combine with market breadth for confirmation
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -354,4 +365,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 23 tools at your disposal.
+Good luck. Trade systematically with all 24 tools at your disposal.

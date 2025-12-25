@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 23 tools
+│   ├── mcp_server/       # MCP server with 24 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (23 Tools)
+## MCP Tools (24 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -207,6 +207,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_seasonality_analysis(symbol, lookback_years)` | Calendar patterns: day-of-week, month-of-year, turn-of-month | HIGH - statistical edge detection |
+
+### Sector Rotation Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_sector_rotation(benchmark, top_n)` | Sector rankings, rotation momentum, business cycle phase | HIGH - tactical allocation |
 
 ## Strategy Ensemble System (NEW)
 
@@ -546,7 +551,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 23 MCP tools for Claude |
+| `src/mcp_server/server.py` | 24 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -560,6 +565,7 @@ Real-time position monitoring with early warning alerts:
 | `src/patterns/detector.py` | Chart pattern recognition |
 | `src/breadth/analyzer.py` | Market breadth analysis |
 | `src/seasonality/analyzer.py` | Seasonality pattern detection |
+| `src/sector_rotation/analyzer.py` | Sector rotation analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -597,6 +603,14 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.15.0 (2025-12-25): Sector Rotation Analysis
+  - Added get_sector_rotation MCP tool for sector-based trading
+  - All 11 GICS sectors tracked (XLK, XLV, XLF, XLY, XLP, XLE, XLB, XLI, XLU, XLRE, XLC)
+  - Relative strength ranking vs benchmark
+  - Rotation momentum detection (improving/declining sectors)
+  - Business cycle phase identification
+  - Trade recommendations based on sector performance
+  - Added get_sector_rotation MCP tool (24 tools total)
 - v2.14.0 (2025-12-25): Seasonality Analysis
   - Added get_seasonality_analysis MCP tool for calendar pattern trading
   - Day-of-week patterns with statistical significance

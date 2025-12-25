@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 23 efficient trading tools.
+Model Context Protocol server with 24 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -56,6 +56,7 @@ from src.volatility import VolatilityEstimator, VolatilityType
 from src.patterns import PatternDetector, PatternScanner, PatternType, PatternDirection
 from src.breadth import MarketBreadthAnalyzer, MarketBreadthSignal, BreadthIndicatorType
 from src.seasonality import SeasonalityAnalyzer, SeasonalityReport
+from src.sector_rotation import SectorRotationAnalyzer, Sector
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +212,12 @@ class TradingMCPServer:
             significance_level=0.05
         )
 
-        logger.info(f"TradingMCPServer initialized with 23 tools (paper={paper_trading})")
+        # Sector Rotation Analyzer for sector performance
+        self.sector_analyzer = SectorRotationAnalyzer(
+            lookback_periods=[5, 20, 60]
+        )
+
+        logger.info(f"TradingMCPServer initialized with 24 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -728,6 +734,27 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Sector Rotation Analysis
+            {
+                "name": "get_sector_rotation",
+                "description": "Analyze sector performance and rotation patterns for tactical allocation. Returns sector rankings, relative strength, rotation momentum, business cycle phase, and trade recommendations. Use to identify which sectors are leading/lagging and for sector-based trading.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "benchmark": {
+                            "type": "string",
+                            "description": "Benchmark symbol for relative strength (default: SPY)",
+                            "default": "SPY"
+                        },
+                        "top_n": {
+                            "type": "integer",
+                            "description": "Number of top/bottom sectors to highlight (default: 3)",
+                            "default": 3
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -3486,6 +3513,220 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 24: get_sector_rotation
+    # =========================================================================
+
+    async def get_sector_rotation(
+        self,
+        benchmark: str = "SPY",
+        top_n: int = 3
+    ) -> Dict:
+        """
+        Analyze sector performance and rotation patterns.
+
+        Tracks all 11 GICS sectors relative to benchmark for
+        tactical allocation decisions.
+
+        Args:
+            benchmark: Benchmark symbol (default: SPY)
+            top_n: Number of top/bottom sectors to highlight
+
+        Returns:
+            Dict with sector rankings, rotation momentum, and recommendations
+        """
+        # Define sector ETFs
+        sectors = {
+            "XLK": "Technology",
+            "XLV": "Healthcare",
+            "XLF": "Financials",
+            "XLY": "Consumer Discretionary",
+            "XLP": "Consumer Staples",
+            "XLE": "Energy",
+            "XLB": "Materials",
+            "XLI": "Industrials",
+            "XLU": "Utilities",
+            "XLRE": "Real Estate",
+            "XLC": "Communication"
+        }
+
+        # Get benchmark price
+        benchmark_df = await self._get_price_data(benchmark, days=65)
+        if benchmark_df is None or len(benchmark_df) < 60:
+            return {"error": f"Insufficient benchmark data for {benchmark}"}
+
+        benchmark_price = benchmark_df['close'].iloc[-1]
+        benchmark_return_20d = (benchmark_df['close'].iloc[-1] / benchmark_df['close'].iloc[-20] - 1) * 100
+
+        # Analyze each sector
+        sector_data = []
+        sector_prices = {}
+        sector_returns = {}
+
+        for symbol, name in sectors.items():
+            try:
+                df = await self._get_price_data(symbol, days=65)
+                if df is None or len(df) < 60:
+                    continue
+
+                current_price = df['close'].iloc[-1]
+                sector_prices[symbol] = current_price
+
+                # Calculate returns for different periods
+                returns_1d = (df['close'].iloc[-1] / df['close'].iloc[-2] - 1) * 100 if len(df) > 1 else 0
+                returns_5d = (df['close'].iloc[-1] / df['close'].iloc[-5] - 1) * 100 if len(df) >= 5 else 0
+                returns_20d = (df['close'].iloc[-1] / df['close'].iloc[-20] - 1) * 100 if len(df) >= 20 else 0
+                returns_60d = (df['close'].iloc[-1] / df['close'].iloc[-60] - 1) * 100 if len(df) >= 60 else 0
+
+                sector_returns[symbol] = returns_1d / 100  # For breadth calculation
+
+                # Calculate relative strength vs benchmark
+                bench_60d = (benchmark_df['close'].iloc[-1] / benchmark_df['close'].iloc[-60] - 1) * 100 if len(benchmark_df) >= 60 else 0
+                relative_strength = returns_60d - bench_60d
+
+                # Calculate volatility
+                volatility = df['close'].pct_change().rolling(20).std().iloc[-1] * np.sqrt(252) * 100
+
+                sector_data.append({
+                    "symbol": symbol,
+                    "name": name,
+                    "price": round(current_price, 2),
+                    "returns_1d": round(returns_1d, 2),
+                    "returns_5d": round(returns_5d, 2),
+                    "returns_20d": round(returns_20d, 2),
+                    "returns_60d": round(returns_60d, 2),
+                    "relative_strength": round(relative_strength, 2),
+                    "volatility_20d": round(volatility, 1)
+                })
+
+            except Exception as e:
+                logger.warning(f"Error analyzing sector {symbol}: {e}")
+                continue
+
+        if not sector_data:
+            return {"error": "Could not analyze any sectors"}
+
+        # Sort by relative strength
+        sector_data.sort(key=lambda x: x["relative_strength"], reverse=True)
+
+        # Assign ranks
+        for i, s in enumerate(sector_data):
+            s["rank"] = i + 1
+
+        # Get top and bottom sectors
+        top_sectors = sector_data[:top_n]
+        bottom_sectors = sector_data[-top_n:]
+
+        # Update sector analyzer
+        self.sector_analyzer.ranker.update(sector_prices, benchmark_price)
+
+        # Detect rotation momentum
+        improving_sectors = []
+        declining_sectors = []
+
+        for s in sector_data:
+            if s["returns_5d"] > s["returns_20d"] / 4:  # Improving momentum
+                improving_sectors.append(s["symbol"])
+            elif s["returns_5d"] < s["returns_20d"] / 4:  # Declining momentum
+                declining_sectors.append(s["symbol"])
+
+        # Calculate breadth metrics
+        positive_count = sum(1 for s in sector_data if s["returns_1d"] > 0)
+        negative_count = sum(1 for s in sector_data if s["returns_1d"] < 0)
+        breadth_pct = (positive_count / len(sector_data)) * 100
+
+        # Determine business cycle phase based on leading sectors
+        top_symbols = [s["symbol"] for s in top_sectors]
+        if "XLK" in top_symbols or "XLY" in top_symbols:
+            if "XLF" in top_symbols:
+                cycle_phase = "early_expansion"
+            else:
+                cycle_phase = "mid_expansion"
+        elif "XLE" in top_symbols or "XLB" in top_symbols:
+            cycle_phase = "late_expansion"
+        elif "XLU" in top_symbols or "XLP" in top_symbols:
+            if "XLV" in top_symbols:
+                cycle_phase = "late_contraction"
+            else:
+                cycle_phase = "early_contraction"
+        else:
+            cycle_phase = "mid_expansion"
+
+        # Cycle phase preferred sectors
+        cycle_preferences = {
+            "early_expansion": ["XLF", "XLY", "XLI", "XLK"],
+            "mid_expansion": ["XLK", "XLI", "XLB", "XLE"],
+            "late_expansion": ["XLE", "XLB", "XLI"],
+            "early_contraction": ["XLP", "XLU", "XLV"],
+            "late_contraction": ["XLU", "XLP", "XLV", "XLF"]
+        }
+
+        # Generate trade recommendations
+        recommended_longs = []
+        for s in top_sectors:
+            if s["symbol"] in improving_sectors:
+                recommended_longs.append({
+                    "sector": s["symbol"],
+                    "name": s["name"],
+                    "reason": f"Top ranked (#{s['rank']}) with improving momentum",
+                    "strength": "STRONG"
+                })
+            else:
+                recommended_longs.append({
+                    "sector": s["symbol"],
+                    "name": s["name"],
+                    "reason": f"Top ranked (#{s['rank']})",
+                    "strength": "MODERATE"
+                })
+
+        recommended_shorts = []
+        for s in bottom_sectors:
+            if s["symbol"] in declining_sectors:
+                recommended_shorts.append({
+                    "sector": s["symbol"],
+                    "name": s["name"],
+                    "reason": f"Bottom ranked (#{s['rank']}) with declining momentum",
+                    "strength": "STRONG"
+                })
+
+        result = {
+            "timestamp": datetime.now().isoformat(),
+            "benchmark": benchmark,
+            "benchmark_return_20d": round(benchmark_return_20d, 2),
+
+            # Full sector rankings
+            "sector_rankings": sector_data,
+
+            # Top and bottom sectors
+            "top_sectors": top_sectors,
+            "bottom_sectors": bottom_sectors,
+
+            # Momentum analysis
+            "improving_sectors": improving_sectors,
+            "declining_sectors": declining_sectors,
+
+            # Breadth
+            "breadth": {
+                "positive": positive_count,
+                "negative": negative_count,
+                "breadth_pct": round(breadth_pct, 1)
+            },
+
+            # Business cycle
+            "cycle_phase": {
+                "phase": cycle_phase,
+                "preferred_sectors": cycle_preferences.get(cycle_phase, [])
+            },
+
+            # Trade recommendations
+            "recommendations": {
+                "longs": recommended_longs,
+                "shorts": recommended_shorts
+            }
+        }
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -3586,7 +3827,9 @@ class TradingMCPServer:
             # Market breadth analysis
             "get_market_breadth": self.get_market_breadth,
             # Seasonality analysis
-            "get_seasonality_analysis": self.get_seasonality_analysis
+            "get_seasonality_analysis": self.get_seasonality_analysis,
+            # Sector rotation analysis
+            "get_sector_rotation": self.get_sector_rotation
         }
 
         if tool_name not in tool_map:
