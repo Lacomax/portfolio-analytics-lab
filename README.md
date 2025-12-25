@@ -939,6 +939,7 @@ Para problemas o preguntas:
 | **Factor Model** | Fama-French 3/5-factor, risk attribution, portfolio optimization | 65 |
 | **Order Flow Analysis** | Volume profile, delta analysis, order book imbalance, footprint charts | 81 |
 | **Portfolio Construction** | Mean-variance, risk parity, Black-Litterman, HRP, max diversification | 57 |
+| **Trade Execution Analysis** | Slippage, market impact, VWAP/TWAP, implementation shortfall, TCA | 62 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
@@ -952,7 +953,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 35+ professional modules and 3166+ tests
+**v2.1.0** - Quantitative Trading Suite with 36+ professional modules and 3228+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
