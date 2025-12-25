@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 27 efficient trading tools.
+Model Context Protocol server with 28 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -60,6 +60,7 @@ from src.sector_rotation import SectorRotationAnalyzer, Sector
 from src.momentum import MomentumAnalyzer, MomentumSignal, MomentumStrength
 from src.order_flow import OrderFlowAnalyzer, FlowDirection, VolumeBar
 from src.sentiment import SentimentAnalyzer, SentimentLevel
+from src.liquidity import LiquidityAnalyzer, LiquidityLevel
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +248,14 @@ class TradingMCPServer:
             vix_complacency=12.0
         )
 
-        logger.info(f"TradingMCPServer initialized with 27 tools (paper={paper_trading})")
+        # Liquidity Analyzer for execution quality
+        self.liquidity_analyzer = LiquidityAnalyzer(
+            volatility=0.02,
+            spread_window=100,
+            adv_period=20
+        )
+
+        logger.info(f"TradingMCPServer initialized with 28 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -852,6 +860,31 @@ class TradingMCPServer:
                         }
                     },
                     "required": []
+                }
+            },
+            # Liquidity Analysis
+            {
+                "name": "get_liquidity_analysis",
+                "description": "Get liquidity analysis with spread, depth, ADV, and market impact estimates. Returns liquidity score, execution recommendations, and risk alerts. Use before large orders to optimize execution.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "order_size": {
+                            "type": "integer",
+                            "description": "Order size for impact estimation (optional)",
+                            "default": 1000
+                        },
+                        "urgency": {
+                            "type": "string",
+                            "description": "Order urgency: low, normal, high",
+                            "default": "normal"
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -4378,6 +4411,184 @@ class TradingMCPServer:
             return "Normal sentiment. Trade technically. Follow individual stock signals."
 
     # =========================================================================
+    # TOOL 28: get_liquidity_analysis
+    # =========================================================================
+
+    async def get_liquidity_analysis(
+        self,
+        symbol: str,
+        order_size: int = 1000,
+        urgency: str = "normal"
+    ) -> Dict:
+        """
+        Get comprehensive liquidity analysis for a symbol.
+
+        Combines spread, depth, ADV, and market impact for execution optimization.
+
+        Args:
+            symbol: Symbol to analyze
+            order_size: Order size for impact estimation
+            urgency: Order urgency (low/normal/high)
+
+        Returns:
+            Dict with liquidity score, execution recommendations, and risk alerts
+        """
+        # Get price data
+        df = await self._get_price_data(symbol, days=30)
+        if df is None or len(df) < 10:
+            return {"error": f"Insufficient data for {symbol}"}
+
+        # Reset analyzer
+        self.liquidity_analyzer.reset()
+
+        # Simulate bid-ask spread based on price and volume
+        for i in range(len(df)):
+            price = df['close'].iloc[i]
+            volume = int(df['volume'].iloc[i]) if 'volume' in df.columns else 1000000
+
+            # Estimate spread based on price level and volatility
+            base_spread_pct = 0.05  # 5 bps base
+            if price < 5:
+                spread_pct = 0.2  # Penny stocks have wider spreads
+            elif price < 20:
+                spread_pct = 0.1
+            elif price > 100:
+                spread_pct = 0.03
+            else:
+                spread_pct = base_spread_pct
+
+            spread = price * spread_pct / 100
+            bid = price - spread / 2
+            ask = price + spread / 2
+
+            self.liquidity_analyzer.update(bid, ask, price, volume)
+
+        # Get current readings
+        current_price = df['close'].iloc[-1]
+        summary = self.liquidity_analyzer.get_summary()
+
+        # Estimate market impact for the order
+        impact = self.liquidity_analyzer.estimate_impact(
+            order_size=order_size,
+            price=current_price,
+            is_buy=True,
+            urgency=urgency
+        )
+
+        # Get optimal trading horizon
+        adv = summary.get("adv", 1000000)
+        optimal_horizon = self.liquidity_analyzer.impact_model.estimate_optimal_horizon(
+            order_size, adv
+        )
+
+        # Determine trading recommendations
+        liquidity_score = summary.get("current_score", {}).get("score", 50) if summary.get("current_score") else 50
+        liquidity_level = summary.get("liquidity_level", "normal")
+
+        if liquidity_score >= 80:
+            trade_action = "TRADE"
+            position_adj = 1.1
+            execution_tip = "High liquidity. Can execute quickly with minimal impact."
+        elif liquidity_score >= 60:
+            trade_action = "TRADE"
+            position_adj = 1.0
+            execution_tip = "Normal liquidity. Use VWAP or limit orders."
+        elif liquidity_score >= 40:
+            trade_action = "CAUTION"
+            position_adj = 0.8
+            execution_tip = "Moderate liquidity. Consider breaking up order."
+        elif liquidity_score >= 20:
+            trade_action = "REDUCE"
+            position_adj = 0.6
+            execution_tip = "Low liquidity. Use TWAP, work the order carefully."
+        else:
+            trade_action = "AVOID"
+            position_adj = 0.3
+            execution_tip = "Very low liquidity. Consider avoiding or tiny size."
+
+        result = {
+            "symbol": symbol,
+            "timestamp": datetime.now().isoformat(),
+            "price": round(current_price, 2),
+
+            # Liquidity metrics
+            "liquidity_score": round(liquidity_score, 1),
+            "liquidity_level": liquidity_level,
+
+            # Spread analysis
+            "spread": {
+                "average_bps": round(summary.get("average_spread_bps", 0), 2),
+                "volatility": round(summary.get("spread_volatility", 0), 2),
+                "is_widening": summary.get("is_spread_widening", False)
+            },
+
+            # Volume and depth
+            "volume": {
+                "adv": round(adv, 0),
+                "depth_estimate": round(summary.get("depth_estimate", 0), 0),
+                "is_stressed": summary.get("is_stressed", False)
+            },
+
+            # Market impact estimation
+            "impact": {
+                "order_size": order_size,
+                "expected_impact_pct": round(impact.expected_impact_pct, 4),
+                "expected_slippage": round(impact.expected_slippage, 4),
+                "recommended_algo": impact.recommended_algo,
+                "optimal_horizon_minutes": optimal_horizon
+            },
+
+            # Execution recommendations
+            "execution": {
+                "action": trade_action,
+                "position_adjustment": round(position_adj, 2),
+                "tip": execution_tip,
+                "algo_recommendation": self._get_algo_recommendation(
+                    order_size, adv, liquidity_score, urgency
+                )
+            },
+
+            # Risk assessment
+            "risk": {
+                "liquidity_var_bps": round(summary.get("liquidity_var_bps", 0), 2),
+                "is_stressed": summary.get("is_stressed", False),
+                "alerts": self.liquidity_analyzer.risk_analyzer.get_recent_alerts(3)
+            }
+        }
+
+        return result
+
+    def _get_algo_recommendation(
+        self,
+        order_size: int,
+        adv: float,
+        liquidity_score: float,
+        urgency: str
+    ) -> str:
+        """Get detailed algorithm recommendation"""
+        participation = order_size / adv if adv > 0 else 1
+
+        if urgency == "high":
+            if participation > 0.1:
+                return "Aggressive TWAP with liquidity seek. Accept some impact for speed."
+            else:
+                return "Aggressive IS or IOC. Quick execution acceptable."
+        elif urgency == "low":
+            if participation > 0.2:
+                return "Patient TWAP over full day. Minimize impact at all costs."
+            else:
+                return "Passive limit orders. Capture spread when possible."
+        else:
+            if participation > 0.3:
+                return "TWAP with 50% participation rate. Balance speed and impact."
+            elif participation > 0.1:
+                return "VWAP targeting 20% of volume. Standard execution."
+            elif participation > 0.02:
+                return "IS algorithm. Optimal balance of urgency and impact."
+            else:
+                return "DMA limit order. Small enough for direct execution."
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -4486,7 +4697,9 @@ class TradingMCPServer:
             # Order flow analysis
             "get_order_flow_analysis": self.get_order_flow_analysis,
             # Sentiment analysis
-            "get_sentiment_analysis": self.get_sentiment_analysis
+            "get_sentiment_analysis": self.get_sentiment_analysis,
+            # Liquidity analysis
+            "get_liquidity_analysis": self.get_liquidity_analysis
         }
 
         if tool_name not in tool_map:

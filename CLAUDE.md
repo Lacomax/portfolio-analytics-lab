@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 27 tools
+│   ├── mcp_server/       # MCP server with 28 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (27 Tools)
+## MCP Tools (28 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -227,6 +227,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_sentiment_analysis(vix, put_call, momentum, breadth)` | Fear/Greed index, VIX regime, contrarian signals | HIGH - timing extremes |
+
+### Liquidity Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_liquidity_analysis(symbol, order_size, urgency)` | Spread, depth, ADV, market impact, execution recommendations | HIGH - execution optimization |
 
 ## Strategy Ensemble System (NEW)
 
@@ -602,6 +607,37 @@ Market sentiment for contrarian trading opportunities:
 6. Track put/call ratio for crowd positioning
 7. Divergence between sentiment and price = reversal warning
 
+## Liquidity Analysis
+
+Execution quality optimization for minimizing market impact:
+
+**Liquidity Levels:**
+- `VERY_HIGH` (Score 80+) - Execute freely, minimal impact
+- `HIGH` (Score 60-80) - Normal execution, use VWAP
+- `NORMAL` (Score 40-60) - Consider breaking up orders
+- `LOW` (Score 20-40) - Work orders carefully, use TWAP
+- `VERY_LOW` (Score <20) - Avoid or use tiny size
+
+**Algorithm Selection:**
+- `DMA` - Direct market access (small orders <2% ADV)
+- `IS` - Implementation shortfall (2-10% ADV)
+- `VWAP` - Volume weighted (10-30% ADV)
+- `TWAP` - Time weighted (>30% ADV)
+
+**Market Impact:**
+- Square-root impact model: Impact = volatility * sqrt(order_size/ADV)
+- Impact increases with order urgency
+- Larger participation = more impact
+
+**Best Practices:**
+1. Call `get_liquidity_analysis(symbol)` before large orders
+2. Check spread widening before entry
+3. Use recommended algo based on participation rate
+4. Follow optimal horizon for minimal impact
+5. Reduce size if liquidity_score < 40
+6. Avoid trading if is_stressed = true
+7. Monitor liquidity_var_bps for risk assessment
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -664,7 +700,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 27 MCP tools for Claude |
+| `src/mcp_server/server.py` | 28 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -682,6 +718,7 @@ Real-time position monitoring with early warning alerts:
 | `src/momentum/analyzer.py` | Momentum dashboard analysis |
 | `src/order_flow/analyzer.py` | Order flow analysis |
 | `src/sentiment/analyzer.py` | Sentiment analysis |
+| `src/liquidity/analyzer.py` | Liquidity analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -719,6 +756,16 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.19.0 (2025-12-25): Liquidity Analysis
+  - Added get_liquidity_analysis MCP tool for execution optimization
+  - Spread analysis (average, volatility, widening detection)
+  - Depth estimation based on ADV and price stability
+  - Square-root market impact model
+  - Optimal trading horizon estimation
+  - Algorithm recommendations (TWAP, VWAP, IS, DMA)
+  - Execution tips based on liquidity score
+  - Liquidity risk monitoring and alerts
+  - Added get_liquidity_analysis MCP tool (28 tools total)
 - v2.18.0 (2025-12-25): Sentiment Analysis
   - Added get_sentiment_analysis MCP tool for contrarian trading
   - VIX analysis with regime detection (panic/elevated/normal/low/complacent)

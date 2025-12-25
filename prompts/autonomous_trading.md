@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (27 Tools)
+## AVAILABLE MCP TOOLS (28 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -204,6 +204,19 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - Use at session start for market-wide timing
     - Extreme fear = contrarian buy, Extreme greed = contrarian sell
 
+### Liquidity Analysis
+28. **get_liquidity_analysis(symbol, order_size, urgency)** - Execution optimization
+    - Returns: Liquidity score, spread metrics, market impact, execution recommendations
+    - **liquidity_score**: 0-100 (higher = more liquid)
+    - **liquidity_level**: very_high/high/normal/low/very_low
+    - **spread**: average_bps, volatility, is_widening
+    - **volume**: ADV, depth_estimate, is_stressed
+    - **impact**: expected_impact_pct, expected_slippage, recommended_algo
+    - **execution**: action, tip, algo_recommendation
+    - **optimal_horizon_minutes**: How long to work the order
+    - Call before large orders to optimize execution
+    - Reduce size if liquidity_score < 40
+
 ## STRATEGY: {{STRATEGY_NAME}}
 
 ### Entry Rules
@@ -404,4 +417,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 27 tools at your disposal.
+Good luck. Trade systematically with all 28 tools at your disposal.
