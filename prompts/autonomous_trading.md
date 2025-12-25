@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (17 Tools)
+## AVAILABLE MCP TOOLS (18 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -90,6 +90,14 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **Auto breakeven** at 3% gain (no-lose trade)
     - **Auto profit lock** at 5% gain (locks 50% of profit)
     - ATR-based trailing protects profits on winners
+
+### Portfolio Diversification
+18. **check_correlation(symbol, existing_symbols)** - Check position correlation
+    - Returns: correlation with each existing position, recommendation
+    - Recommendations: PROCEED, PROCEED_REDUCED, CAUTION, AVOID
+    - **AVOID**: correlation > 0.8 (essentially same position)
+    - **CAUTION**: correlation > 0.7 (reduce position size)
+    - Helps avoid concentrated bets on correlated assets
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -285,4 +293,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 17 tools at your disposal.
+Good luck. Trade systematically with all 18 tools at your disposal.

@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 17 tools
+│   ├── mcp_server/       # MCP server with 18 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (17 Tools)
+## MCP Tools (18 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -177,6 +177,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `manage_trailing_stop(action, symbol, ...)` | Dynamic trailing stop management | HIGH - protects profits automatically |
+
+### Portfolio Diversification Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `check_correlation(symbol, existing_symbols)` | Check position correlation before adding | HIGH - prevents concentration risk |
 
 ## Strategy Ensemble System (NEW)
 
@@ -363,7 +368,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 17 MCP tools for Claude |
+| `src/mcp_server/server.py` | 18 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -410,6 +415,11 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.9.0 (2025-12-25): Portfolio Correlation Check
+  - Integrated CorrelationAnalyzer for position correlation checking
+  - PROCEED/CAUTION/AVOID recommendations based on correlation
+  - Prevents concentrated bets on correlated assets
+  - Added check_correlation MCP tool (18 tools total)
 - v2.8.0 (2025-12-25): Trailing Stop Management
   - Added TrailingStopManager for dynamic stop protection
   - Multiple trailing methods (ATR, fixed, Chandelier, parabolic, support-based)

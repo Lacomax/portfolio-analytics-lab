@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 17 efficient trading tools.
+Model Context Protocol server with 18 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -51,6 +51,7 @@ from src.sizing.sizer import PositionSizer, SizingMethod
 from src.timeframe import MultiTimeframeAnalyzer, resample_to_timeframe
 from src.levels import LevelDetector, get_level_summary
 from src.stops import TrailingStopManager, StopMethod, calculate_optimal_initial_stop
+from src.correlation.analyzer import CorrelationAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,10 @@ class TradingMCPServer:
             atr_multiplier=2.0
         )
 
-        logger.info(f"TradingMCPServer initialized with 17 tools (paper={paper_trading})")
+        # Correlation Analyzer for portfolio diversification
+        self.correlation_analyzer = CorrelationAnalyzer(default_period=60)
+
+        logger.info(f"TradingMCPServer initialized with 18 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -555,6 +559,26 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["action"]
+                }
+            },
+            # Correlation Check
+            {
+                "name": "check_correlation",
+                "description": "Check if a new position would be too correlated with existing positions. Returns correlation with each current position and diversification impact. AVOID adding positions that are >0.7 correlated with existing holdings.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to check correlation for"
+                        },
+                        "existing_symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "List of symbols currently in portfolio"
+                        }
+                    },
+                    "required": ["symbol", "existing_symbols"]
                 }
             }
         ]
@@ -2163,6 +2187,131 @@ class TradingMCPServer:
         return {"error": f"Unknown action: {action}"}
 
     # =========================================================================
+    # TOOL 18: check_correlation
+    # =========================================================================
+
+    async def check_correlation(
+        self,
+        symbol: str,
+        existing_symbols: List[str]
+    ) -> Dict:
+        """
+        Check if a new position would be too correlated with existing positions.
+
+        Purpose: Avoid concentration risk from correlated positions.
+
+        Args:
+            symbol: Symbol to check
+            existing_symbols: List of symbols currently in portfolio
+
+        Returns:
+            Dict with correlation analysis and recommendation
+        """
+        symbol = symbol.upper()
+        existing_symbols = [s.upper() for s in existing_symbols]
+
+        if not existing_symbols:
+            return {
+                "symbol": symbol,
+                "recommendation": "PROCEED",
+                "reason": "No existing positions to check correlation against",
+                "correlations": []
+            }
+
+        # Get price data for all symbols
+        all_symbols = [symbol] + existing_symbols
+        prices = {}
+
+        for sym in all_symbols:
+            try:
+                df = await self._get_ensemble_data(sym)
+                if df is not None and len(df) > 20:
+                    prices[sym] = df['close']
+            except Exception:
+                pass
+
+        if symbol not in prices:
+            return {
+                "error": f"Could not get data for {symbol}",
+                "symbol": symbol
+            }
+
+        # Calculate correlations
+        correlations = []
+        max_correlation = 0.0
+        highly_correlated_with = []
+
+        for existing in existing_symbols:
+            if existing in prices:
+                # Calculate returns
+                returns = pd.DataFrame({
+                    symbol: np.log(prices[symbol] / prices[symbol].shift(1)),
+                    existing: np.log(prices[existing] / prices[existing].shift(1))
+                }).dropna()
+
+                if len(returns) > 10:
+                    corr = returns[symbol].corr(returns[existing])
+
+                    correlations.append({
+                        "symbol": existing,
+                        "correlation": round(corr, 4),
+                        "classification": self._classify_correlation(corr)
+                    })
+
+                    if abs(corr) > abs(max_correlation):
+                        max_correlation = corr
+
+                    if abs(corr) > 0.7:
+                        highly_correlated_with.append(existing)
+
+        # Make recommendation
+        if abs(max_correlation) > 0.8:
+            recommendation = "AVOID"
+            reason = f"Very high correlation ({max_correlation:.2f}) with {highly_correlated_with}"
+        elif abs(max_correlation) > 0.7:
+            recommendation = "CAUTION"
+            reason = f"High correlation ({max_correlation:.2f}) with {highly_correlated_with} - reduce position size"
+        elif abs(max_correlation) > 0.5:
+            recommendation = "PROCEED_REDUCED"
+            reason = f"Moderate correlation ({max_correlation:.2f}) - consider smaller position"
+        else:
+            recommendation = "PROCEED"
+            reason = f"Low correlation ({max_correlation:.2f}) - good diversification"
+
+        return {
+            "symbol": symbol,
+            "recommendation": recommendation,
+            "reason": reason,
+            "max_correlation": round(max_correlation, 4),
+            "highly_correlated_with": highly_correlated_with,
+            "correlations": correlations,
+            "diversification_impact": self._assess_diversification_impact(max_correlation)
+        }
+
+    def _classify_correlation(self, corr: float) -> str:
+        """Classify correlation strength."""
+        if corr > 0.7:
+            return "strong_positive"
+        elif corr > 0.3:
+            return "moderate_positive"
+        elif corr > -0.3:
+            return "uncorrelated"
+        elif corr > -0.7:
+            return "moderate_negative"
+        return "strong_negative"
+
+    def _assess_diversification_impact(self, max_corr: float) -> str:
+        """Assess impact on portfolio diversification."""
+        if abs(max_corr) > 0.8:
+            return "POOR - essentially adding to existing position"
+        elif abs(max_corr) > 0.6:
+            return "FAIR - limited diversification benefit"
+        elif abs(max_corr) > 0.3:
+            return "GOOD - provides some diversification"
+        else:
+            return "EXCELLENT - strong diversification benefit"
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -2251,7 +2400,9 @@ class TradingMCPServer:
             # Support/resistance levels
             "get_key_levels": self.get_key_levels,
             # Trailing stop management
-            "manage_trailing_stop": self.manage_trailing_stop
+            "manage_trailing_stop": self.manage_trailing_stop,
+            # Correlation check
+            "check_correlation": self.check_correlation
         }
 
         if tool_name not in tool_map:
