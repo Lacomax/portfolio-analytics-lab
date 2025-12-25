@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 24 tools
+│   ├── mcp_server/       # MCP server with 25 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (24 Tools)
+## MCP Tools (25 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -212,6 +212,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_sector_rotation(benchmark, top_n)` | Sector rankings, rotation momentum, business cycle phase | HIGH - tactical allocation |
+
+### Momentum Dashboard Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_momentum_dashboard(symbol, benchmark)` | RSI, MACD, Stochastic, relative strength combined analysis | HIGH - comprehensive momentum view |
 
 ## Strategy Ensemble System (NEW)
 
@@ -489,6 +494,38 @@ Market internals analysis for understanding market health and participation:
 5. Low % above MA200 (<20%) suggests oversold market
 6. McClellan Oscillator extremes (+100/-100) are reversal zones
 
+## Momentum Dashboard
+
+Comprehensive momentum analysis combining multiple indicators:
+
+**Momentum Indicators:**
+- **RSI (14-period)** - Overbought (>70) / Oversold (<30) detection
+- **MACD (12/26/9)** - Trend momentum and crossover signals
+- **Stochastic (14,3)** - Fast momentum with K/D crossovers
+- **Relative Strength** - Performance vs benchmark (SPY)
+
+**Momentum Strength Levels:**
+- `VERY_STRONG` - All indicators aligned, high conviction
+- `STRONG` - Most indicators aligned
+- `MODERATE` - Mixed signals
+- `WEAK` - Divergent signals
+- `VERY_WEAK` - All indicators negative
+
+**Composite Signals:**
+- `STRONG_BULLISH` - Strong momentum, full position
+- `BULLISH` - Positive momentum, favor longs
+- `NEUTRAL` - Mixed, be selective
+- `BEARISH` - Negative momentum, favor shorts
+- `STRONG_BEARISH` - Strong negative, aggressive shorts
+
+**Best Practices:**
+1. Call `get_momentum_dashboard(symbol)` for quick momentum assessment
+2. Use with get_timeframe_alignment for confirmation
+3. Watch for MACD crossovers for entry timing
+4. Overbought RSI (>70) with bearish MACD = reversal warning
+5. Relative strength > 0 means outperforming market
+6. Combine with other tools for complete analysis
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -551,7 +588,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 24 MCP tools for Claude |
+| `src/mcp_server/server.py` | 25 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -566,6 +603,7 @@ Real-time position monitoring with early warning alerts:
 | `src/breadth/analyzer.py` | Market breadth analysis |
 | `src/seasonality/analyzer.py` | Seasonality pattern detection |
 | `src/sector_rotation/analyzer.py` | Sector rotation analysis |
+| `src/momentum/analyzer.py` | Momentum dashboard analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -603,6 +641,15 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.16.0 (2025-12-25): Momentum Dashboard
+  - Added get_momentum_dashboard MCP tool for comprehensive momentum analysis
+  - RSI analysis with overbought/oversold detection
+  - MACD with crossover detection and histogram analysis
+  - Stochastic with K/D crossovers
+  - Relative strength vs benchmark
+  - Composite momentum signal and strength scoring
+  - Trading implications (bias, action, position_adjustment)
+  - Added get_momentum_dashboard MCP tool (25 tools total)
 - v2.15.0 (2025-12-25): Sector Rotation Analysis
   - Added get_sector_rotation MCP tool for sector-based trading
   - All 11 GICS sectors tracked (XLK, XLV, XLF, XLY, XLP, XLE, XLB, XLI, XLU, XLRE, XLC)

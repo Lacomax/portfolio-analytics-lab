@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 24 efficient trading tools.
+Model Context Protocol server with 25 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -57,6 +57,7 @@ from src.patterns import PatternDetector, PatternScanner, PatternType, PatternDi
 from src.breadth import MarketBreadthAnalyzer, MarketBreadthSignal, BreadthIndicatorType
 from src.seasonality import SeasonalityAnalyzer, SeasonalityReport
 from src.sector_rotation import SectorRotationAnalyzer, Sector
+from src.momentum import MomentumAnalyzer, MomentumSignal, MomentumStrength
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +218,17 @@ class TradingMCPServer:
             lookback_periods=[5, 20, 60]
         )
 
-        logger.info(f"TradingMCPServer initialized with 24 tools (paper={paper_trading})")
+        # Momentum Analyzer for technical momentum
+        self.momentum_analyzer = MomentumAnalyzer(
+            rsi_period=14,
+            macd_fast=12,
+            macd_slow=26,
+            macd_signal=9,
+            stoch_k=14,
+            stoch_d=3
+        )
+
+        logger.info(f"TradingMCPServer initialized with 25 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -755,6 +766,26 @@ class TradingMCPServer:
                         }
                     },
                     "required": []
+                }
+            },
+            # Momentum Dashboard
+            {
+                "name": "get_momentum_dashboard",
+                "description": "Get comprehensive momentum analysis with RSI, MACD, and Stochastic indicators. Returns composite signal, momentum strength, divergences, and crossovers. Use to confirm trend strength and identify overbought/oversold conditions before entries.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze"
+                        },
+                        "benchmark": {
+                            "type": "string",
+                            "description": "Benchmark for relative strength (default: SPY)",
+                            "default": "SPY"
+                        }
+                    },
+                    "required": ["symbol"]
                 }
             }
         ]
@@ -3727,6 +3758,210 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 25: get_momentum_dashboard
+    # =========================================================================
+
+    async def get_momentum_dashboard(
+        self,
+        symbol: str,
+        benchmark: str = "SPY"
+    ) -> Dict:
+        """
+        Get comprehensive momentum analysis with multiple indicators.
+
+        Combines RSI, MACD, and Stochastic for momentum assessment.
+
+        Args:
+            symbol: Symbol to analyze
+            benchmark: Benchmark for relative strength comparison
+
+        Returns:
+            Dict with momentum indicators, composite signal, and trading implications
+        """
+        # Get price data
+        df = await self._get_price_data(symbol, days=60)
+        if df is None or len(df) < 30:
+            return {"error": f"Insufficient data for {symbol}"}
+
+        # Get benchmark data for relative strength
+        bench_df = await self._get_price_data(benchmark, days=60)
+
+        # Reset and populate momentum analyzer
+        self.momentum_analyzer.rsi.reset()
+        self.momentum_analyzer.macd.reset()
+        self.momentum_analyzer.stochastic.reset()
+        self.momentum_analyzer.relative_strength.reset()
+
+        # Feed historical data
+        for i in range(len(df)):
+            close = df['close'].iloc[i]
+            high = df['high'].iloc[i] if 'high' in df.columns else close
+            low = df['low'].iloc[i] if 'low' in df.columns else close
+
+            bench_price = None
+            if bench_df is not None and i < len(bench_df):
+                bench_price = bench_df['close'].iloc[i]
+
+            self.momentum_analyzer.update(
+                close=close,
+                high=high,
+                low=low,
+                benchmark=bench_price
+            )
+
+        # Get current readings
+        current_price = df['close'].iloc[-1]
+
+        # RSI analysis
+        rsi_data = None
+        if self.momentum_analyzer.rsi.history:
+            rsi_reading = self.momentum_analyzer.rsi.history[-1]
+            rsi_data = {
+                "value": round(rsi_reading.value, 2),
+                "signal": rsi_reading.signal.value,
+                "is_overbought": rsi_reading.is_overbought,
+                "is_oversold": rsi_reading.is_oversold,
+                "divergence": rsi_reading.divergence
+            }
+
+        # MACD analysis
+        macd_data = None
+        if self.momentum_analyzer.macd.history:
+            macd_reading = self.momentum_analyzer.macd.history[-1]
+            macd_data = {
+                "macd_line": round(macd_reading.macd_line, 4),
+                "signal_line": round(macd_reading.signal_line, 4),
+                "histogram": round(macd_reading.histogram, 4),
+                "signal": macd_reading.signal.value,
+                "crossover": macd_reading.crossover,
+                "is_bullish": macd_reading.macd_line > macd_reading.signal_line,
+                "histogram_growing": self._is_histogram_growing()
+            }
+
+        # Stochastic analysis
+        stoch_data = None
+        if self.momentum_analyzer.stochastic.history:
+            stoch_reading = self.momentum_analyzer.stochastic.history[-1]
+            stoch_data = {
+                "k": round(stoch_reading.k_value, 2),
+                "d": round(stoch_reading.d_value, 2),
+                "signal": stoch_reading.signal.value,
+                "is_overbought": stoch_reading.is_overbought,
+                "is_oversold": stoch_reading.is_oversold,
+                "crossover": stoch_reading.crossover
+            }
+
+        # Relative strength
+        rs_data = None
+        if self.momentum_analyzer.relative_strength.rs_history:
+            rs = self.momentum_analyzer.relative_strength.rs_history[-1]
+            rs_data = {
+                "rs_line": round(rs.get("rs_line", 1.0), 4),
+                "is_outperforming": rs.get("is_outperforming", False),
+                "rs_rating": self.momentum_analyzer.relative_strength.get_rs_rating(),
+                "rs_momentum": round(rs.get("rs_momentum", 0), 2)
+            }
+
+        # Get composite signal and strength
+        composite_signal = self.momentum_analyzer.get_composite_signal()
+        momentum_strength = self.momentum_analyzer.get_momentum_strength()
+
+        # Determine trading implications
+        if composite_signal in [MomentumSignal.STRONG_BUY, MomentumSignal.BUY]:
+            trade_bias = "LONG"
+            if momentum_strength in [MomentumStrength.VERY_STRONG, MomentumStrength.STRONG]:
+                position_adj = 1.1
+                action = "TRADE" if composite_signal == MomentumSignal.STRONG_BUY else "CONSIDER"
+            else:
+                position_adj = 0.9
+                action = "WAIT" if momentum_strength == MomentumStrength.WEAK else "CONSIDER"
+        elif composite_signal in [MomentumSignal.STRONG_SELL, MomentumSignal.SELL]:
+            trade_bias = "SHORT"
+            if momentum_strength in [MomentumStrength.VERY_STRONG, MomentumStrength.STRONG]:
+                position_adj = 1.1
+                action = "TRADE" if composite_signal == MomentumSignal.STRONG_SELL else "CONSIDER"
+            else:
+                position_adj = 0.9
+                action = "WAIT" if momentum_strength == MomentumStrength.WEAK else "CONSIDER"
+        else:
+            trade_bias = "NEUTRAL"
+            position_adj = 0.7
+            action = "WAIT"
+
+        # Count bullish/bearish indicators
+        bullish_count = 0
+        bearish_count = 0
+
+        if rsi_data:
+            if rsi_data["signal"] in ["buy", "strong_buy"]:
+                bullish_count += 1
+            elif rsi_data["signal"] in ["sell", "strong_sell"]:
+                bearish_count += 1
+
+        if macd_data:
+            if macd_data["is_bullish"]:
+                bullish_count += 1
+            else:
+                bearish_count += 1
+
+        if stoch_data:
+            if stoch_data["signal"] in ["buy", "strong_buy"]:
+                bullish_count += 1
+            elif stoch_data["signal"] in ["sell", "strong_sell"]:
+                bearish_count += 1
+
+        result = {
+            "symbol": symbol,
+            "timestamp": datetime.now().isoformat(),
+            "price": round(current_price, 2),
+
+            # Individual indicators
+            "indicators": {
+                "rsi": rsi_data,
+                "macd": macd_data,
+                "stochastic": stoch_data,
+                "relative_strength": rs_data
+            },
+
+            # Indicator agreement
+            "indicator_agreement": {
+                "bullish_count": bullish_count,
+                "bearish_count": bearish_count,
+                "total_indicators": 3,
+                "alignment_pct": round(max(bullish_count, bearish_count) / 3 * 100, 1)
+            },
+
+            # Composite analysis
+            "composite_signal": composite_signal.value,
+            "momentum_strength": momentum_strength.value,
+
+            # Trading implications
+            "trading": {
+                "bias": trade_bias,
+                "action": action,
+                "position_adjustment": round(position_adj, 2)
+            },
+
+            # Key levels for context
+            "overbought_oversold": {
+                "any_overbought": (rsi_data and rsi_data["is_overbought"]) or (stoch_data and stoch_data["is_overbought"]),
+                "any_oversold": (rsi_data and rsi_data["is_oversold"]) or (stoch_data and stoch_data["is_oversold"]),
+                "both_overbought": (rsi_data and rsi_data["is_overbought"]) and (stoch_data and stoch_data["is_overbought"]),
+                "both_oversold": (rsi_data and rsi_data["is_oversold"]) and (stoch_data and stoch_data["is_oversold"])
+            }
+        }
+
+        return result
+
+    def _is_histogram_growing(self) -> bool:
+        """Check if MACD histogram is growing"""
+        if len(self.momentum_analyzer.macd.history) < 2:
+            return False
+        current = self.momentum_analyzer.macd.history[-1].histogram
+        prev = self.momentum_analyzer.macd.history[-2].histogram
+        return current > prev
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -3829,7 +4064,9 @@ class TradingMCPServer:
             # Seasonality analysis
             "get_seasonality_analysis": self.get_seasonality_analysis,
             # Sector rotation analysis
-            "get_sector_rotation": self.get_sector_rotation
+            "get_sector_rotation": self.get_sector_rotation,
+            # Momentum dashboard
+            "get_momentum_dashboard": self.get_momentum_dashboard
         }
 
         if tool_name not in tool_map:

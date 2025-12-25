@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (24 Tools)
+## AVAILABLE MCP TOOLS (25 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -164,6 +164,19 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **recommendations**: Long/short recommendations with strength ratings
     - Use for tactical sector allocation and rotation trades
     - Combine with market breadth for confirmation
+
+### Momentum Dashboard
+25. **get_momentum_dashboard(symbol, benchmark)** - Comprehensive momentum analysis
+    - Returns: RSI, MACD, Stochastic, relative strength, composite signal
+    - **RSI**: Value, overbought/oversold status
+    - **MACD**: Line, signal, histogram, crossover detection
+    - **Stochastic**: %K, %D, crossover signals
+    - **Relative strength**: Performance vs benchmark (default SPY)
+    - **composite_signal**: STRONG_BULLISH/BULLISH/NEUTRAL/BEARISH/STRONG_BEARISH
+    - **momentum_strength**: VERY_STRONG/STRONG/MODERATE/WEAK/VERY_WEAK
+    - **trade_bias**: LONG/SHORT/NEUTRAL with action recommendation
+    - Quick assessment of momentum before entries
+    - Combine with timeframe alignment for confirmation
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -365,4 +378,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 24 tools at your disposal.
+Good luck. Trade systematically with all 25 tools at your disposal.
