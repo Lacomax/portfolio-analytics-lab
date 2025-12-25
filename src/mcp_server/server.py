@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 15 efficient trading tools.
+Model Context Protocol server with 16 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -49,6 +49,7 @@ from src.risk import RiskMonitor, Position as RiskPosition, RiskConfig
 from src.regime.detector import RegimeDetector, TrendRegime, VolatilityRegime, MarketPhase
 from src.sizing.sizer import PositionSizer, SizingMethod
 from src.timeframe import MultiTimeframeAnalyzer, resample_to_timeframe
+from src.levels import LevelDetector, get_level_summary
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +161,15 @@ class TradingMCPServer:
             min_alignment_score=0.6
         )
 
-        logger.info(f"TradingMCPServer initialized with 15 tools (paper={paper_trading})")
+        # Level Detector for support/resistance analysis
+        self.level_detector = LevelDetector(
+            swing_lookback=5,
+            level_tolerance_pct=0.5,
+            min_touches=2,
+            lookback_periods=100
+        )
+
+        logger.info(f"TradingMCPServer initialized with 16 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -476,6 +485,26 @@ class TradingMCPServer:
                             "type": "string",
                             "enum": ["LONG", "SHORT"],
                             "description": "Intended trade direction to check alignment for (optional)"
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            # Support/Resistance Level Detection
+            {
+                "name": "get_key_levels",
+                "description": "Identify support and resistance levels for a symbol. Returns nearest S/R levels, distance to each, position in trading range, and entry quality assessment. Use this to find optimal entry/exit prices and place stops/targets at key levels.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Stock symbol (e.g., 'SPY', 'AAPL')"
+                        },
+                        "intended_direction": {
+                            "type": "string",
+                            "enum": ["LONG", "SHORT"],
+                            "description": "Intended trade direction for entry quality assessment (optional)"
                         }
                     },
                     "required": ["symbol"]
@@ -1835,6 +1864,138 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 16: get_key_levels
+    # =========================================================================
+
+    async def get_key_levels(
+        self,
+        symbol: str,
+        intended_direction: Optional[str] = None
+    ) -> Dict:
+        """
+        Identify support and resistance levels for a symbol.
+
+        Purpose: Find optimal entry/exit prices and key levels for stops/targets.
+
+        Args:
+            symbol: Stock symbol to analyze
+            intended_direction: Optional LONG or SHORT for entry quality assessment
+
+        Returns:
+            Dict with nearest S/R levels, distances, position in range, entry quality
+        """
+        symbol = symbol.upper()
+
+        # Get market data (reuse ensemble data cache)
+        try:
+            df = await self._get_ensemble_data(symbol)
+        except Exception as e:
+            return {
+                "error": f"Failed to get data for {symbol}: {str(e)}",
+                "symbol": symbol
+            }
+
+        if df is None or len(df) < 20:
+            return {
+                "error": "Insufficient data for level detection",
+                "symbol": symbol
+            }
+
+        # Find levels
+        levels = self.level_detector.find_levels(df, symbol=symbol)
+
+        # Build response
+        result = {
+            "symbol": symbol,
+            "current_price": round(levels.current_price, 2),
+            "position_in_range": round(levels.position_in_range, 1),
+            "support_distance_pct": round(levels.support_distance_pct, 2),
+            "resistance_distance_pct": round(levels.resistance_distance_pct, 2)
+        }
+
+        # Nearest support
+        if levels.nearest_support:
+            s = levels.nearest_support
+            result["nearest_support"] = {
+                "price": round(s.price, 2),
+                "strength": s.strength.value,
+                "touches": s.touches,
+                "distance_pct": round(abs(s.distance_pct), 2)
+            }
+        else:
+            result["nearest_support"] = None
+
+        # Nearest resistance
+        if levels.nearest_resistance:
+            r = levels.nearest_resistance
+            result["nearest_resistance"] = {
+                "price": round(r.price, 2),
+                "strength": r.strength.value,
+                "touches": r.touches,
+                "distance_pct": round(abs(r.distance_pct), 2)
+            }
+        else:
+            result["nearest_resistance"] = None
+
+        # All significant levels (top 3 each)
+        result["all_supports"] = [
+            {"price": round(s.price, 2), "strength": s.strength.value}
+            for s in levels.supports[:3]
+        ]
+        result["all_resistances"] = [
+            {"price": round(r.price, 2), "strength": r.strength.value}
+            for r in levels.resistances[:3]
+        ]
+
+        # Entry quality assessment if direction provided
+        if intended_direction:
+            # Calculate ATR for stop placement
+            if len(df) >= 14:
+                df_copy = df.copy()
+                df_copy['tr'] = np.maximum(
+                    df_copy['high'] - df_copy['low'],
+                    np.maximum(
+                        abs(df_copy['high'] - df_copy['close'].shift(1)),
+                        abs(df_copy['low'] - df_copy['close'].shift(1))
+                    )
+                )
+                atr = df_copy['tr'].tail(14).mean()
+            else:
+                atr = levels.current_price * 0.02
+
+            entry = self.level_detector.evaluate_entry(
+                price=levels.current_price,
+                direction=intended_direction.upper(),
+                levels=levels,
+                atr=atr
+            )
+
+            result["entry_quality"] = {
+                "direction": entry.direction,
+                "quality": entry.quality,
+                "score": entry.score,
+                "risk_reward": round(entry.risk_reward, 2),
+                "suggested_stop": round(entry.suggested_stop, 2),
+                "suggested_target": round(entry.suggested_target, 2),
+                "reasoning": entry.reasoning
+            }
+
+        # Trading guidance based on position in range
+        position = levels.position_in_range
+        if position < 25:
+            result["guidance"] = "Near support - good for LONG entries, poor for SHORT"
+        elif position < 40:
+            result["guidance"] = "Lower half of range - slightly favors LONG"
+        elif position > 75:
+            result["guidance"] = "Near resistance - good for SHORT entries, poor for LONG"
+        elif position > 60:
+            result["guidance"] = "Upper half of range - slightly favors SHORT"
+        else:
+            result["guidance"] = "Middle of range - neutral zone"
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1919,7 +2080,9 @@ class TradingMCPServer:
             # Position sizing
             "calculate_position_size": self.calculate_position_size,
             # Multi-timeframe analysis
-            "get_timeframe_alignment": self.get_timeframe_alignment
+            "get_timeframe_alignment": self.get_timeframe_alignment,
+            # Support/resistance levels
+            "get_key_levels": self.get_key_levels
         }
 
         if tool_name not in tool_map:

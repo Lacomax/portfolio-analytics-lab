@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 15 tools
+│   ├── mcp_server/       # MCP server with 16 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -25,6 +25,8 @@ tradebot/
 │   │   └── backtester.py # Ensemble backtester
 │   ├── timeframe/        # Multi-timeframe analysis
 │   │   └── analyzer.py   # Trend alignment across timeframes
+│   ├── levels/           # Support/resistance detection
+│   │   └── detector.py   # Key price level identification
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
@@ -123,7 +125,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (15 Tools)
+## MCP Tools (16 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -163,6 +165,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_timeframe_alignment(symbol, direction)` | Check trend alignment across 5m/15m/1h/daily | HIGH - prevents counter-trend entries |
+
+### Support/Resistance Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_key_levels(symbol, direction)` | Find support/resistance levels and entry quality | HIGH - optimal entry/exit points |
 
 ## Strategy Ensemble System (NEW)
 
@@ -217,6 +224,30 @@ Identifies current market state to select optimal strategies:
 2. Match strategies to current regime (tool provides recommendations)
 3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
 4. Reduce position size in HIGH/EXTREME volatility
+
+## Support/Resistance Levels
+
+Identifies key price levels for better entry/exit decisions:
+
+**Level Strength:**
+- `MAJOR` - 5+ touches, high volume concentration
+- `STRONG` - 4 touches or multiple confluences
+- `MODERATE` - 3 touches
+- `WEAK` - 2 touches
+
+**Entry Quality Assessment:**
+- `EXCELLENT` (score ≥ 80) - Ideal entry, near key level
+- `GOOD` (score 65-79) - Favorable entry conditions
+- `FAIR` (score 50-64) - Neutral conditions
+- `POOR` (score 35-49) - Suboptimal entry
+- `AVOID` (score < 35) - Bad entry location
+
+**Best Practices:**
+1. LONG entries best when position_in_range < 30 (near support)
+2. SHORT entries best when position_in_range > 70 (near resistance)
+3. Use suggested_stop from get_key_levels (placed below support for longs)
+4. Use suggested_target (placed near resistance for longs)
+5. Avoid LONG near resistance, SHORT near support
 
 ## Multi-Timeframe Analysis
 
@@ -302,7 +333,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 15 MCP tools for Claude |
+| `src/mcp_server/server.py` | 16 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -310,6 +341,7 @@ Real-time position monitoring with early warning alerts:
 | `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
 | `src/ensemble/backtester.py` | Ensemble validation backtester |
 | `src/timeframe/analyzer.py` | Multi-timeframe trend alignment |
+| `src/levels/detector.py` | Support/resistance level detection |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -347,6 +379,12 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.7.0 (2025-12-25): Support/Resistance Level Detection
+  - Added LevelDetector for identifying key price levels
+  - Swing high/low detection, volume clustering, round numbers
+  - Entry quality assessment (EXCELLENT/GOOD/FAIR/POOR/AVOID)
+  - Automatic stop/target suggestion based on levels
+  - Added get_key_levels MCP tool (16 tools total)
 - v2.6.0 (2025-12-25): Multi-Timeframe Analysis
   - Added MultiTimeframeAnalyzer for trend confirmation across timeframes
   - Analyzes 5m, 15m, 1h, daily with weighted alignment scoring
