@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 26 tools
+│   ├── mcp_server/       # MCP server with 27 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (26 Tools)
+## MCP Tools (27 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -222,6 +222,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_order_flow_analysis(symbol, lookback_days)` | OBV, VWAP, MFI, A/D, volume profile, flow direction | HIGH - institutional activity detection |
+
+### Sentiment Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_sentiment_analysis(vix, put_call, momentum, breadth)` | Fear/Greed index, VIX regime, contrarian signals | HIGH - timing extremes |
 
 ## Strategy Ensemble System (NEW)
 
@@ -564,6 +569,39 @@ Volume-based analysis for detecting institutional activity and smart money:
 7. MFI extremes (>80 or <20) = caution zones
 8. Trade in direction of smart_money_signal when active
 
+## Sentiment Analysis
+
+Market sentiment for contrarian trading opportunities:
+
+**Sentiment Levels:**
+- `EXTREME_FEAR` (0-20) - Capitulation, strong contrarian BUY signal
+- `FEAR` (20-40) - Elevated fear, start accumulating
+- `NEUTRAL` (40-60) - No strong signal
+- `GREED` (60-80) - Elevated optimism, reduce exposure
+- `EXTREME_GREED` (80-100) - Euphoria, contrarian SELL signal
+
+**VIX Regime:**
+- `PANIC` (>35) - Major fear spike, buy the panic
+- `ELEVATED` (25-35) - Heightened volatility, be cautious
+- `NORMAL` (15-25) - Standard conditions
+- `LOW` (12-15) - Low volatility, complacency building
+- `COMPLACENT` (<12) - Extreme complacency, buy protection
+
+**Contrarian Trading Rules:**
+- Buy when Fear & Greed < 25 (extreme fear)
+- Sell when Fear & Greed > 75 (extreme greed)
+- VIX > 35 = buy the spike for mean reversion
+- VIX < 12 = buy puts for protection
+
+**Best Practices:**
+1. Call `get_sentiment_analysis()` at session start
+2. Use for market-wide timing, not individual stocks
+3. Combine with technical analysis for confirmation
+4. Extreme readings are contrarian opportunities
+5. VIX mean reversion is one of most reliable edges
+6. Track put/call ratio for crowd positioning
+7. Divergence between sentiment and price = reversal warning
+
 ## Position Sizing System
 
 Optimal position sizing to maximize returns while controlling risk:
@@ -626,7 +664,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 26 MCP tools for Claude |
+| `src/mcp_server/server.py` | 27 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -643,6 +681,7 @@ Real-time position monitoring with early warning alerts:
 | `src/sector_rotation/analyzer.py` | Sector rotation analysis |
 | `src/momentum/analyzer.py` | Momentum dashboard analysis |
 | `src/order_flow/analyzer.py` | Order flow analysis |
+| `src/sentiment/analyzer.py` | Sentiment analysis |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -680,6 +719,15 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.18.0 (2025-12-25): Sentiment Analysis
+  - Added get_sentiment_analysis MCP tool for contrarian trading
+  - VIX analysis with regime detection (panic/elevated/normal/low/complacent)
+  - Put/Call ratio analysis with percentile ranking
+  - Fear & Greed composite index (0-100)
+  - Contrarian signals (buy fear, sell greed)
+  - Sentiment divergence detection
+  - Strategy recommendations based on sentiment
+  - Added get_sentiment_analysis MCP tool (27 tools total)
 - v2.17.0 (2025-12-25): Order Flow Analysis
   - Added get_order_flow_analysis MCP tool for institutional activity detection
   - On-Balance Volume (OBV) with trend analysis

@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (26 Tools)
+## AVAILABLE MCP TOOLS (27 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -191,6 +191,18 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - **volume_breakouts**: Recent spikes with ratios
     - Detect smart money activity before big moves
     - Combine with momentum for confirmation
+
+### Sentiment Analysis
+27. **get_sentiment_analysis(vix_level, put_call_ratio, market_momentum, breadth_score)** - Contrarian timing
+    - Returns: Fear/Greed score, VIX regime, sentiment level, contrarian signals
+    - **fear_greed_score**: 0-100 (0=extreme fear, 100=extreme greed)
+    - **sentiment_level**: extreme_fear/fear/neutral/greed/extreme_greed
+    - **VIX regime**: panic/elevated/normal/low/complacent
+    - **put_call**: Ratio, percentile, extreme flag
+    - **signals**: contrarian and trend-following signals
+    - **trading bias**: LONG/SHORT/NEUTRAL based on sentiment
+    - Use at session start for market-wide timing
+    - Extreme fear = contrarian buy, Extreme greed = contrarian sell
 
 ## STRATEGY: {{STRATEGY_NAME}}
 
@@ -392,4 +404,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 26 tools at your disposal.
+Good luck. Trade systematically with all 27 tools at your disposal.

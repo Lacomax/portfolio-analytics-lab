@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 26 efficient trading tools.
+Model Context Protocol server with 27 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -59,6 +59,7 @@ from src.seasonality import SeasonalityAnalyzer, SeasonalityReport
 from src.sector_rotation import SectorRotationAnalyzer, Sector
 from src.momentum import MomentumAnalyzer, MomentumSignal, MomentumStrength
 from src.order_flow import OrderFlowAnalyzer, FlowDirection, VolumeBar
+from src.sentiment import SentimentAnalyzer, SentimentLevel
 
 logger = logging.getLogger(__name__)
 
@@ -237,7 +238,16 @@ class TradingMCPServer:
             volume_lookback=20
         )
 
-        logger.info(f"TradingMCPServer initialized with 26 tools (paper={paper_trading})")
+        # Sentiment Analyzer for market sentiment analysis
+        self.sentiment_analyzer = SentimentAnalyzer(
+            put_call_fear=1.2,
+            put_call_greed=0.7,
+            vix_fear=25.0,
+            vix_panic=35.0,
+            vix_complacency=12.0
+        )
+
+        logger.info(f"TradingMCPServer initialized with 27 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -815,6 +825,33 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Sentiment Analysis
+            {
+                "name": "get_sentiment_analysis",
+                "description": "Get market sentiment analysis with VIX, put/call ratio, Fear & Greed index. Returns sentiment level (extreme_fear to extreme_greed) and contrarian/trend signals. Use for timing entries at sentiment extremes.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "vix_level": {
+                            "type": "number",
+                            "description": "Current VIX level (optional, simulated if not provided)"
+                        },
+                        "put_call_ratio": {
+                            "type": "number",
+                            "description": "Current put/call ratio (optional, simulated if not provided)"
+                        },
+                        "market_momentum": {
+                            "type": "number",
+                            "description": "Market momentum score 0-100 (optional)"
+                        },
+                        "breadth_score": {
+                            "type": "number",
+                            "description": "Market breadth score 0-100 (optional)"
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -4196,6 +4233,151 @@ class TradingMCPServer:
         return "; ".join(reasons)
 
     # =========================================================================
+    # TOOL 27: get_sentiment_analysis
+    # =========================================================================
+
+    async def get_sentiment_analysis(
+        self,
+        vix_level: Optional[float] = None,
+        put_call_ratio: Optional[float] = None,
+        market_momentum: Optional[float] = None,
+        breadth_score: Optional[float] = None
+    ) -> Dict:
+        """
+        Get comprehensive market sentiment analysis.
+
+        Combines VIX, put/call ratio, and Fear & Greed index for sentiment.
+
+        Args:
+            vix_level: Current VIX level (simulated if not provided)
+            put_call_ratio: Current put/call ratio (simulated if not provided)
+            market_momentum: Market momentum score 0-100
+            breadth_score: Market breadth score 0-100
+
+        Returns:
+            Dict with sentiment levels, signals, and trading implications
+        """
+        # Reset analyzer for fresh analysis
+        self.sentiment_analyzer.reset()
+
+        # Use provided values or simulate reasonable ones
+        vix = vix_level if vix_level is not None else 18.0  # Normal VIX
+        pc_ratio = put_call_ratio if put_call_ratio is not None else 0.9  # Neutral
+
+        # Update VIX analyzer
+        vix_reading = self.sentiment_analyzer.update_vix(vix)
+
+        # Update put/call (simulate volumes from ratio)
+        put_vol = int(1000000 * pc_ratio)
+        call_vol = 1000000
+        pc_reading = self.sentiment_analyzer.update_put_call(put_vol, call_vol)
+
+        # Convert to 0-100 scale for Fear & Greed
+        vix_score = max(0, min(100, 100 - (vix - 10) * 2))
+        pc_score = max(0, min(100, 100 - (pc_ratio - 0.5) * 100))
+
+        # Update composite with provided or derived values
+        composite = self.sentiment_analyzer.update_composite(
+            put_call_value=pc_score,
+            vix_value=vix_score,
+            market_momentum=market_momentum,
+            breadth=breadth_score
+        )
+
+        # Get summary
+        summary = self.sentiment_analyzer.get_summary()
+
+        # Determine trading implications
+        sentiment_level = summary.get("composite_level", "neutral")
+        trading_bias = summary.get("trading_bias", "neutral")
+
+        if sentiment_level in ["extreme_fear"]:
+            action = "TRADE"
+            position_adj = 1.3  # Contrarian buy opportunity
+            reason = "Extreme fear indicates contrarian buying opportunity"
+        elif sentiment_level == "fear":
+            action = "CONSIDER"
+            position_adj = 1.1
+            reason = "Elevated fear, potential opportunity forming"
+        elif sentiment_level == "extreme_greed":
+            action = "REDUCE"
+            position_adj = 0.5  # Contrarian caution
+            reason = "Extreme greed indicates contrarian selling opportunity"
+        elif sentiment_level == "greed":
+            action = "CAUTION"
+            position_adj = 0.8
+            reason = "Elevated greed, reduce risk exposure"
+        else:
+            action = "NEUTRAL"
+            position_adj = 1.0
+            reason = "Sentiment neutral, no strong contrarian signal"
+
+        result = {
+            "timestamp": datetime.now().isoformat(),
+
+            # Core sentiment indicators
+            "fear_greed_score": round(summary.get("composite_score") or 50, 1),
+            "sentiment_level": sentiment_level,
+
+            # VIX analysis
+            "vix": {
+                "value": vix,
+                "regime": summary.get("vix", {}).get("regime", "unknown"),
+                "percentile": summary.get("vix", {}).get("percentile"),
+                "mean_reverting": summary.get("vix", {}).get("mean_reverting"),
+                "is_elevated": vix >= 25,
+                "is_panic": vix >= 35,
+                "is_complacent": vix <= 12
+            },
+
+            # Put/Call analysis
+            "put_call": {
+                "ratio": round(pc_ratio, 3),
+                "percentile": summary.get("put_call", {}).get("percentile"),
+                "is_extreme": summary.get("put_call", {}).get("is_extreme", False),
+                "signal": pc_reading.signal
+            },
+
+            # Sentiment signals
+            "signals": {
+                "contrarian": summary.get("fear_greed", {}).get("contrarian_signal", "neutral"),
+                "trend_following": self.sentiment_analyzer.fear_greed.get_trend_signal(),
+                "is_at_extreme": summary.get("fear_greed", {}).get("is_extreme", False)
+            },
+
+            # Recent divergences
+            "divergences": summary.get("recent_divergences", []),
+
+            # Trading implications
+            "trading": {
+                "bias": trading_bias.upper(),
+                "action": action,
+                "position_adjustment": round(position_adj, 2),
+                "reason": reason,
+                "strategy_recommendation": self._get_sentiment_strategy(sentiment_level, vix)
+            }
+        }
+
+        return result
+
+    def _get_sentiment_strategy(self, sentiment_level: str, vix: float) -> str:
+        """Get strategy recommendation based on sentiment"""
+        if sentiment_level == "extreme_fear":
+            return "Buy quality on fear. Focus on high-conviction setups. Contrarian opportunity."
+        elif sentiment_level == "fear":
+            return "Start accumulating positions. Scale in gradually. Watch for capitulation."
+        elif sentiment_level == "extreme_greed":
+            return "Take profits. Tighten stops. Consider hedging. Reduce new positions."
+        elif sentiment_level == "greed":
+            return "Be selective. Only take high-quality setups. Prepare for pullback."
+        elif vix >= 35:
+            return "VIX panic - consider selling puts or buying calls for mean reversion."
+        elif vix <= 12:
+            return "VIX complacent - consider buying puts for protection."
+        else:
+            return "Normal sentiment. Trade technically. Follow individual stock signals."
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -4302,7 +4484,9 @@ class TradingMCPServer:
             # Momentum dashboard
             "get_momentum_dashboard": self.get_momentum_dashboard,
             # Order flow analysis
-            "get_order_flow_analysis": self.get_order_flow_analysis
+            "get_order_flow_analysis": self.get_order_flow_analysis,
+            # Sentiment analysis
+            "get_sentiment_analysis": self.get_sentiment_analysis
         }
 
         if tool_name not in tool_map:
