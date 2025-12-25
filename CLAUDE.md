@@ -13,8 +13,10 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 11 tools
+│   ├── mcp_server/       # MCP server with 12 tools
 │   │   └── server.py     # TradingMCPServer
+│   ├── risk/             # Risk monitoring system
+│   │   └── monitor.py    # RiskMonitor with alerts
 │   ├── ensemble/         # Strategy Ensemble System
 │   │   ├── strategy_ensemble.py  # Aggregates 7 strategies
 │   │   ├── scanner.py    # Multi-symbol opportunity scanner
@@ -117,7 +119,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (11 Tools)
+## MCP Tools (12 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -137,6 +139,11 @@ The vector memory system is critical for learning from past trades:
 | `get_divergence_analysis(symbol)` | Trend vs mean-reversion divergence | MEDIUM |
 | `update_strategy_outcome(...)` | Update strategy performance after trade | MEDIUM |
 | `scan_for_opportunities(...)` | Scan multiple symbols for top signals | HIGH - quick opportunity scan |
+
+### Risk Monitoring Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_risk_status()` | Portfolio risk alerts and position monitoring | HIGH - compact risk summary |
 
 ## Strategy Ensemble System (NEW)
 
@@ -163,6 +170,29 @@ The ensemble system aggregates signals from all 7 strategies for higher-quality 
 3. Call `update_strategy_outcome()` after closing trades to improve weights
 4. Trust STRONG signals (>70% confidence, >60% consensus)
 
+## Risk Monitoring System
+
+Real-time position monitoring with early warning alerts:
+
+**Alert Severity Levels:**
+- `EMERGENCY` - Circuit breaker triggered (daily loss limit hit) - STOP ALL TRADING
+- `CRITICAL` - Within 1% of stop loss or approaching daily limit - Immediate action needed
+- `WARNING` - Within 2% of stop loss, position too large, high exposure
+- `INFO` - Approaching target, informational only
+
+**Monitors:**
+1. **Stop Loss Proximity** - Alerts when positions approach stop loss
+2. **Target Proximity** - Info when approaching profit target
+3. **Position Concentration** - Warns if >20% portfolio in single position
+4. **Daily P&L Limits** - Circuit breaker at -5% daily loss
+5. **Portfolio Exposure** - Warns at >90% invested
+
+**Best Practices:**
+1. Call `get_risk_status()` before every new trade
+2. Act immediately on CRITICAL/EMERGENCY alerts
+3. Review positions when status shows "ALERT"
+4. Follow the `action` field: STOP_TRADING, REVIEW_POSITIONS, MONITOR_CLOSELY, CONTINUE
+
 ## Testing
 
 ### Required before commits:
@@ -181,7 +211,8 @@ The ensemble system aggregates signals from all 7 strategies for higher-quality 
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 11 MCP tools for Claude |
+| `src/mcp_server/server.py` | 12 MCP tools for Claude |
+| `src/risk/monitor.py` | Real-time position risk alerts |
 | `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
 | `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
 | `src/ensemble/backtester.py` | Ensemble validation backtester |
@@ -222,10 +253,16 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.3.0 (2025-12-25): Risk Monitoring System
+  - Added real-time position risk monitoring with alert levels
+  - EMERGENCY/CRITICAL/WARNING/INFO severity levels
+  - Stop loss proximity alerts, daily limit circuit breaker
+  - Position concentration and exposure monitoring
+  - Added get_risk_status MCP tool (12 tools total)
 - v2.2.0 (2025-12-25): Signal Scanner + Backtester
   - Added Signal Scanner for multi-symbol opportunity detection
   - Added Ensemble Backtester for strategy validation
-  - Added scan_for_opportunities MCP tool (11 tools total)
+  - Added scan_for_opportunities MCP tool
   - CLI tools for quick signal scanning and backtesting
 - v2.1.0 (2025-12-25): Strategy Ensemble System
   - Integrated all 7 strategies into ensemble voting system
