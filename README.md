@@ -900,7 +900,7 @@ Para problemas o preguntas:
 
 ### ✅ Completado (v2.1) - Quantitative Trading Suite
 
-**29+ New Quantitative Modules with 2763+ Tests:**
+**30+ New Quantitative Modules with 2856+ Tests:**
 
 | Module | Description | Tests |
 |--------|-------------|-------|
@@ -933,6 +933,7 @@ Para problemas o preguntas:
 | **News Intelligence** | Multi-source aggregation, AI analysis, market themes, catalysts | 62 |
 | **Time Series Forecasting** | SMA/EMA, Holt-Winters, regression, ensemble, auto-selection | 67 |
 | **Portfolio Stress Testing** | Historical/hypothetical scenarios, reverse stress test, VaR | 60 |
+| **Cryptocurrency/DeFi** | CEX/DEX trading, wallet tracking, DeFi protocols, on-chain analytics | 88 |
 
 ### 🔮 Futuro (v3.0)
 - [x] Machine Learning integration (LSTM, Random Forest)
@@ -946,7 +947,7 @@ Para problemas o preguntas:
 
 ---
 
-**v2.1.0** - Quantitative Trading Suite with 29+ professional modules and 2763+ tests
+**v2.1.0** - Quantitative Trading Suite with 30+ professional modules and 2856+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 
