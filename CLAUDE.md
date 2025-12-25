@@ -13,10 +13,12 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 10 tools
+│   ├── mcp_server/       # MCP server with 11 tools
 │   │   └── server.py     # TradingMCPServer
-│   ├── ensemble/         # Strategy Ensemble System (NEW)
-│   │   └── strategy_ensemble.py  # Aggregates 7 strategies
+│   ├── ensemble/         # Strategy Ensemble System
+│   │   ├── strategy_ensemble.py  # Aggregates 7 strategies
+│   │   ├── scanner.py    # Multi-symbol opportunity scanner
+│   │   └── backtester.py # Ensemble backtester
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
@@ -60,6 +62,14 @@ python tradebot_consolidated.py --mode backtest
 
 # Run prediction mode
 python tradebot_consolidated.py --mode predict
+
+# Run signal scanner (find opportunities)
+python -m src.ensemble.scanner              # Scan default watchlist
+python -m src.ensemble.scanner SPY AAPL     # Scan specific symbols
+python -m src.ensemble.scanner --detail high # Detailed output
+
+# Run ensemble backtester
+python -m src.ensemble.backtester           # Full backtest
 ```
 
 ## Code Style
@@ -107,7 +117,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (10 Tools)
+## MCP Tools (11 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -119,13 +129,14 @@ The vector memory system is critical for learning from past trades:
 | `get_portfolio_status()` | Portfolio summary | HIGH - compact response |
 | `save_decision_to_memory(...)` | Decision logging | MEDIUM |
 
-### Strategy Ensemble Tools (4) - NEW
+### Strategy Ensemble Tools (5)
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_ensemble_signal(symbol)` | Aggregated signal from 7 strategies | HIGH - compact consensus |
 | `get_strategy_rankings()` | Strategies ranked by performance | HIGH - performance summary |
 | `get_divergence_analysis(symbol)` | Trend vs mean-reversion divergence | MEDIUM |
 | `update_strategy_outcome(...)` | Update strategy performance after trade | MEDIUM |
+| `scan_for_opportunities(...)` | Scan multiple symbols for top signals | HIGH - quick opportunity scan |
 
 ## Strategy Ensemble System (NEW)
 
@@ -170,12 +181,13 @@ The ensemble system aggregates signals from all 7 strategies for higher-quality 
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 10 MCP tools for Claude |
+| `src/mcp_server/server.py` | 11 MCP tools for Claude |
 | `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
+| `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
+| `src/ensemble/backtester.py` | Ensemble validation backtester |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
-| `config.yaml` | Main bot configuration |
 | `tests/test_ensemble.py` | 26 comprehensive ensemble tests |
 
 ## Environment Variables
@@ -210,6 +222,11 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.2.0 (2025-12-25): Signal Scanner + Backtester
+  - Added Signal Scanner for multi-symbol opportunity detection
+  - Added Ensemble Backtester for strategy validation
+  - Added scan_for_opportunities MCP tool (11 tools total)
+  - CLI tools for quick signal scanning and backtesting
 - v2.1.0 (2025-12-25): Strategy Ensemble System
   - Integrated all 7 strategies into ensemble voting system
   - Added 4 new MCP tools for ensemble signals
