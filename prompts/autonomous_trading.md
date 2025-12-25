@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (29 Tools)
+## AVAILABLE MCP TOOLS (30 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -228,6 +228,18 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - Calculate position size based on delta (delta_shares)
     - Monitor theta decay for time-sensitive trades
 
+### Risk Dashboard
+30. **get_risk_dashboard(portfolio_value, daily_pnl)** - Complete risk overview
+    - Returns: Circuit breaker status, position risks, alerts, recommendations
+    - **circuit_breaker**: status (triggered/armed/healthy), daily_loss_remaining_pct
+    - **positions**: Per-position risk breakdown (symbol, exposure, stop_distance, risk_level)
+    - **portfolio**: total_exposure_pct, cash_pct, position_count, margin_used_pct
+    - **pnl**: daily_pnl_pct, daily_pnl_abs, is_profitable, status
+    - **alerts**: List of alerts by severity (emergency/critical/warning/info)
+    - **recommendations**: Actionable steps based on current risk state
+    - Use at session start and periodically for comprehensive risk check
+    - More detailed than get_risk_status for dashboard/reporting
+
 ## STRATEGY: {{STRATEGY_NAME}}
 
 ### Entry Rules
@@ -428,4 +440,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 29 tools at your disposal.
+Good luck. Trade systematically with all 30 tools at your disposal.

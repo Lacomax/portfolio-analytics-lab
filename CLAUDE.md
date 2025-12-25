@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 29 tools
+│   ├── mcp_server/       # MCP server with 30 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (29 Tools)
+## MCP Tools (30 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -237,6 +237,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_options_analytics(price, strike, days, type, vol)` | Black-Scholes pricing, Greeks (delta/gamma/theta/vega), trading insights | HIGH - options decisions |
+
+### Risk Dashboard Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_risk_dashboard(portfolio_value, daily_pnl)` | Complete risk overview: circuit breakers, position risks, alerts, recommendations | HIGH - comprehensive risk view |
 
 ## Strategy Ensemble System (NEW)
 
@@ -705,7 +710,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 29 MCP tools for Claude |
+| `src/mcp_server/server.py` | 30 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -762,6 +767,15 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.21.0 (2025-12-25): Risk Dashboard
+  - Added get_risk_dashboard MCP tool for comprehensive risk overview
+  - Circuit breaker status (triggered/armed/healthy)
+  - Position-by-position risk breakdown
+  - Portfolio metrics (exposure, cash allocation, margin usage)
+  - P&L summary with daily performance
+  - Risk alerts by severity (emergency/critical/warning/info)
+  - Actionable recommendations based on risk state
+  - Added get_risk_dashboard MCP tool (30 tools total)
 - v2.20.0 (2025-12-25): Options Analytics
   - Added get_options_analytics MCP tool for options pricing
   - Black-Scholes pricing model

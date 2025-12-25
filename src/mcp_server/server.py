@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 29 efficient trading tools.
+Model Context Protocol server with 30 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -261,7 +261,17 @@ class TradingMCPServer:
             risk_free_rate=0.05
         )
 
-        logger.info(f"TradingMCPServer initialized with 29 tools (paper={paper_trading})")
+        # Risk Dashboard config
+        self.risk_config = RiskConfig(
+            stop_warning_pct=2.0,
+            stop_critical_pct=1.0,
+            max_position_pct=20.0,
+            max_positions=3,
+            max_daily_loss_pct=5.0,
+            daily_loss_warning_pct=3.0
+        )
+
+        logger.info(f"TradingMCPServer initialized with 30 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -924,6 +934,27 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["underlying_price", "strike", "days_to_expiry"]
+                }
+            },
+            # Risk Dashboard
+            {
+                "name": "get_risk_dashboard",
+                "description": "Get comprehensive portfolio risk dashboard. Shows position risks, circuit breaker status, exposure levels, drawdown, and risk alerts. Critical for capital preservation.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "portfolio_value": {
+                            "type": "number",
+                            "description": "Current portfolio value",
+                            "default": 100000
+                        },
+                        "daily_pnl": {
+                            "type": "number",
+                            "description": "Realized P&L today",
+                            "default": 0
+                        }
+                    },
+                    "required": []
                 }
             }
         ]
@@ -4771,6 +4802,202 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 30: get_risk_dashboard
+    # =========================================================================
+
+    async def get_risk_dashboard(
+        self,
+        portfolio_value: float = 100000.0,
+        daily_pnl: float = 0.0
+    ) -> Dict:
+        """
+        Get comprehensive portfolio risk dashboard.
+
+        Provides complete risk overview including position risks, circuit breaker
+        status, exposure levels, and actionable alerts.
+
+        Args:
+            portfolio_value: Current portfolio value
+            daily_pnl: Realized P&L today
+
+        Returns:
+            Dict with risk metrics, alerts, and recommendations
+        """
+        # Convert current positions to RiskPosition format
+        positions = {}
+        for symbol, pos in self.positions.items():
+            positions[symbol] = RiskPosition(
+                symbol=symbol,
+                direction=pos.side,
+                entry_price=pos.avg_cost,
+                current_price=pos.current_price,
+                quantity=pos.quantity,
+                stop_loss=pos.avg_cost * 0.92,  # 8% stop
+                target=pos.avg_cost * 1.12  # 12% target
+            )
+
+        # Create risk monitor
+        monitor = RiskMonitor(
+            positions=positions,
+            config=self.risk_config,
+            portfolio_value=portfolio_value,
+            daily_pnl=daily_pnl
+        )
+
+        # Get all risk alerts
+        alerts = monitor.check_all_risks()
+
+        # Calculate portfolio metrics
+        total_exposure = sum(p.position_value for p in positions.values()) if positions else 0
+        exposure_pct = (total_exposure / portfolio_value * 100) if portfolio_value > 0 else 0
+        cash_available = portfolio_value - total_exposure
+
+        # Unrealized P&L
+        total_unrealized = sum(p.pnl for p in positions.values()) if positions else 0
+        unrealized_pct = (total_unrealized / portfolio_value * 100) if portfolio_value > 0 else 0
+
+        # Total daily P&L (realized + unrealized)
+        total_daily_pnl = daily_pnl + total_unrealized
+        daily_pnl_pct = (total_daily_pnl / portfolio_value * 100) if portfolio_value > 0 else 0
+
+        # Circuit breaker status
+        circuit_breaker_triggered = daily_pnl_pct <= -self.risk_config.max_daily_loss_pct
+        daily_loss_warning = daily_pnl_pct <= -self.risk_config.daily_loss_warning_pct
+
+        # Position breakdown
+        position_breakdown = []
+        for symbol, pos in positions.items():
+            position_breakdown.append({
+                "symbol": symbol,
+                "direction": pos.direction,
+                "pnl": round(pos.pnl, 2),
+                "pnl_pct": round(pos.pnl_pct, 2),
+                "value": round(pos.position_value, 2),
+                "weight_pct": round((pos.position_value / portfolio_value * 100) if portfolio_value > 0 else 0, 1),
+                "distance_to_stop_pct": round(pos.distance_to_stop, 2) if pos.distance_to_stop else None,
+                "distance_to_target_pct": round(pos.distance_to_target, 2) if pos.distance_to_target else None
+            })
+
+        # Determine overall risk level
+        emergency_alerts = [a for a in alerts if a.severity.value == "EMERGENCY"]
+        critical_alerts = [a for a in alerts if a.severity.value == "CRITICAL"]
+        warning_alerts = [a for a in alerts if a.severity.value == "WARNING"]
+
+        if circuit_breaker_triggered or emergency_alerts:
+            risk_level = "CRITICAL"
+            action = "STOP_TRADING"
+            message = "Circuit breaker triggered! Close all positions and stop trading."
+        elif critical_alerts:
+            risk_level = "HIGH"
+            action = "REDUCE_EXPOSURE"
+            message = f"{len(critical_alerts)} critical alerts. Consider reducing positions."
+        elif warning_alerts:
+            risk_level = "ELEVATED"
+            action = "MONITOR_CLOSELY"
+            message = f"{len(warning_alerts)} warnings. Monitor positions closely."
+        else:
+            risk_level = "NORMAL"
+            action = "CONTINUE"
+            message = "All risk metrics within normal parameters."
+
+        # Calculate drawdown from session high (simplified)
+        session_high = portfolio_value  # In real scenario, track actual high
+        drawdown_pct = min(0, daily_pnl_pct)
+
+        result = {
+            "timestamp": datetime.now().isoformat(),
+
+            # Overall status
+            "risk_level": risk_level,
+            "action": action,
+            "message": message,
+
+            # Circuit breaker
+            "circuit_breaker": {
+                "triggered": circuit_breaker_triggered,
+                "daily_loss_warning": daily_loss_warning,
+                "daily_pnl_pct": round(daily_pnl_pct, 2),
+                "max_daily_loss_pct": self.risk_config.max_daily_loss_pct,
+                "remaining_loss_budget_pct": round(self.risk_config.max_daily_loss_pct + daily_pnl_pct, 2)
+            },
+
+            # Portfolio metrics
+            "portfolio": {
+                "value": round(portfolio_value, 2),
+                "exposure": round(total_exposure, 2),
+                "exposure_pct": round(exposure_pct, 1),
+                "cash_available": round(cash_available, 2),
+                "positions_count": len(positions),
+                "max_positions": self.risk_config.max_positions,
+                "can_add_position": len(positions) < self.risk_config.max_positions
+            },
+
+            # P&L summary
+            "pnl": {
+                "realized_today": round(daily_pnl, 2),
+                "unrealized": round(total_unrealized, 2),
+                "total_daily": round(total_daily_pnl, 2),
+                "total_daily_pct": round(daily_pnl_pct, 2),
+                "drawdown_pct": round(drawdown_pct, 2)
+            },
+
+            # Position breakdown
+            "positions": position_breakdown,
+
+            # Risk alerts
+            "alerts": {
+                "emergency": len(emergency_alerts),
+                "critical": len(critical_alerts),
+                "warning": len(warning_alerts),
+                "total": len(alerts),
+                "details": [a.to_dict() for a in alerts[:5]]  # Top 5 alerts
+            },
+
+            # Recommendations
+            "recommendations": self._get_risk_recommendations(
+                risk_level, exposure_pct, daily_pnl_pct, len(positions)
+            )
+        }
+
+        return result
+
+    def _get_risk_recommendations(
+        self,
+        risk_level: str,
+        exposure_pct: float,
+        daily_pnl_pct: float,
+        num_positions: int
+    ) -> List[str]:
+        """Generate risk recommendations based on current state"""
+        recommendations = []
+
+        if risk_level == "CRITICAL":
+            recommendations.append("IMMEDIATE: Close all positions and stop trading")
+            recommendations.append("Review what went wrong before resuming")
+
+        if risk_level == "HIGH":
+            recommendations.append("Close weakest position immediately")
+            recommendations.append("Tighten stops on remaining positions")
+
+        if exposure_pct > 80:
+            recommendations.append("High exposure - avoid new positions")
+        elif exposure_pct < 30 and risk_level == "NORMAL":
+            recommendations.append("Low exposure - can look for setups")
+
+        if daily_pnl_pct < -2 and daily_pnl_pct > -5:
+            recommendations.append("Down on day - be more selective on new trades")
+
+        if num_positions >= 3:
+            recommendations.append("At max positions - must close one before new trade")
+        elif num_positions == 0 and risk_level == "NORMAL":
+            recommendations.append("No positions - actively scan for opportunities")
+
+        if not recommendations:
+            recommendations.append("Risk parameters normal - trade as planned")
+
+        return recommendations
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -4883,7 +5110,9 @@ class TradingMCPServer:
             # Liquidity analysis
             "get_liquidity_analysis": self.get_liquidity_analysis,
             # Options analytics
-            "get_options_analytics": self.get_options_analytics
+            "get_options_analytics": self.get_options_analytics,
+            # Risk dashboard
+            "get_risk_dashboard": self.get_risk_dashboard
         }
 
         if tool_name not in tool_map:
