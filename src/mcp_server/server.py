@@ -45,6 +45,8 @@ from src.ensemble import (
     SignalScanner
 )
 
+from src.risk import RiskMonitor, Position as RiskPosition, RiskConfig
+
 logger = logging.getLogger(__name__)
 
 
@@ -364,6 +366,18 @@ class TradingMCPServer:
                             "default": 5
                         }
                     },
+                    "required": []
+                }
+            },
+            # =====================================================================
+            # RISK MONITORING TOOL
+            # =====================================================================
+            {
+                "name": "get_risk_status",
+                "description": "Get risk status for all open positions. Alerts when approaching stops, targets, or limits.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {},
                     "required": []
                 }
             }
@@ -1298,6 +1312,54 @@ class TradingMCPServer:
         return result
 
     # =========================================================================
+    # TOOL 12: get_risk_status
+    # =========================================================================
+
+    async def get_risk_status(self) -> Dict:
+        """
+        Get risk status for all open positions.
+
+        Monitors:
+        - Stop loss proximity (CRITICAL if within 1%, WARNING if within 2%)
+        - Target proximity (INFO when approaching)
+        - Position concentration (WARNING if > 20% of portfolio)
+        - Daily loss limits (EMERGENCY if > 5%, CRITICAL if > 3%)
+        - Portfolio exposure
+
+        Returns:
+            Dict with risk summary and any critical alerts
+        """
+        # Convert current positions to RiskPosition format
+        risk_positions = {}
+        for symbol, pos in self.positions.items():
+            # Calculate stop/target prices (assume 8% stop, 12% target if not set)
+            if pos.side == "LONG":
+                stop_loss = pos.avg_cost * 0.92
+                target = pos.avg_cost * 1.12
+            else:
+                stop_loss = pos.avg_cost * 1.08
+                target = pos.avg_cost * 0.88
+
+            risk_positions[symbol] = RiskPosition(
+                symbol=symbol,
+                direction=pos.side,
+                entry_price=pos.avg_cost,
+                current_price=pos.current_price,
+                quantity=pos.quantity,
+                stop_loss=stop_loss,
+                target=target
+            )
+
+        # Create monitor and get summary
+        monitor = RiskMonitor(
+            positions=risk_positions,
+            portfolio_value=self.portfolio_value,
+            daily_pnl=self.daily_pnl
+        )
+
+        return monitor.get_risk_summary()
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -1374,7 +1436,9 @@ class TradingMCPServer:
             "get_strategy_rankings": self.get_strategy_rankings,
             "get_divergence_analysis": self.get_divergence_analysis,
             "update_strategy_outcome": self.update_strategy_outcome,
-            "scan_for_opportunities": self.scan_for_opportunities
+            "scan_for_opportunities": self.scan_for_opportunities,
+            # Risk monitoring
+            "get_risk_status": self.get_risk_status
         }
 
         if tool_name not in tool_map:
