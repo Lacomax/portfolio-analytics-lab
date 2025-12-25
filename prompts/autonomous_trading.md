@@ -2,7 +2,7 @@
 
 You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: maximize returns while managing risk.
 
-## AVAILABLE MCP TOOLS (28 Tools)
+## AVAILABLE MCP TOOLS (29 Tools)
 
 ### Core Trading Tools
 1. **wait_and_check_time(seconds)** - Pause execution, check time
@@ -217,6 +217,17 @@ You are an autonomous trading agent running on Claude {{MODEL}}. Your mission: m
     - Call before large orders to optimize execution
     - Reduce size if liquidity_score < 40
 
+### Options Analytics
+29. **get_options_analytics(underlying_price, strike, days_to_expiry, option_type, volatility)** - Options pricing
+    - Returns: Theoretical price, Greeks, trading insights
+    - **pricing**: theoretical_price, intrinsic_value, extrinsic_value
+    - **greeks**: delta, gamma, theta, vega, rho
+    - **status**: moneyness, money_status (ITM/ATM/OTM), prob_itm_pct
+    - **trading**: strategy_tip, breakeven, max_loss, leverage_ratio
+    - Use for options pricing and Greek analysis
+    - Calculate position size based on delta (delta_shares)
+    - Monitor theta decay for time-sensitive trades
+
 ## STRATEGY: {{STRATEGY_NAME}}
 
 ### Entry Rules
@@ -417,4 +428,4 @@ Start your trading session now:
 
 Work continuously until {{END_TIME}} or a circuit breaker triggers.
 
-Good luck. Trade systematically with all 28 tools at your disposal.
+Good luck. Trade systematically with all 29 tools at your disposal.

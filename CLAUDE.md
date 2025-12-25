@@ -13,7 +13,7 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 28 tools
+│   ├── mcp_server/       # MCP server with 29 tools
 │   │   └── server.py     # TradingMCPServer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
@@ -127,7 +127,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (28 Tools)
+## MCP Tools (29 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -232,6 +232,11 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_liquidity_analysis(symbol, order_size, urgency)` | Spread, depth, ADV, market impact, execution recommendations | HIGH - execution optimization |
+
+### Options Analytics Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_options_analytics(price, strike, days, type, vol)` | Black-Scholes pricing, Greeks (delta/gamma/theta/vega), trading insights | HIGH - options decisions |
 
 ## Strategy Ensemble System (NEW)
 
@@ -700,7 +705,7 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 28 MCP tools for Claude |
+| `src/mcp_server/server.py` | 29 MCP tools for Claude |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -719,6 +724,7 @@ Real-time position monitoring with early warning alerts:
 | `src/order_flow/analyzer.py` | Order flow analysis |
 | `src/sentiment/analyzer.py` | Sentiment analysis |
 | `src/liquidity/analyzer.py` | Liquidity analysis |
+| `src/options/analyzer.py` | Options analytics |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
@@ -756,6 +762,16 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.20.0 (2025-12-25): Options Analytics
+  - Added get_options_analytics MCP tool for options pricing
+  - Black-Scholes pricing model
+  - Greeks calculation (delta, gamma, theta, vega, rho)
+  - Intrinsic/extrinsic value breakdown
+  - Moneyness classification (ITM/ATM/OTM)
+  - Probability of being in-the-money
+  - Strategy tips based on option characteristics
+  - Breakeven and leverage ratio calculations
+  - Added get_options_analytics MCP tool (29 tools total)
 - v2.19.0 (2025-12-25): Liquidity Analysis
   - Added get_liquidity_analysis MCP tool for execution optimization
   - Spread analysis (average, volatility, widening detection)

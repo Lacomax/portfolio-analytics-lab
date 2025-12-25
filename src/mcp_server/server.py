@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 28 efficient trading tools.
+Model Context Protocol server with 29 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -61,6 +61,7 @@ from src.momentum import MomentumAnalyzer, MomentumSignal, MomentumStrength
 from src.order_flow import OrderFlowAnalyzer, FlowDirection, VolumeBar
 from src.sentiment import SentimentAnalyzer, SentimentLevel
 from src.liquidity import LiquidityAnalyzer, LiquidityLevel
+from src.options import OptionsAnalyzer, OptionType, BlackScholes
 
 logger = logging.getLogger(__name__)
 
@@ -255,7 +256,12 @@ class TradingMCPServer:
             adv_period=20
         )
 
-        logger.info(f"TradingMCPServer initialized with 28 tools (paper={paper_trading})")
+        # Options Analyzer for options pricing and Greeks
+        self.options_analyzer = OptionsAnalyzer(
+            risk_free_rate=0.05
+        )
+
+        logger.info(f"TradingMCPServer initialized with 29 tools (paper={paper_trading})")
 
     def get_tools(self) -> List[Dict]:
         """
@@ -885,6 +891,39 @@ class TradingMCPServer:
                         }
                     },
                     "required": ["symbol"]
+                }
+            },
+            # Options Analytics
+            {
+                "name": "get_options_analytics",
+                "description": "Get options pricing and Greeks using Black-Scholes. Calculate theoretical prices, delta, gamma, theta, vega for calls/puts. Use for options trading decisions and hedging.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "underlying_price": {
+                            "type": "number",
+                            "description": "Current underlying asset price"
+                        },
+                        "strike": {
+                            "type": "number",
+                            "description": "Option strike price"
+                        },
+                        "days_to_expiry": {
+                            "type": "integer",
+                            "description": "Days until expiration"
+                        },
+                        "option_type": {
+                            "type": "string",
+                            "description": "Option type: call or put",
+                            "default": "call"
+                        },
+                        "volatility": {
+                            "type": "number",
+                            "description": "Annual volatility (0.20 = 20%)",
+                            "default": 0.25
+                        }
+                    },
+                    "required": ["underlying_price", "strike", "days_to_expiry"]
                 }
             }
         ]
@@ -4589,6 +4628,149 @@ class TradingMCPServer:
                 return "DMA limit order. Small enough for direct execution."
 
     # =========================================================================
+    # TOOL 29: get_options_analytics
+    # =========================================================================
+
+    async def get_options_analytics(
+        self,
+        underlying_price: float,
+        strike: float,
+        days_to_expiry: int,
+        option_type: str = "call",
+        volatility: float = 0.25
+    ) -> Dict:
+        """
+        Get options pricing and Greeks using Black-Scholes.
+
+        Args:
+            underlying_price: Current underlying price
+            strike: Option strike price
+            days_to_expiry: Days until expiration
+            option_type: "call" or "put"
+            volatility: Annual volatility (e.g., 0.25 = 25%)
+
+        Returns:
+            Dict with theoretical price, Greeks, and trading insights
+        """
+        # Convert option type
+        opt_type = OptionType.CALL if option_type.lower() == "call" else OptionType.PUT
+
+        # Calculate time to expiry in years
+        T = days_to_expiry / 365.0
+
+        # Calculate theoretical price
+        theo_price = BlackScholes.price(
+            opt_type, underlying_price, strike, T,
+            self.options_analyzer.risk_free_rate, volatility
+        )
+
+        # Calculate Greeks
+        greeks = BlackScholes.greeks(
+            opt_type, underlying_price, strike, T,
+            self.options_analyzer.risk_free_rate, volatility
+        )
+
+        # Calculate some useful metrics
+        intrinsic = max(0, underlying_price - strike) if opt_type == OptionType.CALL else max(0, strike - underlying_price)
+        extrinsic = max(0, theo_price - intrinsic)
+        moneyness = underlying_price / strike
+
+        # Probability of profit (using delta as approximation)
+        prob_itm = abs(greeks.delta) * 100
+
+        # Determine if ITM, ATM, or OTM
+        if opt_type == OptionType.CALL:
+            if moneyness > 1.02:
+                money_status = "ITM"
+            elif moneyness < 0.98:
+                money_status = "OTM"
+            else:
+                money_status = "ATM"
+        else:
+            if moneyness < 0.98:
+                money_status = "ITM"
+            elif moneyness > 1.02:
+                money_status = "OTM"
+            else:
+                money_status = "ATM"
+
+        # Trading recommendations
+        if opt_type == OptionType.CALL:
+            if money_status == "OTM" and greeks.delta > 0.3:
+                strategy_tip = "Moderate OTM call. Good risk/reward for bullish plays."
+            elif money_status == "ITM":
+                strategy_tip = "ITM call. High delta, moves like stock. Good for directional."
+            elif greeks.delta < 0.2:
+                strategy_tip = "Low delta. High risk lottery ticket. Consider spreads."
+            else:
+                strategy_tip = "ATM call. Highest gamma, good for momentum plays."
+        else:
+            if money_status == "OTM" and abs(greeks.delta) > 0.3:
+                strategy_tip = "Moderate OTM put. Good for bearish hedging or plays."
+            elif money_status == "ITM":
+                strategy_tip = "ITM put. High delta. Good for downside protection."
+            elif abs(greeks.delta) < 0.2:
+                strategy_tip = "Low delta put. Cheap protection but low probability."
+            else:
+                strategy_tip = "ATM put. Highest gamma. Good for volatility plays."
+
+        result = {
+            "timestamp": datetime.now().isoformat(),
+
+            # Input parameters
+            "inputs": {
+                "underlying_price": round(underlying_price, 2),
+                "strike": round(strike, 2),
+                "days_to_expiry": days_to_expiry,
+                "option_type": option_type,
+                "volatility_pct": round(volatility * 100, 1),
+                "risk_free_rate_pct": round(self.options_analyzer.risk_free_rate * 100, 2)
+            },
+
+            # Pricing
+            "pricing": {
+                "theoretical_price": round(theo_price, 4),
+                "intrinsic_value": round(intrinsic, 4),
+                "extrinsic_value": round(extrinsic, 4),
+                "time_value_pct": round((extrinsic / theo_price * 100) if theo_price > 0 else 0, 1)
+            },
+
+            # Greeks
+            "greeks": {
+                "delta": round(greeks.delta, 4),
+                "gamma": round(greeks.gamma, 6),
+                "theta": round(greeks.theta, 4),
+                "vega": round(greeks.vega, 4),
+                "rho": round(greeks.rho, 4)
+            },
+
+            # Greeks interpretation
+            "greeks_interpretation": {
+                "delta_shares": round(greeks.delta * 100, 1),  # Equivalent shares per contract
+                "daily_decay": round(greeks.theta, 4),  # Daily theta decay
+                "vol_sensitivity": round(greeks.vega, 4)  # P&L per 1% vol change
+            },
+
+            # Status
+            "status": {
+                "moneyness": round(moneyness, 4),
+                "money_status": money_status,
+                "prob_itm_pct": round(prob_itm, 1),
+                "days_to_expiry": days_to_expiry
+            },
+
+            # Trading insights
+            "trading": {
+                "strategy_tip": strategy_tip,
+                "breakeven": round(strike + theo_price, 2) if opt_type == OptionType.CALL else round(strike - theo_price, 2),
+                "max_loss": round(theo_price * 100, 2),  # Per contract
+                "leverage_ratio": round(underlying_price / theo_price, 1) if theo_price > 0 else 0
+            }
+        }
+
+        return result
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -4699,7 +4881,9 @@ class TradingMCPServer:
             # Sentiment analysis
             "get_sentiment_analysis": self.get_sentiment_analysis,
             # Liquidity analysis
-            "get_liquidity_analysis": self.get_liquidity_analysis
+            "get_liquidity_analysis": self.get_liquidity_analysis,
+            # Options analytics
+            "get_options_analytics": self.get_options_analytics
         }
 
         if tool_name not in tool_map:
