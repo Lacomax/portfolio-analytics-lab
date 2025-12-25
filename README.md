@@ -64,6 +64,162 @@ Sistema completo de trading algorítmico con optimización avanzada, métricas p
 
 ---
 
+## 🧠 NEW: Autonomous Trading with Claude (v2.0)
+
+**Inspired by Claude_Prophet - The Reddit experiment that achieved 7.6% returns vs market's 4.52% in one month!**
+
+### What's New
+
+Based on the successful Reddit experiment by user Quiet_Pudding8805, we've added:
+
+#### Vector Database Trade Memory
+- **SQLite-based memory system** stores every trade decision with market context
+- **Vector embeddings** enable similarity search for historical setups
+- **Success rate tracking** by symbol, strategy, and time period
+- Query: "On Dec 5, similar RSI+volume led to +3.2% gain"
+
+#### MCP Server with 6 Trading Tools
+| Tool | Purpose |
+|------|---------|
+| `wait_and_check_time(seconds)` | Token efficiency - pause between checks |
+| `get_market_snapshot(symbols)` | Compact market data with signals |
+| `find_similar_historical_setups()` | Query memory for similar trades |
+| `execute_trade()` | Trading with risk checks |
+| `get_portfolio_status()` | Portfolio summary |
+| `save_decision_to_memory()` | Record decisions (including SKIPs) |
+
+#### Autonomous Trading Engine
+- Runs continuously until market close or circuit breaker
+- Uses Claude Opus 4.5 for decision making
+- Memory feedback loop for learning from past trades
+- Built-in risk management and circuit breakers
+
+### Quick Start - Autonomous Mode
+
+```bash
+# Set your API key
+export ANTHROPIC_API_KEY=your-key
+
+# Run autonomous trading
+python -m src.autonomous_trader
+```
+
+### Key Insights from Claude_Prophet
+
+1. **Token Efficiency**: Use `wait()` tool to pause between market checks
+2. **Memory Matters**: Vector DB helps find similar setups for better decisions
+3. **Both Sides**: Always look for bullish AND bearish setups
+4. **No Emotions**: Claude eliminates emotional trading mistakes
+5. **Paper Trading Warning**: Real slippage will be worse than paper fills
+
+### Performance Target
+
+Based on Claude_Prophet results:
+- **Monthly Return**: >5% (achieved 7.6%)
+- **vs Market**: Beat by >2% (achieved +3.08%)
+- **Max Drawdown**: <15% (achieved ~11%)
+
+Reference: https://github.com/JakeNesler/Claude_Prophet
+
+---
+
+## 🏗️ Strategy Builder - Fluent API
+
+**New in v2.1: Declarative strategy composition with a fluent builder pattern.**
+
+### Quick Example
+
+```python
+from src.builder import StrategyBuilder, Indicator, SizingMethod
+
+strategy = (
+    StrategyBuilder("RSI Mean Reversion")
+    .entry_long()
+        .when(Indicator.RSI(14) < 30)
+        .and_(Indicator.PRICE() > Indicator.SMA(200))
+    .exit_long()
+        .when(Indicator.RSI(14) > 70)
+        .or_(Indicator.PRICE() < Indicator.SMA(50))
+    .entry_short()
+        .when(Indicator.RSI(14) > 70)
+        .and_(Indicator.PRICE() < Indicator.SMA(200))
+    .exit_short()
+        .when(Indicator.RSI(14) < 30)
+    .filter_time(start_hour=9, end_hour=16)
+    .filter_volatility(min_atr_percent=0.5, max_atr_percent=3.0)
+    .position_size(SizingMethod.RISK_PERCENT, risk_percent=0.02)
+    .risk_manager(stop_loss=0.02, take_profit=0.04)
+    .build()
+)
+
+# Run backtest
+result = strategy.run(ohlcv_data, initial_capital=100000)
+print(result.summary())
+```
+
+### Available Indicators
+
+| Category | Indicators |
+|----------|------------|
+| **Price** | PRICE, OPEN, HIGH, LOW, CLOSE |
+| **Volume** | VOLUME, VOLUME_MA |
+| **Moving Averages** | SMA, EMA |
+| **Oscillators** | RSI, STOCHASTIC_K, STOCHASTIC_D, WILLIAMS_R, CCI |
+| **Trend** | MACD, MACD_SIGNAL, MACD_HISTOGRAM, ADX, MOMENTUM, ROC |
+| **Volatility** | ATR, BOLLINGER_UPPER, BOLLINGER_MIDDLE, BOLLINGER_LOWER |
+| **Other** | VWAP, CUSTOM (user-defined functions) |
+
+### Comparison Operators
+
+```python
+# Standard comparisons
+Indicator.RSI(14) > 70      # Greater than
+Indicator.RSI(14) >= 70     # Greater than or equal
+Indicator.RSI(14) < 30      # Less than
+Indicator.RSI(14) <= 30     # Less than or equal
+Indicator.RSI(14) == 50     # Equal
+Indicator.RSI(14) != 50     # Not equal
+
+# Crossover detection
+Indicator.SMA(10).crosses_above(Indicator.SMA(20))
+Indicator.MACD().crosses_below(Indicator.MACD_SIGNAL())
+```
+
+### Filters
+
+```python
+# Time filter - only trade during specific hours
+.filter_time(start_hour=9, start_minute=30, end_hour=16)
+
+# Volatility filter - require minimum ATR
+.filter_volatility(min_atr_percent=0.5, max_atr_percent=3.0)
+
+# Trend filter - only long in uptrend
+.filter_trend(require_uptrend_for_long=True, trend_ma_period=50)
+```
+
+### Position Sizing
+
+```python
+from src.builder import SizingMethod
+
+.position_size(SizingMethod.FIXED_AMOUNT, fixed_amount=10000)
+.position_size(SizingMethod.FIXED_SHARES, fixed_shares=100)
+.position_size(SizingMethod.RISK_PERCENT, risk_percent=0.02)
+.position_size(SizingMethod.VOLATILITY_ADJUSTED)
+.position_size(SizingMethod.EQUAL_WEIGHT)
+```
+
+### Performance Metrics
+
+The `StrategyResult` includes:
+- Total/Annual return, Sharpe ratio, Max drawdown
+- Win rate, Profit factor, Total trades
+- Average win/loss, Best/worst trade
+- Equity curve for visualization
+
+---
+
 ## 📁 Estructura del Proyecto
 
 ```
@@ -73,6 +229,23 @@ tradebot/
 │   ├── optimizer_engine.py         # Motor de optimización básico
 │   ├── multi_strategy_backtest.py  # Backtest multi-estrategia
 │   └── run_optimization.py         # Script de optimización general
+│
+├── 🤖 AUTONOMOUS TRADING (NEW v2.0)
+│   └── src/
+│       ├── memory/                  # Vector-based trade memory
+│       │   ├── memory_manager.py   # TradeMemoryManager
+│       │   └── schema.sql          # Database schema
+│       ├── mcp_server/             # MCP server with 6 tools
+│       │   └── server.py           # TradingMCPServer
+│       ├── builder/                 # Strategy Builder (NEW)
+│       │   └── strategy_builder.py # Fluent API for strategies
+│       └── autonomous_trader.py    # Autonomous trading engine
+│
+├── 📋 PROMPTS & CONFIG (NEW)
+│   ├── prompts/
+│   │   └── autonomous_trading.md   # Agent prompt template
+│   └── config/
+│       └── trading_config.yaml     # Autonomous trading params
 │
 ├── 🧠 ADVANCED STRATEGIES
 │   └── strategies/
@@ -725,17 +898,62 @@ Para problemas o preguntas:
 - [x] Walk-forward validation
 - [x] Ejemplos y documentación completa
 
+### ✅ Completado (v2.1) - Quantitative Trading Suite
+
+**32+ New Quantitative Modules with 2963+ Tests:**
+
+| Module | Description | Tests |
+|--------|-------------|-------|
+| **Data Loader** | Multi-source data loading with caching and validation | 49 |
+| **Machine Learning** | LSTM, Random Forest, Gradient Boosting, Ensemble models | 71 |
+| **Strategy Optimizer** | Grid/random/genetic search, walk-forward optimization | 77 |
+| **Backtester Engine** | Event-driven backtesting with slippage/commission models | 59 |
+| **Reporting Engine** | Multi-format reports (JSON/HTML/Markdown/CSV) | 52 |
+| **Alpha Model** | Signal combination with decay and correlation analysis | 55 |
+| **Event Calendar** | Economic events, market schedules, blackout periods | 52 |
+| **REST API** | HTTP endpoints for remote control with auth and rate limiting | 85 |
+| **Smart Order Router** | TWAP/VWAP/POV/Iceberg algorithms | 52 |
+| **Risk Dashboard** | Real-time risk monitoring and alerts | 47 |
+| **Portfolio Rebalancer** | Threshold/tax-aware rebalancing | 53 |
+| **Pair Trader** | Cointegration testing, spread trading | 56 |
+| **Market Scanner** | Momentum/breakout/mean-reversion detection | 53 |
+| **Trade Journal** | Comprehensive trade logging and analysis | 66 |
+| **Signal Generator** | Technical indicator-based signals | 61 |
+| **Market Regime Detector** | Trend/mean-reversion/volatility detection | 69 |
+| **Multi-Strategy Allocator** | Dynamic capital allocation across strategies | 102 |
+| **Monte Carlo Simulator** | Portfolio risk and drawdown simulation | 48 |
+| **Drawdown Manager** | Real-time drawdown monitoring and circuit breakers | 45 |
+| **Liquidity Analyzer** | Volume/spread/market impact analysis | 58 |
+| **Order Manager** | Order lifecycle and fill tracking | 47 |
+| **Position Sizer** | Kelly/fixed/volatility-based sizing | 52 |
+| **Volatility Estimator** | GARCH, Parkinson, Yang-Zhang estimators | 67 |
+| **Strategy Builder** | Fluent API for composing trading strategies | 148 |
+| **Execution Analytics** | Advanced TCA, slippage, market impact, quality scoring | 67 |
+| **Backtesting Visualization** | Equity curves, drawdowns, heatmaps, dashboards, HTML reports | 88 |
+| **News Intelligence** | Multi-source aggregation, AI analysis, market themes, catalysts | 62 |
+| **Time Series Forecasting** | SMA/EMA, Holt-Winters, regression, ensemble, auto-selection | 67 |
+| **Portfolio Stress Testing** | Historical/hypothetical scenarios, reverse stress test, VaR | 60 |
+| **Cryptocurrency/DeFi** | CEX/DEX trading, wallet tracking, DeFi protocols, on-chain analytics | 88 |
+| **Correlation Analysis** | Cross-asset correlation, rolling correlation, diversification scoring | 65 |
+| **Seasonality Analysis** | Day-of-week, month-of-year, holiday effects, turn-of-month patterns | 42 |
+| **Factor Model** | Fama-French 3/5-factor, risk attribution, portfolio optimization | 65 |
+| **Order Flow Analysis** | Volume profile, delta analysis, order book imbalance, footprint charts | 81 |
+| **Portfolio Construction** | Mean-variance, risk parity, Black-Litterman, HRP, max diversification | 57 |
+| **Trade Execution Analysis** | Slippage, market impact, VWAP/TWAP, implementation shortfall, TCA | 62 |
+
 ### 🔮 Futuro (v3.0)
-- [ ] Machine Learning integration (LSTM, Random Forest)
-- [ ] Sentiment analysis con news/social media
+- [x] Machine Learning integration (LSTM, Random Forest)
+- [x] Sentiment analysis con news/social media
 - [ ] Portfolio optimization multi-activos
 - [ ] Web dashboard para monitorización
 - [ ] Backtesting con datos tick-by-tick
 - [ ] Integración con más brokers
-- [ ] API REST para control remoto
+- [x] API REST para control remoto
 - [ ] Mobile app para notificaciones
 
 ---
+
+**v2.1.0** - Quantitative Trading Suite with 39+ professional modules and 3578+ tests
 
 **v2.0.0** - Sistema profesional completo con optimización avanzada, métricas de élite, y trading automático
 

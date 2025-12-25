@@ -1,0 +1,1064 @@
+#!/usr/bin/env python3
+"""
+Trading MCP Server
+==================
+Model Context Protocol server with 6 efficient trading tools.
+
+Inspired by Claude_Prophet's architecture for autonomous trading.
+
+Tools:
+1. wait_and_check_time(seconds) - Token efficiency
+2. get_market_snapshot(symbols) - Compact market data
+3. find_similar_historical_setups(conditions, reasoning) - Memory queries
+4. execute_trade(symbol, action, quantity, reasoning) - Trading with risk checks
+5. get_portfolio_status() - Portfolio summary
+6. save_decision_to_memory(trade_data) - Decision logging
+
+Reference: https://github.com/JakeNesler/Claude_Prophet
+"""
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Any, Tuple
+from dataclasses import dataclass, asdict
+import numpy as np
+import pandas as pd
+
+# Import our memory system
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
+from src.memory import (
+    TradeMemoryManager,
+    MarketConditions,
+    TradeDecision,
+    TradeOutcome
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PortfolioPosition:
+    """A position in the portfolio"""
+    symbol: str
+    side: str  # LONG or SHORT
+    quantity: int
+    avg_cost: float
+    current_price: float
+    unrealized_pnl: float
+    unrealized_pnl_pct: float
+    trade_id: Optional[int] = None
+
+
+@dataclass
+class RiskLimits:
+    """Risk management limits"""
+    max_position_pct: float = 0.20  # 20% max per position
+    max_positions: int = 3
+    max_daily_loss_pct: float = 0.05  # 5% daily loss limit
+    stop_loss_pct: float = 0.08  # 8% stop loss
+    target_gain_pct: float = 0.12  # 12% target
+
+
+class TradingMCPServer:
+    """
+    MCP Server with 6 trading tools for autonomous operation.
+
+    Designed for token efficiency - all responses are compact JSON.
+    """
+
+    def __init__(
+        self,
+        broker_client: Any = None,
+        memory_db_path: str = "data/trade_memory.db",
+        risk_limits: Optional[RiskLimits] = None,
+        paper_trading: bool = True
+    ):
+        """
+        Initialize the trading MCP server.
+
+        Args:
+            broker_client: Broker client for order execution (None for simulation)
+            memory_db_path: Path to trade memory database
+            risk_limits: Risk management limits
+            paper_trading: Whether in paper trading mode
+        """
+        self.broker_client = broker_client
+        self.memory_manager = TradeMemoryManager(memory_db_path)
+        self.risk_limits = risk_limits or RiskLimits()
+        self.paper_trading = paper_trading
+
+        # Trading state
+        self.session_id: Optional[str] = None
+        self.portfolio_value: float = 100000.0  # Default starting value
+        self.cash: float = 100000.0
+        self.positions: Dict[str, PortfolioPosition] = {}
+        self.daily_pnl: float = 0.0
+        self.trade_count: int = 0
+        self.consecutive_losses: int = 0
+
+        # Market data cache
+        self._market_data_cache: Dict[str, Dict] = {}
+        self._cache_timestamp: Optional[datetime] = None
+
+        # Market hours (US Eastern)
+        self.market_open = datetime.now().replace(hour=9, minute=30, second=0)
+        self.market_close = datetime.now().replace(hour=16, minute=0, second=0)
+
+        logger.info(f"TradingMCPServer initialized (paper={paper_trading})")
+
+    def get_tools(self) -> List[Dict]:
+        """
+        Get tool definitions in Anthropic format.
+
+        Returns:
+            List of tool definitions for Claude API
+        """
+        return [
+            {
+                "name": "wait_and_check_time",
+                "description": "Pause execution for specified seconds and return current time/market status. Use this to conserve tokens between market checks.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "seconds": {
+                            "type": "integer",
+                            "description": "Seconds to wait (recommended: 300 for 5 min checks)",
+                            "minimum": 1,
+                            "maximum": 3600
+                        }
+                    },
+                    "required": ["seconds"]
+                }
+            },
+            {
+                "name": "get_market_snapshot",
+                "description": "Get compact market data for symbols including price, RSI, VWAP, volume, and trading signal.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "List of symbols to get data for (e.g., ['SPY', 'QQQ'])"
+                        }
+                    },
+                    "required": ["symbols"]
+                }
+            },
+            {
+                "name": "find_similar_historical_setups",
+                "description": "Query trade memory for similar historical setups. Returns success rate and recommendation.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "conditions": {
+                            "type": "object",
+                            "description": "Current market conditions",
+                            "properties": {
+                                "symbol": {"type": "string"},
+                                "price": {"type": "number"},
+                                "rsi": {"type": "number"},
+                                "volume_ratio": {"type": "number"},
+                                "price_vs_vwap": {"type": "number"},
+                                "macd": {"type": "number"},
+                                "bollinger_position": {"type": "number"},
+                                "market_sentiment": {"type": "string"}
+                            },
+                            "required": ["symbol", "price", "rsi"]
+                        },
+                        "reasoning": {
+                            "type": "string",
+                            "description": "Your reasoning for the potential trade"
+                        }
+                    },
+                    "required": ["conditions", "reasoning"]
+                }
+            },
+            {
+                "name": "execute_trade",
+                "description": "Execute a trade with pre-flight risk checks. Automatically saves to memory.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to trade"
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": ["BUY", "SELL", "SHORT", "COVER"],
+                            "description": "Trade action"
+                        },
+                        "quantity": {
+                            "type": "integer",
+                            "description": "Number of shares/contracts",
+                            "minimum": 1
+                        },
+                        "reasoning": {
+                            "type": "string",
+                            "description": "Your reasoning for this trade (stored in memory)"
+                        },
+                        "stop_loss_pct": {
+                            "type": "number",
+                            "description": "Stop loss percentage (optional, default 8%)"
+                        },
+                        "target_pct": {
+                            "type": "number",
+                            "description": "Target gain percentage (optional, default 12%)"
+                        }
+                    },
+                    "required": ["symbol", "action", "quantity", "reasoning"]
+                }
+            },
+            {
+                "name": "get_portfolio_status",
+                "description": "Get compact portfolio summary including positions, P&L, and available cash.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {},
+                    "required": []
+                }
+            },
+            {
+                "name": "save_decision_to_memory",
+                "description": "Save a trading decision to memory (including SKIPPED trades). Important for learning.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol analyzed"
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": ["BUY", "SELL", "SHORT", "COVER", "SKIP"],
+                            "description": "Decision (SKIP if not taking the trade)"
+                        },
+                        "reasoning": {
+                            "type": "string",
+                            "description": "Full reasoning for the decision"
+                        },
+                        "conditions": {
+                            "type": "object",
+                            "description": "Market conditions at time of decision"
+                        },
+                        "confidence": {
+                            "type": "number",
+                            "description": "Confidence score 0-1"
+                        }
+                    },
+                    "required": ["symbol", "action", "reasoning"]
+                }
+            }
+        ]
+
+    # =========================================================================
+    # TOOL 1: wait_and_check_time
+    # =========================================================================
+
+    async def wait_and_check_time(self, seconds: int) -> Dict:
+        """
+        Wait for specified seconds and return current time/market status.
+
+        Purpose: Token efficiency - Claude can pause without burning context.
+
+        Args:
+            seconds: Number of seconds to wait
+
+        Returns:
+            Dict with current_time, market_status, minutes_until_close
+        """
+        await asyncio.sleep(seconds)
+
+        now = datetime.now()
+        market_status = self._get_market_status(now)
+        minutes_until_close = self._minutes_until_close(now)
+
+        return {
+            "current_time": now.strftime("%H:%M:%S"),
+            "current_date": now.strftime("%Y-%m-%d"),
+            "market_status": market_status,
+            "minutes_until_close": minutes_until_close,
+            "waited_seconds": seconds
+        }
+
+    def _get_market_status(self, now: datetime) -> str:
+        """Determine market status"""
+        hour = now.hour
+        minute = now.minute
+        weekday = now.weekday()
+
+        # Weekend
+        if weekday >= 5:
+            return "CLOSED_WEEKEND"
+
+        # Pre-market
+        if hour < 9 or (hour == 9 and minute < 30):
+            return "PRE_MARKET"
+
+        # Post-market
+        if hour >= 16:
+            return "POST_MARKET"
+
+        # First 15 minutes
+        if hour == 9 and minute < 45:
+            return "OPEN_CAUTION"
+
+        # Last 15 minutes
+        if hour == 15 and minute >= 45:
+            return "CLOSE_CAUTION"
+
+        return "OPEN"
+
+    def _minutes_until_close(self, now: datetime) -> int:
+        """Calculate minutes until market close"""
+        close_time = now.replace(hour=16, minute=0, second=0)
+        if now >= close_time:
+            return 0
+        delta = close_time - now
+        return int(delta.total_seconds() / 60)
+
+    # =========================================================================
+    # TOOL 2: get_market_snapshot
+    # =========================================================================
+
+    async def get_market_snapshot(self, symbols: List[str]) -> Dict:
+        """
+        Get compact market data for symbols.
+
+        Args:
+            symbols: List of symbols to get data for
+
+        Returns:
+            Dict with price, change, RSI, VWAP, volume ratio, signal for each symbol
+        """
+        snapshots = {}
+
+        for symbol in symbols:
+            data = await self._get_symbol_data(symbol)
+            snapshots[symbol] = data
+
+        return {
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "snapshots": snapshots
+        }
+
+    async def _get_symbol_data(self, symbol: str) -> Dict:
+        """Get market data for a single symbol"""
+        # In production, this would call the broker API
+        # For now, generate simulated data or use cached data
+
+        if self.broker_client:
+            try:
+                # Real broker integration
+                data = await self._fetch_real_market_data(symbol)
+                return data
+            except Exception as e:
+                logger.warning(f"Error fetching {symbol}: {e}")
+
+        # Simulated data for testing
+        return self._generate_simulated_data(symbol)
+
+    async def _fetch_real_market_data(self, symbol: str) -> Dict:
+        """Fetch real market data from broker"""
+        # This would integrate with IBKR or other broker
+        # Placeholder for actual implementation
+        raise NotImplementedError("Real broker integration not configured")
+
+    def _generate_simulated_data(self, symbol: str) -> Dict:
+        """Generate simulated market data for testing"""
+        np.random.seed(hash(symbol + datetime.now().strftime("%H%M")) % (2**32))
+
+        base_prices = {
+            "SPY": 480.0, "QQQ": 420.0, "IWM": 220.0,
+            "AAPL": 190.0, "MSFT": 380.0, "GOOGL": 140.0,
+            "NVDA": 500.0, "AMD": 140.0, "TSLA": 250.0
+        }
+        base_price = base_prices.get(symbol, 100.0)
+        price = base_price * (1 + np.random.normal(0, 0.01))
+        change_pct = np.random.normal(0, 0.5)
+
+        rsi = np.random.uniform(30, 70)
+        volume_ratio = np.random.uniform(0.5, 2.0)
+        price_vs_vwap = np.random.uniform(-0.02, 0.02)
+        macd = np.random.uniform(-2, 2)
+        bb_position = np.random.uniform(0.2, 0.8)
+
+        # Generate signal based on indicators
+        signal = self._generate_signal(rsi, volume_ratio, price_vs_vwap, macd, bb_position)
+
+        return {
+            "price": round(price, 2),
+            "change_pct": round(change_pct, 2),
+            "rsi": round(rsi, 1),
+            "volume_ratio": round(volume_ratio, 2),
+            "price_vs_vwap": round(price_vs_vwap, 4),
+            "macd": round(macd, 2),
+            "bollinger_position": round(bb_position, 2),
+            "signal": signal
+        }
+
+    def _generate_signal(
+        self,
+        rsi: float,
+        volume_ratio: float,
+        price_vs_vwap: float,
+        macd: float,
+        bb_position: float
+    ) -> str:
+        """Generate trading signal from indicators"""
+        score = 0
+
+        # RSI
+        if rsi < 30:
+            score += 2
+        elif rsi < 40:
+            score += 1
+        elif rsi > 70:
+            score -= 2
+        elif rsi > 60:
+            score -= 1
+
+        # Volume
+        if volume_ratio > 1.5:
+            score += 1 if macd > 0 else -1
+
+        # VWAP
+        if price_vs_vwap < -0.01:
+            score += 1
+        elif price_vs_vwap > 0.01:
+            score -= 1
+
+        # Bollinger
+        if bb_position < 0.2:
+            score += 1
+        elif bb_position > 0.8:
+            score -= 1
+
+        # MACD
+        if macd > 1:
+            score += 1
+        elif macd < -1:
+            score -= 1
+
+        # Map score to signal
+        if score >= 3:
+            return "STRONG_BUY"
+        elif score >= 1:
+            return "BUY"
+        elif score <= -3:
+            return "STRONG_SELL"
+        elif score <= -1:
+            return "SELL"
+        else:
+            return "HOLD"
+
+    # =========================================================================
+    # TOOL 3: find_similar_historical_setups
+    # =========================================================================
+
+    async def find_similar_historical_setups(
+        self,
+        conditions: Dict,
+        reasoning: str
+    ) -> Dict:
+        """
+        Query trade memory for similar historical setups.
+
+        Args:
+            conditions: Current market conditions
+            reasoning: Trade reasoning
+
+        Returns:
+            Dict with count, success_rate, avg_return, recommendation
+        """
+        # Convert dict to MarketConditions
+        market_conditions = MarketConditions(
+            symbol=conditions.get("symbol", ""),
+            price=conditions.get("price", 0),
+            rsi=conditions.get("rsi", 50),
+            volume_ratio=conditions.get("volume_ratio", 1),
+            price_vs_vwap=conditions.get("price_vs_vwap", 0),
+            macd=conditions.get("macd", 0),
+            bollinger_position=conditions.get("bollinger_position", 0.5),
+            market_sentiment=conditions.get("market_sentiment", "NEUTRAL")
+        )
+
+        # Get recommendation from memory
+        result = self.memory_manager.get_similar_setup_recommendation(
+            market_conditions,
+            reasoning
+        )
+
+        # Format response for token efficiency
+        response = {
+            "recommendation": result["recommendation"],
+            "message": result["message"],
+            "similar_count": result["similar_count"],
+            "success_rate": round(result["success_rate"], 2) if result["success_rate"] else None,
+            "avg_return": round(result["avg_return"], 2) if result["avg_return"] else None
+        }
+
+        # Include most similar trade if available
+        if result.get("most_similar"):
+            most_similar = result["most_similar"]
+            response["most_similar"] = {
+                "symbol": most_similar.symbol,
+                "action": most_similar.action,
+                "similarity": round(most_similar.similarity_score, 2),
+                "outcome": "WIN" if most_similar.success else "LOSS",
+                "return_pct": round(most_similar.actual_return_pct, 2) if most_similar.actual_return_pct else None
+            }
+
+        return response
+
+    # =========================================================================
+    # TOOL 4: execute_trade
+    # =========================================================================
+
+    async def execute_trade(
+        self,
+        symbol: str,
+        action: str,
+        quantity: int,
+        reasoning: str,
+        stop_loss_pct: float = None,
+        target_pct: float = None
+    ) -> Dict:
+        """
+        Execute a trade with pre-flight risk checks.
+
+        Args:
+            symbol: Symbol to trade
+            action: BUY, SELL, SHORT, COVER
+            quantity: Number of shares
+            reasoning: Trade reasoning
+            stop_loss_pct: Stop loss percentage
+            target_pct: Target gain percentage
+
+        Returns:
+            Dict with execution status, trade_id, fill_price
+        """
+        stop_loss_pct = stop_loss_pct or self.risk_limits.stop_loss_pct
+        target_pct = target_pct or self.risk_limits.target_gain_pct
+
+        # Pre-flight risk checks
+        risk_check = self._check_risk_limits(symbol, action, quantity)
+        if not risk_check["passed"]:
+            return {
+                "status": "REJECTED",
+                "reason": risk_check["reason"],
+                "trade_id": None
+            }
+
+        # Get current price
+        market_data = self._generate_simulated_data(symbol)
+        price = market_data["price"]
+
+        # Calculate position value
+        position_value = price * quantity
+        position_pct = position_value / self.portfolio_value
+
+        # Create market conditions for memory
+        conditions = MarketConditions(
+            symbol=symbol,
+            price=price,
+            rsi=market_data["rsi"],
+            volume_ratio=market_data["volume_ratio"],
+            price_vs_vwap=market_data.get("price_vs_vwap", 0),
+            macd=market_data.get("macd", 0),
+            bollinger_position=market_data.get("bollinger_position", 0.5)
+        )
+
+        # Execute trade (simulated or real)
+        if self.paper_trading or not self.broker_client:
+            fill_price = price * (1 + np.random.uniform(-0.001, 0.001))  # Simulated slippage
+            order_id = f"SIM_{datetime.now().strftime('%Y%m%d%H%M%S')}_{symbol}"
+        else:
+            # Real broker execution
+            try:
+                result = await self._execute_real_trade(symbol, action, quantity, price)
+                fill_price = result["fill_price"]
+                order_id = result["order_id"]
+            except Exception as e:
+                return {
+                    "status": "ERROR",
+                    "reason": str(e),
+                    "trade_id": None
+                }
+
+        # Save to memory
+        decision = TradeDecision(
+            symbol=symbol,
+            action=action,
+            reasoning=reasoning,
+            conditions=conditions,
+            quantity=quantity,
+            price=fill_price,
+            confidence_score=0.7,
+            expected_outcome=f"Target: +{target_pct*100:.0f}%, Stop: -{stop_loss_pct*100:.0f}%",
+            strategy_used="autonomous",
+            session_id=self.session_id or "default",
+            portfolio_value=self.portfolio_value,
+            position_size_pct=position_pct
+        )
+        trade_id = self.memory_manager.store_trade_decision(decision)
+
+        # Update portfolio state
+        self._update_portfolio(symbol, action, quantity, fill_price, trade_id)
+        self.trade_count += 1
+
+        return {
+            "status": "EXECUTED",
+            "trade_id": trade_id,
+            "order_id": order_id,
+            "symbol": symbol,
+            "action": action,
+            "quantity": quantity,
+            "fill_price": round(fill_price, 2),
+            "position_value": round(position_value, 2),
+            "position_pct": round(position_pct * 100, 1),
+            "stop_loss": round(fill_price * (1 - stop_loss_pct), 2) if action in ["BUY", "COVER"] else round(fill_price * (1 + stop_loss_pct), 2),
+            "target": round(fill_price * (1 + target_pct), 2) if action in ["BUY", "COVER"] else round(fill_price * (1 - target_pct), 2)
+        }
+
+    def _check_risk_limits(self, symbol: str, action: str, quantity: int) -> Dict:
+        """Check if trade passes risk limits"""
+        # Check max positions
+        if len(self.positions) >= self.risk_limits.max_positions and action in ["BUY", "SHORT"]:
+            return {"passed": False, "reason": f"Max positions ({self.risk_limits.max_positions}) reached"}
+
+        # Get price for position sizing check
+        data = self._generate_simulated_data(symbol)
+        price = data["price"]
+        position_value = price * quantity
+        position_pct = position_value / self.portfolio_value
+
+        # Check position size
+        if position_pct > self.risk_limits.max_position_pct:
+            return {
+                "passed": False,
+                "reason": f"Position size {position_pct*100:.1f}% exceeds max {self.risk_limits.max_position_pct*100:.0f}%"
+            }
+
+        # Check daily loss limit
+        daily_loss_pct = abs(self.daily_pnl) / self.portfolio_value if self.daily_pnl < 0 else 0
+        if daily_loss_pct >= self.risk_limits.max_daily_loss_pct:
+            return {
+                "passed": False,
+                "reason": f"Daily loss limit reached: {daily_loss_pct*100:.1f}%"
+            }
+
+        # Check consecutive losses
+        if self.consecutive_losses >= 3:
+            return {
+                "passed": False,
+                "reason": f"3 consecutive losses - pause and analyze"
+            }
+
+        # Check market hours
+        market_status = self._get_market_status(datetime.now())
+        if market_status in ["CLOSED_WEEKEND", "PRE_MARKET", "POST_MARKET"]:
+            return {"passed": False, "reason": f"Market is {market_status}"}
+
+        if market_status in ["OPEN_CAUTION", "CLOSE_CAUTION"]:
+            logger.warning(f"Trading in caution period: {market_status}")
+
+        return {"passed": True, "reason": None}
+
+    def _update_portfolio(
+        self,
+        symbol: str,
+        action: str,
+        quantity: int,
+        price: float,
+        trade_id: int
+    ):
+        """Update portfolio state after trade"""
+        if action == "BUY":
+            if symbol in self.positions:
+                # Add to existing position
+                pos = self.positions[symbol]
+                total_qty = pos.quantity + quantity
+                pos.avg_cost = (pos.avg_cost * pos.quantity + price * quantity) / total_qty
+                pos.quantity = total_qty
+            else:
+                # New position
+                self.positions[symbol] = PortfolioPosition(
+                    symbol=symbol,
+                    side="LONG",
+                    quantity=quantity,
+                    avg_cost=price,
+                    current_price=price,
+                    unrealized_pnl=0,
+                    unrealized_pnl_pct=0,
+                    trade_id=trade_id
+                )
+            self.cash -= price * quantity
+
+        elif action == "SELL":
+            if symbol in self.positions:
+                pos = self.positions[symbol]
+                pnl = (price - pos.avg_cost) * quantity
+                self.daily_pnl += pnl
+                self.cash += price * quantity
+
+                if quantity >= pos.quantity:
+                    del self.positions[symbol]
+                    # Update outcome in memory
+                    outcome = TradeOutcome(
+                        trade_id=pos.trade_id,
+                        exit_price=price,
+                        actual_pnl=pnl,
+                        actual_return_pct=(price - pos.avg_cost) / pos.avg_cost * 100,
+                        exit_reason="SIGNAL",
+                        success=pnl > 0
+                    )
+                    self.memory_manager.update_trade_outcome(pos.trade_id, outcome)
+
+                    # Update consecutive losses
+                    if pnl > 0:
+                        self.consecutive_losses = 0
+                    else:
+                        self.consecutive_losses += 1
+                else:
+                    pos.quantity -= quantity
+
+        elif action == "SHORT":
+            self.positions[symbol] = PortfolioPosition(
+                symbol=symbol,
+                side="SHORT",
+                quantity=quantity,
+                avg_cost=price,
+                current_price=price,
+                unrealized_pnl=0,
+                unrealized_pnl_pct=0,
+                trade_id=trade_id
+            )
+            self.cash += price * quantity  # Short sale proceeds
+
+        elif action == "COVER":
+            if symbol in self.positions and self.positions[symbol].side == "SHORT":
+                pos = self.positions[symbol]
+                pnl = (pos.avg_cost - price) * quantity  # Profit if price went down
+                self.daily_pnl += pnl
+                self.cash -= price * quantity
+
+                if quantity >= pos.quantity:
+                    del self.positions[symbol]
+                    outcome = TradeOutcome(
+                        trade_id=pos.trade_id,
+                        exit_price=price,
+                        actual_pnl=pnl,
+                        actual_return_pct=(pos.avg_cost - price) / pos.avg_cost * 100,
+                        exit_reason="SIGNAL",
+                        success=pnl > 0
+                    )
+                    self.memory_manager.update_trade_outcome(pos.trade_id, outcome)
+
+                    if pnl > 0:
+                        self.consecutive_losses = 0
+                    else:
+                        self.consecutive_losses += 1
+
+    async def _execute_real_trade(
+        self,
+        symbol: str,
+        action: str,
+        quantity: int,
+        price: float
+    ) -> Dict:
+        """Execute real trade via broker"""
+        # This would integrate with IBKR or other broker
+        raise NotImplementedError("Real broker integration required")
+
+    # =========================================================================
+    # TOOL 5: get_portfolio_status
+    # =========================================================================
+
+    async def get_portfolio_status(self) -> Dict:
+        """
+        Get compact portfolio summary.
+
+        Returns:
+            Dict with total_value, cash, day_pnl, positions
+        """
+        # Update position prices
+        for symbol, pos in self.positions.items():
+            data = self._generate_simulated_data(symbol)
+            pos.current_price = data["price"]
+
+            if pos.side == "LONG":
+                pos.unrealized_pnl = (pos.current_price - pos.avg_cost) * pos.quantity
+            else:  # SHORT
+                pos.unrealized_pnl = (pos.avg_cost - pos.current_price) * pos.quantity
+
+            pos.unrealized_pnl_pct = pos.unrealized_pnl / (pos.avg_cost * pos.quantity) * 100
+
+        # Calculate totals
+        total_unrealized = sum(p.unrealized_pnl for p in self.positions.values())
+        positions_value = sum(p.current_price * p.quantity for p in self.positions.values())
+        total_value = self.cash + positions_value
+
+        return {
+            "timestamp": datetime.now().strftime("%H:%M:%S"),
+            "total_value": round(total_value, 2),
+            "cash": round(self.cash, 2),
+            "positions_value": round(positions_value, 2),
+            "unrealized_pnl": round(total_unrealized, 2),
+            "realized_pnl": round(self.daily_pnl, 2),
+            "day_pnl": round(self.daily_pnl + total_unrealized, 2),
+            "day_pnl_pct": round((self.daily_pnl + total_unrealized) / self.portfolio_value * 100, 2),
+            "positions_count": len(self.positions),
+            "trade_count_today": self.trade_count,
+            "consecutive_losses": self.consecutive_losses,
+            "positions": [
+                {
+                    "symbol": p.symbol,
+                    "side": p.side,
+                    "qty": p.quantity,
+                    "avg_cost": round(p.avg_cost, 2),
+                    "current": round(p.current_price, 2),
+                    "pnl": round(p.unrealized_pnl, 2),
+                    "pnl_pct": round(p.unrealized_pnl_pct, 1)
+                }
+                for p in self.positions.values()
+            ]
+        }
+
+    # =========================================================================
+    # TOOL 6: save_decision_to_memory
+    # =========================================================================
+
+    async def save_decision_to_memory(
+        self,
+        symbol: str,
+        action: str,
+        reasoning: str,
+        conditions: Optional[Dict] = None,
+        confidence: float = 0.5
+    ) -> Dict:
+        """
+        Save a trading decision to memory (including SKIPped trades).
+
+        Args:
+            symbol: Symbol analyzed
+            action: Decision (BUY, SELL, SHORT, COVER, SKIP)
+            reasoning: Full reasoning
+            conditions: Market conditions
+            confidence: Confidence score
+
+        Returns:
+            Dict with trade_id confirmation
+        """
+        # Get market data if conditions not provided
+        if not conditions:
+            data = self._generate_simulated_data(symbol)
+            conditions = {
+                "symbol": symbol,
+                "price": data["price"],
+                "rsi": data["rsi"],
+                "volume_ratio": data["volume_ratio"],
+                "price_vs_vwap": data.get("price_vs_vwap", 0),
+                "macd": data.get("macd", 0),
+                "bollinger_position": data.get("bollinger_position", 0.5)
+            }
+
+        market_conditions = MarketConditions(
+            symbol=symbol,
+            price=conditions.get("price", 0),
+            rsi=conditions.get("rsi", 50),
+            volume_ratio=conditions.get("volume_ratio", 1),
+            price_vs_vwap=conditions.get("price_vs_vwap", 0),
+            macd=conditions.get("macd", 0),
+            bollinger_position=conditions.get("bollinger_position", 0.5),
+            market_sentiment=conditions.get("market_sentiment", "NEUTRAL")
+        )
+
+        decision = TradeDecision(
+            symbol=symbol,
+            action=action,
+            reasoning=reasoning,
+            conditions=market_conditions,
+            quantity=0,  # For SKIP decisions
+            price=conditions.get("price", 0),
+            confidence_score=confidence,
+            expected_outcome="N/A" if action == "SKIP" else "",
+            strategy_used="autonomous",
+            session_id=self.session_id or "default",
+            portfolio_value=self.portfolio_value
+        )
+
+        trade_id = self.memory_manager.store_trade_decision(decision)
+
+        return {
+            "status": "SAVED",
+            "trade_id": trade_id,
+            "symbol": symbol,
+            "action": action,
+            "message": f"Decision recorded: {action} {symbol}"
+        }
+
+    # =========================================================================
+    # Session Management
+    # =========================================================================
+
+    def start_session(
+        self,
+        session_id: str,
+        strategy: str,
+        symbols: List[str],
+        initial_capital: float = 100000.0
+    ):
+        """Start a new trading session"""
+        self.session_id = session_id
+        self.portfolio_value = initial_capital
+        self.cash = initial_capital
+        self.positions = {}
+        self.daily_pnl = 0.0
+        self.trade_count = 0
+        self.consecutive_losses = 0
+
+        self.memory_manager.start_session(
+            session_id=session_id,
+            strategy=strategy,
+            symbols=symbols,
+            portfolio_value=initial_capital
+        )
+
+        logger.info(f"Started session {session_id} with ${initial_capital:,.2f}")
+
+    def end_session(self, status: str = "COMPLETED", reason: str = None):
+        """End the current trading session"""
+        if not self.session_id:
+            return
+
+        # Close all positions first
+        final_value = self.cash + sum(
+            p.current_price * p.quantity for p in self.positions.values()
+        )
+
+        self.memory_manager.end_session(
+            session_id=self.session_id,
+            final_value=final_value,
+            status=status,
+            stop_reason=reason
+        )
+
+        logger.info(f"Ended session {self.session_id}: ${final_value:,.2f} ({status})")
+        self.session_id = None
+
+    # =========================================================================
+    # Tool Execution
+    # =========================================================================
+
+    async def execute_tool(self, tool_name: str, tool_input: Dict) -> Dict:
+        """
+        Execute a tool by name.
+
+        Args:
+            tool_name: Name of the tool to execute
+            tool_input: Input parameters for the tool
+
+        Returns:
+            Tool result as dict
+        """
+        tool_map = {
+            "wait_and_check_time": self.wait_and_check_time,
+            "get_market_snapshot": self.get_market_snapshot,
+            "find_similar_historical_setups": self.find_similar_historical_setups,
+            "execute_trade": self.execute_trade,
+            "get_portfolio_status": self.get_portfolio_status,
+            "save_decision_to_memory": self.save_decision_to_memory
+        }
+
+        if tool_name not in tool_map:
+            return {"error": f"Unknown tool: {tool_name}"}
+
+        try:
+            result = await tool_map[tool_name](**tool_input)
+            return result
+        except Exception as e:
+            logger.error(f"Error executing {tool_name}: {e}")
+            return {"error": str(e)}
+
+
+if __name__ == "__main__":
+    # Example usage
+    import asyncio
+    logging.basicConfig(level=logging.INFO)
+
+    async def test_mcp_server():
+        print("=" * 70)
+        print("Trading MCP Server - Test")
+        print("=" * 70)
+
+        server = TradingMCPServer(
+            memory_db_path="test_mcp_memory.db",
+            paper_trading=True
+        )
+
+        # Start session
+        server.start_session(
+            session_id="test_session_001",
+            strategy="mean_reversion",
+            symbols=["SPY", "QQQ", "IWM"],
+            initial_capital=100000.0
+        )
+
+        print("\n1. Testing wait_and_check_time...")
+        result = await server.wait_and_check_time(1)
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n2. Testing get_market_snapshot...")
+        result = await server.get_market_snapshot(["SPY", "QQQ"])
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n3. Testing execute_trade...")
+        result = await server.execute_trade(
+            symbol="SPY",
+            action="BUY",
+            quantity=50,
+            reasoning="RSI oversold at 35, expecting mean reversion bounce"
+        )
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n4. Testing get_portfolio_status...")
+        result = await server.get_portfolio_status()
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n5. Testing find_similar_historical_setups...")
+        result = await server.find_similar_historical_setups(
+            conditions={
+                "symbol": "QQQ",
+                "price": 420.0,
+                "rsi": 32.0,
+                "volume_ratio": 1.8
+            },
+            reasoning="RSI extremely oversold, volume spike, expecting bounce"
+        )
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        print("\n6. Testing save_decision_to_memory (SKIP)...")
+        result = await server.save_decision_to_memory(
+            symbol="IWM",
+            action="SKIP",
+            reasoning="RSI at 50, no clear signal, waiting for better setup",
+            confidence=0.3
+        )
+        print(f"   Result: {json.dumps(result, indent=2)}")
+
+        # End session
+        server.end_session(status="COMPLETED")
+
+        print("\n" + "=" * 70)
+        print("Tools available:")
+        for tool in server.get_tools():
+            print(f"  - {tool['name']}: {tool['description'][:60]}...")
+
+    asyncio.run(test_mcp_server())
