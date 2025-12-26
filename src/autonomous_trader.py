@@ -7543,6 +7543,70 @@ DEFI_INFRA_STRATEGY = TradingStrategy(
 
 
 # ============================================================================
+# v2.149.0 AI_GPU_COMPUTE_STRATEGY - RENDER 115%+ (#55!) + FET 93% + WLD 92% + ONDO 91%!
+# ============================================================================
+
+AI_GPU_COMPUTE_STRATEGY = TradingStrategy(
+    name="AI & GPU COMPUTE - RENDER 115% (100%+ CLUB #55!) + FET 93% + WLD 92% + ONDO 91%!",
+    entry_rules="RENDER +115% alpha (66.4% WR, 100%+ Club #55!), FET +93% alpha (64.7% WR), WLD +92% alpha (64.5% WR), ONDO +91% alpha (64.0% WR) - AI/GPU compute tokens crushing it!",
+    symbols=["RENDER-USD", "FET-USD", "WLD-USD", "ONDO-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.150.0 BSV_FORKS_STRATEGY - BSV 70.7% WIN RATE RECORD! + 59% Alpha!
+# ============================================================================
+
+BSV_FORKS_STRATEGY = TradingStrategy(
+    name="BSV BITCOIN SATOSHI - 70.7% WIN RATE = NEW ALL-TIME RECORD! +59% Alpha!",
+    entry_rules="BSV +59% alpha (70.7% WR = NEW ALL-TIME WIN RATE RECORD! Beats ZEC 69.2%) - Bitcoin SV with highest win rate EVER!",
+    symbols=["BSV-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
+
+# ============================================================================
+# v2.151.0 DEFI_AGGREGATORS_STRATEGY - CRV 79% + 1INCH 78% + BAND 81% Alpha!
+# ============================================================================
+
+DEFI_AGGREGATORS_STRATEGY = TradingStrategy(
+    name="DEFI AGGREGATORS - BAND 81% + CRV 79% + 1INCH 78% Alpha - DeFi Infrastructure!",
+    entry_rules="BAND +81% alpha (64.8% WR), CRV +79% alpha (64.2% WR), 1INCH +78% alpha (66.1% WR) - DeFi aggregator & oracle tokens!",
+    symbols=["BAND-USD", "CRV-USD", "1INCH-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.152.0 FLOW_COSMOS_GAMING_STRATEGY - OSMO 83% + FLOW 77% + ENJ 77% + KDA 66%!
+# ============================================================================
+
+FLOW_COSMOS_GAMING_STRATEGY = TradingStrategy(
+    name="FLOW & COSMOS GAMING - OSMO 83% + FLOW 77% + ENJ 77% + KDA 66% Alpha!",
+    entry_rules="OSMO +83% alpha (65.3% WR), FLOW +77% alpha (65.6% WR), ENJ +77% alpha (65.6% WR), KDA +66% alpha (66.4% WR) - Flow, Cosmos & gaming tokens!",
+    symbols=["OSMO-USD", "FLOW-USD", "ENJ-USD", "KDA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
 # Main Entry Point
 # ============================================================================
 
