@@ -13,8 +13,12 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 34 tools
+│   ├── mcp_server/       # MCP server with 36 tools
 │   │   └── server.py     # TradingMCPServer
+│   ├── market_data/      # Live market data from Yahoo Finance
+│   │   └── live_fetcher.py  # LiveMarketFetcher
+│   ├── signals/          # Unified signal generation
+│   │   └── unified_scorer.py  # UnifiedSignalScorer
 │   ├── regime/           # Market regime detection
 │   │   └── detector.py   # Trend/volatility/phase detection
 │   ├── risk/             # Risk monitoring system
@@ -78,6 +82,12 @@ python -m src.ensemble.scanner              # Scan default watchlist
 python -m src.ensemble.scanner SPY AAPL     # Scan specific symbols
 python -m src.ensemble.scanner --detail high # Detailed output
 
+# Run LIVE market scanner (uses real-time Yahoo Finance data)
+python scan_market.py                       # Scan core watchlist with live data
+python scan_market.py SPY AAPL TSLA        # Scan specific symbols
+python scan_market.py --all --quotes       # Extended watchlist with quotes
+python scan_market.py --min-score 30       # Only strong signals
+
 # Run ensemble backtester
 python -m src.ensemble.backtester           # Full backtest
 ```
@@ -127,7 +137,7 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (34 Tools)
+## MCP Tools (36 Tools)
 
 ### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
@@ -262,6 +272,53 @@ The vector memory system is critical for learning from past trades:
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `get_news_intelligence(symbols)` | AI-powered news analysis: sentiment, sectors, catalysts, actionable symbols | HIGH - market mood awareness |
+
+### Live Market Tools (2)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_live_signal(symbol, interval)` | Real-time trading signal using Yahoo Finance data. Returns unified score (-100 to +100), entry/stop/target prices, risk/reward ratio | VERY HIGH - single call for complete analysis |
+| `scan_live_market(symbols, min_score)` | Scan multiple symbols for opportunities with live data. Returns ranked signals sorted by strength | HIGH - quick opportunity detection |
+
+## Live Market Scanner (NEW)
+
+The new live market scanner provides real-time trading signals using Yahoo Finance data:
+
+**UnifiedSignalScorer Components:**
+1. **Trend (30%)** - EMA alignment, ADX strength, price position
+2. **Momentum (25%)** - RSI, MACD histogram, rate of change
+3. **Volatility (15%)** - ATR percentile, Bollinger position
+4. **Volume (15%)** - Volume ratio, OBV trend confirmation
+5. **Mean Reversion (15%)** - Distance from MA, Bollinger bands
+
+**Score Interpretation:**
+- `+40 to +100` = STRONG_LONG - High conviction buy signal
+- `+15 to +39` = LONG - Moderate buy signal
+- `-14 to +14` = NEUTRAL - No clear signal
+- `-39 to -15` = SHORT - Moderate sell signal
+- `-100 to -40` = STRONG_SHORT - High conviction sell signal
+
+**Entry Quality:**
+- `EXCELLENT` - High confidence + strong score (take full position)
+- `GOOD` - Moderate confidence (consider entry)
+- `FAIR` - Mixed signals (reduce size or wait)
+- `POOR` - Weak setup (avoid)
+
+**Command Line Usage:**
+```bash
+python scan_market.py                    # Scan core watchlist
+python scan_market.py SPY AAPL TSLA     # Scan specific symbols
+python scan_market.py --all --quotes    # Extended watchlist with quotes
+python scan_market.py --min-score 30    # Only strong signals
+```
+
+**MCP Tool Usage:**
+```python
+# Get single symbol signal
+result = await get_live_signal(symbol="AAPL", interval="5m")
+
+# Scan multiple symbols
+result = await scan_live_market(symbols=["SPY", "QQQ", "TSLA"], min_score=15)
+```
 
 ## Strategy Ensemble System (NEW)
 
@@ -730,7 +787,10 @@ Real-time position monitoring with early warning alerts:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 34 MCP tools for Claude |
+| `src/mcp_server/server.py` | 36 MCP tools for Claude |
+| `src/market_data/live_fetcher.py` | Real-time data from Yahoo Finance |
+| `src/signals/unified_scorer.py` | Unified signal scoring system |
+| `scan_market.py` | CLI tool for live market scanning |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
@@ -787,6 +847,16 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.27.0 (2025-12-26): Live Market Scanner with Real-Time Data
+  - Added LiveMarketFetcher for Yahoo Finance real-time data
+  - Added UnifiedSignalScorer combining 5 technical components
+  - Score range -100 to +100 with clear direction signals
+  - Includes entry, stop-loss, and target prices with R:R ratio
+  - Added get_live_signal MCP tool for single symbol analysis
+  - Added scan_live_market MCP tool for multi-symbol scanning
+  - Added scan_market.py CLI tool for quick market scans
+  - More reliable than ensemble strategies for live trading
+  - Added 2 MCP tools (36 tools total)
 - v2.26.0 (2025-12-26): Critical Bug Fixes - Strategies Now Work
   - CRITICAL FIX: DataFrame index mismatch causing all strategies to error
   - Strategies expected integer index, data had DateTimeIndex

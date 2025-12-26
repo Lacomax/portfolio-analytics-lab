@@ -12,6 +12,13 @@ from .generator import (
     SignalConfig,
 )
 
+from .unified_scorer import (
+    UnifiedSignalScorer,
+    TradingSignal,
+    scan_with_unified_scorer,
+    print_scan_results,
+)
+
 __all__ = [
     "SignalGenerator",
     "Signal",
@@ -20,4 +27,9 @@ __all__ = [
     "Indicator",
     "IndicatorType",
     "SignalConfig",
+    # Unified scorer
+    "UnifiedSignalScorer",
+    "TradingSignal",
+    "scan_with_unified_scorer",
+    "print_scan_results",
 ]
