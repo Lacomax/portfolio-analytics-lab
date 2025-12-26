@@ -433,6 +433,21 @@ class UnifiedSignalScorer:
         df = self.calculate_indicators(df)
         row = df.iloc[-1]
 
+        # Determine major trend direction (using 50-period EMA slope)
+        ema_trend = row['ema_trend']
+        ema_trend_prev = df['ema_trend'].iloc[-10] if len(df) >= 10 else ema_trend
+        major_trend_up = ema_trend > ema_trend_prev
+        major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100  # % change
+
+        # Calculate "trendiness" score (0-100) - higher = more trending, lower = more choppy
+        # Uses ADX and directional consistency
+        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        recent_closes = df['close'].iloc[-20:].values
+        up_moves = np.sum(np.diff(recent_closes) > 0)
+        consistency = max(up_moves, 19 - up_moves) / 19 * 100  # How consistent is direction?
+        trendiness = (adx / 50 * 50) + (consistency / 100 * 50)  # ADX + consistency combined
+        trendiness = min(max(trendiness, 0), 100)
+
         # Score each component
         trend_score, trend_details = self.score_trend(df)
         momentum_score, momentum_details = self.score_momentum(df)
@@ -468,6 +483,32 @@ class UnifiedSignalScorer:
             reversion_score * weights['reversion']
         )
 
+        # Apply major trend filter - penalize trades against the trend
+        # This significantly improves win rate by avoiding counter-trend trades
+        if major_trend_strength > 0.1:  # Only apply if trend is meaningful
+            if major_trend_up and composite_score < 0:
+                # Trying to go short in an uptrend - reduce score
+                composite_score *= 0.5
+            elif not major_trend_up and composite_score > 0:
+                # Trying to go long in a downtrend - reduce score
+                composite_score *= 0.5
+
+        # Also boost score when aligned with major trend
+        if major_trend_strength > 0.2:
+            if major_trend_up and composite_score > 0:
+                composite_score *= 1.15
+            elif not major_trend_up and composite_score < 0:
+                composite_score *= 1.15
+
+        # Reduce signal strength in choppy markets (trendiness < 40)
+        # This is a key filter to avoid overtrading in ranging conditions
+        if trendiness < 30:
+            composite_score *= 0.6  # Heavily dampen signals in choppy markets
+        elif trendiness < 40:
+            composite_score *= 0.8  # Moderately dampen signals
+        elif trendiness > 60:
+            composite_score *= 1.1  # Boost signals in trending markets
+
         # Determine direction
         if composite_score >= 40:
             direction = "STRONG_LONG"
@@ -499,16 +540,34 @@ class UnifiedSignalScorer:
         else:
             entry_quality = "POOR"
 
-        # Calculate stop loss and target
+        # Calculate stop loss and target with volatility-adjusted ATR
         atr = row['atr'] if not np.isnan(row['atr']) else row['close'] * 0.02
         price = row['close']
 
+        # Adjust ATR multiplier based on volatility regime
+        atr_percentile = volatility_details.get('atr_percentile', 50)
+        if atr_percentile > 75:  # High volatility - wider stops
+            stop_multiplier = 2.5
+            target_multiplier = 3.5
+        elif atr_percentile > 50:  # Normal volatility
+            stop_multiplier = 2.0
+            target_multiplier = 3.0
+        else:  # Low volatility - tighter stops, closer targets
+            stop_multiplier = 1.5
+            target_multiplier = 2.5
+
+        # Boost confidence if trend and momentum agree
+        if np.sign(trend_score) == np.sign(momentum_score) and abs(trend_score) > 20 and abs(momentum_score) > 20:
+            confidence = min(confidence * 1.15, 1.0)
+            # Also give more room to run in aligned trends
+            target_multiplier *= 1.2
+
         if composite_score > 0:  # Long setup
-            stop_loss = price - (2.0 * atr)
-            target = price + (3.0 * atr)
+            stop_loss = price - (stop_multiplier * atr)
+            target = price + (target_multiplier * atr)
         else:  # Short setup
-            stop_loss = price + (2.0 * atr)
-            target = price - (3.0 * atr)
+            stop_loss = price + (stop_multiplier * atr)
+            target = price - (target_multiplier * atr)
 
         risk = abs(price - stop_loss)
         reward = abs(target - price)
