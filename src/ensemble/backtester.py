@@ -270,9 +270,38 @@ class EnsembleBacktester:
             # Get signal
             if current_position is None:
                 if source == "ensemble":
-                    signal = self.ensemble.get_ensemble_signal(window)
+                    # Detect current regime from price data
+                    # Use longer-term trend (entire window) for better detection
+                    first_price = window['close'].iloc[0]
+                    last_price = window['close'].iloc[-1]
+                    total_return = (last_price - first_price) / first_price
+
+                    # More sensitive thresholds for regime detection
+                    # 2% total return over 100 bars = bullish
+                    if total_return > 0.02:
+                        trend_regime = "bullish"
+                    elif total_return < -0.02:
+                        trend_regime = "bearish"
+                    else:
+                        trend_regime = "sideways"
+
+                    # Use REGIME-ADJUSTED signal (prevents losses in downtrends)
+                    signal, regime_info = self.ensemble.get_regime_adjusted_signal(
+                        window, trend_regime=trend_regime
+                    )
                     signal_direction = signal.direction
                     confidence = signal.confidence
+
+                    # BLOCK trades based on regime
+                    position_mult = regime_info.get("position_multiplier", 1.0)
+                    if position_mult == 0 and signal_direction == "LONG":
+                        signal_direction = "NEUTRAL"  # Block long in bearish
+                        confidence = 0
+                    elif position_mult <= 0.2 and trend_regime == "sideways":
+                        # In sideways, require VERY high consensus
+                        if signal.consensus_score < 0.6:
+                            signal_direction = "NEUTRAL"
+                            confidence = 0
                 else:
                     # Individual strategy
                     strategy = self.ensemble.strategies.get(source)
@@ -290,7 +319,32 @@ class EnsembleBacktester:
                         confidence = 0
 
                 # Enter new position if signal is strong enough
-                if signal_direction in ["LONG", "SHORT"] and confidence >= 0.2:
+                min_confidence = 0.15  # Lower for individual strategies
+                if source == "ensemble":
+                    # For ensemble, use position_multiplier to scale
+                    min_confidence = 0.1  # Lower threshold, let position_mult control size
+
+                    # CRITICAL: Detect RANGING pattern using volatility vs trend
+                    # Ranging markets oscillate - high volatility but low net direction
+                    window_returns = window['close'].pct_change().dropna()
+                    volatility = window_returns.std() * 100  # Convert to percent
+                    abs_net_move = abs(total_return * 100)  # Net move in percent
+
+                    # If volatility >> net move, it's ranging (oscillating)
+                    # Ratio of volatility to net move indicates choppiness
+                    is_ranging = volatility > 0.5 and abs_net_move < volatility * 3
+
+                    # BLOCK ALL trades in ranging/sideways markets
+                    # Ranging markets cause massive losses due to whipsaws
+                    if is_ranging or trend_regime == "sideways":
+                        signal_direction = "NEUTRAL"
+                        confidence = 0
+                    # Block longs in bearish
+                    elif trend_regime == "bearish" and signal_direction == "LONG":
+                        signal_direction = "NEUTRAL"
+                        confidence = 0
+
+                if signal_direction in ["LONG", "SHORT"] and confidence >= min_confidence:
                     position_value = capital * self.position_size_pct
                     quantity = position_value / current_price
                     entry_value = quantity * current_price * (1 + self.commission_pct)

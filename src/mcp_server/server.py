@@ -1344,12 +1344,15 @@ class TradingMCPServer:
         volumes = np.random.randint(1000000, 50000000, days)
 
         df = pd.DataFrame({
+            'time': dates,
             'open': opens,
             'high': highs,
             'low': lows,
             'close': closes,
             'volume': volumes
-        }, index=dates)
+        })
+        # Strategies expect integer index, so don't set DateTimeIndex
+        # Keep 'time' column for reference but use default integer index
 
         return df
 

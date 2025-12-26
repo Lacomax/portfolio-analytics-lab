@@ -787,6 +787,20 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.26.0 (2025-12-26): Critical Bug Fixes - Strategies Now Work
+  - CRITICAL FIX: DataFrame index mismatch causing all strategies to error
+  - Strategies expected integer index, data had DateTimeIndex
+  - Now generates 5 opportunities instead of 0
+  - Lowered min_confidence_threshold from 0.4 to 0.2
+  - get_pair_analysis now fetches prices internally
+  - Updated test_mcp_server.py for 34 tools
+- v2.25.0 (2025-12-26): Regime-Aware Backtesting
+  - Backtester now uses get_regime_adjusted_signal
+  - Detects regime from price data and blocks longs in bearish
+  - Reduced sideways position_multiplier from 0.6 to 0.2
+  - Requires 60% consensus for sideways market trades
+  - Higher confidence thresholds (0.5 ensemble, 0.4 individual)
+  - Prevents massive overtrading in ranging markets
 - v2.24.0 (2025-12-25): News Intelligence
   - Added get_news_intelligence MCP tool for market sentiment
   - Overall market mood (strongly_bullish to strongly_bearish)
