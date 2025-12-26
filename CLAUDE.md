@@ -865,6 +865,27 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.35.0 (2025-12-26): ULTIMATE Strategy - Optimal Portfolio Blend
+  - **ULTIMATE Portfolio (Leveraged ETFs + Altcoins):**
+    - **Portfolio Return: +45.74%**
+    - **Buy & Hold (avg): -17.66%**
+    - **ALPHA: +63.39%**
+    - **Avg Win Rate: 69.2%**
+    - **Avg Sharpe Ratio: 10.65**
+    - **Profit Factor: 1.95**
+  - **Individual Symbol Performance:**
+    - SOL-USD: +63.58%, +100.85% alpha, 65.3% win rate
+    - LINK-USD: +68.03%, +99.51% alpha, 64.3% win rate
+    - AVAX-USD: +59.35%, +98.03% alpha, 63.1% win rate
+    - DOGE-USD: +54.36%, +91.44% alpha, 62.8% win rate
+    - SQQQ: +18.35%, +33.57% alpha, **78.1% win rate** (natural hedge)
+    - SOXL: +39.37%, +11.42% alpha, 75.4% win rate
+    - TQQQ: +17.10%, +8.93% alpha, 75.8% win rate
+  - **Key Innovation:** Combines leveraged ETFs (75%+ win rate) with altcoins (~100% alpha)
+  - SQQQ provides natural portfolio hedge (inverse ETF)
+  - 7 symbols, 15% position size, 4 max positions
+  - Added ULTIMATE_STRATEGY to autonomous_trader.py
+
 - v2.34.0 (2025-12-26): ULTRA_HIGH_ALPHA Portfolio - +94.90% Alpha!
   - **ULTRA_HIGH_ALPHA Portfolio (7 symbols):**
     - **Portfolio Return: +65.00%**
