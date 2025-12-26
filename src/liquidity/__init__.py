@@ -15,6 +15,7 @@ Features:
 from .analyzer import (
     SpreadMetrics,
     LiquidityScore,
+    LiquidityLevel,
     MarketImpact,
     ExecutionQuality,
     SpreadAnalyzer,
@@ -27,6 +28,7 @@ from .analyzer import (
 __all__ = [
     'SpreadMetrics',
     'LiquidityScore',
+    'LiquidityLevel',
     'MarketImpact',
     'ExecutionQuality',
     'SpreadAnalyzer',

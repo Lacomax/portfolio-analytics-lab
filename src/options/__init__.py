@@ -23,6 +23,10 @@ from .analyzer import (
     OptionsAnalyzer,
 )
 
+from .chain_analyzer import OptionsChainAnalyzer
+from .greeks import GreeksCalculator
+from .strategies import LEAPS, Scalp, ProtectivePut
+
 __all__ = [
     'OptionType',
     'OptionContract',
@@ -32,4 +36,9 @@ __all__ = [
     'OptionPayoff',
     'OptionStrategy',
     'OptionsAnalyzer',
+    'OptionsChainAnalyzer',
+    'GreeksCalculator',
+    'LEAPS',
+    'Scalp',
+    'ProtectivePut',
 ]

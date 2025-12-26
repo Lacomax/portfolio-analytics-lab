@@ -1,30 +1,34 @@
 """
 Risk Management Module
 ======================
-Portfolio risk analysis, position sizing, and monitoring.
-
-Features:
-- Risk metrics (Sharpe, Sortino, Max Drawdown, VaR)
-- Position sizing (Fixed Fractional, Kelly Criterion, ATR-based)
-- Real-time risk monitoring with alerts
+Tools for monitoring and managing trading risk.
 """
 
+from .monitor import (
+    RiskMonitor,
+    RiskAlert,
+    RiskConfig,
+    Position,
+    AlertSeverity
+)
+
 from .analytics import (
-    RiskAnalyzer,
-    RiskMetrics,
     RiskLevel,
     TradeRecord,
+    RiskMetrics,
+    RiskAnalyzer,
     PositionSizer,
-    RiskMonitor
 )
 
 __all__ = [
-    'RiskAnalyzer',
-    'RiskMetrics',
+    'RiskMonitor',
+    'RiskAlert',
+    'RiskConfig',
+    'Position',
+    'AlertSeverity',
     'RiskLevel',
     'TradeRecord',
+    'RiskMetrics',
+    'RiskAnalyzer',
     'PositionSizer',
-    'RiskMonitor'
 ]
-
-__version__ = '1.0.0'

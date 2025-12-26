@@ -13,14 +13,35 @@ tradebot/
 │   ├── memory/           # Vector-based trade memory system
 │   │   ├── schema.sql    # Database schema
 │   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 6 tools
+│   ├── mcp_server/       # MCP server with 34 tools
 │   │   └── server.py     # TradingMCPServer
+│   ├── regime/           # Market regime detection
+│   │   └── detector.py   # Trend/volatility/phase detection
+│   ├── risk/             # Risk monitoring system
+│   │   └── monitor.py    # RiskMonitor with alerts
+│   ├── ensemble/         # Strategy Ensemble System
+│   │   ├── strategy_ensemble.py  # Aggregates 7 strategies
+│   │   ├── scanner.py    # Multi-symbol opportunity scanner
+│   │   └── backtester.py # Ensemble backtester
+│   ├── timeframe/        # Multi-timeframe analysis
+│   │   └── analyzer.py   # Trend alignment across timeframes
+│   ├── levels/           # Support/resistance detection
+│   │   └── detector.py   # Key price level identification
+│   ├── stops/            # Trailing stop management
+│   │   └── trailing_manager.py  # Dynamic trailing stops
 │   └── autonomous_trader.py   # Autonomous trading engine
 ├── prompts/
 │   └── autonomous_trading.md  # Agent prompt template
 ├── config/
 │   └── trading_config.yaml    # Trading parameters
-├── strategies/           # Trading strategies
+├── strategies/           # 7 Trading strategies
+│   ├── supertrend.py     # ATR-based trend following
+│   ├── macd_triple.py    # MACD + RSI + Stochastic
+│   ├── ichimoku.py       # Japanese trend system
+│   ├── adx_trend.py      # ADX trend strength
+│   ├── rsi_bollinger.py  # Mean reversion
+│   ├── linda_raschke_macd.py  # Intraday momentum
+│   └── gap_trading.py    # Fade the gap
 ├── ibkr/                 # Interactive Brokers integration
 ├── notifications/        # Telegram notifications
 ├── tests/                # Test suite
@@ -51,6 +72,14 @@ python tradebot_consolidated.py --mode backtest
 
 # Run prediction mode
 python tradebot_consolidated.py --mode predict
+
+# Run signal scanner (find opportunities)
+python -m src.ensemble.scanner              # Scan default watchlist
+python -m src.ensemble.scanner SPY AAPL     # Scan specific symbols
+python -m src.ensemble.scanner --detail high # Detailed output
+
+# Run ensemble backtester
+python -m src.ensemble.backtester           # Full backtest
 ```
 
 ## Code Style
@@ -98,8 +127,9 @@ The vector memory system is critical for learning from past trades:
    - Why you're taking (or skipping) the trade
    - Expected outcome
 
-## MCP Tools (6 Tools)
+## MCP Tools (34 Tools)
 
+### Core Trading Tools (6)
 | Tool | Purpose | Token Efficiency |
 |------|---------|------------------|
 | `wait_and_check_time(seconds)` | Pause between checks | HIGH - conserves context |
@@ -108,6 +138,579 @@ The vector memory system is critical for learning from past trades:
 | `execute_trade(...)` | Trading with risk checks | MEDIUM |
 | `get_portfolio_status()` | Portfolio summary | HIGH - compact response |
 | `save_decision_to_memory(...)` | Decision logging | MEDIUM |
+
+### Strategy Ensemble Tools (5)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_ensemble_signal(symbol)` | Aggregated signal from 7 strategies | HIGH - compact consensus |
+| `get_strategy_rankings()` | Strategies ranked by performance | HIGH - performance summary |
+| `get_divergence_analysis(symbol)` | Trend vs mean-reversion divergence | MEDIUM |
+| `update_strategy_outcome(...)` | Update strategy performance after trade | MEDIUM |
+| `scan_for_opportunities(...)` | Scan multiple symbols for top signals | HIGH - quick opportunity scan |
+
+### Risk Monitoring Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_risk_status()` | Portfolio risk alerts and position monitoring | HIGH - compact risk summary |
+
+### Market Regime Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_market_regime(symbol)` | Detect trend/volatility/phase regime | HIGH - actionable regime info |
+
+### Position Sizing Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `calculate_position_size(symbol, price, ...)` | Kelly/ATR/volatility position sizing | HIGH - optimal shares to buy |
+
+### Multi-Timeframe Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_timeframe_alignment(symbol, direction)` | Check trend alignment across 5m/15m/1h/daily | HIGH - prevents counter-trend entries |
+
+### Support/Resistance Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_key_levels(symbol, direction)` | Find support/resistance levels and entry quality | HIGH - optimal entry/exit points |
+
+### Trailing Stop Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `manage_trailing_stop(action, symbol, ...)` | Dynamic trailing stop management | HIGH - protects profits automatically |
+
+### Portfolio Diversification Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `check_correlation(symbol, existing_symbols)` | Check position correlation before adding | HIGH - prevents concentration risk |
+
+### Volatility Forecast Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_volatility_forecast(symbol, horizon, include_cone)` | 7-estimator volatility analysis and forecast | HIGH - actionable vol regime info |
+
+### Chart Pattern Detection Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `detect_chart_patterns(symbol, lookback_bars, pattern_types)` | Classic chart pattern recognition with targets | HIGH - actionable patterns with stops/targets |
+
+### Trade Quality Score Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_trade_quality_score(symbol, direction, existing_positions)` | Composite 0-100 score combining ALL analysis | VERY HIGH - replaces 6+ individual tool calls |
+
+### Market Breadth Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_market_breadth(symbols, lookback_days)` | Market internals: A/D line, McClellan, % above MAs, divergences | HIGH - confirms market health |
+
+### Seasonality Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_seasonality_analysis(symbol, lookback_years)` | Calendar patterns: day-of-week, month-of-year, turn-of-month | HIGH - statistical edge detection |
+
+### Sector Rotation Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_sector_rotation(benchmark, top_n)` | Sector rankings, rotation momentum, business cycle phase | HIGH - tactical allocation |
+
+### Momentum Dashboard Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_momentum_dashboard(symbol, benchmark)` | RSI, MACD, Stochastic, relative strength combined analysis | HIGH - comprehensive momentum view |
+
+### Order Flow Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_order_flow_analysis(symbol, lookback_days)` | OBV, VWAP, MFI, A/D, volume profile, flow direction | HIGH - institutional activity detection |
+
+### Sentiment Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_sentiment_analysis(vix, put_call, momentum, breadth)` | Fear/Greed index, VIX regime, contrarian signals | HIGH - timing extremes |
+
+### Liquidity Analysis Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_liquidity_analysis(symbol, order_size, urgency)` | Spread, depth, ADV, market impact, execution recommendations | HIGH - execution optimization |
+
+### Options Analytics Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_options_analytics(price, strike, days, type, vol)` | Black-Scholes pricing, Greeks (delta/gamma/theta/vega), trading insights | HIGH - options decisions |
+
+### Risk Dashboard Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_risk_dashboard(portfolio_value, daily_pnl)` | Complete risk overview: circuit breakers, position risks, alerts, recommendations | HIGH - comprehensive risk view |
+
+### Event Calendar Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_event_calendar(symbol, hours_ahead)` | Economic events, earnings, FOMC meetings, blackout period detection | HIGH - volatility awareness |
+
+### Stress Testing Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `run_stress_test(portfolio, portfolio_value)` | Historical (2008, COVID) and hypothetical stress scenarios, VaR, tail risk | HIGH - crisis preparedness |
+
+### Pair Trading Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_pair_analysis(symbol1, symbol2, prices1, prices2)` | Cointegration test, hedge ratio, z-score, mean-reversion signals | HIGH - market-neutral strategies |
+
+### News Intelligence Tools (1)
+| Tool | Purpose | Token Efficiency |
+|------|---------|------------------|
+| `get_news_intelligence(symbols)` | AI-powered news analysis: sentiment, sectors, catalysts, actionable symbols | HIGH - market mood awareness |
+
+## Strategy Ensemble System (NEW)
+
+The ensemble system aggregates signals from all 7 strategies for higher-quality decisions:
+
+**Strategies Included:**
+1. **SuperTrend** - ATR-based trend following
+2. **MACD Triple** - Momentum with RSI/Stochastic confirmation
+3. **Ichimoku** - Japanese cloud-based trend system
+4. **ADX Trend** - Trend strength identification
+5. **RSI Bollinger** - Mean reversion (60-65% win rate)
+6. **Linda Raschke MACD** - 3-10-16 intraday momentum
+7. **Gap Trading** - Fade the gap strategy
+
+**Voting Modes:**
+- `weighted` - Weight by confidence scores
+- `adaptive` - Weight by historical performance
+- `majority` - Simple majority vote
+- `unanimous` - All strategies must agree
+
+**Best Practices:**
+1. Use `get_ensemble_signal()` for major trading decisions
+2. Check `get_divergence_analysis()` before entering trades
+3. Call `update_strategy_outcome()` after closing trades to improve weights
+4. Trust STRONG signals (>70% confidence, >60% consensus)
+
+## Market Regime Detection
+
+Identifies current market state to select optimal strategies:
+
+**Trend Regimes:**
+- `STRONG_BULLISH` - Strong uptrend, aggressive longs
+- `BULLISH` - Uptrend, favor buying dips
+- `SIDEWAYS` - Range-bound, mean reversion works
+- `BEARISH` - Downtrend, favor selling rallies
+- `STRONG_BEARISH` - Strong downtrend, aggressive shorts
+
+**Volatility Regimes:**
+- `LOW` - Quiet market, expect breakout, wide stops
+- `NORMAL` - Standard volatility
+- `HIGH` - Elevated volatility, reduce size, tight stops
+- `EXTREME` - Consider sitting out or hedging only
+
+**Wyckoff Market Phases:**
+- `ACCUMULATION` - Smart money buying, prepare for markup
+- `MARKUP` - Best phase for longs, ride the trend
+- `DISTRIBUTION` - Smart money selling, caution
+- `MARKDOWN` - Avoid longs, best for shorts/hedges
+
+**Best Practices:**
+1. Call `get_market_regime()` before trading sessions
+2. Match strategies to current regime (tool provides recommendations)
+3. Avoid trend-following in SIDEWAYS, avoid mean-reversion in trends
+4. Reduce position size in HIGH/EXTREME volatility
+
+## Trailing Stop Management
+
+Dynamic trailing stops to protect profits on winning trades:
+
+**Trailing Methods:**
+- `ATR_BASED` - Trail by N * ATR from highest price (default: 2x ATR)
+- `FIXED_PCT` - Trail by fixed percentage from highest price
+- `CHANDELIER` - Classic Chandelier Exit (highest - 3*ATR)
+- `PARABOLIC` - SAR-style acceleration on new highs
+- `SUPPORT_BASED` - Trail to support levels
+- `HYBRID` - Best of ATR and support-based
+
+**Automatic Features:**
+- **Breakeven at 3% gain** - No-lose trade guaranteed
+- **Profit lock at 5% gain** - Locks in 50% of profit
+- Continuous trailing on further gains
+
+**Best Practices:**
+1. Register position with `manage_trailing_stop(action="register", ...)` after entry
+2. Update every 5 minutes with `manage_trailing_stop(action="update", symbol, current_price)`
+3. Exit immediately when action = "exit" (stop triggered)
+4. Remove position after closing with `manage_trailing_stop(action="remove", symbol)`
+
+## Support/Resistance Levels
+
+Identifies key price levels for better entry/exit decisions:
+
+**Level Strength:**
+- `MAJOR` - 5+ touches, high volume concentration
+- `STRONG` - 4 touches or multiple confluences
+- `MODERATE` - 3 touches
+- `WEAK` - 2 touches
+
+**Entry Quality Assessment:**
+- `EXCELLENT` (score ≥ 80) - Ideal entry, near key level
+- `GOOD` (score 65-79) - Favorable entry conditions
+- `FAIR` (score 50-64) - Neutral conditions
+- `POOR` (score 35-49) - Suboptimal entry
+- `AVOID` (score < 35) - Bad entry location
+
+**Best Practices:**
+1. LONG entries best when position_in_range < 30 (near support)
+2. SHORT entries best when position_in_range > 70 (near resistance)
+3. Use suggested_stop from get_key_levels (placed below support for longs)
+4. Use suggested_target (placed near resistance for longs)
+5. Avoid LONG near resistance, SHORT near support
+
+## Multi-Timeframe Analysis
+
+Confirms trades by checking trend alignment across multiple timeframes:
+
+**Timeframes Analyzed:**
+- `5m` - Short-term momentum (weight: 15%)
+- `15m` - Intraday trend (weight: 20%)
+- `1h` - Medium-term direction (weight: 30%)
+- `daily` - Major trend (weight: 35%)
+
+**Trade Filter Actions:**
+- `PROCEED` (score ≥ 70) - Timeframes aligned, full position size
+- `CAUTION` (score 40-70) - Mixed signals, reduce position 50%
+- `AVOID` (score < 40) - Conflicting timeframes, skip trade
+
+**Best Practices:**
+1. Always check timeframe alignment BEFORE entering trades
+2. Never go long if daily is bearish with high conviction
+3. Never go short if daily is bullish with high conviction
+4. Use size_adjustment to scale position based on alignment
+5. Higher timeframes have more weight - respect the daily trend
+
+## Trade Quality Score
+
+The MASTER tool for trade decisions - combines ALL analysis into one call:
+
+**Component Weights:**
+- `ensemble` (25%) - 7-strategy consensus signal
+- `timeframe` (20%) - Multi-timeframe alignment
+- `regime` (15%) - Market regime fit
+- `levels` (15%) - Support/resistance positioning
+- `volatility` (10%) - Volatility regime
+- `patterns` (10%) - Chart pattern confirmation
+- `correlation` (5%) - Portfolio diversification
+
+**Score Interpretation:**
+- `75-100` = TRADE - High quality setup, full position size
+- `55-74` = REDUCE - Moderate quality, reduce position 50%
+- `0-54` = SKIP - Low quality, do not trade
+
+**Output Includes:**
+- Component scores breakdown
+- Final recommendation (TRADE/REDUCE/SKIP)
+- Entry, stop, target prices
+- Risk/reward ratio
+- Final position size multiplier
+
+**Best Practice:**
+Use `get_trade_quality_score()` instead of calling 6+ individual tools:
+```
+# OLD WAY (6+ calls):
+get_ensemble_signal(symbol)
+get_market_regime(symbol)
+get_volatility_forecast(symbol)
+get_timeframe_alignment(symbol, direction)
+get_key_levels(symbol, direction)
+detect_chart_patterns(symbol)
+
+# NEW WAY (1 call):
+get_trade_quality_score(symbol, direction, existing_positions)
+```
+
+## Chart Pattern Recognition
+
+Automated detection of classic technical chart patterns:
+
+**Reversal Patterns:**
+- `double_top` / `double_bottom` - Two equal peaks/troughs
+- `head_and_shoulders` / `inverse_head_and_shoulders` - Three peaks, middle highest
+- `triple_top` / `triple_bottom` - Three equal peaks/troughs
+- `rounding_top` / `rounding_bottom` - Gradual reversal
+
+**Continuation Patterns:**
+- `ascending_triangle` / `descending_triangle` / `symmetrical_triangle`
+- `rising_wedge` / `falling_wedge`
+- `bull_flag` / `bear_flag`
+- `channel_up` / `channel_down`
+
+**Pattern Status:**
+- `FORMING` - Pattern not yet complete, watch for confirmation
+- `COMPLETE` - Pattern complete, awaiting breakout
+- `CONFIRMED` - Breakout occurred, trade signal active
+
+**Best Practices:**
+1. Call `detect_chart_patterns()` to find setups
+2. Use provided `target` and `stop` for trade management
+3. Higher confidence (>70%) patterns more reliable
+4. CONFIRMED patterns are actionable immediately
+5. FORMING patterns are watchlist candidates
+
+## Volatility Forecasting
+
+Comprehensive volatility analysis using 7 advanced estimators:
+
+**Volatility Estimators:**
+1. **Close-to-Close** - Standard historical volatility
+2. **Parkinson** - High-Low range (5x more efficient)
+3. **Garman-Klass** - OHLC data (most efficient for no-drift)
+4. **Rogers-Satchell** - Works well with trending markets
+5. **Yang-Zhang** - Handles overnight jumps (most robust)
+6. **EWMA** - Exponentially weighted (most reactive to recent data)
+7. **GARCH** - Volatility clustering aware
+
+**Volatility Regimes:**
+- `LOW` (< 15%) - Consider larger positions, breakout imminent, options cheap
+- `NORMAL` (15-25%) - Standard position sizing appropriate
+- `HIGH` (25-40%) - Reduce position size by 30%, widen stops
+- `EXTREME` (> 40%) - Reduce by 50% or sit out, wide stops essential
+
+**Volatility Cone:**
+- Compares current volatility to historical percentile
+- `is_elevated` - Vol above 75th percentile (options expensive)
+- `is_compressed` - Vol below 25th percentile (options cheap, breakout likely)
+
+**Best Practices:**
+1. Call `get_volatility_forecast()` before new positions
+2. Use `position_size_adjustment` from response to scale position size
+3. Watch for `vol_signal: EXPANSION` - big move expected
+4. In HIGH/EXTREME volatility, consider sitting out or hedging
+5. Use volatility regime to select appropriate strategies
+
+## Seasonality Analysis
+
+Calendar-based trading patterns with statistical significance testing:
+
+**Pattern Types:**
+- **Day-of-Week** - Monday effect, Friday rally, mid-week patterns
+- **Month-of-Year** - January effect, Sell in May, Santa Claus rally
+- **Turn-of-Month** - Last 3 and first 3 days of month (institutional flows)
+- **Holiday Effects** - Pre/post holiday returns
+
+**Statistical Testing:**
+- T-statistic and p-value for each pattern
+- Only significant patterns (p < 0.05) flagged as tradeable
+- Sample size and standard deviation reported
+- Win rate for each pattern
+
+**Best Practices:**
+1. Call `get_seasonality_analysis(symbol)` at session start
+2. Check `todays_bias.trade_bias` for directional edge
+3. Focus on `strongest_patterns` for highest conviction
+4. Combine with technical analysis for confirmation
+5. Turn-of-month effect is particularly reliable (institutional flows)
+6. Avoid worst days/months or use for shorting
+
+## Market Breadth Analysis
+
+Market internals analysis for understanding market health and participation:
+
+**Breadth Indicators:**
+- **Advance/Decline Line** - Cumulative A/D line showing market participation
+- **A/D Ratio** - Ratio of advancers to decliners (>0.55 bullish, <0.45 bearish)
+- **McClellan Oscillator** - Breadth momentum (>50 bullish, <-50 bearish)
+- **McClellan Summation** - Cumulative oscillator for intermediate trends
+- **% Above MA50/MA200** - Market participation above key moving averages
+
+**Breadth Signals:**
+- `STRONG_BULLISH` - Strong breadth, aggressive longs
+- `BULLISH` - Positive breadth, favor long trades
+- `NEUTRAL` - Mixed signals, be selective
+- `BEARISH` - Negative breadth, favor shorts/cash
+- `STRONG_BEARISH` - Very weak breadth, defensive positioning
+
+**Divergence Detection:**
+- **Bullish Divergence** - Price down, breadth improving (potential bottom)
+- **Bearish Divergence** - Price up, breadth weakening (potential top)
+
+**Best Practices:**
+1. Call `get_market_breadth()` at session start for market health
+2. Use trade_bias (LONG/SHORT/NEUTRAL) to filter trade direction
+3. Watch for divergences - they often precede reversals
+4. High % above MA200 (>80%) suggests overbought market
+5. Low % above MA200 (<20%) suggests oversold market
+6. McClellan Oscillator extremes (+100/-100) are reversal zones
+
+## Momentum Dashboard
+
+Comprehensive momentum analysis combining multiple indicators:
+
+**Momentum Indicators:**
+- **RSI (14-period)** - Overbought (>70) / Oversold (<30) detection
+- **MACD (12/26/9)** - Trend momentum and crossover signals
+- **Stochastic (14,3)** - Fast momentum with K/D crossovers
+- **Relative Strength** - Performance vs benchmark (SPY)
+
+**Momentum Strength Levels:**
+- `VERY_STRONG` - All indicators aligned, high conviction
+- `STRONG` - Most indicators aligned
+- `MODERATE` - Mixed signals
+- `WEAK` - Divergent signals
+- `VERY_WEAK` - All indicators negative
+
+**Composite Signals:**
+- `STRONG_BULLISH` - Strong momentum, full position
+- `BULLISH` - Positive momentum, favor longs
+- `NEUTRAL` - Mixed, be selective
+- `BEARISH` - Negative momentum, favor shorts
+- `STRONG_BEARISH` - Strong negative, aggressive shorts
+
+**Best Practices:**
+1. Call `get_momentum_dashboard(symbol)` for quick momentum assessment
+2. Use with get_timeframe_alignment for confirmation
+3. Watch for MACD crossovers for entry timing
+4. Overbought RSI (>70) with bearish MACD = reversal warning
+5. Relative strength > 0 means outperforming market
+6. Combine with other tools for complete analysis
+
+## Order Flow Analysis
+
+Volume-based analysis for detecting institutional activity and smart money:
+
+**Flow Direction Signals:**
+- `STRONG_BUYING` - Strong institutional buying, high conviction long
+- `BUYING` - Positive order flow, favor longs
+- `NEUTRAL` - Mixed signals, be selective
+- `SELLING` - Negative order flow, favor shorts
+- `STRONG_SELLING` - Strong institutional selling, high conviction short
+
+**Key Indicators:**
+- **OBV (On-Balance Volume)** - Cumulative volume flow predicting price changes
+- **VWAP** - Volume-weighted average price (institutional benchmark)
+- **MFI (Money Flow Index)** - Volume-weighted RSI (overbought >80, oversold <20)
+- **A/D (Accumulation/Distribution)** - Money flow into/out of security
+- **Volume Profile** - Volume distribution at price levels with POC and Value Area
+
+**Volume Profile Components:**
+- `POC` (Point of Control) - Price with highest volume (key support/resistance)
+- `Value Area High` - Upper bound of 70% volume range
+- `Value Area Low` - Lower bound of 70% volume range
+
+**Best Practices:**
+1. Call `get_order_flow_analysis(symbol)` before major entries
+2. Price above VWAP = bullish, below = bearish
+3. Accumulation on A/D line = institutional buying
+4. Distribution on A/D line = institutional selling
+5. Volume surge (>2x average) signals potential breakout
+6. OBV divergence from price = pending reversal
+7. MFI extremes (>80 or <20) = caution zones
+8. Trade in direction of smart_money_signal when active
+
+## Sentiment Analysis
+
+Market sentiment for contrarian trading opportunities:
+
+**Sentiment Levels:**
+- `EXTREME_FEAR` (0-20) - Capitulation, strong contrarian BUY signal
+- `FEAR` (20-40) - Elevated fear, start accumulating
+- `NEUTRAL` (40-60) - No strong signal
+- `GREED` (60-80) - Elevated optimism, reduce exposure
+- `EXTREME_GREED` (80-100) - Euphoria, contrarian SELL signal
+
+**VIX Regime:**
+- `PANIC` (>35) - Major fear spike, buy the panic
+- `ELEVATED` (25-35) - Heightened volatility, be cautious
+- `NORMAL` (15-25) - Standard conditions
+- `LOW` (12-15) - Low volatility, complacency building
+- `COMPLACENT` (<12) - Extreme complacency, buy protection
+
+**Contrarian Trading Rules:**
+- Buy when Fear & Greed < 25 (extreme fear)
+- Sell when Fear & Greed > 75 (extreme greed)
+- VIX > 35 = buy the spike for mean reversion
+- VIX < 12 = buy puts for protection
+
+**Best Practices:**
+1. Call `get_sentiment_analysis()` at session start
+2. Use for market-wide timing, not individual stocks
+3. Combine with technical analysis for confirmation
+4. Extreme readings are contrarian opportunities
+5. VIX mean reversion is one of most reliable edges
+6. Track put/call ratio for crowd positioning
+7. Divergence between sentiment and price = reversal warning
+
+## Liquidity Analysis
+
+Execution quality optimization for minimizing market impact:
+
+**Liquidity Levels:**
+- `VERY_HIGH` (Score 80+) - Execute freely, minimal impact
+- `HIGH` (Score 60-80) - Normal execution, use VWAP
+- `NORMAL` (Score 40-60) - Consider breaking up orders
+- `LOW` (Score 20-40) - Work orders carefully, use TWAP
+- `VERY_LOW` (Score <20) - Avoid or use tiny size
+
+**Algorithm Selection:**
+- `DMA` - Direct market access (small orders <2% ADV)
+- `IS` - Implementation shortfall (2-10% ADV)
+- `VWAP` - Volume weighted (10-30% ADV)
+- `TWAP` - Time weighted (>30% ADV)
+
+**Market Impact:**
+- Square-root impact model: Impact = volatility * sqrt(order_size/ADV)
+- Impact increases with order urgency
+- Larger participation = more impact
+
+**Best Practices:**
+1. Call `get_liquidity_analysis(symbol)` before large orders
+2. Check spread widening before entry
+3. Use recommended algo based on participation rate
+4. Follow optimal horizon for minimal impact
+5. Reduce size if liquidity_score < 40
+6. Avoid trading if is_stressed = true
+7. Monitor liquidity_var_bps for risk assessment
+
+## Position Sizing System
+
+Optimal position sizing to maximize returns while controlling risk:
+
+**Sizing Methods:**
+- `half_kelly` - Half Kelly Criterion (recommended - safer than full Kelly)
+- `kelly` - Full Kelly Criterion (aggressive - theoretical maximum growth)
+- `fixed_fractional` - Risk fixed % of portfolio per trade (default 2%)
+- `atr_based` - Size based on ATR volatility (tighter stops in volatile markets)
+- `volatility_target` - Target specific portfolio volatility (default 15%)
+
+**Kelly Criterion Formula:**
+Kelly % = W - (1-W)/R where W=win rate, R=win/loss ratio
+
+**Best Practices:**
+1. Use `half_kelly` for most trades (smoother equity curve)
+2. Full Kelly only if very confident in edge
+3. Use `fixed_fractional` when you have a specific stop loss
+4. Use `atr_based` in volatile markets for dynamic stops
+5. Never exceed 20% of portfolio in a single position
+
+## Risk Monitoring System
+
+Real-time position monitoring with early warning alerts:
+
+**Alert Severity Levels:**
+- `EMERGENCY` - Circuit breaker triggered (daily loss limit hit) - STOP ALL TRADING
+- `CRITICAL` - Within 1% of stop loss or approaching daily limit - Immediate action needed
+- `WARNING` - Within 2% of stop loss, position too large, high exposure
+- `INFO` - Approaching target, informational only
+
+**Monitors:**
+1. **Stop Loss Proximity** - Alerts when positions approach stop loss
+2. **Target Proximity** - Info when approaching profit target
+3. **Position Concentration** - Warns if >20% portfolio in single position
+4. **Daily P&L Limits** - Circuit breaker at -5% daily loss
+5. **Portfolio Exposure** - Warns at >90% invested
+
+**Best Practices:**
+1. Call `get_risk_status()` before every new trade
+2. Act immediately on CRITICAL/EMERGENCY alerts
+3. Review positions when status shows "ALERT"
+4. Follow the `action` field: STOP_TRADING, REVIEW_POSITIONS, MONITOR_CLOSELY, CONTINUE
 
 ## Testing
 
@@ -127,11 +730,30 @@ The vector memory system is critical for learning from past trades:
 | File | Description |
 |------|-------------|
 | `src/memory/memory_manager.py` | Trade memory with vector search |
-| `src/mcp_server/server.py` | 6 MCP tools for Claude |
+| `src/mcp_server/server.py` | 34 MCP tools for Claude |
+| `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
+| `src/regime/detector.py` | Market regime detection |
+| `src/risk/monitor.py` | Real-time position risk alerts |
+| `src/ensemble/strategy_ensemble.py` | 7-strategy ensemble aggregation |
+| `src/ensemble/scanner.py` | Multi-symbol opportunity scanner |
+| `src/ensemble/backtester.py` | Ensemble validation backtester |
+| `src/timeframe/analyzer.py` | Multi-timeframe trend alignment |
+| `src/levels/detector.py` | Support/resistance level detection |
+| `src/stops/trailing_manager.py` | Dynamic trailing stop management |
+| `src/volatility/estimator.py` | 7-estimator volatility forecasting |
+| `src/patterns/detector.py` | Chart pattern recognition |
+| `src/breadth/analyzer.py` | Market breadth analysis |
+| `src/seasonality/analyzer.py` | Seasonality pattern detection |
+| `src/sector_rotation/analyzer.py` | Sector rotation analysis |
+| `src/momentum/analyzer.py` | Momentum dashboard analysis |
+| `src/order_flow/analyzer.py` | Order flow analysis |
+| `src/sentiment/analyzer.py` | Sentiment analysis |
+| `src/liquidity/analyzer.py` | Liquidity analysis |
+| `src/options/analyzer.py` | Options analytics |
 | `src/autonomous_trader.py` | Autonomous trading engine |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
-| `config.yaml` | Main bot configuration |
+| `tests/test_ensemble.py` | 26 comprehensive ensemble tests |
 
 ## Environment Variables
 
@@ -165,5 +787,189 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.24.0 (2025-12-25): News Intelligence
+  - Added get_news_intelligence MCP tool for market sentiment
+  - Overall market mood (strongly_bullish to strongly_bearish)
+  - Sector-by-sector sentiment breakdown
+  - Trading catalysts (earnings, product launches, regulatory)
+  - Key market themes and risk factors
+  - Actionable symbols based on news analysis
+  - Added get_news_intelligence MCP tool (34 tools total)
+- v2.23.0 (2025-12-25): Pair Trading Analysis
+  - Added get_pair_analysis MCP tool for statistical arbitrage
+  - Cointegration testing (Augmented Dickey-Fuller)
+  - Hedge ratio calculation (OLS regression)
+  - Spread z-score with mean/std calculation
+  - Half-life estimation for mean reversion
+  - Trading signals (LONG_SPREAD, SHORT_SPREAD, EXIT)
+  - Position sizing based on hedge ratio
+  - Added get_pair_analysis MCP tool (33 tools total)
+- v2.22.0 (2025-12-25): Event Calendar & Stress Testing
+  - Added get_event_calendar MCP tool for economic event tracking
+  - FOMC meetings, earnings, NFP, GDP releases
+  - Trading blackout period detection
+  - Market hours and session tracking
+  - Added run_stress_test MCP tool for portfolio stress testing
+  - Historical scenarios (2008, COVID, dotcom, black monday)
+  - Hypothetical scenarios (rate shock, vol spike, tech crash, stagflation)
+  - 99% VaR and Expected Shortfall calculation
+  - Reverse stress testing (what causes 20% loss?)
+  - Added 2 MCP tools (32 tools total)
+- v2.21.0 (2025-12-25): Risk Dashboard
+  - Added get_risk_dashboard MCP tool for comprehensive risk overview
+  - Circuit breaker status (triggered/armed/healthy)
+  - Position-by-position risk breakdown
+  - Portfolio metrics (exposure, cash allocation, margin usage)
+  - P&L summary with daily performance
+  - Risk alerts by severity (emergency/critical/warning/info)
+  - Actionable recommendations based on risk state
+  - Added get_risk_dashboard MCP tool (30 tools total)
+- v2.20.0 (2025-12-25): Options Analytics
+  - Added get_options_analytics MCP tool for options pricing
+  - Black-Scholes pricing model
+  - Greeks calculation (delta, gamma, theta, vega, rho)
+  - Intrinsic/extrinsic value breakdown
+  - Moneyness classification (ITM/ATM/OTM)
+  - Probability of being in-the-money
+  - Strategy tips based on option characteristics
+  - Breakeven and leverage ratio calculations
+  - Added get_options_analytics MCP tool (29 tools total)
+- v2.19.0 (2025-12-25): Liquidity Analysis
+  - Added get_liquidity_analysis MCP tool for execution optimization
+  - Spread analysis (average, volatility, widening detection)
+  - Depth estimation based on ADV and price stability
+  - Square-root market impact model
+  - Optimal trading horizon estimation
+  - Algorithm recommendations (TWAP, VWAP, IS, DMA)
+  - Execution tips based on liquidity score
+  - Liquidity risk monitoring and alerts
+  - Added get_liquidity_analysis MCP tool (28 tools total)
+- v2.18.0 (2025-12-25): Sentiment Analysis
+  - Added get_sentiment_analysis MCP tool for contrarian trading
+  - VIX analysis with regime detection (panic/elevated/normal/low/complacent)
+  - Put/Call ratio analysis with percentile ranking
+  - Fear & Greed composite index (0-100)
+  - Contrarian signals (buy fear, sell greed)
+  - Sentiment divergence detection
+  - Strategy recommendations based on sentiment
+  - Added get_sentiment_analysis MCP tool (27 tools total)
+- v2.17.0 (2025-12-25): Order Flow Analysis
+  - Added get_order_flow_analysis MCP tool for institutional activity detection
+  - On-Balance Volume (OBV) with trend analysis
+  - VWAP with deviation tracking
+  - Money Flow Index (MFI) for volume-weighted momentum
+  - Accumulation/Distribution line
+  - Volume profile with Point of Control and Value Area
+  - Volume breakout detection
+  - Flow direction signals (strong_buying/buying/neutral/selling/strong_selling)
+  - Institutional activity assessment
+  - Added get_order_flow_analysis MCP tool (26 tools total)
+- v2.16.0 (2025-12-25): Momentum Dashboard
+  - Added get_momentum_dashboard MCP tool for comprehensive momentum analysis
+  - RSI analysis with overbought/oversold detection
+  - MACD with crossover detection and histogram analysis
+  - Stochastic with K/D crossovers
+  - Relative strength vs benchmark
+  - Composite momentum signal and strength scoring
+  - Trading implications (bias, action, position_adjustment)
+  - Added get_momentum_dashboard MCP tool (25 tools total)
+- v2.15.0 (2025-12-25): Sector Rotation Analysis
+  - Added get_sector_rotation MCP tool for sector-based trading
+  - All 11 GICS sectors tracked (XLK, XLV, XLF, XLY, XLP, XLE, XLB, XLI, XLU, XLRE, XLC)
+  - Relative strength ranking vs benchmark
+  - Rotation momentum detection (improving/declining sectors)
+  - Business cycle phase identification
+  - Trade recommendations based on sector performance
+  - Added get_sector_rotation MCP tool (24 tools total)
+- v2.14.0 (2025-12-25): Seasonality Analysis
+  - Added get_seasonality_analysis MCP tool for calendar pattern trading
+  - Day-of-week patterns with statistical significance
+  - Month-of-year patterns (January effect, Sell in May)
+  - Turn-of-month effects for institutional flow timing
+  - Holiday effects analysis
+  - Today's bias score with trade recommendations
+  - Generated strategies based on detected patterns
+  - Added get_seasonality_analysis MCP tool (23 tools total)
+- v2.13.0 (2025-12-25): Market Breadth Analysis
+  - Added get_market_breadth MCP tool for market internals analysis
+  - Advance/Decline Line and Ratio for market participation
+  - McClellan Oscillator and Summation Index for breadth momentum
+  - Percentage above MA50/MA200 for market health
+  - Divergence detection for reversal warnings
+  - Trade bias recommendations (LONG/SHORT/NEUTRAL)
+  - Added get_market_breadth MCP tool (22 tools total)
+- v2.12.0 (2025-12-25): Trade Quality Score - The Master Tool
+  - Added get_trade_quality_score as composite scoring tool
+  - Combines ALL analysis: ensemble (25%), timeframe (20%), regime (15%), levels (15%), volatility (10%), patterns (10%), correlation (5%)
+  - Returns: quality_score 0-100, recommendation (TRADE/REDUCE/SKIP), trade_params
+  - Replaces 6+ individual tool calls with single comprehensive call
+  - Includes entry, stop, target prices with risk/reward calculation
+  - Added get_trade_quality_score MCP tool (21 tools total)
+- v2.11.0 (2025-12-25): Chart Pattern Recognition
+  - Integrated PatternDetector for classic chart pattern detection
+  - Reversal patterns: double top/bottom, head & shoulders, triple top/bottom
+  - Continuation patterns: triangles, wedges, flags, channels
+  - Pattern status: FORMING, COMPLETE, CONFIRMED with targets/stops
+  - Risk/reward calculation for each pattern
+  - Added detect_chart_patterns MCP tool (20 tools total)
+- v2.10.0 (2025-12-25): Volatility Forecasting
+  - Integrated VolatilityEstimator with 7 advanced estimators
+  - Close-to-Close, Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang, EWMA, GARCH
+  - Volatility forecast with confidence intervals
+  - Volatility cone for percentile rank analysis
+  - Automatic position size adjustment based on volatility regime
+  - Added get_volatility_forecast MCP tool (19 tools total)
+- v2.9.0 (2025-12-25): Portfolio Correlation Check
+  - Integrated CorrelationAnalyzer for position correlation checking
+  - PROCEED/CAUTION/AVOID recommendations based on correlation
+  - Prevents concentrated bets on correlated assets
+  - Added check_correlation MCP tool (18 tools total)
+- v2.8.0 (2025-12-25): Trailing Stop Management
+  - Added TrailingStopManager for dynamic stop protection
+  - Multiple trailing methods (ATR, fixed, Chandelier, parabolic, support-based)
+  - Auto breakeven at 3% gain, profit lock at 5% gain
+  - Position tracking with stop history
+  - Added manage_trailing_stop MCP tool (17 tools total)
+- v2.7.0 (2025-12-25): Support/Resistance Level Detection
+  - Added LevelDetector for identifying key price levels
+  - Swing high/low detection, volume clustering, round numbers
+  - Entry quality assessment (EXCELLENT/GOOD/FAIR/POOR/AVOID)
+  - Automatic stop/target suggestion based on levels
+  - Added get_key_levels MCP tool (16 tools total)
+- v2.6.0 (2025-12-25): Multi-Timeframe Analysis
+  - Added MultiTimeframeAnalyzer for trend confirmation across timeframes
+  - Analyzes 5m, 15m, 1h, daily with weighted alignment scoring
+  - Trade filter: PROCEED/CAUTION/AVOID based on alignment score
+  - Position size adjustment based on timeframe agreement
+  - Added get_timeframe_alignment MCP tool (15 tools total)
+- v2.5.0 (2025-12-25): Position Sizing System
+  - Added Kelly Criterion position sizing (full and half-Kelly)
+  - Fixed fractional, ATR-based, and volatility targeting methods
+  - Automatic portfolio capacity tracking
+  - Added calculate_position_size MCP tool (14 tools total)
+- v2.4.0 (2025-12-25): Market Regime Detection
+  - Added RegimeDetector integration for trend/volatility/phase analysis
+  - STRONG_BULLISH/BULLISH/SIDEWAYS/BEARISH/STRONG_BEARISH trend detection
+  - LOW/NORMAL/HIGH/EXTREME volatility classification
+  - Wyckoff-inspired market phase detection
+  - Automatic strategy recommendations based on regime
+  - Added get_market_regime MCP tool
+- v2.3.0 (2025-12-25): Risk Monitoring System
+  - Added real-time position risk monitoring with alert levels
+  - EMERGENCY/CRITICAL/WARNING/INFO severity levels
+  - Stop loss proximity alerts, daily limit circuit breaker
+  - Position concentration and exposure monitoring
+  - Added get_risk_status MCP tool
+- v2.2.0 (2025-12-25): Signal Scanner + Backtester
+  - Added Signal Scanner for multi-symbol opportunity detection
+  - Added Ensemble Backtester for strategy validation
+  - Added scan_for_opportunities MCP tool
+  - CLI tools for quick signal scanning and backtesting
+- v2.1.0 (2025-12-25): Strategy Ensemble System
+  - Integrated all 7 strategies into ensemble voting system
+  - Added 4 new MCP tools for ensemble signals
+  - Adaptive strategy weighting based on performance
+  - Divergence analysis between trend/mean-reversion strategies
+  - 26 comprehensive tests for ensemble system
 - v2.0.0 (2025-12-23): Reddit upgrade with memory system, MCP tools, autonomous trading
 - v1.0.0: Original trading bot with strategies and backtesting
