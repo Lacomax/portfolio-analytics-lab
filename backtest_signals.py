@@ -48,8 +48,11 @@ class Trade:
     score: float
     pnl: float = 0.0
     pnl_pct: float = 0.0
-    exit_reason: str = ""  # TARGET, STOP, SIGNAL, TIME
+    exit_reason: str = ""  # TARGET, STOP, SIGNAL, TIME, TRAIL
     bars_held: int = 0
+    high_water: float = 0.0  # Highest price (for longs) during trade
+    low_water: float = 0.0   # Lowest price (for shorts) during trade
+    trailing_stop: float = 0.0  # Current trailing stop level
 
 
 @dataclass
@@ -195,11 +198,37 @@ class SignalBacktester:
             if current_trade is not None:
                 current_trade.bars_held += 1
 
-                # Check stop loss
+                # Update high/low watermarks
+                if current_trade.direction == "LONG":
+                    if current_price > current_trade.high_water:
+                        current_trade.high_water = current_price
+                        # Trail stop: once we're up 0.05%, trail at 50% of gains
+                        profit_pct = (current_price - current_trade.entry_price) / current_trade.entry_price
+                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
+                            # Lock in 50% of the gain (tighter trail)
+                            new_trailing = current_trade.entry_price + (current_price - current_trade.entry_price) * 0.5
+                            current_trade.trailing_stop = max(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
+                else:  # SHORT
+                    if current_price < current_trade.low_water or current_trade.low_water == 0:
+                        current_trade.low_water = current_price
+                        profit_pct = (current_trade.entry_price - current_price) / current_trade.entry_price
+                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
+                            new_trailing = current_trade.entry_price - (current_trade.entry_price - current_price) * 0.5
+                            if current_trade.trailing_stop > 0:
+                                current_trade.trailing_stop = min(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
+                            else:
+                                current_trade.trailing_stop = min(new_trailing, current_trade.stop_loss)
+
+                # Check stop loss (initial or trailing)
+                effective_stop = current_trade.trailing_stop if current_trade.trailing_stop > 0 else current_trade.stop_loss
+
                 if current_trade.direction == "LONG":
                     if current_price <= current_trade.stop_loss:
                         current_trade.exit_price = current_trade.stop_loss
                         current_trade.exit_reason = "STOP"
+                    elif current_trade.trailing_stop > 0 and current_price <= current_trade.trailing_stop:
+                        current_trade.exit_price = current_trade.trailing_stop
+                        current_trade.exit_reason = "TRAIL"
                     elif current_price >= current_trade.target:
                         current_trade.exit_price = current_trade.target
                         current_trade.exit_reason = "TARGET"
@@ -214,6 +243,9 @@ class SignalBacktester:
                     if current_price >= current_trade.stop_loss:
                         current_trade.exit_price = current_trade.stop_loss
                         current_trade.exit_reason = "STOP"
+                    elif current_trade.trailing_stop > 0 and current_price >= current_trade.trailing_stop:
+                        current_trade.exit_price = current_trade.trailing_stop
+                        current_trade.exit_reason = "TRAIL"
                     elif current_price <= current_trade.target:
                         current_trade.exit_price = current_trade.target
                         current_trade.exit_reason = "TARGET"
@@ -253,7 +285,9 @@ class SignalBacktester:
                         exit_price=None,
                         stop_loss=signal.stop_loss,
                         target=signal.target,
-                        score=signal.score
+                        score=signal.score,
+                        high_water=current_price,  # Initialize watermark
+                        low_water=current_price
                     )
                 elif signal.score <= -self.score_threshold and signal.entry_quality in ['EXCELLENT', 'GOOD'] and self.allow_shorts:
                     current_trade = Trade(
@@ -265,7 +299,9 @@ class SignalBacktester:
                         exit_price=None,
                         stop_loss=signal.stop_loss,
                         target=signal.target,
-                        score=signal.score
+                        score=signal.score,
+                        high_water=current_price,  # Initialize watermark
+                        low_water=current_price
                     )
 
             equity_curve.append(capital)
