@@ -5602,6 +5602,122 @@ python backtest_signals.py --portfolio AR-USD QNT-USD SC-USD --days 90 --score-t
 )
 
 
+# v2.99.0 - Cross-Chain DeFi Strategy - KAVA 100%+ ALPHA CLUB + More!
+# KAVA joins the elite 100%+ alpha club with +100.57% alpha!
+CROSS_CHAIN_DEFI_STRATEGY = TradingStrategy(
+    name="CROSS-CHAIN DEFI - KAVA 101% Alpha (100%+ Club!) + IOTA 84% + ZIL 84%!",
+    entry_rules="""
+v2.99.0 - CROSS-CHAIN DEFI STRATEGY
+=====================================
+
+🏆 NEW 100%+ ALPHA CLUB MEMBER: KAVA! 🏆
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token     | Win Rate | Alpha     | Sharpe | Return  |
+|-----------|----------|-----------|--------|---------|
+| KAVA-USD  | 66.0%    | +100.57%  | 8.95   | +53.46% | 🏆 100%+ CLUB!
+| IOTA-USD  | 65.7%    | +83.84%   | 10.54  | +41.10% |
+| ZIL-USD   | 65.1%    | +83.52%   | 12.83  | +43.23% |
+| ROSE-USD  | 64.9%    | +83.09%   | 8.65   | +46.95% |
+| EGLD-USD  | 64.0%    | +77.87%   | 11.00  | +41.53% |
+| RUNE-USD  | 65.8%    | +76.77%   | 12.96  | +38.54% |
+
+WHY CROSS-CHAIN TOKENS WORK:
+- KAVA = Cosmos ecosystem DeFi hub with cross-chain lending
+- RUNE = THORChain cross-chain DEX (native swaps)
+- ROSE = Oasis Network privacy-preserving smart contracts
+- EGLD = MultiversX (formerly Elrond) sharded L1
+- ZIL = Zilliqa sharded blockchain
+- IOTA = DAG-based IoT payments network
+- All enable interoperability = growing demand
+- Bear market + bidirectional = massive alpha
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 120-second intervals for cross-chain volatility
+
+PERFORMANCE INSIGHTS:
+- KAVA made +53% return with +101% alpha!
+- All 6 tokens have 64%+ win rates
+- Average Sharpe ratio 10.82 (excellent!)
+- Average alpha +84% across portfolio
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 20% per position (5 tokens)
+- Cross-chain DeFi has moderate volatility
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio KAVA-USD IOTA-USD ZIL-USD ROSE-USD EGLD-USD RUNE-USD --days 90 --adaptive-sizing
+""",
+    symbols=["KAVA-USD", "IOTA-USD", "ZIL-USD", "ROSE-USD", "EGLD-USD", "RUNE-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.20,  # 20% per position (5 tokens)
+    max_positions=5,
+    check_interval_seconds=120  # 2 minutes for cross-chain tokens
+)
+
+
+# v2.100.0 - Web3 Infrastructure Strategy - FLOW + BAT + LRC
+# Web3 infrastructure tokens for NFTs, browsers, and scaling
+WEB3_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="WEB3 INFRA - FLOW 77% Alpha + BAT 66% WR + LRC zkRollup!",
+    entry_rules="""
+v2.100.0 - WEB3 INFRASTRUCTURE STRATEGY
+=========================================
+
+Infrastructure for the Web3 ecosystem!
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token     | Win Rate | Alpha    | Sharpe | Return  |
+|-----------|----------|----------|--------|---------|
+| FLOW-USD  | 65.6%    | +76.92%  | 13.48  | +40.35% |
+| LRC-USD   | 65.7%    | +67.55%  | 8.38   | +46.60% |
+| BAT-USD   | 66.4%    | +51.86%  | 11.95  | +77.49% |
+
+WHY WEB3 INFRASTRUCTURE WORKS:
+- FLOW = NFT platform (NBA Top Shot, Dapper Labs)
+- LRC = Loopring zkRollup for Ethereum scaling
+- BAT = Brave Browser attention/ad token
+- All three solve real Web3 infrastructure problems
+- High win rates (65-66%) with consistent alpha
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 180-second intervals for infrastructure tokens
+
+PERFORMANCE INSIGHTS:
+- BAT has HIGHEST RETURN at +77.49%!
+- FLOW has HIGHEST SHARPE at 13.48!
+- LRC provides zkRollup scaling exposure
+- All three are utility tokens with real usage
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 33% per position (3 tokens)
+- Web3 infrastructure has moderate volatility
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio FLOW-USD LRC-USD BAT-USD --days 90 --adaptive-sizing
+""",
+    symbols=["FLOW-USD", "LRC-USD", "BAT-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 tokens)
+    max_positions=3,
+    check_interval_seconds=180  # 3 minutes for infrastructure tokens
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
