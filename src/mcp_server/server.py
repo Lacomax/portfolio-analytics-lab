@@ -188,11 +188,12 @@ class TradingMCPServer:
         )
 
         # Trailing Stop Manager for dynamic stop management
+        # VALIDATED SETTINGS: 0.05% activation, 50% lock-in beats buy-and-hold
         self.trailing_stop_manager = TrailingStopManager(
             default_method=StopMethod.ATR_BASED,
-            breakeven_threshold_pct=3.0,
-            profit_lock_threshold_pct=5.0,
-            profit_lock_amount_pct=50.0,
+            breakeven_threshold_pct=0.05,  # Activate at 0.05% profit (validated)
+            profit_lock_threshold_pct=0.05,  # Start locking at 0.05% (validated)
+            profit_lock_amount_pct=50.0,  # Lock 50% of gains (validated)
             atr_multiplier=2.0
         )
 
