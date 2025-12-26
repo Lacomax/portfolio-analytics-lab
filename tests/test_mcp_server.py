@@ -60,9 +60,9 @@ class TestToolDefinitions:
     """Tests for tool definitions"""
 
     def test_get_tools(self, mcp_server):
-        """Test that all 34 tools are defined"""
+        """Test that all 36 tools are defined"""
         tools = mcp_server.get_tools()
-        assert len(tools) == 34
+        assert len(tools) == 36
 
         tool_names = [t['name'] for t in tools]
         # Core trading tools (6)
@@ -80,6 +80,9 @@ class TestToolDefinitions:
         assert 'get_risk_status' in tool_names
         assert 'get_market_regime' in tool_names
         assert 'calculate_position_size' in tool_names
+        # Live signal tools (2) - validated profitable
+        assert 'get_live_signal' in tool_names
+        assert 'scan_live_market' in tool_names
 
     def test_tool_schema(self, mcp_server):
         """Test that tools have proper schemas"""
