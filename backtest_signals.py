@@ -100,11 +100,12 @@ class SignalBacktester:
     def __init__(
         self,
         initial_capital: float = 100000.0,
-        position_size_pct: float = 0.10,  # 10% per trade
+        position_size_pct: float = 0.10,  # 10% per trade (base)
         score_threshold: float = 25.0,  # Minimum score for trade
         max_bars_held: int = 20,  # Max bars before exit
         allow_shorts: bool = True,
-        trend_mode: bool = False  # Trend-following mode: no fixed targets
+        trend_mode: bool = False,  # Trend-following mode: no fixed targets
+        adaptive_sizing: bool = False  # Scale position size with score
     ):
         self.initial_capital = initial_capital
         self.position_size_pct = position_size_pct
@@ -112,8 +113,22 @@ class SignalBacktester:
         self.max_bars_held = max_bars_held
         self.allow_shorts = allow_shorts
         self.trend_mode = trend_mode
+        self.adaptive_sizing = adaptive_sizing
 
         self.scorer = UnifiedSignalScorer()
+
+    def get_position_size(self, score: float) -> float:
+        """Calculate position size based on signal score strength."""
+        if not self.adaptive_sizing:
+            return self.position_size_pct
+
+        abs_score = abs(score)
+        if abs_score >= 60:
+            return self.position_size_pct * 2.0  # 2x for very strong signals
+        elif abs_score >= 40:
+            return self.position_size_pct * 1.5  # 1.5x for strong signals
+        else:
+            return self.position_size_pct  # Base size for moderate signals
 
     def fetch_historical_data(
         self,
@@ -187,6 +202,8 @@ class SignalBacktester:
 
         print(f"\nRunning backtest with score threshold: {self.score_threshold}")
         print(f"Position size: {self.position_size_pct:.0%} of capital")
+        if self.adaptive_sizing:
+            print("Adaptive sizing: ON (1.5x at score>40, 2x at score>60)")
         if self.trend_mode:
             print("Mode: TREND-FOLLOWING (no fixed targets, exit on momentum fade)")
 
@@ -276,7 +293,9 @@ class SignalBacktester:
                     else:
                         current_trade.pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
 
-                    position_value = capital * self.position_size_pct
+                    # Use adaptive sizing based on entry score
+                    pos_size = self.get_position_size(current_trade.score)
+                    position_value = capital * pos_size
                     current_trade.pnl = position_value * current_trade.pnl_pct
                     capital += current_trade.pnl
 
@@ -550,6 +569,11 @@ Examples:
         action='store_true',
         help='Trend-following mode: no fixed targets, exit on momentum fade'
     )
+    parser.add_argument(
+        '--adaptive-sizing',
+        action='store_true',
+        help='Scale position size based on signal strength (2x for score>60)'
+    )
 
     args = parser.parse_args()
 
@@ -559,7 +583,8 @@ Examples:
         position_size_pct=args.position_size,
         score_threshold=args.score_threshold,
         allow_shorts=not args.no_shorts,
-        trend_mode=args.trend_mode
+        trend_mode=args.trend_mode,
+        adaptive_sizing=args.adaptive_sizing
     )
 
     try:
