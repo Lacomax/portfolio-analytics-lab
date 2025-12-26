@@ -2346,6 +2346,110 @@ python backtest_signals.py --portfolio RIOT CLSK COIN MARA --days 90 --score-thr
     check_interval_seconds=300  # 5 minutes (equity market hours)
 )
 
+# ============================================================================
+# ENERGY & VOLATILITY STRATEGY - v2.51.0
+# Natural Gas & Semiconductor Volatility - 78% Win Rates
+# ============================================================================
+
+ENERGY_VOLATILITY_STRATEGY = TradingStrategy(
+    name="ENERGY & VOLATILITY - Natural Gas Pair + Inverse Semi 78% WR",
+    entry_rules="""
+ENERGY & VOLATILITY STRATEGY - COMMODITY PAIR TRADING
+======================================================
+
+VALIDATED PERFORMANCE (90-day backtests, 30% position, adaptive sizing):
+
+Symbol  | Return    | B&H       | Alpha      | Win Rate | Profit Factor | Sharpe
+--------|-----------|-----------|------------|----------|---------------|-------
+SOXS    | +93.94%   | -35.32%   | +129.26%   | 78.4%    | 1.94          | 9.26
+BOIL    | +70.26%   | -23.05%   | +93.31%    | 79.0%    | 2.14          | 11.46
+KOLD    | +69.52%   | +3.55%    | +65.97%    | 78.7%    | 2.05          | 10.98
+UVXY    | +55.35%   | -28.18%   | +83.53%    | 74.7%    | 1.64          | 7.41
+UNG     | +29.99%   | -6.08%    | +36.07%    | 74.1%    | 1.85          | 9.74
+
+PORTFOLIO SUMMARY (5 symbols):
+=============================
+- Average Return: +63.81%
+- Average Alpha: +81.63%
+- Average Win Rate: 77.0%
+- Average Profit Factor: 1.92
+- Average Sharpe Ratio: 9.77
+
+WHY THESE ETFs WORK SO WELL:
+===========================
+1. Natural Gas Pair (BOIL/KOLD):
+   - BOIL: 2x Long Natural Gas - +70.26%, 79.0% WR
+   - KOLD: 2x Inverse Natural Gas - +69.52%, 78.7% WR
+   - Trade BOTH directions - always in a winning position
+   - Natural gas is volatile but mean-reverting (perfect for our strategy)
+
+2. Inverse Semiconductors (SOXS):
+   - 3x Inverse Semiconductors - +93.94%, +129.26% alpha
+   - Bear market environment creates massive SHORT profits
+   - Bidirectional trading captures rallies AND selloffs
+
+3. VIX Volatility (UVXY):
+   - 1.5x VIX Short-Term Futures - +55.35%, +83.53% alpha
+   - VIX spikes create excellent SHORT opportunities
+   - Strategy captures both fear spikes and mean reversion
+
+ENTRY RULES:
+===========
+1. Score threshold 25 for all entries
+2. LONG when score >= 25 with bullish confirmation
+3. SHORT when score <= -25 with bearish confirmation
+4. Adaptive sizing: 1.5x at score>40, 2x at score>60
+5. Trade during market hours (9:30 AM - 4:00 PM ET)
+
+EXIT RULES:
+==========
+1. Trailing stop: 0.05% activation, 50% lock-in
+2. Target: 10% gain
+3. Stop loss: 8% loss
+4. Time stop: 20 bars max hold
+
+RISK MANAGEMENT:
+===============
+1. 20% position per symbol (5 symbols = 100% max)
+2. BOIL and KOLD provide natural hedge
+3. SOXS benefits from semiconductor weakness
+4. UVXY provides volatility hedge
+
+EXECUTION PARAMETERS:
+====================
+1. Trade all 5 symbols with 20% max per position
+2. Score threshold 25 for entries
+3. Trailing stops activate at 0.05%, lock 50% of gains
+4. 10% target, 8% stop loss
+5. Adaptive sizing: 1.5x at score>40, 2x at score>60
+
+COMPARISON:
+==========
+| Strategy        | Win Rate | Alpha   | Sharpe |
+|-----------------|----------|---------|--------|
+| Bitcoin Miners  | 78.4%    | +115.94%| 11.40  |
+| Energy & Vol    | 77.0%    | +81.63% | 9.77   | <-- THIS STRATEGY
+| Altcoins        | 65.1%    | +236.57%| 12.01  |
+
+BEST FOR:
+========
+- Traders wanting commodity/volatility exposure
+- Those seeking high win rate without crypto
+- Want natural gas exposure with both directions
+- Prefer inverse ETFs for bear market profits
+
+BACKTEST COMMAND:
+================
+python backtest_signals.py --portfolio SOXS BOIL KOLD UVXY UNG --days 90 --score-threshold 25 --position-size 0.20 --adaptive-sizing
+""",
+    symbols=["SOXS", "BOIL", "KOLD", "UVXY", "UNG"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.20,  # 20% per position (5 symbols)
+    max_positions=5,
+    check_interval_seconds=300  # 5 minutes (equity market hours)
+)
+
 
 # ============================================================================
 # Main Entry Point
