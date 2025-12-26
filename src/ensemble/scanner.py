@@ -34,6 +34,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.ensemble.strategy_ensemble import StrategyEnsemble, EnsembleSignal
+from src.regime.detector import RegimeDetector
 
 
 @dataclass
@@ -50,6 +51,10 @@ class ScanResult:
     recommendation: str
     strategy_breakdown: Dict[str, int]
     current_price: float
+    # Regime-aware fields
+    trend_regime: str = "unknown"
+    position_multiplier: float = 1.0
+    filtered_strategies: List[str] = None
 
 
 class SignalScanner:
@@ -89,6 +94,9 @@ class SignalScanner:
             min_confidence_threshold=min_confidence,
             min_consensus_for_signal=min_consensus
         )
+
+        # Regime detector for regime-aware scanning
+        self.regime_detector = RegimeDetector()
 
     def generate_symbol_data(self, symbol: str, bars: int = 500) -> pd.DataFrame:
         """
@@ -133,12 +141,30 @@ class SignalScanner:
         return df
 
     def scan_symbol(self, symbol: str) -> ScanResult:
-        """Scan a single symbol and return results"""
+        """Scan a single symbol and return results with regime awareness"""
         df = self.generate_symbol_data(symbol)
         current_price = df.iloc[-1]['close']
 
-        # Get ensemble signal
-        signal = self.ensemble.get_ensemble_signal(df, include_details=True)
+        # Feed data to regime detector
+        for i in range(max(0, len(df) - 50), len(df)):
+            row = df.iloc[i]
+            self.regime_detector.update(
+                symbol=symbol,
+                price=row['close'],
+                high=row['high'],
+                low=row['low'],
+                volume=row.get('volume', 0),
+                timestamp=datetime.now()
+            )
+
+        # Get current trend regime
+        trend_regime_enum = self.regime_detector.get_trend_regime(symbol)
+        trend_regime = trend_regime_enum.value if trend_regime_enum else "sideways"
+
+        # Get REGIME-ADJUSTED ensemble signal (prevents losses in downtrends)
+        signal, regime_info = self.ensemble.get_regime_adjusted_signal(
+            df, trend_regime=trend_regime, include_details=True
+        )
 
         # Calculate strength score (weighted combination of confidence and consensus)
         strength_score = (signal.confidence * 0.6) + (signal.consensus_score * 0.4)
@@ -149,11 +175,13 @@ class SignalScanner:
             for s in signal.strategy_signals
         }
 
-        # Generate recommendation based on signal strength
-        if signal.direction == "NEUTRAL":
+        # Generate recommendation based on signal strength AND regime
+        if regime_info["position_multiplier"] == 0:
+            recommendation = f"BLOCKED - {trend_regime} regime, no longs allowed"
+        elif signal.direction == "NEUTRAL":
             recommendation = "NO TRADE - No actionable signal"
         elif strength_score >= 0.6:
-            recommendation = f"STRONG {signal.direction} - High confidence setup"
+            recommendation = f"STRONG {signal.direction} - High confidence in {trend_regime} market"
         elif strength_score >= 0.4:
             recommendation = f"MODERATE {signal.direction} - Consider with caution"
         elif strength_score >= 0.25:
@@ -172,7 +200,10 @@ class SignalScanner:
             strength_score=strength_score,
             recommendation=recommendation,
             strategy_breakdown=strategy_breakdown,
-            current_price=current_price
+            current_price=current_price,
+            trend_regime=trend_regime,
+            position_multiplier=regime_info["position_multiplier"],
+            filtered_strategies=regime_info["filtered_strategies"]
         )
 
     def scan_watchlist(
@@ -233,17 +264,18 @@ class SignalScanner:
 
         if actionable:
             print(f"\nACTIONABLE SIGNALS ({len(actionable)} found):")
-            print("-" * 80)
-            print(f"{'Symbol':<8} {'Dir':<7} {'Conf':<8} {'Consensus':<12} {'Strength':<10} {'Price':<10}")
-            print("-" * 80)
+            print("-" * 90)
+            print(f"{'Symbol':<8} {'Dir':<7} {'Regime':<12} {'Conf':<8} {'Consensus':<10} {'Strength':<10} {'Price':<10}")
+            print("-" * 90)
 
             for r in actionable:
-                dir_color = r.direction
                 consensus_str = f"{r.agreeing_strategies}/{r.total_strategies}"
+                regime_str = r.trend_regime[:10] if r.trend_regime else "?"
                 print(
                     f"{r.symbol:<8} {r.direction:<7} "
+                    f"{regime_str:<12} "
                     f"{r.confidence:>5.0%}   "
-                    f"{consensus_str:<12} "
+                    f"{consensus_str:<10} "
                     f"{r.strength_score:>6.2f}    "
                     f"${r.current_price:>8.2f}"
                 )
@@ -259,9 +291,12 @@ class SignalScanner:
                         print(f"         LONG signals: {', '.join(longs)}")
                     if shorts:
                         print(f"         SHORT signals: {', '.join(shorts)}")
+                    # Show filtered strategies (regime-blocked)
+                    if r.filtered_strategies:
+                        print(f"         BLOCKED by regime: {', '.join(r.filtered_strategies)}")
                     print()
 
-            print("-" * 80)
+            print("-" * 90)
 
         # Summary of neutral symbols
         if detail_level == "high" and neutral:
