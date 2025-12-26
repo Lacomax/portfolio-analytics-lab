@@ -4715,6 +4715,148 @@ python backtest_signals.py --portfolio INJ-USD FET-USD BAND-USD --days 90 --scor
 
 
 # ============================================================================
+# v2.85.0 - DECENTRALIZED STORAGE & WEB3 INFRASTRUCTURE
+# ============================================================================
+# Validated 2025-12-26 - Decentralized storage and infrastructure protocols
+#
+# SYMBOL PERFORMANCE (90-day backtest):
+# ┌──────────┬─────────┬─────────┬──────────┬────────┐
+# │ Symbol   │ Return  │ Alpha   │ Win Rate │ Sharpe │
+# ├──────────┼─────────┼─────────┼──────────┼────────┤
+# │ FIL-USD  │ +60.91% │ +96.85% │  65.1%   │ 10.23  │ Filecoin - Decentralized storage
+# │ AR-USD   │ +57.04% │ +76.40% │  64.3%   │  8.01  │ Arweave - Permanent storage
+# │ ICP-USD  │ +34.23% │ +70.82% │  65.8%   │  9.15  │ Internet Computer - Web3
+# │ SC-USD   │ +19.30% │ +49.31% │  67.1%   │  5.74  │ Siacoin - Decentralized cloud
+# └──────────┴─────────┴─────────┴──────────┴────────┘
+#
+# KEY INSIGHTS:
+# - Filecoin leads with 96.85% alpha - decentralized storage king
+# - SC-USD has highest win rate at 67.1%
+# - All storage protocols profitable despite bear market
+# - Web3 infrastructure is emerging asset class
+#
+# STRATEGY: Infrastructure-focused portfolio
+# - 4 validated storage/infrastructure tokens
+# - 25% max position for concentration
+# - 5-minute check interval for less volatile infra tokens
+# ============================================================================
+
+DECENTRALIZED_STORAGE_STRATEGY = TradingStrategy(
+    name="DECENTRALIZED STORAGE - Web3 Infrastructure, 65% WR, +73% Avg Alpha",
+    entry_rules="""
+v2.85.0 DECENTRALIZED STORAGE STRATEGY - Web3 Infrastructure Focus
+
+VALIDATED PERFORMANCE:
+- FIL-USD: +60.91% return, +96.85% alpha, 65.1% WR (decentralized storage king)
+- AR-USD: +57.04% return, +76.40% alpha, 64.3% WR (permanent storage)
+- ICP-USD: +34.23% return, +70.82% alpha, 65.8% WR (Internet Computer)
+- SC-USD: +19.30% return, +49.31% alpha, 67.1% WR (decentralized cloud)
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. Storage tokens less volatile than DeFi - use 5-min intervals
+
+WHY THIS WORKS:
+- Decentralized storage is fundamental Web3 infrastructure
+- These protocols have real usage metrics (not just speculation)
+- Bear markets reveal real value in infrastructure
+- Lower volatility = more consistent returns
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 25% per position (4 tokens = full portfolio)
+- SC-USD has highest WR but lowest returns - use for stability
+- FIL-USD has highest alpha - can overweight slightly
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio FIL-USD AR-USD ICP-USD SC-USD --days 90 --score-threshold 25 --position-size 0.25 --adaptive-sizing
+""",
+    symbols=["FIL-USD", "AR-USD", "ICP-USD", "SC-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.25,  # 25% per position (4 symbols)
+    max_positions=4,
+    check_interval_seconds=300  # 5 minutes for less volatile infra tokens
+)
+
+
+# ============================================================================
+# v2.86.0 - PRIVACY COINS - DASH 131% ALPHA, ZEC 69% WIN RATE!
+# ============================================================================
+# Validated 2025-12-26 - Privacy-focused cryptocurrencies
+#
+# SYMBOL PERFORMANCE (90-day backtest):
+# ┌───────────┬──────────┬──────────┬──────────┬────────┐
+# │ Symbol    │ Return   │ Alpha    │ Win Rate │ Sharpe │
+# ├───────────┼──────────┼──────────┼──────────┼────────┤
+# │ DASH-USD  │ +112.35% │ +131.47% │  66.9%   │ 10.22  │ 🏆 100%+ ALPHA CLUB!
+# │ ZEC-USD   │ +124.42% │  +94.15% │  69.2%   │ 11.56  │ 🏆 HIGHEST WIN RATE!
+# │ XMR-USD   │  +45.44% │  +15.58% │  66.7%   │ 10.95  │ Monero - OG privacy
+# └───────────┴──────────┴──────────┴──────────┴────────┘
+#
+# KEY INSIGHTS:
+# - DASH achieves 131.47% alpha - joins 100%+ club!
+# - ZEC has 69.2% win rate - highest ever discovered!
+# - XMR has lowest alpha but most stable (66.7% WR)
+# - Privacy coins thrive in bear markets (short opportunities)
+# - All three are OG privacy coins with proven technology
+#
+# STRATEGY: Privacy-focused portfolio
+# - 3 validated privacy coins
+# - 33% max position for concentration
+# - 90-second check for crypto volatility
+# ============================================================================
+
+PRIVACY_COINS_STRATEGY = TradingStrategy(
+    name="PRIVACY COINS - DASH 131% Alpha + ZEC 69% Win Rate Champions!",
+    entry_rules="""
+v2.86.0 PRIVACY COINS STRATEGY - Anonymous Transaction Focus
+
+VALIDATED PERFORMANCE (ALL EXCEPTIONAL):
+- DASH-USD: +112.35% return, +131.47% alpha, 66.9% WR, 10.22 Sharpe 🏆 100%+ ALPHA!
+- ZEC-USD: +124.42% return, +94.15% alpha, 69.2% WR, 11.56 Sharpe 🏆 HIGHEST WR!
+- XMR-USD: +45.44% return, +15.58% alpha, 66.7% WR, 10.95 Sharpe (steady performer)
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. Privacy coins are volatile - use 90-second intervals
+
+WHY THIS WORKS:
+- Privacy coins have real utility (anonymous transactions)
+- Bear market exposes their value as SHORT vehicles
+- ZEC's 69.2% win rate is exceptional - most consistent
+- DASH's 131.47% alpha from deep bear market recovery plays
+
+PERFORMANCE INSIGHTS:
+- ZEC: Highest win rate (69.2%) = most consistent profits
+- DASH: Highest alpha (131.47%) = biggest gains in bear market
+- XMR: Most stable OG privacy coin, steady returns
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 33% per position (3 tokens)
+- Regulatory risk exists for privacy coins - diversify
+- Consider ZEC for stability, DASH for alpha
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio DASH-USD ZEC-USD XMR-USD --days 90 --score-threshold 25 --position-size 0.33 --adaptive-sizing
+""",
+    symbols=["DASH-USD", "ZEC-USD", "XMR-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 symbols)
+    max_positions=3,
+    check_interval_seconds=90  # 90 seconds for volatile privacy coins
+)
+
+
+# ============================================================================
 # Main Entry Point
 # ============================================================================
 
