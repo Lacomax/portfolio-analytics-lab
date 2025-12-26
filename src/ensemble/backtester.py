@@ -271,13 +271,16 @@ class EnsembleBacktester:
             if current_position is None:
                 if source == "ensemble":
                     # Detect current regime from price data
-                    recent_returns = window['close'].pct_change().dropna()
-                    avg_return = recent_returns.mean() if len(recent_returns) > 0 else 0
+                    # Use longer-term trend (entire window) for better detection
+                    first_price = window['close'].iloc[0]
+                    last_price = window['close'].iloc[-1]
+                    total_return = (last_price - first_price) / first_price
 
-                    # Simple regime detection based on recent returns
-                    if avg_return > 0.002:
+                    # More sensitive thresholds for regime detection
+                    # 2% total return over 100 bars = bullish
+                    if total_return > 0.02:
                         trend_regime = "bullish"
-                    elif avg_return < -0.002:
+                    elif total_return < -0.02:
                         trend_regime = "bearish"
                     else:
                         trend_regime = "sideways"
@@ -316,13 +319,30 @@ class EnsembleBacktester:
                         confidence = 0
 
                 # Enter new position if signal is strong enough
-                # Higher threshold (0.4) prevents overtrading in ranging markets
-                min_confidence = 0.4
+                min_confidence = 0.15  # Lower for individual strategies
                 if source == "ensemble":
-                    # For ensemble, also require consensus
-                    min_confidence = 0.5
-                    if hasattr(signal, 'consensus_score') and signal.consensus_score < 0.4:
-                        confidence = 0  # Block weak consensus signals
+                    # For ensemble, use position_multiplier to scale
+                    min_confidence = 0.1  # Lower threshold, let position_mult control size
+
+                    # CRITICAL: Detect RANGING pattern using volatility vs trend
+                    # Ranging markets oscillate - high volatility but low net direction
+                    window_returns = window['close'].pct_change().dropna()
+                    volatility = window_returns.std() * 100  # Convert to percent
+                    abs_net_move = abs(total_return * 100)  # Net move in percent
+
+                    # If volatility >> net move, it's ranging (oscillating)
+                    # Ratio of volatility to net move indicates choppiness
+                    is_ranging = volatility > 0.5 and abs_net_move < volatility * 3
+
+                    # BLOCK ALL trades in ranging/sideways markets
+                    # Ranging markets cause massive losses due to whipsaws
+                    if is_ranging or trend_regime == "sideways":
+                        signal_direction = "NEUTRAL"
+                        confidence = 0
+                    # Block longs in bearish
+                    elif trend_regime == "bearish" and signal_direction == "LONG":
+                        signal_direction = "NEUTRAL"
+                        confidence = 0
 
                 if signal_direction in ["LONG", "SHORT"] and confidence >= min_confidence:
                     position_value = capital * self.position_size_pct
