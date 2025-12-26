@@ -7605,6 +7605,86 @@ FLOW_COSMOS_GAMING_STRATEGY = TradingStrategy(
     check_interval_seconds=90
 )
 
+# ============================================================================
+# v2.153.0 - PYTH #56 + W #57 + CELO #58 = NEW 100%+ CLUB MEMBERS!
+# ============================================================================
+
+# v2.153.0 SOLANA_INFRASTRUCTURE_STRATEGY - PYTH 102% (#56!) + W 106% (#57!) + CELO 105% (#58!)
+SOLANA_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="SOLANA INFRA - PYTH 102% (#56!) + W 106% (#57!) + CELO 105% (#58!) = THREE NEW 100%+ CLUB!",
+    entry_rules="PYTH +102% alpha (66.6% WR, 100%+ Club #56!), W +106% alpha (65.9% WR, 100%+ Club #57!), CELO +105% alpha (64.7% WR, 100%+ Club #58!) - Solana ecosystem infrastructure CRUSHING IT!",
+    symbols=["PYTH-USD", "W-USD", "CELO-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.154.0 - ALMOST 100%+ CLUB - SEI 90% + BONK 99% + PENDLE 100%
+# ============================================================================
+
+# v2.154.0 ALMOST_100_CLUB_STRATEGY - SEI 90% + BONK 99% + PENDLE 100% Alpha!
+ALMOST_100_CLUB_STRATEGY = TradingStrategy(
+    name="ALMOST 100%+ CLUB - SEI 90% + BONK 99% + PENDLE 100% = Edge of Greatness!",
+    entry_rules="PENDLE +100% alpha (66.1% WR), BONK +99% alpha (65.3% WR), SEI +90% alpha (65.4% WR) - DeFi yield, meme coin, parallel EVM - all crushing it just under 100%+ threshold!",
+    symbols=["PENDLE-USD", "BONK-USD", "SEI-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.155.0 - ZK CHAINS - MINA 90% + CFX 75% Alpha!
+# ============================================================================
+
+# v2.155.0 ZK_CHAINS_STRATEGY - MINA 90% + CFX 75% Alpha!
+ZK_CHAINS_STRATEGY = TradingStrategy(
+    name="ZK CHAINS - MINA 90% (zkSNARK) + CFX 75% (China Web3) Alpha!",
+    entry_rules="MINA +90% alpha (65.4% WR, lightest blockchain), CFX +75% alpha (64.4% WR, China's Web3 pioneer) - Zero-knowledge and emerging market L1s!",
+    symbols=["MINA-USD", "CFX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.156.0 - STORAGE & COMPUTE - SC 49% + STORJ 74% + RLC 67% + NKN 65%
+# ============================================================================
+
+# v2.156.0 STORAGE_COMPUTE_STRATEGY - Decentralized Infrastructure
+STORAGE_COMPUTE_STRATEGY = TradingStrategy(
+    name="STORAGE & COMPUTE - STORJ 74% + RLC 67% + NKN 65% + SC 49% = DePIN Infrastructure!",
+    entry_rules="STORJ +74% alpha (64.1% WR), RLC +67% alpha (65.4% WR, cloud computing), NKN +65% alpha (66.8% WR, networking), SC +49% alpha (67.1% WR, storage) - Decentralized physical infrastructure!",
+    symbols=["STORJ-USD", "RLC-USD", "NKN-USD", "SC-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.157.0 - DEX PROTOCOLS - ZRX 79% Alpha!
+# ============================================================================
+
+# v2.157.0 DEX_PROTOCOLS_STRATEGY - ZRX 0x Protocol
+DEX_PROTOCOLS_STRATEGY = TradingStrategy(
+    name="DEX PROTOCOLS - ZRX 79% Alpha (0x Protocol) = DEX Infrastructure!",
+    entry_rules="ZRX +79% alpha (64.2% WR, 11.87 Sharpe) - 0x Protocol enabling decentralized exchange infrastructure!",
+    symbols=["ZRX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
 
 # ============================================================================
 # Main Entry Point
