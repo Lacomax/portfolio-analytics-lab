@@ -187,7 +187,7 @@ class StrategyEnsemble:
     def __init__(
         self,
         voting_mode: str = "weighted",
-        min_confidence_threshold: float = 0.4,
+        min_confidence_threshold: float = 0.2,  # Lower threshold to include more signals
         min_consensus_for_signal: float = 0.4,
         performance_file: str = None
     ):
