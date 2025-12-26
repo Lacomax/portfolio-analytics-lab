@@ -422,6 +422,21 @@ The ensemble signal now includes regime info. Check `regime.position_multiplier`
 5. Position sizing: Never exceed {{MAX_POSITION_PCT}}% per trade
 6. Max {{MAX_POSITIONS}} concurrent positions
 
+### RANGING MARKET DETECTION (CRITICAL):
+**Ranging/sideways markets cause massive losses due to whipsaws. DETECT AND AVOID.**
+
+How to detect ranging market:
+1. Call `get_market_regime(symbol)` - if trend = "sideways", it's ranging
+2. Use volatility vs net-move check:
+   - High volatility (price swings) + Low net direction = RANGING
+   - If volatility > 0.5% AND abs(total_return) < volatility * 3 = RANGING
+
+**ACTION in RANGING market:**
+- **BLOCK ALL TRADES** - Cash is the best position in ranging markets
+- Do NOT trade even if ensemble signal looks good
+- Wait for trend to emerge (bullish or bearish)
+- Only exception: Extremely high consensus (>70%) with high confidence (>70%)
+
 ### Risk Tool Alerts:
 - EMERGENCY → STOP TRADING immediately, close all positions
 - CRITICAL → Exit affected position, no new trades until resolved
