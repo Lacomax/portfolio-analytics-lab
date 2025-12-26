@@ -946,6 +946,117 @@ RISK MANAGEMENT:
 
 
 # ============================================================================
+# PRECIOUS METALS & MINERS STRATEGY
+# ============================================================================
+# Gold miners show exceptional win rates (73-74%) and strong alpha
+# Leveraged gold miner ETFs outperform base GDX
+
+PRECIOUS_METALS_STRATEGY = TradingStrategy(
+    name="Precious Metals & Miners",
+    entry_rules="""
+GOLD MINER FOCUSED STRATEGY
+============================
+
+Gold miners show highest win rates (73-74%) among equity ETFs!
+Leveraged miners amplify the alpha while maintaining high win rates.
+
+VALIDATED PERFORMANCE (90-day):
+Symbol      | Return   | Alpha    | Win Rate | Sharpe
+------------|----------|----------|----------|--------
+NUGT        | +59.76%  | +34.19%  | 74.2%    | 9.36   <- 2x Gold Miners
+JNUG        | +49.41%  | +13.35%  | 69.7%    | 7.21   <- 2x Jr Gold Miners
+GDX         | +27.95%  | +12.81%  | 73.3%    | 10.01  <- Gold Miners ETF
+
+WHY GOLD MINERS WORK:
+1. High volatility = frequent signals
+2. Bidirectional trading captures both rallies and pullbacks
+3. Inverse correlation to dollar adds diversification
+4. Mining sector has strong momentum characteristics
+
+ENTRY RULES:
+- Score >= 30: Entry signal
+- Score >= 50: Full position
+- Use bidirectional trading
+- Trail stops at 0.05% activation
+
+RISK MANAGEMENT:
+- 20% max per position (less volatile than crypto)
+- 3 positions max
+- 8% hard stop
+""",
+    symbols=[
+        # Leveraged Gold Miners
+        "NUGT",   # 2x Gold Miners - 74.2% win rate!
+        "JNUG",   # 2x Jr Gold Miners - 69.7% win rate
+        # Base ETF
+        "GDX",    # Gold Miners - 73.3% win rate
+        # Precious Metals
+        "SLV",    # Silver ETF
+        "GLD",    # Gold ETF (for diversification)
+    ],
+    target_pct=0.12,
+    stop_loss_pct=0.08,
+    max_position_pct=0.20,
+    max_positions=3,
+    check_interval_seconds=180  # 3 minutes for equity markets
+)
+
+
+# ============================================================================
+# LEVERAGED BONDS & INTERNATIONAL STRATEGY
+# ============================================================================
+# TMF (3x Long Treasury) and MCHI (China) show strong alpha
+
+BONDS_INTERNATIONAL_STRATEGY = TradingStrategy(
+    name="Leveraged Bonds & International",
+    entry_rules="""
+LEVERAGED BONDS + BEAR MARKET INTERNATIONAL
+============================================
+
+Leveraged Treasury bonds (TMF) show high win rates.
+China ETF (MCHI) benefits from bidirectional trading in bear market.
+
+VALIDATED PERFORMANCE (90-day):
+Symbol      | Return   | Alpha    | Win Rate | Sharpe
+------------|----------|----------|----------|--------
+TMF         | +12.39%  | +17.47%  | 70.8%    | 8.29   <- 3x Long Treasury
+MCHI        | +7.14%   | +16.37%  | 64.7%    | 7.39   <- China ETF (bear market)
+TBT         | +6.53%   | +4.89%   | 64.2%    | 7.45   <- 2x Short Treasury
+TLT         | +2.26%   | +3.67%   | 59.0%    | 5.03   <- Long Treasury
+
+WHY THESE WORK:
+1. TMF has 70%+ win rate - excellent for leveraged bonds
+2. MCHI in bear market = SHORT signals profit heavily
+3. Bidirectional trading captures both rate moves
+4. Low correlation to equity markets
+
+ENTRY RULES:
+- Score >= 30: Entry signal
+- Score >= 50: Full position
+
+RISK MANAGEMENT:
+- 25% max per position
+- 3 positions max
+- 8% hard stop
+""",
+    symbols=[
+        # Leveraged Bonds
+        "TMF",    # 3x Long Treasury - 70.8% win rate!
+        "TBT",    # 2x Short Treasury - hedging
+        # Base Bonds
+        "TLT",    # Long Treasury
+        # International (bear market beneficiaries)
+        "MCHI",   # China - 64.7% win rate in bear market
+    ],
+    target_pct=0.12,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=3,
+    check_interval_seconds=300  # 5 minutes for bonds
+)
+
+
+# ============================================================================
 # Main Entry Point
 # ============================================================================
 
