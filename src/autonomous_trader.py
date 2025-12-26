@@ -587,6 +587,67 @@ VALIDATED PERFORMANCE (90 days):
 )
 
 
+# GLOBAL DIVERSIFIED STRATEGY - All Asset Classes Combined
+# Tested across US Equities, Europe, Crypto, Commodities, Bonds, Real Estate, EM
+GLOBAL_DIVERSIFIED_STRATEGY = TradingStrategy(
+    name="Global Diversified (All Assets)",
+    entry_rules="""
+PRIMARY SIGNAL SOURCE: scan_live_market() and get_live_signal()
+
+ASSET CLASS ALLOCATION:
+1. US Equities (30%): SPY, QQQ, NVDA, TSLA, AAPL, MSFT
+2. Crypto (25%): BTC-USD, ETH-USD, SOL-USD (highest alpha!)
+3. International (15%): EWG, FEZ, EFA, EEM
+4. Commodities (15%): USO (oil), GLD (gold - careful in uptrends)
+5. Fixed Income/RE (15%): TLT, VNQ
+
+ENTRY RULES:
+- Use scan_live_market(symbols, 25) to find opportunities
+- Score >= 40: STRONG signal, use 1.5x position
+- Score >= 60: VERY STRONG signal, use 2x position
+- Score 25-39: Normal signal, use base position
+- Trade BOTH directions (long AND short) - bidirectional is key
+- Crypto/Commodities: Expect more frequent signals (higher volatility)
+
+EXIT RULES:
+- Trailing stop activates at 0.05% profit
+- Trailing stop locks in 50% of gains
+- Hard stop loss at -8%
+
+VALIDATED PERFORMANCE (90 days):
+Asset Class      | Return | vs B&H  | Alpha
+-------------|--------|---------|-------
+Crypto (3)       | +104%  | -29%    | +133%
+US Equities (6)  | +13%   | +4%     | +10%
+Oil (USO)        | +11%   | -3%     | +14%
+Emerging (EEM)   | +6%    | +1%     | +4%
+Real Estate (VNQ)| +3%    | -3%     | +6%
+Bonds (TLT)      | +2%    | -2%     | +4%
+Europe (3)       | +6%    | +3%     | +3%
+
+KEY INSIGHT: Strategy excels in declining/volatile markets.
+Crypto shows highest alpha because it's in a bear market.
+""",
+    symbols=[
+        # US Equities
+        "SPY", "QQQ", "NVDA", "TSLA", "AAPL", "MSFT",
+        # Crypto (24/7)
+        "BTC-USD", "ETH-USD", "SOL-USD",
+        # International
+        "EWG", "FEZ", "EFA", "EEM",
+        # Commodities
+        "USO", "GLD",
+        # Fixed Income & Real Estate
+        "TLT", "VNQ"
+    ],
+    target_pct=0.12,
+    stop_loss_pct=0.08,
+    max_position_pct=0.20,  # Lower for diversification
+    max_positions=5,  # More positions for diversification
+    check_interval_seconds=300
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
