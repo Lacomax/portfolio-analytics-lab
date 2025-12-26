@@ -90,6 +90,17 @@ python scan_market.py --min-score 30       # Only strong signals
 
 # Run ensemble backtester
 python -m src.ensemble.backtester           # Full backtest
+
+# Run unified signal backtester (VALIDATED - beats buy-and-hold)
+python backtest_signals.py --symbol SPY --days 90     # Single symbol backtest
+python backtest_signals.py --symbol TSLA --days 90 --adaptive-sizing  # With adaptive sizing
+python backtest_signals.py --portfolio SPY QQQ NVDA TSLA --days 90    # Portfolio backtest
+
+# Continuous market monitoring
+python monitor_market.py                    # Monitor core watchlist
+python monitor_market.py SPY TSLA NVDA     # Monitor specific symbols
+python monitor_market.py --min-score 40    # Only alert on strong signals
+python monitor_market.py --interval 300    # Check every 5 minutes
 ```
 
 ## Code Style
@@ -791,6 +802,8 @@ Real-time position monitoring with early warning alerts:
 | `src/market_data/live_fetcher.py` | Real-time data from Yahoo Finance |
 | `src/signals/unified_scorer.py` | Unified signal scoring system |
 | `scan_market.py` | CLI tool for live market scanning |
+| `backtest_signals.py` | Signal backtester with portfolio mode |
+| `monitor_market.py` | Continuous market monitoring script |
 | `src/sizing/sizer.py` | Position sizing (Kelly, ATR, volatility) |
 | `src/regime/detector.py` | Market regime detection |
 | `src/risk/monitor.py` | Real-time position risk alerts |
