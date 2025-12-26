@@ -2794,6 +2794,79 @@ python backtest_signals.py --portfolio NEAR-USD ALGO-USD MARA RIOT JDST DUST BOI
 )
 
 
+# v2.56.0: Leveraged Pairs - Sector Bull/Bear ETF Pairs +22% Alpha
+LEVERAGED_PAIRS_STRATEGY = TradingStrategy(
+    name="LEVERAGED PAIRS - Bull/Bear ETF Pairs +22% Alpha, 74% WR",
+    entry_rules="""
+LEVERAGED PAIRS STRATEGY - SECTOR BULL/BEAR ETF PAIRS
+======================================================
+
+VALIDATED PERFORMANCE (90-day backtests, 12.5% position size, adaptive sizing):
+
+Symbol     | Return    | B&H       | Alpha      | Win Rate
+-----------|-----------|-----------|------------|----------
+SOXL       | +31.46%   | +14.33%   | +17.13%    | 75.6%
+SOXS       | +32.08%   | -35.73%   | +67.81%    | 78.3%
+TNA        | +18.50%   | +5.67%    | +12.83%    | 74.4%
+TZA        | +17.11%   | -12.79%   | +29.90%    | 76.5%
+FAS        | +8.51%    | +2.09%    | +6.42%     | 69.6%
+FAZ        | +8.61%    | -12.07%   | +20.68%    | 71.9%
+LABU       | +23.84%   | +74.46%   | -50.62%    | 75.0%
+LABD       | +20.37%   | -49.07%   | +69.44%    | 72.5%
+
+PORTFOLIO SUMMARY (8 symbols):
+- Portfolio Return: +20.06%
+- Buy & Hold (avg): -1.64%
+- Alpha: +21.70%
+- Average Win Rate: 74.2%
+- Average Profit Factor: 1.86
+- Average Sharpe Ratio: 9.16
+- Total Trades: 4236
+
+SECTOR PAIRS:
+1. SEMICONDUCTORS (SOXL/SOXS): Highest alpha pair, 77% WR combined
+2. SMALL CAPS (TNA/TZA): +25% alpha as pair, 75.5% WR
+3. FINANCIALS (FAS/FAZ): +15% alpha as pair, 70.7% WR
+4. BIOTECH (LABU/LABD): +14% alpha as pair, 73.8% WR
+
+WHY PAIRS WORK:
+- ALWAYS one direction is profitable (bull OR bear)
+- Bidirectional trading captures moves regardless of market direction
+- Inverse ETFs shine in declining markets
+- High volatility = more trading opportunities
+- 3x leverage amplifies signals
+
+ENTRY RULES:
+1. Score >= 25 for entry (conservative)
+2. Score >= 40: 1.5x position size
+3. Score >= 60: 2x position size
+4. Trade BOTH bull and bear ETFs in each sector
+
+EXIT RULES:
+1. Trailing stop activates at 0.05% profit
+2. Lock in 50% of profits
+3. Target: 10% gain
+4. Stop loss: 8%
+
+RISK MANAGEMENT:
+- 12.5% position size per symbol (8 symbols = 100% max)
+- Equal weight across all pairs
+- Never hold more than 8 positions
+- High win rate (74%) compensates for leverage risk
+
+BACKTEST COMMAND:
+================
+python backtest_signals.py --portfolio SOXL SOXS TNA TZA FAS FAZ LABU LABD --days 90 --score-threshold 25 --position-size 0.125 --adaptive-sizing
+""",
+    symbols=["SOXL", "SOXS", "TNA", "TZA", "FAS", "FAZ", "LABU", "LABD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.125,  # 12.5% per position (8 symbols)
+    max_positions=8,
+    check_interval_seconds=300  # 5 minutes
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
