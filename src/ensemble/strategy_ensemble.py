@@ -179,7 +179,7 @@ class StrategyEnsemble:
     REGIME_POSITION_MULTIPLIER = {
         "strong_bullish": 1.0,
         "bullish": 0.9,
-        "sideways": 0.6,
+        "sideways": 0.2,  # Very small in ranging (only high-confidence mean-reversion)
         "bearish": 0.3,  # Minimal size in downtrends
         "strong_bearish": 0.0,  # NO LONGS in strong downtrends
     }

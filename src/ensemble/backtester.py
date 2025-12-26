@@ -270,9 +270,35 @@ class EnsembleBacktester:
             # Get signal
             if current_position is None:
                 if source == "ensemble":
-                    signal = self.ensemble.get_ensemble_signal(window)
+                    # Detect current regime from price data
+                    recent_returns = window['close'].pct_change().dropna()
+                    avg_return = recent_returns.mean() if len(recent_returns) > 0 else 0
+
+                    # Simple regime detection based on recent returns
+                    if avg_return > 0.002:
+                        trend_regime = "bullish"
+                    elif avg_return < -0.002:
+                        trend_regime = "bearish"
+                    else:
+                        trend_regime = "sideways"
+
+                    # Use REGIME-ADJUSTED signal (prevents losses in downtrends)
+                    signal, regime_info = self.ensemble.get_regime_adjusted_signal(
+                        window, trend_regime=trend_regime
+                    )
                     signal_direction = signal.direction
                     confidence = signal.confidence
+
+                    # BLOCK trades based on regime
+                    position_mult = regime_info.get("position_multiplier", 1.0)
+                    if position_mult == 0 and signal_direction == "LONG":
+                        signal_direction = "NEUTRAL"  # Block long in bearish
+                        confidence = 0
+                    elif position_mult <= 0.2 and trend_regime == "sideways":
+                        # In sideways, require VERY high consensus
+                        if signal.consensus_score < 0.6:
+                            signal_direction = "NEUTRAL"
+                            confidence = 0
                 else:
                     # Individual strategy
                     strategy = self.ensemble.strategies.get(source)
@@ -290,7 +316,15 @@ class EnsembleBacktester:
                         confidence = 0
 
                 # Enter new position if signal is strong enough
-                if signal_direction in ["LONG", "SHORT"] and confidence >= 0.2:
+                # Higher threshold (0.4) prevents overtrading in ranging markets
+                min_confidence = 0.4
+                if source == "ensemble":
+                    # For ensemble, also require consensus
+                    min_confidence = 0.5
+                    if hasattr(signal, 'consensus_score') and signal.consensus_score < 0.4:
+                        confidence = 0  # Block weak consensus signals
+
+                if signal_direction in ["LONG", "SHORT"] and confidence >= min_confidence:
                     position_value = capital * self.position_size_pct
                     quantity = position_value / current_price
                     entry_value = quantity * current_price * (1 + self.commission_pct)
