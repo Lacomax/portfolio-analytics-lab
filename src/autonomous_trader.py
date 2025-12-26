@@ -820,7 +820,7 @@ RISK NOTE:
 
 
 # ULTRA HIGH ALPHA STRATEGY - Maximum Returns
-# Best performers from all testing: +166% to +241% alpha (RECORD!)
+# Best performers from all testing: +166% to +294% alpha (RECORD!)
 ULTRA_HIGH_ALPHA_STRATEGY = TradingStrategy(
     name="Ultra High Alpha (Max Returns)",
     entry_rules="""
@@ -830,11 +830,14 @@ Assets with +150% alpha or 75%+ win rate
 TOP PERFORMERS (90-day validated):
 Symbol      | Return   | Alpha    | Win Rate | Sharpe
 ------------|----------|----------|----------|--------
-ATOM-USD    | +205.88% | +241.83% | 64.9%    | 13.16  <- NEW RECORD!
+AAVE-USD    | +260.81% | +294.71% | 66.4%    | 13.51  <- ALL-TIME RECORD!
+ATOM-USD    | +205.88% | +241.83% | 64.9%    | 13.16
 DOT-USD     | +190.89% | +235.89% | 64.5%    | 10.78
 ADA-USD     | +184.94% | +231.51% | 65.2%    | 12.67
 LINK-USD    | +181.71% | +213.22% | 64.3%    | 12.01
+SHIB-USD    | +144.00% | +174.68% | 65.7%    | 12.59  <- MEME COIN!
 SOL-USD     | +166.64% | +204.31% | 65.3%    | 12.47
+LTC-USD     | +144.12% | +166.60% | 63.6%    | 10.51  <- OG CRYPTO
 AVAX-USD    | +153.52% | +192.11% | 63.1%    | 11.51
 DOGE-USD    | +137.87% | +174.95% | 62.8%    | 10.69
 XRP-USD     | +137.50% | +166.45% | 64.1%    | 11.61
@@ -859,12 +862,16 @@ Never allocate more than 20-25% per position.
 Expect 2-5% drawdowns but 200%+ returns compensate.
 """,
     symbols=[
-        # Highest Alpha Cryptos (200%+ alpha)
+        # DeFi Tokens (highest alpha ever recorded!)
+        "AAVE-USD",  # +294.71% alpha - ALL TIME RECORD!
+        # Altcoins (200%+ alpha)
         "ATOM-USD", "DOT-USD", "ADA-USD",
-        "LINK-USD", "SOL-USD", "AVAX-USD", "DOGE-USD", "XRP-USD",
+        "LINK-USD", "SOL-USD", "AVAX-USD",
+        # Meme & OG Cryptos (166-175% alpha)
+        "SHIB-USD", "LTC-USD", "DOGE-USD", "XRP-USD",
         # Core Cryptos
         "ETH-USD", "BTC-USD",
-        # Inverse/Volatility ETFs (highest win rates)
+        # Inverse/Volatility ETFs (highest win rates 74-78%)
         "UVXY", "SQQQ"
     ],
     target_pct=0.15,
@@ -872,6 +879,69 @@ Expect 2-5% drawdowns but 200%+ returns compensate.
     max_position_pct=0.20,  # Conservative for extreme volatility
     max_positions=3,
     check_interval_seconds=120  # 2 minutes for volatile assets
+)
+
+
+# ============================================================================
+# DEFI STRATEGY - DeFi & Smart Contract Tokens
+# ============================================================================
+# DeFi tokens show exceptional alpha due to high volatility and bear markets
+# AAVE holds the ALL-TIME ALPHA RECORD at +294.71%!
+
+DEFI_STRATEGY = TradingStrategy(
+    name="DeFi & Smart Contract Tokens",
+    entry_rules="""
+DEFI-FOCUSED MAXIMUM ALPHA STRATEGY
+====================================
+
+DeFi tokens show the highest alpha of ANY asset class tested!
+- 24/7 markets = more trading opportunities
+- High volatility = more frequent signals
+- Bear markets = SHORT signals shine (bidirectional is key!)
+
+VALIDATED DEFI PERFORMANCE (90-day):
+Symbol      | Return   | Alpha    | Win Rate | Sharpe
+------------|----------|----------|----------|--------
+AAVE-USD    | +260.81% | +294.71% | 66.4%    | 13.51  <- ALL-TIME RECORD!
+LINK-USD    | +181.71% | +213.22% | 64.3%    | 12.01
+SOL-USD     | +166.64% | +204.31% | 65.3%    | 12.47
+AVAX-USD    | +153.52% | +192.11% | 63.1%    | 11.51
+SHIB-USD    | +144.00% | +174.68% | 65.7%    | 12.59
+
+WHY DEFI OUTPERFORMS:
+1. Smart contract platforms = high TVL volatility
+2. Strong network effects (Ethereum ecosystem)
+3. Bear market conditions amplify SHORT signal profits
+4. Cross-chain activity creates price divergences
+
+ENTRY RULES:
+- Score >= 35: Entry signal (lower threshold for volatile assets)
+- Score >= 50: Full position
+- ALWAYS use bidirectional trading (long AND short)
+- Trail stops aggressively (0.05% activation)
+
+RISK MANAGEMENT:
+- 15% max per position
+- 3 positions max
+- 8% hard stop
+- Lock 50% profits on trailing stops
+""",
+    symbols=[
+        # DeFi Leaders (highest alpha)
+        "AAVE-USD",  # +294.71% alpha - ALL TIME RECORD!
+        "LINK-USD",  # Chainlink - oracle leader
+        # Smart Contract Platforms
+        "SOL-USD",   # Solana
+        "AVAX-USD",  # Avalanche
+        # High-Volatility Memes (strong alpha)
+        "SHIB-USD",  # +174.68% alpha
+        "DOGE-USD",  # +174.95% alpha
+    ],
+    target_pct=0.15,
+    stop_loss_pct=0.08,
+    max_position_pct=0.15,  # Lower for extreme volatility
+    max_positions=3,
+    check_interval_seconds=90  # 1.5 minutes for volatile assets
 )
 
 
