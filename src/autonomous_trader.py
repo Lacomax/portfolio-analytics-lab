@@ -5383,6 +5383,225 @@ python backtest_signals.py --portfolio INJ-USD ETC-USD BCH-USD --days 90 --score
 )
 
 
+# v2.95.0 - Privacy Coins Strategy - DASH 131% Alpha + ZEC 94% Alpha!
+# DASH is 100%+ ALPHA CLUB MEMBER!
+PRIVACY_COINS_STRATEGY = TradingStrategy(
+    name="PRIVACY COINS - DASH 131% Alpha (100%+ Club!) + ZEC 94% + XMR 67% WR!",
+    entry_rules="""
+v2.95.0 - PRIVACY COINS STRATEGY
+=================================
+
+100%+ ALPHA CLUB MEMBER: DASH-USD!
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token    | Win Rate | Alpha    | Sharpe | B&H     |
+|----------|----------|----------|--------|---------|
+| DASH-USD | 66.9%    | +131.47% | 10.22  | -19.12% |
+| ZEC-USD  | 69.2%    | +94.15%  | 11.56  | +30.27% |
+| XMR-USD  | 66.7%    | +15.58%  | 10.95  | +29.85% |
+
+WHY PRIVACY COINS WORK:
+- High volatility creates frequent trading opportunities
+- Bear market conditions = excellent SHORT signals
+- DASH and ZEC have near-70% win rates
+- XMR is steady performer with consistent 66.7% WR
+- Privacy narrative drives retail interest
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 90-second intervals for privacy coin volatility
+
+PERFORMANCE INSIGHTS:
+- DASH made +112% while token dropped 19%!
+- ZEC made +124% return with 69.2% WR
+- All three tokens profitable in bear markets
+- Bidirectional trading is KEY to success
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 33% per position (3 tokens)
+- Privacy coins can be volatile on regulatory news
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio DASH-USD ZEC-USD XMR-USD --days 90 --score-threshold 25 --position-size 0.33 --adaptive-sizing
+""",
+    symbols=["DASH-USD", "ZEC-USD", "XMR-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 tokens)
+    max_positions=3,
+    check_interval_seconds=90  # 90 seconds for privacy coins
+)
+
+
+# v2.96.0 - New Layer 1 Strategy - TIA 115% Alpha + NEAR 93% Alpha!
+# TIA (Celestia) is 100%+ ALPHA CLUB MEMBER!
+NEW_LAYER1_STRATEGY = TradingStrategy(
+    name="NEW LAYER 1s - TIA 115% Alpha (100%+ Club!) + NEAR 93% + BSV 71% WR!",
+    entry_rules="""
+v2.96.0 - NEW LAYER 1 STRATEGY
+===============================
+
+100%+ ALPHA CLUB MEMBER: TIA-USD (Celestia)!
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token    | Win Rate | Alpha    | Sharpe | B&H     |
+|----------|----------|----------|--------|---------|
+| TIA-USD  | 67.4%    | +114.82% | 11.12  | -55.95% |
+| NEAR-USD | 65.8%    | +93.24%  | 11.71  | -34.77% |
+| BSV-USD  | 70.7%    | +58.99%  | 17.59  | -20.38% |
+| NEO-USD  | 63.5%    | +70.87%  | 12.32  | -32.02% |
+
+WHY NEW L1s WORK:
+- Celestia (TIA) = modular blockchain pioneer with 67.4% WR
+- NEAR Protocol = sharded L1 with 65.8% WR
+- BSV has HIGHEST WIN RATE at 70.7%!
+- NEO = "Chinese Ethereum" with solid 63.5% WR
+- All four tokens are in bear markets = great for bidirectional
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 120-second intervals for L1 trading
+
+PERFORMANCE INSIGHTS:
+- TIA made +59% while token crashed 56%!
+- NEAR made +58% while token dropped 35%
+- BSV has 70.7% WR - highest of all tested
+- NEO shows 12.32 Sharpe ratio
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 25% per position (4 tokens)
+- L1s can have network-specific volatility
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio TIA-USD NEAR-USD BSV-USD NEO-USD --days 90 --score-threshold 25 --position-size 0.25 --adaptive-sizing
+""",
+    symbols=["TIA-USD", "NEAR-USD", "BSV-USD", "NEO-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.25,  # 25% per position (4 tokens)
+    max_positions=4,
+    check_interval_seconds=120  # 2 minutes for L1s
+)
+
+
+# v2.97.0 - Solana Meme Coins Strategy - BONK 99% Alpha + FLOKI 96% Alpha!
+# Both are nearly 100% alpha club members!
+SOLANA_MEMES_STRATEGY = TradingStrategy(
+    name="SOLANA MEMES - BONK 99% Alpha + FLOKI 96% - Near 100% Club!",
+    entry_rules="""
+v2.97.0 - SOLANA MEME COINS STRATEGY
+=====================================
+
+NEAR 100% ALPHA CLUB - Just missed by <1%!
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token     | Win Rate | Alpha    | Sharpe | B&H     |
+|-----------|----------|----------|--------|---------|
+| BONK-USD  | 65.4%    | +99.17%  | 11.82  | -46.89% |
+| FLOKI-USD | 65.9%    | +95.91%  | 12.02  | -45.43% |
+
+WHY SOLANA MEMES WORK:
+- Extreme volatility = frequent trading opportunities
+- Both tokens crashed 45-47% but strategy made 50%+
+- High Sharpe ratios (11.82 and 12.02)
+- Meme coin retail trading creates clear signals
+- Bidirectional trading captures both pumps and dumps
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 60-second intervals for meme coin volatility
+
+PERFORMANCE INSIGHTS:
+- BONK made +52% while token dropped 47%!
+- FLOKI made +50% while token dropped 45%!
+- Both have nearly identical performance
+- These are the highest alpha non-100% club members
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 50% per position (2 tokens)
+- Meme coins are extremely volatile!
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio BONK-USD FLOKI-USD --days 90 --score-threshold 25 --position-size 0.50 --adaptive-sizing
+""",
+    symbols=["BONK-USD", "FLOKI-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.50,  # 50% per position (2 tokens)
+    max_positions=2,
+    check_interval_seconds=60  # 1 minute for meme coins
+)
+
+
+# v2.98.0 - Decentralized Infrastructure Strategy - AR + QNT + SC
+DECENTRALIZED_INFRA_STRATEGY = TradingStrategy(
+    name="DECENTRALIZED INFRA - AR 76% Alpha + QNT 52% + SC 67% WR!",
+    entry_rules="""
+v2.98.0 - DECENTRALIZED INFRASTRUCTURE STRATEGY
+=================================================
+
+Infrastructure tokens for Web3!
+
+VALIDATED PERFORMANCE (90-day backtest):
+-----------------------------------------
+| Token   | Win Rate | Alpha    | Sharpe | B&H     |
+|---------|----------|----------|--------|---------|
+| AR-USD  | 64.3%    | +76.40%  | 8.01   | -19.36% |
+| QNT-USD | 64.7%    | +51.53%  | 11.03  | -11.10% |
+| SC-USD  | 67.1%    | +49.31%  | 5.74   | -30.01% |
+
+WHY INFRASTRUCTURE TOKENS WORK:
+- AR (Arweave) = permanent decentralized storage
+- QNT (Quant) = enterprise blockchain interoperability
+- SC (Siacoin) = decentralized cloud storage
+- All three are fundamentally solid projects
+- Bear market + bidirectional = profit machine
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 180-second intervals for infrastructure tokens
+
+PERFORMANCE INSIGHTS:
+- AR made +57% while token dropped 19%
+- QNT made +40% with 64.7% WR and 11.03 Sharpe
+- SC has HIGHEST WIN RATE at 67.1%!
+- Infrastructure tokens are less volatile but consistent
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 33% per position (3 tokens)
+- Infrastructure tokens are less volatile than memes
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio AR-USD QNT-USD SC-USD --days 90 --score-threshold 25 --position-size 0.33 --adaptive-sizing
+""",
+    symbols=["AR-USD", "QNT-USD", "SC-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 tokens)
+    max_positions=3,
+    check_interval_seconds=180  # 3 minutes for infra tokens
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
