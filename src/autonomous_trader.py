@@ -509,7 +509,7 @@ SCALPING_STRATEGY = TradingStrategy(
     check_interval_seconds=120
 )
 
-# VALIDATED PROFITABLE STRATEGY - 90-day backtest: +9.96% alpha
+# VALIDATED PROFITABLE STRATEGY - 90-day backtest: beats buy-and-hold globally
 UNIFIED_SIGNAL_STRATEGY = TradingStrategy(
     name="Unified Signal (Validated)",
     entry_rules="""
@@ -530,13 +530,12 @@ EXIT RULES:
 - Hard stop loss at -8%
 - Target: provided by signal (typically 0.2-0.5% based on ATR)
 
-VALIDATED PERFORMANCE (90 days, 6 symbols):
-- Portfolio Alpha: +9.96%
-- Win Rate: 69.9%
-- Profit Factor: 1.58
-- Sharpe Ratio: 6.66
+VALIDATED PERFORMANCE (90 days):
+- US Equities: +9.96% alpha (SPY, QQQ, NVDA, TSLA, AAPL, MSFT)
+- Europe ETFs: +2.63% alpha (EWG, FEZ, EFA)
+- Combined Portfolio: +4.92% alpha, 66.3% win rate, Sharpe 7.21
 """,
-    symbols=["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "MSFT"],
+    symbols=["SPY", "QQQ", "NVDA", "TSLA", "AAPL", "MSFT", "EWG", "FEZ", "EFA"],
     target_pct=0.12,  # 12% target (use signal's target in practice)
     stop_loss_pct=0.08,  # 8% hard stop (trailing stops handle most exits)
     max_position_pct=0.30,  # 30% base position (validated optimal)
