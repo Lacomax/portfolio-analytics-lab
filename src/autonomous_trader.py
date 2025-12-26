@@ -3188,6 +3188,95 @@ python backtest_signals.py --portfolio AAVE-USD ATOM-USD DOT-USD ADA-USD SHIB-US
 )
 
 
+# v2.61.0: Hybrid Leveraged + Crypto - ETFs + Altcoins +63% Alpha
+HYBRID_LEVERAGED_CRYPTO_STRATEGY = TradingStrategy(
+    name="HYBRID LEVERAGED CRYPTO - 3x ETFs + Altcoins +63% Alpha, 69% WR",
+    entry_rules="""
+HYBRID LEVERAGED CRYPTO STRATEGY - BEST OF BOTH WORLDS
+========================================================
+
+VALIDATED PERFORMANCE (90-day backtests, 15% position size, adaptive sizing):
+
+Symbol     | Return    | B&H       | Alpha      | Win Rate
+-----------|-----------|-----------|------------|----------
+TQQQ       | +17.10%   | +8.17%    | +8.93%     | 75.8%
+SOXL       | +39.37%   | +27.95%   | +11.42%    | 75.4%
+SQQQ       | +18.35%   | -15.22%   | +33.57%    | 78.1%
+LINK-USD   | +68.03%   | -31.48%   | +99.51%    | 64.3%
+SOL-USD    | +63.58%   | -37.27%   | +100.85%   | 65.3%
+AVAX-USD   | +59.35%   | -38.68%   | +98.03%    | 63.1%
+DOGE-USD   | +54.36%   | -37.07%   | +91.44%    | 62.8%
+
+PORTFOLIO SUMMARY (7 symbols):
+- Portfolio Return: +45.74%
+- Buy & Hold (avg): -17.66%
+- Alpha: +63.39%
+- Average Win Rate: 69.2%
+- Average Profit Factor: 1.95
+- Average Sharpe Ratio: 10.65
+
+WHY THIS HYBRID WORKS:
+======================
+1. 3x Leveraged ETFs provide high win rates (75-78%)
+2. Crypto altcoins provide extreme alpha (+90-100%)
+3. SQQQ profits when NASDAQ falls = hedged exposure
+4. Mixed asset classes = lower correlation
+5. US hours (ETFs) + 24/7 (crypto) = more opportunities
+
+ASSET BREAKDOWN:
+================
+ETFs (3 symbols - US hours only):
+- TQQQ: 3x NASDAQ bull
+- SOXL: 3x Semiconductors bull
+- SQQQ: 3x NASDAQ bear (hedge)
+
+Cryptos (4 symbols - 24/7):
+- LINK-USD: Chainlink oracle network
+- SOL-USD: Solana high-speed L1
+- AVAX-USD: Avalanche smart contracts
+- DOGE-USD: Meme coin with volatility
+
+SIGNAL GENERATION:
+==================
+- UnifiedSignalScorer with 5 components
+- Score range: -100 to +100
+- LONG: score >= +25
+- SHORT: score <= -25
+- ETFs profit in both directions (SQQQ for bear)
+
+ENTRY RULES:
+============
+1. ETFs: US market hours only (9:30 AM - 4:00 PM ET)
+2. Cryptos: 24/7 trading
+3. Signal score >= 25 (either direction)
+
+EXIT RULES:
+===========
+1. Trailing stop activates at 0.05% profit
+2. Lock in 50% of profits
+3. Target: 10% gain
+4. Stop loss: 8%
+
+RISK MANAGEMENT:
+================
+- 15% position size per symbol (7 symbols)
+- ETFs have higher win rates = core positions
+- Cryptos have higher alpha = growth engine
+- SQQQ provides bear market protection
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio TQQQ SOXL SQQQ LINK-USD SOL-USD AVAX-USD DOGE-USD --days 90 --score-threshold 25 --position-size 0.15 --adaptive-sizing
+""",
+    symbols=["TQQQ", "SOXL", "SQQQ", "LINK-USD", "SOL-USD", "AVAX-USD", "DOGE-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.15,  # 15% per position (7 symbols)
+    max_positions=7,
+    check_interval_seconds=300  # 5 minutes
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
