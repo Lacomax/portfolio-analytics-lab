@@ -103,13 +103,15 @@ class SignalBacktester:
         position_size_pct: float = 0.10,  # 10% per trade
         score_threshold: float = 25.0,  # Minimum score for trade
         max_bars_held: int = 20,  # Max bars before exit
-        allow_shorts: bool = True
+        allow_shorts: bool = True,
+        trend_mode: bool = False  # Trend-following mode: no fixed targets
     ):
         self.initial_capital = initial_capital
         self.position_size_pct = position_size_pct
         self.score_threshold = score_threshold
         self.max_bars_held = max_bars_held
         self.allow_shorts = allow_shorts
+        self.trend_mode = trend_mode
 
         self.scorer = UnifiedSignalScorer()
 
@@ -185,6 +187,8 @@ class SignalBacktester:
 
         print(f"\nRunning backtest with score threshold: {self.score_threshold}")
         print(f"Position size: {self.position_size_pct:.0%} of capital")
+        if self.trend_mode:
+            print("Mode: TREND-FOLLOWING (no fixed targets, exit on momentum fade)")
 
         # Walk through data
         for i in range(lookback, len(df)):
@@ -229,16 +233,19 @@ class SignalBacktester:
                     elif current_trade.trailing_stop > 0 and current_price <= current_trade.trailing_stop:
                         current_trade.exit_price = current_trade.trailing_stop
                         current_trade.exit_reason = "TRAIL"
-                    elif current_price >= current_trade.target:
+                    elif not self.trend_mode and current_price >= current_trade.target:
                         current_trade.exit_price = current_trade.target
                         current_trade.exit_reason = "TARGET"
-                    elif current_trade.bars_held >= self.max_bars_held:
+                    elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
                         current_trade.exit_price = current_price
                         current_trade.exit_reason = "TIME"
-                    # Check for reversal signal
+                    # Check for reversal signal - in trend mode, exit on weak reversal
                     elif signal.score < -self.score_threshold and self.allow_shorts:
                         current_trade.exit_price = current_price
                         current_trade.exit_reason = "SIGNAL"
+                    elif self.trend_mode and signal.score < 0:  # Trend mode: exit when momentum fades
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "MOMENTUM"
                 else:  # SHORT
                     if current_price >= current_trade.stop_loss:
                         current_trade.exit_price = current_trade.stop_loss
@@ -246,16 +253,19 @@ class SignalBacktester:
                     elif current_trade.trailing_stop > 0 and current_price >= current_trade.trailing_stop:
                         current_trade.exit_price = current_trade.trailing_stop
                         current_trade.exit_reason = "TRAIL"
-                    elif current_price <= current_trade.target:
+                    elif not self.trend_mode and current_price <= current_trade.target:
                         current_trade.exit_price = current_trade.target
                         current_trade.exit_reason = "TARGET"
-                    elif current_trade.bars_held >= self.max_bars_held:
+                    elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
                         current_trade.exit_price = current_price
                         current_trade.exit_reason = "TIME"
-                    # Check for reversal signal
+                    # Check for reversal signal - in trend mode, exit on weak reversal
                     elif signal.score > self.score_threshold:
                         current_trade.exit_price = current_price
                         current_trade.exit_reason = "SIGNAL"
+                    elif self.trend_mode and signal.score > 0:  # Trend mode: exit when momentum fades
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "MOMENTUM"
 
                 # Close trade if exit triggered
                 if current_trade.exit_price is not None:
@@ -535,6 +545,11 @@ Examples:
         default=100000.0,
         help='Initial capital (default: 100000)'
     )
+    parser.add_argument(
+        '--trend-mode',
+        action='store_true',
+        help='Trend-following mode: no fixed targets, exit on momentum fade'
+    )
 
     args = parser.parse_args()
 
@@ -543,7 +558,8 @@ Examples:
         initial_capital=args.capital,
         position_size_pct=args.position_size,
         score_threshold=args.score_threshold,
-        allow_shorts=not args.no_shorts
+        allow_shorts=not args.no_shorts,
+        trend_mode=args.trend_mode
     )
 
     try:
