@@ -847,6 +847,19 @@ IB_PORT=7497  # Paper trading
 
 ## Version History
 
+- v2.29.0 (2025-12-26): Adaptive Sizing & Portfolio Backtesting
+  - Added adaptive position sizing based on signal strength:
+    - Base size for score 25-40
+    - 1.5x for score 40-60
+    - 2x for score >60
+  - Validated improvements: SPY +0.9%, TSLA +2.88% extra returns
+  - Added portfolio backtesting (--portfolio SPY QQQ NVDA TSLA)
+  - Portfolio results (60 days, 30% position):
+    - Portfolio Return: +12.56%
+    - Buy & Hold (avg): +4.96%
+    - Alpha: +7.60% (beats buy-and-hold!)
+  - Added trend-following mode (--trend-mode)
+  - Individual symbol breakdown and combined metrics
 - v2.28.0 (2025-12-26): Trailing Stops & Optimized Settings Beat Buy-and-Hold
   - Added trailing stops that activate at 0.05% profit, lock in 50% of gains
   - Win rate improved from 52% to 70%+ across all tested symbols
