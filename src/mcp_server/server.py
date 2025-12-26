@@ -5529,8 +5529,8 @@ class TradingMCPServer:
         self,
         symbol1: str,
         symbol2: str,
-        prices1: List[float],
-        prices2: List[float]
+        prices1: Optional[List[float]] = None,
+        prices2: Optional[List[float]] = None
     ) -> Dict:
         """
         Analyze a pair of assets for statistical arbitrage trading.
@@ -5541,13 +5541,31 @@ class TradingMCPServer:
         Args:
             symbol1: First symbol
             symbol2: Second symbol
-            prices1: Price history for symbol1 (at least 60 points)
-            prices2: Price history for symbol2 (at least 60 points)
+            prices1: Price history for symbol1 (optional - fetched if not provided)
+            prices2: Price history for symbol2 (optional - fetched if not provided)
 
         Returns:
             Dict with cointegration test, spread stats, and trading signal
         """
         import numpy as np
+
+        # Fetch prices if not provided
+        if prices1 is None:
+            df1 = await self._get_price_data(symbol1, days=60)
+            prices1 = df1['close'].tolist() if df1 is not None else []
+        if prices2 is None:
+            df2 = await self._get_price_data(symbol2, days=60)
+            prices2 = df2['close'].tolist() if df2 is not None else []
+
+        if len(prices1) < 20 or len(prices2) < 20:
+            return {
+                "error": "Insufficient price data",
+                "symbol1": symbol1,
+                "symbol2": symbol2,
+                "prices1_count": len(prices1),
+                "prices2_count": len(prices2),
+                "minimum_required": 20
+            }
 
         # Update prices in pair trader
         for price in prices1:
