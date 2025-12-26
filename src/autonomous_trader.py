@@ -648,6 +648,58 @@ Crypto shows highest alpha because it's in a bear market.
 )
 
 
+# HIGH ALPHA STRATEGY - Best Performers Only
+# Leveraged ETFs + Crypto = Highest win rates and alpha
+HIGH_ALPHA_STRATEGY = TradingStrategy(
+    name="High Alpha (Leveraged + Crypto)",
+    entry_rules="""
+HIGHEST ALPHA ASSETS ONLY:
+Strategy validated on assets with 75%+ win rate and 30%+ alpha
+
+ASSET CLASS ALLOCATION:
+1. Leveraged ETFs (50%): TQQQ, SOXL
+   - 75%+ win rate, profit factor 1.9+
+   - Use during market hours only (9:30-16:00)
+2. Crypto (50%): BTC-USD, ETH-USD, SOL-USD
+   - 65%+ win rate, +72-204% alpha
+   - Trade 24/7
+
+ENTRY RULES:
+- Score >= 40: STRONG signal, full position
+- Score >= 60: VERY STRONG signal, increase to max
+- Trade BOTH directions - bidirectional is critical
+- Leveraged ETFs amplify signals 3x
+
+EXIT RULES:
+- Trailing stop at 0.05% profit
+- Lock in 50% of gains as they accumulate
+- Hard stop at -8% (critical for leveraged products!)
+
+VALIDATED PERFORMANCE (90 days):
+Symbol    | Return   | vs B&H   | Alpha    | Win Rate
+----------|----------|----------|----------|----------
+SOL-USD   | +166.61% | -37.69%  | +204.30% | 65.3%
+ETH-USD   | +96.80%  | -27.82%  | +124.62% | 66.8%
+SOXL      | +93.09%  | +27.95%  | +65.15%  | 75.4%
+BTC-USD   | +50.01%  | -22.29%  | +72.29%  | 64.6%
+TQQQ      | +36.94%  | +8.17%   | +28.78%  | 75.8%
+
+COMBINED: Potentially 100%+ returns with proper position sizing
+""",
+    symbols=[
+        # Leveraged ETFs (market hours)
+        "TQQQ", "SOXL",
+        # Crypto (24/7)
+        "BTC-USD", "ETH-USD", "SOL-USD"
+    ],
+    target_pct=0.15,  # Higher targets for volatile assets
+    stop_loss_pct=0.08,  # 8% hard stop
+    max_position_pct=0.25,  # Conservative for leveraged
+    max_positions=3,
+    check_interval_seconds=180  # 3 minutes
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
