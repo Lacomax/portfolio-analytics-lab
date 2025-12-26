@@ -46,6 +46,10 @@ class TradingSignal:
     target: float
     risk_reward: float
     timestamp: datetime
+    # Volatility regime and position sizing
+    volatility_regime: str = "NORMAL"  # LOW, NORMAL, HIGH, EXTREME
+    volatility_pct: float = 0.0  # Current volatility as percentage
+    position_size_mult: float = 1.0  # Multiplier for position size (0.5-1.2)
 
     def to_dict(self) -> Dict:
         return {
@@ -59,7 +63,10 @@ class TradingSignal:
             "stop_loss": round(self.stop_loss, 2),
             "target": round(self.target, 2),
             "risk_reward": round(self.risk_reward, 2),
-            "components": {k: round(v, 1) for k, v in self.components.items()}
+            "components": {k: round(v, 1) for k, v in self.components.items()},
+            "volatility_regime": self.volatility_regime,
+            "volatility_pct": round(self.volatility_pct, 2),
+            "position_size_mult": round(self.position_size_mult, 2)
         }
 
 
@@ -586,6 +593,10 @@ class UnifiedSignalScorer:
             trend_details, momentum_details
         )
 
+        # Calculate volatility regime and position size multiplier
+        atr_pct = (atr / price) * 100 if price > 0 else 0  # ATR as % of price
+        volatility_regime, position_size_mult = self._calculate_volatility_regime(atr_percentile, atr_pct)
+
         return TradingSignal(
             symbol=symbol,
             score=composite_score,
@@ -604,7 +615,10 @@ class UnifiedSignalScorer:
             stop_loss=stop_loss,
             target=target,
             risk_reward=risk_reward,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
+            volatility_regime=volatility_regime,
+            volatility_pct=atr_pct,
+            position_size_mult=position_size_mult
         )
 
     def _generate_recommendation(
@@ -637,6 +651,42 @@ class UnifiedSignalScorer:
         details = f"RSI: {rsi:.0f}, EMA: {ema}"
 
         return f"{action}. {details}. Score: {score:.0f}/100"
+
+    def _calculate_volatility_regime(
+        self,
+        atr_percentile: float,
+        atr_pct: float
+    ) -> Tuple[str, float]:
+        """
+        Calculate volatility regime and position size multiplier.
+
+        Args:
+            atr_percentile: Current ATR percentile (0-100)
+            atr_pct: ATR as percentage of price
+
+        Returns:
+            Tuple of (regime_name, position_size_multiplier)
+        """
+        # Classify volatility regime based on ATR percentile
+        # ATR percentile tells us how current volatility compares to recent history
+        if atr_percentile >= 85:
+            # Extreme volatility - significantly reduce position size
+            regime = "EXTREME"
+            multiplier = 0.5
+        elif atr_percentile >= 70:
+            # High volatility - reduce position size
+            regime = "HIGH"
+            multiplier = 0.7
+        elif atr_percentile >= 30:
+            # Normal volatility - standard position size
+            regime = "NORMAL"
+            multiplier = 1.0
+        else:
+            # Low volatility - can increase position size, breakout may be coming
+            regime = "LOW"
+            multiplier = 1.2
+
+        return regime, multiplier
 
 
 def scan_with_unified_scorer(
