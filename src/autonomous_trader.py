@@ -7399,6 +7399,150 @@ python backtest_signals.py --symbol BAND-USD --days 90 --adaptive-sizing
 
 
 # ============================================================================
+# v2.140.0 PRIVACY_COINS_STRATEGY - DASH 131%+ (#53!) + ZEC 94% (69.2% WR RECORD!) + XMR!
+# ============================================================================
+
+PRIVACY_COINS_STRATEGY = TradingStrategy(
+    name="PRIVACY COINS - DASH 131% (100%+ CLUB #53!) + ZEC 94% (69.2% WR RECORD!) + XMR!",
+    entry_rules="DASH +131% alpha (#53!), ZEC +94% alpha (69.2% WR = NEW RECORD!), XMR +16% alpha (66.7% WR)",
+    symbols=["DASH-USD", "ZEC-USD", "XMR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.141.0 L2_INJECT_STRATEGY - INJ 110%+ (#54!) + OP 98%!
+# ============================================================================
+
+L2_INJECT_STRATEGY = TradingStrategy(
+    name="L2 & INJECT - INJ 110% (100%+ CLUB #54!) + OP 98% Alpha - Nearly 100%+!",
+    entry_rules="INJ +110% alpha (66.4% WR, 100%+ Club #54!), OP +98% alpha (65.5% WR, SO CLOSE to 100%+!)",
+    symbols=["INJ-USD", "OP-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.142.0 THETA_TIA_STRATEGY - THETA 101%+ (#51!) + TIA 115%+ (BOTH 67.4% WR!)
+# ============================================================================
+
+THETA_TIA_STRATEGY = TradingStrategy(
+    name="THETA & TIA - THETA 101% (#51!) + TIA 115% - BOTH 67.4% WIN RATE!",
+    entry_rules="THETA +101% alpha (67.4% WR, #51!), TIA +115% alpha (67.4% WR) - BOTH tied for 2nd highest WR!",
+    symbols=["THETA-USD", "TIA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.143.0 DOG_MEME_STRATEGY - FLOKI 96% + BONK 99%!
+# ============================================================================
+
+DOG_MEME_STRATEGY = TradingStrategy(
+    name="DOG MEMES - FLOKI 96% + BONK 99% - Almost 100%+ Club!",
+    entry_rules="FLOKI +96% alpha (65.9% WR), BONK +99% alpha (65.4% WR) - Both SO CLOSE to 100%+!",
+    symbols=["FLOKI-USD", "BONK-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.144.0 STORAGE_COMPUTE_STRATEGY - FIL 97% + AR 76% + ICP 71%!
+# ============================================================================
+
+STORAGE_COMPUTE_STRATEGY = TradingStrategy(
+    name="STORAGE & COMPUTE - FIL 97% + AR 76% + ICP 71% Alpha - Decentralized Storage!",
+    entry_rules="FIL +97% alpha (65.1% WR), AR +76% alpha (64.3% WR), ICP +71% alpha (65.8% WR)",
+    symbols=["FIL-USD", "AR-USD", "ICP-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.145.0 OG_FORKS_STRATEGY - BCH 27% + ETC 63%!
+# ============================================================================
+
+OG_FORKS_STRATEGY = TradingStrategy(
+    name="OG FORKS - BCH 27% + ETC 63% Alpha - Classic Bitcoin & Ethereum Forks!",
+    entry_rules="BCH +27% alpha (64.5% WR), ETC +63% alpha (64.0% WR) - OG crypto forks still profitable!",
+    symbols=["BCH-USD", "ETC-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
+
+# ============================================================================
+# v2.146.0 L1_SMART_STRATEGY - ALGO 74% + NEAR 93% + XTZ 59% + EGLD 78%!
+# ============================================================================
+
+L1_SMART_STRATEGY = TradingStrategy(
+    name="L1 SMART CONTRACTS - NEAR 93% + EGLD 78% + ALGO 74% + XTZ 59% Alpha!",
+    entry_rules="NEAR +93% alpha (65.8% WR), EGLD +78% alpha (64.0% WR), ALGO +74% alpha (65.3% WR), XTZ +59% alpha (64.6% WR)",
+    symbols=["NEAR-USD", "EGLD-USD", "ALGO-USD", "XTZ-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.147.0 IOT_SCALABILITY_STRATEGY - IOTA 84% + ZIL 84% + ROSE 83%!
+# ============================================================================
+
+IOT_SCALABILITY_STRATEGY = TradingStrategy(
+    name="IOT & SCALABILITY - IOTA 84% + ZIL 84% + ROSE 83% Alpha - 80%+ Trio!",
+    entry_rules="IOTA +84% alpha (65.7% WR), ZIL +84% alpha (65.1% WR), ROSE +83% alpha (64.9% WR)",
+    symbols=["IOTA-USD", "ZIL-USD", "ROSE-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
+# v2.148.0 DEFI_INFRA_STRATEGY - RUNE 77% + LRC 68% + BAT 52% + QNT 52%!
+# ============================================================================
+
+DEFI_INFRA_STRATEGY = TradingStrategy(
+    name="DEFI INFRASTRUCTURE - RUNE 77% + LRC 68% + QNT 52% + BAT 52% Alpha!",
+    entry_rules="RUNE +77% alpha (65.8% WR), LRC +68% alpha (65.7% WR), QNT +52% alpha (64.7% WR), BAT +52% alpha (66.4% WR)",
+    symbols=["RUNE-USD", "LRC-USD", "QNT-USD", "BAT-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+
+# ============================================================================
 # Main Entry Point
 # ============================================================================
 
