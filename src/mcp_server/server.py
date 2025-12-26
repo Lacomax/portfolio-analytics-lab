@@ -2,7 +2,7 @@
 """
 Trading MCP Server
 ==================
-Model Context Protocol server with 34 efficient trading tools.
+Model Context Protocol server with 36 efficient trading tools.
 
 Inspired by Claude_Prophet's architecture for autonomous trading.
 
@@ -66,6 +66,8 @@ from src.calendar import EventCalendar, EventType, EventImpact, CalendarConfig
 from src.stress import StressTester, StressTestConfig, HistoricalScenario, HypotheticalScenario
 from src.pairs import PairTrader, PairConfig, SignalType
 from src.news import NewsAnalyzer, MarketIntelligence
+from src.signals import UnifiedSignalScorer, TradingSignal
+from src.market_data import LiveMarketFetcher
 
 logger = logging.getLogger(__name__)
 
@@ -1085,6 +1087,49 @@ class TradingMCPServer:
                             "type": "array",
                             "items": {"type": "string"},
                             "description": "Specific symbols to analyze (optional - defaults to market-wide)"
+                        }
+                    },
+                    "required": []
+                }
+            },
+            # =====================================================================
+            # TOOL 35: get_live_signal - Real-time unified signal from live data
+            # =====================================================================
+            {
+                "name": "get_live_signal",
+                "description": "Get real-time trading signal using live market data from Yahoo Finance. Returns a unified score (-100 to +100) combining trend, momentum, volatility, volume, and mean-reversion analysis. Includes entry, stop-loss, and target prices with risk/reward ratio. More reliable than the ensemble system.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "Symbol to analyze (e.g., 'SPY', 'AAPL')"
+                        },
+                        "interval": {
+                            "type": "string",
+                            "enum": ["5m", "15m", "1h", "1d"],
+                            "description": "Bar interval for analysis (default: 5m)",
+                            "default": "5m"
+                        }
+                    },
+                    "required": ["symbol"]
+                }
+            },
+            {
+                "name": "scan_live_market",
+                "description": "Scan multiple symbols for trading opportunities using real-time data. Returns ranked list of signals sorted by absolute score. Use this to find the best current opportunities.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "symbols": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Symbols to scan (default: SPY, QQQ, AAPL, MSFT, NVDA, TSLA, AMD, META)"
+                        },
+                        "min_score": {
+                            "type": "number",
+                            "description": "Minimum absolute score to include (default: 15)",
+                            "default": 15
                         }
                     },
                     "required": []
@@ -5805,6 +5850,161 @@ class TradingMCPServer:
             }
 
     # =========================================================================
+    # TOOL 35: get_live_signal - Real-time unified signal from live data
+    # =========================================================================
+
+    async def get_live_signal(
+        self,
+        symbol: str,
+        interval: str = "5m"
+    ) -> Dict:
+        """
+        Get real-time trading signal using live market data.
+
+        Uses Yahoo Finance for real-time data and UnifiedSignalScorer
+        for comprehensive technical analysis.
+
+        Args:
+            symbol: Stock symbol (e.g., 'SPY', 'AAPL')
+            interval: Bar interval ('5m', '15m', '1h', '1d')
+
+        Returns:
+            Dict with score, direction, entry, stop, target, risk/reward
+        """
+        try:
+            # Initialize fetcher and scorer (lazy initialization)
+            if not hasattr(self, '_live_fetcher'):
+                self._live_fetcher = LiveMarketFetcher(cache_seconds=60)
+            if not hasattr(self, '_unified_scorer'):
+                self._unified_scorer = UnifiedSignalScorer()
+
+            # Fetch real-time data
+            df = self._live_fetcher.get_intraday_data(
+                symbol.upper(),
+                interval=interval,
+                days=5
+            )
+
+            if df.empty or len(df) < 100:
+                return {
+                    "symbol": symbol.upper(),
+                    "error": "Insufficient data",
+                    "recommendation": "Unable to analyze - try a different symbol"
+                }
+
+            # Generate signal
+            signal = self._unified_scorer.generate_signal(df, symbol.upper())
+
+            return {
+                "symbol": signal.symbol,
+                "score": round(signal.score, 1),
+                "direction": signal.direction,
+                "confidence": round(signal.confidence * 100, 1),
+                "entry_quality": signal.entry_quality,
+                "price": round(signal.price, 2),
+                "stop_loss": round(signal.stop_loss, 2),
+                "target": round(signal.target, 2),
+                "risk_reward": round(signal.risk_reward, 2),
+                "components": {k: round(v, 1) for k, v in signal.components.items()},
+                "recommendation": signal.recommendation,
+                "timestamp": datetime.now().isoformat(),
+                "interval": interval
+            }
+
+        except Exception as e:
+            logger.error(f"Error in get_live_signal: {e}")
+            return {
+                "symbol": symbol.upper(),
+                "error": str(e),
+                "recommendation": "Error fetching data - check symbol and try again"
+            }
+
+    # =========================================================================
+    # TOOL 36: scan_live_market - Scan multiple symbols for opportunities
+    # =========================================================================
+
+    async def scan_live_market(
+        self,
+        symbols: List[str] = None,
+        min_score: float = 15.0
+    ) -> Dict:
+        """
+        Scan multiple symbols for trading opportunities using live data.
+
+        Args:
+            symbols: List of symbols to scan (default: major stocks/ETFs)
+            min_score: Minimum absolute score to include
+
+        Returns:
+            Dict with ranked signals and summary
+        """
+        try:
+            # Initialize fetcher and scorer (lazy initialization)
+            if not hasattr(self, '_live_fetcher'):
+                self._live_fetcher = LiveMarketFetcher(cache_seconds=60)
+            if not hasattr(self, '_unified_scorer'):
+                self._unified_scorer = UnifiedSignalScorer()
+
+            # Default symbols
+            if symbols is None or len(symbols) == 0:
+                symbols = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMD', 'META']
+
+            signals = []
+            for symbol in symbols:
+                try:
+                    df = self._live_fetcher.get_intraday_data(
+                        symbol.upper(),
+                        interval='5m',
+                        days=5
+                    )
+                    if len(df) >= 100:
+                        signal = self._unified_scorer.generate_signal(df, symbol.upper())
+                        if abs(signal.score) >= min_score:
+                            signals.append({
+                                "symbol": signal.symbol,
+                                "score": round(signal.score, 1),
+                                "direction": signal.direction,
+                                "confidence": round(signal.confidence * 100, 1),
+                                "entry_quality": signal.entry_quality,
+                                "price": round(signal.price, 2),
+                                "stop": round(signal.stop_loss, 2),
+                                "target": round(signal.target, 2),
+                                "risk_reward": round(signal.risk_reward, 2),
+                                "recommendation": signal.recommendation
+                            })
+                except Exception as e:
+                    logger.warning(f"Error scanning {symbol}: {e}")
+
+            # Sort by absolute score
+            signals.sort(key=lambda x: abs(x["score"]), reverse=True)
+
+            # Separate by direction
+            longs = [s for s in signals if 'LONG' in s['direction']]
+            shorts = [s for s in signals if 'SHORT' in s['direction']]
+
+            return {
+                "timestamp": datetime.now().isoformat(),
+                "symbols_scanned": len(symbols),
+                "signals_found": len(signals),
+                "signals": signals[:10],  # Top 10
+                "summary": {
+                    "bullish_count": len(longs),
+                    "bearish_count": len(shorts),
+                    "best_long": longs[0] if longs else None,
+                    "best_short": shorts[0] if shorts else None
+                },
+                "min_score_used": min_score
+            }
+
+        except Exception as e:
+            logger.error(f"Error in scan_live_market: {e}")
+            return {
+                "timestamp": datetime.now().isoformat(),
+                "error": str(e),
+                "signals": []
+            }
+
+    # =========================================================================
     # Session Management
     # =========================================================================
 
@@ -5927,7 +6127,10 @@ class TradingMCPServer:
             # Pair trading
             "get_pair_analysis": self.get_pair_analysis,
             # News intelligence
-            "get_news_intelligence": self.get_news_intelligence
+            "get_news_intelligence": self.get_news_intelligence,
+            # Live data tools (real-time from Yahoo Finance)
+            "get_live_signal": self.get_live_signal,
+            "scan_live_market": self.scan_live_market
         }
 
         if tool_name not in tool_map:

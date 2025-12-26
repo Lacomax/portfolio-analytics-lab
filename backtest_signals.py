@@ -1,0 +1,722 @@
+#!/usr/bin/env python3
+"""
+Unified Signal Scorer Backtester
+================================
+Backtests the unified signal scorer against historical data to validate
+whether following its signals would have been profitable.
+
+Features:
+- Uses historical data from Yahoo Finance
+- Simulates trades based on signal direction and score
+- Tracks P&L, win rate, max drawdown, Sharpe ratio
+- Compares against buy-and-hold benchmark
+- Provides detailed trade log
+
+Usage:
+    python backtest_signals.py                    # Backtest SPY last 60 days
+    python backtest_signals.py --symbol AAPL      # Backtest specific symbol
+    python backtest_signals.py --days 120         # Longer backtest period
+    python backtest_signals.py --score-threshold 30  # Higher signal threshold
+"""
+
+import argparse
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from dataclasses import dataclass, field
+from typing import List, Dict, Optional, Tuple
+import numpy as np
+import pandas as pd
+import yfinance as yf
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from src.signals.unified_scorer import UnifiedSignalScorer
+
+
+@dataclass
+class Trade:
+    """Record of a single trade"""
+    entry_time: datetime
+    exit_time: Optional[datetime]
+    symbol: str
+    direction: str  # LONG or SHORT
+    entry_price: float
+    exit_price: Optional[float]
+    stop_loss: float
+    target: float
+    score: float
+    pnl: float = 0.0
+    pnl_pct: float = 0.0
+    exit_reason: str = ""  # TARGET, STOP, SIGNAL, TIME, TRAIL
+    bars_held: int = 0
+    high_water: float = 0.0  # Highest price (for longs) during trade
+    low_water: float = 0.0   # Lowest price (for shorts) during trade
+    trailing_stop: float = 0.0  # Current trailing stop level
+
+
+@dataclass
+class BacktestResult:
+    """Results from a backtest run"""
+    symbol: str
+    start_date: str
+    end_date: str
+    total_trades: int
+    winning_trades: int
+    losing_trades: int
+    win_rate: float
+    avg_win: float
+    avg_loss: float
+    profit_factor: float
+    total_return: float
+    max_drawdown: float
+    sharpe_ratio: float
+    buy_hold_return: float
+    trades: List[Trade] = field(default_factory=list)
+    equity_curve: List[float] = field(default_factory=list)
+
+    def to_dict(self) -> Dict:
+        return {
+            "symbol": self.symbol,
+            "period": f"{self.start_date} to {self.end_date}",
+            "total_trades": self.total_trades,
+            "win_rate": f"{self.win_rate:.1%}",
+            "avg_win": f"{self.avg_win:.2%}",
+            "avg_loss": f"{self.avg_loss:.2%}",
+            "profit_factor": f"{self.profit_factor:.2f}",
+            "total_return": f"{self.total_return:.2%}",
+            "max_drawdown": f"{self.max_drawdown:.2%}",
+            "sharpe_ratio": f"{self.sharpe_ratio:.2f}",
+            "buy_hold_return": f"{self.buy_hold_return:.2%}",
+            "alpha": f"{(self.total_return - self.buy_hold_return):.2%}"
+        }
+
+
+class SignalBacktester:
+    """
+    Backtests the unified signal scorer against historical data.
+    """
+
+    def __init__(
+        self,
+        initial_capital: float = 100000.0,
+        position_size_pct: float = 0.10,  # 10% per trade (base)
+        score_threshold: float = 25.0,  # Minimum score for trade
+        max_bars_held: int = 20,  # Max bars before exit
+        allow_shorts: bool = True,
+        trend_mode: bool = False,  # Trend-following mode: no fixed targets
+        adaptive_sizing: bool = False  # Scale position size with score
+    ):
+        self.initial_capital = initial_capital
+        self.position_size_pct = position_size_pct
+        self.score_threshold = score_threshold
+        self.max_bars_held = max_bars_held
+        self.allow_shorts = allow_shorts
+        self.trend_mode = trend_mode
+        self.adaptive_sizing = adaptive_sizing
+
+        self.scorer = UnifiedSignalScorer()
+
+    def get_position_size(self, score: float) -> float:
+        """Calculate position size based on signal score strength."""
+        if not self.adaptive_sizing:
+            return self.position_size_pct
+
+        abs_score = abs(score)
+        if abs_score >= 60:
+            return self.position_size_pct * 2.0  # 2x for very strong signals
+        elif abs_score >= 40:
+            return self.position_size_pct * 1.5  # 1.5x for strong signals
+        else:
+            return self.position_size_pct  # Base size for moderate signals
+
+    def fetch_historical_data(
+        self,
+        symbol: str,
+        days: int = 60,
+        interval: str = "5m"
+    ) -> pd.DataFrame:
+        """Fetch historical data from Yahoo Finance"""
+        print(f"Fetching {days} days of {interval} data for {symbol}...")
+
+        ticker = yf.Ticker(symbol)
+
+        # For intraday, yfinance limits the period
+        if interval in ['1m', '2m']:
+            period = f"{min(days, 7)}d"
+        elif interval in ['5m', '15m', '30m']:
+            period = f"{min(days, 60)}d"
+        else:
+            period = f"{days}d"
+
+        df = ticker.history(period=period, interval=interval)
+
+        if df.empty:
+            raise ValueError(f"No data returned for {symbol}")
+
+        # Normalize column names
+        df = df.rename(columns={
+            'Open': 'open',
+            'High': 'high',
+            'Low': 'low',
+            'Close': 'close',
+            'Volume': 'volume'
+        })
+
+        df = df[['open', 'high', 'low', 'close', 'volume']].copy()
+        df = df.reset_index(drop=True)
+
+        print(f"Fetched {len(df)} bars from {df.index[0]} to {df.index[-1]}")
+
+        return df
+
+    def run_backtest(
+        self,
+        symbol: str,
+        days: int = 60,
+        interval: str = "5m"
+    ) -> BacktestResult:
+        """
+        Run backtest on historical data.
+
+        Args:
+            symbol: Stock symbol
+            days: Number of days of history
+            interval: Bar interval
+
+        Returns:
+            BacktestResult with performance metrics
+        """
+        # Fetch data
+        df = self.fetch_historical_data(symbol, days, interval)
+
+        if len(df) < 200:
+            raise ValueError(f"Not enough data. Need at least 200 bars, got {len(df)}")
+
+        # Initialize
+        capital = self.initial_capital
+        equity_curve = [capital]
+        trades: List[Trade] = []
+        current_trade: Optional[Trade] = None
+        lookback = 150  # Need this many bars for indicator calculation
+
+        print(f"\nRunning backtest with score threshold: {self.score_threshold}")
+        print(f"Position size: {self.position_size_pct:.0%} of capital")
+        if self.adaptive_sizing:
+            print("Adaptive sizing: ON (1.5x at score>40, 2x at score>60)")
+        if self.trend_mode:
+            print("Mode: TREND-FOLLOWING (no fixed targets, exit on momentum fade)")
+
+        # Walk through data
+        for i in range(lookback, len(df)):
+            # Get signal at this point (using only data up to now)
+            window = df.iloc[max(0, i - lookback):i + 1].reset_index(drop=True)
+            signal = self.scorer.generate_signal(window, symbol)
+
+            current_price = df.iloc[i]['close']
+
+            # If we have an open trade, check for exit
+            if current_trade is not None:
+                current_trade.bars_held += 1
+
+                # Update high/low watermarks
+                if current_trade.direction == "LONG":
+                    if current_price > current_trade.high_water:
+                        current_trade.high_water = current_price
+                        # Trail stop: once we're up 0.05%, trail at 50% of gains
+                        profit_pct = (current_price - current_trade.entry_price) / current_trade.entry_price
+                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
+                            # Lock in 50% of the gain (tighter trail)
+                            new_trailing = current_trade.entry_price + (current_price - current_trade.entry_price) * 0.5
+                            current_trade.trailing_stop = max(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
+                else:  # SHORT
+                    if current_price < current_trade.low_water or current_trade.low_water == 0:
+                        current_trade.low_water = current_price
+                        profit_pct = (current_trade.entry_price - current_price) / current_trade.entry_price
+                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
+                            new_trailing = current_trade.entry_price - (current_trade.entry_price - current_price) * 0.5
+                            if current_trade.trailing_stop > 0:
+                                current_trade.trailing_stop = min(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
+                            else:
+                                current_trade.trailing_stop = min(new_trailing, current_trade.stop_loss)
+
+                # Check stop loss (initial or trailing)
+                effective_stop = current_trade.trailing_stop if current_trade.trailing_stop > 0 else current_trade.stop_loss
+
+                if current_trade.direction == "LONG":
+                    if current_price <= current_trade.stop_loss:
+                        current_trade.exit_price = current_trade.stop_loss
+                        current_trade.exit_reason = "STOP"
+                    elif current_trade.trailing_stop > 0 and current_price <= current_trade.trailing_stop:
+                        current_trade.exit_price = current_trade.trailing_stop
+                        current_trade.exit_reason = "TRAIL"
+                    elif not self.trend_mode and current_price >= current_trade.target:
+                        current_trade.exit_price = current_trade.target
+                        current_trade.exit_reason = "TARGET"
+                    elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "TIME"
+                    # Check for reversal signal - in trend mode, exit on weak reversal
+                    elif signal.score < -self.score_threshold and self.allow_shorts:
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "SIGNAL"
+                    elif self.trend_mode and signal.score < 0:  # Trend mode: exit when momentum fades
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "MOMENTUM"
+                else:  # SHORT
+                    if current_price >= current_trade.stop_loss:
+                        current_trade.exit_price = current_trade.stop_loss
+                        current_trade.exit_reason = "STOP"
+                    elif current_trade.trailing_stop > 0 and current_price >= current_trade.trailing_stop:
+                        current_trade.exit_price = current_trade.trailing_stop
+                        current_trade.exit_reason = "TRAIL"
+                    elif not self.trend_mode and current_price <= current_trade.target:
+                        current_trade.exit_price = current_trade.target
+                        current_trade.exit_reason = "TARGET"
+                    elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "TIME"
+                    # Check for reversal signal - in trend mode, exit on weak reversal
+                    elif signal.score > self.score_threshold:
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "SIGNAL"
+                    elif self.trend_mode and signal.score > 0:  # Trend mode: exit when momentum fades
+                        current_trade.exit_price = current_price
+                        current_trade.exit_reason = "MOMENTUM"
+
+                # Close trade if exit triggered
+                if current_trade.exit_price is not None:
+                    current_trade.exit_time = datetime.now()
+
+                    if current_trade.direction == "LONG":
+                        current_trade.pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
+                    else:
+                        current_trade.pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+
+                    # Use adaptive sizing based on entry score
+                    pos_size = self.get_position_size(current_trade.score)
+                    position_value = capital * pos_size
+                    current_trade.pnl = position_value * current_trade.pnl_pct
+                    capital += current_trade.pnl
+
+                    trades.append(current_trade)
+                    current_trade = None
+
+            # Open new trade if no position and signal is strong enough
+            if current_trade is None:
+                if signal.score >= self.score_threshold and signal.entry_quality in ['EXCELLENT', 'GOOD']:
+                    current_trade = Trade(
+                        entry_time=datetime.now(),
+                        exit_time=None,
+                        symbol=symbol,
+                        direction="LONG",
+                        entry_price=current_price,
+                        exit_price=None,
+                        stop_loss=signal.stop_loss,
+                        target=signal.target,
+                        score=signal.score,
+                        high_water=current_price,  # Initialize watermark
+                        low_water=current_price
+                    )
+                elif signal.score <= -self.score_threshold and signal.entry_quality in ['EXCELLENT', 'GOOD'] and self.allow_shorts:
+                    current_trade = Trade(
+                        entry_time=datetime.now(),
+                        exit_time=None,
+                        symbol=symbol,
+                        direction="SHORT",
+                        entry_price=current_price,
+                        exit_price=None,
+                        stop_loss=signal.stop_loss,
+                        target=signal.target,
+                        score=signal.score,
+                        high_water=current_price,  # Initialize watermark
+                        low_water=current_price
+                    )
+
+            equity_curve.append(capital)
+
+        # Close any remaining trade at last price
+        if current_trade is not None:
+            current_trade.exit_price = df.iloc[-1]['close']
+            current_trade.exit_time = datetime.now()
+            current_trade.exit_reason = "END"
+
+            if current_trade.direction == "LONG":
+                current_trade.pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
+            else:
+                current_trade.pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+
+            position_value = capital * self.position_size_pct
+            current_trade.pnl = position_value * current_trade.pnl_pct
+            capital += current_trade.pnl
+            trades.append(current_trade)
+            equity_curve.append(capital)
+
+        # Calculate metrics
+        return self._calculate_metrics(symbol, df, trades, equity_curve)
+
+    def _calculate_metrics(
+        self,
+        symbol: str,
+        df: pd.DataFrame,
+        trades: List[Trade],
+        equity_curve: List[float]
+    ) -> BacktestResult:
+        """Calculate performance metrics"""
+
+        if not trades:
+            return BacktestResult(
+                symbol=symbol,
+                start_date="N/A",
+                end_date="N/A",
+                total_trades=0,
+                winning_trades=0,
+                losing_trades=0,
+                win_rate=0,
+                avg_win=0,
+                avg_loss=0,
+                profit_factor=0,
+                total_return=0,
+                max_drawdown=0,
+                sharpe_ratio=0,
+                buy_hold_return=0,
+                trades=[],
+                equity_curve=equity_curve
+            )
+
+        # Basic counts
+        winning_trades = [t for t in trades if t.pnl > 0]
+        losing_trades = [t for t in trades if t.pnl <= 0]
+
+        win_rate = len(winning_trades) / len(trades) if trades else 0
+
+        # Average win/loss
+        avg_win = np.mean([t.pnl_pct for t in winning_trades]) if winning_trades else 0
+        avg_loss = np.mean([abs(t.pnl_pct) for t in losing_trades]) if losing_trades else 0
+
+        # Profit factor
+        gross_profit = sum(t.pnl for t in winning_trades)
+        gross_loss = abs(sum(t.pnl for t in losing_trades))
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+
+        # Total return
+        total_return = (equity_curve[-1] - self.initial_capital) / self.initial_capital
+
+        # Max drawdown
+        peak = equity_curve[0]
+        max_dd = 0
+        for eq in equity_curve:
+            if eq > peak:
+                peak = eq
+            dd = (peak - eq) / peak
+            if dd > max_dd:
+                max_dd = dd
+
+        # Sharpe ratio (simplified - daily returns)
+        returns = np.diff(equity_curve) / equity_curve[:-1]
+        sharpe = np.mean(returns) / np.std(returns) * np.sqrt(252 * 78) if np.std(returns) > 0 else 0  # Annualized for 5min bars
+
+        # Buy and hold return
+        buy_hold_return = (df.iloc[-1]['close'] - df.iloc[0]['close']) / df.iloc[0]['close']
+
+        return BacktestResult(
+            symbol=symbol,
+            start_date=str(df.index[0]) if hasattr(df.index[0], 'strftime') else "start",
+            end_date=str(df.index[-1]) if hasattr(df.index[-1], 'strftime') else "end",
+            total_trades=len(trades),
+            winning_trades=len(winning_trades),
+            losing_trades=len(losing_trades),
+            win_rate=win_rate,
+            avg_win=avg_win,
+            avg_loss=avg_loss,
+            profit_factor=profit_factor,
+            total_return=total_return,
+            max_drawdown=max_dd,
+            sharpe_ratio=sharpe,
+            buy_hold_return=buy_hold_return,
+            trades=trades,
+            equity_curve=equity_curve
+        )
+
+    def run_portfolio_backtest(
+        self,
+        symbols: List[str],
+        days: int = 60,
+        interval: str = "5m"
+    ) -> Dict:
+        """
+        Run backtest across multiple symbols as a portfolio.
+
+        Returns combined portfolio metrics.
+        """
+        results = {}
+        all_trades = []
+        total_pnl = 0.0
+
+        for symbol in symbols:
+            try:
+                result = self.run_backtest(symbol, days, interval)
+                results[symbol] = result
+                all_trades.extend(result.trades)
+                total_pnl += self.initial_capital * result.total_return
+            except Exception as e:
+                print(f"Error backtesting {symbol}: {e}")
+                continue
+
+        # Calculate portfolio metrics
+        if not results:
+            return {"error": "No successful backtests"}
+
+        total_return = total_pnl / (self.initial_capital * len(results))
+        avg_win_rate = np.mean([r.win_rate for r in results.values()])
+        avg_profit_factor = np.mean([r.profit_factor for r in results.values()])
+        avg_sharpe = np.mean([r.sharpe_ratio for r in results.values()])
+
+        # Calculate equal-weighted buy-and-hold for comparison
+        avg_buy_hold = np.mean([r.buy_hold_return for r in results.values()])
+
+        return {
+            "symbols": symbols,
+            "num_symbols": len(results),
+            "total_trades": len(all_trades),
+            "avg_trades_per_symbol": len(all_trades) / len(results),
+            "portfolio_return": total_return,
+            "avg_win_rate": avg_win_rate,
+            "avg_profit_factor": avg_profit_factor,
+            "avg_sharpe": avg_sharpe,
+            "equal_weight_buy_hold": avg_buy_hold,
+            "alpha": total_return - avg_buy_hold,
+            "individual_results": results
+        }
+
+
+def print_results(result: BacktestResult):
+    """Print formatted backtest results"""
+    print("\n" + "=" * 70)
+    print(f"BACKTEST RESULTS - {result.symbol}")
+    print("=" * 70)
+
+    print(f"\nPeriod: {result.start_date} to {result.end_date}")
+    print(f"Total Trades: {result.total_trades}")
+
+    if result.total_trades == 0:
+        print("\nNo trades were generated. Try lowering the score threshold.")
+        return
+
+    print(f"\n{'='*40}")
+    print("PERFORMANCE METRICS")
+    print(f"{'='*40}")
+
+    print(f"\n  Win Rate:       {result.win_rate:.1%} ({result.winning_trades}W / {result.losing_trades}L)")
+    print(f"  Avg Win:        {result.avg_win:.2%}")
+    print(f"  Avg Loss:       {result.avg_loss:.2%}")
+    print(f"  Profit Factor:  {result.profit_factor:.2f}")
+
+    print(f"\n  Total Return:   {result.total_return:+.2%}")
+    print(f"  Max Drawdown:   {result.max_drawdown:.2%}")
+    print(f"  Sharpe Ratio:   {result.sharpe_ratio:.2f}")
+
+    print(f"\n  Buy & Hold:     {result.buy_hold_return:+.2%}")
+    alpha = result.total_return - result.buy_hold_return
+    print(f"  Alpha:          {alpha:+.2%}")
+
+    # Verdict
+    print(f"\n{'='*40}")
+    print("VERDICT")
+    print(f"{'='*40}")
+
+    if result.total_return > 0 and result.total_return > result.buy_hold_return:
+        print("\n  PROFITABLE - Strategy beats buy-and-hold!")
+    elif result.total_return > 0:
+        print("\n  PROFITABLE - But underperforms buy-and-hold")
+    else:
+        print("\n  UNPROFITABLE - Strategy needs improvement")
+
+    if result.win_rate >= 0.55:
+        print(f"  Good win rate: {result.win_rate:.1%}")
+    else:
+        print(f"  Win rate needs improvement: {result.win_rate:.1%}")
+
+    if result.profit_factor >= 1.5:
+        print(f"  Strong profit factor: {result.profit_factor:.2f}")
+    elif result.profit_factor >= 1.0:
+        print(f"  Marginal profit factor: {result.profit_factor:.2f}")
+    else:
+        print(f"  Negative expectancy: {result.profit_factor:.2f}")
+
+    # Trade details
+    if result.trades:
+        print(f"\n{'='*40}")
+        print("RECENT TRADES (last 10)")
+        print(f"{'='*40}")
+        print(f"\n{'Dir':<6} {'Entry':>10} {'Exit':>10} {'P&L':>8} {'Reason':<8} {'Bars':<5}")
+        print("-" * 55)
+
+        for t in result.trades[-10:]:
+            pnl_str = f"{t.pnl_pct:+.2%}"
+            exit_price = t.exit_price if t.exit_price else t.entry_price
+            print(f"{t.direction:<6} ${t.entry_price:>9.2f} ${exit_price:>9.2f} {pnl_str:>8} {t.exit_reason:<8} {t.bars_held:<5}")
+
+    print("\n" + "=" * 70)
+
+
+def print_portfolio_results(portfolio: Dict):
+    """Print formatted portfolio backtest results"""
+    print("\n" + "=" * 70)
+    print("PORTFOLIO BACKTEST RESULTS")
+    print("=" * 70)
+
+    if "error" in portfolio:
+        print(f"\nError: {portfolio['error']}")
+        return
+
+    print(f"\nSymbols: {', '.join(portfolio['symbols'])}")
+    print(f"Total Trades: {portfolio['total_trades']}")
+    print(f"Avg Trades per Symbol: {portfolio['avg_trades_per_symbol']:.0f}")
+
+    print(f"\n{'='*40}")
+    print("PORTFOLIO METRICS")
+    print(f"{'='*40}")
+
+    print(f"\n  Portfolio Return:  {portfolio['portfolio_return']:+.2%}")
+    print(f"  Buy & Hold (avg):  {portfolio['equal_weight_buy_hold']:+.2%}")
+    print(f"  Alpha:             {portfolio['alpha']:+.2%}")
+
+    print(f"\n  Avg Win Rate:      {portfolio['avg_win_rate']:.1%}")
+    print(f"  Avg Profit Factor: {portfolio['avg_profit_factor']:.2f}")
+    print(f"  Avg Sharpe Ratio:  {portfolio['avg_sharpe']:.2f}")
+
+    # Individual symbol breakdown
+    print(f"\n{'='*40}")
+    print("INDIVIDUAL SYMBOL BREAKDOWN")
+    print(f"{'='*40}")
+    print(f"\n{'Symbol':<8} {'Return':>10} {'B&H':>10} {'Alpha':>10} {'WinRate':>8}")
+    print("-" * 50)
+
+    for symbol, result in portfolio['individual_results'].items():
+        alpha = result.total_return - result.buy_hold_return
+        print(f"{symbol:<8} {result.total_return:>+9.2%} {result.buy_hold_return:>+9.2%} {alpha:>+9.2%} {result.win_rate:>7.1%}")
+
+    # Verdict
+    print(f"\n{'='*40}")
+    print("VERDICT")
+    print(f"{'='*40}")
+
+    if portfolio['alpha'] > 0:
+        print(f"\n  PORTFOLIO BEATS BUY-AND-HOLD by {portfolio['alpha']:+.2%}")
+    else:
+        print(f"\n  Portfolio underperforms by {portfolio['alpha']:.2%}")
+
+    print("\n" + "=" * 70)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Backtest the unified signal scorer",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python backtest_signals.py                      # Backtest SPY
+  python backtest_signals.py --symbol AAPL        # Backtest specific symbol
+  python backtest_signals.py --days 120           # Longer period
+  python backtest_signals.py --score-threshold 30 # Higher threshold
+  python backtest_signals.py --no-shorts          # Long only
+        """
+    )
+
+    parser.add_argument(
+        '--symbol', '-s',
+        type=str,
+        default='SPY',
+        help='Symbol to backtest (default: SPY)'
+    )
+    parser.add_argument(
+        '--days', '-d',
+        type=int,
+        default=60,
+        help='Number of days of history (default: 60)'
+    )
+    parser.add_argument(
+        '--interval', '-i',
+        type=str,
+        default='5m',
+        help='Bar interval (default: 5m)'
+    )
+    parser.add_argument(
+        '--score-threshold', '-t',
+        type=float,
+        default=25.0,
+        help='Minimum score for trade entry (default: 25)'
+    )
+    parser.add_argument(
+        '--position-size', '-p',
+        type=float,
+        default=0.10,
+        help='Position size as fraction of capital (default: 0.10)'
+    )
+    parser.add_argument(
+        '--no-shorts',
+        action='store_true',
+        help='Disable short selling'
+    )
+    parser.add_argument(
+        '--capital', '-c',
+        type=float,
+        default=100000.0,
+        help='Initial capital (default: 100000)'
+    )
+    parser.add_argument(
+        '--trend-mode',
+        action='store_true',
+        help='Trend-following mode: no fixed targets, exit on momentum fade'
+    )
+    parser.add_argument(
+        '--adaptive-sizing',
+        action='store_true',
+        help='Scale position size based on signal strength (2x for score>60)'
+    )
+    parser.add_argument(
+        '--portfolio',
+        nargs='+',
+        type=str,
+        help='Run portfolio backtest on multiple symbols (e.g., --portfolio SPY QQQ TSLA)'
+    )
+
+    args = parser.parse_args()
+
+    # Run backtest
+    backtester = SignalBacktester(
+        initial_capital=args.capital,
+        position_size_pct=args.position_size,
+        score_threshold=args.score_threshold,
+        allow_shorts=not args.no_shorts,
+        trend_mode=args.trend_mode,
+        adaptive_sizing=args.adaptive_sizing
+    )
+
+    try:
+        if args.portfolio:
+            # Portfolio backtest
+            symbols = [s.upper() for s in args.portfolio]
+            portfolio_result = backtester.run_portfolio_backtest(
+                symbols=symbols,
+                days=args.days,
+                interval=args.interval
+            )
+            print_portfolio_results(portfolio_result)
+        else:
+            # Single symbol backtest
+            result = backtester.run_backtest(
+                symbol=args.symbol.upper(),
+                days=args.days,
+                interval=args.interval
+            )
+            print_results(result)
+
+    except Exception as e:
+        print(f"\nError: {e}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

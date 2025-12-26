@@ -1,0 +1,750 @@
+#!/usr/bin/env python3
+"""
+Unified Signal Scorer
+=====================
+A practical, unified scoring system that generates actionable trading signals
+from real market data. Unlike the individual strategies that only fire on
+crossovers, this system continuously evaluates market conditions and provides
+a composite score.
+
+Scoring Components:
+1. Trend Strength (30%) - EMA alignment, ADX, price position
+2. Momentum (25%) - RSI, MACD histogram, rate of change
+3. Volatility Context (15%) - ATR percentile, Bollinger position
+4. Volume Confirmation (15%) - Volume trend, OBV
+5. Mean Reversion (15%) - Distance from MA, Bollinger bands
+
+Output:
+- Score: -100 to +100 (negative = bearish, positive = bullish)
+- Confidence: 0-100%
+- Signal: STRONG_LONG, LONG, NEUTRAL, SHORT, STRONG_SHORT
+- Entry Quality: EXCELLENT, GOOD, FAIR, POOR
+"""
+
+import pandas as pd
+import numpy as np
+from typing import Dict, Optional, Tuple, List
+from dataclasses import dataclass
+from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TradingSignal:
+    """Unified trading signal with all relevant data"""
+    symbol: str
+    score: float  # -100 to +100
+    confidence: float  # 0 to 1
+    direction: str  # STRONG_LONG, LONG, NEUTRAL, SHORT, STRONG_SHORT
+    entry_quality: str  # EXCELLENT, GOOD, FAIR, POOR
+    recommendation: str
+    components: Dict[str, float]  # Individual component scores
+    price: float
+    stop_loss: float
+    target: float
+    risk_reward: float
+    timestamp: datetime
+
+    def to_dict(self) -> Dict:
+        return {
+            "symbol": self.symbol,
+            "score": round(self.score, 1),
+            "confidence": round(self.confidence * 100, 1),
+            "direction": self.direction,
+            "entry_quality": self.entry_quality,
+            "recommendation": self.recommendation,
+            "price": round(self.price, 2),
+            "stop_loss": round(self.stop_loss, 2),
+            "target": round(self.target, 2),
+            "risk_reward": round(self.risk_reward, 2),
+            "components": {k: round(v, 1) for k, v in self.components.items()}
+        }
+
+
+class UnifiedSignalScorer:
+    """
+    Generates unified trading signals by combining multiple technical factors.
+
+    This is designed for practical trading:
+    - Works with any timeframe data
+    - Provides continuous signals (not just crossovers)
+    - Includes stop/target suggestions
+    - Calculates risk/reward
+    """
+
+    def __init__(
+        self,
+        ema_fast: int = 9,
+        ema_slow: int = 21,
+        ema_trend: int = 50,
+        rsi_period: int = 14,
+        atr_period: int = 14,
+        adx_period: int = 14,
+        bb_period: int = 20,
+        bb_std: float = 2.0
+    ):
+        self.ema_fast = ema_fast
+        self.ema_slow = ema_slow
+        self.ema_trend = ema_trend
+        self.rsi_period = rsi_period
+        self.atr_period = atr_period
+        self.adx_period = adx_period
+        self.bb_period = bb_period
+        self.bb_std = bb_std
+
+    def calculate_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate all required technical indicators"""
+        df = df.copy()
+
+        # EMAs
+        df['ema_fast'] = df['close'].ewm(span=self.ema_fast, adjust=False).mean()
+        df['ema_slow'] = df['close'].ewm(span=self.ema_slow, adjust=False).mean()
+        df['ema_trend'] = df['close'].ewm(span=self.ema_trend, adjust=False).mean()
+
+        # RSI
+        delta = df['close'].diff()
+        gain = (delta.where(delta > 0, 0)).rolling(window=self.rsi_period).mean()
+        loss = (-delta.where(delta < 0, 0)).rolling(window=self.rsi_period).mean()
+        rs = gain / loss
+        df['rsi'] = 100 - (100 / (1 + rs))
+
+        # MACD
+        ema12 = df['close'].ewm(span=12, adjust=False).mean()
+        ema26 = df['close'].ewm(span=26, adjust=False).mean()
+        df['macd'] = ema12 - ema26
+        df['macd_signal'] = df['macd'].ewm(span=9, adjust=False).mean()
+        df['macd_hist'] = df['macd'] - df['macd_signal']
+
+        # ATR
+        high_low = df['high'] - df['low']
+        high_close = np.abs(df['high'] - df['close'].shift())
+        low_close = np.abs(df['low'] - df['close'].shift())
+        tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+        df['atr'] = tr.rolling(window=self.atr_period).mean()
+        df['atr_pct'] = df['atr'] / df['close'] * 100
+
+        # Bollinger Bands
+        df['bb_middle'] = df['close'].rolling(window=self.bb_period).mean()
+        bb_std = df['close'].rolling(window=self.bb_period).std()
+        df['bb_upper'] = df['bb_middle'] + (self.bb_std * bb_std)
+        df['bb_lower'] = df['bb_middle'] - (self.bb_std * bb_std)
+        df['bb_width'] = (df['bb_upper'] - df['bb_lower']) / df['bb_middle']
+
+        # Bollinger position (-1 to +1, where -1 = at lower band, +1 = at upper band)
+        df['bb_position'] = (df['close'] - df['bb_lower']) / (df['bb_upper'] - df['bb_lower']) * 2 - 1
+
+        # ADX (simplified)
+        plus_dm = df['high'].diff()
+        minus_dm = -df['low'].diff()
+        plus_dm = plus_dm.where((plus_dm > minus_dm) & (plus_dm > 0), 0)
+        minus_dm = minus_dm.where((minus_dm > plus_dm) & (minus_dm > 0), 0)
+
+        tr_smooth = tr.rolling(window=self.adx_period).sum()
+        plus_di = 100 * (plus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
+        minus_di = 100 * (minus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
+        dx = 100 * np.abs(plus_di - minus_di) / (plus_di + minus_di)
+        df['adx'] = dx.rolling(window=self.adx_period).mean()
+        df['plus_di'] = plus_di
+        df['minus_di'] = minus_di
+
+        # Rate of Change
+        df['roc_5'] = (df['close'] / df['close'].shift(5) - 1) * 100
+        df['roc_10'] = (df['close'] / df['close'].shift(10) - 1) * 100
+        df['roc_20'] = (df['close'] / df['close'].shift(20) - 1) * 100
+
+        # Volume indicators
+        df['volume_sma'] = df['volume'].rolling(window=20).mean()
+        df['volume_ratio'] = df['volume'] / df['volume_sma']
+
+        # OBV
+        df['obv'] = (np.sign(df['close'].diff()) * df['volume']).cumsum()
+        df['obv_ema'] = df['obv'].ewm(span=20, adjust=False).mean()
+
+        return df
+
+    def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+        """
+        Score trend strength (-100 to +100)
+
+        Bullish when:
+        - Price above EMAs
+        - EMAs aligned (fast > slow > trend)
+        - ADX high with +DI > -DI
+        """
+        row = df.iloc[-1]
+        details = {}
+
+        score = 0
+
+        # EMA alignment (40% of trend score)
+        if row['close'] > row['ema_fast'] > row['ema_slow'] > row['ema_trend']:
+            ema_score = 40
+            details['ema_alignment'] = 'bullish_aligned'
+        elif row['close'] < row['ema_fast'] < row['ema_slow'] < row['ema_trend']:
+            ema_score = -40
+            details['ema_alignment'] = 'bearish_aligned'
+        elif row['close'] > row['ema_trend']:
+            ema_score = 15
+            details['ema_alignment'] = 'above_trend'
+        elif row['close'] < row['ema_trend']:
+            ema_score = -15
+            details['ema_alignment'] = 'below_trend'
+        else:
+            ema_score = 0
+            details['ema_alignment'] = 'mixed'
+
+        score += ema_score
+
+        # ADX strength (30% of trend score)
+        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        di_diff = row['plus_di'] - row['minus_di'] if not np.isnan(row['plus_di']) else 0
+
+        if adx > 25:  # Strong trend
+            adx_score = 30 * np.sign(di_diff) * min(adx / 50, 1)
+        else:
+            adx_score = 10 * np.sign(di_diff) if adx > 15 else 0
+
+        score += adx_score
+        details['adx'] = round(adx, 1)
+        details['di_diff'] = round(di_diff, 1)
+
+        # Price distance from EMA (30% of trend score)
+        ema_dist = (row['close'] - row['ema_trend']) / row['ema_trend'] * 100
+        dist_score = np.clip(ema_dist * 10, -30, 30)
+        score += dist_score
+        details['ema_distance_pct'] = round(ema_dist, 2)
+
+        return np.clip(score, -100, 100), details
+
+    def score_momentum(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+        """
+        Score momentum (-100 to +100)
+
+        Uses RSI, MACD histogram, and rate of change
+        """
+        row = df.iloc[-1]
+        details = {}
+        score = 0
+
+        # RSI contribution (35%)
+        rsi = row['rsi'] if not np.isnan(row['rsi']) else 50
+        if rsi > 70:
+            rsi_score = 25 - (rsi - 70)  # Overbought, reduce score
+        elif rsi < 30:
+            rsi_score = -25 + (30 - rsi)  # Oversold, reduce bearish score
+        else:
+            # Linear mapping: 30->-35, 50->0, 70->35
+            rsi_score = (rsi - 50) * 35 / 20
+
+        score += rsi_score
+        details['rsi'] = round(rsi, 1)
+
+        # MACD histogram contribution (35%)
+        macd_hist = row['macd_hist'] if not np.isnan(row['macd_hist']) else 0
+        # Normalize MACD histogram by ATR
+        atr = row['atr'] if row['atr'] > 0 else 1
+        macd_normalized = macd_hist / atr
+        macd_score = np.clip(macd_normalized * 100, -35, 35)
+        score += macd_score
+        details['macd_hist'] = round(macd_hist, 3)
+
+        # Rate of change contribution (30%)
+        roc_5 = row['roc_5'] if not np.isnan(row['roc_5']) else 0
+        roc_10 = row['roc_10'] if not np.isnan(row['roc_10']) else 0
+        avg_roc = (roc_5 + roc_10) / 2
+        roc_score = np.clip(avg_roc * 10, -30, 30)
+        score += roc_score
+        details['roc_5'] = round(roc_5, 2)
+        details['roc_10'] = round(roc_10, 2)
+
+        return np.clip(score, -100, 100), details
+
+    def score_volatility(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+        """
+        Score volatility context (-100 to +100)
+
+        High volatility = more extreme scores (trend continuation)
+        Low volatility = muted scores (breakout potential)
+        """
+        row = df.iloc[-1]
+        details = {}
+
+        # ATR percentile (compare current ATR to recent history)
+        atr_history = df['atr'].dropna()
+        if len(atr_history) >= 20:
+            atr_percentile = (atr_history < row['atr']).mean() * 100
+        else:
+            atr_percentile = 50
+
+        details['atr_percentile'] = round(atr_percentile, 1)
+
+        # Bollinger width percentile
+        bb_history = df['bb_width'].dropna()
+        if len(bb_history) >= 20:
+            bb_percentile = (bb_history < row['bb_width']).mean() * 100
+        else:
+            bb_percentile = 50
+
+        details['bb_width_percentile'] = round(bb_percentile, 1)
+
+        # Score based on Bollinger position
+        bb_pos = row['bb_position'] if not np.isnan(row['bb_position']) else 0
+
+        # When at extremes of BB, score moves in that direction
+        if bb_pos > 0.5:  # Upper half of bands
+            score = 30 + (bb_pos - 0.5) * 80  # 30 to 70
+        elif bb_pos < -0.5:  # Lower half of bands
+            score = -30 + (bb_pos + 0.5) * 80  # -30 to -70
+        else:
+            score = bb_pos * 60  # -30 to 30
+
+        # Modify based on volatility regime
+        if atr_percentile > 75:  # High volatility
+            score *= 1.2  # Amplify signals
+            details['volatility_regime'] = 'HIGH'
+        elif atr_percentile < 25:  # Low volatility
+            score *= 0.8  # Dampen signals
+            details['volatility_regime'] = 'LOW'
+        else:
+            details['volatility_regime'] = 'NORMAL'
+
+        details['bb_position'] = round(bb_pos, 2)
+
+        return np.clip(score, -100, 100), details
+
+    def score_volume(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+        """
+        Score volume confirmation (-100 to +100)
+
+        Volume should confirm price direction
+        """
+        row = df.iloc[-1]
+        details = {}
+
+        # Volume ratio
+        vol_ratio = row['volume_ratio'] if not np.isnan(row['volume_ratio']) else 1
+        details['volume_ratio'] = round(vol_ratio, 2)
+
+        # Price direction (using last 5 bars)
+        price_change = (df['close'].iloc[-1] - df['close'].iloc[-6]) / df['close'].iloc[-6] * 100
+
+        # OBV trend
+        obv_trend = row['obv'] - row['obv_ema'] if not np.isnan(row['obv_ema']) else 0
+
+        # Score based on volume confirming price
+        if price_change > 0:  # Price up
+            if vol_ratio > 1.2:  # High volume
+                score = 50 + min(vol_ratio - 1, 1) * 50  # 50 to 100
+            else:
+                score = 25  # Weak confirmation
+        elif price_change < 0:  # Price down
+            if vol_ratio > 1.2:  # High volume
+                score = -50 - min(vol_ratio - 1, 1) * 50  # -50 to -100
+            else:
+                score = -25  # Weak confirmation
+        else:
+            score = 0
+
+        # OBV confirmation
+        if np.sign(obv_trend) == np.sign(price_change):
+            score *= 1.2
+            details['obv_confirms'] = True
+        else:
+            score *= 0.8
+            details['obv_confirms'] = False
+
+        return np.clip(score, -100, 100), details
+
+    def score_mean_reversion(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+        """
+        Score mean reversion potential (-100 to +100)
+
+        Contrarian signal - high when price is extended from mean
+        """
+        row = df.iloc[-1]
+        details = {}
+
+        # Distance from 20-period SMA
+        sma_dist = (row['close'] - row['bb_middle']) / row['bb_middle'] * 100
+        details['sma_distance_pct'] = round(sma_dist, 2)
+
+        # Bollinger position
+        bb_pos = row['bb_position'] if not np.isnan(row['bb_position']) else 0
+
+        # RSI for extremes
+        rsi = row['rsi'] if not np.isnan(row['rsi']) else 50
+
+        # Mean reversion score (opposite to extended direction)
+        if bb_pos > 0.9:  # Near upper band
+            score = -50 - (bb_pos - 0.9) * 500  # -50 to -100
+            details['condition'] = 'OVERBOUGHT'
+        elif bb_pos < -0.9:  # Near lower band
+            score = 50 + (-0.9 - bb_pos) * 500  # 50 to 100
+            details['condition'] = 'OVERSOLD'
+        else:
+            # Mild reversion tendency
+            score = -bb_pos * 30
+            details['condition'] = 'NORMAL'
+
+        # Amplify if RSI confirms
+        if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
+            score *= 1.3
+            details['rsi_confirms'] = True
+        else:
+            details['rsi_confirms'] = False
+
+        return np.clip(score, -100, 100), details
+
+    def generate_signal(
+        self,
+        df: pd.DataFrame,
+        symbol: str = "UNKNOWN"
+    ) -> TradingSignal:
+        """
+        Generate a unified trading signal.
+
+        Args:
+            df: DataFrame with OHLCV data (needs at least 100 bars)
+            symbol: Symbol name for the signal
+
+        Returns:
+            TradingSignal with complete analysis
+        """
+        if len(df) < 100:
+            # Return neutral signal for insufficient data
+            return TradingSignal(
+                symbol=symbol,
+                score=0,
+                confidence=0,
+                direction="NEUTRAL",
+                entry_quality="POOR",
+                recommendation="Insufficient data",
+                components={},
+                price=df['close'].iloc[-1] if not df.empty else 0,
+                stop_loss=0,
+                target=0,
+                risk_reward=0,
+                timestamp=datetime.now()
+            )
+
+        # Calculate all indicators
+        df = self.calculate_indicators(df)
+        row = df.iloc[-1]
+
+        # Determine major trend direction (using 50-period EMA slope)
+        ema_trend = row['ema_trend']
+        ema_trend_prev = df['ema_trend'].iloc[-10] if len(df) >= 10 else ema_trend
+        major_trend_up = ema_trend > ema_trend_prev
+        major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100  # % change
+
+        # Calculate "trendiness" score (0-100) - higher = more trending, lower = more choppy
+        # Uses ADX and directional consistency
+        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        recent_closes = df['close'].iloc[-20:].values
+        up_moves = np.sum(np.diff(recent_closes) > 0)
+        consistency = max(up_moves, 19 - up_moves) / 19 * 100  # How consistent is direction?
+        trendiness = (adx / 50 * 50) + (consistency / 100 * 50)  # ADX + consistency combined
+        trendiness = min(max(trendiness, 0), 100)
+
+        # Score each component
+        trend_score, trend_details = self.score_trend(df)
+        momentum_score, momentum_details = self.score_momentum(df)
+        volatility_score, volatility_details = self.score_volatility(df)
+        volume_score, volume_details = self.score_volume(df)
+        reversion_score, reversion_details = self.score_mean_reversion(df)
+
+        # Weighted composite score
+        # Note: Mean reversion is weighted less in trending markets
+        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        if adx > 30:  # Strong trend - reduce mean reversion weight
+            weights = {
+                'trend': 0.35,
+                'momentum': 0.30,
+                'volatility': 0.15,
+                'volume': 0.15,
+                'reversion': 0.05
+            }
+        else:  # Weak trend - boost mean reversion
+            weights = {
+                'trend': 0.25,
+                'momentum': 0.25,
+                'volatility': 0.15,
+                'volume': 0.15,
+                'reversion': 0.20
+            }
+
+        composite_score = (
+            trend_score * weights['trend'] +
+            momentum_score * weights['momentum'] +
+            volatility_score * weights['volatility'] +
+            volume_score * weights['volume'] +
+            reversion_score * weights['reversion']
+        )
+
+        # Apply major trend filter - penalize trades against the trend
+        # This significantly improves win rate by avoiding counter-trend trades
+        if major_trend_strength > 0.1:  # Only apply if trend is meaningful
+            if major_trend_up and composite_score < 0:
+                # Trying to go short in an uptrend - reduce score
+                composite_score *= 0.5
+            elif not major_trend_up and composite_score > 0:
+                # Trying to go long in a downtrend - reduce score
+                composite_score *= 0.5
+
+        # Also boost score when aligned with major trend
+        if major_trend_strength > 0.2:
+            if major_trend_up and composite_score > 0:
+                composite_score *= 1.15
+            elif not major_trend_up and composite_score < 0:
+                composite_score *= 1.15
+
+        # Reduce signal strength in choppy markets (trendiness < 40)
+        # This is a key filter to avoid overtrading in ranging conditions
+        if trendiness < 30:
+            composite_score *= 0.6  # Heavily dampen signals in choppy markets
+        elif trendiness < 40:
+            composite_score *= 0.8  # Moderately dampen signals
+        elif trendiness > 60:
+            composite_score *= 1.1  # Boost signals in trending markets
+
+        # Determine direction
+        if composite_score >= 40:
+            direction = "STRONG_LONG"
+        elif composite_score >= 15:
+            direction = "LONG"
+        elif composite_score <= -40:
+            direction = "STRONG_SHORT"
+        elif composite_score <= -15:
+            direction = "SHORT"
+        else:
+            direction = "NEUTRAL"
+
+        # Calculate confidence based on component agreement
+        component_scores = [trend_score, momentum_score, volatility_score, volume_score]
+        same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
+        confidence = same_sign / len(component_scores)
+
+        # Boost confidence if score is extreme
+        if abs(composite_score) > 50:
+            confidence = min(confidence * 1.2, 1.0)
+
+        # Determine entry quality
+        if confidence >= 0.8 and abs(composite_score) >= 40:
+            entry_quality = "EXCELLENT"
+        elif confidence >= 0.6 and abs(composite_score) >= 25:
+            entry_quality = "GOOD"
+        elif confidence >= 0.4 or abs(composite_score) >= 15:
+            entry_quality = "FAIR"
+        else:
+            entry_quality = "POOR"
+
+        # Calculate stop loss and target with volatility-adjusted ATR
+        atr = row['atr'] if not np.isnan(row['atr']) else row['close'] * 0.02
+        price = row['close']
+
+        # Adjust ATR multiplier based on volatility regime
+        atr_percentile = volatility_details.get('atr_percentile', 50)
+        if atr_percentile > 75:  # High volatility - wider stops
+            stop_multiplier = 2.5
+            target_multiplier = 3.5
+        elif atr_percentile > 50:  # Normal volatility
+            stop_multiplier = 2.0
+            target_multiplier = 3.0
+        else:  # Low volatility - tighter stops, closer targets
+            stop_multiplier = 1.5
+            target_multiplier = 2.5
+
+        # Boost confidence if trend and momentum agree
+        if np.sign(trend_score) == np.sign(momentum_score) and abs(trend_score) > 20 and abs(momentum_score) > 20:
+            confidence = min(confidence * 1.15, 1.0)
+            # Also give more room to run in aligned trends
+            target_multiplier *= 1.2
+
+        if composite_score > 0:  # Long setup
+            stop_loss = price - (stop_multiplier * atr)
+            target = price + (target_multiplier * atr)
+        else:  # Short setup
+            stop_loss = price + (stop_multiplier * atr)
+            target = price - (target_multiplier * atr)
+
+        risk = abs(price - stop_loss)
+        reward = abs(target - price)
+        risk_reward = reward / risk if risk > 0 else 0
+
+        # Generate recommendation
+        if direction in ["STRONG_LONG", "STRONG_SHORT"]:
+            strength = "STRONG"
+        elif direction in ["LONG", "SHORT"]:
+            strength = "MODERATE"
+        else:
+            strength = "NEUTRAL"
+
+        recommendation = self._generate_recommendation(
+            direction, entry_quality, confidence, composite_score,
+            trend_details, momentum_details
+        )
+
+        return TradingSignal(
+            symbol=symbol,
+            score=composite_score,
+            confidence=confidence,
+            direction=direction,
+            entry_quality=entry_quality,
+            recommendation=recommendation,
+            components={
+                'trend': trend_score,
+                'momentum': momentum_score,
+                'volatility': volatility_score,
+                'volume': volume_score,
+                'reversion': reversion_score
+            },
+            price=price,
+            stop_loss=stop_loss,
+            target=target,
+            risk_reward=risk_reward,
+            timestamp=datetime.now()
+        )
+
+    def _generate_recommendation(
+        self,
+        direction: str,
+        entry_quality: str,
+        confidence: float,
+        score: float,
+        trend_details: Dict,
+        momentum_details: Dict
+    ) -> str:
+        """Generate human-readable recommendation"""
+        if direction == "NEUTRAL":
+            return "No clear signal. Wait for better setup."
+
+        dir_word = "long" if "LONG" in direction else "short"
+
+        if entry_quality == "EXCELLENT":
+            action = f"STRONG {dir_word.upper()} entry"
+        elif entry_quality == "GOOD":
+            action = f"Consider {dir_word} position"
+        elif entry_quality == "FAIR":
+            action = f"Weak {dir_word} setup"
+        else:
+            action = f"Avoid - poor {dir_word} setup"
+
+        rsi = momentum_details.get('rsi', 50)
+        ema = trend_details.get('ema_alignment', 'mixed')
+
+        details = f"RSI: {rsi:.0f}, EMA: {ema}"
+
+        return f"{action}. {details}. Score: {score:.0f}/100"
+
+
+def scan_with_unified_scorer(
+    symbols: List[str],
+    min_score: float = 20
+) -> List[TradingSignal]:
+    """
+    Scan multiple symbols using the unified scorer.
+
+    Args:
+        symbols: List of symbols to scan
+        min_score: Minimum absolute score to include
+
+    Returns:
+        List of TradingSignal sorted by absolute score
+    """
+    from src.market_data.live_fetcher import LiveMarketFetcher
+
+    fetcher = LiveMarketFetcher()
+    scorer = UnifiedSignalScorer()
+    signals = []
+
+    for symbol in symbols:
+        try:
+            df = fetcher.get_intraday_data(symbol, interval='5m', days=5)
+            if len(df) >= 100:
+                signal = scorer.generate_signal(df, symbol)
+                if abs(signal.score) >= min_score:
+                    signals.append(signal)
+        except Exception as e:
+            logger.warning(f"Error scanning {symbol}: {e}")
+
+    # Sort by absolute score
+    signals.sort(key=lambda x: abs(x.score), reverse=True)
+
+    return signals
+
+
+def print_scan_results(signals: List[TradingSignal]):
+    """Print formatted scan results"""
+    print("\n" + "=" * 80)
+    print(f"UNIFIED SIGNAL SCAN - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("=" * 80)
+
+    if not signals:
+        print("\nNo signals meet the minimum threshold.")
+        return
+
+    print(f"\n{'Symbol':<8} {'Score':>7} {'Direction':<12} {'Quality':<10} {'Price':>10} {'R:R':>6}")
+    print("-" * 80)
+
+    for s in signals:
+        print(f"{s.symbol:<8} {s.score:>6.1f}  {s.direction:<12} {s.entry_quality:<10} "
+              f"${s.price:>9.2f} {s.risk_reward:>5.1f}x")
+        print(f"         {s.recommendation}")
+        print()
+
+    # Summary
+    longs = [s for s in signals if 'LONG' in s.direction]
+    shorts = [s for s in signals if 'SHORT' in s.direction]
+
+    print("-" * 80)
+    print(f"Found {len(signals)} signals: {len(longs)} bullish, {len(shorts)} bearish")
+
+    if longs:
+        best_long = max(longs, key=lambda x: x.score)
+        print(f"Best LONG: {best_long.symbol} (Score: {best_long.score:.1f}, Entry: {best_long.entry_quality})")
+
+    if shorts:
+        best_short = min(shorts, key=lambda x: x.score)
+        print(f"Best SHORT: {best_short.symbol} (Score: {best_short.score:.1f}, Entry: {best_short.entry_quality})")
+
+    print("=" * 80 + "\n")
+
+
+if __name__ == "__main__":
+    # Demo with synthetic data
+    import numpy as np
+
+    print("Testing Unified Signal Scorer with synthetic data...")
+
+    # Create test data
+    np.random.seed(42)
+    n = 200
+    prices = 100 + np.cumsum(np.random.randn(n) * 0.5)
+
+    df = pd.DataFrame({
+        'open': prices - np.abs(np.random.randn(n) * 0.2),
+        'high': prices + np.abs(np.random.randn(n) * 0.5),
+        'low': prices - np.abs(np.random.randn(n) * 0.5),
+        'close': prices,
+        'volume': np.random.randint(1000, 10000, n)
+    })
+
+    scorer = UnifiedSignalScorer()
+    signal = scorer.generate_signal(df, "TEST")
+
+    print(f"\nSignal: {signal.direction}")
+    print(f"Score: {signal.score:.1f}")
+    print(f"Confidence: {signal.confidence:.0%}")
+    print(f"Entry Quality: {signal.entry_quality}")
+    print(f"Recommendation: {signal.recommendation}")
+    print(f"\nComponents:")
+    for comp, score in signal.components.items():
+        print(f"  {comp}: {score:.1f}")
+
+    print(f"\nTrade Setup:")
+    print(f"  Entry: ${signal.price:.2f}")
+    print(f"  Stop: ${signal.stop_loss:.2f}")
+    print(f"  Target: ${signal.target:.2f}")
+    print(f"  R:R: {signal.risk_reward:.1f}x")
