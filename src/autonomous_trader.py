@@ -4603,6 +4603,117 @@ python backtest_signals.py --portfolio CRV-USD CRO-USD YFI-USD EOS-USD XTZ-USD -
 )
 
 
+# v2.83.0 - METAVERSE_EXTENDED_STRATEGY - Complete Metaverse/Gaming Portfolio
+# All validated metaverse tokens with 90%+ alpha
+# MANA, SAND, ENJ, AXS - virtual worlds and gaming NFTs
+METAVERSE_EXTENDED_STRATEGY = TradingStrategy(
+    name="METAVERSE EXTENDED - Virtual Worlds & Gaming NFTs, 65% WR",
+    entry_rules="""
+METAVERSE EXTENDED STRATEGY - THE COMPLETE VIRTUAL WORLD PORTFOLIO!
+===================================================================
+
+VALIDATED BACKTEST RESULTS (90 days, individual tests):
+--------------------------------------------------------
+| Symbol     | Return    | Buy&Hold  | Alpha     | Win Rate | Sharpe |
+|------------|-----------|-----------|-----------|----------|--------|
+| AXS-USD    | +56.54%   | -47.05%   | +103.59%  | 65.9%    | 13.59  |
+| MANA-USD   | +41.72%   | -51.64%   | +93.36%   | 64.3%    | 12.20  |
+| SAND-USD   | +42.97%   | -48.30%   | +91.27%   | 65.0%    | 11.76  |
+| ENJ-USD    | +39.73%   | -37.68%   | +77.41%   | 65.6%    | 10.22  |
+
+METAVERSE PLATFORMS:
+====================
+1. AXS (Axie Infinity) - Play-to-earn gaming pioneer
+2. MANA (Decentraland) - Virtual real estate and events
+3. SAND (The Sandbox) - Gaming metaverse with brands (Atari, Warner)
+4. ENJ (Enjin) - Gaming NFT infrastructure
+
+STRATEGY CHARACTERISTICS:
+========================
+- ALL tokens have 77%+ alpha (massive outperformance)
+- Average 65% win rate (very consistent)
+- Average 91% alpha (exceptional returns)
+- All Sharpe ratios 10+ (excellent risk-adjusted)
+- Diversified across gaming use cases
+
+RISK MANAGEMENT:
+================
+- 4 symbols = 25% max per position
+- Gaming tokens = higher volatility
+- Best in bear/sideways markets (bidirectional trading)
+- Consider reducing in strong bull runs
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio AXS-USD MANA-USD SAND-USD ENJ-USD --days 90 --score-threshold 25 --position-size 0.25 --adaptive-sizing
+""",
+    symbols=["AXS-USD", "MANA-USD", "SAND-USD", "ENJ-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.25,  # 25% per position (4 symbols)
+    max_positions=4,
+    check_interval_seconds=90  # 90 seconds for volatile gaming tokens
+)
+
+
+# v2.84.0 - AI_DATA_STRATEGY - AI & Oracle/Data Tokens
+# INJ achieves 110%+ alpha - joins the elite 100%+ club!
+# AI and data infrastructure tokens showing exceptional performance
+AI_DATA_STRATEGY = TradingStrategy(
+    name="AI & DATA TOKENS - 110%+ Alpha INJ + AI Infrastructure",
+    entry_rules="""
+AI & DATA STRATEGY - INFRASTRUCTURE FOR DECENTRALIZED AI!
+=========================================================
+
+VALIDATED BACKTEST RESULTS (90 days, individual tests):
+--------------------------------------------------------
+| Symbol     | Return    | Buy&Hold  | Alpha     | Win Rate | Sharpe |
+|------------|-----------|-----------|-----------|----------|--------|
+| INJ-USD    | +63.92%   | -46.09%   | +110.02%  | 66.4%    | 12.90  |
+| FET-USD    | +72.91%   | -20.47%   | +93.38%   | 64.7%    | 9.29   |
+| BAND-USD   | +40.92%   | -39.86%   | +80.78%   | 64.8%    | 10.05  |
+
+AI & DATA TOKEN BREAKDOWN:
+==========================
+1. INJ (Injective) - Decentralized derivatives exchange (110%+ ALPHA!)
+2. FET (Fetch.ai) - Autonomous AI agents and machine learning
+3. BAND (Band Protocol) - Cross-chain oracle solution
+
+WHY AI/DATA TOKENS EXCEL:
+=========================
+1. INJ joins the 100%+ alpha elite club (NEAR, SNX, AXS, SUSHI, THETA)
+2. Growing narrative around AI infrastructure
+3. High volatility = more trading opportunities
+4. Bear market + bidirectional trading = massive alpha
+5. All tokens 64%+ win rate (consistent)
+
+STRATEGY CHARACTERISTICS:
+========================
+- INJ has 110%+ alpha (TOP TIER!)
+- All have 80%+ alpha (excellent)
+- Average 65% win rate
+- Mix of DeFi (INJ), AI (FET), and Oracle (BAND)
+
+RISK MANAGEMENT:
+================
+- 3 symbols = 33% max per position
+- Higher concentration = higher potential
+- AI tokens are volatile but high-reward
+- Consider smaller size for risk-averse traders
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio INJ-USD FET-USD BAND-USD --days 90 --score-threshold 25 --position-size 0.33 --adaptive-sizing
+""",
+    symbols=["INJ-USD", "FET-USD", "BAND-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 symbols)
+    max_positions=3,
+    check_interval_seconds=90  # 90 seconds for volatile AI tokens
+)
+
+
 # ============================================================================
 # Main Entry Point
 # ============================================================================
