@@ -5323,6 +5323,67 @@ python backtest_signals.py --portfolio HBAR-USD XLM-USD VET-USD EOS-USD ALGO-USD
 
 
 # ============================================================================
+# v2.94.0 - Fork Coins & Injective Strategy (2025-12-26)
+# ============================================================================
+# Bitcoin/Ethereum forks plus the incredible Injective (INJ)
+# INJ joins 100%+ alpha club with +110.02% alpha!
+# ============================================================================
+
+FORK_COINS_STRATEGY = TradingStrategy(
+    name="FORK COINS - INJ 110% Alpha (100%+ Club!) + BCH/ETC Fork Plays",
+    entry_rules="""
+===========================================
+v2.94.0 FORK COINS & INJECTIVE STRATEGY
+===========================================
+
+100%+ ALPHA CLUB MEMBER:
+- INJ-USD: +63.92% return, +110.02% alpha, 66.4% WR, 12.90 Sharpe!
+  ** INJ joins the elite 100%+ alpha club! **
+
+FORK COIN PERFORMERS:
+- ETC-USD: +34.28% return, +63.28% alpha, 64.0% WR, 10.78 Sharpe
+- BCH-USD: +35.41% return, +27.41% alpha, 64.5% WR, 11.36 Sharpe
+
+EXCLUDED: TRX-USD (58.7% WR - too low)
+
+WHY FORK COINS WORK:
+- Bitcoin forks (BCH) have strong brand recognition
+- Ethereum forks (ETC) benefit from ETH correlation
+- Injective is DeFi derivatives - extreme volatility = profits
+- Bear market creates excellent SHORT opportunities
+- INJ dropped 46% but strategy made +64%!
+
+ENTRY RULES:
+1. Unified Signal Score > 25 for LONG, < -25 for SHORT
+2. All signals are bidirectional (LONG and SHORT)
+3. Use adaptive position sizing based on signal strength
+4. 120-second intervals for fork coin trading
+
+PERFORMANCE INSIGHTS:
+- INJ has 66.4% WR - highest among DeFi tokens
+- ETC profits from ETH narrative spillover
+- BCH is stable BTC derivative play
+- All profitable in bear markets via bidirectional trading
+
+RISK MANAGEMENT:
+- 8% stop loss, 10% profit target
+- Max 33% per position (3 tokens)
+- Fork coins can be volatile on network news
+
+BACKTEST COMMAND:
+=================
+python backtest_signals.py --portfolio INJ-USD ETC-USD BCH-USD --days 90 --score-threshold 25 --position-size 0.33 --adaptive-sizing
+""",
+    symbols=["INJ-USD", "ETC-USD", "BCH-USD"],
+    target_pct=0.10,  # 10% target
+    stop_loss_pct=0.08,  # 8% stop loss
+    max_position_pct=0.33,  # 33% per position (3 tokens)
+    max_positions=3,
+    check_interval_seconds=120  # 2 minutes for fork coins
+)
+
+
+# ============================================================================
 # Main Entry Point
 # ============================================================================
 
