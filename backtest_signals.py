@@ -438,6 +438,57 @@ class SignalBacktester:
             equity_curve=equity_curve
         )
 
+    def run_portfolio_backtest(
+        self,
+        symbols: List[str],
+        days: int = 60,
+        interval: str = "5m"
+    ) -> Dict:
+        """
+        Run backtest across multiple symbols as a portfolio.
+
+        Returns combined portfolio metrics.
+        """
+        results = {}
+        all_trades = []
+        total_pnl = 0.0
+
+        for symbol in symbols:
+            try:
+                result = self.run_backtest(symbol, days, interval)
+                results[symbol] = result
+                all_trades.extend(result.trades)
+                total_pnl += self.initial_capital * result.total_return
+            except Exception as e:
+                print(f"Error backtesting {symbol}: {e}")
+                continue
+
+        # Calculate portfolio metrics
+        if not results:
+            return {"error": "No successful backtests"}
+
+        total_return = total_pnl / (self.initial_capital * len(results))
+        avg_win_rate = np.mean([r.win_rate for r in results.values()])
+        avg_profit_factor = np.mean([r.profit_factor for r in results.values()])
+        avg_sharpe = np.mean([r.sharpe_ratio for r in results.values()])
+
+        # Calculate equal-weighted buy-and-hold for comparison
+        avg_buy_hold = np.mean([r.buy_hold_return for r in results.values()])
+
+        return {
+            "symbols": symbols,
+            "num_symbols": len(results),
+            "total_trades": len(all_trades),
+            "avg_trades_per_symbol": len(all_trades) / len(results),
+            "portfolio_return": total_return,
+            "avg_win_rate": avg_win_rate,
+            "avg_profit_factor": avg_profit_factor,
+            "avg_sharpe": avg_sharpe,
+            "equal_weight_buy_hold": avg_buy_hold,
+            "alpha": total_return - avg_buy_hold,
+            "individual_results": results
+        }
+
 
 def print_results(result: BacktestResult):
     """Print formatted backtest results"""
@@ -509,6 +560,56 @@ def print_results(result: BacktestResult):
     print("\n" + "=" * 70)
 
 
+def print_portfolio_results(portfolio: Dict):
+    """Print formatted portfolio backtest results"""
+    print("\n" + "=" * 70)
+    print("PORTFOLIO BACKTEST RESULTS")
+    print("=" * 70)
+
+    if "error" in portfolio:
+        print(f"\nError: {portfolio['error']}")
+        return
+
+    print(f"\nSymbols: {', '.join(portfolio['symbols'])}")
+    print(f"Total Trades: {portfolio['total_trades']}")
+    print(f"Avg Trades per Symbol: {portfolio['avg_trades_per_symbol']:.0f}")
+
+    print(f"\n{'='*40}")
+    print("PORTFOLIO METRICS")
+    print(f"{'='*40}")
+
+    print(f"\n  Portfolio Return:  {portfolio['portfolio_return']:+.2%}")
+    print(f"  Buy & Hold (avg):  {portfolio['equal_weight_buy_hold']:+.2%}")
+    print(f"  Alpha:             {portfolio['alpha']:+.2%}")
+
+    print(f"\n  Avg Win Rate:      {portfolio['avg_win_rate']:.1%}")
+    print(f"  Avg Profit Factor: {portfolio['avg_profit_factor']:.2f}")
+    print(f"  Avg Sharpe Ratio:  {portfolio['avg_sharpe']:.2f}")
+
+    # Individual symbol breakdown
+    print(f"\n{'='*40}")
+    print("INDIVIDUAL SYMBOL BREAKDOWN")
+    print(f"{'='*40}")
+    print(f"\n{'Symbol':<8} {'Return':>10} {'B&H':>10} {'Alpha':>10} {'WinRate':>8}")
+    print("-" * 50)
+
+    for symbol, result in portfolio['individual_results'].items():
+        alpha = result.total_return - result.buy_hold_return
+        print(f"{symbol:<8} {result.total_return:>+9.2%} {result.buy_hold_return:>+9.2%} {alpha:>+9.2%} {result.win_rate:>7.1%}")
+
+    # Verdict
+    print(f"\n{'='*40}")
+    print("VERDICT")
+    print(f"{'='*40}")
+
+    if portfolio['alpha'] > 0:
+        print(f"\n  PORTFOLIO BEATS BUY-AND-HOLD by {portfolio['alpha']:+.2%}")
+    else:
+        print(f"\n  Portfolio underperforms by {portfolio['alpha']:.2%}")
+
+    print("\n" + "=" * 70)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Backtest the unified signal scorer",
@@ -574,6 +675,12 @@ Examples:
         action='store_true',
         help='Scale position size based on signal strength (2x for score>60)'
     )
+    parser.add_argument(
+        '--portfolio',
+        nargs='+',
+        type=str,
+        help='Run portfolio backtest on multiple symbols (e.g., --portfolio SPY QQQ TSLA)'
+    )
 
     args = parser.parse_args()
 
@@ -588,12 +695,23 @@ Examples:
     )
 
     try:
-        result = backtester.run_backtest(
-            symbol=args.symbol.upper(),
-            days=args.days,
-            interval=args.interval
-        )
-        print_results(result)
+        if args.portfolio:
+            # Portfolio backtest
+            symbols = [s.upper() for s in args.portfolio]
+            portfolio_result = backtester.run_portfolio_backtest(
+                symbols=symbols,
+                days=args.days,
+                interval=args.interval
+            )
+            print_portfolio_results(portfolio_result)
+        else:
+            # Single symbol backtest
+            result = backtester.run_backtest(
+                symbol=args.symbol.upper(),
+                days=args.days,
+                interval=args.interval
+            )
+            print_results(result)
 
     except Exception as e:
         print(f"\nError: {e}")
