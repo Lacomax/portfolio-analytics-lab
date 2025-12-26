@@ -1838,15 +1838,43 @@ class TradingMCPServer:
                 "actual": len(df) if df is not None else 0
             }
 
-        # Get ensemble signal
-        ensemble_signal = self.ensemble.get_ensemble_signal(df, include_details=include_details)
+        # REGIME-AWARE: First detect market regime
+        # Feed recent data to regime detector
+        for i in range(max(0, len(df) - 50), len(df)):  # Last 50 bars for efficiency
+            row = df.iloc[i]
+            self.regime_detector.update(
+                symbol=symbol,
+                price=row['close'],
+                high=row['high'] if 'high' in df.columns else row['close'],
+                low=row['low'] if 'low' in df.columns else row['close'],
+                volume=row.get('volume', 0) if 'volume' in df.columns else 0,
+                timestamp=row.get('time', datetime.now())
+            )
+
+        # Get current trend regime
+        trend_regime_enum = self.regime_detector.get_trend_regime(symbol)
+        trend_regime = trend_regime_enum.value if trend_regime_enum else "sideways"
+
+        # Get REGIME-ADJUSTED ensemble signal (prevents losses in downtrends)
+        ensemble_signal, regime_info = self.ensemble.get_regime_adjusted_signal(
+            df,
+            trend_regime=trend_regime,
+            include_details=include_details
+        )
 
         # Format for compact MCP response
         result = ensemble_signal.to_compact_dict()
         result["symbol"] = symbol
         result["timestamp"] = datetime.now().strftime("%H:%M:%S")
 
-        # Add recommendation strength
+        # Add regime info
+        result["regime"] = {
+            "trend": trend_regime,
+            "position_multiplier": regime_info["position_multiplier"],
+            "filtered_strategies": regime_info["filtered_strategies"]
+        }
+
+        # Add recommendation strength (adjusted for regime)
         if ensemble_signal.signal != 0:
             if ensemble_signal.confidence >= 0.7 and ensemble_signal.consensus_score >= 0.6:
                 result["strength"] = "STRONG"

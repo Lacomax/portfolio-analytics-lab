@@ -131,6 +131,7 @@ class StrategyEnsemble:
     - Per-strategy performance tracking
     - Adaptive strategy weighting
     - Multiple voting modes (majority, weighted, unanimous)
+    - REGIME-AWARE strategy selection (prevents losses in downtrends)
     """
 
     # Strategy categories for diversification analysis
@@ -139,6 +140,48 @@ class StrategyEnsemble:
         "momentum": ["MACD_Triple", "Linda_Raschke_MACD"],
         "mean_reversion": ["RSI_Bollinger"],
         "event_driven": ["Gap_Trading"]
+    }
+
+    # Regime-based strategy multipliers (0.0 = disabled, 1.0 = full weight, 2.0 = double weight)
+    # Based on backtest results: trend strategies lose in downtrends, mean-reversion loses in trends
+    REGIME_STRATEGY_WEIGHTS = {
+        # Uptrend: boost trend-following, reduce mean-reversion
+        "strong_bullish": {
+            "SuperTrend": 1.5, "Ichimoku": 1.3, "ADX_Trend": 1.3,
+            "MACD_Triple": 1.2, "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 0.3, "Gap_Trading": 0.8
+        },
+        "bullish": {
+            "SuperTrend": 1.3, "Ichimoku": 1.2, "ADX_Trend": 1.2,
+            "MACD_Triple": 1.1, "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 0.5, "Gap_Trading": 0.9
+        },
+        # Sideways: boost mean-reversion, reduce trend-following
+        "sideways": {
+            "SuperTrend": 0.5, "Ichimoku": 0.5, "ADX_Trend": 0.3,
+            "MACD_Triple": 0.8, "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 1.5, "Gap_Trading": 1.2
+        },
+        # Downtrend: DISABLE long strategies, only allow short signals
+        "bearish": {
+            "SuperTrend": 0.0, "Ichimoku": 0.0, "ADX_Trend": 0.0,
+            "MACD_Triple": 0.0, "Linda_Raschke_MACD": 0.5,
+            "RSI_Bollinger": 0.0, "Gap_Trading": 0.3
+        },
+        "strong_bearish": {
+            "SuperTrend": 0.0, "Ichimoku": 0.0, "ADX_Trend": 0.0,
+            "MACD_Triple": 0.0, "Linda_Raschke_MACD": 0.3,
+            "RSI_Bollinger": 0.0, "Gap_Trading": 0.0
+        },
+    }
+
+    # Position size multiplier based on regime (preserve capital in bad conditions)
+    REGIME_POSITION_MULTIPLIER = {
+        "strong_bullish": 1.0,
+        "bullish": 0.9,
+        "sideways": 0.6,
+        "bearish": 0.3,  # Minimal size in downtrends
+        "strong_bearish": 0.0,  # NO LONGS in strong downtrends
     }
 
     def __init__(
@@ -376,6 +419,136 @@ class StrategyEnsemble:
         self._record_signal(ensemble)
 
         return ensemble
+
+    def get_regime_adjusted_signal(
+        self,
+        df: pd.DataFrame,
+        trend_regime: str = "sideways",
+        include_details: bool = True
+    ) -> Tuple[EnsembleSignal, Dict]:
+        """
+        Get ensemble signal with regime-based strategy filtering.
+
+        This is the RECOMMENDED method for production trading as it:
+        1. Disables trend strategies in downtrends (prevents major losses)
+        2. Boosts appropriate strategies for current conditions
+        3. Adjusts position sizing based on regime confidence
+
+        Args:
+            df: DataFrame with OHLC data
+            trend_regime: Current market regime from RegimeDetector
+                ("strong_bullish", "bullish", "sideways", "bearish", "strong_bearish")
+            include_details: Whether to include full strategy details
+
+        Returns:
+            Tuple of (EnsembleSignal, regime_info dict with position_multiplier)
+        """
+        # Get regime weights (default to neutral if unknown)
+        regime_key = trend_regime.lower().replace("_", "_")
+        regime_weights = self.REGIME_STRATEGY_WEIGHTS.get(regime_key, {
+            s: 1.0 for s in self.strategies.keys()
+        })
+        position_multiplier = self.REGIME_POSITION_MULTIPLIER.get(regime_key, 0.5)
+
+        # Get all individual signals
+        strategy_signals = self.get_all_signals(df)
+
+        # Apply regime weights to filter/boost strategies
+        valid_signals = []
+        filtered_strategies = []
+        for s in strategy_signals:
+            weight = regime_weights.get(s.strategy_name, 1.0)
+            if weight > 0 and s.confidence >= self.min_confidence_threshold:
+                # Adjust confidence by regime weight
+                adjusted_confidence = min(1.0, s.confidence * weight)
+                valid_signals.append(StrategySignal(
+                    strategy_name=s.strategy_name,
+                    signal=s.signal,
+                    confidence=adjusted_confidence,
+                    reason=s.reason,
+                    raw_data=s.raw_data,
+                    timestamp=s.timestamp
+                ))
+            elif weight == 0:
+                filtered_strategies.append(s.strategy_name)
+
+        # Count votes from regime-filtered signals
+        long_votes = sum(1 for s in valid_signals if s.signal == 1)
+        short_votes = sum(1 for s in valid_signals if s.signal == -1)
+
+        # Calculate weighted scores
+        long_score = sum(s.confidence for s in valid_signals if s.signal == 1)
+        short_score = sum(s.confidence for s in valid_signals if s.signal == -1)
+
+        # Determine direction
+        total_active = long_votes + short_votes
+        total_strategies = len(valid_signals)
+
+        if total_active == 0 or position_multiplier == 0:
+            direction = "NEUTRAL"
+            final_signal = 0
+            confidence = 0.0
+            consensus_score = 0.0
+            if position_multiplier == 0:
+                recommendation = f"REGIME BLOCK: {trend_regime} regime - NO LONGS allowed. Cash is king."
+            else:
+                recommendation = "No valid signals after regime filtering."
+        else:
+            if long_score > short_score:
+                direction = "LONG"
+                final_signal = 1
+                agreeing = long_votes
+                confidence = long_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+            elif short_score > long_score:
+                direction = "SHORT"
+                final_signal = -1
+                agreeing = short_votes
+                confidence = short_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+            else:
+                direction = "NEUTRAL"
+                final_signal = 0
+                agreeing = 0
+                confidence = 0.0
+
+            consensus_score = agreeing / max(1, total_strategies)
+
+            # Generate regime-aware recommendation
+            if final_signal == 1 and trend_regime in ["bearish", "strong_bearish"]:
+                direction = "NEUTRAL"
+                final_signal = 0
+                recommendation = f"BLOCKED: Long signal rejected in {trend_regime} regime. Preserve capital."
+            elif consensus_score < self.min_consensus_for_signal:
+                direction = "NEUTRAL"
+                final_signal = 0
+                confidence = confidence * 0.5
+                recommendation = "Weak consensus - stay in cash."
+            else:
+                filtered_note = f" (filtered: {', '.join(filtered_strategies)})" if filtered_strategies else ""
+                recommendation = f"REGIME-ADJUSTED: {direction} in {trend_regime} market{filtered_note}"
+
+        # Build regime info
+        regime_info = {
+            "trend_regime": trend_regime,
+            "position_multiplier": position_multiplier,
+            "filtered_strategies": filtered_strategies,
+            "active_strategies": [s.strategy_name for s in valid_signals if s.signal != 0],
+            "regime_weights_applied": True
+        }
+
+        ensemble = EnsembleSignal(
+            direction=direction,
+            signal=final_signal,
+            confidence=confidence * position_multiplier,  # Scale by regime
+            consensus_score=consensus_score,
+            total_strategies=total_strategies,
+            agreeing_strategies=long_votes if final_signal == 1 else (short_votes if final_signal == -1 else 0),
+            strategy_signals=valid_signals if include_details else [],
+            recommendation=recommendation
+        )
+
+        self._record_signal(ensemble)
+
+        return ensemble, regime_info
 
     def _generate_recommendation(
         self,
