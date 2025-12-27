@@ -999,50 +999,60 @@ Or add to `.env.daemon` file.
 
 *Assumes you already have Claude MAX ($100-200/month)
 
-## Paper Trading System (NEW - v2.41.0)
+## Paper Trading System (v2.41.0+)
 
-Validate your trading strategy without risking real money. The paper trader automatically executes signals in a virtual portfolio.
+Validate your trading strategy without risking real money. Advanced risk management with breakeven and trailing stops.
 
 ### Features
 
-- **Virtual Portfolio**: Starts with configurable capital ($10k default)
-- **Automatic Execution**: Can auto-execute qualifying signals
-- **Position Sizing**: Risk-based sizing (2% risk per trade, 20% max per position)
-- **Stop/Target Management**: Automatically closes positions at stops or targets
-- **Performance Tracking**: Win rate, profit factor, drawdown, etc.
+- **Virtual Portfolio**: Configurable capital ($10k default)
+- **Risk-Based Sizing**: 2% risk per trade, 20% max per position
+- **Breakeven Stops**: At 1.5% profit, stop moves to entry (risk-free)
+- **Trailing Stops**: At 2% profit, trails 3% from high/low
+- **Real-time Alerts**: Breakeven, trailing, stop warnings
+- **Telegram Notifications**: Mobile alerts for all events
+- **Monitor Mode**: Watch positions without new trades
+- **Auto Mode**: Execute signals hands-free
+
+### Risk Management Flow
+
+```
+Entry $40,000 -> 1.5% profit -> BREAKEVEN (stop = entry)
+             -> 2% profit   -> TRAILING (3% from high)
+             -> Price drops -> Exit with locked profit
+```
 
 ### Usage
 
 ```bash
-# Interactive mode - review each signal before executing
-python paper_trader.py
-
-# Automatic mode - execute all qualifying signals
-python paper_trader.py --auto
-
-# Check performance
-python paper_trader.py --status
-
-# View trade history
-python paper_trader.py --history
-
-# Start with different capital
-python paper_trader.py --capital 25000
-
-# Reset and start fresh
-python paper_trader.py --reset
+python paper_trader.py              # Interactive mode
+python paper_trader.py --auto       # Auto-execute signals
+python paper_trader.py --monitor    # Watch positions only
+python paper_trader.py --status     # Show portfolio
+python paper_trader.py --history    # Trade history
+python paper_trader.py --capital 25000  # Start with $25k
+python paper_trader.py --reset      # Reset portfolio
 ```
 
-### Workflow with Daemon
+### Telegram Setup
 
 ```bash
-# Terminal 1: Run daemon (generates signals)
+export TELEGRAM_BOT_TOKEN=your_token
+export TELEGRAM_CHAT_ID=your_chat_id
+python paper_trader.py --auto
+```
+
+### Complete Workflow
+
+```bash
+# 1. Start daemon (generates signals, $0 cost)
 ./scripts/start_daemon.sh background
 
-# Terminal 2: Run paper trader (executes signals)
+# 2. Start paper trader (executes signals)
 python paper_trader.py --auto
 
-# Later: Check performance
+# 3. Monitor from phone via Telegram
+# 4. Check performance anytime
 python paper_trader.py --status
 ```
 
@@ -1050,9 +1060,9 @@ python paper_trader.py --status
 
 | File | Purpose |
 |------|---------|
-| `paper_trader.py` | Main paper trading script |
-| `src/paper_trading/portfolio.py` | Virtual portfolio engine |
-| `data/paper_trading.db` | Trade history database |
+| `paper_trader.py` | Main script |
+| `src/paper_trading/portfolio.py` | Portfolio engine |
+| `data/paper_trading.db` | Trade database |
 
 ## Reference
 
@@ -1064,16 +1074,24 @@ python paper_trader.py --status
 
 - v2.41.0 (2025-12-27): Paper Trading System - Validate Without Risk
   - **NEW: paper_trader.py** - Automatic signal execution simulator
-    - Virtual portfolio with configurable capital
-    - Risk-based position sizing (2% per trade, 20% max)
+    - Virtual portfolio with configurable capital ($10k default)
+    - Risk-based position sizing (2% risk per trade, 20% max)
     - Auto-execute mode for hands-free testing
     - Interactive mode for manual review
+    - **Monitor mode** for watching positions without new trades
   - **NEW: src/paper_trading/portfolio.py** - Virtual portfolio engine
     - Position entry/exit with P&L tracking
-    - Automatic stop loss and target management
+    - **Breakeven stops** at 1.5% profit (risk-free trade)
+    - **Trailing stops** at 2% profit, trails 3% from high
+    - Real-time alerts for breakeven, trailing, and stops
     - Performance statistics (win rate, profit factor, drawdown)
     - Trade history with full audit trail
-  - **Workflow:** daemon generates signals -> paper trader executes -> track performance
+  - **NEW: Telegram Notifications** - Mobile alerts for all events
+    - Entry notifications with stop/target levels
+    - Exit notifications with P&L
+    - Breakeven and trailing stop updates
+    - Alert summaries during monitoring
+  - **Workflow:** daemon generates signals -> paper trader executes -> Telegram alerts -> track performance
 
 - v2.40.0 (2025-12-27): Zero-Cost 24/7 Daemon Mode - NO AI API REQUIRED
   - **NEW: trader_daemon.py** - 24/7 market scanner without AI costs
