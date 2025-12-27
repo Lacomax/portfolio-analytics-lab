@@ -206,6 +206,17 @@ python risk_calculator.py --risk-pct 1.5    # Use 1.5% risk per trade
 # ============================================================
 
 # ============================================================
+# MONTE CARLO - Probability of ruin analysis
+# ============================================================
+python monte_carlo.py                       # Full simulation
+python monte_carlo.py --simulations 10000   # More accuracy
+python monte_carlo.py --trades 200          # Project 200 trades
+python monte_carlo.py --target 50 --ruin 25 # Custom thresholds
+python monte_carlo.py --sizing              # Find optimal position size
+python monte_carlo.py --json                # Output as JSON
+# ============================================================
+
+# ============================================================
 # PORTFOLIO ALERTS - Risk monitoring and notifications
 # ============================================================
 python portfolio_alerts.py                 # Continuous monitoring
@@ -1296,7 +1307,15 @@ python paper_trader.py --status
     - Break-even win rate calculation
     - Portfolio risk analysis with warnings
     - Position sizing is #1 factor in survival
-  - **Total Tools: 30+** across 11 categories!
+  - **NEW: monte_carlo.py** - Professional probability analysis
+    - Runs thousands of simulations with randomized trade order
+    - Probability of reaching profit target
+    - Probability of ruin (max drawdown)
+    - Distribution of possible outcomes (5th to 95th percentile)
+    - Optimal position sizing finder
+    - Risk-adjusted recommendations
+    - What hedge funds use to size positions
+  - **Total Tools: 31+** across 11 categories!
 
 - v2.54.0 (2025-12-27): Adaptive Learning & System Health - Professional Operations
   - **NEW: adaptive_filter.py** - Learn from your trading history
