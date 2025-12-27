@@ -222,6 +222,14 @@ python market_check.py --detailed          # Full analysis
 python market_check.py --json              # Output as JSON
 # ============================================================
 
+# ============================================================
+# CORRELATION CHECK - Avoid concentrated positions
+# ============================================================
+python check_correlation.py AAPL           # Check AAPL vs portfolio
+python check_correlation.py TSLA NVDA      # Check multiple symbols
+python check_correlation.py --portfolio    # Show portfolio matrix
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1149,6 +1157,15 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.49.0 (2025-12-27): Correlation Checker - Avoid Concentrated Risk
+  - **NEW: check_correlation.py** - Position correlation analysis
+    - Check new symbols against current portfolio
+    - Calculate correlation matrix for portfolio
+    - Sector exposure tracking
+    - Size multiplier recommendations
+    - Diversification score (0-100)
+  - Prevents over-concentration in correlated positions
 
 - v2.48.0 (2025-12-27): Market Conditions Checker - Trade at the Right Time
   - **NEW: market_check.py** - Quick market conditions assessment
