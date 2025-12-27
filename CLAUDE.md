@@ -214,6 +214,14 @@ python equity_curve.py --pnl               # Daily P&L bars only
 python equity_curve.py --drawdown          # Drawdown chart only
 # ============================================================
 
+# ============================================================
+# MARKET CHECK - Is it a good time to trade?
+# ============================================================
+python market_check.py                     # Quick conditions check
+python market_check.py --detailed          # Full analysis
+python market_check.py --json              # Output as JSON
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1141,6 +1149,15 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.48.0 (2025-12-27): Market Conditions Checker - Trade at the Right Time
+  - **NEW: market_check.py** - Quick market conditions assessment
+    - VIX level analysis (fear gauge)
+    - SPY/QQQ trend detection
+    - Market breadth via sector ETFs
+    - Trading recommendation with size multiplier
+    - FAVORABLE/NEUTRAL/CAUTIOUS/UNFAVORABLE ratings
+  - Helps avoid trading in unfavorable conditions
 
 - v2.47.0 (2025-12-27): Equity Curve Visualization - See Your Progress
   - **NEW: equity_curve.py** - ASCII chart visualization
