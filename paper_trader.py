@@ -337,6 +337,91 @@ class PaperTrader:
 
         print("-" * 70)
 
+    def run_monitor(self, interval: int = 30):
+        """Monitor positions in real-time without executing new trades."""
+        print("\n" + "=" * 70)
+        print("PAPER TRADER - Monitor Mode")
+        print("=" * 70)
+        print("Watching positions only - no new trades will be executed")
+        print(f"Refresh interval: {interval}s")
+        print("=" * 70)
+        print("\nPress Ctrl+C to stop\n")
+
+        try:
+            while True:
+                timestamp = datetime.now().strftime("%H:%M:%S")
+                positions = self.portfolio.get_open_positions()
+
+                # Clear screen effect
+                print(f"\n[{timestamp}] " + "=" * 60)
+
+                if not positions:
+                    print("  No open positions")
+                    time.sleep(interval)
+                    continue
+
+                # Get current prices
+                symbols = [p.symbol for p in positions]
+                prices = self.get_current_prices(symbols)
+
+                # Update and check positions
+                closed, alerts = self.update_positions()
+
+                # Show alerts first
+                if alerts:
+                    print("  ALERTS:")
+                    for alert in alerts:
+                        print(f"    [{alert['type']}] {alert['symbol']}: {alert['message']}")
+                    print()
+
+                # Show closed positions
+                if closed:
+                    print("  CLOSED POSITIONS:")
+                    for pos, reason, pnl in closed:
+                        pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
+                        print(f"    {pos.symbol} {reason}: {pnl_str}")
+                    print()
+
+                # Show open positions with P&L
+                positions = self.portfolio.get_open_positions()  # Refresh after closes
+                if positions:
+                    print("  OPEN POSITIONS:")
+                    print(f"    {'Symbol':<10} {'Dir':<6} {'Entry':>10} {'Current':>10} {'P&L':>12} {'Stop':>10}")
+                    print("    " + "-" * 60)
+
+                    total_unrealized = 0
+                    for pos in positions:
+                        current = prices.get(pos.symbol, pos.entry_price)
+                        if pos.direction == 'long':
+                            unrealized = (current - pos.entry_price) * pos.shares
+                            unrealized_pct = ((current - pos.entry_price) / pos.entry_price) * 100
+                        else:
+                            unrealized = (pos.entry_price - current) * pos.shares
+                            unrealized_pct = ((pos.entry_price - current) / pos.entry_price) * 100
+
+                        total_unrealized += unrealized
+                        pnl_str = f"${unrealized:+.2f}" if unrealized else "$0.00"
+                        direction = "LONG" if pos.direction == 'long' else "SHORT"
+
+                        # Color indicator
+                        indicator = "+" if unrealized > 0 else ("-" if unrealized < 0 else " ")
+
+                        print(f"  {indicator} {pos.symbol:<10} {direction:<6} ${pos.entry_price:>9.2f} "
+                              f"${current:>9.2f} {pnl_str:>12} ${pos.trailing_stop:>9.2f}")
+
+                    print("    " + "-" * 60)
+                    total_str = f"${total_unrealized:+.2f}"
+                    print(f"    {'TOTAL':<10} {'':<6} {'':<10} {'':<10} {total_str:>12}")
+
+                # Portfolio summary
+                self.show_quick_status()
+
+                time.sleep(interval)
+
+        except KeyboardInterrupt:
+            print("\n\nMonitor stopped.")
+            self.show_status()
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -346,6 +431,7 @@ def main():
 Examples:
   python paper_trader.py                    # Interactive mode
   python paper_trader.py --auto             # Auto-execute signals
+  python paper_trader.py --monitor          # Watch positions only
   python paper_trader.py --status           # Show portfolio
   python paper_trader.py --history          # Show trades
   python paper_trader.py --capital 25000    # Start with $25k
@@ -354,7 +440,8 @@ Examples:
 Workflow:
   1. Start daemon:        ./scripts/start_daemon.sh background
   2. Run paper trader:    python paper_trader.py --auto
-  3. Check performance:   python paper_trader.py --status
+  3. Monitor positions:   python paper_trader.py --monitor
+  4. Check performance:   python paper_trader.py --status
         """
     )
 
@@ -366,8 +453,10 @@ Workflow:
                         help='Maximum concurrent positions (default: 5)')
     parser.add_argument('--auto', '-a', action='store_true',
                         help='Auto-execute all qualifying signals')
+    parser.add_argument('--monitor', action='store_true',
+                        help='Monitor positions only (no new trades)')
     parser.add_argument('--interval', '-i', type=int, default=60,
-                        help='Check interval in seconds for auto mode (default: 60)')
+                        help='Check interval in seconds for auto/monitor mode (default: 60)')
     parser.add_argument('--status', '-s', action='store_true',
                         help='Show portfolio status and exit')
     parser.add_argument('--history', action='store_true',
@@ -400,6 +489,8 @@ Workflow:
 
     if args.auto:
         trader.run_auto(interval=args.interval)
+    elif args.monitor:
+        trader.run_monitor(interval=args.interval)
     else:
         trader.run_interactive()
 
