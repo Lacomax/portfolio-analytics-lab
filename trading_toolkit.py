@@ -235,6 +235,26 @@ TOOLS = {
             'python streak_tracker.py --pattern',
         ]
     },
+    'gap_scanner.py': {
+        'category': 'Quick Tools',
+        'description': 'Scan for overnight price gaps',
+        'quick_start': 'python gap_scanner.py',
+        'commands': [
+            'python gap_scanner.py',
+            'python gap_scanner.py --extended',
+            'python gap_scanner.py --min-gap 1',
+        ]
+    },
+    'trade_journal.py': {
+        'category': 'Quick Tools',
+        'description': 'Keep notes on trades for learning',
+        'quick_start': 'python trade_journal.py',
+        'commands': [
+            'python trade_journal.py',
+            'python trade_journal.py --add 123 "note"',
+            'python trade_journal.py --lessons',
+        ]
+    },
 
     # Management
     'scripts/launch_trading.sh': {

@@ -1158,6 +1158,23 @@ python paper_trader.py --status
 
 ## Version History
 
+- v2.53.0 (2025-12-27): Gap Scanner & Trade Journal - Complete Trading System
+  - **NEW: gap_scanner.py** - Scan for overnight price gaps
+    - Gap up and gap down detection
+    - Gap size classification (tiny/small/medium/large)
+    - Gap fill tracking and percentage
+    - Fade the gap trading opportunities
+    - Large gap continuation plays
+    - Volume confirmation
+  - **NEW: trade_journal.py** - Keep notes on trades for learning
+    - Add notes to any trade
+    - Tag trades (setup type, mistake, lesson)
+    - Search notes by keyword
+    - Record lessons learned
+    - Export journal to markdown
+    - Learn from your trading history
+  - **Total Tools: 24+** across 8 categories!
+
 - v2.52.0 (2025-12-27): Sector & Streak Analysis - Know the Market
   - **NEW: sector_heatmap.py** - Visual sector performance overview
     - All 11 GICS sectors with daily/weekly/monthly changes
