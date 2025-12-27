@@ -30,6 +30,16 @@ from .analytics import (
     BenchmarkType,
 )
 
+from .simulator import (
+    ExecutionSimulator,
+    OrderRequest,
+    Fill,
+    SlippageModel,
+    CommissionModel,
+    MarketImpactModel as SimulatorMarketImpactModel,
+    simulate_execution,
+)
+
 __all__ = [
     # Base analyzer
     'ExecutionAnalyzer',
@@ -53,4 +63,12 @@ __all__ = [
     'ExecutionMetrics',
     'ExecutionReport',
     'BenchmarkType',
+    # Simulator
+    'ExecutionSimulator',
+    'OrderRequest',
+    'Fill',
+    'SlippageModel',
+    'CommissionModel',
+    'SimulatorMarketImpactModel',
+    'simulate_execution',
 ]
