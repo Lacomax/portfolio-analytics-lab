@@ -179,6 +179,15 @@ python portfolio_alerts.py --threshold 10  # Alert at 10% drawdown
 python portfolio_alerts.py --interval 60   # Check every minute
 # ============================================================
 
+# ============================================================
+# WATCHLIST OPTIMIZATION - Focus on winning symbols
+# ============================================================
+python optimize_watchlist.py               # Analyze all symbols
+python optimize_watchlist.py --top 10      # Show top 10 only
+python optimize_watchlist.py --generate    # Generate optimized list
+python optimize_watchlist.py --days 90     # Use 90 days of data
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1106,6 +1115,15 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.44.0 (2025-12-27): Watchlist Optimizer - Trade Only Winners
+  - **NEW: optimize_watchlist.py** - Data-driven symbol selection
+    - Analyzes win rates and expected edge per symbol
+    - Classifies by asset class (crypto, leveraged, stocks, etc.)
+    - Generates INCLUDE/WATCH/EXCLUDE recommendations
+    - Exports optimized watchlist for daemon
+    - Asset class performance comparison
+  - Focus capital on symbols with proven edge
 
 - v2.43.0 (2025-12-27): Portfolio Alert System - Protect Your Profits
   - **NEW: portfolio_alerts.py** - Intelligent risk monitoring
