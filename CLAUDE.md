@@ -102,6 +102,37 @@ python monitor_market.py SPY TSLA NVDA     # Monitor specific symbols
 python monitor_market.py --min-score 40    # Only alert on strong signals
 python monitor_market.py --interval 300    # Check every 5 minutes
 
+# ============================================================
+# 24/7 DAEMON MODE (NO AI REQUIRED - $0 API COST)
+# ============================================================
+# Start the daemon (runs continuously, stores signals in SQLite)
+python trader_daemon.py                    # All markets (crypto 24/7, stocks during hours)
+python trader_daemon.py --profile crypto   # Crypto only (24/7)
+python trader_daemon.py --profile stocks   # US stocks only (market hours)
+python trader_daemon.py --profile etf      # ETFs and leveraged products
+
+# Using scripts (recommended for production)
+./scripts/start_daemon.sh                  # Foreground
+./scripts/start_daemon.sh background       # Background with logging
+./scripts/start_daemon.sh stop             # Stop background daemon
+./scripts/start_daemon.sh status           # Check status
+./scripts/start_daemon.sh logs             # View logs
+
+# Review signals (use with Claude Code for AI analysis)
+python review_signals.py                   # Show all recent signals
+python review_signals.py --actionable      # Only actionable opportunities
+python review_signals.py --stats           # Performance statistics
+python review_signals.py --daemon          # Daemon status
+python review_signals.py --for-claude      # Format for Claude analysis
+python review_signals.py --symbol BTC-USD  # Filter by symbol
+python review_signals.py --mark 123 traded # Mark signal as traded
+python review_signals.py --result 123 50   # Record $50 profit
+
+# Install as systemd service (24/7 on server)
+sudo ./scripts/install_daemon.sh           # System-wide
+./scripts/install_daemon.sh                # User mode (no sudo)
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -857,6 +888,106 @@ IB_PORT=7497  # Paper trading
 5. **Don't be overly conservative** - Claude tends to be cautious, prompt for action
 6. **Emotions = 0** - Claude has no emotions, pure strategy execution
 
+## Zero-Cost Daemon Mode (NEW - v2.40.0)
+
+The daemon mode allows 24/7 market scanning WITHOUT any AI API costs. Perfect for users with Claude Code MAX subscriptions.
+
+### Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    DAEMON (24/7, $0 cost)                   │
+│  trader_daemon.py → UnifiedSignalScorer → SQLite Database  │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+                    signals.db (SQLite)
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                  REVIEW (on-demand, $0 cost)                │
+│  review_signals.py → View signals → Format for Claude       │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                CLAUDE CODE (your MAX plan)                  │
+│  Analyze signals → Provide recommendations → Your decision  │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+                    Execute trades manually
+                              ↓
+              Record results in review_signals.py
+```
+
+### Quick Start
+
+```bash
+# 1. Start the daemon (in background)
+./scripts/start_daemon.sh background
+
+# 2. Check for actionable signals
+python review_signals.py --actionable
+
+# 3. Get signal formatted for Claude analysis
+python review_signals.py --for-claude --id 123
+
+# 4. Copy output and paste in Claude Code chat
+# 5. After trading, record the result
+python review_signals.py --mark 123 traded
+python review_signals.py --result 123 150.50
+
+# 6. Check your stats
+python review_signals.py --stats
+```
+
+### Daemon Profiles
+
+| Profile | Symbols | Schedule | Use Case |
+|---------|---------|----------|----------|
+| `crypto` | BTC, ETH, SOL, etc. | 24/7 | Crypto-only trading |
+| `stocks` | AAPL, MSFT, NVDA, etc. | Market hours | US equities |
+| `etf` | SPY, QQQ, TQQQ, etc. | Market hours | ETF trading |
+| `inverse` | SQQQ, SPXS, TZA, etc. | Market hours | Hedging |
+| `all` | Everything | Smart scheduling | Full coverage |
+
+### Telegram Notifications
+
+Set these environment variables for alerts:
+```bash
+export TELEGRAM_BOT_TOKEN=your_token
+export TELEGRAM_CHAT_ID=your_chat_id
+```
+
+Or add to `.env.daemon` file.
+
+### Signal Workflow
+
+1. **NEW** - Signal just generated, ready for review
+2. **REVIEWED** - You looked at it (optional status)
+3. **TRADED** - You executed the trade
+4. **SKIPPED** - You decided not to trade
+5. **EXPIRED** - Signal too old (auto-set after 24h)
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `trader_daemon.py` | Main daemon script |
+| `review_signals.py` | Signal review CLI |
+| `src/persistence/signal_store.py` | SQLite storage |
+| `scripts/start_daemon.sh` | Quick start script |
+| `scripts/install_daemon.sh` | Systemd installer |
+| `data/signals.db` | Signal database |
+| `logs/daemon.log` | Daemon logs |
+| `.env.daemon` | Environment config |
+
+### Cost Comparison
+
+| Mode | Monthly Cost | Setup |
+|------|--------------|-------|
+| AI Autonomous (old) | $300-1,500 | API key required |
+| Daemon + Claude Code | $0* | Your MAX subscription |
+
+*Assumes you already have Claude MAX ($100-200/month)
+
 ## Reference
 
 - GitHub: https://github.com/JakeNesler/Claude_Prophet
@@ -864,6 +995,34 @@ IB_PORT=7497  # Paper trading
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.40.0 (2025-12-27): Zero-Cost 24/7 Daemon Mode - NO AI API REQUIRED
+  - **NEW: trader_daemon.py** - 24/7 market scanner without AI costs
+    - Runs continuously using pure Python (Yahoo Finance data)
+    - Stores all signals in SQLite database
+    - Smart scheduling: crypto 24/7, stocks during market hours
+    - Telegram alerts for strong signals (optional)
+    - Systemd service support for production deployment
+  - **NEW: review_signals.py** - CLI for signal review and trade tracking
+    - View actionable signals with `--actionable`
+    - Format signals for Claude Code analysis with `--for-claude`
+    - Track trades and record P&L with `--mark` and `--result`
+    - Performance statistics with `--stats`
+  - **NEW: src/persistence/signal_store.py** - SQLite signal storage
+    - Full signal history with status tracking
+    - Trade result recording for win rate analysis
+    - Daemon status monitoring
+  - **NEW: scripts/install_daemon.sh** - Systemd installation
+  - **NEW: scripts/start_daemon.sh** - Quick start/stop scripts
+  - **Cost Comparison:**
+    - OLD (AI autonomous): $300-1,500/month API costs
+    - NEW (daemon + Claude Code): $0 (uses your MAX subscription)
+  - **Workflow:**
+    1. Daemon runs 24/7 generating signals ($0)
+    2. Review signals with CLI
+    3. Ask Claude Code for analysis (your MAX plan)
+    4. Execute trades manually and record results
+  - **Profiles:** stocks, crypto, etf, inverse, all
 
 - v2.39.0 (2025-12-26): Layer 1 Cryptos & Inverse ETFs - 78% Win Rates + 240% Alpha!
   - **LAYER 1 CRYPTOS - 200%+ Alpha Champions:**
