@@ -61,6 +61,22 @@ python -m pytest tests/ -v
 # Run tests with coverage
 python -m pytest tests/ -v --cov=src --cov-report=html
 
+# ============================================================
+# DATA SOURCES & COSTS
+# ============================================================
+# Yahoo Finance (FREE, 15-min delay for stocks, real-time crypto)
+python scan_market.py                       # Uses Yahoo
+
+# Interactive Brokers (REAL-TIME, requires subscription)
+python scalp_scanner.py                     # Uses IBKR if available
+python scalp_scanner.py --yahoo             # Force Yahoo fallback
+python scalp_scanner.py --costs             # Show cost comparison
+
+# Scalping (IBKR required for real-time)
+python scalp_scanner.py AAPL TSLA --interval 1m  # 1-minute bars
+python scalp_scanner.py --continuous --refresh 30  # Live scanning
+# ============================================================
+
 # Run memory manager tests only
 python -m pytest tests/test_memory_manager.py -v
 
@@ -101,6 +117,175 @@ python monitor_market.py                    # Monitor core watchlist
 python monitor_market.py SPY TSLA NVDA     # Monitor specific symbols
 python monitor_market.py --min-score 40    # Only alert on strong signals
 python monitor_market.py --interval 300    # Check every 5 minutes
+
+# ============================================================
+# 24/7 DAEMON MODE (NO AI REQUIRED - $0 API COST)
+# ============================================================
+# Start the daemon (runs continuously, stores signals in SQLite)
+python trader_daemon.py                    # All markets (crypto 24/7, stocks during hours)
+python trader_daemon.py --profile crypto   # Crypto only (24/7)
+python trader_daemon.py --profile stocks   # US stocks only (market hours)
+python trader_daemon.py --profile etf      # ETFs and leveraged products
+
+# Using scripts (recommended for production)
+./scripts/start_daemon.sh                  # Foreground
+./scripts/start_daemon.sh background       # Background with logging
+./scripts/start_daemon.sh stop             # Stop background daemon
+./scripts/start_daemon.sh status           # Check status
+./scripts/start_daemon.sh logs             # View logs
+
+# Review signals (use with Claude Code for AI analysis)
+python review_signals.py                   # Show all recent signals
+python review_signals.py --actionable      # Only actionable opportunities
+python review_signals.py --stats           # Performance statistics
+python review_signals.py --daemon          # Daemon status
+python review_signals.py --for-claude      # Format for Claude analysis
+python review_signals.py --symbol BTC-USD  # Filter by symbol
+python review_signals.py --mark 123 traded # Mark signal as traded
+python review_signals.py --result 123 50   # Record $50 profit
+
+# Install as systemd service (24/7 on server)
+sudo ./scripts/install_daemon.sh           # System-wide
+./scripts/install_daemon.sh                # User mode (no sudo)
+# ============================================================
+
+# ============================================================
+# PAPER TRADING - Validate strategy without risking real money
+# ============================================================
+python paper_trader.py                     # Interactive mode
+python paper_trader.py --auto              # Auto-execute all signals
+python paper_trader.py --monitor           # Watch positions only
+python paper_trader.py --status            # Show portfolio status
+python paper_trader.py --history           # Show trade history
+python paper_trader.py --summary           # Send daily summary to Telegram
+python paper_trader.py --analyze           # Run performance analysis
+python paper_trader.py --capital 25000     # Start with $25k
+python paper_trader.py --reset             # Reset portfolio
+# ============================================================
+
+# ============================================================
+# PERFORMANCE ANALYSIS - Understand what's working
+# ============================================================
+python analyze_performance.py              # Full performance analysis
+python analyze_performance.py --symbols    # Win rate by symbol
+python analyze_performance.py --scores     # Win rate by score range
+python analyze_performance.py --times      # Best trading times
+python analyze_performance.py --stops      # Stop loss effectiveness
+python analyze_performance.py --recommendations  # Actionable tips
+python analyze_performance.py --export report.json  # Export to JSON
+# ============================================================
+
+# ============================================================
+# PARAMETER OPTIMIZATION - Find the best settings
+# ============================================================
+python optimize_params.py                  # Full optimization
+python optimize_params.py --quick          # Fast mode
+python optimize_params.py --symbol SPY     # Optimize for one symbol
+python optimize_params.py --days 60        # Use 60 days of data
+python optimize_params.py --export opt.json # Export results
+# ============================================================
+
+# ============================================================
+# PORTFOLIO ALERTS - Risk monitoring and notifications
+# ============================================================
+python portfolio_alerts.py                 # Continuous monitoring
+python portfolio_alerts.py --check         # Single health check
+python portfolio_alerts.py --weekly        # Send weekly report
+python portfolio_alerts.py --threshold 10  # Alert at 10% drawdown
+python portfolio_alerts.py --interval 60   # Check every minute
+# ============================================================
+
+# ============================================================
+# WATCHLIST OPTIMIZATION - Focus on winning symbols
+# ============================================================
+python optimize_watchlist.py               # Analyze all symbols
+python optimize_watchlist.py --top 10      # Show top 10 only
+python optimize_watchlist.py --generate    # Generate optimized list
+python optimize_watchlist.py --days 90     # Use 90 days of data
+# ============================================================
+
+# ============================================================
+# DASHBOARD - Everything at a glance
+# ============================================================
+python dashboard.py                        # Full dashboard
+python dashboard.py --compact              # Compact view
+python dashboard.py --watch                # Auto-refresh mode
+# ============================================================
+
+# ============================================================
+# TRADING COCKPIT - Unified command center (NEW)
+# ============================================================
+python cockpit.py                          # Full cockpit view
+python cockpit.py --compact                # One-screen compact view
+python cockpit.py --refresh 30             # Auto-refresh every 30s
+python cockpit.py --section positions      # Show specific section
+python cockpit.py --export                 # Export to JSON
+# ============================================================
+
+# ============================================================
+# WHAT-IF SIMULATOR - Test hypothetical scenarios
+# ============================================================
+python whatif.py                           # Interactive mode
+python whatif.py --compare                 # Compare all scenarios
+python whatif.py --scenario high-score     # Test specific scenario
+python whatif.py --scenario crypto-only    # Crypto focus
+python whatif.py --scenario conservative   # High score + excellent
+# ============================================================
+
+# ============================================================
+# EQUITY CURVE - Visualize performance over time
+# ============================================================
+python equity_curve.py                     # Full visualization
+python equity_curve.py --pnl               # Daily P&L bars only
+python equity_curve.py --drawdown          # Drawdown chart only
+# ============================================================
+
+# ============================================================
+# MARKET CHECK - Is it a good time to trade?
+# ============================================================
+python market_check.py                     # Quick conditions check
+python market_check.py --detailed          # Full analysis
+python market_check.py --json              # Output as JSON
+# ============================================================
+
+# ============================================================
+# CORRELATION CHECK - Avoid concentrated positions
+# ============================================================
+python check_correlation.py AAPL           # Check AAPL vs portfolio
+python check_correlation.py TSLA NVDA      # Check multiple symbols
+python check_correlation.py --portfolio    # Show portfolio matrix
+# ============================================================
+
+# ============================================================
+# ADAPTIVE FILTER - Learn what works for YOU
+# ============================================================
+python adaptive_filter.py                  # Train on recent outcomes
+python adaptive_filter.py --days 30        # Use 30 days of history
+python adaptive_filter.py --apply          # Apply filter to current signals
+python adaptive_filter.py --show           # Show learned parameters
+python adaptive_filter.py --reset          # Reset learned parameters
+# ============================================================
+
+# ============================================================
+# SYSTEM HEALTH - Pre-trading system check
+# ============================================================
+python system_health.py                    # Full health check
+python system_health.py --quick            # Essential checks only
+python system_health.py --fix              # Auto-fix common issues
+python system_health.py --notify           # Send report to Telegram
+python system_health.py --json             # Output as JSON
+python system_health.py --exit-code        # Return exit code for scripts
+# ============================================================
+
+# ============================================================
+# LIVE TRADING READINESS - Are you ready for real money?
+# ============================================================
+python live_ready.py                       # Full readiness check
+python live_ready.py --checklist           # Interactive pre-live checklist
+python live_ready.py --metrics             # Show minimum requirements
+python live_ready.py --approve             # Generate approval report
+python live_ready.py --json                # Output as JSON
+# ============================================================
 
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
@@ -848,6 +1033,52 @@ IB_HOST=127.0.0.1
 IB_PORT=7497  # Paper trading
 ```
 
+## Data Sources & Costs
+
+### Yahoo Finance (FREE)
+- **Cost**: $0/month
+- **Delay**: 15 minutes for US stocks, real-time for crypto
+- **Intervals**: 1m, 2m, 5m, 15m, 30m, 1h, 1d
+- **Best for**: Swing trading, crypto trading, backtesting
+- **Limitation**: NOT suitable for scalping stocks
+
+### Interactive Brokers (REAL-TIME)
+- **Account**: $0/month (no minimum for cash accounts)
+- **API Access**: FREE with account
+
+**Market Data Subscriptions:**
+| Market | Cost | Description |
+|--------|------|-------------|
+| US Stocks (Level 1) | $3-10/month | NASDAQ + NYSE bundle |
+| US Futures (CME) | $5/month | ES, NQ, CL, etc. |
+| EUREX (DAX) | €1.50/month | FDAX futures |
+
+**Monthly Cost Summary:**
+| Use Case | Cost |
+|----------|------|
+| Swing Trading (Yahoo) | $0 |
+| Scalping US Stocks | $10/month |
+| Scalping + Futures | $20/month |
+| Scalping DAX | €1.50/month |
+
+**Notes:**
+- Market data fees waived if you generate $10+ in commissions
+- Paper trading uses FREE delayed data
+- Connect to port 7497 (paper) or 7496 (live)
+
+### Usage
+
+```bash
+# Show cost comparison
+python scalp_scanner.py --costs
+
+# Use IBKR (real-time) - requires TWS/Gateway running
+python scalp_scanner.py AAPL TSLA
+
+# Use Yahoo (delayed) - free
+python scalp_scanner.py AAPL TSLA --yahoo
+```
+
 ## Critical Notes
 
 1. **Paper trading fills are unrealistic** - expect worse slippage in production
@@ -857,6 +1088,171 @@ IB_PORT=7497  # Paper trading
 5. **Don't be overly conservative** - Claude tends to be cautious, prompt for action
 6. **Emotions = 0** - Claude has no emotions, pure strategy execution
 
+## Zero-Cost Daemon Mode (NEW - v2.40.0)
+
+The daemon mode allows 24/7 market scanning WITHOUT any AI API costs. Perfect for users with Claude Code MAX subscriptions.
+
+### Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    DAEMON (24/7, $0 cost)                   │
+│  trader_daemon.py → UnifiedSignalScorer → SQLite Database  │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+                    signals.db (SQLite)
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                  REVIEW (on-demand, $0 cost)                │
+│  review_signals.py → View signals → Format for Claude       │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────┐
+│                CLAUDE CODE (your MAX plan)                  │
+│  Analyze signals → Provide recommendations → Your decision  │
+└─────────────────────────────────────────────────────────────┘
+                              ↓
+                    Execute trades manually
+                              ↓
+              Record results in review_signals.py
+```
+
+### Quick Start
+
+```bash
+# 1. Start the daemon (in background)
+./scripts/start_daemon.sh background
+
+# 2. Check for actionable signals
+python review_signals.py --actionable
+
+# 3. Get signal formatted for Claude analysis
+python review_signals.py --for-claude --id 123
+
+# 4. Copy output and paste in Claude Code chat
+# 5. After trading, record the result
+python review_signals.py --mark 123 traded
+python review_signals.py --result 123 150.50
+
+# 6. Check your stats
+python review_signals.py --stats
+```
+
+### Daemon Profiles
+
+| Profile | Symbols | Schedule | Use Case |
+|---------|---------|----------|----------|
+| `crypto` | BTC, ETH, SOL, etc. | 24/7 | Crypto-only trading |
+| `stocks` | AAPL, MSFT, NVDA, etc. | Market hours | US equities |
+| `etf` | SPY, QQQ, TQQQ, etc. | Market hours | ETF trading |
+| `inverse` | SQQQ, SPXS, TZA, etc. | Market hours | Hedging |
+| `all` | Everything | Smart scheduling | Full coverage |
+
+### Telegram Notifications
+
+Set these environment variables for alerts:
+```bash
+export TELEGRAM_BOT_TOKEN=your_token
+export TELEGRAM_CHAT_ID=your_chat_id
+```
+
+Or add to `.env.daemon` file.
+
+### Signal Workflow
+
+1. **NEW** - Signal just generated, ready for review
+2. **REVIEWED** - You looked at it (optional status)
+3. **TRADED** - You executed the trade
+4. **SKIPPED** - You decided not to trade
+5. **EXPIRED** - Signal too old (auto-set after 24h)
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `trader_daemon.py` | Main daemon script |
+| `review_signals.py` | Signal review CLI |
+| `src/persistence/signal_store.py` | SQLite storage |
+| `scripts/start_daemon.sh` | Quick start script |
+| `scripts/install_daemon.sh` | Systemd installer |
+| `data/signals.db` | Signal database |
+| `logs/daemon.log` | Daemon logs |
+| `.env.daemon` | Environment config |
+
+### Cost Comparison
+
+| Mode | Monthly Cost | Setup |
+|------|--------------|-------|
+| AI Autonomous (old) | $300-1,500 | API key required |
+| Daemon + Claude Code | $0* | Your MAX subscription |
+
+*Assumes you already have Claude MAX ($100-200/month)
+
+## Paper Trading System (v2.41.0+)
+
+Validate your trading strategy without risking real money. Advanced risk management with breakeven and trailing stops.
+
+### Features
+
+- **Virtual Portfolio**: Configurable capital ($10k default)
+- **Risk-Based Sizing**: 2% risk per trade, 20% max per position
+- **Breakeven Stops**: At 1.5% profit, stop moves to entry (risk-free)
+- **Trailing Stops**: At 2% profit, trails 3% from high/low
+- **Real-time Alerts**: Breakeven, trailing, stop warnings
+- **Telegram Notifications**: Mobile alerts for all events
+- **Monitor Mode**: Watch positions without new trades
+- **Auto Mode**: Execute signals hands-free
+
+### Risk Management Flow
+
+```
+Entry $40,000 -> 1.5% profit -> BREAKEVEN (stop = entry)
+             -> 2% profit   -> TRAILING (3% from high)
+             -> Price drops -> Exit with locked profit
+```
+
+### Usage
+
+```bash
+python paper_trader.py              # Interactive mode
+python paper_trader.py --auto       # Auto-execute signals
+python paper_trader.py --monitor    # Watch positions only
+python paper_trader.py --status     # Show portfolio
+python paper_trader.py --history    # Trade history
+python paper_trader.py --capital 25000  # Start with $25k
+python paper_trader.py --reset      # Reset portfolio
+```
+
+### Telegram Setup
+
+```bash
+export TELEGRAM_BOT_TOKEN=your_token
+export TELEGRAM_CHAT_ID=your_chat_id
+python paper_trader.py --auto
+```
+
+### Complete Workflow
+
+```bash
+# 1. Start daemon (generates signals, $0 cost)
+./scripts/start_daemon.sh background
+
+# 2. Start paper trader (executes signals)
+python paper_trader.py --auto
+
+# 3. Monitor from phone via Telegram
+# 4. Check performance anytime
+python paper_trader.py --status
+```
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `paper_trader.py` | Main script |
+| `src/paper_trading/portfolio.py` | Portfolio engine |
+| `data/paper_trading.db` | Trade database |
+
 ## Reference
 
 - GitHub: https://github.com/JakeNesler/Claude_Prophet
@@ -864,6 +1260,257 @@ IB_PORT=7497  # Paper trading
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.54.0 (2025-12-27): Adaptive Learning & System Health - Professional Operations
+  - **NEW: adaptive_filter.py** - Learn from your trading history
+    - Analyzes recent trade outcomes (win/loss by symbol, score, time)
+    - Dynamically adjusts score thresholds based on what works
+    - Identifies best/avoid symbols from historical performance
+    - Finds best/avoid trading hours
+    - Score multipliers per symbol (boost winners, reduce losers)
+    - Saves learned parameters to JSON for persistence
+    - Self-improving system that gets better over time
+  - **NEW: system_health.py** - Comprehensive system monitoring
+    - Database integrity checks (signals.db, paper_trading.db)
+    - Data feed verification (Yahoo Finance, IBKR)
+    - Disk space and log file monitoring
+    - Telegram API connectivity test
+    - Signal generation pipeline verification
+    - Paper trading system status
+    - Configuration validation
+    - Recent activity monitoring
+    - Auto-fix mode for common issues
+    - Telegram notification of health status
+    - Exit codes for scripting (--exit-code)
+  - **NEW: live_ready.py** - Live trading readiness checker
+    - Validates paper trading performance metrics
+    - Win rate, profit factor, drawdown thresholds
+    - Interactive pre-live checklist (risk, technical, psychological)
+    - Minimum requirements: 50 trades, 14 days, 55%+ win rate
+    - Formal approval report generation
+    - Prevents premature transition to real money
+  - **NEW: cockpit.py** - Unified trading command center
+    - All critical info at a glance like a pilot's cockpit
+    - System status, market conditions, VIX levels
+    - Portfolio status with exposure and P&L
+    - Open positions with real-time P&L
+    - Today's performance metrics
+    - Active signals (score >= 25)
+    - Adaptive filter status
+    - Auto-refresh mode for continuous monitoring
+  - **Total Tools: 28+** across 10 categories!
+
+- v2.53.0 (2025-12-27): Gap Scanner & Trade Journal - Complete Trading System
+  - **NEW: gap_scanner.py** - Scan for overnight price gaps
+    - Gap up and gap down detection
+    - Gap size classification (tiny/small/medium/large)
+    - Gap fill tracking and percentage
+    - Fade the gap trading opportunities
+    - Large gap continuation plays
+    - Volume confirmation
+  - **NEW: trade_journal.py** - Keep notes on trades for learning
+    - Add notes to any trade
+    - Tag trades (setup type, mistake, lesson)
+    - Search notes by keyword
+    - Record lessons learned
+    - Export journal to markdown
+    - Learn from your trading history
+  - **Total Tools: 24+** across 8 categories!
+
+- v2.52.0 (2025-12-27): Sector & Streak Analysis - Know the Market
+  - **NEW: sector_heatmap.py** - Visual sector performance overview
+    - All 11 GICS sectors with daily/weekly/monthly changes
+    - Relative strength vs SPY
+    - ASCII heatmap visualization
+    - Sector rotation insights
+    - Trading suggestions for longs and shorts
+    - Top holdings for each sector
+  - **NEW: streak_tracker.py** - Track win/loss streaks
+    - Current streak with visual indicators
+    - Best and worst streak records
+    - Streak pattern analysis
+    - Recovery time analysis
+    - Recommendations based on streak (size up/down)
+    - Visual chart of recent results
+  - Know which sectors are hot and manage your psychology!
+
+- v2.51.0 (2025-12-27): Volatility & Time Analysis - Trade Smarter
+  - **NEW: volatility_finder.py** - Find high volatility opportunities
+    - ATR percentage ranking across watchlist
+    - Bollinger Band width analysis
+    - Volume confirmation (volume ratio)
+    - Volatility trend detection (expanding/contracting)
+    - Breakout candidate identification
+    - Hot opportunities with expanding volatility
+  - **NEW: best_hours.py** - Trade at your best times
+    - Win rate by hour of day
+    - P&L by hour analysis
+    - Day of week performance
+    - Market session analysis (open/midday/power hour)
+    - Signal strength by time
+    - Personalized recommendations
+  - Trade when volatility is high AND your edge is strongest!
+
+- v2.50.0 (2025-12-27): Quick Trading Tools - Fast Decision Making
+  - **NEW: quick_trade.py** - Instant trade planning with position sizing
+    - Get current price and signal in seconds
+    - Automatic position sizing based on risk (2% default)
+    - Entry, stop-loss, and target prices
+    - Risk/reward ratio calculation
+    - Direct execution to paper trading with --execute
+  - **NEW: session_summary.py** - End-of-day trading review
+    - Today's trades summary with win rate
+    - Signals generated and traded
+    - Key takeaways and lessons
+    - Weekly summary option
+    - Telegram notification support
+  - **NEW: top_movers.py** - Daily gainers and losers scanner
+    - Scan core, extended, or crypto watchlists
+    - Volume analysis (high volume = potential continuation)
+    - Optional signal analysis integration
+    - Fast parallel scanning with ThreadPoolExecutor
+  - **NEW: trading_toolkit.py** - Comprehensive tool reference
+    - All 20+ tools organized by category
+    - Quick start commands for each tool
+    - Daily and weekly workflow guides
+    - Telegram setup instructions
+  - **Categories**: Signal Generation, Execution, Analysis, Optimization,
+    Risk Management, Backtesting, Quick Tools, Management
+
+- v2.49.0 (2025-12-27): Correlation Checker - Avoid Concentrated Risk
+  - **NEW: check_correlation.py** - Position correlation analysis
+    - Check new symbols against current portfolio
+    - Calculate correlation matrix for portfolio
+    - Sector exposure tracking
+    - Size multiplier recommendations
+    - Diversification score (0-100)
+  - Prevents over-concentration in correlated positions
+
+- v2.48.0 (2025-12-27): Market Conditions Checker - Trade at the Right Time
+  - **NEW: market_check.py** - Quick market conditions assessment
+    - VIX level analysis (fear gauge)
+    - SPY/QQQ trend detection
+    - Market breadth via sector ETFs
+    - Trading recommendation with size multiplier
+    - FAVORABLE/NEUTRAL/CAUTIOUS/UNFAVORABLE ratings
+  - Helps avoid trading in unfavorable conditions
+
+- v2.47.0 (2025-12-27): Equity Curve Visualization - See Your Progress
+  - **NEW: equity_curve.py** - ASCII chart visualization
+    - Equity curve over time with high/low markers
+    - Daily P&L bar chart (last 30 days)
+    - Drawdown visualization
+    - Key performance metrics
+  - Works in any terminal, no GUI required
+
+- v2.46.0 (2025-12-27): What-If Simulator - Test Before You Trade
+  - **NEW: whatif.py** - Scenario testing on historical data
+    - Pre-defined scenarios (high-score, crypto-only, conservative, etc.)
+    - Custom scenario builder
+    - Compare all scenarios side-by-side
+    - Estimates win rate and P&L for each approach
+    - Recommendations based on expected improvement
+  - Answer "what if I had traded differently?"
+
+- v2.45.0 (2025-12-27): Trading Dashboard - Everything at a Glance
+  - **NEW: dashboard.py** - Unified system overview
+    - Portfolio status with P&L
+    - Open positions summary
+    - Today's trading activity
+    - Recent signals preview
+    - System component status
+    - Auto-refresh watch mode
+  - Quick access to all other tools
+
+- v2.44.0 (2025-12-27): Watchlist Optimizer - Trade Only Winners
+  - **NEW: optimize_watchlist.py** - Data-driven symbol selection
+    - Analyzes win rates and expected edge per symbol
+    - Classifies by asset class (crypto, leveraged, stocks, etc.)
+    - Generates INCLUDE/WATCH/EXCLUDE recommendations
+    - Exports optimized watchlist for daemon
+    - Asset class performance comparison
+  - Focus capital on symbols with proven edge
+
+- v2.43.0 (2025-12-27): Portfolio Alert System - Protect Your Profits
+  - **NEW: portfolio_alerts.py** - Intelligent risk monitoring
+    - Drawdown warnings (configurable threshold)
+    - Critical alerts when approaching limits
+    - Win/loss streak detection and alerts
+    - New equity high celebrations
+    - Weekly performance reports
+    - Continuous monitoring mode
+  - Telegram notifications for all alert levels
+  - Prevents catastrophic losses with early warnings
+
+- v2.42.0 (2025-12-27): Performance Analytics & Parameter Optimization
+  - **NEW: analyze_performance.py** - Comprehensive trading analysis
+    - Win rates by symbol, direction, score range
+    - Time-based analysis (hour, day, market session)
+    - Stop loss effectiveness analysis
+    - Trailing stop advantage calculation
+    - Automatic recommendations based on patterns
+    - Export to JSON for further analysis
+  - **NEW: optimize_params.py** - Parameter optimization
+    - Simulates different entry thresholds (40-70)
+    - Tests quality filters (EXCELLENT, GOOD+, FAIR+)
+    - Tests direction filters (LONG, SHORT, BOTH)
+    - Calculates expected edge for each combination
+    - Recommends optimal parameters based on history
+    - Quick mode for faster analysis
+  - **ENHANCED: paper_trader.py**
+    - Daily summary sent to Telegram at market close
+    - --summary flag to send summary on demand
+    - --analyze flag to run performance analysis
+    - Integrated with performance analyzer
+
+- v2.41.0 (2025-12-27): Paper Trading System - Validate Without Risk
+  - **NEW: paper_trader.py** - Automatic signal execution simulator
+    - Virtual portfolio with configurable capital ($10k default)
+    - Risk-based position sizing (2% risk per trade, 20% max)
+    - Auto-execute mode for hands-free testing
+    - Interactive mode for manual review
+    - **Monitor mode** for watching positions without new trades
+  - **NEW: src/paper_trading/portfolio.py** - Virtual portfolio engine
+    - Position entry/exit with P&L tracking
+    - **Breakeven stops** at 1.5% profit (risk-free trade)
+    - **Trailing stops** at 2% profit, trails 3% from high
+    - Real-time alerts for breakeven, trailing, and stops
+    - Performance statistics (win rate, profit factor, drawdown)
+    - Trade history with full audit trail
+  - **NEW: Telegram Notifications** - Mobile alerts for all events
+    - Entry notifications with stop/target levels
+    - Exit notifications with P&L
+    - Breakeven and trailing stop updates
+    - Alert summaries during monitoring
+  - **Workflow:** daemon generates signals -> paper trader executes -> Telegram alerts -> track performance
+
+- v2.40.0 (2025-12-27): Zero-Cost 24/7 Daemon Mode - NO AI API REQUIRED
+  - **NEW: trader_daemon.py** - 24/7 market scanner without AI costs
+    - Runs continuously using pure Python (Yahoo Finance data)
+    - Stores all signals in SQLite database
+    - Smart scheduling: crypto 24/7, stocks during market hours
+    - Telegram alerts for strong signals (optional)
+    - Systemd service support for production deployment
+  - **NEW: review_signals.py** - CLI for signal review and trade tracking
+    - View actionable signals with `--actionable`
+    - Format signals for Claude Code analysis with `--for-claude`
+    - Track trades and record P&L with `--mark` and `--result`
+    - Performance statistics with `--stats`
+  - **NEW: src/persistence/signal_store.py** - SQLite signal storage
+    - Full signal history with status tracking
+    - Trade result recording for win rate analysis
+    - Daemon status monitoring
+  - **NEW: scripts/install_daemon.sh** - Systemd installation
+  - **NEW: scripts/start_daemon.sh** - Quick start/stop scripts
+  - **Cost Comparison:**
+    - OLD (AI autonomous): $300-1,500/month API costs
+    - NEW (daemon + Claude Code): $0 (uses your MAX subscription)
+  - **Workflow:**
+    1. Daemon runs 24/7 generating signals ($0)
+    2. Review signals with CLI
+    3. Ask Claude Code for analysis (your MAX plan)
+    4. Execute trades manually and record results
+  - **Profiles:** stocks, crypto, etf, inverse, all
 
 - v2.39.0 (2025-12-26): Layer 1 Cryptos & Inverse ETFs - 78% Win Rates + 240% Alpha!
   - **LAYER 1 CRYPTOS - 200%+ Alpha Champions:**
