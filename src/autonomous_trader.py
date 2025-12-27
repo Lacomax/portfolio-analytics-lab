@@ -7973,6 +7973,70 @@ ALT_L1_STRATEGY = TradingStrategy(
     check_interval_seconds=90
 )
 
+# ============================================================================
+# v2.176.0 - LSK 102% = 100%+ CLUB #66 + 70.4% WIN RATE RECORD!!!
+# ============================================================================
+
+# v2.176.0 HIGH_WIN_RATE_STRATEGY - LSK 102% (#66!) + 70.4% WR RECORD!
+HIGH_WIN_RATE_STRATEGY = TradingStrategy(
+    name="HIGH WIN RATE - LSK 102% = 100%+ CLUB #66 + 70.4% WIN RATE RECORD!!!",
+    entry_rules="LSK +102% alpha (70.4% WR = NEW WIN RATE RECORD!, 100%+ Club #66!) - Lisk JavaScript blockchain with HIGHEST WIN RATE EVER!",
+    symbols=["LSK-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.177.0 - FUN 101% = 100%+ CLUB #67! Gaming Tokens!
+# ============================================================================
+
+# v2.177.0 GAMING_TOKENS_STRATEGY - FUN 101% (#67!)
+GAMING_TOKENS_STRATEGY = TradingStrategy(
+    name="GAMING TOKENS - FUN 101% = 100%+ CLUB #67! Blockchain Gaming!",
+    entry_rules="FUN +101% alpha (67.1% WR, 100%+ Club #67!) - FunFair gaming token crushing it!",
+    symbols=["FUN-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.178.0 - ALMOST 100%+ - DENT 93% + QTUM 83% + ASTR 81%
+# ============================================================================
+
+# v2.178.0 ALMOST_100_STRATEGY - Edge of 100%+ Club
+ALMOST_100_STRATEGY = TradingStrategy(
+    name="ALMOST 100%+ CLUB - DENT 93% + QTUM 83% + ASTR 81% = Edge of Greatness!",
+    entry_rules="DENT +93% alpha (66.8% WR), QTUM +83% alpha (67.3% WR, 14.78 Sharpe!), ASTR +81% alpha (66.3% WR, Astar) - Just under 100%+ threshold!",
+    symbols=["DENT-USD", "QTUM-USD", "ASTR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.179.0 - UTILITY TOKENS - OXT 79% + SYS 77% + WAXP 76% + ICX 76%
+# ============================================================================
+
+# v2.179.0 UTILITY_TOKENS_STRATEGY - Web3 Utilities
+UTILITY_TOKENS_STRATEGY = TradingStrategy(
+    name="UTILITY TOKENS - OXT 79% + SYS 77% + WAXP 76% + ICX 76% = Web3 Utilities!",
+    entry_rules="OXT +79% alpha (66.5% WR, Orchid VPN), SYS +77% alpha (65.7% WR, Syscoin), WAXP +76% alpha (66.4% WR, WAX gaming), ICX +76% alpha (65.3% WR, Icon) - Utility tokens!",
+    symbols=["OXT-USD", "SYS-USD", "WAXP-USD", "ICX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
 
 # ============================================================================
 # Main Entry Point
