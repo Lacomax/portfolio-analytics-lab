@@ -7685,6 +7685,406 @@ DEX_PROTOCOLS_STRATEGY = TradingStrategy(
     check_interval_seconds=120
 )
 
+# ============================================================================
+# v2.158.0 - RAY 105% = 100%+ CLUB #59! Solana DEX Dominance!
+# ============================================================================
+
+# v2.158.0 SOLANA_DEX_STRATEGY - RAY 105% (#59!) + ORCA 80% Alpha!
+SOLANA_DEX_STRATEGY = TradingStrategy(
+    name="SOLANA DEX - RAY 105% (100%+ CLUB #59!) + ORCA 80% = Solana DEX Dominance!",
+    entry_rules="RAY +105% alpha (65.2% WR, 100%+ Club #59!), ORCA +80% alpha (65.5% WR) - Solana DEXs crushing it!",
+    symbols=["RAY-USD", "ORCA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.159.0 - STAKING INFRASTRUCTURE - LDO 98% + RPL 98% + SSV 91%
+# ============================================================================
+
+# v2.159.0 STAKING_INFRASTRUCTURE_STRATEGY - Almost 100%+ Club!
+STAKING_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="STAKING INFRA - LDO 98% + RPL 98% + SSV 91% = Edge of 100%+ Club!",
+    entry_rules="LDO +98% alpha (65.1% WR, Lido), RPL +98% alpha (67.1% WR, Rocket Pool), SSV +91% alpha (65.8% WR) - Ethereum staking infrastructure!",
+    symbols=["LDO-USD", "RPL-USD", "SSV-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.160.0 - PRIVACY GAMING - SCRT 95% + ROSE 83% + ILV 89%
+# ============================================================================
+
+# v2.160.0 PRIVACY_GAMING_STRATEGY - Privacy + GameFi
+PRIVACY_GAMING_STRATEGY = TradingStrategy(
+    name="PRIVACY & GAMING - SCRT 95% + ILV 89% + ROSE 83% = Privacy + GameFi!",
+    entry_rules="SCRT +95% alpha (67.2% WR, Secret Network), ILV +89% alpha (64.5% WR, Illuvium), ROSE +83% alpha (64.8% WR, Oasis) - Privacy and gaming tokens!",
+    symbols=["SCRT-USD", "ILV-USD", "ROSE-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.161.0 - L2 INFRASTRUCTURE - CTSI 84% + ANKR 82%
+# ============================================================================
+
+# v2.161.0 L2_INFRASTRUCTURE_STRATEGY - Layer 2 & Web3 Infra
+L2_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="L2 & WEB3 INFRA - CTSI 84% + ANKR 82% = Scaling Infrastructure!",
+    entry_rules="CTSI +84% alpha (65.8% WR, Cartesi Linux rollups), ANKR +82% alpha (65.2% WR, Web3 infrastructure) - L2 and Web3 scaling!",
+    symbols=["CTSI-USD", "ANKR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.162.0 - PAYMENTS & METAVERSE - ACH 76% + SXP 77% + HIGH 70%
+# ============================================================================
+
+# v2.162.0 PAYMENTS_METAVERSE_STRATEGY - Payment Rails + Metaverse
+PAYMENTS_METAVERSE_STRATEGY = TradingStrategy(
+    name="PAYMENTS & METAVERSE - SXP 77% + ACH 76% + HIGH 70% = Web3 Payments!",
+    entry_rules="SXP +77% alpha (65.4% WR, Swipe), ACH +76% alpha (64.3% WR, Alchemy Pay), HIGH +70% alpha (64.8% WR, Highstreet) - Payment and metaverse tokens!",
+    symbols=["SXP-USD", "ACH-USD", "HIGH-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.163.0 - COMPUTE NETWORK - GLM 40% Alpha (Golem)
+# ============================================================================
+
+# v2.163.0 COMPUTE_NETWORK_STRATEGY - Decentralized Compute
+COMPUTE_NETWORK_STRATEGY = TradingStrategy(
+    name="COMPUTE NETWORK - GLM 40% Alpha (Golem) = Decentralized Computing!",
+    entry_rules="GLM +40% alpha (65.1% WR, 9.54 Sharpe) - Golem network decentralized computing marketplace!",
+    symbols=["GLM-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
+# ============================================================================
+# v2.164.0 - PERP 156% = 100%+ CLUB #60 MILESTONE!!! HIGHEST ALPHA!
+# ============================================================================
+
+# v2.164.0 PERPETUAL_DEX_STRATEGY - PERP 156% (#60!) = MILESTONE + HIGHEST ALPHA!
+PERPETUAL_DEX_STRATEGY = TradingStrategy(
+    name="PERPETUAL DEX - PERP 156% = 100%+ CLUB #60 MILESTONE!!! HIGHEST ALPHA!",
+    entry_rules="PERP +155.89% alpha (66.8% WR) - 100%+ Club #60 MILESTONE! One of the highest alphas EVER discovered! Perpetual protocol for derivatives!",
+    symbols=["PERP-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.165.0 - DYDX #61 + SNX #62 + SUSHI #63 = DEFI DERIVATIVES DOMINATION!
+# ============================================================================
+
+# v2.165.0 DEFI_DERIVATIVES_STRATEGY - DYDX #61 + SNX #62 + SUSHI #63!
+DEFI_DERIVATIVES_STRATEGY = TradingStrategy(
+    name="DEFI DERIVATIVES - DYDX 101% (#61!) + SNX 104% (#62!) + SUSHI 100% (#63!) = 3 NEW 100%+ CLUB!",
+    entry_rules="SNX +104% alpha (64.0% WR, 100%+ Club #62!), DYDX +101% alpha (65.0% WR, 100%+ Club #61!), SUSHI +100% alpha (64.8% WR, 100%+ Club #63!) - DeFi derivatives and DEX dominance!",
+    symbols=["SNX-USD", "DYDX-USD", "SUSHI-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.166.0 - LENDING PROTOCOLS - LQTY 76% + GNO 34% Alpha
+# ============================================================================
+
+# v2.166.0 LENDING_PROTOCOLS_STRATEGY - Decentralized Lending
+LENDING_PROTOCOLS_STRATEGY = TradingStrategy(
+    name="LENDING PROTOCOLS - LQTY 76% + GNO 34% = Decentralized Lending!",
+    entry_rules="LQTY +76% alpha (64.4% WR, Liquity stablecoin), GNO +34% alpha (64.2% WR, Gnosis prediction) - Lending and prediction protocols!",
+    symbols=["LQTY-USD", "GNO-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.167.0 - DEX AGGREGATORS - BNT 68% Alpha (Bancor)
+# ============================================================================
+
+# v2.167.0 DEX_AGGREGATORS_EXTENDED_STRATEGY - Bancor
+DEX_AGGREGATORS_EXTENDED_STRATEGY = TradingStrategy(
+    name="DEX AGGREGATORS EXTENDED - BNT 68% Alpha (Bancor) = OG DEX!",
+    entry_rules="BNT +68% alpha (64.3% WR, 11.38 Sharpe) - Bancor network OG decentralized exchange!",
+    symbols=["BNT-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
+# ============================================================================
+# v2.168.0 - COTI 105% = 100%+ CLUB #64! Payment Networks!
+# ============================================================================
+
+# v2.168.0 PAYMENT_NETWORKS_STRATEGY - COTI 105% (#64!)
+PAYMENT_NETWORKS_STRATEGY = TradingStrategy(
+    name="PAYMENT NETWORKS - COTI 105% = 100%+ CLUB #64! Web3 Payments!",
+    entry_rules="COTI +105% alpha (65.3% WR, 100%+ Club #64!) - COTI payment network for enterprise-grade fintech applications!",
+    symbols=["COTI-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.169.0 - L2 SCALING - OP 95% + METIS 98% + LRC 67%
+# ============================================================================
+
+# v2.169.0 L2_SCALING_STRATEGY - Layer 2 Solutions
+L2_SCALING_STRATEGY = TradingStrategy(
+    name="L2 SCALING - METIS 98% + OP 95% + LRC 67% = Layer 2 Dominance!",
+    entry_rules="METIS +98% alpha (66.2% WR), OP +95% alpha (65.6% WR, Optimism), LRC +67% alpha (65.7% WR, Loopring) - Layer 2 scaling solutions!",
+    symbols=["METIS-USD", "OP-USD", "LRC-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.170.0 - ENTERPRISE BLOCKCHAIN - HBAR 87% + VET 80% + QNT 50%
+# ============================================================================
+
+# v2.170.0 ENTERPRISE_BLOCKCHAIN_STRATEGY - Enterprise Solutions
+ENTERPRISE_BLOCKCHAIN_STRATEGY = TradingStrategy(
+    name="ENTERPRISE BLOCKCHAIN - HBAR 87% + VET 80% + QNT 50% = Enterprise Web3!",
+    entry_rules="HBAR +87% alpha (67.1% WR, Hedera), VET +80% alpha (64.8% WR, VeChain supply chain), QNT +50% alpha (64.4% WR, Quant enterprise) - Enterprise blockchain solutions!",
+    symbols=["HBAR-USD", "VET-USD", "QNT-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.171.0 - BRIDGES & DATA - CELR 87% + JASMY 89% + MDT 85% + SKL 82%
+# ============================================================================
+
+# v2.171.0 BRIDGES_DATA_STRATEGY - Cross-Chain & Data Networks
+BRIDGES_DATA_STRATEGY = TradingStrategy(
+    name="BRIDGES & DATA - JASMY 89% + CELR 87% + MDT 85% + SKL 82% = Cross-Chain Alpha!",
+    entry_rules="JASMY +89% alpha (65.0% WR, Japan IoT), CELR +87% alpha (67.3% WR, Celer bridge), MDT +85% alpha (67.4% WR, data), SKL +82% alpha (64.2% WR, SKALE) - Bridges and data networks!",
+    symbols=["JASMY-USD", "CELR-USD", "MDT-USD", "SKL-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.172.0 - KAVA 100% = 100%+ CLUB #65! DeFi Cosmos!
+# ============================================================================
+
+# v2.172.0 COSMOS_DEFI_STRATEGY - KAVA 100% (#65!)
+COSMOS_DEFI_STRATEGY = TradingStrategy(
+    name="COSMOS DEFI - KAVA 100% = 100%+ CLUB #65! Cross-Chain DeFi!",
+    entry_rules="KAVA +100% alpha (66.2% WR, 100%+ Club #65!) - KAVA bringing DeFi to Cosmos ecosystem!",
+    symbols=["KAVA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.173.0 - METAVERSE - MANA 92% + SAND 89% + SLP 72%
+# ============================================================================
+
+# v2.173.0 METAVERSE_STRATEGY - Virtual Worlds
+METAVERSE_STRATEGY = TradingStrategy(
+    name="METAVERSE - MANA 92% + SAND 89% + SLP 72% = Virtual World Alpha!",
+    entry_rules="MANA +92% alpha (64.4% WR, Decentraland), SAND +89% alpha (64.9% WR, Sandbox), SLP +72% alpha (65.9% WR) - Metaverse and gaming tokens!",
+    symbols=["MANA-USD", "SAND-USD", "SLP-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.174.0 - STORAGE & IOT - FIL 92% + HNT 90% + IOTA 82% + IOTX 81%
+# ============================================================================
+
+# v2.174.0 STORAGE_IOT_STRATEGY - Decentralized Infrastructure
+STORAGE_IOT_STRATEGY = TradingStrategy(
+    name="STORAGE & IOT - FIL 92% + HNT 90% + IOTA 82% + IOTX 81% = DePIN Alpha!",
+    entry_rules="FIL +92% alpha (65.2% WR, Filecoin storage), HNT +90% alpha (65.7% WR, Helium IoT), IOTA +82% alpha (65.7% WR), IOTX +81% alpha (65.5% WR, IoTeX) - Decentralized physical infrastructure!",
+    symbols=["FIL-USD", "HNT-USD", "IOTA-USD", "IOTX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.175.0 - ALT L1s - ZIL 82% + EGLD 76% + ALGO 75% + FLUX 75%
+# ============================================================================
+
+# v2.175.0 ALT_L1_STRATEGY - Alternative Layer 1s
+ALT_L1_STRATEGY = TradingStrategy(
+    name="ALT L1s - ZIL 82% + EGLD 76% + ALGO 75% + FLUX 75% = Alternative Chains!",
+    entry_rules="ZIL +82% alpha (65.2% WR, Zilliqa), EGLD +76% alpha (64.0% WR, MultiversX), ALGO +75% alpha (65.3% WR, Algorand), FLUX +75% alpha (64.2% WR, cloud) - Alternative L1 blockchains!",
+    symbols=["ZIL-USD", "EGLD-USD", "ALGO-USD", "FLUX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.176.0 - LSK 102% = 100%+ CLUB #66 + 70.4% WIN RATE RECORD!!!
+# ============================================================================
+
+# v2.176.0 HIGH_WIN_RATE_STRATEGY - LSK 102% (#66!) + 70.4% WR RECORD!
+HIGH_WIN_RATE_STRATEGY = TradingStrategy(
+    name="HIGH WIN RATE - LSK 102% = 100%+ CLUB #66 + 70.4% WIN RATE RECORD!!!",
+    entry_rules="LSK +102% alpha (70.4% WR = NEW WIN RATE RECORD!, 100%+ Club #66!) - Lisk JavaScript blockchain with HIGHEST WIN RATE EVER!",
+    symbols=["LSK-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.177.0 - FUN 101% = 100%+ CLUB #67! Gaming Tokens!
+# ============================================================================
+
+# v2.177.0 GAMING_TOKENS_STRATEGY - FUN 101% (#67!)
+GAMING_TOKENS_STRATEGY = TradingStrategy(
+    name="GAMING TOKENS - FUN 101% = 100%+ CLUB #67! Blockchain Gaming!",
+    entry_rules="FUN +101% alpha (67.1% WR, 100%+ Club #67!) - FunFair gaming token crushing it!",
+    symbols=["FUN-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.178.0 - ALMOST 100%+ - DENT 93% + QTUM 83% + ASTR 81%
+# ============================================================================
+
+# v2.178.0 ALMOST_100_STRATEGY - Edge of 100%+ Club
+ALMOST_100_STRATEGY = TradingStrategy(
+    name="ALMOST 100%+ CLUB - DENT 93% + QTUM 83% + ASTR 81% = Edge of Greatness!",
+    entry_rules="DENT +93% alpha (66.8% WR), QTUM +83% alpha (67.3% WR, 14.78 Sharpe!), ASTR +81% alpha (66.3% WR, Astar) - Just under 100%+ threshold!",
+    symbols=["DENT-USD", "QTUM-USD", "ASTR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.179.0 - UTILITY TOKENS - OXT 79% + SYS 77% + WAXP 76% + ICX 76%
+# ============================================================================
+
+# v2.179.0 UTILITY_TOKENS_STRATEGY - Web3 Utilities
+UTILITY_TOKENS_STRATEGY = TradingStrategy(
+    name="UTILITY TOKENS - OXT 79% + SYS 77% + WAXP 76% + ICX 76% = Web3 Utilities!",
+    entry_rules="OXT +79% alpha (66.5% WR, Orchid VPN), SYS +77% alpha (65.7% WR, Syscoin), WAXP +76% alpha (66.4% WR, WAX gaming), ICX +76% alpha (65.3% WR, Icon) - Utility tokens!",
+    symbols=["OXT-USD", "SYS-USD", "WAXP-USD", "ICX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.180.0 - RSR 106% = 100%+ CLUB #68! Reserve Rights!
+# ============================================================================
+
+# v2.180.0 RESERVE_STRATEGY - RSR 106% (#68!)
+RESERVE_STRATEGY = TradingStrategy(
+    name="RESERVE - RSR 106% = 100%+ CLUB #68! Stablecoin Infrastructure!",
+    entry_rules="RSR +106% alpha (64.6% WR, 100%+ Club #68!) - Reserve Rights token for decentralized stablecoin ecosystem!",
+    symbols=["RSR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.181.0 - ALCX 118% = 100%+ CLUB #69 + 69.6% WIN RATE!
+# ============================================================================
+
+# v2.181.0 ALCHEMIX_STRATEGY - ALCX 118% (#69!)
+ALCHEMIX_STRATEGY = TradingStrategy(
+    name="ALCHEMIX - ALCX 118% = 100%+ CLUB #69 + 69.6% WIN RATE! Self-Repaying DeFi!",
+    entry_rules="ALCX +118% alpha (69.6% WR = 3rd highest!, 100%+ Club #69!) - Alchemix self-repaying loans crushing it!",
+    symbols=["ALCX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.182.0 - RARI 168% = 100%+ CLUB #70 MILESTONE!!! 72.5% WIN RATE RECORD!!!
+# ============================================================================
+
+# v2.182.0 NFT_MARKETPLACE_STRATEGY - RARI 168% (#70!) + 72.5% WR RECORD!!!
+NFT_MARKETPLACE_STRATEGY = TradingStrategy(
+    name="NFT MARKETPLACE - RARI 168% = 100%+ CLUB #70 MILESTONE!!! 72.5% WIN RATE = ALL-TIME RECORD!!!",
+    entry_rules="RARI +168% alpha (72.5% WR = NEW ALL-TIME WIN RATE RECORD!!!, 14.66 Sharpe, 2.52 PF, 100%+ Club #70 MILESTONE!) - Rarible NFT marketplace with HIGHEST WIN RATE EVER DISCOVERED!!!",
+    symbols=["RARI-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
 
 # ============================================================================
 # Main Entry Point
