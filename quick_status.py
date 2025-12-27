@@ -84,7 +84,7 @@ def get_recent_signals() -> Dict[str, Any]:
         from src.persistence.signal_store import SignalStore
         store = SignalStore()
 
-        signals = store.get_recent_signals(hours=24)
+        signals = store.get_signals(hours=24)
         actionable = [s for s in signals if s.get('status') == 'new' and abs(s.get('score', 0)) >= 25]
 
         return {
@@ -102,13 +102,16 @@ def get_paper_trading_status() -> Dict[str, Any]:
         from src.paper_trading.portfolio import PaperPortfolio
         portfolio = PaperPortfolio()
 
-        status = portfolio.get_status()
+        state = portfolio.get_state()
+        stats = portfolio.get_stats()
+        positions = portfolio.get_open_positions()
+
         return {
-            'portfolio_value': status.get('portfolio_value', 0),
-            'cash': status.get('cash', 0),
-            'open_positions': status.get('open_positions', 0),
-            'total_pnl': status.get('total_pnl', 0),
-            'win_rate': status.get('win_rate', 0)
+            'portfolio_value': portfolio.get_equity(),
+            'cash': portfolio.get_cash(),
+            'open_positions': len(positions),
+            'total_pnl': stats.total_pnl if stats else 0,
+            'win_rate': stats.win_rate if stats else 0
         }
     except Exception as e:
         return {'error': str(e)}

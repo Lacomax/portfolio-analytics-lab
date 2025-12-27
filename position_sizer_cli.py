@@ -145,8 +145,8 @@ def main():
     parser.add_argument("target", type=float, nargs='?', default=0, help="Target price")
     parser.add_argument("--auto", action="store_true", help="Get prices from signal")
     parser.add_argument("--portfolio", type=float, default=100000, help="Portfolio value")
-    parser.add_argument("--risk-pct", type=float, default=2.0, help="Risk % per trade")
-    parser.add_argument("--max-position", type=float, default=20.0, help="Max position %")
+    parser.add_argument("--risk-pct", type=float, default=2.0, help="Risk percent per trade")
+    parser.add_argument("--max-position", type=float, default=20.0, help="Max position percent")
     parser.add_argument("--json", action="store_true", help="Output as JSON")
 
     args = parser.parse_args()
