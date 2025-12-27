@@ -20,6 +20,7 @@ Modes:
 """
 
 import argparse
+import os
 import sys
 import time
 from datetime import datetime
@@ -37,6 +38,71 @@ try:
     YFINANCE_AVAILABLE = True
 except ImportError:
     YFINANCE_AVAILABLE = False
+
+# Try to import requests for Telegram
+try:
+    import requests
+    REQUESTS_AVAILABLE = True
+except ImportError:
+    REQUESTS_AVAILABLE = False
+
+
+class TelegramNotifier:
+    """Send notifications via Telegram."""
+
+    def __init__(self):
+        self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
+        self.chat_id = os.environ.get('TELEGRAM_CHAT_ID')
+        self.enabled = bool(self.token and self.chat_id and REQUESTS_AVAILABLE)
+
+    def send(self, message: str, silent: bool = False):
+        """Send a message."""
+        if not self.enabled:
+            return
+
+        try:
+            url = f"https://api.telegram.org/bot{self.token}/sendMessage"
+            data = {
+                'chat_id': self.chat_id,
+                'text': message,
+                'parse_mode': 'HTML',
+                'disable_notification': silent
+            }
+            requests.post(url, data=data, timeout=10)
+        except Exception:
+            pass  # Silent fail for notifications
+
+    def notify_entry(self, symbol: str, direction: str, entry: float, stop: float, target: float, shares: float):
+        """Notify of position entry."""
+        msg = (
+            f"<b>PAPER TRADE OPENED</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Direction: {direction.upper()}\n"
+            f"Entry: ${entry:.2f}\n"
+            f"Shares: {shares:.4f}\n"
+            f"Stop: ${stop:.2f}\n"
+            f"Target: ${target:.2f}"
+        )
+        self.send(msg)
+
+    def notify_exit(self, symbol: str, reason: str, pnl: float, pnl_pct: float):
+        """Notify of position exit."""
+        emoji = "WIN" if pnl > 0 else "LOSS"
+        msg = (
+            f"<b>PAPER TRADE CLOSED - {emoji}</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Reason: {reason}\n"
+            f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
+        )
+        self.send(msg)
+
+    def notify_breakeven(self, symbol: str):
+        """Notify when stop moves to breakeven."""
+        self.send(f"<b>BREAKEVEN</b>: {symbol} - Risk eliminated!", silent=True)
+
+    def notify_trailing(self, symbol: str, stop: float):
+        """Notify when trailing stop activates."""
+        self.send(f"<b>TRAILING</b>: {symbol} - Stop at ${stop:.2f}", silent=True)
 
 
 class PaperTrader:
@@ -63,9 +129,13 @@ class PaperTrader:
             max_positions=max_positions
         )
         self.signal_store = SignalStore()
+        self.telegram = TelegramNotifier()
 
         # Track which signals we've processed
         self.processed_signals: set = set()
+
+        if self.telegram.enabled:
+            print("[Telegram] Notifications enabled")
 
     def get_current_prices(self, symbols: List[str]) -> Dict[str, float]:
         """Get current prices for symbols."""
@@ -115,6 +185,15 @@ class PaperTrader:
             self.processed_signals.add(signal['id'])
             # Mark signal as traded in signal store
             self.signal_store.update_status(signal['id'], 'traded', 'Paper trade executed')
+            # Send Telegram notification
+            self.telegram.notify_entry(
+                symbol=symbol,
+                direction=direction,
+                entry=position.entry_price,
+                stop=position.stop_loss,
+                target=position.target,
+                shares=position.shares
+            )
 
         return position
 
@@ -172,20 +251,24 @@ class PaperTrader:
         print("\nUpdating position prices...")
         closed, alerts = self.update_positions()
 
-        # Show alerts
+        # Show alerts and send Telegram notifications
         for alert in alerts:
             alert_type = alert['type']
             if alert_type == 'BREAKEVEN':
                 print(f"  [BREAKEVEN] {alert['symbol']}: {alert['message']}")
+                self.telegram.notify_breakeven(alert['symbol'])
             elif alert_type == 'TRAILING_ACTIVATED':
                 print(f"  [TRAILING] {alert['symbol']}: {alert['message']}")
+                self.telegram.notify_trailing(alert['symbol'], 0)
             elif alert_type == 'STOP_WARNING':
                 print(f"  [WARNING] {alert['symbol']}: {alert['message']}")
 
-        # Show closed positions
+        # Show closed positions and send notifications
         for pos, reason, pnl in closed:
             pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
             print(f"  {pos.symbol} {reason}: {pnl_str}")
+            pnl_pct = (pnl / (pos.entry_price * pos.shares)) * 100 if pos.shares > 0 else 0
+            self.telegram.notify_exit(pos.symbol, reason, pnl, pnl_pct)
 
         self.show_status()
 
@@ -221,20 +304,24 @@ class PaperTrader:
                 # Update positions
                 closed, alerts = self.update_positions()
 
-                # Show important alerts
+                # Show important alerts and send Telegram
                 for alert in alerts:
                     alert_type = alert['type']
                     if alert_type == 'BREAKEVEN':
                         print(f"  [BREAKEVEN] {alert['symbol']}: Risk eliminated!")
+                        self.telegram.notify_breakeven(alert['symbol'])
                     elif alert_type == 'TRAILING_ACTIVATED':
                         print(f"  [TRAILING] {alert['symbol']}: Locking profits...")
+                        self.telegram.notify_trailing(alert['symbol'], 0)
                     elif alert_type == 'STOP_WARNING':
                         print(f"  [WARNING] {alert['symbol']}: Approaching stop!")
 
-                # Show closed positions
+                # Show closed positions and send Telegram
                 for pos, reason, pnl in closed:
                     pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
                     print(f"  CLOSED: {pos.symbol} {reason} - {pnl_str}")
+                    pnl_pct = (pnl / (pos.entry_price * pos.shares)) * 100 if pos.shares > 0 else 0
+                    self.telegram.notify_exit(pos.symbol, reason, pnl, pnl_pct)
 
                 if closed or alerts:
                     self.show_quick_status()
