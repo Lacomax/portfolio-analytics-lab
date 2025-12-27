@@ -164,6 +164,38 @@ TOOLS = {
         ]
     },
 
+    # Quick Tools
+    'quick_trade.py': {
+        'category': 'Quick Tools',
+        'description': 'Fast trade planning with position sizing',
+        'quick_start': 'python quick_trade.py AAPL',
+        'commands': [
+            'python quick_trade.py AAPL',
+            'python quick_trade.py TSLA --execute',
+            'python quick_trade.py SPY --risk 1.5',
+        ]
+    },
+    'session_summary.py': {
+        'category': 'Quick Tools',
+        'description': 'End-of-day trading session review',
+        'quick_start': 'python session_summary.py',
+        'commands': [
+            'python session_summary.py',
+            'python session_summary.py --week',
+            'python session_summary.py --telegram',
+        ]
+    },
+    'top_movers.py': {
+        'category': 'Quick Tools',
+        'description': 'Scan for top gainers and losers',
+        'quick_start': 'python top_movers.py',
+        'commands': [
+            'python top_movers.py',
+            'python top_movers.py --crypto',
+            'python top_movers.py --signals',
+        ]
+    },
+
     # Management
     'scripts/launch_trading.sh': {
         'category': 'Management',
@@ -184,6 +216,7 @@ CATEGORIES = [
     'Optimization',
     'Risk Management',
     'Backtesting',
+    'Quick Tools',
     'Management',
 ]
 

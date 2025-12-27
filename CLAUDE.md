@@ -1158,6 +1158,32 @@ python paper_trader.py --status
 
 ## Version History
 
+- v2.50.0 (2025-12-27): Quick Trading Tools - Fast Decision Making
+  - **NEW: quick_trade.py** - Instant trade planning with position sizing
+    - Get current price and signal in seconds
+    - Automatic position sizing based on risk (2% default)
+    - Entry, stop-loss, and target prices
+    - Risk/reward ratio calculation
+    - Direct execution to paper trading with --execute
+  - **NEW: session_summary.py** - End-of-day trading review
+    - Today's trades summary with win rate
+    - Signals generated and traded
+    - Key takeaways and lessons
+    - Weekly summary option
+    - Telegram notification support
+  - **NEW: top_movers.py** - Daily gainers and losers scanner
+    - Scan core, extended, or crypto watchlists
+    - Volume analysis (high volume = potential continuation)
+    - Optional signal analysis integration
+    - Fast parallel scanning with ThreadPoolExecutor
+  - **NEW: trading_toolkit.py** - Comprehensive tool reference
+    - All 17+ tools organized by category
+    - Quick start commands for each tool
+    - Daily and weekly workflow guides
+    - Telegram setup instructions
+  - **Categories**: Signal Generation, Execution, Analysis, Optimization,
+    Risk Management, Backtesting, Quick Tools, Management
+
 - v2.49.0 (2025-12-27): Correlation Checker - Avoid Concentrated Risk
   - **NEW: check_correlation.py** - Position correlation analysis
     - Check new symbols against current portfolio
