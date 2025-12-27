@@ -206,6 +206,14 @@ python whatif.py --scenario crypto-only    # Crypto focus
 python whatif.py --scenario conservative   # High score + excellent
 # ============================================================
 
+# ============================================================
+# EQUITY CURVE - Visualize performance over time
+# ============================================================
+python equity_curve.py                     # Full visualization
+python equity_curve.py --pnl               # Daily P&L bars only
+python equity_curve.py --drawdown          # Drawdown chart only
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1133,6 +1141,14 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.47.0 (2025-12-27): Equity Curve Visualization - See Your Progress
+  - **NEW: equity_curve.py** - ASCII chart visualization
+    - Equity curve over time with high/low markers
+    - Daily P&L bar chart (last 30 days)
+    - Drawdown visualization
+    - Key performance metrics
+  - Works in any terminal, no GUI required
 
 - v2.46.0 (2025-12-27): What-If Simulator - Test Before You Trade
   - **NEW: whatif.py** - Scenario testing on historical data
