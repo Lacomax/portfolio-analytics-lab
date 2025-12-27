@@ -7845,6 +7845,70 @@ DEX_AGGREGATORS_EXTENDED_STRATEGY = TradingStrategy(
     check_interval_seconds=120
 )
 
+# ============================================================================
+# v2.168.0 - COTI 105% = 100%+ CLUB #64! Payment Networks!
+# ============================================================================
+
+# v2.168.0 PAYMENT_NETWORKS_STRATEGY - COTI 105% (#64!)
+PAYMENT_NETWORKS_STRATEGY = TradingStrategy(
+    name="PAYMENT NETWORKS - COTI 105% = 100%+ CLUB #64! Web3 Payments!",
+    entry_rules="COTI +105% alpha (65.3% WR, 100%+ Club #64!) - COTI payment network for enterprise-grade fintech applications!",
+    symbols=["COTI-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.169.0 - L2 SCALING - OP 95% + METIS 98% + LRC 67%
+# ============================================================================
+
+# v2.169.0 L2_SCALING_STRATEGY - Layer 2 Solutions
+L2_SCALING_STRATEGY = TradingStrategy(
+    name="L2 SCALING - METIS 98% + OP 95% + LRC 67% = Layer 2 Dominance!",
+    entry_rules="METIS +98% alpha (66.2% WR), OP +95% alpha (65.6% WR, Optimism), LRC +67% alpha (65.7% WR, Loopring) - Layer 2 scaling solutions!",
+    symbols=["METIS-USD", "OP-USD", "LRC-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.170.0 - ENTERPRISE BLOCKCHAIN - HBAR 87% + VET 80% + QNT 50%
+# ============================================================================
+
+# v2.170.0 ENTERPRISE_BLOCKCHAIN_STRATEGY - Enterprise Solutions
+ENTERPRISE_BLOCKCHAIN_STRATEGY = TradingStrategy(
+    name="ENTERPRISE BLOCKCHAIN - HBAR 87% + VET 80% + QNT 50% = Enterprise Web3!",
+    entry_rules="HBAR +87% alpha (67.1% WR, Hedera), VET +80% alpha (64.8% WR, VeChain supply chain), QNT +50% alpha (64.4% WR, Quant enterprise) - Enterprise blockchain solutions!",
+    symbols=["HBAR-USD", "VET-USD", "QNT-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.171.0 - BRIDGES & DATA - CELR 87% + JASMY 89% + MDT 85% + SKL 82%
+# ============================================================================
+
+# v2.171.0 BRIDGES_DATA_STRATEGY - Cross-Chain & Data Networks
+BRIDGES_DATA_STRATEGY = TradingStrategy(
+    name="BRIDGES & DATA - JASMY 89% + CELR 87% + MDT 85% + SKL 82% = Cross-Chain Alpha!",
+    entry_rules="JASMY +89% alpha (65.0% WR, Japan IoT), CELR +87% alpha (67.3% WR, Celer bridge), MDT +85% alpha (67.4% WR, data), SKL +82% alpha (64.2% WR, SKALE) - Bridges and data networks!",
+    symbols=["JASMY-USD", "CELR-USD", "MDT-USD", "SKL-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
 
 # ============================================================================
 # Main Entry Point
