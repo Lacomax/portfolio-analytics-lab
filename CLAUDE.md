@@ -169,6 +169,16 @@ python optimize_params.py --days 60        # Use 60 days of data
 python optimize_params.py --export opt.json # Export results
 # ============================================================
 
+# ============================================================
+# PORTFOLIO ALERTS - Risk monitoring and notifications
+# ============================================================
+python portfolio_alerts.py                 # Continuous monitoring
+python portfolio_alerts.py --check         # Single health check
+python portfolio_alerts.py --weekly        # Send weekly report
+python portfolio_alerts.py --threshold 10  # Alert at 10% drawdown
+python portfolio_alerts.py --interval 60   # Check every minute
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1096,6 +1106,17 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.43.0 (2025-12-27): Portfolio Alert System - Protect Your Profits
+  - **NEW: portfolio_alerts.py** - Intelligent risk monitoring
+    - Drawdown warnings (configurable threshold)
+    - Critical alerts when approaching limits
+    - Win/loss streak detection and alerts
+    - New equity high celebrations
+    - Weekly performance reports
+    - Continuous monitoring mode
+  - Telegram notifications for all alert levels
+  - Prevents catastrophic losses with early warnings
 
 - v2.42.0 (2025-12-27): Performance Analytics & Parameter Optimization
   - **NEW: analyze_performance.py** - Comprehensive trading analysis
