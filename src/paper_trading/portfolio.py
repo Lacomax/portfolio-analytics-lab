@@ -40,6 +40,11 @@ class Position:
     pnl_percent: float = 0.0
     signal_id: Optional[int] = None
     notes: str = ""
+    # Trailing stop fields
+    highest_price: float = 0.0  # Highest price since entry (for longs)
+    lowest_price: float = 0.0   # Lowest price since entry (for shorts)
+    trailing_stop: float = 0.0  # Current trailing stop level
+    trailing_active: bool = False  # Whether trailing stop is active
 
     @property
     def unrealized_pnl(self) -> float:
@@ -126,6 +131,10 @@ class PaperPortfolio:
                     pnl_percent REAL DEFAULT 0,
                     signal_id INTEGER,
                     notes TEXT,
+                    highest_price REAL DEFAULT 0,
+                    lowest_price REAL DEFAULT 0,
+                    trailing_stop REAL DEFAULT 0,
+                    trailing_active INTEGER DEFAULT 0,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP
                 )
             """)
@@ -231,7 +240,11 @@ class PaperPortfolio:
                     target=row['target'],
                     entry_time=datetime.fromisoformat(row['entry_time']),
                     signal_id=row['signal_id'],
-                    notes=row['notes'] or ""
+                    notes=row['notes'] or "",
+                    highest_price=row['highest_price'] if 'highest_price' in row.keys() else row['entry_price'],
+                    lowest_price=row['lowest_price'] if 'lowest_price' in row.keys() else row['entry_price'],
+                    trailing_stop=row['trailing_stop'] if 'trailing_stop' in row.keys() else 0,
+                    trailing_active=bool(row['trailing_active']) if 'trailing_active' in row.keys() else False
                 )
                 positions.append(pos)
 
@@ -447,8 +460,20 @@ class PaperPortfolio:
 
             return pnl
 
-    def update_position_prices(self, prices: Dict[str, float]):
-        """Update current prices for open positions and check stops/targets."""
+    def update_position_prices(
+        self,
+        prices: Dict[str, float],
+        trailing_pct: float = 0.03,  # 3% trailing stop
+        activation_pct: float = 0.02  # Activate trailing at 2% profit
+    ):
+        """
+        Update current prices for open positions and check stops/targets.
+
+        Trailing stop logic:
+        - Activates when position is in profit by activation_pct (2%)
+        - Trails by trailing_pct (3%) from the highest high (longs) or lowest low (shorts)
+        - Locks in profits while allowing winners to run
+        """
         positions = self.get_open_positions()
         closed_positions = []
 
@@ -458,20 +483,64 @@ class PaperPortfolio:
 
             current_price = prices[pos.symbol]
 
-            # Check stop loss
             if pos.direction == 'long':
-                if current_price <= pos.stop_loss:
-                    pnl = self.close_position(pos.id, pos.stop_loss, reason="stop")
-                    closed_positions.append((pos, "STOP", pnl))
+                # Update highest price
+                highest = max(pos.highest_price or pos.entry_price, current_price)
+
+                # Check if trailing stop should activate (2% profit)
+                profit_pct = (current_price - pos.entry_price) / pos.entry_price
+                trailing_active = profit_pct >= activation_pct
+
+                # Calculate trailing stop
+                if trailing_active:
+                    trailing_stop = highest * (1 - trailing_pct)
+                    # Trailing stop must be above original stop
+                    trailing_stop = max(trailing_stop, pos.stop_loss)
+                else:
+                    trailing_stop = pos.stop_loss
+
+                # Update position in database
+                self._update_trailing_data(pos.id, highest, pos.lowest_price, trailing_stop, trailing_active)
+
+                # Check exits (trailing stop takes precedence over fixed stop if higher)
+                effective_stop = trailing_stop if trailing_active else pos.stop_loss
+
+                if current_price <= effective_stop:
+                    reason = "trailing_stop" if trailing_active else "stop"
+                    pnl = self.close_position(pos.id, current_price, reason=reason)
+                    closed_positions.append((pos, "TRAILING_STOP" if trailing_active else "STOP", pnl))
                     continue
                 elif current_price >= pos.target:
                     pnl = self.close_position(pos.id, pos.target, reason="target")
                     closed_positions.append((pos, "TARGET", pnl))
                     continue
+
             else:  # short
-                if current_price >= pos.stop_loss:
-                    pnl = self.close_position(pos.id, pos.stop_loss, reason="stop")
-                    closed_positions.append((pos, "STOP", pnl))
+                # Update lowest price
+                lowest = min(pos.lowest_price or pos.entry_price, current_price)
+
+                # Check if trailing stop should activate (2% profit)
+                profit_pct = (pos.entry_price - current_price) / pos.entry_price
+                trailing_active = profit_pct >= activation_pct
+
+                # Calculate trailing stop (for shorts, it goes DOWN as price drops)
+                if trailing_active:
+                    trailing_stop = lowest * (1 + trailing_pct)
+                    # Trailing stop must be below original stop
+                    trailing_stop = min(trailing_stop, pos.stop_loss)
+                else:
+                    trailing_stop = pos.stop_loss
+
+                # Update position in database
+                self._update_trailing_data(pos.id, pos.highest_price, lowest, trailing_stop, trailing_active)
+
+                # Check exits
+                effective_stop = trailing_stop if trailing_active else pos.stop_loss
+
+                if current_price >= effective_stop:
+                    reason = "trailing_stop" if trailing_active else "stop"
+                    pnl = self.close_position(pos.id, current_price, reason=reason)
+                    closed_positions.append((pos, "TRAILING_STOP" if trailing_active else "STOP", pnl))
                     continue
                 elif current_price <= pos.target:
                     pnl = self.close_position(pos.id, pos.target, reason="target")
@@ -479,6 +548,26 @@ class PaperPortfolio:
                     continue
 
         return closed_positions
+
+    def _update_trailing_data(
+        self,
+        position_id: int,
+        highest_price: float,
+        lowest_price: float,
+        trailing_stop: float,
+        trailing_active: bool
+    ):
+        """Update trailing stop data for a position."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("""
+                UPDATE positions SET
+                    highest_price = ?,
+                    lowest_price = ?,
+                    trailing_stop = ?,
+                    trailing_active = ?
+                WHERE id = ?
+            """, (highest_price, lowest_price, trailing_stop, 1 if trailing_active else 0, position_id))
+            conn.commit()
 
     def get_stats(self) -> PortfolioStats:
         """Calculate comprehensive portfolio statistics."""
