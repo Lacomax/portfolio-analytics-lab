@@ -7909,6 +7909,70 @@ BRIDGES_DATA_STRATEGY = TradingStrategy(
     check_interval_seconds=90
 )
 
+# ============================================================================
+# v2.172.0 - KAVA 100% = 100%+ CLUB #65! DeFi Cosmos!
+# ============================================================================
+
+# v2.172.0 COSMOS_DEFI_STRATEGY - KAVA 100% (#65!)
+COSMOS_DEFI_STRATEGY = TradingStrategy(
+    name="COSMOS DEFI - KAVA 100% = 100%+ CLUB #65! Cross-Chain DeFi!",
+    entry_rules="KAVA +100% alpha (66.2% WR, 100%+ Club #65!) - KAVA bringing DeFi to Cosmos ecosystem!",
+    symbols=["KAVA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.173.0 - METAVERSE - MANA 92% + SAND 89% + SLP 72%
+# ============================================================================
+
+# v2.173.0 METAVERSE_STRATEGY - Virtual Worlds
+METAVERSE_STRATEGY = TradingStrategy(
+    name="METAVERSE - MANA 92% + SAND 89% + SLP 72% = Virtual World Alpha!",
+    entry_rules="MANA +92% alpha (64.4% WR, Decentraland), SAND +89% alpha (64.9% WR, Sandbox), SLP +72% alpha (65.9% WR) - Metaverse and gaming tokens!",
+    symbols=["MANA-USD", "SAND-USD", "SLP-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.174.0 - STORAGE & IOT - FIL 92% + HNT 90% + IOTA 82% + IOTX 81%
+# ============================================================================
+
+# v2.174.0 STORAGE_IOT_STRATEGY - Decentralized Infrastructure
+STORAGE_IOT_STRATEGY = TradingStrategy(
+    name="STORAGE & IOT - FIL 92% + HNT 90% + IOTA 82% + IOTX 81% = DePIN Alpha!",
+    entry_rules="FIL +92% alpha (65.2% WR, Filecoin storage), HNT +90% alpha (65.7% WR, Helium IoT), IOTA +82% alpha (65.7% WR), IOTX +81% alpha (65.5% WR, IoTeX) - Decentralized physical infrastructure!",
+    symbols=["FIL-USD", "HNT-USD", "IOTA-USD", "IOTX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.175.0 - ALT L1s - ZIL 82% + EGLD 76% + ALGO 75% + FLUX 75%
+# ============================================================================
+
+# v2.175.0 ALT_L1_STRATEGY - Alternative Layer 1s
+ALT_L1_STRATEGY = TradingStrategy(
+    name="ALT L1s - ZIL 82% + EGLD 76% + ALGO 75% + FLUX 75% = Alternative Chains!",
+    entry_rules="ZIL +82% alpha (65.2% WR, Zilliqa), EGLD +76% alpha (64.0% WR, MultiversX), ALGO +75% alpha (65.3% WR, Algorand), FLUX +75% alpha (64.2% WR, cloud) - Alternative L1 blockchains!",
+    symbols=["ZIL-USD", "EGLD-USD", "ALGO-USD", "FLUX-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.25,
+    max_positions=4,
+    check_interval_seconds=90
+)
+
 
 # ============================================================================
 # Main Entry Point
