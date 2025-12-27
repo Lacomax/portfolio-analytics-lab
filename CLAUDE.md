@@ -196,6 +196,16 @@ python dashboard.py --compact              # Compact view
 python dashboard.py --watch                # Auto-refresh mode
 # ============================================================
 
+# ============================================================
+# WHAT-IF SIMULATOR - Test hypothetical scenarios
+# ============================================================
+python whatif.py                           # Interactive mode
+python whatif.py --compare                 # Compare all scenarios
+python whatif.py --scenario high-score     # Test specific scenario
+python whatif.py --scenario crypto-only    # Crypto focus
+python whatif.py --scenario conservative   # High score + excellent
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1123,6 +1133,15 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.46.0 (2025-12-27): What-If Simulator - Test Before You Trade
+  - **NEW: whatif.py** - Scenario testing on historical data
+    - Pre-defined scenarios (high-score, crypto-only, conservative, etc.)
+    - Custom scenario builder
+    - Compare all scenarios side-by-side
+    - Estimates win rate and P&L for each approach
+    - Recommendations based on expected improvement
+  - Answer "what if I had traded differently?"
 
 - v2.45.0 (2025-12-27): Trading Dashboard - Everything at a Glance
   - **NEW: dashboard.py** - Unified system overview
