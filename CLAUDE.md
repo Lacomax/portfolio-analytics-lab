@@ -1158,6 +1158,23 @@ python paper_trader.py --status
 
 ## Version History
 
+- v2.51.0 (2025-12-27): Volatility & Time Analysis - Trade Smarter
+  - **NEW: volatility_finder.py** - Find high volatility opportunities
+    - ATR percentage ranking across watchlist
+    - Bollinger Band width analysis
+    - Volume confirmation (volume ratio)
+    - Volatility trend detection (expanding/contracting)
+    - Breakout candidate identification
+    - Hot opportunities with expanding volatility
+  - **NEW: best_hours.py** - Trade at your best times
+    - Win rate by hour of day
+    - P&L by hour analysis
+    - Day of week performance
+    - Market session analysis (open/midday/power hour)
+    - Signal strength by time
+    - Personalized recommendations
+  - Trade when volatility is high AND your edge is strongest!
+
 - v2.50.0 (2025-12-27): Quick Trading Tools - Fast Decision Making
   - **NEW: quick_trade.py** - Instant trade planning with position sizing
     - Get current price and signal in seconds
@@ -1177,7 +1194,7 @@ python paper_trader.py --status
     - Optional signal analysis integration
     - Fast parallel scanning with ThreadPoolExecutor
   - **NEW: trading_toolkit.py** - Comprehensive tool reference
-    - All 17+ tools organized by category
+    - All 20+ tools organized by category
     - Quick start commands for each tool
     - Daily and weekly workflow guides
     - Telegram setup instructions

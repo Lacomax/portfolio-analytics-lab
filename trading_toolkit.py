@@ -195,6 +195,26 @@ TOOLS = {
             'python top_movers.py --signals',
         ]
     },
+    'volatility_finder.py': {
+        'category': 'Quick Tools',
+        'description': 'Find high volatility trading opportunities',
+        'quick_start': 'python volatility_finder.py',
+        'commands': [
+            'python volatility_finder.py',
+            'python volatility_finder.py --crypto',
+            'python volatility_finder.py --min-vol 3',
+        ]
+    },
+    'best_hours.py': {
+        'category': 'Quick Tools',
+        'description': 'Find your most profitable trading hours',
+        'quick_start': 'python best_hours.py',
+        'commands': [
+            'python best_hours.py',
+            'python best_hours.py --signals',
+            'python best_hours.py --days 30',
+        ]
+    },
 
     # Management
     'scripts/launch_trading.sh': {
