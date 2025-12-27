@@ -186,6 +186,26 @@ python optimize_params.py --export opt.json # Export results
 # ============================================================
 
 # ============================================================
+# SIGNAL OPTIMIZER - Quant-level parameter optimization
+# ============================================================
+python signal_optimizer.py                  # Full grid search
+python signal_optimizer.py --quick          # Quick mode (fewer combos)
+python signal_optimizer.py --symbol SPY     # Single symbol
+python signal_optimizer.py --param stop_loss_pct  # Optimize one param
+python signal_optimizer.py --apply          # Show how to apply params
+# ============================================================
+
+# ============================================================
+# RISK CALCULATOR - Know your risk before entering
+# ============================================================
+python risk_calculator.py AAPL 150 145 160  # Entry stop target
+python risk_calculator.py AAPL --auto       # Auto from signal
+python risk_calculator.py --portfolio       # Portfolio risk summary
+python risk_calculator.py --max-loss 500    # Size for max $500 loss
+python risk_calculator.py --risk-pct 1.5    # Use 1.5% risk per trade
+# ============================================================
+
+# ============================================================
 # PORTFOLIO ALERTS - Risk monitoring and notifications
 # ============================================================
 python portfolio_alerts.py                 # Continuous monitoring
@@ -1260,6 +1280,23 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.55.0 (2025-12-27): Signal Optimization & Risk Management - Quant-Level Tools
+  - **NEW: signal_optimizer.py** - Find optimal trading parameters
+    - Grid search across entry thresholds, stops, targets
+    - Tests trailing stop configurations
+    - Position sizing optimization
+    - Scoring based on win rate, profit factor, Sharpe, drawdown
+    - Saves optimized params to JSON for use
+    - What professional quants do before deploying capital
+  - **NEW: risk_calculator.py** - Pre-trade risk analysis
+    - Calculate exact dollar risk per trade
+    - Optimal shares based on risk percentage
+    - Risk/reward ratio visualization
+    - Break-even win rate calculation
+    - Portfolio risk analysis with warnings
+    - Position sizing is #1 factor in survival
+  - **Total Tools: 30+** across 11 categories!
 
 - v2.54.0 (2025-12-27): Adaptive Learning & System Health - Professional Operations
   - **NEW: adaptive_filter.py** - Learn from your trading history
