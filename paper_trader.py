@@ -104,6 +104,37 @@ class TelegramNotifier:
         """Notify when trailing stop activates."""
         self.send(f"<b>TRAILING</b>: {symbol} - Stop at ${stop:.2f}", silent=True)
 
+    def notify_daily_summary(self, stats: Dict):
+        """Send end-of-day performance summary."""
+        # Determine emoji based on daily P&L
+        if stats['daily_pnl'] > 100:
+            header = "GREAT DAY"
+        elif stats['daily_pnl'] > 0:
+            header = "GREEN DAY"
+        elif stats['daily_pnl'] > -100:
+            header = "RED DAY"
+        else:
+            header = "TOUGH DAY"
+
+        msg = (
+            f"<b>DAILY SUMMARY - {header}</b>\n\n"
+            f"Equity: ${stats['equity']:,.2f}\n"
+            f"Today's P&L: ${stats['daily_pnl']:+,.2f} ({stats['daily_pnl_pct']:+.2f}%)\n"
+            f"Total P&L: ${stats['total_pnl']:+,.2f} ({stats['total_pnl_pct']:+.2f}%)\n\n"
+            f"Trades Today: {stats['trades_today']}\n"
+            f"Wins: {stats['wins_today']} | Losses: {stats['losses_today']}\n\n"
+            f"Open Positions: {stats['open_positions']}\n"
+            f"Win Rate: {stats['win_rate']:.1f}%\n"
+            f"Max Drawdown: {stats['max_drawdown']:.2f}%"
+        )
+
+        if stats.get('best_trade'):
+            msg += f"\n\nBest Trade: {stats['best_trade']['symbol']} ${stats['best_trade']['pnl']:+.2f}"
+        if stats.get('worst_trade'):
+            msg += f"\nWorst Trade: {stats['worst_trade']['symbol']} ${stats['worst_trade']['pnl']:+.2f}"
+
+        self.send(msg)
+
 
 class PaperTrader:
     """
@@ -272,7 +303,7 @@ class PaperTrader:
 
         self.show_status()
 
-    def run_auto(self, interval: int = 60):
+    def run_auto(self, interval: int = 60, daily_summary_hour: int = 16):
         """Run in automatic mode - execute all qualifying signals."""
         print("\n" + "=" * 70)
         print("PAPER TRADER - Automatic Mode")
@@ -280,14 +311,25 @@ class PaperTrader:
         print(f"Min Score: {self.min_score}")
         print(f"Min Quality: {', '.join(self.min_quality)}")
         print(f"Check Interval: {interval}s")
+        print(f"Daily Summary: {daily_summary_hour}:00")
         print("=" * 70)
         print("\nPress Ctrl+C to stop\n")
 
         self.show_status()
+        last_summary_date = None
 
         try:
             while True:
-                timestamp = datetime.now().strftime("%H:%M:%S")
+                now = datetime.now()
+                timestamp = now.strftime("%H:%M:%S")
+
+                # Check if it's time for daily summary (once per day at specified hour)
+                if (now.hour == daily_summary_hour and
+                    now.minute < 5 and
+                    last_summary_date != now.date()):
+                    print(f"\n[{timestamp}] Sending daily summary...")
+                    self.send_daily_summary()
+                    last_summary_date = now.date()
 
                 # Check for new signals
                 signals = self.get_pending_signals()
@@ -389,6 +431,65 @@ class PaperTrader:
             print(f"    Largest Loss:   ${stats.largest_loss:.2f}")
 
         print("-" * 70)
+
+    def get_daily_stats(self) -> Dict:
+        """Get statistics for the current day."""
+        state = self.portfolio.get_state()
+        equity = self.portfolio.get_equity()
+        positions = self.portfolio.get_open_positions()
+        stats = self.portfolio.get_stats()
+
+        total_pnl = equity - state['initial_capital']
+        total_pnl_pct = (total_pnl / state['initial_capital']) * 100
+
+        # Get today's trades
+        today = datetime.now().date()
+        trades = self.portfolio.get_trade_history(100)  # Get recent trades
+        todays_trades = [t for t in trades if t.get('exit_time') and
+                        datetime.fromisoformat(t['exit_time']).date() == today]
+
+        wins_today = len([t for t in todays_trades if (t.get('pnl') or 0) > 0])
+        losses_today = len([t for t in todays_trades if (t.get('pnl') or 0) <= 0])
+        daily_pnl = sum(t.get('pnl', 0) or 0 for t in todays_trades)
+        daily_pnl_pct = (daily_pnl / state['initial_capital']) * 100 if state['initial_capital'] else 0
+
+        # Best and worst trade today
+        best_trade = None
+        worst_trade = None
+        if todays_trades:
+            valid_trades = [t for t in todays_trades if t.get('pnl') is not None]
+            if valid_trades:
+                best = max(valid_trades, key=lambda t: t['pnl'])
+                worst = min(valid_trades, key=lambda t: t['pnl'])
+                if best['pnl'] > 0:
+                    best_trade = {'symbol': best['symbol'], 'pnl': best['pnl']}
+                if worst['pnl'] < 0:
+                    worst_trade = {'symbol': worst['symbol'], 'pnl': worst['pnl']}
+
+        return {
+            'equity': equity,
+            'daily_pnl': daily_pnl,
+            'daily_pnl_pct': daily_pnl_pct,
+            'total_pnl': total_pnl,
+            'total_pnl_pct': total_pnl_pct,
+            'trades_today': len(todays_trades),
+            'wins_today': wins_today,
+            'losses_today': losses_today,
+            'open_positions': len(positions),
+            'win_rate': stats.win_rate,
+            'max_drawdown': state['max_drawdown'],
+            'best_trade': best_trade,
+            'worst_trade': worst_trade
+        }
+
+    def send_daily_summary(self):
+        """Generate and send daily summary via Telegram."""
+        stats = self.get_daily_stats()
+        self.telegram.notify_daily_summary(stats)
+        print(f"\n[Daily Summary] Sent via Telegram")
+        print(f"  Equity: ${stats['equity']:,.2f}")
+        print(f"  Today's P&L: ${stats['daily_pnl']:+,.2f}")
+        print(f"  Trades: {stats['trades_today']} (W:{stats['wins_today']} L:{stats['losses_today']})")
 
     def show_quick_status(self):
         """Show brief status update."""
@@ -550,6 +651,10 @@ Workflow:
                         help='Show trade history and exit')
     parser.add_argument('--reset', action='store_true',
                         help='Reset portfolio to initial state')
+    parser.add_argument('--summary', action='store_true',
+                        help='Send daily summary via Telegram and exit')
+    parser.add_argument('--analyze', action='store_true',
+                        help='Run performance analysis and show recommendations')
 
     args = parser.parse_args()
 
@@ -572,6 +677,21 @@ Workflow:
 
     if args.history:
         trader.show_history()
+        return
+
+    if args.summary:
+        trader.send_daily_summary()
+        return
+
+    if args.analyze:
+        try:
+            from analyze_performance import PerformanceAnalyzer
+            analyzer = PerformanceAnalyzer()
+            analyzer.print_analysis()
+        except FileNotFoundError:
+            print("No paper trading data found. Run some trades first.")
+        except Exception as e:
+            print(f"Error running analysis: {e}")
         return
 
     if args.auto:
