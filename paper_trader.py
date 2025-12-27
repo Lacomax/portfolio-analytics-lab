@@ -118,17 +118,17 @@ class PaperTrader:
 
         return position
 
-    def update_positions(self) -> List[tuple]:
+    def update_positions(self) -> tuple[List[tuple], List[Dict]]:
         """Update position prices and check stops/targets."""
         positions = self.portfolio.get_open_positions()
         if not positions:
-            return []
+            return [], []
 
         symbols = [p.symbol for p in positions]
         prices = self.get_current_prices(symbols)
 
         if not prices:
-            return []
+            return [], []
 
         return self.portfolio.update_position_prices(prices)
 
@@ -170,7 +170,19 @@ class PaperTrader:
 
         # Update positions
         print("\nUpdating position prices...")
-        closed = self.update_positions()
+        closed, alerts = self.update_positions()
+
+        # Show alerts
+        for alert in alerts:
+            alert_type = alert['type']
+            if alert_type == 'BREAKEVEN':
+                print(f"  [BREAKEVEN] {alert['symbol']}: {alert['message']}")
+            elif alert_type == 'TRAILING_ACTIVATED':
+                print(f"  [TRAILING] {alert['symbol']}: {alert['message']}")
+            elif alert_type == 'STOP_WARNING':
+                print(f"  [WARNING] {alert['symbol']}: {alert['message']}")
+
+        # Show closed positions
         for pos, reason, pnl in closed:
             pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
             print(f"  {pos.symbol} {reason}: {pnl_str}")
@@ -207,12 +219,24 @@ class PaperTrader:
                                   f"{position.shares:.2f} shares @ ${position.entry_price:.2f}")
 
                 # Update positions
-                closed = self.update_positions()
+                closed, alerts = self.update_positions()
+
+                # Show important alerts
+                for alert in alerts:
+                    alert_type = alert['type']
+                    if alert_type == 'BREAKEVEN':
+                        print(f"  [BREAKEVEN] {alert['symbol']}: Risk eliminated!")
+                    elif alert_type == 'TRAILING_ACTIVATED':
+                        print(f"  [TRAILING] {alert['symbol']}: Locking profits...")
+                    elif alert_type == 'STOP_WARNING':
+                        print(f"  [WARNING] {alert['symbol']}: Approaching stop!")
+
+                # Show closed positions
                 for pos, reason, pnl in closed:
                     pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
                     print(f"  CLOSED: {pos.symbol} {reason} - {pnl_str}")
 
-                if closed:
+                if closed or alerts:
                     self.show_quick_status()
 
                 time.sleep(interval)

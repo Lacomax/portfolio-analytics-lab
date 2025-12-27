@@ -464,18 +464,26 @@ class PaperPortfolio:
         self,
         prices: Dict[str, float],
         trailing_pct: float = 0.03,  # 3% trailing stop
-        activation_pct: float = 0.02  # Activate trailing at 2% profit
-    ):
+        activation_pct: float = 0.02,  # Activate trailing at 2% profit
+        breakeven_pct: float = 0.015  # Move to breakeven at 1.5% profit
+    ) -> tuple[List[tuple], List[Dict]]:
         """
         Update current prices for open positions and check stops/targets.
 
-        Trailing stop logic:
-        - Activates when position is in profit by activation_pct (2%)
-        - Trails by trailing_pct (3%) from the highest high (longs) or lowest low (shorts)
-        - Locks in profits while allowing winners to run
+        Returns:
+            tuple: (closed_positions, alerts)
+            - closed_positions: List of (position, reason, pnl) tuples
+            - alerts: List of alert dicts with type, message, position
+
+        Risk management features:
+        1. Breakeven: At 1.5% profit, stop moves to entry (risk-free trade)
+        2. Trailing: At 2% profit, stop trails 3% from high/low
+        3. Hard stops: Original stop loss always enforced
+        4. Targets: Take profit at target price
         """
         positions = self.get_open_positions()
         closed_positions = []
+        alerts = []
 
         for pos in positions:
             if pos.symbol not in prices:
@@ -487,28 +495,57 @@ class PaperPortfolio:
                 # Update highest price
                 highest = max(pos.highest_price or pos.entry_price, current_price)
 
-                # Check if trailing stop should activate (2% profit)
+                # Calculate profit percentage
                 profit_pct = (current_price - pos.entry_price) / pos.entry_price
-                trailing_active = profit_pct >= activation_pct
 
-                # Calculate trailing stop
-                if trailing_active:
+                # Determine stop level with breakeven and trailing
+                if profit_pct >= activation_pct:
+                    # Full trailing mode (2%+ profit)
                     trailing_stop = highest * (1 - trailing_pct)
-                    # Trailing stop must be above original stop
-                    trailing_stop = max(trailing_stop, pos.stop_loss)
+                    trailing_stop = max(trailing_stop, pos.entry_price)  # Never below entry
+                    trailing_active = True
+
+                    if not pos.trailing_active:
+                        alerts.append({
+                            'type': 'TRAILING_ACTIVATED',
+                            'symbol': pos.symbol,
+                            'message': f'Trailing stop activated at ${trailing_stop:.2f}',
+                            'profit_pct': profit_pct * 100
+                        })
+                elif profit_pct >= breakeven_pct:
+                    # Breakeven mode (1.5%+ profit)
+                    trailing_stop = pos.entry_price  # Move stop to entry
+                    trailing_active = False
+
+                    if pos.trailing_stop < pos.entry_price:
+                        alerts.append({
+                            'type': 'BREAKEVEN',
+                            'symbol': pos.symbol,
+                            'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
+                            'profit_pct': profit_pct * 100
+                        })
                 else:
                     trailing_stop = pos.stop_loss
+                    trailing_active = False
+
+                # Check if approaching stop (within 1%)
+                distance_to_stop = (current_price - trailing_stop) / current_price
+                if 0 < distance_to_stop < 0.01:
+                    alerts.append({
+                        'type': 'STOP_WARNING',
+                        'symbol': pos.symbol,
+                        'message': f'Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}',
+                        'distance_pct': distance_to_stop * 100
+                    })
 
                 # Update position in database
                 self._update_trailing_data(pos.id, highest, pos.lowest_price, trailing_stop, trailing_active)
 
-                # Check exits (trailing stop takes precedence over fixed stop if higher)
-                effective_stop = trailing_stop if trailing_active else pos.stop_loss
-
-                if current_price <= effective_stop:
-                    reason = "trailing_stop" if trailing_active else "stop"
+                # Check exits
+                if current_price <= trailing_stop:
+                    reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
                     pnl = self.close_position(pos.id, current_price, reason=reason)
-                    closed_positions.append((pos, "TRAILING_STOP" if trailing_active else "STOP", pnl))
+                    closed_positions.append((pos, reason.upper(), pnl))
                     continue
                 elif current_price >= pos.target:
                     pnl = self.close_position(pos.id, pos.target, reason="target")
@@ -519,35 +556,64 @@ class PaperPortfolio:
                 # Update lowest price
                 lowest = min(pos.lowest_price or pos.entry_price, current_price)
 
-                # Check if trailing stop should activate (2% profit)
+                # Calculate profit percentage
                 profit_pct = (pos.entry_price - current_price) / pos.entry_price
-                trailing_active = profit_pct >= activation_pct
 
-                # Calculate trailing stop (for shorts, it goes DOWN as price drops)
-                if trailing_active:
+                # Determine stop level with breakeven and trailing
+                if profit_pct >= activation_pct:
+                    # Full trailing mode
                     trailing_stop = lowest * (1 + trailing_pct)
-                    # Trailing stop must be below original stop
-                    trailing_stop = min(trailing_stop, pos.stop_loss)
+                    trailing_stop = min(trailing_stop, pos.entry_price)  # Never above entry
+                    trailing_active = True
+
+                    if not pos.trailing_active:
+                        alerts.append({
+                            'type': 'TRAILING_ACTIVATED',
+                            'symbol': pos.symbol,
+                            'message': f'Trailing stop activated at ${trailing_stop:.2f}',
+                            'profit_pct': profit_pct * 100
+                        })
+                elif profit_pct >= breakeven_pct:
+                    # Breakeven mode
+                    trailing_stop = pos.entry_price
+                    trailing_active = False
+
+                    if pos.trailing_stop > pos.entry_price or pos.trailing_stop == 0:
+                        alerts.append({
+                            'type': 'BREAKEVEN',
+                            'symbol': pos.symbol,
+                            'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
+                            'profit_pct': profit_pct * 100
+                        })
                 else:
                     trailing_stop = pos.stop_loss
+                    trailing_active = False
+
+                # Check if approaching stop (within 1%)
+                distance_to_stop = (trailing_stop - current_price) / current_price
+                if 0 < distance_to_stop < 0.01:
+                    alerts.append({
+                        'type': 'STOP_WARNING',
+                        'symbol': pos.symbol,
+                        'message': f'Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}',
+                        'distance_pct': distance_to_stop * 100
+                    })
 
                 # Update position in database
                 self._update_trailing_data(pos.id, pos.highest_price, lowest, trailing_stop, trailing_active)
 
                 # Check exits
-                effective_stop = trailing_stop if trailing_active else pos.stop_loss
-
-                if current_price >= effective_stop:
-                    reason = "trailing_stop" if trailing_active else "stop"
+                if current_price >= trailing_stop:
+                    reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
                     pnl = self.close_position(pos.id, current_price, reason=reason)
-                    closed_positions.append((pos, "TRAILING_STOP" if trailing_active else "STOP", pnl))
+                    closed_positions.append((pos, reason.upper(), pnl))
                     continue
                 elif current_price <= pos.target:
                     pnl = self.close_position(pos.id, pos.target, reason="target")
                     closed_positions.append((pos, "TARGET", pnl))
                     continue
 
-        return closed_positions
+        return closed_positions, alerts
 
     def _update_trailing_data(
         self,
