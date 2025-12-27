@@ -267,6 +267,16 @@ python system_health.py --json             # Output as JSON
 python system_health.py --exit-code        # Return exit code for scripts
 # ============================================================
 
+# ============================================================
+# LIVE TRADING READINESS - Are you ready for real money?
+# ============================================================
+python live_ready.py                       # Full readiness check
+python live_ready.py --checklist           # Interactive pre-live checklist
+python live_ready.py --metrics             # Show minimum requirements
+python live_ready.py --approve             # Generate approval report
+python live_ready.py --json                # Output as JSON
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1262,7 +1272,14 @@ python paper_trader.py --status
     - Auto-fix mode for common issues
     - Telegram notification of health status
     - Exit codes for scripting (--exit-code)
-  - **Total Tools: 26+** across 9 categories!
+  - **NEW: live_ready.py** - Live trading readiness checker
+    - Validates paper trading performance metrics
+    - Win rate, profit factor, drawdown thresholds
+    - Interactive pre-live checklist (risk, technical, psychological)
+    - Minimum requirements: 50 trades, 14 days, 55%+ win rate
+    - Formal approval report generation
+    - Prevents premature transition to real money
+  - **Total Tools: 27+** across 10 categories!
 
 - v2.53.0 (2025-12-27): Gap Scanner & Trade Journal - Complete Trading System
   - **NEW: gap_scanner.py** - Scan for overnight price gaps
