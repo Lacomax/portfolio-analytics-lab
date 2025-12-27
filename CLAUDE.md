@@ -188,6 +188,14 @@ python optimize_watchlist.py --generate    # Generate optimized list
 python optimize_watchlist.py --days 90     # Use 90 days of data
 # ============================================================
 
+# ============================================================
+# DASHBOARD - Everything at a glance
+# ============================================================
+python dashboard.py                        # Full dashboard
+python dashboard.py --compact              # Compact view
+python dashboard.py --watch                # Auto-refresh mode
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1115,6 +1123,16 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.45.0 (2025-12-27): Trading Dashboard - Everything at a Glance
+  - **NEW: dashboard.py** - Unified system overview
+    - Portfolio status with P&L
+    - Open positions summary
+    - Today's trading activity
+    - Recent signals preview
+    - System component status
+    - Auto-refresh watch mode
+  - Quick access to all other tools
 
 - v2.44.0 (2025-12-27): Watchlist Optimizer - Trade Only Winners
   - **NEW: optimize_watchlist.py** - Data-driven symbol selection
