@@ -138,10 +138,35 @@ sudo ./scripts/install_daemon.sh           # System-wide
 # ============================================================
 python paper_trader.py                     # Interactive mode
 python paper_trader.py --auto              # Auto-execute all signals
+python paper_trader.py --monitor           # Watch positions only
 python paper_trader.py --status            # Show portfolio status
 python paper_trader.py --history           # Show trade history
+python paper_trader.py --summary           # Send daily summary to Telegram
+python paper_trader.py --analyze           # Run performance analysis
 python paper_trader.py --capital 25000     # Start with $25k
 python paper_trader.py --reset             # Reset portfolio
+# ============================================================
+
+# ============================================================
+# PERFORMANCE ANALYSIS - Understand what's working
+# ============================================================
+python analyze_performance.py              # Full performance analysis
+python analyze_performance.py --symbols    # Win rate by symbol
+python analyze_performance.py --scores     # Win rate by score range
+python analyze_performance.py --times      # Best trading times
+python analyze_performance.py --stops      # Stop loss effectiveness
+python analyze_performance.py --recommendations  # Actionable tips
+python analyze_performance.py --export report.json  # Export to JSON
+# ============================================================
+
+# ============================================================
+# PARAMETER OPTIMIZATION - Find the best settings
+# ============================================================
+python optimize_params.py                  # Full optimization
+python optimize_params.py --quick          # Fast mode
+python optimize_params.py --symbol SPY     # Optimize for one symbol
+python optimize_params.py --days 60        # Use 60 days of data
+python optimize_params.py --export opt.json # Export results
 # ============================================================
 
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
@@ -1071,6 +1096,27 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.42.0 (2025-12-27): Performance Analytics & Parameter Optimization
+  - **NEW: analyze_performance.py** - Comprehensive trading analysis
+    - Win rates by symbol, direction, score range
+    - Time-based analysis (hour, day, market session)
+    - Stop loss effectiveness analysis
+    - Trailing stop advantage calculation
+    - Automatic recommendations based on patterns
+    - Export to JSON for further analysis
+  - **NEW: optimize_params.py** - Parameter optimization
+    - Simulates different entry thresholds (40-70)
+    - Tests quality filters (EXCELLENT, GOOD+, FAIR+)
+    - Tests direction filters (LONG, SHORT, BOTH)
+    - Calculates expected edge for each combination
+    - Recommends optimal parameters based on history
+    - Quick mode for faster analysis
+  - **ENHANCED: paper_trader.py**
+    - Daily summary sent to Telegram at market close
+    - --summary flag to send summary on demand
+    - --analyze flag to run performance analysis
+    - Integrated with performance analyzer
 
 - v2.41.0 (2025-12-27): Paper Trading System - Validate Without Risk
   - **NEW: paper_trader.py** - Automatic signal execution simulator
