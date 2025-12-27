@@ -133,6 +133,17 @@ sudo ./scripts/install_daemon.sh           # System-wide
 ./scripts/install_daemon.sh                # User mode (no sudo)
 # ============================================================
 
+# ============================================================
+# PAPER TRADING - Validate strategy without risking real money
+# ============================================================
+python paper_trader.py                     # Interactive mode
+python paper_trader.py --auto              # Auto-execute all signals
+python paper_trader.py --status            # Show portfolio status
+python paper_trader.py --history           # Show trade history
+python paper_trader.py --capital 25000     # Start with $25k
+python paper_trader.py --reset             # Reset portfolio
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -988,6 +999,61 @@ Or add to `.env.daemon` file.
 
 *Assumes you already have Claude MAX ($100-200/month)
 
+## Paper Trading System (NEW - v2.41.0)
+
+Validate your trading strategy without risking real money. The paper trader automatically executes signals in a virtual portfolio.
+
+### Features
+
+- **Virtual Portfolio**: Starts with configurable capital ($10k default)
+- **Automatic Execution**: Can auto-execute qualifying signals
+- **Position Sizing**: Risk-based sizing (2% risk per trade, 20% max per position)
+- **Stop/Target Management**: Automatically closes positions at stops or targets
+- **Performance Tracking**: Win rate, profit factor, drawdown, etc.
+
+### Usage
+
+```bash
+# Interactive mode - review each signal before executing
+python paper_trader.py
+
+# Automatic mode - execute all qualifying signals
+python paper_trader.py --auto
+
+# Check performance
+python paper_trader.py --status
+
+# View trade history
+python paper_trader.py --history
+
+# Start with different capital
+python paper_trader.py --capital 25000
+
+# Reset and start fresh
+python paper_trader.py --reset
+```
+
+### Workflow with Daemon
+
+```bash
+# Terminal 1: Run daemon (generates signals)
+./scripts/start_daemon.sh background
+
+# Terminal 2: Run paper trader (executes signals)
+python paper_trader.py --auto
+
+# Later: Check performance
+python paper_trader.py --status
+```
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `paper_trader.py` | Main paper trading script |
+| `src/paper_trading/portfolio.py` | Virtual portfolio engine |
+| `data/paper_trading.db` | Trade history database |
+
 ## Reference
 
 - GitHub: https://github.com/JakeNesler/Claude_Prophet
@@ -995,6 +1061,19 @@ Or add to `.env.daemon` file.
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.41.0 (2025-12-27): Paper Trading System - Validate Without Risk
+  - **NEW: paper_trader.py** - Automatic signal execution simulator
+    - Virtual portfolio with configurable capital
+    - Risk-based position sizing (2% per trade, 20% max)
+    - Auto-execute mode for hands-free testing
+    - Interactive mode for manual review
+  - **NEW: src/paper_trading/portfolio.py** - Virtual portfolio engine
+    - Position entry/exit with P&L tracking
+    - Automatic stop loss and target management
+    - Performance statistics (win rate, profit factor, drawdown)
+    - Trade history with full audit trail
+  - **Workflow:** daemon generates signals -> paper trader executes -> track performance
 
 - v2.40.0 (2025-12-27): Zero-Cost 24/7 Daemon Mode - NO AI API REQUIRED
   - **NEW: trader_daemon.py** - 24/7 market scanner without AI costs

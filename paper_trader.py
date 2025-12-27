@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""
+Paper Trader - Automatic Signal Execution Simulator
+====================================================
+Automatically executes signals from the daemon in a virtual portfolio.
+Tracks performance without risking real money.
+
+Usage:
+    python paper_trader.py                    # Run with daemon signals
+    python paper_trader.py --capital 25000    # Start with $25k
+    python paper_trader.py --auto             # Auto-execute all signals
+    python paper_trader.py --status           # Show portfolio status
+    python paper_trader.py --history          # Show trade history
+    python paper_trader.py --reset            # Reset portfolio
+
+Modes:
+    manual  - Review each signal before executing (default)
+    auto    - Automatically execute all qualifying signals
+    monitor - Just monitor positions, don't open new ones
+"""
+
+import argparse
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from src.paper_trading.portfolio import PaperPortfolio, Position, PortfolioStats
+from src.persistence.signal_store import SignalStore
+
+# Try to import yfinance for price updates
+try:
+    import yfinance as yf
+    YFINANCE_AVAILABLE = True
+except ImportError:
+    YFINANCE_AVAILABLE = False
+
+
+class PaperTrader:
+    """
+    Paper trading engine that executes signals from the daemon.
+
+    Simulates real trading to validate strategy performance.
+    """
+
+    def __init__(
+        self,
+        initial_capital: float = 10000.0,
+        min_score: float = 45,
+        min_quality: List[str] = None,
+        auto_execute: bool = False,
+        max_positions: int = 5
+    ):
+        self.min_score = min_score
+        self.min_quality = min_quality or ['EXCELLENT', 'GOOD']
+        self.auto_execute = auto_execute
+
+        self.portfolio = PaperPortfolio(
+            initial_capital=initial_capital,
+            max_positions=max_positions
+        )
+        self.signal_store = SignalStore()
+
+        # Track which signals we've processed
+        self.processed_signals: set = set()
+
+    def get_current_prices(self, symbols: List[str]) -> Dict[str, float]:
+        """Get current prices for symbols."""
+        if not YFINANCE_AVAILABLE:
+            return {}
+
+        prices = {}
+        try:
+            for symbol in symbols:
+                ticker = yf.Ticker(symbol)
+                data = ticker.history(period="1d")
+                if not data.empty:
+                    prices[symbol] = data['Close'].iloc[-1]
+        except Exception as e:
+            print(f"Error fetching prices: {e}")
+
+        return prices
+
+    def get_pending_signals(self) -> List[Dict]:
+        """Get signals that haven't been processed yet."""
+        signals = self.signal_store.get_actionable_signals(self.min_score)
+
+        # Filter by quality
+        signals = [s for s in signals if s['entry_quality'] in self.min_quality]
+
+        # Filter already processed
+        signals = [s for s in signals if s['id'] not in self.processed_signals]
+
+        return signals
+
+    def execute_signal(self, signal: Dict) -> Optional[Position]:
+        """Execute a signal as a paper trade."""
+        symbol = signal['symbol']
+        direction = 'long' if 'LONG' in signal['direction'] else 'short'
+
+        position = self.portfolio.open_position(
+            symbol=symbol,
+            direction=direction,
+            entry_price=signal['price'],
+            stop_loss=signal['stop_loss'],
+            target=signal['target'],
+            signal_id=signal['id'],
+            notes=f"Score: {signal['score']:.1f}, Quality: {signal['entry_quality']}"
+        )
+
+        if position:
+            self.processed_signals.add(signal['id'])
+            # Mark signal as traded in signal store
+            self.signal_store.update_status(signal['id'], 'traded', 'Paper trade executed')
+
+        return position
+
+    def update_positions(self) -> List[tuple]:
+        """Update position prices and check stops/targets."""
+        positions = self.portfolio.get_open_positions()
+        if not positions:
+            return []
+
+        symbols = [p.symbol for p in positions]
+        prices = self.get_current_prices(symbols)
+
+        if not prices:
+            return []
+
+        return self.portfolio.update_position_prices(prices)
+
+    def run_interactive(self):
+        """Run in interactive mode - prompt for each signal."""
+        print("\n" + "=" * 70)
+        print("PAPER TRADER - Interactive Mode")
+        print("=" * 70)
+
+        # Show current state
+        self.show_status()
+
+        # Get pending signals
+        signals = self.get_pending_signals()
+
+        if not signals:
+            print("\nNo pending signals to review.")
+            return
+
+        print(f"\n{len(signals)} pending signals:\n")
+
+        for signal in signals:
+            self.show_signal(signal)
+
+            response = input("\nExecute this trade? [y/n/q]: ").lower().strip()
+
+            if response == 'q':
+                break
+            elif response == 'y':
+                position = self.execute_signal(signal)
+                if position:
+                    print(f"  EXECUTED: {position.shares:.2f} shares @ ${position.entry_price:.2f}")
+                else:
+                    print("  FAILED: Could not execute trade")
+            else:
+                self.processed_signals.add(signal['id'])
+                self.signal_store.update_status(signal['id'], 'skipped', 'Paper trade skipped')
+                print("  SKIPPED")
+
+        # Update positions
+        print("\nUpdating position prices...")
+        closed = self.update_positions()
+        for pos, reason, pnl in closed:
+            pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
+            print(f"  {pos.symbol} {reason}: {pnl_str}")
+
+        self.show_status()
+
+    def run_auto(self, interval: int = 60):
+        """Run in automatic mode - execute all qualifying signals."""
+        print("\n" + "=" * 70)
+        print("PAPER TRADER - Automatic Mode")
+        print("=" * 70)
+        print(f"Min Score: {self.min_score}")
+        print(f"Min Quality: {', '.join(self.min_quality)}")
+        print(f"Check Interval: {interval}s")
+        print("=" * 70)
+        print("\nPress Ctrl+C to stop\n")
+
+        self.show_status()
+
+        try:
+            while True:
+                timestamp = datetime.now().strftime("%H:%M:%S")
+
+                # Check for new signals
+                signals = self.get_pending_signals()
+
+                if signals:
+                    print(f"\n[{timestamp}] Found {len(signals)} new signals")
+                    for signal in signals:
+                        position = self.execute_signal(signal)
+                        if position:
+                            direction = "LONG" if position.direction == 'long' else "SHORT"
+                            print(f"  EXECUTED: {direction} {position.symbol} - "
+                                  f"{position.shares:.2f} shares @ ${position.entry_price:.2f}")
+
+                # Update positions
+                closed = self.update_positions()
+                for pos, reason, pnl in closed:
+                    pnl_str = f"+${pnl:.2f}" if pnl > 0 else f"-${abs(pnl):.2f}"
+                    print(f"  CLOSED: {pos.symbol} {reason} - {pnl_str}")
+
+                if closed:
+                    self.show_quick_status()
+
+                time.sleep(interval)
+
+        except KeyboardInterrupt:
+            print("\n\nStopping...")
+            self.show_status()
+
+    def show_signal(self, signal: Dict):
+        """Display a signal for review."""
+        direction = "LONG" if 'LONG' in signal['direction'] else "SHORT"
+        print(f"\n  Signal #{signal['id']}: {signal['symbol']}")
+        print(f"  Direction:  {direction}")
+        print(f"  Score:      {signal['score']:.1f}/100")
+        print(f"  Quality:    {signal['entry_quality']}")
+        print(f"  Entry:      ${signal['price']:.2f}")
+        print(f"  Stop:       ${signal['stop_loss']:.2f}")
+        print(f"  Target:     ${signal['target']:.2f}")
+        print(f"  R:R:        {signal['risk_reward']:.1f}x")
+
+    def show_status(self):
+        """Show full portfolio status."""
+        state = self.portfolio.get_state()
+        positions = self.portfolio.get_open_positions()
+        stats = self.portfolio.get_stats()
+
+        print("\n" + "-" * 70)
+        print("PORTFOLIO STATUS")
+        print("-" * 70)
+
+        # Capital summary
+        equity = self.portfolio.get_equity()
+        pnl = equity - state['initial_capital']
+        pnl_pct = (pnl / state['initial_capital']) * 100
+
+        print(f"\n  Initial Capital:  ${state['initial_capital']:,.2f}")
+        print(f"  Current Equity:   ${equity:,.2f}")
+        print(f"  Cash Available:   ${state['cash']:,.2f}")
+        print(f"  Total P&L:        ${pnl:+,.2f} ({pnl_pct:+.2f}%)")
+        print(f"  Max Drawdown:     {state['max_drawdown']:.2f}%")
+
+        # Open positions
+        if positions:
+            print(f"\n  Open Positions ({len(positions)}):")
+            for pos in positions:
+                direction = "LONG" if pos.direction == 'long' else "SHORT"
+                value = pos.shares * pos.entry_price
+                print(f"    {pos.symbol:10} {direction:5} | "
+                      f"{pos.shares:.2f} @ ${pos.entry_price:.2f} | "
+                      f"Value: ${value:.2f}")
+        else:
+            print("\n  No open positions")
+
+        # Performance stats
+        if stats.total_trades > 0:
+            print(f"\n  Performance:")
+            print(f"    Total Trades:   {stats.total_trades}")
+            print(f"    Win Rate:       {stats.win_rate:.1f}%")
+            print(f"    Profit Factor:  {stats.profit_factor:.2f}")
+            print(f"    Avg Win:        ${stats.avg_win:.2f}")
+            print(f"    Avg Loss:       ${stats.avg_loss:.2f}")
+            print(f"    Largest Win:    ${stats.largest_win:.2f}")
+            print(f"    Largest Loss:   ${stats.largest_loss:.2f}")
+
+        print("-" * 70)
+
+    def show_quick_status(self):
+        """Show brief status update."""
+        state = self.portfolio.get_state()
+        equity = self.portfolio.get_equity()
+        pnl = equity - state['initial_capital']
+        pnl_pct = (pnl / state['initial_capital']) * 100
+        print(f"  Portfolio: ${equity:,.2f} ({pnl_pct:+.2f}%) | "
+              f"Trades: {state['trade_count']} | "
+              f"Wins: {state['win_count']}")
+
+    def show_history(self, limit: int = 20):
+        """Show trade history."""
+        trades = self.portfolio.get_trade_history(limit)
+
+        print("\n" + "-" * 70)
+        print("TRADE HISTORY")
+        print("-" * 70)
+
+        if not trades:
+            print("\n  No trades yet.")
+            return
+
+        print(f"\n  {'Symbol':<10} {'Dir':<6} {'Entry':>10} {'Exit':>10} {'P&L':>12} {'Status':<12}")
+        print("  " + "-" * 62)
+
+        for t in trades:
+            direction = "LONG" if t['direction'] == 'long' else "SHORT"
+            pnl_str = f"${t['pnl']:+.2f}" if t['pnl'] else "N/A"
+            exit_price = f"${t['exit_price']:.2f}" if t['exit_price'] else "Open"
+            print(f"  {t['symbol']:<10} {direction:<6} ${t['entry_price']:>9.2f} {exit_price:>10} "
+                  f"{pnl_str:>12} {t['status']:<12}")
+
+        print("-" * 70)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Paper Trading Simulator - Execute signals in virtual portfolio",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python paper_trader.py                    # Interactive mode
+  python paper_trader.py --auto             # Auto-execute signals
+  python paper_trader.py --status           # Show portfolio
+  python paper_trader.py --history          # Show trades
+  python paper_trader.py --capital 25000    # Start with $25k
+  python paper_trader.py --reset            # Reset portfolio
+
+Workflow:
+  1. Start daemon:        ./scripts/start_daemon.sh background
+  2. Run paper trader:    python paper_trader.py --auto
+  3. Check performance:   python paper_trader.py --status
+        """
+    )
+
+    parser.add_argument('--capital', '-c', type=float, default=10000,
+                        help='Initial capital (default: $10,000)')
+    parser.add_argument('--min-score', '-m', type=float, default=45,
+                        help='Minimum signal score (default: 45)')
+    parser.add_argument('--max-positions', type=int, default=5,
+                        help='Maximum concurrent positions (default: 5)')
+    parser.add_argument('--auto', '-a', action='store_true',
+                        help='Auto-execute all qualifying signals')
+    parser.add_argument('--interval', '-i', type=int, default=60,
+                        help='Check interval in seconds for auto mode (default: 60)')
+    parser.add_argument('--status', '-s', action='store_true',
+                        help='Show portfolio status and exit')
+    parser.add_argument('--history', action='store_true',
+                        help='Show trade history and exit')
+    parser.add_argument('--reset', action='store_true',
+                        help='Reset portfolio to initial state')
+
+    args = parser.parse_args()
+
+    trader = PaperTrader(
+        initial_capital=args.capital,
+        min_score=args.min_score,
+        auto_execute=args.auto,
+        max_positions=args.max_positions
+    )
+
+    if args.reset:
+        trader.portfolio.reset()
+        print("Portfolio reset to initial state.")
+        trader.show_status()
+        return
+
+    if args.status:
+        trader.show_status()
+        return
+
+    if args.history:
+        trader.show_history()
+        return
+
+    if args.auto:
+        trader.run_auto(interval=args.interval)
+    else:
+        trader.run_interactive()
+
+
+if __name__ == "__main__":
+    main()
