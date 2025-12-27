@@ -246,6 +246,27 @@ python check_correlation.py TSLA NVDA      # Check multiple symbols
 python check_correlation.py --portfolio    # Show portfolio matrix
 # ============================================================
 
+# ============================================================
+# ADAPTIVE FILTER - Learn what works for YOU
+# ============================================================
+python adaptive_filter.py                  # Train on recent outcomes
+python adaptive_filter.py --days 30        # Use 30 days of history
+python adaptive_filter.py --apply          # Apply filter to current signals
+python adaptive_filter.py --show           # Show learned parameters
+python adaptive_filter.py --reset          # Reset learned parameters
+# ============================================================
+
+# ============================================================
+# SYSTEM HEALTH - Pre-trading system check
+# ============================================================
+python system_health.py                    # Full health check
+python system_health.py --quick            # Essential checks only
+python system_health.py --fix              # Auto-fix common issues
+python system_health.py --notify           # Send report to Telegram
+python system_health.py --json             # Output as JSON
+python system_health.py --exit-code        # Return exit code for scripts
+# ============================================================
+
 # Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
 python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
 python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
@@ -1219,6 +1240,29 @@ python paper_trader.py --status
 - User: Quiet_Pudding8805
 
 ## Version History
+
+- v2.54.0 (2025-12-27): Adaptive Learning & System Health - Professional Operations
+  - **NEW: adaptive_filter.py** - Learn from your trading history
+    - Analyzes recent trade outcomes (win/loss by symbol, score, time)
+    - Dynamically adjusts score thresholds based on what works
+    - Identifies best/avoid symbols from historical performance
+    - Finds best/avoid trading hours
+    - Score multipliers per symbol (boost winners, reduce losers)
+    - Saves learned parameters to JSON for persistence
+    - Self-improving system that gets better over time
+  - **NEW: system_health.py** - Comprehensive system monitoring
+    - Database integrity checks (signals.db, paper_trading.db)
+    - Data feed verification (Yahoo Finance, IBKR)
+    - Disk space and log file monitoring
+    - Telegram API connectivity test
+    - Signal generation pipeline verification
+    - Paper trading system status
+    - Configuration validation
+    - Recent activity monitoring
+    - Auto-fix mode for common issues
+    - Telegram notification of health status
+    - Exit codes for scripting (--exit-code)
+  - **Total Tools: 26+** across 9 categories!
 
 - v2.53.0 (2025-12-27): Gap Scanner & Trade Journal - Complete Trading System
   - **NEW: gap_scanner.py** - Scan for overnight price gaps
