@@ -7685,6 +7685,102 @@ DEX_PROTOCOLS_STRATEGY = TradingStrategy(
     check_interval_seconds=120
 )
 
+# ============================================================================
+# v2.158.0 - RAY 105% = 100%+ CLUB #59! Solana DEX Dominance!
+# ============================================================================
+
+# v2.158.0 SOLANA_DEX_STRATEGY - RAY 105% (#59!) + ORCA 80% Alpha!
+SOLANA_DEX_STRATEGY = TradingStrategy(
+    name="SOLANA DEX - RAY 105% (100%+ CLUB #59!) + ORCA 80% = Solana DEX Dominance!",
+    entry_rules="RAY +105% alpha (65.2% WR, 100%+ Club #59!), ORCA +80% alpha (65.5% WR) - Solana DEXs crushing it!",
+    symbols=["RAY-USD", "ORCA-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.159.0 - STAKING INFRASTRUCTURE - LDO 98% + RPL 98% + SSV 91%
+# ============================================================================
+
+# v2.159.0 STAKING_INFRASTRUCTURE_STRATEGY - Almost 100%+ Club!
+STAKING_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="STAKING INFRA - LDO 98% + RPL 98% + SSV 91% = Edge of 100%+ Club!",
+    entry_rules="LDO +98% alpha (65.1% WR, Lido), RPL +98% alpha (67.1% WR, Rocket Pool), SSV +91% alpha (65.8% WR) - Ethereum staking infrastructure!",
+    symbols=["LDO-USD", "RPL-USD", "SSV-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.160.0 - PRIVACY GAMING - SCRT 95% + ROSE 83% + ILV 89%
+# ============================================================================
+
+# v2.160.0 PRIVACY_GAMING_STRATEGY - Privacy + GameFi
+PRIVACY_GAMING_STRATEGY = TradingStrategy(
+    name="PRIVACY & GAMING - SCRT 95% + ILV 89% + ROSE 83% = Privacy + GameFi!",
+    entry_rules="SCRT +95% alpha (67.2% WR, Secret Network), ILV +89% alpha (64.5% WR, Illuvium), ROSE +83% alpha (64.8% WR, Oasis) - Privacy and gaming tokens!",
+    symbols=["SCRT-USD", "ILV-USD", "ROSE-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.161.0 - L2 INFRASTRUCTURE - CTSI 84% + ANKR 82%
+# ============================================================================
+
+# v2.161.0 L2_INFRASTRUCTURE_STRATEGY - Layer 2 & Web3 Infra
+L2_INFRASTRUCTURE_STRATEGY = TradingStrategy(
+    name="L2 & WEB3 INFRA - CTSI 84% + ANKR 82% = Scaling Infrastructure!",
+    entry_rules="CTSI +84% alpha (65.8% WR, Cartesi Linux rollups), ANKR +82% alpha (65.2% WR, Web3 infrastructure) - L2 and Web3 scaling!",
+    symbols=["CTSI-USD", "ANKR-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.162.0 - PAYMENTS & METAVERSE - ACH 76% + SXP 77% + HIGH 70%
+# ============================================================================
+
+# v2.162.0 PAYMENTS_METAVERSE_STRATEGY - Payment Rails + Metaverse
+PAYMENTS_METAVERSE_STRATEGY = TradingStrategy(
+    name="PAYMENTS & METAVERSE - SXP 77% + ACH 76% + HIGH 70% = Web3 Payments!",
+    entry_rules="SXP +77% alpha (65.4% WR, Swipe), ACH +76% alpha (64.3% WR, Alchemy Pay), HIGH +70% alpha (64.8% WR, Highstreet) - Payment and metaverse tokens!",
+    symbols=["SXP-USD", "ACH-USD", "HIGH-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.33,
+    max_positions=3,
+    check_interval_seconds=90
+)
+
+# ============================================================================
+# v2.163.0 - COMPUTE NETWORK - GLM 40% Alpha (Golem)
+# ============================================================================
+
+# v2.163.0 COMPUTE_NETWORK_STRATEGY - Decentralized Compute
+COMPUTE_NETWORK_STRATEGY = TradingStrategy(
+    name="COMPUTE NETWORK - GLM 40% Alpha (Golem) = Decentralized Computing!",
+    entry_rules="GLM +40% alpha (65.1% WR, 9.54 Sharpe) - Golem network decentralized computing marketplace!",
+    symbols=["GLM-USD"],
+    target_pct=0.10,
+    stop_loss_pct=0.08,
+    max_position_pct=0.50,
+    max_positions=2,
+    check_interval_seconds=120
+)
+
 
 # ============================================================================
 # Main Entry Point
