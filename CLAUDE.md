@@ -213,6 +213,16 @@ python dashboard.py --watch                # Auto-refresh mode
 # ============================================================
 
 # ============================================================
+# TRADING COCKPIT - Unified command center (NEW)
+# ============================================================
+python cockpit.py                          # Full cockpit view
+python cockpit.py --compact                # One-screen compact view
+python cockpit.py --refresh 30             # Auto-refresh every 30s
+python cockpit.py --section positions      # Show specific section
+python cockpit.py --export                 # Export to JSON
+# ============================================================
+
+# ============================================================
 # WHAT-IF SIMULATOR - Test hypothetical scenarios
 # ============================================================
 python whatif.py                           # Interactive mode
@@ -1279,7 +1289,16 @@ python paper_trader.py --status
     - Minimum requirements: 50 trades, 14 days, 55%+ win rate
     - Formal approval report generation
     - Prevents premature transition to real money
-  - **Total Tools: 27+** across 10 categories!
+  - **NEW: cockpit.py** - Unified trading command center
+    - All critical info at a glance like a pilot's cockpit
+    - System status, market conditions, VIX levels
+    - Portfolio status with exposure and P&L
+    - Open positions with real-time P&L
+    - Today's performance metrics
+    - Active signals (score >= 25)
+    - Adaptive filter status
+    - Auto-refresh mode for continuous monitoring
+  - **Total Tools: 28+** across 10 categories!
 
 - v2.53.0 (2025-12-27): Gap Scanner & Trade Journal - Complete Trading System
   - **NEW: gap_scanner.py** - Scan for overnight price gaps
