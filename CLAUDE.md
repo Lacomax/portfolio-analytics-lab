@@ -1158,6 +1158,23 @@ python paper_trader.py --status
 
 ## Version History
 
+- v2.52.0 (2025-12-27): Sector & Streak Analysis - Know the Market
+  - **NEW: sector_heatmap.py** - Visual sector performance overview
+    - All 11 GICS sectors with daily/weekly/monthly changes
+    - Relative strength vs SPY
+    - ASCII heatmap visualization
+    - Sector rotation insights
+    - Trading suggestions for longs and shorts
+    - Top holdings for each sector
+  - **NEW: streak_tracker.py** - Track win/loss streaks
+    - Current streak with visual indicators
+    - Best and worst streak records
+    - Streak pattern analysis
+    - Recovery time analysis
+    - Recommendations based on streak (size up/down)
+    - Visual chart of recent results
+  - Know which sectors are hot and manage your psychology!
+
 - v2.51.0 (2025-12-27): Volatility & Time Analysis - Trade Smarter
   - **NEW: volatility_finder.py** - Find high volatility opportunities
     - ATR percentage ranking across watchlist

@@ -215,6 +215,26 @@ TOOLS = {
             'python best_hours.py --days 30',
         ]
     },
+    'sector_heatmap.py': {
+        'category': 'Quick Tools',
+        'description': 'Visual sector performance overview',
+        'quick_start': 'python sector_heatmap.py',
+        'commands': [
+            'python sector_heatmap.py',
+            'python sector_heatmap.py --weekly',
+            'python sector_heatmap.py --detailed',
+        ]
+    },
+    'streak_tracker.py': {
+        'category': 'Quick Tools',
+        'description': 'Track win/loss streaks and patterns',
+        'quick_start': 'python streak_tracker.py',
+        'commands': [
+            'python streak_tracker.py',
+            'python streak_tracker.py --history',
+            'python streak_tracker.py --pattern',
+        ]
+    },
 
     # Management
     'scripts/launch_trading.sh': {
