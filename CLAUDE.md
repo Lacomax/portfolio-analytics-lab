@@ -61,6 +61,22 @@ python -m pytest tests/ -v
 # Run tests with coverage
 python -m pytest tests/ -v --cov=src --cov-report=html
 
+# ============================================================
+# DATA SOURCES & COSTS
+# ============================================================
+# Yahoo Finance (FREE, 15-min delay for stocks, real-time crypto)
+python scan_market.py                       # Uses Yahoo
+
+# Interactive Brokers (REAL-TIME, requires subscription)
+python scalp_scanner.py                     # Uses IBKR if available
+python scalp_scanner.py --yahoo             # Force Yahoo fallback
+python scalp_scanner.py --costs             # Show cost comparison
+
+# Scalping (IBKR required for real-time)
+python scalp_scanner.py AAPL TSLA --interval 1m  # 1-minute bars
+python scalp_scanner.py --continuous --refresh 30  # Live scanning
+# ============================================================
+
 # Run memory manager tests only
 python -m pytest tests/test_memory_manager.py -v
 
@@ -974,6 +990,52 @@ TELEGRAM_CHAT_ID=your-chat-id
 # Optional for IBKR
 IB_HOST=127.0.0.1
 IB_PORT=7497  # Paper trading
+```
+
+## Data Sources & Costs
+
+### Yahoo Finance (FREE)
+- **Cost**: $0/month
+- **Delay**: 15 minutes for US stocks, real-time for crypto
+- **Intervals**: 1m, 2m, 5m, 15m, 30m, 1h, 1d
+- **Best for**: Swing trading, crypto trading, backtesting
+- **Limitation**: NOT suitable for scalping stocks
+
+### Interactive Brokers (REAL-TIME)
+- **Account**: $0/month (no minimum for cash accounts)
+- **API Access**: FREE with account
+
+**Market Data Subscriptions:**
+| Market | Cost | Description |
+|--------|------|-------------|
+| US Stocks (Level 1) | $3-10/month | NASDAQ + NYSE bundle |
+| US Futures (CME) | $5/month | ES, NQ, CL, etc. |
+| EUREX (DAX) | €1.50/month | FDAX futures |
+
+**Monthly Cost Summary:**
+| Use Case | Cost |
+|----------|------|
+| Swing Trading (Yahoo) | $0 |
+| Scalping US Stocks | $10/month |
+| Scalping + Futures | $20/month |
+| Scalping DAX | €1.50/month |
+
+**Notes:**
+- Market data fees waived if you generate $10+ in commissions
+- Paper trading uses FREE delayed data
+- Connect to port 7497 (paper) or 7496 (live)
+
+### Usage
+
+```bash
+# Show cost comparison
+python scalp_scanner.py --costs
+
+# Use IBKR (real-time) - requires TWS/Gateway running
+python scalp_scanner.py AAPL TSLA
+
+# Use Yahoo (delayed) - free
+python scalp_scanner.py AAPL TSLA --yahoo
 ```
 
 ## Critical Notes
