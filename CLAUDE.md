@@ -509,6 +509,14 @@ Only 8 symbols are profitable after 0.12% transaction costs:
 - **Balanced**: IONQ + RGTI + BITF + LAZR (+67.36% alpha) - diversified across sectors
 - **MAX SHARPE**: IONQ + BITF (7.46 Sharpe) - lowest correlation pair
 
+**Why Strategy Works (Key Insight 2026-01-03):**
+- **Bidirectional trading** captures alpha in BOTH directions (long AND short)
+- All validated symbols currently in downtrends (negative B&H)
+- Strategy predominantly SHORTS declining stocks
+- The worse B&H performs, the MORE alpha we capture
+- Example: LAZR -96.3% B&H → +114.84% alpha (mostly short trades)
+- High volatility (100%+ annual) generates frequent signals
+
 ## Memory System
 
 The vector memory system is critical for learning from past trades:
