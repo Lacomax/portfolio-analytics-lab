@@ -25,10 +25,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 from src.signals.unified_scorer import UnifiedSignalScorer, scan_with_unified_scorer
 
 
-# Default watchlist
+# Default watchlist - UPDATED 2026-01-03
+# Only validated symbols profitable after 0.12% transaction costs
 CORE_WATCHLIST = [
-    "SPY", "QQQ", "IWM",  # ETFs
-    "AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "TSLA", "META",  # Tech
+    # Quantum Computing (highest alpha)
+    "IONQ", "RGTI", "QUBT",
+    # BTC Miners (profitable)
+    "BITF", "RIOT",
+    # Market reference only
+    "SPY", "QQQ",
 ]
 
 

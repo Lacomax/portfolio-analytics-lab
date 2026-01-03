@@ -28,19 +28,27 @@ from src.signals.unified_scorer import (
 from src.market_data.live_fetcher import LiveMarketFetcher
 
 
-# Watchlists
-CORE_WATCHLIST = [
-    'SPY', 'QQQ', 'IWM',  # Major ETFs
-    'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NVDA',  # Mega caps
-    'TSLA', 'AMD', 'NFLX', 'CRM',  # High beta tech
+# Watchlists - UPDATED 2026-01-03
+# VALIDATED symbols are profitable after 0.12% transaction costs
+# Other symbols are for market reference only
+
+VALIDATED_WATCHLIST = [
+    # Quantum Computing (highest alpha)
+    'IONQ', 'RGTI', 'QUBT',
+    # BTC Miners (profitable)
+    'BITF', 'RIOT',
+]
+
+CORE_WATCHLIST = VALIDATED_WATCHLIST + [
+    # Market reference (not recommended for trading - PF < 1 after costs)
+    'SPY', 'QQQ',
 ]
 
 EXTENDED_WATCHLIST = CORE_WATCHLIST + [
-    'DIA', 'XLF', 'XLE', 'XLK', 'XLV',  # Sector ETFs
-    'COIN', 'SQ', 'PYPL', 'SHOP',  # Fintech
-    'BA', 'CAT', 'DE', 'GS', 'JPM',  # Industrials/Finance
-    'UNH', 'JNJ', 'PFE', 'MRK',  # Healthcare
-    'XOM', 'CVX', 'COP',  # Energy
+    # Additional symbols for research (most unprofitable after costs!)
+    'TSLA', 'NVDA', 'AMD', 'AAPL', 'MSFT',  # Tech (PF < 1)
+    'MARA', 'CLSK', 'COIN', 'MSTR',  # Crypto-adjacent (marginal)
+    'ARQQ',  # Borderline quantum (PF 1.08)
 ]
 
 

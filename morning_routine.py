@@ -48,9 +48,15 @@ class MorningRoutine:
         self.paper_db = self.project_dir / "data" / "paper_trading.db"
         self.signals_db = self.project_dir / "data" / "signals.db"
 
+        # VALIDATED WATCHLIST - only symbols profitable after 0.12% transaction costs
+        # Updated 2026-01-03 based on 60-day backtests
         self.watchlist = [
-            'SPY', 'QQQ', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'NVDA',
-            'META', 'AMD', 'NFLX'
+            # Quantum Computing (best alpha)
+            'IONQ', 'RGTI', 'QUBT',
+            # BTC Miners
+            'BITF', 'RIOT',
+            # Reference only (for market context)
+            'SPY', 'QQQ'
         ]
 
         self.report = []
