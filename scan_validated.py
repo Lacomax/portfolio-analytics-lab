@@ -71,7 +71,7 @@ VALIDATED_SYMBOLS = {
 # - HIVE, WULF, CIFR: PF barely > 1 with negative alpha
 
 
-def scan_validated(min_score: int = 25, interval: str = "5m", show_portfolio: bool = False):
+def scan_validated(min_score: int = 35, interval: str = "5m", show_portfolio: bool = False):
     """Scan validated symbols for trading opportunities."""
     fetcher = LiveMarketFetcher()
     scorer = UnifiedSignalScorer()
@@ -193,8 +193,8 @@ with proven historical performance.
     parser.add_argument(
         "--min-score", "-m",
         type=int,
-        default=25,
-        help="Minimum absolute score (default: 25)"
+        default=35,
+        help="Minimum absolute score (default: 35, optimized for PF)"
     )
     parser.add_argument(
         "--interval", "-i",
