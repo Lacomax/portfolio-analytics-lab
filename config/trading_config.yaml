@@ -1,28 +1,35 @@
 # =============================================================================
 # AUTONOMOUS TRADING CONFIGURATION
 # =============================================================================
-# Configuration for autonomous trading with Claude
-# Inspired by Claude_Prophet (Reddit experiment: 7.6% vs market 4.52%)
+# UPDATED 2026-01-03: With REALISTIC TRANSACTION COSTS (0.12% round-trip)
+# Only 7 symbols validated as profitable: 4 quantum + 3 BTC miners
 # =============================================================================
 
 # -----------------------------------------------------------------------------
 # Trading Strategy
 # -----------------------------------------------------------------------------
 trading:
-  strategy: mean_reversion
+  strategy: unified_scorer
+  # ONLY USE VALIDATED SYMBOLS (profitable after 0.12% transaction costs)
   symbols:
-    - SPY
-    - QQQ
-    - IWM
+    # Quantum Computing (highest alpha, most consistent)
+    - IONQ       # +13.60% alpha, 65.1% WR, 1.43 PF
+    - RGTI       # +17.84% alpha, 63.5% WR, 1.43 PF
+    - QUBT       # +17.50% alpha, 60.8% WR, 1.30 PF
+    - ARQQ       # +15.98% alpha, 61.2% WR, 1.23 PF
+    # BTC Miners (marginal profitability)
+    - CLSK       # +6.51% alpha, 66.5% WR, 1.54 PF
+    - RIOT       # +4.95% alpha, 59.6% WR, 1.28 PF
+    - MARA       # +16.99% alpha, 56.4% WR, 1.05 PF
 
-  # Risk Management (Optimized from backtest results)
+  # Risk Management (With realistic costs in mind)
   risk_management:
-    max_position_pct: 0.30        # 30% position size beats buy-and-hold (validated)
+    max_position_pct: 0.15        # 15% per position (conservative for volatile stocks)
     max_positions: 3              # Max 3 concurrent positions
     target_gain_pct: 0.12         # Target: +12% gain per trade
     stop_loss_pct: 0.08           # Stop loss: -8% per trade
     max_daily_loss_pct: 0.05      # Circuit breaker: -5% daily loss
-    trail_stop_activation_pct: 0.0005  # Activate trailing at 0.05% (validated)
+    trail_stop_activation_pct: 0.005  # Activate trailing at 0.5% (FIXED from 0.05%)
     trail_lock_pct: 0.50          # Lock in 50% of gains when trailing
 
   # Signal thresholds (from unified scorer backtests)
@@ -30,6 +37,7 @@ trading:
     min_score: 25                 # Minimum signal score to consider
     strong_score: 40              # Strong signal threshold
     entry_quality: ["EXCELLENT", "GOOD"]  # Required entry quality
+    use_mtf_filter: true          # Enable multi-timeframe filter for better PF
 
   # Timing
   timing:
@@ -312,111 +320,95 @@ optimized_strategies:
       avg_alpha: "+6%"
       avg_win_rate: "73%"
 
-  # OPTIMAL DIVERSIFIED PORTFOLIO (Validated 2026-01-03, 30-day backtest)
-  diversified_alpha:
-    enabled: true
-    description: "Best performers from BTC miners + altcoins + inverse ETFs"
-    symbols:
-      - CLSK       # BTC miner: +8.02% alpha, 76.7% win rate
-      - MARA       # BTC miner: +23.02% alpha, 74.5% win rate
-      - RIOT       # BTC miner: +10.48% alpha, 76.7% win rate
-      - SOL-USD    # Altcoin: +16.91% alpha, 61.8% win rate
-      - LINK-USD   # Altcoin: +19.87% alpha, 61.7% win rate
-      - AVAX-USD   # Altcoin: +18.13% alpha, 63.4% win rate
-      - SQQQ       # Inverse: +14.23% alpha, 74.8% win rate
-    params:
-      interval: "5m"
-      score_threshold: 25
-      adaptive_sizing: true
-      position_size_pct: 0.10      # 10% per position
-      max_positions: 4             # Max 4 positions at once
-    expected_performance:
-      portfolio_return: "+10.62%"
-      portfolio_alpha: "+15.81%"
-      avg_win_rate: "69.9%"
-      avg_profit_factor: "1.99"
-      avg_sharpe_ratio: "10.58"
-      total_trades: "4775"
-      notes: "Well-diversified: 3 BTC miners + 3 altcoins + 1 inverse ETF"
+  # ==========================================================================
+  # HONEST PORTFOLIOS (WITH 0.12% TRANSACTION COSTS - 2026-01-03)
+  # ==========================================================================
+  # CRITICAL: Only these 7 symbols are profitable after realistic costs!
+  # All other strategies have been REMOVED as they lose money in reality.
+  # ==========================================================================
 
-  # MEGA PORTFOLIO - All validated high-alpha symbols (2026-01-03)
-  mega_alpha:
+  # QUANTUM PORTFOLIO - Best performers after costs
+  quantum_honest:
     enabled: true
-    description: "10 highest alpha symbols across all categories"
+    description: "4 quantum computing stocks - ONLY group consistently profitable"
     symbols:
-      - MSTR       # BTC Proxy: +27.33% alpha, 74.6% win rate (HIGHEST!)
-      - MARA       # BTC Miner: +23.02% alpha, 74.5% win rate
-      - NEAR-USD   # Altcoin: +21.33% alpha, 63.4% win rate
-      - LINK-USD   # Altcoin: +19.51% alpha, 61.7% win rate
-      - ATOM-USD   # Altcoin: +18.35% alpha, 63.5% win rate
-      - SOL-USD    # Altcoin: +16.56% alpha, 61.6% win rate
-      - COIN       # BTC Proxy: +15.68% alpha, 73.5% win rate
-      - SQQQ       # Inverse: +14.23% alpha, 74.8% win rate
-      - RIOT       # BTC Miner: +10.48% alpha, 76.7% win rate
-      - CLSK       # BTC Miner: +8.02% alpha, 76.7% win rate
+      - IONQ       # +13.60% alpha, 65.1% WR, 1.43 PF
+      - RGTI       # +17.84% alpha, 63.5% WR, 1.43 PF
+      - QUBT       # +17.50% alpha, 60.8% WR, 1.30 PF
+      - ARQQ       # +15.98% alpha, 61.2% WR, 1.23 PF
     params:
       interval: "5m"
       score_threshold: 25
       adaptive_sizing: true
-      position_size_pct: 0.08      # 8% per position (10 symbols)
-      max_positions: 5             # Max 5 at once for diversification
+      position_size_pct: 0.15       # 15% per position
+      max_positions: 2              # High conviction
+      use_mtf_filter: true          # Improves PF to 1.38
     expected_performance:
-      portfolio_return: "+10.27%"
-      portfolio_alpha: "+17.45%"
-      avg_win_rate: "70.1%"
-      avg_profit_factor: "1.92"
-      avg_sharpe_ratio: "10.17"
-      total_trades: "6766"
-      notes: "Maximum diversification: 3 miners + 2 proxies + 4 altcoins + 1 inverse"
+      portfolio_return: "+2.05%"    # 30-day with costs
+      portfolio_alpha: "+11.17%"    # Beats buy-and-hold by 11%
+      avg_win_rate: "63.5%"
+      avg_profit_factor: "1.38"
+      notes: "HONEST METRICS with 0.12% transaction costs included"
 
-  # ELITE PORTFOLIO - Highest alpha + win rate symbols (2026-01-03)
-  elite_alpha:
+  # BTC MINERS - Marginal profitability
+  btc_miners_honest:
     enabled: true
-    description: "5 elite symbols: quantum computing + BTC proxies"
+    description: "3 BTC mining stocks - profitable but marginal"
     symbols:
-      - MSTR       # BTC Proxy: +27.33% alpha, 74.6% win rate
-      - RGTI       # Quantum: +23.60% alpha, 77.9% win rate, PF 2.51
-      - MARA       # BTC Miner: +23.02% alpha, 74.5% win rate
-      - ARM        # Tech: +19.62% alpha, 68.9% win rate, PF 2.03
-      - IONQ       # Quantum: +17.06% alpha, 80.9% win rate (HIGHEST WR!)
+      - CLSK       # +6.51% alpha, 66.5% WR, 1.54 PF
+      - RIOT       # +4.95% alpha, 59.6% WR, 1.28 PF
+      - MARA       # +16.99% alpha, 56.4% WR, 1.05 PF (barely profitable)
     params:
       interval: "5m"
       score_threshold: 25
       adaptive_sizing: true
-      position_size_pct: 0.15      # 15% per position (5 symbols, concentrated)
-      max_positions: 3             # High conviction bets
+      position_size_pct: 0.15
+      max_positions: 2
+      use_mtf_filter: false         # MTF hurts CLSK and RIOT
     expected_performance:
-      portfolio_return: "+8.51%"
-      portfolio_alpha: "+22.13%"   # HIGHEST ALPHA PORTFOLIO!
-      avg_win_rate: "75.4%"
-      avg_profit_factor: "2.02"
-      avg_sharpe_ratio: "9.89"
-      total_trades: "1285"
-      notes: "Concentrated high-conviction: 2 quantum + 2 BTC-related + 1 AI chip"
+      portfolio_return: "+6.46%"    # 30-day with costs
+      portfolio_alpha: "+9.49%"
+      avg_win_rate: "60.8%"
+      avg_profit_factor: "1.29"
+      notes: "HONEST METRICS - MARA is barely profitable (PF 1.05)"
 
-  # QUANTUM FOCUS - Pure quantum computing portfolio (2026-01-03)
-  quantum_alpha:
+  # COMBINED PORTFOLIO - All 7 validated symbols
+  all_validated:
     enabled: true
-    description: "4 quantum computing stocks - emerging technology sector"
+    description: "All 7 symbols validated as profitable after costs"
     symbols:
-      - RGTI       # +23.60% alpha, 77.9% win rate, PF 2.51 (Rigetti)
-      - QUBT       # +21.72% alpha, 72.9% win rate, PF 1.95 (Quantum Computing Inc)
-      - ARQQ       # +20.21% alpha, 72.3% win rate, PF 1.75 (Arqit Quantum)
-      - IONQ       # +17.06% alpha, 80.9% win rate (HIGHEST WR)
+      # Quantum (better)
+      - IONQ
+      - RGTI
+      - QUBT
+      - ARQQ
+      # BTC Miners (marginal)
+      - CLSK
+      - RIOT
+      - MARA
     params:
       interval: "5m"
       score_threshold: 25
       adaptive_sizing: true
-      position_size_pct: 0.20      # 20% per position (4 symbols, concentrated)
-      max_positions: 2             # Very high conviction
+      position_size_pct: 0.10       # 10% (more diversified)
+      max_positions: 3
+      use_mtf_filter: false         # Mixed results with MTF
     expected_performance:
-      portfolio_return: "+11.53%"
-      portfolio_alpha: "+20.65%"
-      avg_win_rate: "76.0%"
-      avg_profit_factor: "2.11"
-      avg_sharpe_ratio: "11.08"
-      total_trades: "1071"
-      notes: "Pure quantum computing play - all symbols in emerging tech sector"
+      avg_alpha: "+11%"
+      avg_win_rate: "62%"
+      avg_profit_factor: "1.30"
+      notes: "Diversified across quantum + miners"
+
+  # ==========================================================================
+  # DEPRECATED STRATEGIES (UNPROFITABLE WITH COSTS)
+  # ==========================================================================
+  # The following were REMOVED because they LOSE MONEY after costs:
+  # - diversified_alpha: included SOL-USD, LINK-USD, SQQQ (all unprofitable)
+  # - mega_alpha: included MSTR, COIN, altcoins (all PF < 1.0)
+  # - elite_alpha: included ARM, MSTR (both unprofitable)
+  # - crypto strategies: ALL crypto is -7% to -15% alpha after costs
+  # - ETF strategies: SPY, QQQ, TQQQ all -6% to -7% alpha after costs
+  # ==========================================================================
 
 # Key findings from parameter optimization:
 # - 5m timeframe outperforms 15m and 1h significantly
