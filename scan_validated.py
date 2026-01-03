@@ -5,11 +5,12 @@ Validated Symbol Scanner
 Scans ONLY symbols that have been validated through backtesting
 WITH REALISTIC TRANSACTION COSTS (spread + slippage + commission).
 
-As of 2026-01-03 (UPDATED), 9 symbols are tradeable after costs:
+As of 2026-01-03 (UPDATED), 12 symbols are tradeable after costs:
 - 5 Quantum stocks: IONQ, RGTI, QUBT, QBTS, ARQQ
 - 2 BTC Miners: BITF, RIOT
 - 1 Lidar: LAZR (Luminar - best alpha!)
-- 1 Clean Energy: FCEL (FuelCell Energy - NEW!)
+- 1 Clean Energy: FCEL (FuelCell Energy)
+- 3 Crash Plays: WKHS, LCID, OPEN (NEW! from crash screener)
 
 Validation criteria (30-day backtest WITH 0.12% round-trip costs):
 - Must beat buy-and-hold (positive alpha)
@@ -64,7 +65,12 @@ VALIDATED_SYMBOLS = {
     "LAZR": {"alpha": 114.84, "win_rate": 66.2, "pf": 1.55, "category": "Lidar"},  # Best alpha! NEW!
 
     # CLEAN ENERGY - NEW SECTOR!
-    "FCEL": {"alpha": 27.50, "win_rate": 60.4, "pf": 1.28, "category": "Clean Energy"},  # FuelCell Energy - NEW!
+    "FCEL": {"alpha": 27.50, "win_rate": 60.4, "pf": 1.28, "category": "Clean Energy"},  # FuelCell Energy
+
+    # HIGH-VOLATILITY CRASHERS - NEW SECTOR!
+    "WKHS": {"alpha": 65.04, "win_rate": 61.6, "pf": 1.23, "category": "EV/Crash"},  # Workhorse Group - NEW!
+    "LCID": {"alpha": 52.29, "win_rate": 59.4, "pf": 1.23, "category": "EV/Crash"},  # Lucid Motors - NEW!
+    "OPEN": {"alpha": 39.38, "win_rate": 63.2, "pf": 1.19, "category": "Tech/Crash"},  # Opendoor - NEW!
 }
 
 # REMOVED SYMBOLS (UNPROFITABLE WITH COSTS - 2026-01-03):
