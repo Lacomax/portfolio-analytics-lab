@@ -1030,7 +1030,13 @@ Examples:
         '--trail-activation',
         type=float,
         default=0.5,
-        help='Trailing stop activation threshold in percent (default: 0.5%%)'
+        help='Trailing stop activation threshold in percent (default: 0.5)'
+    )
+    parser.add_argument(
+        '--max-bars-held',
+        type=int,
+        default=20,
+        help='Maximum bars to hold position before exit (default: 20)'
     )
 
     args = parser.parse_args()
@@ -1040,6 +1046,7 @@ Examples:
         initial_capital=args.capital,
         position_size_pct=args.position_size,
         score_threshold=args.score_threshold,
+        max_bars_held=args.max_bars_held,
         allow_shorts=not args.no_shorts,
         trend_mode=args.trend_mode,
         adaptive_sizing=args.adaptive_sizing,
