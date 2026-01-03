@@ -504,7 +504,10 @@ Only 8 symbols are profitable after 0.12% transaction costs:
 | BITF | BTC Miner | +41.70% | 74.2% | 1.61 |
 | QBTS | Quantum | +39.11% | 67.1% | 1.50 |
 
-**Optimal Portfolio**: IONQ + RGTI + BITF + LAZR (diverse sectors, low correlation)
+**Portfolio Strategies:**
+- **MAX ALPHA**: ARQQ + LAZR (+92.96% alpha, 67.2% WR) - concentrated, highest returns
+- **Balanced**: IONQ + RGTI + BITF + LAZR (+67.36% alpha) - diversified across sectors
+- **MAX SHARPE**: IONQ + BITF (7.46 Sharpe) - lowest correlation pair
 
 ## Memory System
 

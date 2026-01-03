@@ -398,6 +398,29 @@ optimized_strategies:
       avg_sharpe: "7.33"
       notes: "OPTIMAL - correlation-aware, 60-day validated"
 
+  # MAX ALPHA PORTFOLIO (Highest absolute alpha) - NEW 2026-01-03!
+  max_alpha:
+    enabled: true
+    description: "2 symbols for MAXIMUM ALPHA - discovered 2026-01-03"
+    symbols:
+      - ARQQ       # Quantum - +71.08% alpha, 68.2% WR
+      - LAZR       # Lidar - +114.84% alpha, 66.2% WR (BEST!)
+    params:
+      interval: "5m"
+      score_threshold: 35
+      trail_activation: 0.0025
+      adaptive_sizing: true
+      position_size_pct: 0.20       # Concentrated portfolio
+      max_positions: 2
+      use_mtf_filter: false
+    expected_performance:
+      portfolio_return: "+17.99%"
+      portfolio_alpha: "+92.96%"    # HIGHEST EVER!
+      avg_win_rate: "67.2%"
+      avg_profit_factor: "1.52"
+      avg_sharpe: "6.39"
+      notes: "MAXIMUM ALPHA - both stocks crashed but strategy profits"
+
   # MAX SHARPE PORTFOLIO (Highest risk-adjusted return)
   max_sharpe:
     enabled: true
