@@ -369,6 +369,31 @@ optimized_strategies:
       total_trades: "6766"
       notes: "Maximum diversification: 3 miners + 2 proxies + 4 altcoins + 1 inverse"
 
+  # ELITE PORTFOLIO - Highest alpha + win rate symbols (2026-01-03)
+  elite_alpha:
+    enabled: true
+    description: "5 elite symbols: quantum computing + BTC proxies"
+    symbols:
+      - MSTR       # BTC Proxy: +27.33% alpha, 74.6% win rate
+      - RGTI       # Quantum: +23.60% alpha, 77.9% win rate, PF 2.51
+      - MARA       # BTC Miner: +23.02% alpha, 74.5% win rate
+      - ARM        # Tech: +19.62% alpha, 68.9% win rate, PF 2.03
+      - IONQ       # Quantum: +17.06% alpha, 80.9% win rate (HIGHEST WR!)
+    params:
+      interval: "5m"
+      score_threshold: 25
+      adaptive_sizing: true
+      position_size_pct: 0.15      # 15% per position (5 symbols, concentrated)
+      max_positions: 3             # High conviction bets
+    expected_performance:
+      portfolio_return: "+8.51%"
+      portfolio_alpha: "+22.13%"   # HIGHEST ALPHA PORTFOLIO!
+      avg_win_rate: "75.4%"
+      avg_profit_factor: "2.02"
+      avg_sharpe_ratio: "9.89"
+      total_trades: "1285"
+      notes: "Concentrated high-conviction: 2 quantum + 2 BTC-related + 1 AI chip"
+
 # Key findings from parameter optimization:
 # - 5m timeframe outperforms 15m and 1h significantly
 # - Threshold 20-25 maximizes alpha (lower = more trades, similar win rate)

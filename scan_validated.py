@@ -56,7 +56,13 @@ VALIDATED_SYMBOLS = {
     "SOXL": {"alpha": 2.0, "win_rate": 81.8, "pf": 1.60, "category": "Leveraged ETF"},
     "TQQQ": {"alpha": 6.38, "win_rate": 72.3, "pf": 1.50, "category": "Leveraged ETF"},
 
+    # Quantum Computing - HIGHEST WIN RATES (NEW)
+    "IONQ": {"alpha": 17.06, "win_rate": 80.9, "pf": 2.25, "category": "Quantum"},
+    "RGTI": {"alpha": 23.60, "win_rate": 77.9, "pf": 2.51, "category": "Quantum"},
+
     # Tech Volatile
+    "ARM": {"alpha": 19.62, "win_rate": 68.9, "pf": 2.03, "category": "Tech"},
+    "SMCI": {"alpha": 13.29, "win_rate": 70.8, "pf": 1.46, "category": "Tech"},
     "PLTR": {"alpha": 10.80, "win_rate": 75.3, "pf": 1.87, "category": "Tech"},
     "TSLA": {"alpha": 4.19, "win_rate": 73.0, "pf": 1.47, "category": "Tech"},
 
