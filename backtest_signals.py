@@ -182,6 +182,143 @@ class SignalBacktester:
             'volume': window['volume'].to_numpy(),
         })
 
+    def _generate_signal_fast(self, df_with_indicators, symbol: str):
+        """
+        Generate signal from pre-calculated indicators (fast path).
+        Skips indicator calculation since they're already computed.
+        """
+        from src.signals.unified_scorer import TradingSignal
+        from datetime import datetime
+
+        if len(df_with_indicators) < 100:
+            return TradingSignal(
+                symbol=symbol, score=0, confidence=0, direction="NEUTRAL",
+                entry_quality="POOR", recommendation="Insufficient data",
+                components={}, price=0, stop_loss=0, target=0, risk_reward=0,
+                timestamp=datetime.now()
+            )
+
+        row = df_with_indicators.iloc[-1]
+
+        # Score each component (these just access pre-calculated values)
+        trend_score, trend_details = self.scorer.score_trend(df_with_indicators)
+        momentum_score, momentum_details = self.scorer.score_momentum(df_with_indicators)
+        volatility_score, volatility_details = self.scorer.score_volatility(df_with_indicators)
+        volume_score, volume_details = self.scorer.score_volume(df_with_indicators)
+        reversion_score, reversion_details = self.scorer.score_mean_reversion(df_with_indicators)
+
+        # Determine major trend
+        ema_trend = row['ema_trend']
+        ema_trend_prev = df_with_indicators['ema_trend'].iloc[-10] if len(df_with_indicators) >= 10 else ema_trend
+        major_trend_up = ema_trend > ema_trend_prev
+        major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100
+
+        # Calculate trendiness
+        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        recent_closes = df_with_indicators['close'].iloc[-20:].values
+        up_moves = np.sum(np.diff(recent_closes) > 0)
+        consistency = max(up_moves, 19 - up_moves) / 19 * 100
+        trendiness = min(max((adx / 50 * 50) + (consistency / 100 * 50), 0), 100)
+
+        # Weighted composite score
+        if adx > 30:
+            weights = {'trend': 0.35, 'momentum': 0.30, 'volatility': 0.15, 'volume': 0.15, 'reversion': 0.05}
+        else:
+            weights = {'trend': 0.25, 'momentum': 0.25, 'volatility': 0.15, 'volume': 0.15, 'reversion': 0.20}
+
+        composite_score = (
+            trend_score * weights['trend'] + momentum_score * weights['momentum'] +
+            volatility_score * weights['volatility'] + volume_score * weights['volume'] +
+            reversion_score * weights['reversion']
+        )
+
+        # Apply trend filter
+        if major_trend_strength > 0.1:
+            if major_trend_up and composite_score < 0:
+                composite_score *= 0.5
+            elif not major_trend_up and composite_score > 0:
+                composite_score *= 0.5
+        if major_trend_strength > 0.2:
+            if major_trend_up and composite_score > 0:
+                composite_score *= 1.15
+            elif not major_trend_up and composite_score < 0:
+                composite_score *= 1.15
+
+        # Reduce signal in choppy markets
+        if trendiness < 30:
+            composite_score *= 0.6
+        elif trendiness < 40:
+            composite_score *= 0.8
+        elif trendiness > 60:
+            composite_score *= 1.1
+
+        # Determine direction
+        if composite_score >= 40:
+            direction = "STRONG_LONG"
+        elif composite_score >= 15:
+            direction = "LONG"
+        elif composite_score <= -40:
+            direction = "STRONG_SHORT"
+        elif composite_score <= -15:
+            direction = "SHORT"
+        else:
+            direction = "NEUTRAL"
+
+        # Confidence
+        component_scores = [trend_score, momentum_score, volatility_score, volume_score]
+        same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
+        confidence = same_sign / len(component_scores)
+        if abs(composite_score) > 50:
+            confidence = min(confidence * 1.2, 1.0)
+
+        # Entry quality
+        if confidence >= 0.8 and abs(composite_score) >= 40:
+            entry_quality = "EXCELLENT"
+        elif confidence >= 0.6 and abs(composite_score) >= 25:
+            entry_quality = "GOOD"
+        elif confidence >= 0.4 or abs(composite_score) >= 15:
+            entry_quality = "FAIR"
+        else:
+            entry_quality = "POOR"
+
+        # Stop loss and target
+        atr = row['atr'] if not np.isnan(row['atr']) else row['close'] * 0.02
+        price = row['close']
+        atr_percentile = volatility_details.get('atr_percentile', 50)
+
+        if atr_percentile > 75:
+            stop_mult, target_mult = 2.5, 3.5
+        elif atr_percentile > 50:
+            stop_mult, target_mult = 2.0, 3.0
+        else:
+            stop_mult, target_mult = 1.5, 2.5
+
+        if np.sign(trend_score) == np.sign(momentum_score) and abs(trend_score) > 20 and abs(momentum_score) > 20:
+            confidence = min(confidence * 1.15, 1.0)
+            target_mult *= 1.2
+
+        if composite_score > 0:
+            stop_loss = price - (stop_mult * atr)
+            target = price + (target_mult * atr)
+        else:
+            stop_loss = price + (stop_mult * atr)
+            target = price - (target_mult * atr)
+
+        risk = abs(price - stop_loss)
+        reward = abs(target - price)
+        risk_reward = reward / risk if risk > 0 else 0
+
+        return TradingSignal(
+            symbol=symbol, score=composite_score, confidence=confidence,
+            direction=direction, entry_quality=entry_quality,
+            recommendation=f"Score: {composite_score:.0f}",
+            components={'trend': trend_score, 'momentum': momentum_score,
+                       'volatility': volatility_score, 'volume': volume_score,
+                       'reversion': reversion_score},
+            price=price, stop_loss=stop_loss, target=target,
+            risk_reward=risk_reward, timestamp=datetime.now()
+        )
+
     def run_backtest(
         self,
         symbol: str,
@@ -222,12 +359,25 @@ class SignalBacktester:
         if self.trend_mode:
             print("Mode: TREND-FOLLOWING (no fixed targets, exit on momentum fade)")
 
+        # OPTIMIZATION: Pre-calculate all indicators once for the entire dataset
+        import pandas as pd
+        full_pandas_df = pd.DataFrame({
+            'open': df['open'].to_numpy(),
+            'high': df['high'].to_numpy(),
+            'low': df['low'].to_numpy(),
+            'close': df['close'].to_numpy(),
+            'volume': df['volume'].to_numpy(),
+        })
+        # Calculate indicators once (this is the expensive part)
+        full_df_with_indicators = self.scorer.calculate_indicators(full_pandas_df)
+
         # Walk through data
         for i in range(lookback, len(df)):
-            # Convert window to pandas for scorer (scorer expects pandas)
+            # Use pre-calculated indicators - just slice the window
             start_idx = max(0, i - lookback)
-            pandas_window = self._polars_to_pandas_window(df, start_idx, i)
-            signal = self.scorer.generate_signal(pandas_window, symbol)
+            pandas_window = full_df_with_indicators.iloc[start_idx:i+1].copy()
+            # Generate signal using already-calculated indicators
+            signal = self._generate_signal_fast(pandas_window, symbol)
 
             current_price = close_prices[i]
 
