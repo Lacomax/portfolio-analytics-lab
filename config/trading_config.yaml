@@ -372,30 +372,53 @@ optimized_strategies:
       avg_profit_factor: "1.47"
       notes: "OPTIMIZED - threshold 35 improves BITF from 1.45 to 1.67 PF"
 
-  # COMBINED PORTFOLIO - OPTIMIZED (Updated 2026-01-03)
-  all_validated:
+  # OPTIMAL 3-SYMBOL PORTFOLIO (Best risk-adjusted returns)
+  optimal_balanced:
     enabled: true
-    description: "5 best symbols with OPTIMIZED threshold 35 - 60-day validated"
+    description: "3 low-correlation symbols for best risk-adjusted returns"
     symbols:
-      # Quantum (best performers)
-      - IONQ       # 60d: +51.69% alpha, 1.58 PF
-      - RGTI       # 60d: +61.83% alpha, 1.55 PF
-      - QUBT       # 60d: +61.52% alpha, 1.55 PF
-      # BTC Miners (best performers)
-      - BITF       # 60d: +40.72% alpha, 1.55 PF
-      - RIOT       # 60d: +41.35% alpha, 1.39 PF
+      - IONQ       # Quantum - +53.45% alpha, PF 1.73
+      - RGTI       # Quantum - +62.69% alpha, PF 1.69
+      - BITF       # BTC Miner - +41.20% alpha, PF 1.65
+      # NOTE: QUBT and RIOT excluded due to high correlation with above
     params:
       interval: "5m"
-      score_threshold: 35           # OPTIMIZED: all symbols improve at 35
+      score_threshold: 35           # OPTIMIZED
+      trail_activation: 0.0025      # OPTIMIZED: 0.25%
       adaptive_sizing: true
-      position_size_pct: 0.12
-      max_positions: 3
+      position_size_pct: 0.15
+      max_positions: 2              # Only 2 at a time for diversification
       use_mtf_filter: false
     expected_performance:
-      avg_alpha: "+51.42%"          # 60-day validated
-      avg_win_rate: "67.7%"
-      avg_profit_factor: "1.52"
-      notes: "OPTIMIZED - threshold 35, 60-day validation, 1800+ trades"
+      portfolio_return: "+12.20%"
+      portfolio_alpha: "+52.45%"
+      avg_win_rate: "73.8%"
+      avg_profit_factor: "1.65"
+      avg_sharpe: "7.33"
+      notes: "OPTIMAL - correlation-aware, 60-day validated"
+
+  # MAX SHARPE PORTFOLIO (Highest risk-adjusted return)
+  max_sharpe:
+    enabled: true
+    description: "2 symbols for maximum Sharpe ratio"
+    symbols:
+      - IONQ       # Quantum
+      - BITF       # BTC Miner - lowest correlation pair
+    params:
+      interval: "5m"
+      score_threshold: 35
+      trail_activation: 0.0025
+      adaptive_sizing: true
+      position_size_pct: 0.20       # Higher size with fewer symbols
+      max_positions: 2
+      use_mtf_filter: false
+    expected_performance:
+      portfolio_return: "+12.26%"
+      portfolio_alpha: "+47.32%"
+      avg_win_rate: "73.3%"
+      avg_profit_factor: "1.65"
+      avg_sharpe: "7.46"
+      notes: "MAX SHARPE - lowest correlation pair"
 
   # ==========================================================================
   # DEPRECATED STRATEGIES (UNPROFITABLE WITH COSTS)

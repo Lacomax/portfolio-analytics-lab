@@ -137,6 +137,20 @@ Analyzed 60-day daily return correlations:
 3. Best pairs: IONQ+BITF (0.66 correlation), RIOT+RGTI (0.52 correlation)
 4. Worst pairs: RGTI+QUBT (0.88), BITF+RIOT (0.72)
 
+### Optimal Portfolio Size Testing
+
+| Portfolio | Return | Alpha | PF | Sharpe |
+|-----------|--------|-------|------|--------|
+| RGTI + BITF | +12.77% | +51.95% | 1.60 | 6.89 |
+| IONQ + BITF | +12.26% | +47.32% | 1.65 | **7.46** |
+| IONQ+RGTI+BITF | +12.20% | +52.45% | **1.65** | 7.33 |
+| All 5 | +11.47% | **+52.72%** | 1.63 | 7.30 |
+
+**Conclusion:** 2-3 low-correlation symbols provide best risk-adjusted returns.
+- For max Sharpe ratio: IONQ + BITF
+- For max return: RGTI + BITF
+- Balanced: IONQ + RGTI + BITF
+
 ## Risk Considerations
 
 1. **Trail activation 0.25% may trigger on bid-ask spread**
