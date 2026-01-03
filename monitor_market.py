@@ -28,10 +28,12 @@ from src.signals.unified_scorer import UnifiedSignalScorer, scan_with_unified_sc
 # Default watchlist - UPDATED 2026-01-03
 # Only validated symbols profitable after 0.12% transaction costs
 CORE_WATCHLIST = [
-    # Quantum Computing (highest alpha)
-    "IONQ", "RGTI", "QUBT",
-    # BTC Miners (profitable)
+    # Quantum Computing (5 symbols - highest alpha)
+    "IONQ", "RGTI", "QUBT", "QBTS", "ARQQ",
+    # BTC Miners (2 symbols)
     "BITF", "RIOT",
+    # Lidar (exceptional alpha)
+    "LAZR",
     # Market reference only
     "SPY", "QQQ",
 ]

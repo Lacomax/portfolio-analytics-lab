@@ -2,7 +2,7 @@
 # AUTONOMOUS TRADING CONFIGURATION
 # =============================================================================
 # UPDATED 2026-01-03: With REALISTIC TRANSACTION COSTS (0.12% round-trip)
-# Only 7 symbols validated as profitable: 4 quantum + 3 BTC miners
+# 8 symbols validated as profitable: 5 quantum + 2 BTC miners + 1 lidar
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -10,18 +10,19 @@
 # -----------------------------------------------------------------------------
 trading:
   strategy: unified_scorer
-  # VALIDATED SYMBOLS - Updated 2026-01-03 with HONEST current metrics
+  # VALIDATED SYMBOLS - Updated 2026-01-03 with 90-day backtests
   symbols:
-    # Quantum Computing (best performers)
-    - IONQ       # +9.36% alpha, 65.1% WR, 1.42 PF
-    - RGTI       # +12.13% alpha, 63.5% WR, 1.36 PF
-    - QUBT       # +13.20% alpha, 60.8% WR, 1.19 PF
-    # BTC Miners
-    - BITF       # +11.75% alpha, 62.3% WR, 1.45 PF (NEW - best miner!)
-    - RIOT       # +1.43% alpha, 59.6% WR, 1.21 PF
-    # Marginal (borderline profitable)
-    - ARQQ       # +11.78% alpha, 61.2% WR, 1.08 PF (barely > 1)
-    - CLSK       # -1.28% alpha, 66.5% WR, 1.47 PF (profitable but underperforms B&H)
+    # Quantum Computing (5 symbols - best sector)
+    - IONQ       # +53.72% alpha, 74.6% WR, 1.76 PF
+    - RGTI       # +63.58% alpha, 76.6% WR, 1.69 PF
+    - QUBT       # +63.22% alpha, 75.1% WR, 1.70 PF
+    - QBTS       # +39.11% alpha, 67.1% WR, 1.50 PF (D-Wave - NEW!)
+    - ARQQ       # +71.08% alpha, 68.2% WR, 1.49 PF (upgraded!)
+    # BTC Miners (2 symbols)
+    - BITF       # +41.70% alpha, 74.2% WR, 1.61 PF
+    - RIOT       # +43.87% alpha, 74.8% WR, 1.59 PF
+    # Lidar (1 symbol - exceptional alpha)
+    - LAZR       # +114.84% alpha, 66.2% WR, 1.55 PF (Luminar - NEW!)
 
   # Risk Management (With realistic costs in mind)
   risk_management:

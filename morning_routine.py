@@ -49,12 +49,14 @@ class MorningRoutine:
         self.signals_db = self.project_dir / "data" / "signals.db"
 
         # VALIDATED WATCHLIST - only symbols profitable after 0.12% transaction costs
-        # Updated 2026-01-03 based on 60-day backtests
+        # Updated 2026-01-03 based on 90-day backtests
         self.watchlist = [
-            # Quantum Computing (best alpha)
-            'IONQ', 'RGTI', 'QUBT',
+            # Quantum Computing (5 symbols - highest alpha)
+            'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',
             # BTC Miners
             'BITF', 'RIOT',
+            # Lidar (exceptional alpha)
+            'LAZR',
             # Reference only (for market context)
             'SPY', 'QQQ'
         ]

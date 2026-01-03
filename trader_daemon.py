@@ -51,16 +51,18 @@ except ImportError:
 # UPDATED 2026-01-03: Only validated symbols profitable after 0.12% costs
 
 WATCHLISTS = {
-    # VALIDATED SYMBOLS - profitable after transaction costs
+    # VALIDATED SYMBOLS - profitable after transaction costs (8 total)
     'validated': [
-        # Quantum Computing (best alpha)
-        'IONQ', 'RGTI', 'QUBT',
-        # BTC Miners (profitable)
+        # Quantum Computing (5 symbols - best alpha)
+        'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',
+        # BTC Miners (2 symbols)
         'BITF', 'RIOT',
+        # Lidar (1 symbol - exceptional alpha)
+        'LAZR',
     ],
-    # OPTIMAL PORTFOLIO - 2-3 low-correlation symbols
+    # OPTIMAL PORTFOLIO - 3-4 low-correlation symbols
     'optimal': [
-        'IONQ', 'RGTI', 'BITF',  # Highest PF and lowest correlation
+        'IONQ', 'RGTI', 'BITF', 'LAZR',  # High PF, diverse sectors
     ],
     # RESEARCH ONLY - these are unprofitable after costs!
     'stocks': [

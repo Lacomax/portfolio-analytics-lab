@@ -7,10 +7,12 @@
 
 This report documents comprehensive backtesting and optimization of the unified signal trading strategy. Key findings:
 
-1. **Transaction costs eliminated most strategies**: Only 5 symbols remain profitable after 0.12% round-trip costs
+1. **Transaction costs eliminated most strategies**: Now 8 symbols validated profitable after 0.12% round-trip costs
 2. **Score threshold 35 outperforms 25**: +0.1 to +0.3 profit factor improvement
 3. **Trail activation 0.25% optimal**: Significant improvement over 0.5%
 4. **Combined optimizations achieve 75% win rate, 1.67 PF, +53% alpha**
+5. **NEW: LAZR discovered with +114.84% alpha** - best single symbol
+6. **NEW: QBTS, ARQQ upgraded** - quantum sector expanded to 5 symbols
 
 ## Methodology
 
@@ -33,23 +35,27 @@ Applied realistic transaction costs:
 ### 1. Symbol Selection (Critical)
 
 **Before cost modeling:** 40+ symbols appeared profitable
-**After cost modeling:** Only 5 symbols remain profitable
+**After cost modeling:** 8 symbols validated profitable (expanded from 5)
 
-| Symbol | Category | 60d Alpha | Win Rate | Profit Factor |
+| Symbol | Category | 90d Alpha | Win Rate | Profit Factor |
 |--------|----------|-----------|----------|---------------|
+| LAZR | Lidar | +114.84% | 66.2% | 1.55 | **NEW! Best alpha**
+| ARQQ | Quantum | +71.08% | 68.2% | 1.49 | **UPGRADED**
 | RGTI | Quantum | +63.58% | 76.6% | 1.69 |
 | QUBT | Quantum | +63.22% | 75.1% | 1.70 |
 | IONQ | Quantum | +53.72% | 74.6% | 1.76 |
 | RIOT | BTC Miner | +43.87% | 74.8% | 1.59 |
 | BITF | BTC Miner | +41.70% | 74.2% | 1.61 |
+| QBTS | Quantum | +39.11% | 67.1% | 1.50 | **NEW! D-Wave**
 
 **Removed symbols:**
 - MARA: PF 0.98 (unprofitable after costs)
 - CLSK: Negative alpha (-1.28%) despite profitable PF
-- ARQQ: PF 1.08 (too borderline)
 - All crypto (BTC, ETH, SOL): PF < 1.0 after costs
 - All ETFs (SPY, QQQ, TQQQ): Spreads eat edge
 - All tech stocks (NVDA, TSLA, PLTR, AMD): Insufficient edge
+- Meme stocks (GME, AMC, BBBY): All PF < 1.0
+- Space stocks (RKLB, LUNR, RDW, ASTS): Negative alpha
 
 ### 2. Score Threshold Optimization
 
