@@ -173,9 +173,33 @@ Analyzed 60-day daily return correlations:
 - [x] Update `trading_config.yaml` with optimized parameters
 - [x] Update `scan_validated.py` with new symbol list
 - [x] Update `PYTHON_GUIDELINES.md` with performance tables
+- [x] Update all watchlists (scan_market.py, monitor_market.py, morning_routine.py)
+- [x] Add optimal portfolio configurations (optimal_balanced, max_sharpe)
 - [ ] Paper trade for 2 weeks to validate
 - [ ] Monitor trail stop trigger frequency
 - [ ] Re-validate monthly with fresh 60-day data
+
+## Session Summary (2026-01-03)
+
+This optimization session produced **11 commits**:
+
+1. Add realistic transaction costs (0.12% round-trip)
+2. Update trading config with honest strategies
+3. Add max-bars-held CLI option
+4. Update validated symbols with current metrics
+5. Optimize score threshold to 35
+6. Optimize trail activation to 0.25%
+7. Add comprehensive optimization report
+8. Add symbol correlation analysis
+9. Add optimal portfolio configurations
+10. Update all watchlists with validated symbols
+
+**Key Discoveries:**
+- Only 5 symbols profitable after costs (was 40+)
+- Score threshold 35 improves PF by 0.1-0.3
+- Trail activation 0.25% improves win rate from 67% to 75%
+- 2-3 low-correlation symbols provide best Sharpe ratio
+- RGTI <-> QUBT correlation 0.88 (never hold both)
 
 ## Appendix: Removed Strategies
 
