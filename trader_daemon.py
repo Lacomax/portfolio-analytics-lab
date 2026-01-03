@@ -48,8 +48,21 @@ except ImportError:
 # ============================================================================
 # WATCHLISTS - Customize these based on your preferences
 # ============================================================================
+# UPDATED 2026-01-03: Only validated symbols profitable after 0.12% costs
 
 WATCHLISTS = {
+    # VALIDATED SYMBOLS - profitable after transaction costs
+    'validated': [
+        # Quantum Computing (best alpha)
+        'IONQ', 'RGTI', 'QUBT',
+        # BTC Miners (profitable)
+        'BITF', 'RIOT',
+    ],
+    # OPTIMAL PORTFOLIO - 2-3 low-correlation symbols
+    'optimal': [
+        'IONQ', 'RGTI', 'BITF',  # Highest PF and lowest correlation
+    ],
+    # RESEARCH ONLY - these are unprofitable after costs!
     'stocks': [
         'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'TSLA', 'META',
         'AMD', 'NFLX', 'CRM', 'ORCL', 'ADBE', 'INTC',
@@ -63,15 +76,15 @@ WATCHLISTS = {
         'SPY', 'QQQ', 'IWM', 'DIA',  # Index ETFs
         'TQQQ', 'SQQQ', 'SOXL', 'SOXS',  # Leveraged
         'XLF', 'XLE', 'XLK', 'XLV',  # Sectors
-        'GLD', 'SLV', 'USO', 'UNG',  # Commodities
-    ],
-    'inverse': [
-        'SQQQ', 'SPXS', 'TZA', 'UVXY',  # Inverse/volatility
     ],
 }
 
-# Combine all for 'all' profile
-WATCHLISTS['all'] = (
+# 'all' now defaults to validated symbols only
+WATCHLISTS['all'] = WATCHLISTS['validated']
+
+# For research, use 'research' profile
+WATCHLISTS['research'] = (
+    WATCHLISTS['validated'] +
     WATCHLISTS['stocks'] +
     WATCHLISTS['crypto'] +
     WATCHLISTS['etf']
@@ -186,12 +199,12 @@ class TraderDaemon:
 
     def __init__(
         self,
-        profile: str = 'all',
+        profile: str = 'validated',  # Default to validated symbols
         symbols: List[str] = None,
-        min_score: float = 40,
+        min_score: float = 35,  # OPTIMIZED: 35 beats 40 (see OPTIMIZATION_REPORT.md)
         interval_stocks: int = 300,  # 5 min
         interval_crypto: int = 120,  # 2 min
-        alert_threshold: float = 50,
+        alert_threshold: float = 45,  # OPTIMIZED: lower threshold for alerts
     ):
         self.profile = profile
         self.min_score = min_score
