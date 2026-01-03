@@ -1,0 +1,165 @@
+[project]
+name = "tradebot"
+version = "2.56.0"
+description = "Python trading bot with autonomous capabilities via Claude Code + MCP servers"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "MIT"}
+authors = [
+    {name = "Tradebot Team"}
+]
+keywords = ["trading", "bot", "algorithmic-trading", "mcp", "claude"]
+
+dependencies = [
+    "numpy>=1.21.0",
+    "pandas>=1.3.0",
+    "polars>=0.20.0",
+    "numba>=0.56.0",
+    "scikit-learn>=1.0.0",
+    "scipy>=1.7.0",
+    "matplotlib>=3.5.0",
+    "seaborn>=0.11.0",
+    "pytest>=6.0.0",
+    "openpyxl>=3.0.0",
+    "psutil>=5.8.0",
+    "memory-profiler>=0.60.0",
+    "pytz>=2021.3",
+    "statsmodels>=0.13.0",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0.0",
+    "ib-async>=1.0.2",
+    "python-telegram-bot[async]>=20.7",
+    "tqdm>=4.65.0",
+    "loguru>=0.7.2",
+    "click>=8.1.0",
+    "colorama>=0.4.6",
+    "tvDatafeed>=2.1.0",
+    "yfinance>=0.2.28",
+    "scikit-optimize>=0.9.0",
+    "aiohttp>=3.8.5",
+    "nest-asyncio>=1.5.7",
+    "sentence-transformers>=2.2.0",
+    "google-generativeai>=0.3.0",
+    "anthropic>=0.18.0",
+    "feedparser>=6.0.0",
+    "beautifulsoup4>=4.12.0",
+    "requests>=2.25.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.1.0",
+    "mypy>=1.0.0",
+    "pytest-cov>=4.0.0",
+    "pytest-asyncio>=0.21.0",
+    "ipykernel>=6.0.0",
+    "ipywidgets>=8.0.0",
+    "jupyter>=1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*", "strategies*", "engine*", "ibkr*", "notifications*", "optimization*", "metrics*", "utils*"]
+
+# Ruff configuration (replaces black, isort, flake8)
+[tool.ruff]
+line-length = 88
+target-version = "py38"
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # Pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+]
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "B008",   # do not perform function calls in argument defaults
+    "C901",   # too complex
+    "SIM105", # use contextlib.suppress
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B", "SIM"]
+"__init__.py" = ["F401"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "strategies", "engine", "ibkr", "notifications"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+# MyPy configuration
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_ignores = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+ignore_missing_imports = true
+show_error_codes = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = [
+    "pandas.*",
+    "numpy.*",
+    "sklearn.*",
+    "scipy.*",
+    "matplotlib.*",
+    "seaborn.*",
+    "yfinance.*",
+    "ib_insync.*",
+    "telegram.*",
+    "feedparser.*",
+    "bs4.*",
+    "sentence_transformers.*",
+]
+ignore_missing_imports = true
+
+# Pytest configuration
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::PendingDeprecationWarning",
+]
+
+# Coverage configuration
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = [
+    "tests/*",
+    "*/__init__.py",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
+fail_under = 80
+show_missing = true

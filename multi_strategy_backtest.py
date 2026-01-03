@@ -804,7 +804,7 @@ def main():
     try:
         df['time'] = pd.to_datetime(df['time'], format='mixed', errors='coerce')
         df = df.dropna(subset=['time'])
-    except:
+    except (ValueError, TypeError):
         df['time'] = pd.to_datetime(df['time'], errors='coerce')
         df = df.dropna(subset=['time'])
 

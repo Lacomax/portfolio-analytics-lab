@@ -62,8 +62,18 @@ logs_test/
 
 # Optimization results
 walk_forward_results.json
+*_optimization*.json
+optimization_*.json
+optimization_*.txt
+*_comparison.txt
+walkforward_*.txt
+smi_*.txt
 *.png
 *.jpg
+
+# Generated data files
+*.csv
+OHLC*.csv
 
 # Trade memory database
 data/

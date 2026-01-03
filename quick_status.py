@@ -74,7 +74,7 @@ def get_daemon_status() -> Dict[str, Any]:
         )
         running = result.returncode == 0
         return {'running': running, 'pid': result.stdout.strip() if running else None}
-    except:
+    except (subprocess.SubprocessError, OSError):
         return {'running': False, 'error': 'Could not check'}
 
 

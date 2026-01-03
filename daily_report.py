@@ -38,7 +38,7 @@ def get_trades_for_date(date_str: str) -> List[Dict]:
         trades = [dict(row) for row in cursor.fetchall()]
         conn.close()
         return trades
-    except:
+    except (sqlite3.Error, FileNotFoundError):
         return []
 
 
@@ -58,7 +58,7 @@ def get_signals_for_date(date_str: str) -> List[Dict]:
         signals = [dict(row) for row in cursor.fetchall()]
         conn.close()
         return signals
-    except:
+    except (sqlite3.Error, FileNotFoundError):
         return []
 
 
@@ -248,7 +248,7 @@ def send_telegram(message: str) -> bool:
         }, timeout=10)
 
         return response.status_code == 200
-    except:
+    except (requests.RequestException, OSError):
         return False
 
 

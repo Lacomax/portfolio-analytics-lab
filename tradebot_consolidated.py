@@ -164,7 +164,7 @@ class DataLoader:
         # Procesar timestamps (con manejo robusto de errores)
         try:
             df['time'] = pd.to_datetime(df['time'], format='mixed', errors='coerce')
-        except:
+        except (ValueError, TypeError):
             # Fallback: probar diferentes formatos
             df['time'] = pd.to_datetime(df['time'], errors='coerce')
 

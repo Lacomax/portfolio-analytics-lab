@@ -154,7 +154,7 @@ class MarketConditionsChecker:
                         up_sectors += 1
                     else:
                         down_sectors += 1
-            except:
+            except (KeyError, TypeError, ValueError):
                 continue
 
         total = up_sectors + down_sectors

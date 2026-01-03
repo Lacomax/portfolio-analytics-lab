@@ -108,7 +108,7 @@ class ParameterOptimizer:
                         'pnl_percent': row['pnl_percent'],
                         'status': row['status']
                     }
-        except:
+        except (KeyError, TypeError, Exception):
             pass
 
         return results

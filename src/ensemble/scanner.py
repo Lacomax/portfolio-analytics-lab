@@ -23,6 +23,7 @@ Usage:
 """
 
 import argparse
+import logging
 import pandas as pd
 import numpy as np
 from datetime import datetime
@@ -30,6 +31,8 @@ from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass
 from pathlib import Path
 import sys
+
+logger = logging.getLogger(__name__)
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -229,7 +232,7 @@ class SignalScanner:
                 result = self.scan_symbol(symbol)
                 results.append(result)
             except Exception as e:
-                print(f"Error scanning {symbol}: {e}")
+                logger.error(f"Error scanning {symbol}: {e}")
 
         # Sort results
         if sort_by == "strength":

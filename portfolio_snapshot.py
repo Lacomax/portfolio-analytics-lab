@@ -90,7 +90,7 @@ def create_snapshot() -> Dict[str, Any]:
             'session': status.current_session.value,
             'trading_allowed': status.trading_allowed
         }
-    except:
+    except (ImportError, AttributeError):
         pass
 
     # Calculate summary metrics
@@ -140,7 +140,7 @@ def load_snapshots(limit: int = 10) -> List[Dict[str, Any]]:
         try:
             with open(f"{SNAPSHOT_DIR}/{filename}") as f:
                 snapshots.append(json.load(f))
-        except:
+        except (IOError, json.JSONDecodeError):
             pass
 
     return snapshots

@@ -26,7 +26,7 @@ def get_signal_for_symbol(symbol: str) -> Optional[Dict[str, Any]]:
 
         signals = store.get_signals(symbol=symbol, limit=1)
         return signals[0] if signals else None
-    except:
+    except (ImportError, FileNotFoundError, KeyError):
         return None
 
 
