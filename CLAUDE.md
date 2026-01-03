@@ -1438,6 +1438,8 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | File | Description |
 |------|-------------|
 | `scan_market.py` | Live market scanning with signals |
+| `scan_alpha.py` | Scan high-alpha symbols (BTC miners, leveraged ETFs, etc.) |
+| `scan_validated.py` | Scan ONLY backtested symbols with proven alpha |
 | `signal_alert.py` | Get notified on strong signals |
 | `review_signals.py` | Review signal history |
 
