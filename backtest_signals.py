@@ -575,8 +575,9 @@ class SignalBacktester:
         # Total return
         total_return = (equity_curve[-1] - self.initial_capital) / self.initial_capital
 
-        # Max drawdown using Polars
-        equity_pl = pl.Series("equity", equity_curve)
+        # Max drawdown using Polars - ensure all values are float
+        equity_floats = [float(x) for x in equity_curve]
+        equity_pl = pl.Series("equity", equity_floats)
         peak = equity_pl.cum_max()
         drawdown = (peak - equity_pl) / peak
         max_dd = drawdown.max()
