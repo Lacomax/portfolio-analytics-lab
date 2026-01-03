@@ -209,6 +209,47 @@ optimized_strategies:
       portfolio_alpha: "+15-20%"
       avg_win_rate: "65-70%"
 
+  # NEW: 1-minute scalping strategy - highest absolute returns (validated 2026-01-03)
+  scalp_1m:
+    enabled: true
+    description: "1-minute scalping for maximum returns - more trades, high PF"
+    symbols:
+      - LINK-USD   # +5.07% return (14d), PF 2.63, 62.4% win, 1113 trades
+      - SOL-USD    # +4.09% return (14d), PF 2.08, 59.0% win, 1416 trades
+    params:
+      interval: "1m"
+      score_threshold: 25
+      adaptive_sizing: true
+      position_size_pct: 0.08      # Smaller size for faster trades
+      max_positions: 2
+      max_hold_bars: 30            # 30 minutes max hold
+    expected_performance:
+      return_14d: "+4-5%"
+      avg_win_rate: "59-62%"
+      profit_factor: "2.0-2.6"
+      sharpe_ratio: "12-17"
+      trades_per_day: "80-100"
+
+  # Conservative high-win-rate strategy - 15m timeframe
+  conservative_15m:
+    enabled: true
+    description: "Higher win rates, fewer but quality trades"
+    symbols:
+      - SQQQ       # 88.9% win, PF 5.71, Sharpe 26.88
+      - LINK-USD   # 67.5% win, PF 1.75, Sharpe 9.40
+      - SOL-USD    # 63.9% win, PF 1.32, Sharpe 5.20
+    params:
+      interval: "15m"
+      score_threshold: 30          # Higher threshold for quality
+      adaptive_sizing: true
+      position_size_pct: 0.15      # Larger size for higher conviction
+      max_positions: 3
+    expected_performance:
+      avg_win_rate: "65-89%"
+      profit_factor: "1.3-5.7"
+      sharpe_ratio: "5-27"
+      trades_per_day: "10-20"
+
 # Key findings from parameter optimization:
 # - 5m timeframe outperforms 15m and 1h significantly
 # - Threshold 20-25 maximizes alpha (lower = more trades, similar win rate)
@@ -216,6 +257,33 @@ optimized_strategies:
 # - Adaptive sizing improves returns by ~50% without increasing risk
 # - Crypto and inverse ETFs outperform regular stocks significantly
 # - Strategy works best in volatile, trending, or bear markets
+
+# -----------------------------------------------------------------------------
+# TIMEFRAME COMPARISON (Validated 2026-01-03, 14-day backtests)
+# -----------------------------------------------------------------------------
+# SOL-USD:
+#   1m:  1416 trades, 59.0% win, PF 2.08, +4.09% return, Sharpe 12.85
+#   5m:   584 trades, 61.8% win, PF 1.58, +3.18% return, Sharpe 8.51
+#   15m:  169 trades, 63.9% win, PF 1.32, +1.10% return, Sharpe 5.20
+#   1h:    26 trades, 92.3% win, PF 15.75, +1.66% return, Sharpe 28.30
+#
+# LINK-USD:
+#   1m:  1113 trades, 62.4% win, PF 2.63, +5.07% return, Sharpe 17.32
+#   5m:   630 trades, 62.1% win, PF 1.73, +3.91% return, Sharpe 10.95
+#   15m:  154 trades, 67.5% win, PF 1.75, +1.90% return, Sharpe 9.40
+#   1h:    31 trades, 87.1% win, PF 3.99, +1.41% return, Sharpe 20.37
+#
+# SQQQ:
+#   1m:   244 trades, 65.2% win, PF 1.65, +1.13% return, Sharpe 6.12
+#   5m:    96 trades, 70.8% win, PF 1.74, +1.41% return, Sharpe 7.04
+#   15m:   27 trades, 88.9% win, PF 5.71, +1.12% return, Sharpe 26.88
+#
+# RECOMMENDATIONS BY GOAL:
+#   Max Returns: Use 1m (highest absolute returns, more trades)
+#   Max Win Rate: Use 1h (87-92% win rate, but fewer trades)
+#   Best Balance: Use 5m (good metrics + statistical significance)
+#   Conservative: Use 15m (higher win rate, fewer but quality trades)
+# -----------------------------------------------------------------------------
 
 # -----------------------------------------------------------------------------
 # Notifications
