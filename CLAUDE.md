@@ -491,17 +491,20 @@ These are the core risk management rules that protect capital:
 
 ## Validated Symbols (Updated 2026-01-03)
 
-9 symbols are profitable after 0.12% transaction costs:
+12 symbols are profitable after 0.12% transaction costs:
 
 | Symbol | Category | Alpha | Win Rate | Profit Factor |
 |--------|----------|-------|----------|---------------|
 | LAZR | Lidar | +114.84% | 66.2% | 1.55 |
 | ARQQ | Quantum | +71.08% | 68.2% | 1.49 |
+| WKHS | EV/Crash | +65.04% | 61.6% | 1.23 |
 | RGTI | Quantum | +63.58% | 76.6% | 1.69 |
 | QUBT | Quantum | +63.22% | 75.1% | 1.70 |
 | IONQ | Quantum | +53.72% | 74.6% | 1.76 |
+| LCID | EV/Crash | +52.29% | 59.4% | 1.23 |
 | RIOT | BTC Miner | +43.87% | 74.8% | 1.59 |
 | BITF | BTC Miner | +41.70% | 74.2% | 1.61 |
+| OPEN | Tech/Crash | +39.38% | 63.2% | 1.19 |
 | QBTS | Quantum | +39.11% | 67.1% | 1.50 |
 | FCEL | Clean Energy | +27.50% | 60.4% | 1.28 |
 
