@@ -339,6 +339,36 @@ optimized_strategies:
       total_trades: "4775"
       notes: "Well-diversified: 3 BTC miners + 3 altcoins + 1 inverse ETF"
 
+  # MEGA PORTFOLIO - All validated high-alpha symbols (2026-01-03)
+  mega_alpha:
+    enabled: true
+    description: "10 highest alpha symbols across all categories"
+    symbols:
+      - MSTR       # BTC Proxy: +27.33% alpha, 74.6% win rate (HIGHEST!)
+      - MARA       # BTC Miner: +23.02% alpha, 74.5% win rate
+      - NEAR-USD   # Altcoin: +21.33% alpha, 63.4% win rate
+      - LINK-USD   # Altcoin: +19.51% alpha, 61.7% win rate
+      - ATOM-USD   # Altcoin: +18.35% alpha, 63.5% win rate
+      - SOL-USD    # Altcoin: +16.56% alpha, 61.6% win rate
+      - COIN       # BTC Proxy: +15.68% alpha, 73.5% win rate
+      - SQQQ       # Inverse: +14.23% alpha, 74.8% win rate
+      - RIOT       # BTC Miner: +10.48% alpha, 76.7% win rate
+      - CLSK       # BTC Miner: +8.02% alpha, 76.7% win rate
+    params:
+      interval: "5m"
+      score_threshold: 25
+      adaptive_sizing: true
+      position_size_pct: 0.08      # 8% per position (10 symbols)
+      max_positions: 5             # Max 5 at once for diversification
+    expected_performance:
+      portfolio_return: "+10.27%"
+      portfolio_alpha: "+17.45%"
+      avg_win_rate: "70.1%"
+      avg_profit_factor: "1.92"
+      avg_sharpe_ratio: "10.17"
+      total_trades: "6766"
+      notes: "Maximum diversification: 3 miners + 2 proxies + 4 altcoins + 1 inverse"
+
 # Key findings from parameter optimization:
 # - 5m timeframe outperforms 15m and 1h significantly
 # - Threshold 20-25 maximizes alpha (lower = more trades, similar win rate)

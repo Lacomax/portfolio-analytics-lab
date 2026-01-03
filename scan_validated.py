@@ -34,11 +34,18 @@ VALIDATED_SYMBOLS = {
     "MARA": {"alpha": 23.02, "win_rate": 74.5, "pf": 1.82, "category": "BTC Miner"},
     "RIOT": {"alpha": 10.48, "win_rate": 76.7, "pf": 2.20, "category": "BTC Miner"},
 
+    # BTC Proxies - HIGH ALPHA (NEW)
+    "MSTR": {"alpha": 27.33, "win_rate": 74.6, "pf": 1.49, "category": "BTC Proxy"},
+    "COIN": {"alpha": 15.68, "win_rate": 73.5, "pf": 1.91, "category": "BTC Proxy"},
+
     # Altcoins - HIGH ALPHA
     "SOL-USD": {"alpha": 16.91, "win_rate": 61.8, "pf": 1.85, "category": "Altcoin"},
     "LINK-USD": {"alpha": 19.87, "win_rate": 61.7, "pf": 1.90, "category": "Altcoin"},
     "AVAX-USD": {"alpha": 18.13, "win_rate": 63.4, "pf": 2.00, "category": "Altcoin"},
     "DOGE-USD": {"alpha": 15.0, "win_rate": 60.7, "pf": 1.90, "category": "Altcoin"},
+    "XRP-USD": {"alpha": 15.15, "win_rate": 62.4, "pf": 1.92, "category": "Altcoin"},
+    "NEAR-USD": {"alpha": 21.33, "win_rate": 63.4, "pf": 1.79, "category": "Altcoin"},
+    "ATOM-USD": {"alpha": 18.34, "win_rate": 63.5, "pf": 2.10, "category": "Altcoin"},
 
     # Inverse ETFs - HIGHEST WIN RATE
     "SQQQ": {"alpha": 14.23, "win_rate": 74.8, "pf": 2.10, "category": "Inverse ETF"},
