@@ -445,6 +445,67 @@ optimized_strategies:
       notes: "MAX SHARPE - lowest correlation pair"
 
   # ==========================================================================
+  # CORRELATION-OPTIMIZED PORTFOLIOS (NEW 2026-01-03)
+  # Based on correlation matrix analysis of all 12 validated symbols
+  # ==========================================================================
+
+  # ULTRA-DIVERSIFIED (Lowest correlation = lowest risk)
+  ultra_diversified:
+    enabled: true
+    description: "3 symbols with LOWEST correlation (0.028) for minimum risk"
+    symbols:
+      - LAZR       # Lidar - +114.84% alpha
+      - FCEL       # Clean Energy - +27.50% alpha
+      - WKHS       # EV/Crash - +65.04% alpha
+    params:
+      interval: "5m"
+      score_threshold: 35
+      trail_activation: 0.0025
+      adaptive_sizing: true
+      position_size_pct: 0.20       # Higher size due to low correlation
+      max_positions: 2
+      use_mtf_filter: false
+    expected_performance:
+      portfolio_return: "+12.74%"
+      portfolio_alpha: "+69.13%"
+      avg_win_rate: "62.7%"
+      avg_profit_factor: "1.35"
+      avg_sharpe: "4.43"
+      correlation: "0.028"           # LOWEST POSSIBLE!
+      notes: "LOWEST RISK - LAZR/FCEL have -0.17 correlation (negative!)"
+
+  # OPTIMAL ALPHA + DIVERSIFICATION (Best of both worlds)
+  optimal_diversified:
+    enabled: true
+    description: "4 symbols balancing high alpha with low correlation (0.123)"
+    symbols:
+      - ARQQ       # Quantum - +71.08% alpha
+      - LAZR       # Lidar - +114.84% alpha
+      - FCEL       # Clean Energy - +27.50% alpha
+      - WKHS       # EV/Crash - +65.04% alpha
+    params:
+      interval: "5m"
+      score_threshold: 35
+      trail_activation: 0.0025
+      adaptive_sizing: true
+      position_size_pct: 0.15
+      max_positions: 3
+      use_mtf_filter: false
+    expected_performance:
+      portfolio_return: "+12.66%"
+      portfolio_alpha: "+69.61%"     # HIGHEST FOR A DIVERSIFIED PORTFOLIO!
+      avg_win_rate: "64.1%"
+      avg_profit_factor: "1.39"
+      avg_sharpe: "5.09"
+      correlation: "0.123"
+      notes: "BEST BALANCED - high alpha + good diversification"
+
+  # AVOID: High correlation portfolios (Quantum-only is risky!)
+  # NOTE: IONQ/RGTI/QUBT have 0.825 correlation - all eggs in one basket!
+  # If quantum sector crashes, entire portfolio crashes together.
+  # Ultra-diversified has 30x lower correlation with same alpha!
+
+  # ==========================================================================
   # DEPRECATED STRATEGIES (UNPROFITABLE WITH COSTS)
   # ==========================================================================
   # The following were REMOVED because they LOSE MONEY after costs:
