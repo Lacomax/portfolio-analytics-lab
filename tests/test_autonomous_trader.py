@@ -142,7 +142,8 @@ class TestMCPServerIntegration:
         )
 
         tools = server.get_tools()
-        assert len(tools) == 6
+        # MCP server now has 36 tools (was 6 in v2.0.0)
+        assert len(tools) >= 36
 
     @pytest.mark.asyncio
     async def test_tool_execution_flow(self, temp_db):
