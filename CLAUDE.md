@@ -479,6 +479,33 @@ These are the core risk management rules that protect capital:
    - No trades in first 15 minutes (9:30-9:45 AM)
    - No trades in last 15 minutes (3:45-4:00 PM)
 
+5. **Timing Patterns (Discovered 2026-01-03)**
+   - **Day-of-Week** (validated symbols):
+     - BEST: Friday (+1.74% avg, 49% WR)
+     - WORST: Tuesday/Wednesday (-2.13%/-1.62%, 36-37% WR)
+     - Neutral: Monday, Thursday
+   - **Hour-of-Day** (quantum stocks):
+     - BEST: 10:00-11:00 (52% WR) and 14:00-15:00 (56% WR)
+     - WORST: 13:00-14:00 (only 38% WR)
+     - AVOID: Opening hour (9:30-10:00) - high volatility, negative avg
+
+## Validated Symbols (Updated 2026-01-03)
+
+Only 8 symbols are profitable after 0.12% transaction costs:
+
+| Symbol | Category | Alpha | Win Rate | Profit Factor |
+|--------|----------|-------|----------|---------------|
+| LAZR | Lidar | +114.84% | 66.2% | 1.55 |
+| ARQQ | Quantum | +71.08% | 68.2% | 1.49 |
+| RGTI | Quantum | +63.58% | 76.6% | 1.69 |
+| QUBT | Quantum | +63.22% | 75.1% | 1.70 |
+| IONQ | Quantum | +53.72% | 74.6% | 1.76 |
+| RIOT | BTC Miner | +43.87% | 74.8% | 1.59 |
+| BITF | BTC Miner | +41.70% | 74.2% | 1.61 |
+| QBTS | Quantum | +39.11% | 67.1% | 1.50 |
+
+**Optimal Portfolio**: IONQ + RGTI + BITF + LAZR (diverse sectors, low correlation)
+
 ## Memory System
 
 The vector memory system is critical for learning from past trades:
