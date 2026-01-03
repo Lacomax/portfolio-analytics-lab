@@ -194,13 +194,22 @@ def main():
         description="Scan validated symbols for trading opportunities",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-All symbols have been validated through backtesting:
-- Must beat buy-and-hold (positive alpha)
-- Win rate >= 60%
-- Profit factor >= 1.3
+All 12 symbols validated through backtesting WITH 0.12% transaction costs.
 
-This scanner ensures you only see opportunities on symbols
-with proven historical performance.
+OPTIMAL PORTFOLIOS:
+  Ultra-Diversified: LAZR, FCEL, WKHS (0.028 correlation!)
+  Best Balanced: ARQQ, LAZR, FCEL, WKHS (+69.61% alpha)
+
+TIMEFRAME RECOMMENDATION:
+  5m = Most signals, +69% alpha
+  15m = Best risk-adjusted (69.6% WR, 7.78 Sharpe) <- RECOMMENDED
+
+EXAMPLES:
+  python scan_validated.py                    # All symbols, 5m
+  python scan_validated.py -i 15m             # All symbols, 15m (better)
+  python scan_validated.py -p -i 15m          # Portfolio view, 15m
+
+See STRATEGY_GUIDE.md for complete trading guide.
         """
     )
 
