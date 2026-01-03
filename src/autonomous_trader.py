@@ -28,7 +28,7 @@ try:
     ANTHROPIC_AVAILABLE = True
 except ImportError:
     ANTHROPIC_AVAILABLE = False
-    print("WARNING: anthropic not installed. Install with: pip install anthropic")
+    logging.warning("anthropic not installed. Install with: pip install anthropic")
 
 from src.mcp_server import TradingMCPServer, RiskLimits
 from src.memory import TradeMemoryManager

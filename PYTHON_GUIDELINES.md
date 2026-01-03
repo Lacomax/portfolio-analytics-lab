@@ -19,17 +19,46 @@ All code MUST be fully optimized, which includes:
 | Jupyter Notebooks | `ipykernel`, `ipywidgets` | Install in `.venv`, not in requirements |
 | Progress Tracking | `tqdm` | Use contextually sensitive descriptions |
 | JSON Processing | `orjson` | For loading/dumping JSON |
-| Error Logging | `logger.error` | Never use `print` for errors |
-| Data Frames | `polars` | **NEVER** use `pandas` |
+| Error Logging | `logger.error` | Use for errors in library code (see Output Rules below) |
+| Data Frames | `pandas` | Standard for this project (consider `polars` for new high-performance modules) |
 | Testing | `pytest` | Primary testing framework |
 | Formatting/Linting | `ruff` | Replaces Black, isort, flake8 |
 | Type Checking | `mypy` | Static type checking |
 
+### Output Rules (print vs logger)
+
+**Use `print()` for:**
+- CLI tools showing user-facing output (status, results, progress)
+- Interactive scripts and REPL environments
+- Main entry point feedback (`if __name__ == "__main__"`)
+
+**Use `logger.error/warning/info()` for:**
+- Errors and exceptions in library code (`src/`)
+- Debugging information that should be configurable
+- Background services and daemons
+- Any code that might be imported as a module
+
+```python
+# Good - CLI tool output
+def main():
+    print("Scanning market...")
+    results = scan()
+    print(f"Found {len(results)} signals")
+
+# Good - library error handling
+def process_symbol(symbol: str) -> dict:
+    try:
+        return fetch_data(symbol)
+    except Exception as e:
+        logger.error(f"Failed to process {symbol}: {e}")
+        raise
+```
+
 ### Data Science Rules
 
-- **ALWAYS** use `polars` instead of `pandas` for data frame manipulation
+- Use `pandas` for data frame manipulation (project standard)
+- Consider `polars` for new high-performance modules where speed is critical
 - **NEVER** print dataframe row count or schema when printing the dataframe (redundant)
-- **NEVER** ingest more than 10 rows of a dataframe at a time to avoid memory overload
 - In Jupyter Notebooks, DataFrame objects within conditional blocks must be explicitly `print()`
 
 ### Database Design Rules

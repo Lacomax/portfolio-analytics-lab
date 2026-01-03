@@ -4,6 +4,7 @@ Portfolio Construction Implementation
 Advanced portfolio construction and optimization methods.
 """
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -11,6 +12,8 @@ from typing import Dict, List, Optional, Tuple, Any
 import numpy as np
 import pandas as pd
 from scipy import optimize
+
+logger = logging.getLogger(__name__)
 from scipy.cluster import hierarchy
 from scipy.spatial.distance import squareform
 
@@ -852,7 +855,7 @@ class PortfolioConstructor:
             try:
                 results[method] = self.construct(returns, method, constraints)
             except Exception as e:
-                print(f"Failed to optimize with {method}: {e}")
+                logger.error(f"Failed to optimize with {method}: {e}")
                 continue
 
         return results
