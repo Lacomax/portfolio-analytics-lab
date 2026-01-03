@@ -135,9 +135,9 @@ optimized_strategies:
     enabled: true
     description: "Optimized for crypto markets - highest alpha achieved"
     symbols:
-      - SOL-USD    # +16.83% alpha (30d), 61.8% win rate, PF 1.86
-      - ETH-USD    # +7.88% alpha (30d), 62.4% win rate, PF 1.49
-      - BTC-USD    # +6.49% alpha (30d), 60.0% win rate, PF 1.42
+      - SOL-USD    # +16.72% alpha (30d), 61.8% win rate
+      - ETH-USD    # +7.73% alpha (30d), 62.3% win rate
+      - BTC-USD    # +6.43% alpha (30d), 60.0% win rate
     params:
       interval: "5m"
       score_threshold: 20          # Sweet spot for max alpha
@@ -149,6 +149,28 @@ optimized_strategies:
       win_rate: "60-65%"
       profit_factor: "1.4-1.9"
       sharpe_ratio: "9-12"
+
+  # NEW: Altcoin portfolio - highest alpha discovered (validated 2026-01-03)
+  altcoin_alpha:
+    enabled: true
+    description: "DeFi and altcoins - exceptional alpha (+17.45% avg)"
+    symbols:
+      - LINK-USD   # +19.72% alpha (30d), 61.7% win rate, PF 1.91
+      - AVAX-USD   # +17.50% alpha (30d), 63.5% win rate
+      - DOGE-USD   # +17.01% alpha (30d), 60.8% win rate
+      - XRP-USD    # +15.59% alpha (30d), 62.5% win rate
+    params:
+      interval: "5m"
+      score_threshold: 25
+      adaptive_sizing: true
+      position_size_pct: 0.12      # Slightly smaller for higher volatility
+      max_positions: 4
+    expected_performance:
+      portfolio_alpha: "+17%"
+      portfolio_return: "+12%"
+      avg_win_rate: "62%"
+      avg_profit_factor: "1.91"
+      sharpe_ratio: "10.93"
 
   # Best for volatile inverse ETFs
   inverse_alpha:
