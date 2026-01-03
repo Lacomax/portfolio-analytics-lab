@@ -394,6 +394,30 @@ optimized_strategies:
       total_trades: "1285"
       notes: "Concentrated high-conviction: 2 quantum + 2 BTC-related + 1 AI chip"
 
+  # QUANTUM FOCUS - Pure quantum computing portfolio (2026-01-03)
+  quantum_alpha:
+    enabled: true
+    description: "4 quantum computing stocks - emerging technology sector"
+    symbols:
+      - RGTI       # +23.60% alpha, 77.9% win rate, PF 2.51 (Rigetti)
+      - QUBT       # +21.72% alpha, 72.9% win rate, PF 1.95 (Quantum Computing Inc)
+      - ARQQ       # +20.21% alpha, 72.3% win rate, PF 1.75 (Arqit Quantum)
+      - IONQ       # +17.06% alpha, 80.9% win rate (HIGHEST WR)
+    params:
+      interval: "5m"
+      score_threshold: 25
+      adaptive_sizing: true
+      position_size_pct: 0.20      # 20% per position (4 symbols, concentrated)
+      max_positions: 2             # Very high conviction
+    expected_performance:
+      portfolio_return: "+11.53%"
+      portfolio_alpha: "+20.65%"
+      avg_win_rate: "76.0%"
+      avg_profit_factor: "2.11"
+      avg_sharpe_ratio: "11.08"
+      total_trades: "1071"
+      notes: "Pure quantum computing play - all symbols in emerging tech sector"
+
 # Key findings from parameter optimization:
 # - 5m timeframe outperforms 15m and 1h significantly
 # - Threshold 20-25 maximizes alpha (lower = more trades, similar win rate)
