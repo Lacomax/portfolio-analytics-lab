@@ -30,7 +30,7 @@ trading:
     target_gain_pct: 0.12         # Target: +12% gain per trade
     stop_loss_pct: 0.08           # Stop loss: -8% per trade
     max_daily_loss_pct: 0.05      # Circuit breaker: -5% daily loss
-    trail_stop_activation_pct: 0.005  # Activate trailing at 0.5% (FIXED from 0.05%)
+    trail_stop_activation_pct: 0.0025  # OPTIMIZED: 0.25% (was 0.5%, 0.2% is best but tight)
     trail_lock_pct: 0.50          # Lock in 50% of gains when trailing
 
   # Signal thresholds (OPTIMIZED 2026-01-03)

@@ -431,22 +431,35 @@ loss = pl.when(delta < 0).then(-delta).otherwise(0)
 
 ---
 
-## Backtesting Patterns (Validated)
+## Backtesting Patterns (Validated - Updated 2026-01-03)
 
 ### Optimal Settings Discovered
 
-From 62+ symbol backtests across 6 asset classes:
+From 60-day backtests with 0.12% transaction costs:
 
 ```yaml
-# Validated optimal parameters
-position_size_pct: 0.30          # 30% beats buy-and-hold
-score_threshold: 25              # Sweet spot for max alpha
+# OPTIMIZED parameters (2026-01-03)
+score_threshold: 35              # OPTIMIZED: improves PF by 0.1-0.3
+trail_stop_activation: 0.0025    # OPTIMIZED: 0.25% (was 0.5%)
 interval: "5m"                   # Best balance of trades/quality
-trail_stop_activation: 0.0005    # 0.05% activation
+position_size_pct: 0.15          # 15% per position (conservative)
 trail_lock_pct: 0.50             # Lock 50% of gains
 adaptive_sizing: true            # 1.5x at 40+, 2x at 60+
 max_bars_held: 20                # ~100 min max hold on 5m
+use_mtf_filter: false            # MTF hurts alpha in current market
 ```
+
+### Combined Optimization Results (60-day, 5 symbols)
+
+| Symbol | Trades | Win Rate | Profit Factor | Alpha |
+|--------|--------|----------|---------------|-------|
+| RGTI | 410 | 76.6% | 1.69 | +63.58% |
+| QUBT | 433 | 75.1% | 1.70 | +63.22% |
+| IONQ | 406 | 74.6% | 1.76 | +53.72% |
+| RIOT | 428 | 74.8% | 1.59 | +43.87% |
+| BITF | 419 | 74.2% | 1.61 | +41.70% |
+
+**Average: WR 75%, PF 1.67, Alpha +53%, ~2100 trades**
 
 ### Adaptive Position Sizing
 
