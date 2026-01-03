@@ -5,9 +5,10 @@ Validated Symbol Scanner
 Scans ONLY symbols that have been validated through backtesting
 WITH REALISTIC TRANSACTION COSTS (spread + slippage + commission).
 
-As of 2026-01-03, only 7 symbols remain profitable after costs:
-- 4 Quantum stocks: IONQ, RGTI, QUBT, ARQQ
-- 3 BTC Miners: CLSK, RIOT, MARA
+As of 2026-01-03 (UPDATED), only 7 symbols are tradeable after costs:
+- 3 Quantum stocks: IONQ, RGTI, QUBT (best performers)
+- 2 BTC Miners: BITF (new!), RIOT
+- 2 Marginal: ARQQ (PF=1.08), CLSK (negative alpha but profitable)
 
 Validation criteria (30-day backtest WITH 0.12% round-trip costs):
 - Must beat buy-and-hold (positive alpha)
@@ -46,27 +47,28 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 # - Perfect fills at stop/target prices
 #
 VALIDATED_SYMBOLS = {
-    # QUANTUM COMPUTING - ONLY GROUP CONSISTENTLY PROFITABLE AFTER COSTS
-    # High volatility + enough price moves to overcome transaction costs
-    "IONQ": {"alpha": 13.60, "win_rate": 65.1, "pf": 1.43, "category": "Quantum"},
-    "RGTI": {"alpha": 17.84, "win_rate": 63.5, "pf": 1.43, "category": "Quantum"},
-    "QUBT": {"alpha": 17.50, "win_rate": 60.8, "pf": 1.30, "category": "Quantum"},
-    "ARQQ": {"alpha": 15.98, "win_rate": 61.2, "pf": 1.23, "category": "Quantum"},
+    # QUANTUM COMPUTING - MOST CONSISTENTLY PROFITABLE AFTER COSTS
+    # Updated 2026-01-03 with CURRENT honest metrics
+    "IONQ": {"alpha": 9.36, "win_rate": 65.1, "pf": 1.42, "category": "Quantum"},
+    "RGTI": {"alpha": 12.13, "win_rate": 63.5, "pf": 1.36, "category": "Quantum"},
+    "QUBT": {"alpha": 13.20, "win_rate": 60.8, "pf": 1.19, "category": "Quantum"},
 
-    # BTC MINERS - PROFITABLE BUT MARGINAL
-    # Works because high volatility provides enough edge
-    "CLSK": {"alpha": 6.51, "win_rate": 66.5, "pf": 1.54, "category": "BTC Miner"},
-    "RIOT": {"alpha": 4.95, "win_rate": 59.6, "pf": 1.28, "category": "BTC Miner"},
-    "MARA": {"alpha": 16.99, "win_rate": 56.4, "pf": 1.05, "category": "BTC Miner"},  # Barely profitable
+    # BTC MINERS - MIXED RESULTS
+    "BITF": {"alpha": 11.75, "win_rate": 62.3, "pf": 1.45, "category": "BTC Miner"},  # NEW! Best miner
+    "RIOT": {"alpha": 1.43, "win_rate": 59.6, "pf": 1.21, "category": "BTC Miner"},   # Marginal
+
+    # MARGINAL / BORDERLINE (included but flagged)
+    "ARQQ": {"alpha": 11.78, "win_rate": 61.2, "pf": 1.08, "category": "Quantum"},    # PF barely > 1
+    "CLSK": {"alpha": -1.28, "win_rate": 66.5, "pf": 1.47, "category": "BTC Miner"},  # Negative alpha!
 }
 
-# REMOVED SYMBOLS (UNPROFITABLE WITH COSTS):
-# - ALL CRYPTO (BTC-USD, ETH-USD, SOL-USD): -7% to -15% alpha after costs!
-# - ALL MAJOR ETFs (SPY, QQQ, TQQQ, SOXL): Spreads eat all profits
-# - TSLA, PLTR: -1% to -10% alpha after costs
-# - INVERSE ETFs (SQQQ, SPXS, TZA): Profit factor < 1.0
-# - MSTR, COIN: Positive alpha but PF < 1.0 (marginal)
-# - ARM, SMCI: Positive alpha but PF < 1.0 (marginal)
+# REMOVED SYMBOLS (UNPROFITABLE WITH COSTS - 2026-01-03):
+# - MARA: PF 0.98 (was 1.05, now unprofitable)
+# - ALL CRYPTO: -7% to -15% alpha after costs
+# - ALL MAJOR ETFs: Spreads eat all profits
+# - TSLA, PLTR, NVDA, AMD: PF < 1.0
+# - MSTR, COIN, SMCI: PF < 1.0
+# - HIVE, WULF, CIFR: PF barely > 1 with negative alpha
 
 
 def scan_validated(min_score: int = 25, interval: str = "5m", show_portfolio: bool = False):

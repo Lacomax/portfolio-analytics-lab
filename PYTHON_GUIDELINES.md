@@ -485,29 +485,41 @@ def signal_aligns_with_htf(self, direction: str, timestamp) -> bool:
 
 ---
 
-## Asset Class Performance (WITH REALISTIC COSTS - 2026-01-03)
+## Asset Class Performance (WITH REALISTIC COSTS - Updated 2026-01-03)
 
 **CRITICAL: Previous results were inflated due to missing transaction costs!**
 
-With 0.12% round-trip costs (spread + slippage + commission), only 7 symbols remain profitable:
+With 0.12% round-trip costs (spread + slippage + commission), only 5 symbols are recommended:
 
-| Asset Class | Avg Alpha | Avg Win Rate | Best Symbols | Notes |
-|-------------|-----------|--------------|--------------|-------|
-| Quantum | +16% | 63% | IONQ, RGTI, QUBT, ARQQ | ONLY group consistently profitable |
-| BTC Miners | +9% | 61% | CLSK, RIOT, MARA | Marginal profitability |
+| Symbol | Alpha | Win Rate | Profit Factor | Category | Notes |
+|--------|-------|----------|---------------|----------|-------|
+| IONQ | +9.36% | 65.1% | 1.42 | Quantum | Best consistency |
+| RGTI | +12.13% | 63.5% | 1.36 | Quantum | Strong alpha |
+| QUBT | +13.20% | 60.8% | 1.19 | Quantum | Highest alpha |
+| BITF | +11.75% | 62.3% | 1.45 | BTC Miner | NEW! Best miner |
+| RIOT | +1.43% | 59.6% | 1.21 | BTC Miner | Marginal |
 
-**UNPROFITABLE WITH COSTS (REMOVED):**
+**MARGINAL (use with caution):**
 
-| Asset Class | Actual Alpha | Why Failed |
-|-------------|--------------|------------|
-| Crypto (BTC, ETH, SOL) | -7% to -15% | Too many trades, costs compound |
-| ETFs (SPY, QQQ, TQQQ) | -6% to -7% | Low volatility, spreads eat edge |
-| Tech (TSLA, PLTR) | -1% to -10% | Insufficient edge over costs |
-| Inverse ETFs (SQQQ) | +8% but PF<1.0 | Positive alpha but net losing |
+| Symbol | Alpha | Win Rate | PF | Issue |
+|--------|-------|----------|------|-------|
+| ARQQ | +11.78% | 61.2% | 1.08 | PF barely > 1 |
+| CLSK | -1.28% | 66.5% | 1.47 | Negative alpha! |
 
-**Key Lesson:** Only trade assets with:
-- High enough volatility (>2% daily moves)
-- Enough edge to overcome 0.12% per trade
+**REMOVED (unprofitable after costs):**
+
+| Symbol | PF | Why Removed |
+|--------|-----|-------------|
+| MARA | 0.98 | Now unprofitable (was 1.05) |
+| All crypto | <1.0 | Costs compound with high trade frequency |
+| All ETFs | <1.0 | Low volatility, spreads eat edge |
+| NVDA, AMD, TSLA, PLTR | <1.0 | Insufficient edge over costs |
+| MSTR, COIN, SMCI | <1.0 | Positive alpha but net losing |
+
+**Key Lesson:** Only trade symbols with:
+- Profit Factor > 1.15 (covers costs + buffer)
+- Positive alpha (beats buy-and-hold)
+- High volatility (>2% daily moves)
 
 ---
 
