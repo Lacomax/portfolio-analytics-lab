@@ -5,11 +5,11 @@ Validated Symbol Scanner
 Scans ONLY symbols that have been validated through backtesting
 WITH REALISTIC TRANSACTION COSTS (spread + slippage + commission).
 
-As of 2026-01-03 (UPDATED), 8 symbols are tradeable after costs:
-- 4 Quantum stocks: IONQ, RGTI, QUBT, QBTS (D-Wave)
+As of 2026-01-03 (UPDATED), 9 symbols are tradeable after costs:
+- 5 Quantum stocks: IONQ, RGTI, QUBT, QBTS, ARQQ
 - 2 BTC Miners: BITF, RIOT
-- 1 Quantum (upgraded): ARQQ (now PF=1.49!)
 - 1 Lidar: LAZR (Luminar - best alpha!)
+- 1 Clean Energy: FCEL (FuelCell Energy - NEW!)
 
 Validation criteria (30-day backtest WITH 0.12% round-trip costs):
 - Must beat buy-and-hold (positive alpha)
@@ -62,6 +62,9 @@ VALIDATED_SYMBOLS = {
 
     # LIDAR/AUTONOMOUS TECH - EXCEPTIONAL ALPHA
     "LAZR": {"alpha": 114.84, "win_rate": 66.2, "pf": 1.55, "category": "Lidar"},  # Best alpha! NEW!
+
+    # CLEAN ENERGY - NEW SECTOR!
+    "FCEL": {"alpha": 27.50, "win_rate": 60.4, "pf": 1.28, "category": "Clean Energy"},  # FuelCell Energy - NEW!
 }
 
 # REMOVED SYMBOLS (UNPROFITABLE WITH COSTS - 2026-01-03):

@@ -39,6 +39,8 @@ VALIDATED_WATCHLIST = [
     'BITF', 'RIOT',
     # Lidar (exceptional alpha)
     'LAZR',
+    # Clean Energy (NEW!)
+    'FCEL',
 ]
 
 CORE_WATCHLIST = VALIDATED_WATCHLIST + [

@@ -491,7 +491,7 @@ These are the core risk management rules that protect capital:
 
 ## Validated Symbols (Updated 2026-01-03)
 
-Only 8 symbols are profitable after 0.12% transaction costs:
+9 symbols are profitable after 0.12% transaction costs:
 
 | Symbol | Category | Alpha | Win Rate | Profit Factor |
 |--------|----------|-------|----------|---------------|
@@ -503,6 +503,7 @@ Only 8 symbols are profitable after 0.12% transaction costs:
 | RIOT | BTC Miner | +43.87% | 74.8% | 1.59 |
 | BITF | BTC Miner | +41.70% | 74.2% | 1.61 |
 | QBTS | Quantum | +39.11% | 67.1% | 1.50 |
+| FCEL | Clean Energy | +27.50% | 60.4% | 1.28 |
 
 **Portfolio Strategies:**
 - **MAX ALPHA**: ARQQ + LAZR (+92.96% alpha, 67.2% WR) - concentrated, highest returns
