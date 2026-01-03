@@ -1,0 +1,195 @@
+# Trading Strategy Guide
+
+**Last Updated:** 2026-01-03
+**Status:** Validated with realistic transaction costs (0.12% round-trip)
+
+## Quick Start
+
+### Best Portfolio (Recommended)
+```bash
+# Optimal diversified portfolio - lowest risk, high alpha
+python scan_validated.py --portfolio
+# Symbols: ARQQ, LAZR, FCEL, WKHS
+# Expected: +69.61% alpha, 64.1% win rate, 0.123 correlation
+```
+
+### Daily Workflow
+```bash
+# 1. Check for signals on optimal portfolio
+python scan_validated.py --min-score 35
+
+# 2. If signal found, check correlation
+python correlation_matrix.py --symbols ARQQ LAZR FCEL WKHS
+
+# 3. Paper trade first
+python paper_trader.py --auto
+```
+
+## Validated Symbols (12 Total)
+
+These symbols beat buy-and-hold after 0.12% transaction costs:
+
+| Symbol | Category | Alpha | Win Rate | Profit Factor | Notes |
+|--------|----------|-------|----------|---------------|-------|
+| LAZR | Lidar | +114.84% | 66.2% | 1.55 | **Best alpha!** |
+| ARQQ | Quantum | +71.08% | 68.2% | 1.49 | Low correlation |
+| WKHS | EV/Crash | +65.04% | 61.6% | 1.23 | Diversifier |
+| RGTI | Quantum | +63.58% | 76.6% | 1.69 | High correlation |
+| QUBT | Quantum | +63.22% | 75.1% | 1.70 | High correlation |
+| IONQ | Quantum | +53.72% | 74.6% | 1.76 | High correlation |
+| LCID | EV/Crash | +52.29% | 59.4% | 1.23 | Diversifier |
+| RIOT | BTC Miner | +43.87% | 74.8% | 1.59 | Moderate corr |
+| BITF | BTC Miner | +41.70% | 74.2% | 1.61 | Moderate corr |
+| OPEN | Tech/Crash | +39.38% | 63.2% | 1.19 | Diversifier |
+| QBTS | Quantum | +39.11% | 67.1% | 1.50 | High correlation |
+| FCEL | Clean Energy | +27.50% | 60.4% | 1.28 | **Natural hedge!** |
+
+## Portfolio Options
+
+### 1. Ultra-Diversified (Lowest Risk)
+- **Symbols:** LAZR, FCEL, WKHS
+- **Correlation:** 0.028 (nearly uncorrelated!)
+- **Alpha:** +69.13%
+- **Best for:** Risk-averse traders
+- **Note:** LAZR/FCEL have -0.17 correlation (natural hedge)
+
+### 2. Optimal Diversified (Best Balance)
+- **Symbols:** ARQQ, LAZR, FCEL, WKHS
+- **Correlation:** 0.123
+- **Alpha:** +69.61%
+- **Best for:** Balanced risk/reward
+
+### 3. Max Alpha (Aggressive)
+- **Symbols:** ARQQ, LAZR
+- **Alpha:** +92.96%
+- **Best for:** Aggressive traders
+- **Note:** Higher concentration risk
+
+### 4. Avoid: Quantum-Only
+- **Symbols:** IONQ, RGTI, QUBT
+- **Correlation:** 0.825 (very high!)
+- **Problem:** All eggs in one basket
+
+## Optimal Parameters
+
+```yaml
+# Validated settings (2026-01-03)
+score_threshold: 35        # Best profit factor
+trail_activation: 0.25%    # Best win rate
+interval: 5m               # Most signals
+# OR
+interval: 15m              # Better risk-adjusted for diversified portfolio
+position_size: 15-20%      # Per position
+max_positions: 2-3         # Limit exposure
+```
+
+### Timeframe Comparison (Diversified Portfolio)
+
+| Timeframe | Alpha | Win Rate | Profit Factor | Sharpe |
+|-----------|-------|----------|---------------|--------|
+| 5m | +69.13% | 62.7% | 1.35 | 4.43 |
+| **15m** | +68.23% | **69.6%** | **1.64** | **7.78** |
+| 1h | +26.89% | 66.3% | 1.30 | 3.21 |
+
+**Recommendation:** Use 15m for best risk-adjusted returns
+
+## Timing Patterns
+
+### Day of Week
+| Day | Performance | Recommendation |
+|-----|-------------|----------------|
+| Friday | +1.74% | **BEST** |
+| Monday | +0.5% | Good |
+| Thursday | +0.3% | OK |
+| Tuesday | -2% | AVOID |
+| Wednesday | -2% | AVOID |
+
+### Hour of Day
+| Time | Win Rate | Recommendation |
+|------|----------|----------------|
+| 10:00-11:00 | 52% | Good |
+| 14:00-15:00 | 56% | **BEST** |
+| 13:00-14:00 | 38% | **AVOID** |
+
+## Why This Works
+
+### Key Insight: Bidirectional Trading
+The strategy profits from **both directions**:
+- When LAZR crashes 96%, strategy captures +114.84% alpha by **shorting**
+- Bidirectional trading = profits in any market
+
+### The Edge
+1. **High volatility stocks** = more trading opportunities
+2. **Declining stocks** = SHORT signals work well
+3. **Low correlation symbols** = reduces drawdowns
+4. **Optimized parameters** = better entry/exit
+
+## Risk Management
+
+### Position Rules
+1. **Never hold correlated symbols together**
+   - ❌ IONQ + RGTI (0.86 correlation)
+   - ❌ BITF + RIOT (0.71 correlation)
+   - ✅ LAZR + FCEL (-0.17 correlation)
+
+2. **Max 2-3 positions at a time**
+   - Limits exposure
+   - Allows diversification
+
+3. **Use trailing stops**
+   - Activate at 0.25% profit
+   - Lock in 50% of gains
+
+### Stop Loss
+- Set at 8% per position
+- Reduced if high portfolio correlation
+
+### Circuit Breakers
+- Stop trading at -5% daily loss
+- Pause after 3 consecutive losses
+
+## Monthly Maintenance
+
+```bash
+# 1. Re-validate all symbols
+python revalidate_symbols.py --all --export
+
+# 2. Check for new crash candidates
+python crash_screener.py --test
+
+# 3. Update correlation matrix
+python correlation_matrix.py
+
+# 4. Review recent performance
+python analyze_performance.py --recommendations
+```
+
+## Tools Reference
+
+| Tool | Purpose |
+|------|---------|
+| `scan_validated.py` | Scan validated symbols for signals |
+| `correlation_matrix.py` | Analyze portfolio correlation |
+| `crash_screener.py` | Find new crash candidates |
+| `revalidate_symbols.py` | Monthly symbol validation |
+| `backtest_signals.py` | Test strategy performance |
+| `paper_trader.py` | Paper trading simulation |
+
+## Appendix: Symbols NOT to Trade
+
+These symbols are **unprofitable** after 0.12% costs:
+
+| Category | Symbols | Reason |
+|----------|---------|--------|
+| Crypto | BTC, ETH, SOL | PF < 1.0 after costs |
+| Major ETFs | SPY, QQQ | Low volatility, spreads eat edge |
+| Leveraged ETFs | TQQQ, SOXL | Costs compound on frequent trades |
+| Inverse ETFs | SQQQ, TZA | PF < 1.0 after costs |
+| Tech Stocks | NVDA, TSLA, AMD | Insufficient edge |
+| Meme Stocks | GME, AMC | PF < 1.0 |
+| Space Stocks | RKLB, LUNR | Negative alpha |
+| Other Miners | MARA, CLSK | PF dropped below 1.0 |
+
+---
+
+*Remember: Past performance doesn't guarantee future results. Always paper trade first.*
