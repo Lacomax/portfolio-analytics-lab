@@ -46,7 +46,7 @@ def get_trades_by_date() -> Dict[str, List[Dict]]:
                     dt = datetime.fromisoformat(exit_time.replace('Z', ''))
                     date_str = dt.strftime('%Y-%m-%d')
                     by_date[date_str].append(trade)
-                except:
+                except (ValueError, TypeError):
                     pass
 
         return dict(by_date)
@@ -99,7 +99,7 @@ def get_period_summary(daily_stats: Dict[str, Dict], days: int = 7) -> Dict[str,
                 days_with_trades += 1
                 if stats['pnl'] > 0:
                     winning_days += 1
-        except:
+        except (ValueError, KeyError):
             pass
 
     return {

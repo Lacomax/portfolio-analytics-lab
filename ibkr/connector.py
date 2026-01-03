@@ -472,7 +472,7 @@ class IBKRConnector:
                 if account_info:
                     health['net_liquidation'] = account_info.net_liquidation
                     health['buying_power'] = account_info.buying_power
-            except:
+            except (AttributeError, KeyError):
                 pass
 
         return health

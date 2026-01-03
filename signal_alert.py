@@ -41,7 +41,7 @@ def send_telegram(message: str) -> bool:
 
         response = requests.post(url, data=data, timeout=10)
         return response.status_code == 200
-    except:
+    except (requests.RequestException, OSError):
         return False
 
 

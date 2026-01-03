@@ -93,7 +93,7 @@ def get_signal_prices(symbol: str) -> Optional[Dict[str, float]]:
                 'target': s.get('target', 0),
                 'score': s.get('score', 0)
             }
-    except:
+    except (ImportError, FileNotFoundError, KeyError):
         pass
 
     return None

@@ -163,7 +163,7 @@ class PerformanceAnalyzer:
                     (signal_id,)
                 ).fetchone()
                 return row[0] if row else None
-        except:
+        except (sqlite3.Error, FileNotFoundError):
             return None
 
     def analyze_by_symbol(self, trades: List[TradeRecord]) -> List[SymbolStats]:
@@ -516,7 +516,7 @@ class PerformanceAnalyzer:
                 rows = conn.execute("SELECT max_drawdown FROM portfolio_state WHERE id = 1").fetchone()
                 if rows:
                     max_drawdown = rows[0] or 0
-        except:
+        except (sqlite3.Error, FileNotFoundError):
             pass
 
         # Calculate returns for Sharpe

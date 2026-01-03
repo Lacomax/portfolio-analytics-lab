@@ -77,10 +77,10 @@ scikit-optimize>=0.9.0  # Bayesian optimization
 aiohttp>=3.8.5
 nest-asyncio>=1.5.7
 
-# Development tools (optional)
-# black>=22.0.0  # Code formatting
-# flake8>=4.0.0  # Linting
-# mypy>=0.910  # Type checking
+# Development tools (recommended)
+ruff>=0.1.0  # Code formatting and linting (replaces black, flake8, isort)
+mypy>=1.0.0  # Type checking
+pytest-cov>=4.0.0  # Test coverage
 
 # Claude_Prophet Features (optional but recommended)
 # Semantic embeddings for trade similarity search

@@ -438,7 +438,7 @@ def main():
         df['time'] = pd.to_datetime(df['time'], format='mixed', errors='coerce')
         # Eliminar filas con fechas inválidas
         df = df.dropna(subset=['time'])
-    except:
+    except (ValueError, TypeError):
         df['time'] = pd.to_datetime(df['time'], errors='coerce')
         df = df.dropna(subset=['time'])
 

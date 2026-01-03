@@ -161,7 +161,7 @@ def find_patterns(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
                 if is_winner:
                     patterns['by_day'][day]['wins'] += 1
                 patterns['by_day'][day]['pnl'] += pnl
-            except:
+            except (ValueError, KeyError, TypeError):
                 pass
 
         # Track issues

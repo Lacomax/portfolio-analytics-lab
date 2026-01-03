@@ -43,7 +43,7 @@ def get_symbol_trades(symbol: str = None) -> List[Dict]:
         trades = [dict(row) for row in cursor.fetchall()]
         conn.close()
         return trades
-    except:
+    except (sqlite3.Error, FileNotFoundError, KeyError):
         return []
 
 
@@ -64,7 +64,7 @@ def get_symbol_signals(symbol: str) -> List[Dict]:
         signals = [dict(row) for row in cursor.fetchall()]
         conn.close()
         return signals
-    except:
+    except (sqlite3.Error, FileNotFoundError, KeyError):
         return []
 
 
@@ -97,7 +97,7 @@ def calculate_symbol_stats(trades: List[Dict]) -> Dict[str, Any]:
                 entry_dt = datetime.fromisoformat(entry.replace('Z', ''))
                 exit_dt = datetime.fromisoformat(exit_t.replace('Z', ''))
                 hold_times.append((exit_dt - entry_dt).total_seconds() / 3600)  # hours
-            except:
+            except (ValueError, TypeError):
                 pass
 
     avg_hold = sum(hold_times) / len(hold_times) if hold_times else 0

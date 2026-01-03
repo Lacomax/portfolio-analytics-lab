@@ -202,7 +202,7 @@ class WhatIfSimulator:
                     hour = datetime.fromisoformat(timestamp.replace('Z', '')).hour
                     if not (hours_filter[0] <= hour < hours_filter[1]):
                         continue
-                except:
+                except (ValueError, TypeError):
                     continue
 
             filtered.append(signal)
