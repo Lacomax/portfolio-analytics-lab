@@ -2,14 +2,22 @@
 """
 Validated Symbol Scanner
 ========================
-Scans ONLY symbols that have been validated through backtesting.
-Unlike scan_alpha.py, this scanner filters to ensure every symbol
-has proven historical alpha.
+Scans ONLY symbols that have been validated through backtesting
+WITH REALISTIC TRANSACTION COSTS (spread + slippage + commission).
 
-Validation criteria (30-day backtest):
+As of 2026-01-03, only 7 symbols remain profitable after costs:
+- 4 Quantum stocks: IONQ, RGTI, QUBT, ARQQ
+- 3 BTC Miners: CLSK, RIOT, MARA
+
+Validation criteria (30-day backtest WITH 0.12% round-trip costs):
 - Must beat buy-and-hold (positive alpha)
-- Win rate >= 60%
-- Profit factor >= 1.3
+- Win rate >= 55%
+- Profit factor >= 1.0 (must be net profitable after costs!)
+
+REMOVED (unprofitable with costs):
+- ALL crypto (BTC, ETH, SOL): -7% to -15% alpha after costs
+- ALL ETFs (SPY, QQQ, TQQQ, SOXL): spreads eat profits
+- Most tech stocks (TSLA, PLTR, ARM, SMCI)
 
 Usage:
     python scan_validated.py                # Scan all validated symbols
@@ -26,52 +34,39 @@ sys.path.insert(0, str(Path(__file__).parent))
 from src.market_data.live_fetcher import LiveMarketFetcher
 from src.signals.unified_scorer import UnifiedSignalScorer
 
-# VALIDATED SYMBOLS (30-day backtest, all beat buy-and-hold)
+# VALIDATED SYMBOLS (30-day backtest WITH REALISTIC TRANSACTION COSTS)
 # Updated: 2026-01-03
+#
+# CRITICAL: These metrics include 0.12% round-trip costs (spread + slippage + commission)
+# Only symbols with profit_factor >= 1.0 AND positive alpha are included
+#
+# Previous results were inflated due to:
+# - No transaction costs modeled
+# - Trailing stop activating at 0.05% (within bid-ask spread!)
+# - Perfect fills at stop/target prices
+#
 VALIDATED_SYMBOLS = {
-    # BTC Miners - HIGHEST ALPHA
-    "CLSK": {"alpha": 8.02, "win_rate": 76.7, "pf": 2.15, "category": "BTC Miner"},
-    "MARA": {"alpha": 23.02, "win_rate": 74.5, "pf": 1.82, "category": "BTC Miner"},
-    "RIOT": {"alpha": 10.48, "win_rate": 76.7, "pf": 2.20, "category": "BTC Miner"},
+    # QUANTUM COMPUTING - ONLY GROUP CONSISTENTLY PROFITABLE AFTER COSTS
+    # High volatility + enough price moves to overcome transaction costs
+    "IONQ": {"alpha": 13.60, "win_rate": 65.1, "pf": 1.43, "category": "Quantum"},
+    "RGTI": {"alpha": 17.84, "win_rate": 63.5, "pf": 1.43, "category": "Quantum"},
+    "QUBT": {"alpha": 17.50, "win_rate": 60.8, "pf": 1.30, "category": "Quantum"},
+    "ARQQ": {"alpha": 15.98, "win_rate": 61.2, "pf": 1.23, "category": "Quantum"},
 
-    # BTC Proxies - HIGH ALPHA (NEW)
-    "MSTR": {"alpha": 27.33, "win_rate": 74.6, "pf": 1.49, "category": "BTC Proxy"},
-    "COIN": {"alpha": 15.68, "win_rate": 73.5, "pf": 1.91, "category": "BTC Proxy"},
-
-    # Altcoins - HIGH ALPHA
-    "SOL-USD": {"alpha": 16.91, "win_rate": 61.8, "pf": 1.85, "category": "Altcoin"},
-    "LINK-USD": {"alpha": 19.87, "win_rate": 61.7, "pf": 1.90, "category": "Altcoin"},
-    "AVAX-USD": {"alpha": 18.13, "win_rate": 63.4, "pf": 2.00, "category": "Altcoin"},
-    "DOGE-USD": {"alpha": 15.0, "win_rate": 60.7, "pf": 1.90, "category": "Altcoin"},
-    "XRP-USD": {"alpha": 15.15, "win_rate": 62.4, "pf": 1.92, "category": "Altcoin"},
-    "NEAR-USD": {"alpha": 21.33, "win_rate": 63.4, "pf": 1.79, "category": "Altcoin"},
-    "ATOM-USD": {"alpha": 18.34, "win_rate": 63.5, "pf": 2.10, "category": "Altcoin"},
-
-    # Inverse ETFs - HIGHEST WIN RATE
-    "SQQQ": {"alpha": 14.23, "win_rate": 74.8, "pf": 2.10, "category": "Inverse ETF"},
-    "SPXS": {"alpha": 5.0, "win_rate": 77.0, "pf": 1.80, "category": "Inverse ETF"},
-    "TZA": {"alpha": 8.0, "win_rate": 76.5, "pf": 1.90, "category": "Inverse ETF"},
-
-    # Leveraged ETFs
-    "SOXL": {"alpha": 2.0, "win_rate": 81.8, "pf": 1.60, "category": "Leveraged ETF"},
-    "TQQQ": {"alpha": 6.38, "win_rate": 72.3, "pf": 1.50, "category": "Leveraged ETF"},
-
-    # Quantum Computing - HIGHEST WIN RATES (NEW)
-    "RGTI": {"alpha": 23.60, "win_rate": 77.9, "pf": 2.51, "category": "Quantum"},
-    "QUBT": {"alpha": 21.72, "win_rate": 72.9, "pf": 1.95, "category": "Quantum"},
-    "ARQQ": {"alpha": 20.21, "win_rate": 72.3, "pf": 1.75, "category": "Quantum"},
-    "IONQ": {"alpha": 17.06, "win_rate": 80.9, "pf": 2.25, "category": "Quantum"},
-
-    # Tech Volatile
-    "ARM": {"alpha": 19.62, "win_rate": 68.9, "pf": 2.03, "category": "Tech"},
-    "SMCI": {"alpha": 13.29, "win_rate": 70.8, "pf": 1.46, "category": "Tech"},
-    "PLTR": {"alpha": 10.80, "win_rate": 75.3, "pf": 1.87, "category": "Tech"},
-    "TSLA": {"alpha": 4.19, "win_rate": 73.0, "pf": 1.47, "category": "Tech"},
-
-    # Crypto
-    "BTC-USD": {"alpha": 6.43, "win_rate": 60.0, "pf": 1.50, "category": "Crypto"},
-    "ETH-USD": {"alpha": 7.73, "win_rate": 62.3, "pf": 1.60, "category": "Crypto"},
+    # BTC MINERS - PROFITABLE BUT MARGINAL
+    # Works because high volatility provides enough edge
+    "CLSK": {"alpha": 6.51, "win_rate": 66.5, "pf": 1.54, "category": "BTC Miner"},
+    "RIOT": {"alpha": 4.95, "win_rate": 59.6, "pf": 1.28, "category": "BTC Miner"},
+    "MARA": {"alpha": 16.99, "win_rate": 56.4, "pf": 1.05, "category": "BTC Miner"},  # Barely profitable
 }
+
+# REMOVED SYMBOLS (UNPROFITABLE WITH COSTS):
+# - ALL CRYPTO (BTC-USD, ETH-USD, SOL-USD): -7% to -15% alpha after costs!
+# - ALL MAJOR ETFs (SPY, QQQ, TQQQ, SOXL): Spreads eat all profits
+# - TSLA, PLTR: -1% to -10% alpha after costs
+# - INVERSE ETFs (SQQQ, SPXS, TZA): Profit factor < 1.0
+# - MSTR, COIN: Positive alpha but PF < 1.0 (marginal)
+# - ARM, SMCI: Positive alpha but PF < 1.0 (marginal)
 
 
 def scan_validated(min_score: int = 25, interval: str = "5m", show_portfolio: bool = False):

@@ -36,6 +36,40 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 
 @dataclass
+class TransactionCosts:
+    """Realistic transaction cost model.
+
+    Based on real-world costs for retail traders:
+    - Spread: 0.02-0.10% for liquid stocks, higher for less liquid
+    - Slippage: 0.01-0.05% depending on volume/urgency
+    - Commission: $0-$0.005/share depending on broker
+    """
+    spread_pct: float = 0.03  # 0.03% half-spread (0.06% round-trip)
+    slippage_pct: float = 0.02  # 0.02% average slippage per side
+    commission_pct: float = 0.01  # ~$0.01 per $100 traded
+
+    def cost_per_trade(self) -> float:
+        """Total round-trip cost as percentage."""
+        return (self.spread_pct + self.slippage_pct + self.commission_pct) * 2
+
+    def entry_slippage(self, price: float, direction: str) -> float:
+        """Apply entry slippage - worse fill on entry."""
+        slip_pct = (self.spread_pct + self.slippage_pct) / 100
+        if direction == "LONG":
+            return price * (1 + slip_pct)  # Pay more for longs
+        else:
+            return price * (1 - slip_pct)  # Receive less for shorts
+
+    def exit_slippage(self, price: float, direction: str) -> float:
+        """Apply exit slippage - worse fill on exit."""
+        slip_pct = (self.spread_pct + self.slippage_pct) / 100
+        if direction == "LONG":
+            return price * (1 - slip_pct)  # Receive less when selling
+        else:
+            return price * (1 + slip_pct)  # Pay more when covering
+
+
+@dataclass
 class Trade:
     """Record of a single trade"""
     entry_time: datetime
@@ -49,6 +83,8 @@ class Trade:
     score: float
     pnl: float = 0.0
     pnl_pct: float = 0.0
+    gross_pnl_pct: float = 0.0  # Before costs
+    cost_pct: float = 0.0  # Transaction costs
     exit_reason: str = ""  # TARGET, STOP, SIGNAL, TIME, TRAIL
     bars_held: int = 0
     high_water: float = 0.0  # Highest price (for longs) during trade
@@ -108,7 +144,9 @@ class SignalBacktester:
         allow_shorts: bool = True,
         trend_mode: bool = False,  # Trend-following mode: no fixed targets
         adaptive_sizing: bool = False,  # Scale position size with score
-        mtf_filter: bool = False  # Multi-timeframe confirmation
+        mtf_filter: bool = False,  # Multi-timeframe confirmation
+        realistic_costs: bool = True,  # Apply transaction costs
+        trail_activation_pct: float = 0.5  # Activate trailing at 0.5% profit (realistic)
     ):
         self.initial_capital = initial_capital
         self.position_size_pct = position_size_pct
@@ -118,6 +156,11 @@ class SignalBacktester:
         self.trend_mode = trend_mode
         self.adaptive_sizing = adaptive_sizing
         self.mtf_filter = mtf_filter
+        self.realistic_costs = realistic_costs
+        self.trail_activation_pct = trail_activation_pct / 100  # Convert to decimal
+
+        # Transaction costs model
+        self.costs = TransactionCosts()
 
         self.scorer = UnifiedSignalScorer()
         self._htf_data = None  # Cache for higher timeframe data
@@ -440,6 +483,11 @@ class SignalBacktester:
             print("Mode: TREND-FOLLOWING (no fixed targets, exit on momentum fade)")
         if self.mtf_filter:
             print("MTF Filter: ON (1h trend confirmation for signals)")
+        if self.realistic_costs:
+            print(f"Transaction costs: ON (spread:{self.costs.spread_pct:.2f}% + slip:{self.costs.slippage_pct:.2f}% + comm:{self.costs.commission_pct:.2f}% = {self.costs.cost_per_trade():.2f}% round-trip)")
+            print(f"Trailing stop activation: {self.trail_activation_pct*100:.1f}% profit")
+        else:
+            print("Transaction costs: OFF (unrealistic - for comparison only)")
 
         # OPTIMIZATION: Pre-calculate all indicators once for the entire dataset
         import pandas as pd
@@ -471,17 +519,17 @@ class SignalBacktester:
                 if current_trade.direction == "LONG":
                     if current_price > current_trade.high_water:
                         current_trade.high_water = current_price
-                        # Trail stop: once we're up 0.05%, trail at 50% of gains
+                        # Trail stop: activate at trail_activation_pct (default 0.5%)
                         profit_pct = (current_price - current_trade.entry_price) / current_trade.entry_price
-                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
-                            # Lock in 50% of the gain (tighter trail)
+                        if profit_pct > self.trail_activation_pct:
+                            # Lock in 50% of the gain
                             new_trailing = current_trade.entry_price + (current_price - current_trade.entry_price) * 0.5
                             current_trade.trailing_stop = max(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
                 else:  # SHORT
                     if current_price < current_trade.low_water or current_trade.low_water == 0:
                         current_trade.low_water = current_price
                         profit_pct = (current_trade.entry_price - current_price) / current_trade.entry_price
-                        if profit_pct > 0.0005:  # 0.05% profit - activate trailing early
+                        if profit_pct > self.trail_activation_pct:
                             new_trailing = current_trade.entry_price - (current_trade.entry_price - current_price) * 0.5
                             if current_trade.trailing_stop > 0:
                                 current_trade.trailing_stop = min(current_trade.trailing_stop, new_trailing, current_trade.stop_loss)
@@ -489,55 +537,70 @@ class SignalBacktester:
                                 current_trade.trailing_stop = min(new_trailing, current_trade.stop_loss)
 
                 # Check stop loss (initial or trailing)
+                # Note: Stops are hit at market price with slippage, not at exact stop level
                 if current_trade.direction == "LONG":
                     if current_price <= current_trade.stop_loss:
-                        current_trade.exit_price = current_trade.stop_loss
+                        # Stop triggered - exit with slippage (worse than stop level)
+                        raw_exit = current_trade.stop_loss
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "LONG") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "STOP"
                     elif current_trade.trailing_stop > 0 and current_price <= current_trade.trailing_stop:
-                        current_trade.exit_price = current_trade.trailing_stop
+                        raw_exit = current_trade.trailing_stop
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "LONG") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "TRAIL"
                     elif not self.trend_mode and current_price >= current_trade.target:
-                        current_trade.exit_price = current_trade.target
+                        raw_exit = current_trade.target
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "LONG") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "TARGET"
                     elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
-                        current_trade.exit_price = current_price
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "LONG") if self.realistic_costs else current_price
                         current_trade.exit_reason = "TIME"
-                    # Check for reversal signal - in trend mode, exit on weak reversal
                     elif signal.score < -self.score_threshold and self.allow_shorts:
-                        current_trade.exit_price = current_price
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "LONG") if self.realistic_costs else current_price
                         current_trade.exit_reason = "SIGNAL"
-                    elif self.trend_mode and signal.score < 0:  # Trend mode: exit when momentum fades
-                        current_trade.exit_price = current_price
+                    elif self.trend_mode and signal.score < 0:
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "LONG") if self.realistic_costs else current_price
                         current_trade.exit_reason = "MOMENTUM"
                 else:  # SHORT
                     if current_price >= current_trade.stop_loss:
-                        current_trade.exit_price = current_trade.stop_loss
+                        raw_exit = current_trade.stop_loss
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "SHORT") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "STOP"
                     elif current_trade.trailing_stop > 0 and current_price >= current_trade.trailing_stop:
-                        current_trade.exit_price = current_trade.trailing_stop
+                        raw_exit = current_trade.trailing_stop
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "SHORT") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "TRAIL"
                     elif not self.trend_mode and current_price <= current_trade.target:
-                        current_trade.exit_price = current_trade.target
+                        raw_exit = current_trade.target
+                        current_trade.exit_price = self.costs.exit_slippage(raw_exit, "SHORT") if self.realistic_costs else raw_exit
                         current_trade.exit_reason = "TARGET"
                     elif not self.trend_mode and current_trade.bars_held >= self.max_bars_held:
-                        current_trade.exit_price = current_price
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "SHORT") if self.realistic_costs else current_price
                         current_trade.exit_reason = "TIME"
-                    # Check for reversal signal - in trend mode, exit on weak reversal
                     elif signal.score > self.score_threshold:
-                        current_trade.exit_price = current_price
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "SHORT") if self.realistic_costs else current_price
                         current_trade.exit_reason = "SIGNAL"
-                    elif self.trend_mode and signal.score > 0:  # Trend mode: exit when momentum fades
-                        current_trade.exit_price = current_price
+                    elif self.trend_mode and signal.score > 0:
+                        current_trade.exit_price = self.costs.exit_slippage(current_price, "SHORT") if self.realistic_costs else current_price
                         current_trade.exit_reason = "MOMENTUM"
 
                 # Close trade if exit triggered
                 if current_trade.exit_price is not None:
                     current_trade.exit_time = datetime.now()
 
+                    # Calculate gross P&L (before costs)
                     if current_trade.direction == "LONG":
-                        current_trade.pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
+                        current_trade.gross_pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
                     else:
-                        current_trade.pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+                        current_trade.gross_pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+
+                    # Apply commission cost (slippage already in entry/exit prices)
+                    if self.realistic_costs:
+                        current_trade.cost_pct = self.costs.commission_pct * 2 / 100  # Round-trip commission
+                        current_trade.pnl_pct = current_trade.gross_pnl_pct - current_trade.cost_pct
+                    else:
+                        current_trade.cost_pct = 0
+                        current_trade.pnl_pct = current_trade.gross_pnl_pct
 
                     # Use adaptive sizing based on entry score
                     pos_size = self.get_position_size(current_trade.score)
@@ -555,48 +618,60 @@ class SignalBacktester:
                 if signal.score >= self.score_threshold and signal.entry_quality in ['EXCELLENT', 'GOOD']:
                     # Check MTF alignment if enabled
                     if self.signal_aligns_with_htf("LONG", bar_timestamp):
+                        # Apply entry slippage - pay more for longs
+                        entry_price = self.costs.entry_slippage(current_price, "LONG") if self.realistic_costs else current_price
                         current_trade = Trade(
                             entry_time=bar_timestamp,
                             exit_time=None,
                             symbol=symbol,
                             direction="LONG",
-                            entry_price=current_price,
+                            entry_price=entry_price,
                             exit_price=None,
                             stop_loss=signal.stop_loss,
                             target=signal.target,
                             score=signal.score,
-                            high_water=current_price,  # Initialize watermark
-                            low_water=current_price
+                            high_water=entry_price,  # Initialize watermark
+                            low_water=entry_price
                         )
                 elif signal.score <= -self.score_threshold and signal.entry_quality in ['EXCELLENT', 'GOOD'] and self.allow_shorts:
                     # Check MTF alignment if enabled
                     if self.signal_aligns_with_htf("SHORT", bar_timestamp):
+                        # Apply entry slippage - receive less for shorts
+                        entry_price = self.costs.entry_slippage(current_price, "SHORT") if self.realistic_costs else current_price
                         current_trade = Trade(
                             entry_time=bar_timestamp,
                             exit_time=None,
                             symbol=symbol,
                             direction="SHORT",
-                            entry_price=current_price,
+                            entry_price=entry_price,
                             exit_price=None,
                             stop_loss=signal.stop_loss,
                             target=signal.target,
                             score=signal.score,
-                            high_water=current_price,  # Initialize watermark
-                            low_water=current_price
+                            high_water=entry_price,  # Initialize watermark
+                            low_water=entry_price
                         )
 
             equity_curve.append(capital)
 
         # Close any remaining trade at last price
         if current_trade is not None:
-            current_trade.exit_price = close_prices[-1]
+            exit_price = self.costs.exit_slippage(close_prices[-1], current_trade.direction) if self.realistic_costs else close_prices[-1]
+            current_trade.exit_price = exit_price
             current_trade.exit_time = datetime.now()
             current_trade.exit_reason = "END"
 
             if current_trade.direction == "LONG":
-                current_trade.pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
+                current_trade.gross_pnl_pct = (current_trade.exit_price - current_trade.entry_price) / current_trade.entry_price
             else:
-                current_trade.pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+                current_trade.gross_pnl_pct = (current_trade.entry_price - current_trade.exit_price) / current_trade.entry_price
+
+            if self.realistic_costs:
+                current_trade.cost_pct = self.costs.commission_pct * 2 / 100
+                current_trade.pnl_pct = current_trade.gross_pnl_pct - current_trade.cost_pct
+            else:
+                current_trade.cost_pct = 0
+                current_trade.pnl_pct = current_trade.gross_pnl_pct
 
             position_value = capital * self.position_size_pct
             current_trade.pnl = position_value * current_trade.pnl_pct
@@ -946,6 +1021,17 @@ Examples:
         action='store_true',
         help='Enable multi-timeframe confirmation (1h trend filter for 5m signals). Improves win rate ~3-5%'
     )
+    parser.add_argument(
+        '--no-costs',
+        action='store_true',
+        help='Disable transaction costs (unrealistic - for comparison only)'
+    )
+    parser.add_argument(
+        '--trail-activation',
+        type=float,
+        default=0.5,
+        help='Trailing stop activation threshold in percent (default: 0.5%%)'
+    )
 
     args = parser.parse_args()
 
@@ -957,7 +1043,9 @@ Examples:
         allow_shorts=not args.no_shorts,
         trend_mode=args.trend_mode,
         adaptive_sizing=args.adaptive_sizing,
-        mtf_filter=args.mtf
+        mtf_filter=args.mtf,
+        realistic_costs=not args.no_costs,
+        trail_activation_pct=args.trail_activation
     )
 
     try:

@@ -485,15 +485,29 @@ def signal_aligns_with_htf(self, direction: str, timestamp) -> bool:
 
 ---
 
-## Asset Class Performance (Validated 2026-01-03)
+## Asset Class Performance (WITH REALISTIC COSTS - 2026-01-03)
 
-| Asset Class | Avg Alpha | Avg Win Rate | Best Symbols |
-|-------------|-----------|--------------|--------------|
-| BTC Miners | +18% | 76% | CLSK, MARA, RIOT |
-| Altcoins | +17% | 62% | LINK, AVAX, DOGE |
-| Inverse ETFs | +14% | 78% | SQQQ, TZA, SPXS |
-| Tech Volatile | +6% | 73% | PLTR, TSLA, SHOP |
-| Crypto | +10% | 65% | SOL, ETH, BTC |
+**CRITICAL: Previous results were inflated due to missing transaction costs!**
+
+With 0.12% round-trip costs (spread + slippage + commission), only 7 symbols remain profitable:
+
+| Asset Class | Avg Alpha | Avg Win Rate | Best Symbols | Notes |
+|-------------|-----------|--------------|--------------|-------|
+| Quantum | +16% | 63% | IONQ, RGTI, QUBT, ARQQ | ONLY group consistently profitable |
+| BTC Miners | +9% | 61% | CLSK, RIOT, MARA | Marginal profitability |
+
+**UNPROFITABLE WITH COSTS (REMOVED):**
+
+| Asset Class | Actual Alpha | Why Failed |
+|-------------|--------------|------------|
+| Crypto (BTC, ETH, SOL) | -7% to -15% | Too many trades, costs compound |
+| ETFs (SPY, QQQ, TQQQ) | -6% to -7% | Low volatility, spreads eat edge |
+| Tech (TSLA, PLTR) | -1% to -10% | Insufficient edge over costs |
+| Inverse ETFs (SQQQ) | +8% but PF<1.0 | Positive alpha but net losing |
+
+**Key Lesson:** Only trade assets with:
+- High enough volatility (>2% daily moves)
+- Enough edge to overcome 0.12% per trade
 
 ---
 
