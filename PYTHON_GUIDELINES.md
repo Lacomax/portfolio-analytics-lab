@@ -372,4 +372,213 @@ This trading bot project has additional considerations:
 
 ---
 
+## Polars Migration Guide
+
+As of v2.55.0, this project is migrating from Pandas to Polars for performance. Follow these patterns:
+
+### Converting from yfinance/Pandas
+
+```python
+import polars as pl
+import yfinance as yf
+
+# Fetch data (returns Pandas DataFrame)
+pdf = yf.Ticker(symbol).history(period="30d", interval="5m")
+
+# CRITICAL: Preserve timestamps when converting to Polars
+df = pl.DataFrame({
+    'timestamp': pdf.index.to_pydatetime(),  # Preserve datetime objects
+    'open': pdf['Open'].values,
+    'high': pdf['High'].values,
+    'low': pdf['Low'].values,
+    'close': pdf['Close'].values,
+    'volume': pdf['Volume'].values,
+})
+```
+
+### Type Conversion Gotchas
+
+Polars is strict about types. Always convert explicitly:
+
+```python
+# BAD: May fail with mixed Int64/Float64
+equity_curve = [100000, 100500.0, 101000]
+
+# GOOD: Explicit conversion
+equity_floats = [float(x) for x in equity_curve]
+df = pl.DataFrame({'equity': equity_floats})
+```
+
+### Efficient Vectorized Operations
+
+```python
+# Use lazy evaluation for complex queries
+result = (
+    df.lazy()
+    .filter(pl.col('score') > 25)
+    .with_columns([
+        (pl.col('close') / pl.col('open') - 1).alias('return'),
+        pl.col('volume').rolling_mean(20).alias('avg_volume'),
+    ])
+    .collect()
+)
+
+# RSI calculation - vectorized
+delta = df['close'].diff()
+gain = pl.when(delta > 0).then(delta).otherwise(0)
+loss = pl.when(delta < 0).then(-delta).otherwise(0)
+```
+
+---
+
+## Backtesting Patterns (Validated)
+
+### Optimal Settings Discovered
+
+From 62+ symbol backtests across 6 asset classes:
+
+```yaml
+# Validated optimal parameters
+position_size_pct: 0.30          # 30% beats buy-and-hold
+score_threshold: 25              # Sweet spot for max alpha
+interval: "5m"                   # Best balance of trades/quality
+trail_stop_activation: 0.0005    # 0.05% activation
+trail_lock_pct: 0.50             # Lock 50% of gains
+adaptive_sizing: true            # 1.5x at 40+, 2x at 60+
+max_bars_held: 20                # ~100 min max hold on 5m
+```
+
+### Adaptive Position Sizing
+
+```python
+def calculate_position_size(self, score: float) -> float:
+    """Adaptive sizing based on signal strength."""
+    if not self.adaptive_sizing:
+        return self.position_size_pct
+
+    # Validated multipliers
+    if abs(score) >= 60:
+        return self.position_size_pct * 2.0
+    elif abs(score) >= 40:
+        return self.position_size_pct * 1.5
+    return self.position_size_pct
+```
+
+### Multi-Timeframe Filter
+
+Using 1h trend to filter 5m signals improves:
+- Win rate: +4.9%
+- Profit factor: +13%
+
+```python
+def signal_aligns_with_htf(self, direction: str, timestamp) -> bool:
+    """Check if signal aligns with higher timeframe trend."""
+    htf_trend = self.get_htf_trend(timestamp)
+
+    if direction == "LONG" and htf_trend == "BULLISH":
+        return True
+    elif direction == "SHORT" and htf_trend == "BEARISH":
+        return True
+
+    return False  # Filter counter-trend trades
+```
+
+---
+
+## Asset Class Performance (Validated 2026-01-03)
+
+| Asset Class | Avg Alpha | Avg Win Rate | Best Symbols |
+|-------------|-----------|--------------|--------------|
+| BTC Miners | +18% | 76% | CLSK, MARA, RIOT |
+| Altcoins | +17% | 62% | LINK, AVAX, DOGE |
+| Inverse ETFs | +14% | 78% | SQQQ, TZA, SPXS |
+| Tech Volatile | +6% | 73% | PLTR, TSLA, SHOP |
+| Crypto | +10% | 65% | SOL, ETH, BTC |
+
+---
+
+## pytest-asyncio Configuration
+
+Required for async tests in this project:
+
+```toml
+# pyproject.toml
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+```
+
+Example async test:
+
+```python
+import pytest
+
+@pytest.mark.asyncio
+async def test_mcp_tool_execution():
+    """Test MCP server tool execution."""
+    server = TradingMCPServer()
+    result = await server.get_live_signal(symbol="SPY")
+    assert 'score' in result
+```
+
+---
+
+## CLI Tool Pattern
+
+All CLI tools should follow this structure:
+
+```python
+#!/usr/bin/env python3
+"""
+Tool Description
+================
+Brief description.
+
+Usage:
+    python tool.py                # Default action
+    python tool.py SYMBOL         # With argument
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+def main():
+    parser = argparse.ArgumentParser(description="Description")
+    parser.add_argument('symbols', nargs='*')
+    parser.add_argument('--all', '-a', action='store_true')
+
+    args = parser.parse_args()
+
+    try:
+        result = process(args)
+        print_results(result)
+    except KeyboardInterrupt:
+        print("\nInterrupted.")
+        sys.exit(0)
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Common Pitfalls to Avoid
+
+1. **DataFrame Index Mismatch**: Always reset index or use integer indexing after fetching from yfinance
+2. **Mixed Types in Polars**: Convert all values explicitly before creating DataFrames
+3. **Missing pytest-asyncio**: Add `asyncio_mode = "auto"` to pyproject.toml
+4. **Caching Mutable Data**: Return `.clone()` not the original when caching DataFrames
+5. **Silent API Failures**: Always check for empty responses from market data APIs
+6. **Wrong Method Names**: Use `get_intraday_data()` not `fetch()` on LiveMarketFetcher
+
+---
+
+*Last updated: 2026-01-03*
+*Based on 62+ symbols backtested across 6+ asset classes*
+
+---
+
 **Remember:** Prioritize clarity and maintainability over cleverness.
