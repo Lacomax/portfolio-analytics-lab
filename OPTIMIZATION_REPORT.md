@@ -115,6 +115,28 @@ Testing showed longer holds:
 - Hurt BTC miners (MARA became unprofitable)
 - Keep default 20 bars for consistency
 
+## Symbol Correlations
+
+Analyzed 60-day daily return correlations:
+
+| Symbol | RGTI | QUBT | BITF | RIOT |
+|--------|------|------|------|------|
+| RGTI | 1.00 | 0.88 | 0.66 | 0.52 |
+| QUBT | 0.88 | 1.00 | 0.63 | 0.57 |
+| BITF | 0.66 | 0.63 | 1.00 | 0.72 |
+| RIOT | 0.52 | 0.57 | 0.72 | 1.00 |
+
+**Key Insights:**
+- **RGTI <-> QUBT: 0.88** - Extremely high! Never hold both simultaneously
+- **BITF <-> RIOT: 0.72** - High correlation, avoid holding both
+- **Quantum <-> Miners: 0.52-0.66** - Moderate, provides diversification
+
+**Portfolio Construction Recommendations:**
+1. Max 1 position per category (quantum OR miners)
+2. If holding 2 positions: 1 quantum + 1 miner (e.g., IONQ + BITF)
+3. Best pairs: IONQ+BITF (0.66 correlation), RIOT+RGTI (0.52 correlation)
+4. Worst pairs: RGTI+QUBT (0.88), BITF+RIOT (0.72)
+
 ## Risk Considerations
 
 1. **Trail activation 0.25% may trigger on bid-ask spread**
