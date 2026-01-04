@@ -80,6 +80,7 @@ MEGA_ELITE = {
     'BLNK': 'SHORT_ONLY',  # Blink Charging (100% WR OOS!)
     'UPST': 'SHORT_ONLY',  # Upstart (100% WR OOS!) - Fintech
     'CHPT': 'SHORT_ONLY',  # ChargePoint (100% WR OOS!) - EV Charging
+    'LCID': 'SHORT_ONLY',  # Lucid Motors (90% WR, PF 15.08 OOS!) - EV SPAC
 }
 
 # QUBT only - for maximum safety
