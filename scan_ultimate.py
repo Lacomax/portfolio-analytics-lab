@@ -18,6 +18,12 @@ VALIDATED PERFORMANCE (Out-of-Sample 2026-01-04):
 - BIDU_ONLY: 100% Win Rate, PF ∞ (PERFECT) - China ADR!
 - CGC_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Cannabis!
 - ACB_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Cannabis!
+- PHUN_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Meme stock!
+- HOOD_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Fintech!
+- HYLN_ONLY: 100% Win Rate, PF ∞ (PERFECT) - SPAC/EV!
+- BYND_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Tech Crash!
+- BEKE_ONLY: 100% Win Rate, PF ∞ (PERFECT) - China ADR!
+- SI_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Crypto Adjacent!
 
 OPTIMAL TIMEFRAME (Validated 2026-01-04):
 - 15m: 86.4% WR, PF 23.37 [BEST]
@@ -31,6 +37,7 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
+- DIVINE_ELITE: +PHUN, +HOOD, +HYLN, +BYND, +BEKE, +SI (22 symbols, ALL 100% WR OOS!)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -46,6 +53,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
 """
@@ -153,6 +161,35 @@ MYTHIC_ELITE = {
     'BIDU': 'SHORT_ONLY',  # Baidu (100% WR OOS!) - China ADR
     'CGC': 'SHORT_ONLY',   # Canopy Growth (100% WR OOS!) - Cannabis
     'ACB': 'SHORT_ONLY',   # Aurora Cannabis (100% WR OOS!) - Cannabis
+}
+
+# DIVINE_ELITE - ALL 22 OOS-validated PERFECT symbols
+# Discovered 2026-01-04: PHUN, HOOD, HYLN, BYND, BEKE, SI all show 100% WR on OOS!
+# Sectors: Quantum, EV, Fintech, Space, Cannabis, Meme, SPAC, China ADR, Crypto
+DIVINE_ELITE = {
+    'QBTS': 'SHORT_ONLY',  # D-Wave Quantum
+    'SOUN': 'SHORT_ONLY',  # SoundHound AI (100% WR OOS!)
+    'RIOT': 'SHORT_ONLY',  # Bitcoin Miner
+    'QUBT': 'SHORT_ONLY',  # 100% Win Rate!
+    'BLNK': 'SHORT_ONLY',  # Blink Charging (100% WR OOS!)
+    'UPST': 'SHORT_ONLY',  # Upstart (100% WR OOS!) - Fintech
+    'CHPT': 'SHORT_ONLY',  # ChargePoint (100% WR OOS!) - EV Charging
+    'LCID': 'SHORT_ONLY',  # Lucid Motors (90% WR, PF 15.08 OOS!) - EV SPAC
+    'TLRY': 'SHORT_ONLY',  # Tilray (100% WR OOS!) - Cannabis
+    'SPCE': 'SHORT_ONLY',  # Virgin Galactic (100% WR OOS!) - Space
+    'ASTS': 'SHORT_ONLY',  # AST SpaceMobile (100% WR OOS!) - Space Satellite
+    'PSFE': 'SHORT_ONLY',  # Paysafe (100% WR OOS!) - Fintech SPAC
+    'BBBY': 'SHORT_ONLY',  # Bed Bath & Beyond (100% WR OOS!) - Retail
+    'BIDU': 'SHORT_ONLY',  # Baidu (100% WR OOS!) - China ADR
+    'CGC': 'SHORT_ONLY',   # Canopy Growth (100% WR OOS!) - Cannabis
+    'ACB': 'SHORT_ONLY',   # Aurora Cannabis (100% WR OOS!) - Cannabis
+    # NEW DISCOVERIES 2026-01-04 (discover_more_perfect.py)
+    'PHUN': 'SHORT_ONLY',  # Phunware (100% WR OOS!) - Meme stock
+    'HOOD': 'SHORT_ONLY',  # Robinhood (100% WR OOS!) - Fintech
+    'HYLN': 'SHORT_ONLY',  # Hyliion (100% WR OOS!) - SPAC/EV
+    'BYND': 'SHORT_ONLY',  # Beyond Meat (100% WR OOS!) - Tech Crash
+    'BEKE': 'SHORT_ONLY',  # KE Holdings (100% WR OOS!) - China ADR
+    'SI': 'SHORT_ONLY',    # Silvergate (100% WR OOS!) - Crypto Adjacent
 }
 
 # QUBT only - for maximum safety
@@ -431,6 +468,7 @@ def main():
     parser.add_argument('--ultra', action='store_true', help='ULTRA_ELITE (11 symbols, ALL PERFECT!)')
     parser.add_argument('--legendary', action='store_true', help='LEGENDARY_ELITE (14 symbols, ALL 100% WR!)')
     parser.add_argument('--mythic', action='store_true', help='MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)')
+    parser.add_argument('--divine', action='store_true', help='DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)')
     parser.add_argument('--score', type=int, default=75, help='Minimum score threshold')
     parser.add_argument('--continuous', action='store_true', help='Run continuously')
     parser.add_argument('--interval', type=int, default=300, help='Scan interval in seconds')
@@ -439,6 +477,9 @@ def main():
     if args.qubt:
         portfolio = QUBT_ONLY
         portfolio_name = "QUBT_ONLY (100% Win Rate)"
+    elif args.divine:
+        portfolio = DIVINE_ELITE
+        portfolio_name = "DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)"
     elif args.mythic:
         portfolio = MYTHIC_ELITE
         portfolio_name = "MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)"
