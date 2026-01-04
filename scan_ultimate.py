@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 77 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, ETFs, etc.
-- SOVEREIGN_ELITE: 20 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 82 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, ETFs, Utilities, Telecom
+- SOVEREIGN_ELITE: 23 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (77 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (82 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -260,6 +260,12 @@ DIVINE_ELITE = {
     'YINN': 'SHORT_ONLY',  # Direxion China Bull 3x (100% WR OOS!) - China Leveraged
     'YANG': 'SHORT_ONLY',  # Direxion China Bear 3x (100% WR OOS!) - China Inverse
     'EDZ': 'SHORT_ONLY',   # Direxion EM Bear 3x (100% WR OOS!) - EM Inverse
+    # NEW DISCOVERIES 2026-01-04 (discover_utilities_telecom.py) - 5 MORE PERFECT!
+    'NEE': 'SHORT_ONLY',   # NextEra Energy (100% WR OOS!) - Electric Utility
+    'SRE': 'SHORT_ONLY',   # Sempra Energy (100% WR OOS!) - Gas Utility
+    'CMS': 'SHORT_ONLY',   # CMS Energy (100% WR OOS!) - Multi-Utility
+    'TMUS': 'SHORT_ONLY',  # T-Mobile (100% WR OOS!) - Major Telecom
+    'CMCSA': 'SHORT_ONLY', # Comcast (100% WR OOS!) - Cable/Streaming
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -291,6 +297,10 @@ SOVEREIGN_ELITE = {
     'UCO': 'SHORT_ONLY',   # ProShares Ultra Crude Oil (PF 23.94, 73% WR OOS) - Oil Leveraged
     'UNG': 'SHORT_ONLY',   # United States Natural Gas (PF 10.76, 78% WR OOS) - Nat Gas
     'KOLD': 'SHORT_ONLY',  # ProShares UltraShort Nat Gas (PF 10.61, 80% WR OOS) - Nat Gas Inverse
+    # NEW DISCOVERIES 2026-01-04 (discover_utilities_telecom.py) - 3 MORE EXCELLENT!
+    'SO': 'SHORT_ONLY',    # Southern Company (PF 39.79, 75% WR OOS) - Electric Utility
+    'OGS': 'SHORT_ONLY',   # ONE Gas (PF 9.07, 75% WR OOS) - Gas Utility
+    'T': 'SHORT_ONLY',     # AT&T (PF 22.72, 86% WR OOS) - Major Telecom
 }
 
 # QUBT only - for maximum safety
