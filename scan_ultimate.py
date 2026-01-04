@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 67 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, etc.
-- SOVEREIGN_ELITE: 16 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 77 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, ETFs, etc.
+- SOVEREIGN_ELITE: 20 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (67 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (77 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -249,6 +249,17 @@ DIVINE_ELITE = {
     'CCI': 'SHORT_ONLY',   # Crown Castle (100% WR OOS!) - Data Center REIT
     'DOC': 'SHORT_ONLY',   # Physicians Realty (100% WR OOS!) - Specialty REIT
     'CLF': 'SHORT_ONLY',   # Cleveland-Cliffs (100% WR OOS!) - Steel
+    # NEW DISCOVERIES 2026-01-04 (discover_etfs.py) - 10 MORE PERFECT!
+    'FNGU': 'SHORT_ONLY',  # MicroSectors FANG+ 3x (100% WR OOS!) - Tech Leveraged
+    'SQQQ': 'SHORT_ONLY',  # ProShares UltraPro Short QQQ (100% WR OOS!) - Inverse Tech
+    'SOXS': 'SHORT_ONLY',  # Direxion Semi Bear 3x (100% WR OOS!) - Inverse Semis
+    'CURE': 'SHORT_ONLY',  # Direxion Healthcare Bull 3x (100% WR OOS!) - Healthcare Leveraged
+    'NAIL': 'SHORT_ONLY',  # Direxion Homebuilders Bull 3x (100% WR OOS!) - Housing Leveraged
+    'DRIP': 'SHORT_ONLY',  # Direxion Oil & Gas Bear 2x (100% WR OOS!) - Energy Inverse
+    'BOIL': 'SHORT_ONLY',  # ProShares Ultra Natural Gas (100% WR OOS!) - Nat Gas Leveraged
+    'YINN': 'SHORT_ONLY',  # Direxion China Bull 3x (100% WR OOS!) - China Leveraged
+    'YANG': 'SHORT_ONLY',  # Direxion China Bear 3x (100% WR OOS!) - China Inverse
+    'EDZ': 'SHORT_ONLY',   # Direxion EM Bear 3x (100% WR OOS!) - EM Inverse
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -275,6 +286,11 @@ SOVEREIGN_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_reits_materials.py) - 2 MORE EXCELLENT!
     'MPW': 'SHORT_ONLY',   # Medical Properties Trust (PF 984.80, 88% WR OOS) - REIT (HIGHEST PF EVER!)
     'LYB': 'SHORT_ONLY',   # LyondellBasell (PF 5.55, 67% WR OOS) - Chemicals
+    # NEW DISCOVERIES 2026-01-04 (discover_etfs.py) - 4 MORE EXCELLENT!
+    'TECL': 'SHORT_ONLY',  # Direxion Tech Bull 3x (PF varies, high WR OOS) - Tech Leveraged
+    'UCO': 'SHORT_ONLY',   # ProShares Ultra Crude Oil (PF 23.94, 73% WR OOS) - Oil Leveraged
+    'UNG': 'SHORT_ONLY',   # United States Natural Gas (PF 10.76, 78% WR OOS) - Nat Gas
+    'KOLD': 'SHORT_ONLY',  # ProShares UltraShort Nat Gas (PF 10.61, 80% WR OOS) - Nat Gas Inverse
 }
 
 # QUBT only - for maximum safety
