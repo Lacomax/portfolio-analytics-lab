@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 204 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 46 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 216 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 48 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -415,6 +415,22 @@ DIVINE_ELITE = {
     'ALIT': 'SHORT_ONLY',  # Alight Inc (100% WR OOS!) - Fiber Networks
     'REXR': 'SHORT_ONLY',  # Rexford Industrial (100% WR OOS!) - Industrial REIT
     'TRNO': 'SHORT_ONLY',  # Terreno Realty (100% WR OOS!) - Industrial REIT
+    # NEW DISCOVERIES 2026-01-04 (discover_aerospace_defense.py) - 2 MORE PERFECT!
+    'ASTC': 'SHORT_ONLY',  # Astrotech (100% WR OOS!) - Aircraft/Space
+    'ATRO': 'SHORT_ONLY',  # Astronics (100% WR OOS!) - Aircraft Equipment
+    # NEW DISCOVERIES 2026-01-04 (discover_gaming_casinos.py) - 1 MORE PERFECT!
+    'ONEW': 'SHORT_ONLY',  # OneWater Marine (100% WR OOS!) - Cruise Gaming
+    # NEW DISCOVERIES 2026-01-04 (discover_restaurants.py) - 5 MORE PERFECT!
+    'CBRL': 'SHORT_ONLY',  # Cracker Barrel (100% WR OOS!) - Casual Dining
+    'FAT': 'SHORT_ONLY',   # FAT Brands (100% WR OOS!) - Fast Casual/Chicken
+    'LKNCY': 'SHORT_ONLY', # Luckin Coffee (100% WR OOS!) - Coffee/Beverages
+    'BRCC': 'SHORT_ONLY',  # Black Rifle Coffee (100% WR OOS!) - Coffee/Beverages
+    'FRSH': 'SHORT_ONLY',  # Freshpet (100% WR OOS!) - Pizza/Pet Food
+    # NEW DISCOVERIES 2026-01-04 (discover_chemicals_packaging.py) - 4 MORE PERFECT!
+    'ECL': 'SHORT_ONLY',   # Ecolab (100% WR OOS!) - Specialty Chemicals
+    'HNRG': 'SHORT_ONLY',  # Hallador Energy (100% WR OOS!) - Plastics/Energy
+    'MERC': 'SHORT_ONLY',  # Mercer International (100% WR OOS!) - Paper/Pulp
+    'AXL': 'SHORT_ONLY',   # American Axle (100% WR OOS!) - Coatings/Auto Parts
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -489,6 +505,10 @@ SOVEREIGN_ELITE = {
     'MBLY': 'SHORT_ONLY',  # Mobileye (PF 54.17, 83% WR OOS) - Auto Tech/ADAS
     # NEW DISCOVERIES 2026-01-04 (discover_data_centers.py) - 1 MORE EXCELLENT!
     'JBGS': 'SHORT_ONLY',  # JBG Smith (PF 18.89, 50% WR OOS) - Self Storage REIT
+    # NEW DISCOVERIES 2026-01-04 (discover_aerospace_defense.py) - 1 MORE EXCELLENT!
+    'MNTS': 'SHORT_ONLY',  # Momentus (PF 5.40, 83% WR OOS) - Space
+    # NEW DISCOVERIES 2026-01-04 (discover_chemicals_packaging.py) - 1 MORE EXCELLENT!
+    'CC': 'SHORT_ONLY',    # Chemours (PF 9.22, 88% WR OOS) - Plastics
 }
 
 # QUBT only - for maximum safety
