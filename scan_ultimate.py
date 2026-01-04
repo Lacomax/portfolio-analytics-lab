@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 135 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 35 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 141 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 39 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -329,6 +329,14 @@ DIVINE_ELITE = {
     'CPRI': 'SHORT_ONLY',  # Capri Holdings (100% WR OOS!) - Luxury
     'DKS': 'SHORT_ONLY',   # Dick's Sporting Goods (100% WR OOS!) - Sporting
     'SPWH': 'SHORT_ONLY',  # Sportsman's Warehouse (100% WR OOS!) - Outdoor
+    # NEW DISCOVERIES 2026-01-04 (discover_machinery_industrial.py) - 3 MORE PERFECT!
+    'CW': 'SHORT_ONLY',    # Curtiss-Wright (100% WR OOS!) - Pumps/Valves
+    'HY': 'SHORT_ONLY',    # Hyster-Yale (100% WR OOS!) - Material Handling
+    'SEE': 'SHORT_ONLY',   # Sealed Air (100% WR OOS!) - Packaging
+    # NEW DISCOVERIES 2026-01-04 (discover_agriculture_water.py) - 3 MORE PERFECT!
+    'ICL': 'SHORT_ONLY',   # ICL Group (100% WR OOS!) - Fertilizers
+    'SMG': 'SHORT_ONLY',   # Scotts Miracle-Gro (100% WR OOS!) - Seeds/AgChem
+    'TWI': 'SHORT_ONLY',   # Titan International (100% WR OOS!) - Farm Equipment
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -383,6 +391,12 @@ SOVEREIGN_ELITE = {
     'NGVC': 'SHORT_ONLY',  # Natural Grocers (PF 5.23, 89% WR OOS) - Grocery
     # NEW DISCOVERIES 2026-01-04 (discover_specialty_retail.py) - 1 MORE EXCELLENT!
     'PVH': 'SHORT_ONLY',   # PVH Corp (PF 5.92, 80% WR OOS) - Apparel
+    # NEW DISCOVERIES 2026-01-04 (discover_machinery_industrial.py) - 1 MORE EXCELLENT!
+    'ITT': 'SHORT_ONLY',   # ITT Inc (PF 5.72, 57% WR OOS) - Pumps/Valves
+    # NEW DISCOVERIES 2026-01-04 (discover_agriculture_water.py) - 3 MORE EXCELLENT!
+    'MOS': 'SHORT_ONLY',   # Mosaic Company (PF 54.01, 75% WR OOS) - Fertilizers
+    'AVD': 'SHORT_ONLY',   # American Vanguard (PF 5.59, 67% WR OOS) - AgChem
+    'ELAN': 'SHORT_ONLY',  # Elanco Animal Health (PF 7.56, 80% WR OOS) - Animal Health
 }
 
 # QUBT only - for maximum safety
