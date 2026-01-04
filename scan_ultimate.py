@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 103 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 29 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 107 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 30 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (103 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (107 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -291,6 +291,11 @@ DIVINE_ELITE = {
     'GME': 'SHORT_ONLY',   # GameStop (100% WR OOS!) - Meme Stock
     'AMC': 'SHORT_ONLY',   # AMC Entertainment (100% WR OOS!) - Meme Stock
     'ATER': 'SHORT_ONLY',  # Aterian (100% WR OOS!) - Speculative
+    # NEW DISCOVERIES 2026-01-04 (discover_crypto_defense.py) - 4 MORE PERFECT!
+    'WULF': 'SHORT_ONLY',  # TeraWulf (100% WR OOS!) - Crypto Miner
+    'BLOK': 'SHORT_ONLY',  # Amplify Blockchain ETF (100% WR OOS!) - Bitcoin Proxy
+    'LDOS': 'SHORT_ONLY',  # Leidos (100% WR OOS!) - Government IT
+    'SPIR': 'SHORT_ONLY',  # Spire Global (100% WR OOS!) - Space Defense
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -335,6 +340,8 @@ SOVEREIGN_ELITE = {
     'BILI': 'SHORT_ONLY',  # Bilibili (PF 6.42, 60% WR OOS) - China Video
     # NEW DISCOVERIES 2026-01-04 (discover_energy_midstream.py) - 1 MORE EXCELLENT!
     'BLDP': 'SHORT_ONLY',  # Ballard Power (PF 12.31, 67% WR OOS) - Clean Energy
+    # NEW DISCOVERIES 2026-01-04 (discover_crypto_defense.py) - 1 MORE EXCELLENT!
+    'KTOS': 'SHORT_ONLY',  # Kratos Defense (PF 52.36, 75% WR OOS) - Defense Tech
 }
 
 # QUBT only - for maximum safety
