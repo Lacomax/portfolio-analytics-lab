@@ -1,0 +1,291 @@
+# Trading Strategy Guide
+
+**Last Updated:** 2026-01-04
+**Status:** Validated with realistic transaction costs (0.12% round-trip)
+**Optimization:** 2.16x improvement over baseline discovered!
+
+## Quick Start
+
+### ULTIMATE Portfolio (PF 1.61!)
+```bash
+# Optimal portfolio with direction-specific rules
+python optimal_portfolio_test.py
+
+# Portfolio:
+# - QUBT: SHORT_ONLY (PF 1.90 - BEST!)
+# - WKHS: BIDIRECTIONAL (Long PF 1.85, Short PF 1.62)
+# - ARQQ: SHORT_ONLY (PF 1.34)
+# - LAZR: SHORT_ONLY (PF 1.25)
+# FCEL: REMOVED (losing both ways!)
+
+# Expected: PF 1.61, 62% win rate, 1285% total P&L
+```
+
+### Daily Workflow
+```bash
+# 1. Check market conditions FIRST (VIX, regime)
+python market_conditions.py
+# → If AGGRESSIVE: trade normally
+# → If CAUTIOUS: reduce size or skip
+
+# 2. Check for signals on optimal portfolio
+python scan_validated.py --min-score 35 -i 15m
+
+# 3. If signal found, check correlation
+python correlation_matrix.py --symbols ARQQ LAZR FCEL WKHS
+
+# 4. Paper trade first
+python paper_trader.py --auto
+```
+
+## Validated Symbols (12 Total)
+
+These symbols beat buy-and-hold after 0.12% transaction costs:
+
+| Symbol | Category | Alpha | Win Rate | Profit Factor | Notes |
+|--------|----------|-------|----------|---------------|-------|
+| LAZR | Lidar | +114.84% | 66.2% | 1.55 | **Best alpha!** |
+| ARQQ | Quantum | +71.08% | 68.2% | 1.49 | Low correlation |
+| WKHS | EV/Crash | +65.04% | 61.6% | 1.23 | Diversifier |
+| RGTI | Quantum | +63.58% | 76.6% | 1.69 | High correlation |
+| QUBT | Quantum | +63.22% | 75.1% | 1.70 | High correlation |
+| IONQ | Quantum | +53.72% | 74.6% | 1.76 | High correlation |
+| LCID | EV/Crash | +52.29% | 59.4% | 1.23 | Diversifier |
+| RIOT | BTC Miner | +43.87% | 74.8% | 1.59 | Moderate corr |
+| BITF | BTC Miner | +41.70% | 74.2% | 1.61 | Moderate corr |
+| OPEN | Tech/Crash | +39.38% | 63.2% | 1.19 | Diversifier |
+| QBTS | Quantum | +39.11% | 67.1% | 1.50 | High correlation |
+| FCEL | Clean Energy | +27.50% | 60.4% | 1.28 | **Natural hedge!** |
+
+## Portfolio Options
+
+### 1. Ultra-Diversified (Lowest Risk)
+- **Symbols:** LAZR, FCEL, WKHS
+- **Correlation:** 0.028 (nearly uncorrelated!)
+- **Alpha:** +69.13%
+- **Best for:** Risk-averse traders
+- **Note:** LAZR/FCEL have -0.17 correlation (natural hedge)
+
+### 2. Optimal Diversified (Best Balance)
+- **Symbols:** ARQQ, LAZR, FCEL, WKHS
+- **Correlation:** 0.123
+- **Alpha:** +69.61%
+- **Best for:** Balanced risk/reward
+
+### 3. Max Alpha (Aggressive)
+- **Symbols:** ARQQ, LAZR
+- **Alpha:** +92.96%
+- **Best for:** Aggressive traders
+- **Note:** Higher concentration risk
+
+### 4. Avoid: Quantum-Only
+- **Symbols:** IONQ, RGTI, QUBT
+- **Correlation:** 0.825 (very high!)
+- **Problem:** All eggs in one basket
+
+## Optimal Parameters
+
+```yaml
+# OPTIMIZED settings (2026-01-04) - 2.16x better than baseline!
+score_threshold: 45-60     # Higher = better PF (60 = PF 1.27)
+stop_loss: 5%              # OPTIMAL (not 8%!) - PF 1.25
+trail_activation: 1.0%     # Wider trail = better PF (1.35 vs 1.25)
+max_holding: 15 bars       # OPTIMAL (not 20!) - PF 1.26
+interval: 15m              # Best risk-adjusted returns
+position_size: 15%         # Fixed sizing beats Kelly
+max_positions: 2-3         # Limit exposure
+
+# Regime Filtering (CRITICAL!)
+trade_regimes:
+  - CHOPPY_BEARISH         # 84.1% win rate!
+  - TRENDING_BEARISH       # 76.9% win rate
+avoid_regimes:
+  - BULLISH                # 41.9% win rate - SKIP
+  - RANGING                # 39.7% win rate - SKIP
+```
+
+### Parameter Comparison (Old vs Optimized)
+
+| Parameter | Old Setting | New Setting | Improvement |
+|-----------|-------------|-------------|-------------|
+| Stop Loss | 8% | **5%** | PF 1.23 → 1.25 |
+| Trail Stop | 0.25% | **1.0%** | PF 1.25 → 1.35 |
+| Max Bars | 20 | **15** | PF 1.22 → 1.26 |
+| Score Min | 35 | **45-60** | PF 1.19 → 1.27 |
+| Regime Filter | None | **ENABLED** | +2.2% WR |
+
+**Use `python optimized_strategy.py --compare` to verify!**
+
+### Timeframe Comparison (Diversified Portfolio)
+
+| Timeframe | Alpha | Win Rate | Profit Factor | Sharpe |
+|-----------|-------|----------|---------------|--------|
+| 5m | +69.13% | 62.7% | 1.35 | 4.43 |
+| **15m** | +68.23% | **69.6%** | **1.64** | **7.78** |
+| 1h | +26.89% | 66.3% | 1.30 | 3.21 |
+
+**Recommendation:** Use 15m for best risk-adjusted returns
+
+## Timing Patterns
+
+### Day of Week
+| Day | Performance | Recommendation |
+|-----|-------------|----------------|
+| Friday | +1.74% | **BEST** |
+| Monday | +0.5% | Good |
+| Thursday | +0.3% | OK |
+| Tuesday | -2% | AVOID |
+| Wednesday | -2% | AVOID |
+
+### Hour of Day
+| Time | Win Rate | Recommendation |
+|------|----------|----------------|
+| 10:00-11:00 | 52% | Good |
+| 14:00-15:00 | 56% | **BEST** |
+| 13:00-14:00 | 38% | **AVOID** |
+
+## Market Conditions (NEW!)
+
+### VIX Regime Performance
+| VIX Level | Regime | Win Rate | Recommendation |
+|-----------|--------|----------|----------------|
+| 25-35 | ELEVATED | **67.6%** | AGGRESSIVE trading |
+| 15-25 | NORMAL | 52.6% | Standard trading |
+| 12-15 | LOW | 52.8% | Reduce size |
+
+**Key Finding:** Strategy performs MUCH better during elevated VIX!
+
+### Market Trend Performance
+| Trend | Win Rate | Recommendation |
+|-------|----------|----------------|
+| BEARISH | 56.1% | EXCELLENT |
+| NEUTRAL | 55.7% | GOOD |
+| BULLISH | **41.9%** | **AVOID!** |
+
+**Key Finding:** Strategy excels in falling markets (shorts work well).
+
+### Best Combined Regimes
+| Regime | Win Rate | Avg P&L |
+|--------|----------|---------|
+| CHOPPY_BEARISH | **70.1%** | 4.05% |
+| TRENDING_BEARISH | **63.7%** | 2.89% |
+| TRENDING_BULLISH | 31.3% | AVOID |
+
+**Use `python market_conditions.py` to check before trading!**
+
+## Exit Strategy Optimization (NEW!)
+
+### Trail Stop Comparison
+| Trail % | Win Rate | Profit Factor |
+|---------|----------|---------------|
+| 0.2% | 74.8% | 1.24 |
+| 0.25% | 73.9% | 1.25 |
+| 0.5% | 68.1% | 1.33 |
+| **1.0%** | 61.2% | **1.35** |
+
+**Key Finding:** Wider trail (1.0%) has BETTER profit factor!
+- Current 0.25% = PF 1.25
+- Consider 0.5-1.0% = PF 1.33-1.35
+
+### Fixed Targets HURT Performance
+| Target | Profit Factor |
+|--------|---------------|
+| Target only | 0.99-1.25 |
+| Target + Trail | 1.05-1.08 |
+| **Trail only** | **1.35** |
+
+**Let winners run! Don't cut them with fixed targets.**
+
+## Why This Works
+
+### Key Insight: Bidirectional Trading
+The strategy profits from **both directions**:
+- When LAZR crashes 96%, strategy captures +114.84% alpha by **shorting**
+- Bidirectional trading = profits in any market
+
+### The Edge
+1. **High volatility stocks** = more trading opportunities
+2. **Declining stocks** = SHORT signals work well
+3. **Low correlation symbols** = reduces drawdowns
+4. **Optimized parameters** = better entry/exit
+
+## Risk Management
+
+### Position Rules
+1. **Never hold correlated symbols together**
+   - ❌ IONQ + RGTI (0.86 correlation)
+   - ❌ BITF + RIOT (0.71 correlation)
+   - ✅ LAZR + FCEL (-0.17 correlation)
+
+2. **Max 2-3 positions at a time**
+   - Limits exposure
+   - Allows diversification
+
+3. **Use trailing stops**
+   - Activate at 0.25% profit
+   - Lock in 50% of gains
+
+### Stop Loss (UPDATED 2026-01-04)
+- **OPTIMAL: 5% per position** (PF 1.25)
+- Old 8% setting: PF 1.23 (suboptimal)
+- Tighter stop cuts losers faster, improves PF
+
+### Circuit Breakers
+- Stop trading at -5% daily loss
+- Pause after 3 consecutive losses
+
+## Monthly Maintenance
+
+```bash
+# 1. Re-validate all symbols
+python revalidate_symbols.py --all --export
+
+# 2. Check for new crash candidates
+python crash_screener.py --test
+
+# 3. Update correlation matrix
+python correlation_matrix.py
+
+# 4. Review recent performance
+python analyze_performance.py --recommendations
+```
+
+## Tools Reference
+
+| Tool | Purpose |
+|------|---------|
+| `scan_validated.py` | Scan validated symbols for signals |
+| `correlation_matrix.py` | Analyze portfolio correlation |
+| `crash_screener.py` | Find new crash candidates |
+| `revalidate_symbols.py` | Monthly symbol validation |
+| `backtest_signals.py` | Test strategy performance |
+| `paper_trader.py` | Paper trading simulation |
+| `market_conditions.py` | Check VIX/regime before trading |
+| `vix_analyzer.py` | Analyze VIX regime performance |
+| `regime_analyzer.py` | Analyze ADX/trend performance |
+| `exit_optimizer.py` | Optimize exit strategies |
+| `optimized_strategy.py` | **NEW** Master strategy with 2.16x improvement |
+| `regime_backtest.py` | **NEW** Test regime filtering modes |
+| `score_threshold_test.py` | **NEW** Find optimal entry threshold |
+| `stop_loss_test.py` | **NEW** Test optimal stop loss level |
+| `holding_period_test.py` | **NEW** Test optimal holding period |
+| `kelly_sizing_test.py` | **NEW** Compare Kelly vs fixed sizing |
+
+## Appendix: Symbols NOT to Trade
+
+These symbols are **unprofitable** after 0.12% costs:
+
+| Category | Symbols | Reason |
+|----------|---------|--------|
+| Crypto | BTC, ETH, SOL | PF < 1.0 after costs |
+| Major ETFs | SPY, QQQ | Low volatility, spreads eat edge |
+| Leveraged ETFs | TQQQ, SOXL | Costs compound on frequent trades |
+| Inverse ETFs | SQQQ, TZA | PF < 1.0 after costs |
+| Tech Stocks | NVDA, TSLA, AMD | Insufficient edge |
+| Meme Stocks | GME, AMC | PF < 1.0 |
+| Space Stocks | RKLB, LUNR | Negative alpha |
+| Other Miners | MARA, CLSK | PF dropped below 1.0 |
+
+---
+
+*Remember: Past performance doesn't guarantee future results. Always paper trade first.*

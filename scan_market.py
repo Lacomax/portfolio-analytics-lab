@@ -33,10 +33,14 @@ from src.market_data.live_fetcher import LiveMarketFetcher
 # Other symbols are for market reference only
 
 VALIDATED_WATCHLIST = [
-    # Quantum Computing (highest alpha)
-    'IONQ', 'RGTI', 'QUBT',
-    # BTC Miners (profitable)
+    # Quantum Computing (5 symbols - highest alpha sector)
+    'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',
+    # BTC Miners (2 symbols)
     'BITF', 'RIOT',
+    # Lidar (exceptional alpha)
+    'LAZR',
+    # Clean Energy (NEW!)
+    'FCEL',
 ]
 
 CORE_WATCHLIST = VALIDATED_WATCHLIST + [
