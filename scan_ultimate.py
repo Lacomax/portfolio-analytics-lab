@@ -41,7 +41,7 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 107 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- DIVINE_ELITE: 110 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
 - SOVEREIGN_ELITE: 30 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
@@ -296,6 +296,10 @@ DIVINE_ELITE = {
     'BLOK': 'SHORT_ONLY',  # Amplify Blockchain ETF (100% WR OOS!) - Bitcoin Proxy
     'LDOS': 'SHORT_ONLY',  # Leidos (100% WR OOS!) - Government IT
     'SPIR': 'SHORT_ONLY',  # Spire Global (100% WR OOS!) - Space Defense
+    # NEW DISCOVERIES 2026-01-04 (discover_media_entertainment.py) - 3 MORE PERFECT!
+    'SONO': 'SHORT_ONLY',  # Sonos (100% WR OOS!) - Audio/Music
+    'BALY': 'SHORT_ONLY',  # Bally's Corp (100% WR OOS!) - Sports Betting
+    'CIEN': 'SHORT_ONLY',  # Ciena (100% WR OOS!) - Telecom Equipment
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
