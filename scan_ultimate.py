@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 49 PERFECT symbols (ALL 100% WR OOS!) - Fintech, Healthcare, Micro-caps, etc.
-- SOVEREIGN_ELITE: 10 EXCELLENT symbols (PF 5-69, for diversification)
+- DIVINE_ELITE: 59 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, Consumer, etc.
+- SOVEREIGN_ELITE: 14 EXCELLENT symbols (PF 5-145, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (49 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (59 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -228,6 +228,18 @@ DIVINE_ELITE = {
     'SYK': 'SHORT_ONLY',   # Stryker (100% WR OOS!) - Medical Devices
     'BSX': 'SHORT_ONLY',   # Boston Scientific (100% WR OOS!) - Medical Devices
     'EW': 'SHORT_ONLY',    # Edwards Lifesciences (100% WR OOS!) - Medical Devices
+    # NEW DISCOVERIES 2026-01-04 (discover_tech.py) - 3 MORE PERFECT!
+    'WDAY': 'SHORT_ONLY',  # Workday (100% WR OOS!) - Enterprise Software
+    'DOCU': 'SHORT_ONLY',  # DocuSign (100% WR OOS!) - Enterprise Software
+    'AI': 'SHORT_ONLY',    # C3.ai (100% WR OOS!) - AI Focused
+    # NEW DISCOVERIES 2026-01-04 (discover_industrials.py) - 7 MORE PERFECT!
+    'EBAY': 'SHORT_ONLY',  # eBay (100% WR OOS!) - E-commerce
+    'SBUX': 'SHORT_ONLY',  # Starbucks (100% WR OOS!) - Restaurants
+    'DPZ': 'SHORT_ONLY',   # Domino's Pizza (100% WR OOS!) - Restaurants
+    'CLX': 'SHORT_ONLY',   # Clorox (100% WR OOS!) - Consumer Goods
+    'CVX': 'SHORT_ONLY',   # Chevron (100% WR OOS!) - Energy
+    'COP': 'SHORT_ONLY',   # ConocoPhillips (100% WR OOS!) - Energy
+    'DVN': 'SHORT_ONLY',   # Devon Energy (100% WR OOS!) - Energy
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -246,6 +258,11 @@ SOVEREIGN_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_financials.py, discover_healthcare.py) - 2 MORE EXCELLENT!
     'PSEC': 'SHORT_ONLY',  # Prospect Capital (PF 14.77, 80% WR OOS) - BDC
     'OGN': 'SHORT_ONLY',   # Organon (PF 5.71, 83% WR OOS) - Specialty Pharma
+    # NEW DISCOVERIES 2026-01-04 (discover_tech.py, discover_industrials.py) - 4 MORE EXCELLENT!
+    'RBLX': 'SHORT_ONLY',  # Roblox (PF 9.84, 57% WR OOS) - Consumer Tech
+    'PATH': 'SHORT_ONLY',  # UiPath (PF 5.05, 67% WR OOS) - AI/Automation
+    'YUM': 'SHORT_ONLY',   # Yum Brands (PF 18.27, 67% WR OOS) - Restaurants
+    'OXY': 'SHORT_ONLY',   # Occidental Petroleum (PF 25.98, 71% WR OOS) - Energy
 }
 
 # QUBT only - for maximum safety
