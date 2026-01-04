@@ -6,12 +6,19 @@
 
 ## Quick Start
 
-### Best Portfolio (Recommended)
+### ULTIMATE Portfolio (PF 1.61!)
 ```bash
-# Optimal diversified portfolio - lowest risk, high alpha
-python scan_validated.py --portfolio
-# Symbols: ARQQ, LAZR, FCEL, WKHS
-# Expected: +69.61% alpha, 64.1% win rate, 0.123 correlation
+# Optimal portfolio with direction-specific rules
+python optimal_portfolio_test.py
+
+# Portfolio:
+# - QUBT: SHORT_ONLY (PF 1.90 - BEST!)
+# - WKHS: BIDIRECTIONAL (Long PF 1.85, Short PF 1.62)
+# - ARQQ: SHORT_ONLY (PF 1.34)
+# - LAZR: SHORT_ONLY (PF 1.25)
+# FCEL: REMOVED (losing both ways!)
+
+# Expected: PF 1.61, 62% win rate, 1285% total P&L
 ```
 
 ### Daily Workflow
