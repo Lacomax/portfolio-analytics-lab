@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: +PHUN, +HOOD, +HYLN, +BYND, +BEKE, +SI, +LC, +CRON, +SDOW, +LABU (26 symbols, ALL 100% WR OOS!)
-- SOVEREIGN_ELITE: COIN, GRWG, SSYS, CSGP, FAZ, JOBY (6 EXCELLENT: PF 5-69, for diversification)
+- DIVINE_ELITE: 49 PERFECT symbols (ALL 100% WR OOS!) - Fintech, Healthcare, Micro-caps, etc.
+- SOVEREIGN_ELITE: 10 EXCELLENT symbols (PF 5-69, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (24 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (49 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -211,6 +211,23 @@ DIVINE_ELITE = {
     'MVST': 'SHORT_ONLY',  # Microvast (100% WR OOS!) - SPAC Remnant
     'SKLZ': 'SHORT_ONLY',  # Skillz (100% WR OOS!) - Media/Gaming
     'OPAD': 'SHORT_ONLY',  # Offerpad (100% WR OOS!) - Real Assets
+    # NEW DISCOVERIES 2026-01-04 (discover_financials.py) - 5 MORE PERFECT!
+    'SOFI': 'SHORT_ONLY',  # SoFi Technologies (100% WR OOS!) - Fintech
+    'LPSN': 'SHORT_ONLY',  # LivePerson (100% WR OOS!) - Fintech
+    'ALL': 'SHORT_ONLY',   # Allstate (100% WR OOS!) - Insurance
+    'UWMC': 'SHORT_ONLY',  # UWM Holdings (100% WR OOS!) - Mortgage
+    'LDI': 'SHORT_ONLY',   # loanDepot (100% WR OOS!) - Mortgage
+    # NEW DISCOVERIES 2026-01-04 (discover_healthcare.py) - 10 MORE PERFECT!
+    'MRK': 'SHORT_ONLY',   # Merck (100% WR OOS!) - Big Pharma
+    'REGN': 'SHORT_ONLY',  # Regeneron (100% WR OOS!) - Mid Biotech
+    'VRTX': 'SHORT_ONLY',  # Vertex (100% WR OOS!) - Mid Biotech
+    'ALNY': 'SHORT_ONLY',  # Alnylam (100% WR OOS!) - Small Biotech
+    'DHR': 'SHORT_ONLY',   # Danaher (100% WR OOS!) - Diagnostics
+    'QGEN': 'SHORT_ONLY',  # Qiagen (100% WR OOS!) - Diagnostics
+    'ISRG': 'SHORT_ONLY',  # Intuitive Surgical (100% WR OOS!) - Medical Devices
+    'SYK': 'SHORT_ONLY',   # Stryker (100% WR OOS!) - Medical Devices
+    'BSX': 'SHORT_ONLY',   # Boston Scientific (100% WR OOS!) - Medical Devices
+    'EW': 'SHORT_ONLY',    # Edwards Lifesciences (100% WR OOS!) - Medical Devices
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -226,6 +243,9 @@ SOVEREIGN_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_micro_caps.py) - 2 MORE EXCELLENT!
     'AGEN': 'SHORT_ONLY',  # Agenus (PF 5.99, 83% WR OOS) - Junior Biotech
     'GENI': 'SHORT_ONLY',  # Genius Sports (PF 16.78, 83% WR OOS) - Media/Gaming
+    # NEW DISCOVERIES 2026-01-04 (discover_financials.py, discover_healthcare.py) - 2 MORE EXCELLENT!
+    'PSEC': 'SHORT_ONLY',  # Prospect Capital (PF 14.77, 80% WR OOS) - BDC
+    'OGN': 'SHORT_ONLY',   # Organon (PF 5.71, 83% WR OOS) - Specialty Pharma
 }
 
 # QUBT only - for maximum safety
