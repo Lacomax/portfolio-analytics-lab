@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 141 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 39 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 157 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 41 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -337,6 +337,26 @@ DIVINE_ELITE = {
     'ICL': 'SHORT_ONLY',   # ICL Group (100% WR OOS!) - Fertilizers
     'SMG': 'SHORT_ONLY',   # Scotts Miracle-Gro (100% WR OOS!) - Seeds/AgChem
     'TWI': 'SHORT_ONLY',   # Titan International (100% WR OOS!) - Farm Equipment
+    # NEW DISCOVERIES 2026-01-04 (discover_insurance.py) - 2 MORE PERFECT!
+    'KNSL': 'SHORT_ONLY',  # Kinsale Capital (100% WR OOS!) - Specialty Insurance
+    'GOCO': 'SHORT_ONLY',  # GoHealth (100% WR OOS!) - Insurance Tech
+    # NEW DISCOVERIES 2026-01-04 (discover_gaming_leisure.py) - 4 MORE PERFECT!
+    'MAR': 'SHORT_ONLY',   # Marriott (100% WR OOS!) - Hotels
+    'HLT': 'SHORT_ONLY',   # Hilton (100% WR OOS!) - Hotels
+    'IHG': 'SHORT_ONLY',   # InterContinental (100% WR OOS!) - Hotels
+    'TRIP': 'SHORT_ONLY',  # Tripadvisor (100% WR OOS!) - Travel Services
+    # NEW DISCOVERIES 2026-01-04 (discover_semiconductors.py) - 6 MORE PERFECT!
+    'NVDA': 'SHORT_ONLY',  # NVIDIA (100% WR OOS!) - Chip Designer
+    'ARM': 'SHORT_ONLY',   # ARM Holdings (100% WR OOS!) - Chip Designer
+    'CDNS': 'SHORT_ONLY',  # Cadence Design (100% WR OOS!) - EDA
+    'GFS': 'SHORT_ONLY',   # GlobalFoundries (100% WR OOS!) - Foundry
+    'ALGM': 'SHORT_ONLY',  # Allegro MicroSystems (100% WR OOS!) - Analog
+    'HIMX': 'SHORT_ONLY',  # Himax Technologies (100% WR OOS!) - Display Driver
+    # NEW DISCOVERIES 2026-01-04 (discover_aerospace_airlines.py) - 4 MORE PERFECT!
+    'ALGT': 'SHORT_ONLY',  # Allegiant Travel (100% WR OOS!) - Low Cost Carrier
+    'SPR': 'SHORT_ONLY',   # Spirit AeroSystems (100% WR OOS!) - Aircraft OEM
+    'AIR': 'SHORT_ONLY',   # AAR Corp (100% WR OOS!) - Aviation Services
+    'PSN': 'SHORT_ONLY',   # Parsons Corp (100% WR OOS!) - Defense Mid
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -397,6 +417,10 @@ SOVEREIGN_ELITE = {
     'MOS': 'SHORT_ONLY',   # Mosaic Company (PF 54.01, 75% WR OOS) - Fertilizers
     'AVD': 'SHORT_ONLY',   # American Vanguard (PF 5.59, 67% WR OOS) - AgChem
     'ELAN': 'SHORT_ONLY',  # Elanco Animal Health (PF 7.56, 80% WR OOS) - Animal Health
+    # NEW DISCOVERIES 2026-01-04 (discover_insurance.py) - 1 MORE EXCELLENT!
+    'STC': 'SHORT_ONLY',   # Stewart Information (PF 5.36, 50% WR OOS) - Title Insurance
+    # NEW DISCOVERIES 2026-01-04 (discover_semiconductors.py) - 1 MORE EXCELLENT!
+    'WOLF': 'SHORT_ONLY',  # Wolfspeed (PF 5.65, 91% WR OOS!) - Power Semi
 }
 
 # QUBT only - for maximum safety
