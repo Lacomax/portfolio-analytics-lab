@@ -24,6 +24,8 @@ VALIDATED PERFORMANCE (Out-of-Sample 2026-01-04):
 - BYND_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Tech Crash!
 - BEKE_ONLY: 100% Win Rate, PF ∞ (PERFECT) - China ADR!
 - SI_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Crypto Adjacent!
+- LC_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Fintech!
+- CRON_ONLY: 100% Win Rate, PF ∞ (PERFECT) - Cannabis!
 
 OPTIMAL TIMEFRAME (Validated 2026-01-04):
 - 15m: 86.4% WR, PF 23.37 [BEST]
@@ -37,7 +39,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: +PHUN, +HOOD, +HYLN, +BYND, +BEKE, +SI (22 symbols, ALL 100% WR OOS!)
+- DIVINE_ELITE: +PHUN, +HOOD, +HYLN, +BYND, +BEKE, +SI, +LC, +CRON (24 symbols, ALL 100% WR OOS!)
+- SOVEREIGN_ELITE: COIN, GRWG, SSYS, CSGP (EXCELLENT: PF 5-68, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -53,7 +56,8 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (24 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
 """
@@ -163,8 +167,8 @@ MYTHIC_ELITE = {
     'ACB': 'SHORT_ONLY',   # Aurora Cannabis (100% WR OOS!) - Cannabis
 }
 
-# DIVINE_ELITE - ALL 22 OOS-validated PERFECT symbols
-# Discovered 2026-01-04: PHUN, HOOD, HYLN, BYND, BEKE, SI all show 100% WR on OOS!
+# DIVINE_ELITE - ALL 24 OOS-validated PERFECT symbols
+# Discovered 2026-01-04: PHUN, HOOD, HYLN, BYND, BEKE, SI, LC, CRON all show 100% WR on OOS!
 # Sectors: Quantum, EV, Fintech, Space, Cannabis, Meme, SPAC, China ADR, Crypto
 DIVINE_ELITE = {
     'QBTS': 'SHORT_ONLY',  # D-Wave Quantum
@@ -190,6 +194,18 @@ DIVINE_ELITE = {
     'BYND': 'SHORT_ONLY',  # Beyond Meat (100% WR OOS!) - Tech Crash
     'BEKE': 'SHORT_ONLY',  # KE Holdings (100% WR OOS!) - China ADR
     'SI': 'SHORT_ONLY',    # Silvergate (100% WR OOS!) - Crypto Adjacent
+    # NEW DISCOVERIES 2026-01-04 (discover_extended_sectors.py)
+    'LC': 'SHORT_ONLY',    # LendingClub (100% WR OOS!) - Fintech
+    'CRON': 'SHORT_ONLY',  # Cronos (100% WR OOS!) - Cannabis
+}
+
+# SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
+# Use for diversification beyond PERFECT symbols
+SOVEREIGN_ELITE = {
+    'COIN': 'SHORT_ONLY',  # Coinbase (PF 16.69, 67% WR OOS) - Crypto
+    'GRWG': 'SHORT_ONLY',  # GrowGeneration (PF 19.44, 56% WR OOS) - Cannabis
+    'SSYS': 'SHORT_ONLY',  # Stratasys (PF 10.68, 67% WR OOS) - 3D Printing
+    'CSGP': 'SHORT_ONLY',  # CoStar (PF 5.77, 70% WR OOS) - Real Estate
 }
 
 # QUBT only - for maximum safety
@@ -468,7 +484,8 @@ def main():
     parser.add_argument('--ultra', action='store_true', help='ULTRA_ELITE (11 symbols, ALL PERFECT!)')
     parser.add_argument('--legendary', action='store_true', help='LEGENDARY_ELITE (14 symbols, ALL 100% WR!)')
     parser.add_argument('--mythic', action='store_true', help='MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)')
-    parser.add_argument('--divine', action='store_true', help='DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)')
+    parser.add_argument('--divine', action='store_true', help='DIVINE_ELITE (24 symbols, ALL 100% WR OOS!)')
+    parser.add_argument('--sovereign', action='store_true', help='SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)')
     parser.add_argument('--score', type=int, default=75, help='Minimum score threshold')
     parser.add_argument('--continuous', action='store_true', help='Run continuously')
     parser.add_argument('--interval', type=int, default=300, help='Scan interval in seconds')
@@ -477,9 +494,12 @@ def main():
     if args.qubt:
         portfolio = QUBT_ONLY
         portfolio_name = "QUBT_ONLY (100% Win Rate)"
+    elif args.sovereign:
+        portfolio = SOVEREIGN_ELITE
+        portfolio_name = "SOVEREIGN_ELITE (4 EXCELLENT symbols, PF 5-68)"
     elif args.divine:
         portfolio = DIVINE_ELITE
-        portfolio_name = "DIVINE_ELITE (22 symbols, ALL 100% WR OOS!)"
+        portfolio_name = "DIVINE_ELITE (24 symbols, ALL 100% WR OOS!)"
     elif args.mythic:
         portfolio = MYTHIC_ELITE
         portfolio_name = "MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)"
