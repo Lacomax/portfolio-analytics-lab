@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 93 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 28 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 103 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 29 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (93 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (103 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -279,6 +279,18 @@ DIVINE_ELITE = {
     'SE': 'SHORT_ONLY',    # Sea Limited (100% WR OOS!) - SE Asia
     'LX': 'SHORT_ONLY',    # LexinFintech (100% WR OOS!) - China Fintech
     'GOTU': 'SHORT_ONLY',  # Gaotu Techedu (100% WR OOS!) - China EdTech
+    # NEW DISCOVERIES 2026-01-04 (discover_energy_midstream.py) - 5 MORE PERFECT!
+    'WMB': 'SHORT_ONLY',   # Williams Companies (100% WR OOS!) - Pipelines
+    'PBF': 'SHORT_ONLY',   # PBF Energy (100% WR OOS!) - Refiners
+    'EOG': 'SHORT_ONLY',   # EOG Resources (100% WR OOS!) - Oil Exploration
+    'LEU': 'SHORT_ONLY',   # Centrus Energy (100% WR OOS!) - Nuclear
+    'NNE': 'SHORT_ONLY',   # Nano Nuclear Energy (100% WR OOS!) - Nuclear
+    # NEW DISCOVERIES 2026-01-04 (discover_spacs_highbeta.py) - 5 MORE PERFECT!
+    'CLOV': 'SHORT_ONLY',  # Clover Health (100% WR OOS!) - Healthcare SPAC
+    'LUNR': 'SHORT_ONLY',  # Intuitive Machines (100% WR OOS!) - Space SPAC
+    'GME': 'SHORT_ONLY',   # GameStop (100% WR OOS!) - Meme Stock
+    'AMC': 'SHORT_ONLY',   # AMC Entertainment (100% WR OOS!) - Meme Stock
+    'ATER': 'SHORT_ONLY',  # Aterian (100% WR OOS!) - Speculative
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -321,6 +333,8 @@ SOVEREIGN_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_international.py) - 2 MORE EXCELLENT!
     'BABA': 'SHORT_ONLY',  # Alibaba (PF 9.68, 88% WR OOS) - China E-commerce
     'BILI': 'SHORT_ONLY',  # Bilibili (PF 6.42, 60% WR OOS) - China Video
+    # NEW DISCOVERIES 2026-01-04 (discover_energy_midstream.py) - 1 MORE EXCELLENT!
+    'BLDP': 'SHORT_ONLY',  # Ballard Power (PF 12.31, 67% WR OOS) - Clean Energy
 }
 
 # QUBT only - for maximum safety
