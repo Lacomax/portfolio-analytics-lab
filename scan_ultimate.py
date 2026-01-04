@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 174 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 43 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 186 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 44 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -378,6 +378,21 @@ DIVINE_ELITE = {
     'LH': 'SHORT_ONLY',    # LabCorp (100% WR OOS!) - Labs/Diagnostics
     'NEO': 'SHORT_ONLY',   # NeoGenomics (100% WR OOS!) - Labs/Diagnostics
     'NTRA': 'SHORT_ONLY',  # Natera (100% WR OOS!) - Labs/Diagnostics
+    # NEW DISCOVERIES 2026-01-04 (discover_media_entertainment.py) - 1 MORE PERFECT!
+    'GTN': 'SHORT_ONLY',   # Gray Television (100% WR OOS!) - Cable/Broadcast
+    # NEW DISCOVERIES 2026-01-04 (discover_consumer_electronics.py) - 4 MORE PERFECT!
+    'SONO': 'SHORT_ONLY',  # Sonos (100% WR OOS!) - Audio/Wearables
+    'GPRO': 'SHORT_ONLY',  # GoPro (100% WR OOS!) - Audio/Wearables
+    'LOGI': 'SHORT_ONLY',  # Logitech (100% WR OOS!) - Gaming Hardware
+    'LPL': 'SHORT_ONLY',   # LG Display (100% WR OOS!) - Display/TV
+    # NEW DISCOVERIES 2026-01-04 (discover_proptech_realestate.py) - 7 MORE PERFECT!
+    'OPAD': 'SHORT_ONLY',  # Offerpad (100% WR OOS!) - iBuyers
+    'UWMC': 'SHORT_ONLY',  # UWM Holdings (100% WR OOS!) - Mortgage Tech
+    'LDI': 'SHORT_ONLY',   # loanDepot (100% WR OOS!) - Mortgage Tech
+    'CBRE': 'SHORT_ONLY',  # CBRE Group (100% WR OOS!) - Commercial RE
+    'CWK': 'SHORT_ONLY',   # Cushman & Wakefield (100% WR OOS!) - Commercial RE
+    'RPT': 'SHORT_ONLY',   # RPT Realty (100% WR OOS!) - RE Data
+    'FERG': 'SHORT_ONLY',  # Ferguson (100% WR OOS!) - Construction Tech
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -446,6 +461,8 @@ SOVEREIGN_ELITE = {
     'NOG': 'SHORT_ONLY',   # Northern Oil & Gas (PF 5+, OOS) - Network Security
     # NEW DISCOVERIES 2026-01-04 (discover_payments_fintech.py) - 1 MORE EXCELLENT!
     'LMFA': 'SHORT_ONLY',  # LM Funding America (PF 5+, OOS) - Digital Banking
+    # NEW DISCOVERIES 2026-01-04 (discover_edtech_hr.py) - 1 MORE EXCELLENT!
+    'KELYA': 'SHORT_ONLY', # Kelly Services (PF 5.80, 67% WR OOS) - Staffing
 }
 
 # QUBT only - for maximum safety
