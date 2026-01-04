@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 59 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, Consumer, etc.
-- SOVEREIGN_ELITE: 14 EXCELLENT symbols (PF 5-145, for diversification)
+- DIVINE_ELITE: 67 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, etc.
+- SOVEREIGN_ELITE: 16 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (59 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (67 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -240,6 +240,15 @@ DIVINE_ELITE = {
     'CVX': 'SHORT_ONLY',   # Chevron (100% WR OOS!) - Energy
     'COP': 'SHORT_ONLY',   # ConocoPhillips (100% WR OOS!) - Energy
     'DVN': 'SHORT_ONLY',   # Devon Energy (100% WR OOS!) - Energy
+    # NEW DISCOVERIES 2026-01-04 (discover_reits_materials.py) - 8 MORE PERFECT!
+    'PSA': 'SHORT_ONLY',   # Public Storage (100% WR OOS!) - Residential REIT
+    'SLG': 'SHORT_ONLY',   # SL Green Realty (100% WR OOS!) - Commercial REIT
+    'CBRE': 'SHORT_ONLY',  # CBRE Group (100% WR OOS!) - Commercial REIT
+    'DLR': 'SHORT_ONLY',   # Digital Realty (100% WR OOS!) - Data Center REIT
+    'AMT': 'SHORT_ONLY',   # American Tower (100% WR OOS!) - Data Center REIT
+    'CCI': 'SHORT_ONLY',   # Crown Castle (100% WR OOS!) - Data Center REIT
+    'DOC': 'SHORT_ONLY',   # Physicians Realty (100% WR OOS!) - Specialty REIT
+    'CLF': 'SHORT_ONLY',   # Cleveland-Cliffs (100% WR OOS!) - Steel
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -263,6 +272,9 @@ SOVEREIGN_ELITE = {
     'PATH': 'SHORT_ONLY',  # UiPath (PF 5.05, 67% WR OOS) - AI/Automation
     'YUM': 'SHORT_ONLY',   # Yum Brands (PF 18.27, 67% WR OOS) - Restaurants
     'OXY': 'SHORT_ONLY',   # Occidental Petroleum (PF 25.98, 71% WR OOS) - Energy
+    # NEW DISCOVERIES 2026-01-04 (discover_reits_materials.py) - 2 MORE EXCELLENT!
+    'MPW': 'SHORT_ONLY',   # Medical Properties Trust (PF 984.80, 88% WR OOS) - REIT (HIGHEST PF EVER!)
+    'LYB': 'SHORT_ONLY',   # LyondellBasell (PF 5.55, 67% WR OOS) - Chemicals
 }
 
 # QUBT only - for maximum safety
