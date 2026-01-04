@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 82 PERFECT symbols (ALL 100% WR OOS!) - Tech, Healthcare, Energy, REITs, ETFs, Utilities, Telecom
-- SOVEREIGN_ELITE: 23 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 93 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 28 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -58,7 +58,7 @@ Usage:
     python scan_ultimate.py --ultra      # ULTRA_ELITE (11 symbols)
     python scan_ultimate.py --legendary  # LEGENDARY_ELITE (14 symbols, ALL PERFECT!)
     python scan_ultimate.py --mythic     # MYTHIC_ELITE (16 symbols, ALL 100% WR OOS!)
-    python scan_ultimate.py --divine     # DIVINE_ELITE (82 symbols, ALL 100% WR OOS!)
+    python scan_ultimate.py --divine     # DIVINE_ELITE (93 symbols, ALL 100% WR OOS!)
     python scan_ultimate.py --sovereign  # SOVEREIGN_ELITE (4 EXCELLENT symbols PF 5-68)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
@@ -266,6 +266,19 @@ DIVINE_ELITE = {
     'CMS': 'SHORT_ONLY',   # CMS Energy (100% WR OOS!) - Multi-Utility
     'TMUS': 'SHORT_ONLY',  # T-Mobile (100% WR OOS!) - Major Telecom
     'CMCSA': 'SHORT_ONLY', # Comcast (100% WR OOS!) - Cable/Streaming
+    # NEW DISCOVERIES 2026-01-04 (discover_transport_travel.py) - 5 MORE PERFECT!
+    'MAR': 'SHORT_ONLY',   # Marriott (100% WR OOS!) - Hotels
+    'HLT': 'SHORT_ONLY',   # Hilton (100% WR OOS!) - Hotels
+    'IHG': 'SHORT_ONLY',   # IHG (100% WR OOS!) - Hotels
+    'ZIM': 'SHORT_ONLY',   # ZIM Shipping (100% WR OOS!) - Shipping
+    'SBLK': 'SHORT_ONLY',  # Star Bulk Carriers (100% WR OOS!) - Shipping
+    # NEW DISCOVERIES 2026-01-04 (discover_international.py) - 6 MORE PERFECT!
+    'FUTU': 'SHORT_ONLY',  # Futu Holdings (100% WR OOS!) - China Fintech
+    'LPL': 'SHORT_ONLY',   # LG Display (100% WR OOS!) - Korea Tech
+    'GRAB': 'SHORT_ONLY',  # Grab Holdings (100% WR OOS!) - SE Asia
+    'SE': 'SHORT_ONLY',    # Sea Limited (100% WR OOS!) - SE Asia
+    'LX': 'SHORT_ONLY',    # LexinFintech (100% WR OOS!) - China Fintech
+    'GOTU': 'SHORT_ONLY',  # Gaotu Techedu (100% WR OOS!) - China EdTech
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -301,6 +314,13 @@ SOVEREIGN_ELITE = {
     'SO': 'SHORT_ONLY',    # Southern Company (PF 39.79, 75% WR OOS) - Electric Utility
     'OGS': 'SHORT_ONLY',   # ONE Gas (PF 9.07, 75% WR OOS) - Gas Utility
     'T': 'SHORT_ONLY',     # AT&T (PF 22.72, 86% WR OOS) - Major Telecom
+    # NEW DISCOVERIES 2026-01-04 (discover_transport_travel.py) - 3 MORE EXCELLENT!
+    'RCL': 'SHORT_ONLY',   # Royal Caribbean (PF 243.12, 75% WR OOS) - Cruise Lines
+    'CHH': 'SHORT_ONLY',   # Choice Hotels (PF 7.36, 56% WR OOS) - Hotels
+    'XPO': 'SHORT_ONLY',   # XPO Logistics (PF 10.46, 70% WR OOS) - Logistics
+    # NEW DISCOVERIES 2026-01-04 (discover_international.py) - 2 MORE EXCELLENT!
+    'BABA': 'SHORT_ONLY',  # Alibaba (PF 9.68, 88% WR OOS) - China E-commerce
+    'BILI': 'SHORT_ONLY',  # Bilibili (PF 6.42, 60% WR OOS) - China Video
 }
 
 # QUBT only - for maximum safety
