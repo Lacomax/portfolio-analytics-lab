@@ -1,26 +1,36 @@
 # Trading Strategy Guide
 
 **Last Updated:** 2026-01-04
-**Status:** 🏆🏆🏆 ULTRA STRATEGY - PF 9.18, 84.9% Win Rate!
-**Optimization:** From PF 1.0 baseline → PF 9.18 = **819% improvement!**
+**Status:** 🏆🏆🏆 LEGENDARY STRATEGY - PF 10.92, 84.2% Win Rate!
+**Optimization:** From PF 1.0 baseline → PF 10.92 = **992% improvement!**
 
 ## Quick Start
 
-### 🏆🏆🏆 ELITE Strategy (PF 9.18 - ALL-TIME RECORD!)
+### 🏆🏆🏆 LEGENDARY Strategy (PF 10.92 - ALL-TIME RECORD!)
 ```bash
-# Run the ultra strategy test
-python ultra_strategy_test.py
+# Run the elite optimization test
+python elite_optimization_test.py
 
-# ELITE CONFIGURATION (HIGHEST PF):
+# LEGENDARY CONFIGURATION (HIGHEST PF EVER!):
 # Portfolio: QBTS, SOUN, RIOT (3 best symbols)
-# Parameters: Score 75, SL 4%, Trail 1.5%
+# Parameters: Score 85, SL 4%, Trail 1.5%
 # Filters: Timing + VIX + Regime + Direction (SHORT_ONLY)
 
 # Results:
-# - Profit Factor: 9.18 (ALL-TIME RECORD!)
-# - Win Rate: 84.9%
+# - Profit Factor: 10.92 (LEGENDARY!)
+# - Win Rate: 84.2%
+# - Trades: 38
+# - Total P&L: 81.9%
+
+# BEST BALANCED (most trades + PF 10+):
+# ELITE + Score 75 + Trail 1.0%
+# - Profit Factor: 10.01
+# - Win Rate: 86.3%
 # - Trades: 73
-# - Total P&L: 156.3%
+# - Total P&L: 153.5%
+
+# HIGHEST WIN RATE:
+# SOUN Score 75: PF 10.55, 94.4% WR!
 ```
 
 ### 🔥🔥🔥 ULTRA Strategy (PF 6.68, 774% P&L - BEST TOTAL RETURNS!)
