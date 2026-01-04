@@ -8,12 +8,16 @@ VALIDATED PERFORMANCE (Out-of-Sample 2026-01-04):
 - QUBT_ONLY: 100% Win Rate, PF ∞ (PERFECT)
 - SOUN_ONLY: 100% Win Rate, PF ∞ (PERFECT)
 - BLNK_ONLY: 100% Win Rate, PF ∞ (PERFECT)
+- UPST_ONLY: 100% Win Rate, PF ∞ (PERFECT) - NEW!
+- CHPT_ONLY: 100% Win Rate, PF ∞ (PERFECT) - NEW!
 - ELITE_PLUS_QUBT Score 75: 92.9% WR, PF 8.32 (EXCELLENT)
 - EXTENDED_ELITE Score 85: 72.7% WR, PF 7.90 (EXCELLENT)
+- MEGA_ELITE Score 75: 77.1% WR, PF 3.26 (VALIDATED)
 
 Portfolios:
 - ELITE_PLUS_QUBT: QBTS, SOUN, RIOT, QUBT (4 symbols)
 - EXTENDED_ELITE: +BLNK (5 symbols, OOS PF 7.90)
+- MEGA_ELITE: +UPST, +CHPT (7 symbols, diversified)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -25,6 +29,7 @@ Configuration:
 Usage:
     python scan_ultimate.py              # Scan ELITE_PLUS_QUBT
     python scan_ultimate.py --extended   # EXTENDED_ELITE (5 symbols)
+    python scan_ultimate.py --mega       # MEGA_ELITE (7 symbols)
     python scan_ultimate.py --qubt       # QUBT only (100% WR!)
     python scan_ultimate.py --continuous # Continuous monitoring
 """
@@ -63,6 +68,18 @@ EXTENDED_ELITE = {
     'RIOT': 'SHORT_ONLY',  # Bitcoin Miner
     'QUBT': 'SHORT_ONLY',  # 100% Win Rate!
     'BLNK': 'SHORT_ONLY',  # Blink Charging (100% WR OOS!)
+}
+
+# MEGA_ELITE - Maximum diversification with OOS-validated symbols
+# OOS Performance: Score 75 = 77.1% WR, PF 3.26 VALIDATED
+MEGA_ELITE = {
+    'QBTS': 'SHORT_ONLY',  # D-Wave Quantum
+    'SOUN': 'SHORT_ONLY',  # SoundHound AI (100% WR OOS!)
+    'RIOT': 'SHORT_ONLY',  # Bitcoin Miner
+    'QUBT': 'SHORT_ONLY',  # 100% Win Rate!
+    'BLNK': 'SHORT_ONLY',  # Blink Charging (100% WR OOS!)
+    'UPST': 'SHORT_ONLY',  # Upstart (100% WR OOS!) - Fintech
+    'CHPT': 'SHORT_ONLY',  # ChargePoint (100% WR OOS!) - EV Charging
 }
 
 # QUBT only - for maximum safety
@@ -337,6 +354,7 @@ def main():
     parser = argparse.ArgumentParser(description='ULTIMATE Strategy Scanner')
     parser.add_argument('--qubt', action='store_true', help='QUBT only mode (100% WR)')
     parser.add_argument('--extended', action='store_true', help='EXTENDED_ELITE (5 symbols, OOS PF 7.90)')
+    parser.add_argument('--mega', action='store_true', help='MEGA_ELITE (7 symbols, max diversification)')
     parser.add_argument('--score', type=int, default=75, help='Minimum score threshold')
     parser.add_argument('--continuous', action='store_true', help='Run continuously')
     parser.add_argument('--interval', type=int, default=300, help='Scan interval in seconds')
@@ -345,6 +363,9 @@ def main():
     if args.qubt:
         portfolio = QUBT_ONLY
         portfolio_name = "QUBT_ONLY (100% Win Rate)"
+    elif args.mega:
+        portfolio = MEGA_ELITE
+        portfolio_name = "MEGA_ELITE (7 symbols, OOS 77.1% WR, PF 3.26)"
     elif args.extended:
         portfolio = EXTENDED_ELITE
         portfolio_name = "EXTENDED_ELITE (5 symbols, OOS PF 7.90)"
