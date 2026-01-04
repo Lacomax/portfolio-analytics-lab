@@ -15,13 +15,18 @@ python scan_validated.py --portfolio
 
 ### Daily Workflow
 ```bash
-# 1. Check for signals on optimal portfolio
-python scan_validated.py --min-score 35
+# 1. Check market conditions FIRST (VIX, regime)
+python market_conditions.py
+# → If AGGRESSIVE: trade normally
+# → If CAUTIOUS: reduce size or skip
 
-# 2. If signal found, check correlation
+# 2. Check for signals on optimal portfolio
+python scan_validated.py --min-score 35 -i 15m
+
+# 3. If signal found, check correlation
 python correlation_matrix.py --symbols ARQQ LAZR FCEL WKHS
 
-# 3. Paper trade first
+# 4. Paper trade first
 python paper_trader.py --auto
 ```
 
@@ -111,6 +116,58 @@ max_positions: 2-3         # Limit exposure
 | 14:00-15:00 | 56% | **BEST** |
 | 13:00-14:00 | 38% | **AVOID** |
 
+## Market Conditions (NEW!)
+
+### VIX Regime Performance
+| VIX Level | Regime | Win Rate | Recommendation |
+|-----------|--------|----------|----------------|
+| 25-35 | ELEVATED | **67.6%** | AGGRESSIVE trading |
+| 15-25 | NORMAL | 52.6% | Standard trading |
+| 12-15 | LOW | 52.8% | Reduce size |
+
+**Key Finding:** Strategy performs MUCH better during elevated VIX!
+
+### Market Trend Performance
+| Trend | Win Rate | Recommendation |
+|-------|----------|----------------|
+| BEARISH | 56.1% | EXCELLENT |
+| NEUTRAL | 55.7% | GOOD |
+| BULLISH | **41.9%** | **AVOID!** |
+
+**Key Finding:** Strategy excels in falling markets (shorts work well).
+
+### Best Combined Regimes
+| Regime | Win Rate | Avg P&L |
+|--------|----------|---------|
+| CHOPPY_BEARISH | **70.1%** | 4.05% |
+| TRENDING_BEARISH | **63.7%** | 2.89% |
+| TRENDING_BULLISH | 31.3% | AVOID |
+
+**Use `python market_conditions.py` to check before trading!**
+
+## Exit Strategy Optimization (NEW!)
+
+### Trail Stop Comparison
+| Trail % | Win Rate | Profit Factor |
+|---------|----------|---------------|
+| 0.2% | 74.8% | 1.24 |
+| 0.25% | 73.9% | 1.25 |
+| 0.5% | 68.1% | 1.33 |
+| **1.0%** | 61.2% | **1.35** |
+
+**Key Finding:** Wider trail (1.0%) has BETTER profit factor!
+- Current 0.25% = PF 1.25
+- Consider 0.5-1.0% = PF 1.33-1.35
+
+### Fixed Targets HURT Performance
+| Target | Profit Factor |
+|--------|---------------|
+| Target only | 0.99-1.25 |
+| Target + Trail | 1.05-1.08 |
+| **Trail only** | **1.35** |
+
+**Let winners run! Don't cut them with fixed targets.**
+
 ## Why This Works
 
 ### Key Insight: Bidirectional Trading
@@ -174,6 +231,10 @@ python analyze_performance.py --recommendations
 | `revalidate_symbols.py` | Monthly symbol validation |
 | `backtest_signals.py` | Test strategy performance |
 | `paper_trader.py` | Paper trading simulation |
+| `market_conditions.py` | **NEW** Check VIX/regime before trading |
+| `vix_analyzer.py` | **NEW** Analyze VIX regime performance |
+| `regime_analyzer.py` | **NEW** Analyze ADX/trend performance |
+| `exit_optimizer.py` | **NEW** Optimize exit strategies |
 
 ## Appendix: Symbols NOT to Trade
 
