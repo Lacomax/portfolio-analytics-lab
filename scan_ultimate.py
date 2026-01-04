@@ -202,6 +202,15 @@ DIVINE_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_leveraged_commodities.py)
     'SDOW': 'SHORT_ONLY',  # 3x Short Dow Jones (100% WR OOS!) - Inverse ETF
     'LABU': 'SHORT_ONLY',  # 3x Long Biotech (100% WR OOS!) - Leveraged ETF
+    # NEW DISCOVERIES 2026-01-04 (discover_micro_caps.py) - 8 MORE PERFECT!
+    'CIFR': 'SHORT_ONLY',  # Cipher Mining (100% WR OOS!) - Crypto Miner
+    'CORZ': 'SHORT_ONLY',  # Core Scientific (100% WR OOS!) - Crypto Miner
+    'AMPX': 'SHORT_ONLY',  # Amprius Technologies (100% WR OOS!) - Micro-Tech
+    'PHIO': 'SHORT_ONLY',  # Phio Pharma (100% WR OOS!) - Micro-Tech
+    'YMM': 'SHORT_ONLY',   # Full Truck Alliance (100% WR OOS!) - Chinese Small
+    'MVST': 'SHORT_ONLY',  # Microvast (100% WR OOS!) - SPAC Remnant
+    'SKLZ': 'SHORT_ONLY',  # Skillz (100% WR OOS!) - Media/Gaming
+    'OPAD': 'SHORT_ONLY',  # Offerpad (100% WR OOS!) - Real Assets
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -214,6 +223,9 @@ SOVEREIGN_ELITE = {
     # NEW DISCOVERIES 2026-01-04 (discover_leveraged_commodities.py, discover_extended_sectors.py)
     'FAZ': 'SHORT_ONLY',   # 3x Short Financials (PF 5.13, 67% WR OOS) - Inverse ETF
     'JOBY': 'SHORT_ONLY',  # Joby Aviation (PF 68.91, 50% WR OOS) - Aerospace (HIGHEST PF!)
+    # NEW DISCOVERIES 2026-01-04 (discover_micro_caps.py) - 2 MORE EXCELLENT!
+    'AGEN': 'SHORT_ONLY',  # Agenus (PF 5.99, 83% WR OOS) - Junior Biotech
+    'GENI': 'SHORT_ONLY',  # Genius Sports (PF 16.78, 83% WR OOS) - Media/Gaming
 }
 
 # QUBT only - for maximum safety
