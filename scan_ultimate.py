@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 186 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 44 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 204 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 46 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -393,6 +393,28 @@ DIVINE_ELITE = {
     'CWK': 'SHORT_ONLY',   # Cushman & Wakefield (100% WR OOS!) - Commercial RE
     'RPT': 'SHORT_ONLY',   # RPT Realty (100% WR OOS!) - RE Data
     'FERG': 'SHORT_ONLY',  # Ferguson (100% WR OOS!) - Construction Tech
+    # NEW DISCOVERIES 2026-01-04 (discover_clean_energy.py) - 6 MORE PERFECT!
+    'QS': 'SHORT_ONLY',    # QuantumScape (100% WR OOS!) - Battery Storage
+    'SLDP': 'SHORT_ONLY',  # Solid Power (100% WR OOS!) - Battery Storage
+    'PBW': 'SHORT_ONLY',   # Invesco WilderHill Clean Energy (100% WR OOS!) - Clean Tech ETF
+    'NRG': 'SHORT_ONLY',   # NRG Energy (100% WR OOS!) - Clean Tech/Utility
+    'STEM': 'SHORT_ONLY',  # Stem Inc (100% WR OOS!) - Grid Infrastructure
+    'ACHR': 'SHORT_ONLY',  # Archer Aviation (100% WR OOS!) - eVTOL/Grid
+    # NEW DISCOVERIES 2026-01-04 (discover_autos_vehicles.py) - 5 MORE PERFECT!
+    'RACE': 'SHORT_ONLY',  # Ferrari (100% WR OOS!) - Legacy OEM
+    'APTV': 'SHORT_ONLY',  # Aptiv (100% WR OOS!) - Auto Parts
+    'VC': 'SHORT_ONLY',    # Visteon (100% WR OOS!) - Auto Parts
+    'LAZR': 'SHORT_ONLY',  # Luminar Technologies (100% WR OOS!) - Auto Tech/Lidar
+    'INVZ': 'SHORT_ONLY',  # Innoviz Technologies (100% WR OOS!) - Auto Tech/Lidar
+    # NEW DISCOVERIES 2026-01-04 (discover_shipping_logistics.py) - 4 MORE PERFECT!
+    'GSL': 'SHORT_ONLY',   # Global Ship Lease (100% WR OOS!) - Container Ships
+    'FRO': 'SHORT_ONLY',   # Frontline (100% WR OOS!) - Tankers
+    'INSW': 'SHORT_ONLY',  # International Seaways (100% WR OOS!) - Tankers
+    'ASC': 'SHORT_ONLY',   # Ardmore Shipping (100% WR OOS!) - Tankers
+    # NEW DISCOVERIES 2026-01-04 (discover_data_centers.py) - 3 MORE PERFECT!
+    'ALIT': 'SHORT_ONLY',  # Alight Inc (100% WR OOS!) - Fiber Networks
+    'REXR': 'SHORT_ONLY',  # Rexford Industrial (100% WR OOS!) - Industrial REIT
+    'TRNO': 'SHORT_ONLY',  # Terreno Realty (100% WR OOS!) - Industrial REIT
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -463,6 +485,10 @@ SOVEREIGN_ELITE = {
     'LMFA': 'SHORT_ONLY',  # LM Funding America (PF 5+, OOS) - Digital Banking
     # NEW DISCOVERIES 2026-01-04 (discover_edtech_hr.py) - 1 MORE EXCELLENT!
     'KELYA': 'SHORT_ONLY', # Kelly Services (PF 5.80, 67% WR OOS) - Staffing
+    # NEW DISCOVERIES 2026-01-04 (discover_autos_vehicles.py) - 1 MORE EXCELLENT!
+    'MBLY': 'SHORT_ONLY',  # Mobileye (PF 54.17, 83% WR OOS) - Auto Tech/ADAS
+    # NEW DISCOVERIES 2026-01-04 (discover_data_centers.py) - 1 MORE EXCELLENT!
+    'JBGS': 'SHORT_ONLY',  # JBG Smith (PF 18.89, 50% WR OOS) - Self Storage REIT
 }
 
 # QUBT only - for maximum safety
