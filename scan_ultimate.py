@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 110 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 30 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 135 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 35 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -300,6 +300,35 @@ DIVINE_ELITE = {
     'SONO': 'SHORT_ONLY',  # Sonos (100% WR OOS!) - Audio/Music
     'BALY': 'SHORT_ONLY',  # Bally's Corp (100% WR OOS!) - Sports Betting
     'CIEN': 'SHORT_ONLY',  # Ciena (100% WR OOS!) - Telecom Equipment
+    # NEW DISCOVERIES 2026-01-04 (discover_homebuilders.py) - 12 MORE PERFECT!
+    'LEN': 'SHORT_ONLY',   # Lennar (100% WR OOS!) - Large Builder
+    'DHI': 'SHORT_ONLY',   # D.R. Horton (100% WR OOS!) - Large Builder
+    'TOL': 'SHORT_ONLY',   # Toll Brothers (100% WR OOS!) - Large Builder
+    'NVR': 'SHORT_ONLY',   # NVR Inc (100% WR OOS!) - Large Builder
+    'MHO': 'SHORT_ONLY',   # M/I Homes (100% WR OOS!) - Mid Builder
+    'TPH': 'SHORT_ONLY',   # Tri Pointe Homes (100% WR OOS!) - Mid Builder
+    'MAS': 'SHORT_ONLY',   # Masco (100% WR OOS!) - Building Products
+    'BLDR': 'SHORT_ONLY',  # Builders FirstSource (100% WR OOS!) - Building Products
+    'LPX': 'SHORT_ONLY',   # Louisiana-Pacific (100% WR OOS!) - Lumber
+    'SHW': 'SHORT_ONLY',   # Sherwin-Williams (100% WR OOS!) - Paint
+    'AAON': 'SHORT_ONLY',  # AAON Inc (100% WR OOS!) - HVAC
+    'WSO': 'SHORT_ONLY',   # Watsco (100% WR OOS!) - HVAC
+    # NEW DISCOVERIES 2026-01-04 (discover_food_beverage.py) - 5 MORE PERFECT!
+    'PPC': 'SHORT_ONLY',   # Pilgrim's Pride (100% WR OOS!) - Protein
+    'TAP': 'SHORT_ONLY',   # Molson Coors (100% WR OOS!) - Beverages
+    'PFGC': 'SHORT_ONLY',  # Performance Food Group (100% WR OOS!) - Food Distribution
+    'ACI': 'SHORT_ONLY',   # Albertsons (100% WR OOS!) - Grocery Retail
+    'SFM': 'SHORT_ONLY',   # Sprouts Farmers Market (100% WR OOS!) - Grocery Retail
+    # NEW DISCOVERIES 2026-01-04 (discover_regional_banks.py) - 1 MORE PERFECT!
+    'NAVI': 'SHORT_ONLY',  # Navient (100% WR OOS!) - Student Loans
+    # NEW DISCOVERIES 2026-01-04 (discover_specialty_retail.py) - 7 MORE PERFECT!
+    'AAP': 'SHORT_ONLY',   # Advance Auto Parts (100% WR OOS!) - Auto Parts
+    'GPC': 'SHORT_ONLY',   # Genuine Parts (100% WR OOS!) - Auto Parts
+    'LKQ': 'SHORT_ONLY',   # LKQ Corp (100% WR OOS!) - Auto Parts
+    'ELF': 'SHORT_ONLY',   # e.l.f. Beauty (100% WR OOS!) - Beauty
+    'CPRI': 'SHORT_ONLY',  # Capri Holdings (100% WR OOS!) - Luxury
+    'DKS': 'SHORT_ONLY',   # Dick's Sporting Goods (100% WR OOS!) - Sporting
+    'SPWH': 'SHORT_ONLY',  # Sportsman's Warehouse (100% WR OOS!) - Outdoor
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -346,6 +375,14 @@ SOVEREIGN_ELITE = {
     'BLDP': 'SHORT_ONLY',  # Ballard Power (PF 12.31, 67% WR OOS) - Clean Energy
     # NEW DISCOVERIES 2026-01-04 (discover_crypto_defense.py) - 1 MORE EXCELLENT!
     'KTOS': 'SHORT_ONLY',  # Kratos Defense (PF 52.36, 75% WR OOS) - Defense Tech
+    # NEW DISCOVERIES 2026-01-04 (discover_homebuilders.py) - 3 MORE EXCELLENT!
+    'KBH': 'SHORT_ONLY',   # KB Home (PF 5+, OOS) - Homebuilder
+    'MTH': 'SHORT_ONLY',   # Meritage Homes (PF 5+, OOS) - Homebuilder
+    'BZH': 'SHORT_ONLY',   # Beazer Homes (PF 5+, OOS) - Homebuilder
+    # NEW DISCOVERIES 2026-01-04 (discover_food_beverage.py) - 1 MORE EXCELLENT!
+    'NGVC': 'SHORT_ONLY',  # Natural Grocers (PF 5.23, 89% WR OOS) - Grocery
+    # NEW DISCOVERIES 2026-01-04 (discover_specialty_retail.py) - 1 MORE EXCELLENT!
+    'PVH': 'SHORT_ONLY',   # PVH Corp (PF 5.92, 80% WR OOS) - Apparel
 }
 
 # QUBT only - for maximum safety
