@@ -42,7 +42,7 @@ Portfolios:
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
 - DIVINE_ELITE: +PHUN, +HOOD, +HYLN, +BYND, +BEKE, +SI, +LC, +CRON, +SDOW, +LABU (26 symbols, ALL 100% WR OOS!)
-- SOVEREIGN_ELITE: COIN, GRWG, SSYS, CSGP, FAZ (EXCELLENT: PF 5-68, for diversification)
+- SOVEREIGN_ELITE: COIN, GRWG, SSYS, CSGP, FAZ, JOBY (6 EXCELLENT: PF 5-69, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -211,8 +211,9 @@ SOVEREIGN_ELITE = {
     'GRWG': 'SHORT_ONLY',  # GrowGeneration (PF 19.44, 56% WR OOS) - Cannabis
     'SSYS': 'SHORT_ONLY',  # Stratasys (PF 10.68, 67% WR OOS) - 3D Printing
     'CSGP': 'SHORT_ONLY',  # CoStar (PF 5.77, 70% WR OOS) - Real Estate
-    # NEW DISCOVERY 2026-01-04 (discover_leveraged_commodities.py)
+    # NEW DISCOVERIES 2026-01-04 (discover_leveraged_commodities.py, discover_extended_sectors.py)
     'FAZ': 'SHORT_ONLY',   # 3x Short Financials (PF 5.13, 67% WR OOS) - Inverse ETF
+    'JOBY': 'SHORT_ONLY',  # Joby Aviation (PF 68.91, 50% WR OOS) - Aerospace (HIGHEST PF!)
 }
 
 # QUBT only - for maximum safety
