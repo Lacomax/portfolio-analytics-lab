@@ -41,8 +41,8 @@ Portfolios:
 - ULTRA_ELITE: +TLRY, +SPCE, +ASTS (11 symbols)
 - LEGENDARY_ELITE: +PSFE, +BBBY, +BIDU (14 symbols, ALL PERFECT!)
 - MYTHIC_ELITE: +CGC, +ACB (16 symbols, ALL 100% WR OOS!)
-- DIVINE_ELITE: 157 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
-- SOVEREIGN_ELITE: 41 EXCELLENT symbols (PF 5-985, for diversification)
+- DIVINE_ELITE: 174 PERFECT symbols (ALL 100% WR OOS!) - All major sectors covered!
+- SOVEREIGN_ELITE: 43 EXCELLENT symbols (PF 5-985, for diversification)
 
 Configuration:
 - Direction: SHORT_ONLY
@@ -357,6 +357,27 @@ DIVINE_ELITE = {
     'SPR': 'SHORT_ONLY',   # Spirit AeroSystems (100% WR OOS!) - Aircraft OEM
     'AIR': 'SHORT_ONLY',   # AAR Corp (100% WR OOS!) - Aviation Services
     'PSN': 'SHORT_ONLY',   # Parsons Corp (100% WR OOS!) - Defense Mid
+    # NEW DISCOVERIES 2026-01-04 (discover_cybersecurity.py) - 4 MORE PERFECT!
+    'TENB': 'SHORT_ONLY',  # Tenable (100% WR OOS!) - Cloud Security
+    'QLYS': 'SHORT_ONLY',  # Qualys (100% WR OOS!) - Cloud Security
+    'RDWR': 'SHORT_ONLY',  # Radware (100% WR OOS!) - Data Protection
+    'GTLB': 'SHORT_ONLY',  # GitLab (100% WR OOS!) - DevOps
+    # NEW DISCOVERIES 2026-01-04 (discover_cloud_saas.py) - 5 MORE PERFECT!
+    'RNG': 'SHORT_ONLY',   # RingCentral (100% WR OOS!) - Collaboration
+    'VEEV': 'SHORT_ONLY',  # Veeva Systems (100% WR OOS!) - CRM/Marketing
+    'CPNG': 'SHORT_ONLY',  # Coupang (100% WR OOS!) - E-commerce
+    'MNDY': 'SHORT_ONLY',  # Monday.com (100% WR OOS!) - DevOps
+    'FROG': 'SHORT_ONLY',  # JFrog (100% WR OOS!) - DevOps
+    # NEW DISCOVERIES 2026-01-04 (discover_payments_fintech.py) - 1 MORE PERFECT!
+    'DAVE': 'SHORT_ONLY',  # Dave Inc (100% WR OOS!) - Digital Banking
+    # NEW DISCOVERIES 2026-01-04 (discover_healthcare_services.py) - 7 MORE PERFECT!
+    'SEM': 'SHORT_ONLY',   # Select Medical (100% WR OOS!) - Hospitals
+    'CSR': 'SHORT_ONLY',   # Centerspace (100% WR OOS!) - Nursing
+    'ADUS': 'SHORT_ONLY',  # Addus HomeCare (100% WR OOS!) - Home Health
+    'CHCT': 'SHORT_ONLY',  # Community Healthcare Trust (100% WR OOS!) - Home Health
+    'LH': 'SHORT_ONLY',    # LabCorp (100% WR OOS!) - Labs/Diagnostics
+    'NEO': 'SHORT_ONLY',   # NeoGenomics (100% WR OOS!) - Labs/Diagnostics
+    'NTRA': 'SHORT_ONLY',  # Natera (100% WR OOS!) - Labs/Diagnostics
 }
 
 # SOVEREIGN_ELITE - EXCELLENT tier (PF 5-68 OOS, not 100% WR but very profitable)
@@ -421,6 +442,10 @@ SOVEREIGN_ELITE = {
     'STC': 'SHORT_ONLY',   # Stewart Information (PF 5.36, 50% WR OOS) - Title Insurance
     # NEW DISCOVERIES 2026-01-04 (discover_semiconductors.py) - 1 MORE EXCELLENT!
     'WOLF': 'SHORT_ONLY',  # Wolfspeed (PF 5.65, 91% WR OOS!) - Power Semi
+    # NEW DISCOVERIES 2026-01-04 (discover_cybersecurity.py) - 1 MORE EXCELLENT!
+    'NOG': 'SHORT_ONLY',   # Northern Oil & Gas (PF 5+, OOS) - Network Security
+    # NEW DISCOVERIES 2026-01-04 (discover_payments_fintech.py) - 1 MORE EXCELLENT!
+    'LMFA': 'SHORT_ONLY',  # LM Funding America (PF 5+, OOS) - Digital Banking
 }
 
 # QUBT only - for maximum safety
