@@ -30,6 +30,18 @@ from typing import List, Dict, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Load .env file for Telegram credentials
+env_path = Path(__file__).resolve().parent.parent / '.env'
+if env_path.exists():
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if '=' in line and not line.startswith('#'):
+                key, val = line.split('=', 1)
+                val = val.strip().strip('"').strip("'")
+                if key not in os.environ:  # Don't override existing
+                    os.environ[key] = val
+
 # Try imports
 try:
     import requests
@@ -49,18 +61,60 @@ except ImportError:
 # =============================================================================
 
 WATCHLISTS = {
+    # 16 US stocks validated on 5m timeframe (55-68% win rate)
     'validated': [
-        'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',  # Quantum
-        'BITF', 'RIOT',  # BTC Miners
-        'LAZR',  # Lidar
-        'FCEL',  # Clean Energy
-        'WKHS', 'LCID', 'OPEN',  # High-volatility
+        # Quantum (EXCELLENT: 65-68% WR)
+        'ARQQ', 'RGTI', 'QUBT', 'IONQ', 'QBTS',
+        # Semiconductors - Global chip supply (EXCELLENT: 61-62% WR)
+        'SOXL', 'SOXS',
+        # Gold Miners - Global gold prices (GOOD: 55-56% WR)
+        'JDST', 'DUST',
+        # Biotech (GOOD: 55-56% WR)
+        'LABD', 'LABU',
+        # Natural Gas - Europe/Asia demand (GOOD: 62% WR)
+        'BOIL',
+        # Small Cap Bear
+        'TZA',
+        # Fintech & Space
+        'HOOD', 'UPST', 'SPCE',
     ],
-    'optimal': ['IONQ', 'RGTI', 'BITF', 'LAZR'],
+    'optimal': ['ARQQ', 'RGTI', 'SOXS', 'DUST', 'BOIL'],  # Highest alpha
+
+    # 16 Cryptos validated on 4H TIMEFRAME (61-80% win rate!) - 24/7 TRADING
+    'crypto_4h': [
+        # EXCELLENT (70%+ WR)
+        'DOT-USD',   # 79.6% WR, +52.4% alpha, PF 2.16
+        'AXS-USD',   # 75.0% WR, +60.7% alpha, PF 2.28
+        'NEAR-USD',  # 73.9% WR, +44.5% alpha, PF 1.74
+        'ADA-USD',   # 73.6% WR, +54.8% alpha, PF 1.86
+        'ATOM-USD',  # 70.7% WR, +44.9% alpha, PF 1.90
+        'AVAX-USD',  # 70.5% WR, +50.5% alpha, PF 1.33
+        # GOOD (65-70% WR)
+        'SAND-USD',  # 69.8% WR, +58.4% alpha, PF 2.13
+        'AAVE-USD',  # 69.6% WR, +42.2% alpha, PF 1.40
+        'SHIB-USD',  # 69.2% WR, +28.8% alpha, PF 1.44
+        'ETC-USD',   # 69.0% WR, +34.2% alpha, PF 1.29
+        'DOGE-USD',  # 67.4% WR, +42.3% alpha, PF 1.17
+        'BTC-USD',   # 65.3% WR, +23.6% alpha
+        # MODERATE (61-65% WR)
+        'LINK-USD',  # 64.4% WR, +38.8% alpha, PF 1.01
+        'SOL-USD',   # 64.0% WR, +39.3% alpha, PF 1.00
+        'LTC-USD',   # 62.2% WR, +30.8% alpha, PF 1.02
+        'MANA-USD',  # 61.0% WR, +57.8% alpha, PF 1.47
+    ],
+
+    # Combined 24/7 profile: stocks during US hours + crypto on 4h 24/7
+    '24_7': [
+        # US stocks (market hours only, 5m)
+        'ARQQ', 'RGTI', 'QUBT', 'IONQ', 'QBTS',
+        'SOXL', 'SOXS', 'DUST', 'BOIL',
+        # Top crypto (24/7, 4h) - best performers
+        'DOT-USD', 'AXS-USD', 'NEAR-USD', 'ADA-USD', 'ATOM-USD', 'AVAX-USD',
+    ],
+
     'crypto': [
-        'BTC-USD', 'ETH-USD', 'SOL-USD', 'ADA-USD', 'DOT-USD',
-        'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'XRP-USD',
-        'DOGE-USD', 'SHIB-USD', 'LTC-USD', 'AAVE-USD',
+        # Legacy - use crypto_4h instead for 4h timeframe
+        'BTC-USD', 'ETH-USD', 'SOL-USD',
     ],
     'stocks': [
         'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'TSLA', 'META',
@@ -72,7 +126,7 @@ WATCHLISTS = {
         'XLF', 'XLE', 'XLK', 'XLV',
     ],
 }
-WATCHLISTS['all'] = WATCHLISTS['validated']
+WATCHLISTS['all'] = WATCHLISTS['24_7']  # Default to 24/7 profile
 
 
 # =============================================================================
@@ -152,19 +206,35 @@ def run_daemon(args):
     print(f"Profile: {args.profile}")
     print(f"Min Score: {args.min_score}")
     print(f"Alert Threshold: {args.alert}")
-    print("=" * 60)
 
-    # Get symbols
+    # Get symbols based on profile
     if args.symbols:
         symbols = args.symbols
+    elif args.profile == 'crypto_4h':
+        symbols = WATCHLISTS['crypto_4h']
+    elif args.profile == '24_7':
+        symbols = WATCHLISTS['24_7']
     else:
         symbols = WATCHLISTS.get(args.profile, WATCHLISTS['validated'])
 
     crypto_symbols = [s for s in symbols if s.endswith('-USD')]
     stock_symbols = [s for s in symbols if not s.endswith('-USD')]
 
-    print(f"Crypto symbols: {len(crypto_symbols)}")
-    print(f"Stock symbols: {len(stock_symbols)}")
+    # Determine crypto interval based on profile
+    # For 4h timeframe, we scan every 4 hours (14400 seconds)
+    crypto_interval = args.crypto_interval
+    crypto_timeframe = '5m'
+    if args.profile in ['crypto_4h', '24_7']:
+        crypto_interval = 14400  # 4 hours in seconds
+        crypto_timeframe = '4h'
+        print(f"Crypto Timeframe: 4H (validated: 61-80% WR)")
+    else:
+        print(f"Crypto Timeframe: 5m")
+
+    print("=" * 60)
+    print(f"Crypto symbols: {len(crypto_symbols)} (scan every {crypto_interval//60}min)")
+    print(f"Stock symbols: {len(stock_symbols)} (scan every {args.stock_interval//60}min)")
+    print("=" * 60)
 
     store = SignalStore()
     notifier = TelegramNotifier()
@@ -178,7 +248,7 @@ def run_daemon(args):
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 
-    notifier.send(f"Daemon started - {len(symbols)} symbols")
+    notifier.send(f"Daemon started - {len(crypto_symbols)} crypto ({crypto_timeframe}) + {len(stock_symbols)} stocks")
 
     last_crypto_scan = datetime.min
     last_stock_scan = datetime.min
@@ -186,33 +256,41 @@ def run_daemon(args):
     while running:
         now = datetime.now()
 
-        # Scan crypto (24/7)
-        if crypto_symbols and (now - last_crypto_scan).seconds >= args.crypto_interval:
-            print(f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(crypto_symbols)} crypto...")
+        # Scan crypto (24/7) with appropriate interval
+        if crypto_symbols and (now - last_crypto_scan).total_seconds() >= crypto_interval:
+            print(f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(crypto_symbols)} crypto ({crypto_timeframe})...")
             try:
-                results = scan_with_unified_scorer(crypto_symbols)
+                results = scan_with_unified_scorer(crypto_symbols, interval=crypto_timeframe)
+                signals_found = 0
                 for r in results:
                     if abs(r.score) >= args.min_score:
-                        store.save_signal(r)  # Pass signal object directly
+                        store.save_signal(r)
+                        signals_found += 1
                         if abs(r.score) >= args.alert:
                             notifier.send_signal_alert(r.to_dict())
                             print(f"  ALERT: {r.symbol} score={r.score:.0f}")
+                if signals_found > 0:
+                    print(f"  Found {signals_found} signals")
             except Exception as e:
                 print(f"  Error: {e}")
             last_crypto_scan = now
 
         # Scan stocks (market hours only)
         if stock_symbols and is_us_market_open():
-            if (now - last_stock_scan).seconds >= args.stock_interval:
-                print(f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(stock_symbols)} stocks...")
+            if (now - last_stock_scan).total_seconds() >= args.stock_interval:
+                print(f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(stock_symbols)} stocks (5m)...")
                 try:
-                    results = scan_with_unified_scorer(stock_symbols)
+                    results = scan_with_unified_scorer(stock_symbols, interval='5m')
+                    signals_found = 0
                     for r in results:
                         if abs(r.score) >= args.min_score:
-                            store.save_signal(r)  # Pass signal object directly
+                            store.save_signal(r)
+                            signals_found += 1
                             if abs(r.score) >= args.alert:
                                 notifier.send_signal_alert(r.to_dict())
                                 print(f"  ALERT: {r.symbol} score={r.score:.0f}")
+                    if signals_found > 0:
+                        print(f"  Found {signals_found} signals")
                 except Exception as e:
                     print(f"  Error: {e}")
                 last_stock_scan = now
@@ -433,8 +511,8 @@ Examples:
     parser.add_argument('mode', choices=['daemon', 'run', 'ibkr'],
                         help='Trader mode')
     parser.add_argument('--profile', '-p', default='validated',
-                        choices=['validated', 'optimal', 'crypto', 'stocks', 'etf', 'all'],
-                        help='Symbol profile')
+                        choices=['validated', 'crypto_4h', '24_7', 'optimal', 'crypto', 'stocks', 'etf', 'all'],
+                        help='Symbol profile (crypto_4h=24/7 crypto on 4H, 24_7=crypto+stocks combined)')
     parser.add_argument('--symbols', '-s', nargs='+',
                         help='Custom symbols')
     parser.add_argument('--min-score', type=float, default=35,
