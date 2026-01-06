@@ -65,9 +65,10 @@ tradebot/
 │   ├── optimizer_engine.py     # Optimization engine
 │   └── ...
 │
-├── # === VALIDATION (8 scripts) ===
+├── # === VALIDATION (1 unified + 7 archived) ===
 ├── validation/
-│   └── validate_*.py           # Symbol validation scripts
+│   ├── validate.py             # Unified validation (costs, revalidate, oos)
+│   └── archived/               # 7 archived validation scripts
 │
 ├── # === SOURCE CODE ===
 ├── src/
@@ -198,6 +199,19 @@ python analysis/equity_curve.py            # Equity curve chart
 # ============================================================
 python optimization/optimize_params.py     # Parameter optimization
 python optimization/signal_optimizer.py    # Signal optimization
+
+# ============================================================
+# VALIDATION (validation/validate.py) - All validation modes
+# ============================================================
+python validation/validate.py              # Quick validation (default)
+python validation/validate.py costs        # Validation with transaction costs
+python validation/validate.py revalidate   # Full re-validation via backtest
+python validation/validate.py oos          # Out-of-sample validation
+python validation/validate.py oos --preset new      # OOS for new discoveries
+python validation/validate.py oos --preset sectors  # OOS for new sectors
+python validation/validate.py --symbols AAPL TSLA   # Custom symbols
+python validation/validate.py --preset all --days 90  # All symbols, 90 days
+python validation/validate.py revalidate --export results.json  # Export
 
 # ============================================================
 # BACKTESTING (in backtests/ folder)
@@ -1380,6 +1394,13 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `cli/portfolio.py` | status, alerts, snapshot, size, monitor | Portfolio management and sizing |
 | `cli/report.py` | summary, daily, weekly, profit, streak | Trading reports and analysis |
 | `cli/scan.py` | market, simple, gap, movers, scalp | All scanning operations |
+
+### Validation - Unified Command (1 script, 7 archived)
+| File | Modes | Description |
+|------|-------|-------------|
+| `validation/validate.py` | quick, costs, revalidate, oos | Symbol validation and OOS testing |
+
+Presets: validated, candidates, new, biotech, sectors, beem, more, all, quick
 
 ### CLI Tools - Utilities
 | File | Description |
