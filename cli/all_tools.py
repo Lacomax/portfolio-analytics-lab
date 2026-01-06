@@ -1,84 +1,81 @@
 #!/usr/bin/env python3
 """
-All Tools
-=========
-Quick reference for all trading tools.
+All Tools Reference
+===================
+Quick reference for all trading tools in the system.
 
 Usage:
-    python all_tools.py              # Show all tools
-    python all_tools.py --category   # Show by category
+    python cli/all_tools.py              # Show all tools
+    python cli/all_tools.py --category   # Show by category
+    python cli/all_tools.py --search X   # Search for tool
 """
 
 import argparse
 
 TOOLS = {
     "Signal Generation": [
-        ("scan_market.py", "Scan for trading signals", "python scan_market.py SPY AAPL"),
-        ("signal_alert.py", "Alert on strong signals", "python signal_alert.py --watch"),
+        ("cli/scan.py", "Scan for trading signals", "python cli/scan.py SPY AAPL --min-score 40"),
+        ("cli/trader.py daemon", "24/7 signal scanner ($0 cost)", "python cli/trader.py daemon --profile crypto"),
         ("review_signals.py", "Review signal history", "python review_signals.py --actionable"),
+        ("monitor_market.py", "Live market monitoring", "python monitor_market.py SPY TSLA"),
     ],
     "Trade Execution": [
-        ("pretrade_check.py", "Pre-trade checklist", "python pretrade_check.py AAPL long"),
-        ("trade_entry.py", "Enter trades with validation", "python trade_entry.py AAPL long 100"),
-        ("trade_exit.py", "Exit positions", "python trade_exit.py AAPL"),
+        ("cli/trade.py", "Unified trade operations", "python cli/trade.py check AAPL long"),
+        ("cli/trade.py enter", "Enter trades with validation", "python cli/trade.py enter AAPL long 100"),
+        ("cli/trade.py exit", "Exit positions", "python cli/trade.py exit AAPL"),
         ("paper_trader.py", "Paper trading system", "python paper_trader.py --auto"),
-        ("quick_trade.py", "Quick trade planning", "python quick_trade.py AAPL"),
+        ("paper_trader_ib.py", "Paper trading with IB Gateway", "python paper_trader_ib.py --auto"),
     ],
-    "Analysis": [
-        ("trade_analyzer.py", "Analyze trade patterns", "python trade_analyzer.py --winners"),
-        ("symbol_stats.py", "Per-symbol statistics", "python symbol_stats.py AAPL"),
-        ("analyze_performance.py", "Performance analysis", "python analyze_performance.py"),
-        ("best_hours.py", "Best trading hours", "python best_hours.py"),
+    "Portfolio & Status": [
+        ("cli/status.py", "System status overview", "python cli/status.py"),
+        ("cli/portfolio.py", "Portfolio management", "python cli/portfolio.py --positions"),
+        ("cli/portfolio.py snapshot", "Save portfolio state", "python cli/portfolio.py snapshot --save"),
+        ("cli/portfolio.py equity", "Equity curve", "python cli/portfolio.py equity"),
     ],
-    "Portfolio & P&L": [
-        ("portfolio_snapshot.py", "Save portfolio state", "python portfolio_snapshot.py --save"),
-        ("profit_tracker.py", "Track profits/goals", "python profit_tracker.py --goal 500"),
-        ("equity_curve.py", "Visualize equity", "python equity_curve.py"),
-        ("position_sizer_cli.py", "Calculate position size", "python position_sizer_cli.py AAPL 150 145 160"),
+    "Analysis & Reports": [
+        ("cli/report.py", "Performance reports", "python cli/report.py --daily"),
+        ("cli/report.py analyze", "Analyze trade patterns", "python cli/report.py analyze --winners"),
+        ("cli/symbols.py", "Symbol statistics", "python cli/symbols.py AAPL --stats"),
+        ("cli/sector_heatmap.py", "Sector performance heatmap", "python cli/sector_heatmap.py"),
     ],
     "Risk Management": [
-        ("risk_calculator.py", "Pre-trade risk analysis", "python risk_calculator.py AAPL 150 145 160"),
-        ("check_correlation.py", "Position correlation", "python check_correlation.py AAPL"),
-        ("portfolio_alerts.py", "Portfolio monitoring", "python portfolio_alerts.py --check"),
-        ("monte_carlo.py", "Probability analysis", "python monte_carlo.py"),
+        ("cli/trade.py check", "Pre-trade risk check", "python cli/trade.py check AAPL long --entry 150 --stop 145"),
+        ("cli/portfolio.py risk", "Portfolio risk analysis", "python cli/portfolio.py risk"),
+        ("cli/alert_monitor.py", "Risk alert monitoring", "python cli/alert_monitor.py --check"),
     ],
-    "Reports": [
-        ("daily_report.py", "Daily trading report", "python daily_report.py --telegram"),
-        ("session_summary.py", "End-of-session summary", "python session_summary.py"),
-        ("dashboard.py", "Trading dashboard", "python dashboard.py"),
+    "Optimization & Backtesting": [
+        ("optimization/run.py", "Parameter optimization", "python optimization/run.py --quick"),
+        ("backtests/backtest.py", "Strategy backtesting", "python backtests/backtest.py --symbol SPY"),
+        ("cli/whatif.py", "What-if scenarios", "python cli/whatif.py --compare"),
     ],
-    "System": [
-        ("quick_status.py", "Quick system status", "python quick_status.py"),
-        ("system_health.py", "Health check", "python system_health.py"),
-        ("trader_daemon.py", "24/7 signal scanner", "python trader_daemon.py"),
-        ("market_check.py", "Market conditions", "python market_check.py"),
+    "Daemon & Automation": [
+        ("cli/trader.py daemon", "Signal scanner daemon", "python cli/trader.py daemon --profile 24_7"),
+        ("cli/trader.py run", "Auto-trader with paper", "python cli/trader.py run --auto"),
+        ("telegram_daemon.py", "Telegram bot daemon", "python telegram_daemon.py"),
+        ("cli/morning_routine.py", "Daily startup routine", "python cli/morning_routine.py"),
     ],
-    "Optimization": [
-        ("signal_optimizer.py", "Optimize parameters", "python signal_optimizer.py --quick"),
-        ("optimize_watchlist.py", "Optimize symbol list", "python optimize_watchlist.py"),
-        ("adaptive_filter.py", "Learn from history", "python adaptive_filter.py"),
+    "Utilities": [
+        ("cli/symbols.py", "Symbol management", "python cli/symbols.py --list validated"),
+        ("cli/symbols.py discover", "Discover new symbols", "python cli/symbols.py discover --sector tech"),
+        ("cli/trading_toolkit.py", "Detailed tool reference", "python cli/trading_toolkit.py"),
     ],
-    "Backtesting": [
-        ("backtest_signals.py", "Backtest strategy", "python backtest_signals.py --symbol SPY"),
-        ("whatif.py", "What-if scenarios", "python whatif.py --compare"),
-    ]
 }
 
 
 def print_all_tools():
     """Print all tools."""
     print("\n" + "=" * 70)
-    print("TRADEBOT TOOLS REFERENCE")
+    print("TRADEBOT CLI TOOLS REFERENCE")
     print("=" * 70)
 
     for category, tools in TOOLS.items():
         print(f"\n{category}:")
         print("-" * 60)
         for name, desc, example in tools:
-            print(f"  {name:<25} {desc}")
+            print(f"  {name:<30} {desc}")
 
     print("\n" + "=" * 70)
-    print(f"Total: {sum(len(t) for t in TOOLS.values())} tools")
+    print(f"Total: {sum(len(t) for t in TOOLS.values())} commands")
     print("Use --category <name> for details and examples")
     print("=" * 70 + "\n")
 
