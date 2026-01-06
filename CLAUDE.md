@@ -310,34 +310,31 @@ python -m pytest tests/ -v
 python -m pytest tests/ -v --cov=src --cov-report=html
 
 # ============================================================
-# 24/7 DAEMON MODE (NO AI REQUIRED - $0 API COST)
+# TRADER MODES (Unified cli/trader.py)
 # ============================================================
-# Start the daemon (runs continuously, stores signals in SQLite)
-python trader_daemon.py                    # All markets (crypto 24/7, stocks during hours)
-python trader_daemon.py --profile crypto   # Crypto only (24/7)
-python trader_daemon.py --profile stocks   # US stocks only (market hours)
-python trader_daemon.py --profile etf      # ETFs and leveraged products
+# Daemon mode - 24/7 scanner, stores signals in SQLite ($0 API cost)
+python cli/trader.py daemon                    # All markets
+python cli/trader.py daemon --profile crypto   # Crypto only (24/7)
+python cli/trader.py daemon --profile stocks   # US stocks only
+python cli/trader.py daemon --profile etf      # ETFs
+
+# Auto-run mode - Paper trading with auto-execution
+python cli/trader.py run                       # Manual review
+python cli/trader.py run --auto                # Auto-execute signals
+
+# IBKR mode - IB Gateway trading
+python cli/trader.py ibkr                      # Use IB Gateway
+python cli/trader.py ibkr --yahoo              # Yahoo fallback
 
 # Using scripts (recommended for production)
 ./scripts/start_daemon.sh                  # Foreground
 ./scripts/start_daemon.sh background       # Background with logging
 ./scripts/start_daemon.sh stop             # Stop background daemon
-./scripts/start_daemon.sh status           # Check status
-./scripts/start_daemon.sh logs             # View logs
 
 # Review signals (use with Claude Code for AI analysis)
 python review_signals.py                   # Show all recent signals
 python review_signals.py --actionable      # Only actionable opportunities
 python review_signals.py --stats           # Performance statistics
-python review_signals.py --daemon          # Daemon status
-python review_signals.py --for-claude      # Format for Claude analysis
-python review_signals.py --symbol BTC-USD  # Filter by symbol
-python review_signals.py --mark 123 traded # Mark signal as traded
-python review_signals.py --result 123 50   # Record $50 profit
-
-# Install as systemd service (24/7 on server)
-sudo ./scripts/install_daemon.sh           # System-wide
-./scripts/install_daemon.sh                # User mode (no sudo)
 # ============================================================
 
 # ============================================================
@@ -702,6 +699,15 @@ python scan_market.py                    # Scan core watchlist
 python scan_market.py SPY AAPL TSLA     # Scan specific symbols
 python scan_market.py --all --quotes    # Extended watchlist with quotes
 python scan_market.py --min-score 30    # Only strong signals
+
+# Symbol Discovery & Parameters (cli/symbols.py)
+python cli/symbols.py discover               # Quick sector scan
+python cli/symbols.py discover --full        # Full scan (all sectors)
+python cli/symbols.py discover --sector tech # Tech sector only
+python cli/symbols.py params AAPL            # View symbol params
+python cli/symbols.py params AAPL --set stop_loss_pct=2.0  # Set params
+python cli/symbols.py list                   # List available sectors
+python cli/symbols.py list --validated       # Show validated symbols
 ```
 
 **MCP Tool Usage:**
@@ -1470,7 +1476,7 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `src/liquidity/analyzer.py` | Liquidity analysis |
 | `src/options/analyzer.py` | Options analytics |
 
-### CLI Tools - Unified Commands (5 consolidated scripts)
+### CLI Tools - Unified Commands (7 consolidated scripts)
 | File | Modes | Description |
 |------|-------|-------------|
 | `cli/status.py` | (default), --full, --health, --market, --ready | System status and health checks |
@@ -1478,6 +1484,8 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `cli/portfolio.py` | status, alerts, snapshot, size, monitor | Portfolio management and sizing |
 | `cli/report.py` | summary, daily, weekly, profit, streak | Trading reports and analysis |
 | `cli/scan.py` | market, simple, gap, movers, scalp | All scanning operations |
+| `cli/trader.py` | daemon, run, ibkr | 24/7 daemon, auto-trader, IB Gateway |
+| `cli/symbols.py` | discover, params, list | Symbol discovery and parameters |
 
 ### Validation - Unified Command (1 script, 7 archived)
 | File | Modes | Description |
@@ -1521,13 +1529,20 @@ Comprehensive backtester kept: `backtest_signals.py` (44KB, full-featured)
 | `cli/all_tools.py` | Reference for all CLI tools |
 | `review_signals.py` | Review signal history (root folder) |
 
+### Root Folder Scripts (5 scripts, 5 archived)
+| File | Description |
+|------|-------------|
+| `monitor_market.py` | Continuous market monitoring |
+| `paper_trader.py` | Paper trading system |
+| `review_signals.py` | Review signal history |
+| `telegram_bot.py` | Telegram bot interface |
+
+Archived: `trader_daemon.py`, `run_trader.py`, `run_trader_ib.py`, `discover_symbols.py`, `symbol_params.py` (replaced by cli/trader.py, cli/symbols.py)
+
 ### Other Important Files
 | File | Description |
 |------|-------------|
-| `backtest_signals.py` | Signal backtester with portfolio mode |
-| `monitor_market.py` | Continuous market monitoring |
-| `trader_daemon.py` | 24/7 signal scanner daemon |
-| `paper_trader.py` | Paper trading system |
+| `backtests/backtest_signals.py` | Signal backtester with portfolio mode |
 | `prompts/autonomous_trading.md` | Agent prompt template |
 | `config/trading_config.yaml` | Trading parameters |
 | `tests/test_ensemble.py` | 26 comprehensive ensemble tests |
