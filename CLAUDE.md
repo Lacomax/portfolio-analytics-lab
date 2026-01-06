@@ -20,19 +20,14 @@ tradebot/
 ├── monitor_market.py     # Market monitoring
 ├── discover_symbols.py   # Unified symbol discovery
 │
-├── # === CLI TOOLS (16 active, 19 archived) ===
+├── # === CLI TOOLS (12 active, 24 archived) ===
 ├── cli/
-│   ├── # UNIFIED COMMANDS (4 new consolidated scripts)
+│   ├── # UNIFIED COMMANDS (5 consolidated scripts)
 │   ├── status.py         # UNIFIED status (--full|--health|--market|--ready)
 │   ├── trade.py          # UNIFIED trade (check|enter|exit|plan)
 │   ├── portfolio.py      # UNIFIED portfolio (alerts|snapshot|size|monitor)
 │   ├── report.py         # UNIFIED report (daily|weekly|profit|streak)
-│   ├── # SCANNERS
-│   ├── scanner.py        # UNIFIED scanner (--strategy market|alpha|validated|legendary|ultimate)
-│   ├── scan_market.py    # Simple market scan
-│   ├── gap_scanner.py    # Gap scanner
-│   ├── scalp_scanner.py  # Scalping scanner (IB)
-│   ├── top_movers.py     # Top movers
+│   ├── scan.py           # UNIFIED scan (market|simple|gap|movers|scalp)
 │   ├── # UTILITIES
 │   ├── alert_monitor.py  # Signal alerts + Telegram
 │   ├── morning_routine.py # Daily routine checklist
@@ -40,7 +35,7 @@ tradebot/
 │   ├── whatif.py         # Scenario simulation
 │   ├── all_tools.py      # Tool reference
 │   ├── trading_toolkit.py # Toolkit reference
-│   └── archived/         # 19 replaced scripts (backup)
+│   └── archived/         # 24 replaced scripts (backup)
 │
 ├── # === ANALYSIS (18 scripts) ===
 ├── analysis/
@@ -157,15 +152,22 @@ python cli/report.py streak                # Win/loss streaks
 python cli/report.py --telegram            # Send to Telegram
 
 # ============================================================
-# CLI - SCANNERS (cli/scanner.py, cli/scan_market.py)
+# CLI - SCAN (cli/scan.py) - All scanning operations
 # ============================================================
-python cli/scan_market.py                  # Simple market scanner
-python cli/scanner.py                      # UNIFIED scanner (default: market)
-python cli/scanner.py --strategy alpha     # High-alpha symbols
-python cli/scanner.py --strategy validated # Cost-validated symbols
-python cli/scanner.py --strategy legendary # LEGENDARY short-only
-python cli/scanner.py --strategy ultimate  # Ultimate portfolios
-python cli/scalp_scanner.py                # Scalping scanner (IB)
+python cli/scan.py                         # Market scan (default)
+python cli/scan.py market                  # Strategy-based scan
+python cli/scan.py market --strategy alpha # High-alpha symbols
+python cli/scan.py market --strategy validated  # Cost-validated only
+python cli/scan.py market --strategy crypto     # Crypto symbols
+python cli/scan.py simple                  # Quick signal scan
+python cli/scan.py gap                     # Overnight gap scanner
+python cli/scan.py gap --min-gap 1         # Min 1% gap
+python cli/scan.py movers                  # Top gainers/losers
+python cli/scan.py movers --crypto         # Crypto movers only
+python cli/scan.py movers --top 10         # Top 10 each direction
+python cli/scan.py scalp                   # Scalping scanner
+python cli/scan.py scalp --interval 1m     # 1-minute bars
+python cli/scan.py SPY QQQ TSLA           # Scan specific symbols
 
 # ============================================================
 # SYMBOL DISCOVERY - Find new profitable symbols
@@ -1370,22 +1372,14 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `src/liquidity/analyzer.py` | Liquidity analysis |
 | `src/options/analyzer.py` | Options analytics |
 
-### CLI Tools - Unified Commands (4 consolidated scripts)
+### CLI Tools - Unified Commands (5 consolidated scripts)
 | File | Modes | Description |
 |------|-------|-------------|
 | `cli/status.py` | (default), --full, --health, --market, --ready | System status and health checks |
 | `cli/trade.py` | positions, check, enter, exit, plan | Trade management and execution |
 | `cli/portfolio.py` | status, alerts, snapshot, size, monitor | Portfolio management and sizing |
 | `cli/report.py` | summary, daily, weekly, profit, streak | Trading reports and analysis |
-
-### CLI Tools - Scanners
-| File | Description |
-|------|-------------|
-| `cli/scanner.py` | UNIFIED scanner (--strategy: market, alpha, validated, legendary, ultimate) |
-| `cli/scan_market.py` | Simple market scanning with live signals |
-| `cli/scalp_scanner.py` | Scalping scanner (requires IB Gateway) |
-| `cli/gap_scanner.py` | Overnight gap detection |
-| `cli/top_movers.py` | Daily gainers and losers |
+| `cli/scan.py` | market, simple, gap, movers, scalp | All scanning operations |
 
 ### CLI Tools - Utilities
 | File | Description |
