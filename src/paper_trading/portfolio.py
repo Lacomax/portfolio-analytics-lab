@@ -97,11 +97,22 @@ class PaperPortfolio:
         initial_capital: float = 10000.0,
         max_position_pct: float = 0.20,  # 20% max per position
         max_positions: int = 5,
-        db_path: str = None
+        db_path: str = None,
+        # Transaction costs (realistic IB-like costs)
+        commission_per_share: float = 0.005,  # $0.005 per share (IB tiered)
+        min_commission: float = 1.00,  # Minimum $1 per trade
+        slippage_pct: float = 0.05,  # 0.05% slippage
+        spread_pct: float = 0.02  # 0.02% spread cost
     ):
         self.initial_capital = initial_capital
         self.max_position_pct = max_position_pct
         self.max_positions = max_positions
+
+        # Transaction costs
+        self.commission_per_share = commission_per_share
+        self.min_commission = min_commission
+        self.slippage_pct = slippage_pct / 100  # Convert to decimal
+        self.spread_pct = spread_pct / 100  # Convert to decimal
 
         if db_path is None:
             db_path = Path(__file__).parent.parent.parent / "data" / "paper_trading.db"
@@ -301,6 +312,47 @@ class PaperPortfolio:
 
         return round(shares, 4)
 
+    def calculate_transaction_costs(self, shares: float, price: float) -> tuple:
+        """
+        Calculate transaction costs for a trade.
+
+        Returns:
+            tuple: (commission, slippage_cost, spread_cost, total_cost)
+        """
+        # Commission: per-share with minimum
+        commission = max(self.min_commission, shares * self.commission_per_share)
+
+        # Slippage: percentage of trade value
+        trade_value = shares * price
+        slippage_cost = trade_value * self.slippage_pct
+
+        # Spread: half spread on each side
+        spread_cost = trade_value * self.spread_pct
+
+        total_cost = commission + slippage_cost + spread_cost
+
+        return commission, slippage_cost, spread_cost, total_cost
+
+    def get_fill_price(self, price: float, direction: str, is_entry: bool) -> float:
+        """
+        Calculate realistic fill price with slippage.
+
+        For entries: buy higher, sell lower (worse fill)
+        For exits: buy lower, sell higher (worse fill on closing)
+        """
+        slippage = price * (self.slippage_pct + self.spread_pct / 2)
+
+        if is_entry:
+            if direction == 'long':
+                return price + slippage  # Buy higher
+            else:
+                return price - slippage  # Sell (short) lower
+        else:
+            if direction == 'long':
+                return price - slippage  # Sell lower to close
+            else:
+                return price + slippage  # Buy higher to cover
+
     def open_position(
         self,
         symbol: str,
@@ -312,7 +364,7 @@ class PaperPortfolio:
         signal_id: int = None,
         notes: str = ""
     ) -> Optional[Position]:
-        """Open a new paper trading position."""
+        """Open a new paper trading position with realistic transaction costs."""
         can_open, reason = self.can_open_position(symbol)
         if not can_open:
             print(f"Cannot open position: {reason}")
@@ -326,39 +378,56 @@ class PaperPortfolio:
             print("Position size too small")
             return None
 
-        position_value = shares * entry_price
+        # Apply slippage to get realistic fill price
+        fill_price = self.get_fill_price(entry_price, direction, is_entry=True)
+
+        # Calculate transaction costs
+        commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price)
+
+        position_value = shares * fill_price
+        total_deduction = position_value + commission  # Position value + commission
+
         cash = self.get_cash()
 
-        if position_value > cash:
-            shares = cash / entry_price
-            position_value = shares * entry_price
+        if total_deduction > cash:
+            # Reduce shares to fit available cash
+            available_for_position = cash - self.min_commission
+            shares = available_for_position / fill_price
+            position_value = shares * fill_price
+            commission, _, _, _ = self.calculate_transaction_costs(shares, fill_price)
+            total_deduction = position_value + commission
+
+        if shares <= 0:
+            print("Insufficient cash for position + commission")
+            return None
 
         with sqlite3.connect(self.db_path) as conn:
             now = datetime.now().isoformat()
 
-            # Insert position
+            # Insert position with fill price (includes slippage)
             cursor = conn.execute("""
                 INSERT INTO positions (
                     symbol, direction, entry_price, shares,
                     stop_loss, target, entry_time, signal_id, notes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (symbol, direction, entry_price, shares, stop_loss, target, now, signal_id, notes))
+            """, (symbol, direction, fill_price, shares, stop_loss, target, now, signal_id, notes))
 
             position_id = cursor.lastrowid
 
-            # Update cash
+            # Update cash (deduct position value + commission)
             conn.execute("""
                 UPDATE portfolio_state
                 SET cash = cash - ?,
                     updated_at = ?
                 WHERE id = 1
-            """, (position_value, now))
+            """, (total_deduction, now))
 
-            # Log trade
+            # Log trade with cost details
+            cost_note = f"{direction.upper()} entry | Commission: ${commission:.2f} | Slippage: ${slippage_cost:.2f}"
             conn.execute("""
                 INSERT INTO trade_log (position_id, action, symbol, price, shares, timestamp, notes)
                 VALUES (?, 'entry', ?, ?, ?, ?, ?)
-            """, (position_id, symbol, entry_price, shares, now, f"{direction.upper()} entry"))
+            """, (position_id, symbol, fill_price, shares, now, cost_note))
 
             conn.commit()
 
@@ -382,7 +451,7 @@ class PaperPortfolio:
         exit_price: float,
         reason: str = "manual"
     ) -> Optional[float]:
-        """Close a position and calculate P&L."""
+        """Close a position and calculate P&L with realistic transaction costs."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
@@ -398,16 +467,25 @@ class PaperPortfolio:
             entry_price = row['entry_price']
             shares = row['shares']
 
-            # Calculate P&L
+            # Apply slippage to exit price (worse fill)
+            fill_price = self.get_fill_price(exit_price, direction, is_entry=False)
+
+            # Calculate exit commission
+            commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price)
+
+            # Calculate P&L including exit slippage (entry slippage already in entry_price)
             if direction == 'long':
-                pnl = (exit_price - entry_price) * shares
-                pnl_percent = ((exit_price - entry_price) / entry_price) * 100
+                gross_pnl = (fill_price - entry_price) * shares
+                pnl_percent = ((fill_price - entry_price) / entry_price) * 100
             else:
-                pnl = (entry_price - exit_price) * shares
-                pnl_percent = ((entry_price - exit_price) / entry_price) * 100
+                gross_pnl = (entry_price - fill_price) * shares
+                pnl_percent = ((entry_price - fill_price) / entry_price) * 100
+
+            # Net P&L after exit commission
+            pnl = gross_pnl - commission
 
             now = datetime.now().isoformat()
-            exit_value = shares * exit_price
+            exit_value = shares * fill_price - commission  # Net proceeds after commission
 
             # Determine status based on reason
             if reason == "stop":
@@ -417,7 +495,7 @@ class PaperPortfolio:
             else:
                 status = "closed"
 
-            # Update position
+            # Update position with fill price
             conn.execute("""
                 UPDATE positions SET
                     exit_time = ?,
@@ -426,7 +504,7 @@ class PaperPortfolio:
                     pnl = ?,
                     pnl_percent = ?
                 WHERE id = ?
-            """, (now, exit_price, status, pnl, pnl_percent, position_id))
+            """, (now, fill_price, status, pnl, pnl_percent, position_id))
 
             # Update portfolio state
             is_win = 1 if pnl > 0 else 0
@@ -450,11 +528,12 @@ class PaperPortfolio:
                 if drawdown > state['max_drawdown']:
                     conn.execute("UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1", (drawdown,))
 
-            # Log trade
+            # Log trade with cost details
+            cost_note = f"P&L: ${pnl:.2f} (Gross: ${gross_pnl:.2f} - Commission: ${commission:.2f})"
             conn.execute("""
                 INSERT INTO trade_log (position_id, action, symbol, price, shares, timestamp, notes)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (position_id, reason, symbol, exit_price, shares, now, f"P&L: ${pnl:.2f}"))
+            """, (position_id, reason, symbol, fill_price, shares, now, cost_note))
 
             conn.commit()
 

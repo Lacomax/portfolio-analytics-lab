@@ -9,129 +9,148 @@ Upgraded with vector memory system inspired by successful Reddit experiment "Cla
 
 ```
 tradebot/
+├── # === CORE FILES (ROOT) ===
+├── run_trader_ib.py      # Main trader with IB Gateway (PRODUCTION)
+├── run_trader.py         # Yahoo-only trader (fallback)
+├── paper_trader.py       # Paper trading system
+├── trader_daemon.py      # 24/7 daemon mode
+├── telegram_bot.py       # Telegram bot commands
+├── symbol_params.py      # Per-symbol trading parameters
+├── review_signals.py     # Signal review CLI
+├── monitor_market.py     # Market monitoring
+│
+├── # === CLI TOOLS (32 tools) ===
+├── cli/
+│   ├── dashboard.py      # Trading dashboard
+│   ├── cockpit.py        # Command center
+│   ├── quick_status.py   # Quick system overview
+│   ├── quick_trade.py    # Fast trade entry
+│   ├── scan_*.py         # Market scanners (5 files)
+│   ├── pretrade_check.py # Pre-trade validation
+│   ├── trade_entry.py    # Trade entry
+│   ├── trade_exit.py     # Trade exit
+│   └── ...               # 20+ more CLI tools
+│
+├── # === ANALYSIS (18 tools) ===
+├── analysis/
+│   ├── analyze_performance.py
+│   ├── trade_analyzer.py
+│   ├── monte_carlo.py
+│   ├── risk_calculator.py
+│   └── ...               # Correlation, volatility, regime analysis
+│
+├── # === DISCOVERY (51 scripts) ===
+├── discovery/
+│   └── discover_*.py     # Symbol discovery by sector
+│
+├── # === BACKTESTS (35 scripts) ===
+├── backtests/
+│   ├── backtest_signals.py
+│   └── *_test.py         # All test/validation scripts
+│
+├── # === OPTIMIZATION (17 scripts) ===
+├── optimization/
+│   ├── optimize_params.py
+│   ├── signal_optimizer.py
+│   └── optimizer_engine.py
+│
+├── # === VALIDATION (7 scripts) ===
+├── validation/
+│   └── validate_*.py     # Symbol validation scripts
+│
+├── # === DOCUMENTATION ===
+├── docs/
+│   ├── QUICK_START.md
+│   ├── QUICK_START_IB.md
+│   ├── STRATEGY_GUIDE.md
+│   └── ...               # 16 documentation files
+│
+├── # === SOURCE CODE ===
 ├── src/
-│   ├── memory/           # Vector-based trade memory system
-│   │   ├── schema.sql    # Database schema
-│   │   └── memory_manager.py  # TradeMemoryManager
-│   ├── mcp_server/       # MCP server with 36 tools
-│   │   └── server.py     # TradingMCPServer
-│   ├── market_data/      # Live market data from Yahoo Finance
-│   │   └── live_fetcher.py  # LiveMarketFetcher
-│   ├── signals/          # Unified signal generation
-│   │   ├── unified_scorer.py  # UnifiedSignalScorer
-│   │   └── confirmation.py    # Multi-factor signal confirmation
-│   ├── regime/           # Market regime detection
-│   │   └── detector.py   # Trend/volatility/phase detection
-│   ├── risk/             # Risk monitoring system
-│   │   ├── monitor.py    # RiskMonitor with alerts
-│   │   ├── position_validator.py  # Pre-trade risk validation
-│   │   └── drawdown_protector.py  # Multi-level drawdown protection
-│   ├── utils/            # Utility modules (NEW)
-│   │   ├── retry.py      # Retry logic, circuit breaker, rate limiter
-│   │   ├── validation.py # OHLCV, signal, position validation
-│   │   └── market_hours.py  # Market hours awareness
-│   ├── execution/        # Trade execution (NEW)
-│   │   └── simulator.py  # Execution simulation with slippage
-│   ├── pnl/              # P&L tracking (NEW)
-│   │   └── tracker.py    # Real-time P&L tracking
-│   ├── ensemble/         # Strategy Ensemble System
-│   │   ├── strategy_ensemble.py  # Aggregates 7 strategies
-│   │   ├── scanner.py    # Multi-symbol opportunity scanner
-│   │   └── backtester.py # Ensemble backtester
-│   ├── timeframe/        # Multi-timeframe analysis
-│   │   └── analyzer.py   # Trend alignment across timeframes
-│   ├── levels/           # Support/resistance detection
-│   │   └── detector.py   # Key price level identification
-│   ├── stops/            # Trailing stop management
-│   │   └── trailing_manager.py  # Dynamic trailing stops
-│   ├── paper_trading/    # Paper trading system
-│   │   └── portfolio.py  # Virtual portfolio engine
-│   ├── persistence/      # Data persistence
-│   │   └── signal_store.py  # SQLite signal storage
-│   └── autonomous_trader.py   # Autonomous trading engine
-├── prompts/
-│   └── autonomous_trading.md  # Agent prompt template
-├── config/
-│   └── trading_config.yaml    # Trading parameters
-├── strategies/           # 7 Trading strategies
-│   ├── supertrend.py     # ATR-based trend following
-│   ├── macd_triple.py    # MACD + RSI + Stochastic
-│   ├── ichimoku.py       # Japanese trend system
-│   ├── adx_trend.py      # ADX trend strength
-│   ├── rsi_bollinger.py  # Mean reversion
-│   ├── linda_raschke_macd.py  # Intraday momentum
-│   └── gap_trading.py    # Fade the gap
+│   ├── signals/          # Signal generation
+│   ├── paper_trading/    # Paper trading engine
+│   ├── risk/             # Risk management
+│   ├── market_data/      # Data fetching
+│   ├── ensemble/         # Strategy ensemble
+│   └── ...               # Core modules
+│
+├── # === OTHER FOLDERS ===
+├── strategies/           # 7 trading strategies
 ├── ibkr/                 # Interactive Brokers integration
-├── notifications/        # Telegram notifications
-├── tests/                # Test suite
-└── engine/               # Trading engine core
+├── config/               # Configuration files
+├── data/                 # Databases and data files
+├── tests/                # Unit tests
+├── scripts/              # Shell scripts
+└── archive/              # Old/unused files
 ```
 
 ## Key Commands
 
 ```bash
-# Run all tests
+# ============================================================
+# MAIN TRADING (in root folder)
+# ============================================================
+python run_trader_ib.py                    # Main trader with IB Gateway
+python run_trader.py                       # Yahoo-only trader (fallback)
+python paper_trader.py                     # Paper trading
+python trader_daemon.py                    # 24/7 daemon mode
+python telegram_bot.py                     # Telegram bot for /status etc.
+python monitor_market.py                   # Continuous market monitoring
+
+# ============================================================
+# CLI TOOLS (in cli/ folder)
+# ============================================================
+python cli/quick_status.py                 # Quick system overview
+python cli/dashboard.py                    # Full trading dashboard
+python cli/cockpit.py                      # Trading cockpit
+python cli/scan_market.py                  # Market scanner
+python cli/scan_validated.py               # Scan validated symbols only
+python cli/scalp_scanner.py                # Scalping scanner (IB)
+python cli/pretrade_check.py AAPL long     # Pre-trade validation
+python cli/trade_entry.py AAPL long 100    # Enter a trade
+python cli/trade_exit.py AAPL              # Exit a position
+
+# ============================================================
+# SYMBOL DISCOVERY - Find new profitable symbols
+# ============================================================
+python discover_symbols.py                 # Quick scan (37 symbols)
+python discover_symbols.py --full          # Full scan (179 symbols)
+python discover_symbols.py --sector tech   # Specific sector
+python discover_symbols.py --top 25        # Show top 25 results
+python discover_symbols.py --daemon        # Run every hour continuously
+python discover_symbols.py --history       # Show discovery history
+python discover_symbols.py --interval 30   # Custom interval (minutes)
+scripts/start_discovery.bat                # Windows: Run in background
+scripts/start_discovery.bat background     # Windows: Minimized window
+scripts/start_discovery.bat stop           # Windows: Stop daemon
+
+# ============================================================
+# ANALYSIS (in analysis/ folder)
+# ============================================================
+python analysis/analyze_performance.py     # Performance analysis
+python analysis/trade_analyzer.py          # Trade pattern analysis
+python analysis/monte_carlo.py             # Monte Carlo simulation
+python analysis/risk_calculator.py         # Risk calculator
+python analysis/check_correlation.py       # Correlation check
+python analysis/equity_curve.py            # Equity curve chart
+
+# ============================================================
+# OPTIMIZATION (in optimization/ folder)
+# ============================================================
+python optimization/optimize_params.py     # Parameter optimization
+python optimization/signal_optimizer.py    # Signal optimization
+
+# ============================================================
+# BACKTESTING (in backtests/ folder)
+# ============================================================
+python backtests/backtest_signals.py --symbol SPY --days 90
+python backtests/backtest_signals.py --portfolio SPY QQQ NVDA --days 90
+
+# ============================================================
+# TESTS
+# ============================================================
 python -m pytest tests/ -v
-
-# Run tests with coverage
 python -m pytest tests/ -v --cov=src --cov-report=html
-
-# ============================================================
-# DATA SOURCES & COSTS
-# ============================================================
-# Yahoo Finance (FREE, 15-min delay for stocks, real-time crypto)
-python scan_market.py                       # Uses Yahoo
-
-# Interactive Brokers (REAL-TIME, requires subscription)
-python scalp_scanner.py                     # Uses IBKR if available
-python scalp_scanner.py --yahoo             # Force Yahoo fallback
-python scalp_scanner.py --costs             # Show cost comparison
-
-# Scalping (IBKR required for real-time)
-python scalp_scanner.py AAPL TSLA --interval 1m  # 1-minute bars
-python scalp_scanner.py --continuous --refresh 30  # Live scanning
-# ============================================================
-
-# Run memory manager tests only
-python -m pytest tests/test_memory_manager.py -v
-
-# Run MCP server tests only
-python -m pytest tests/test_mcp_server.py -v
-
-# Start autonomous trading (requires API key)
-export ANTHROPIC_API_KEY=your-key
-python -m src.autonomous_trader
-
-# Run backtest
-python tradebot_consolidated.py --mode backtest
-
-# Run prediction mode
-python tradebot_consolidated.py --mode predict
-
-# Run signal scanner (find opportunities)
-python -m src.ensemble.scanner              # Scan default watchlist
-python -m src.ensemble.scanner SPY AAPL     # Scan specific symbols
-python -m src.ensemble.scanner --detail high # Detailed output
-
-# Run LIVE market scanner (uses real-time Yahoo Finance data)
-python scan_market.py                       # Scan core watchlist with live data
-python scan_market.py SPY AAPL TSLA        # Scan specific symbols
-python scan_market.py --all --quotes       # Extended watchlist with quotes
-python scan_market.py --min-score 30       # Only strong signals
-
-# Run ensemble backtester
-python -m src.ensemble.backtester           # Full backtest
-
-# Run unified signal backtester (VALIDATED - beats buy-and-hold)
-python backtest_signals.py --symbol SPY --days 90     # Single symbol backtest
-python backtest_signals.py --symbol TSLA --days 90 --adaptive-sizing  # With adaptive sizing
-python backtest_signals.py --portfolio SPY QQQ NVDA TSLA --days 90    # Portfolio backtest
-
-# Continuous market monitoring
-python monitor_market.py                    # Monitor core watchlist
-python monitor_market.py SPY TSLA NVDA     # Monitor specific symbols
-python monitor_market.py --min-score 40    # Only alert on strong signals
-python monitor_market.py --interval 300    # Check every 5 minutes
 
 # ============================================================
 # 24/7 DAEMON MODE (NO AI REQUIRED - $0 API COST)
