@@ -223,12 +223,42 @@ class PaperPortfolio:
         state = self.get_state()
         return state['cash'] if state else self.initial_capital
 
-    def get_equity(self) -> float:
-        """Get total equity (cash + positions value)."""
+    def get_equity(self, prices: Dict[str, float] = None) -> float:
+        """Get total equity (cash + positions value).
+
+        Args:
+            prices: Optional dict of symbol -> current price. If not provided,
+                   uses entry prices (which underestimates/overestimates value).
+        """
         cash = self.get_cash()
         positions = self.get_open_positions()
-        positions_value = sum(p.shares * p.current_price for p in positions)
+        positions_value = 0.0
+        for p in positions:
+            if prices and p.symbol in prices:
+                positions_value += p.shares * prices[p.symbol]
+            else:
+                positions_value += p.shares * p.entry_price
         return cash + positions_value
+
+    def update_drawdown(self, prices: Dict[str, float] = None):
+        """Update peak equity and max drawdown based on current prices."""
+        equity = self.get_equity(prices)
+
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            state = dict(conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone())
+            peak = state['peak_equity']
+
+            if equity > peak:
+                # New peak
+                conn.execute("UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,))
+            elif peak > 0:
+                # Calculate drawdown
+                drawdown = (peak - equity) / peak * 100
+                if drawdown > state['max_drawdown']:
+                    conn.execute("UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1", (drawdown,))
+
+            conn.commit()
 
     def get_open_positions(self) -> List[Position]:
         """Get all open positions."""
@@ -269,7 +299,7 @@ class PaperPortfolio:
                 return p
         return None
 
-    def can_open_position(self, symbol: str) -> tuple[bool, str]:
+    def can_open_position(self, symbol: str, min_position_value: float = 500) -> tuple[bool, str]:
         """Check if we can open a new position."""
         # Check if already have position in symbol
         if self.get_position(symbol):
@@ -280,10 +310,11 @@ class PaperPortfolio:
         if len(positions) >= self.max_positions:
             return False, f"Max positions ({self.max_positions}) reached"
 
-        # Check available cash
+        # Check available cash (need enough for minimum position + commission)
         cash = self.get_cash()
-        if cash < 100:  # Minimum cash threshold
-            return False, "Insufficient cash"
+        min_required = min_position_value + self.min_commission * 2  # Position + entry/exit commissions
+        if cash < min_required:
+            return False, f"Insufficient cash (${cash:.2f} < ${min_required:.2f} min)"
 
         return True, "OK"
 
@@ -391,11 +422,19 @@ class PaperPortfolio:
 
         if total_deduction > cash:
             # Reduce shares to fit available cash
-            available_for_position = cash - self.min_commission
+            available_for_position = cash - self.min_commission * 2  # Reserve for entry + exit commissions
+            if available_for_position <= 0:
+                print(f"Insufficient cash: ${cash:.2f} available")
+                return None
             shares = available_for_position / fill_price
             position_value = shares * fill_price
             commission, _, _, _ = self.calculate_transaction_costs(shares, fill_price)
             total_deduction = position_value + commission
+
+            # Final check - never go negative
+            if total_deduction > cash:
+                print(f"Cannot open position: would result in negative cash")
+                return None
 
         if shares <= 0:
             print("Insufficient cash for position + commission")
@@ -520,7 +559,10 @@ class PaperPortfolio:
 
             # Update peak equity and drawdown
             state = dict(conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone())
-            equity = state['cash']  # Simplified - should include open positions
+            # Calculate total equity including open positions
+            positions = self.get_open_positions()
+            positions_value = sum(p.shares * p.current_price for p in positions)
+            equity = state['cash'] + positions_value
             if equity > state['peak_equity']:
                 conn.execute("UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,))
             else:
@@ -691,6 +733,9 @@ class PaperPortfolio:
                     pnl = self.close_position(pos.id, pos.target, reason="target")
                     closed_positions.append((pos, "TARGET", pnl))
                     continue
+
+        # Update drawdown with current prices
+        self.update_drawdown(prices)
 
         return closed_positions, alerts
 

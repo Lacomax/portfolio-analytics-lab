@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from src.paper_trading.portfolio import PaperPortfolio, Position, PortfolioStats
 from src.persistence.signal_store import SignalStore
+import json
 
 # Try to import yfinance for price updates
 try:
@@ -149,11 +150,17 @@ class PaperTrader:
         min_score: float = 45,
         min_quality: List[str] = None,
         auto_execute: bool = False,
-        max_positions: int = 5
+        max_positions: int = 5,
+        max_drawdown: float = 5.0,  # Circuit breaker at 5% drawdown
+        use_validated_only: bool = True  # Only trade validated symbols
     ):
         self.min_score = min_score
         self.min_quality = min_quality or ['EXCELLENT', 'GOOD']
         self.auto_execute = auto_execute
+        self.max_drawdown = max_drawdown
+        self.use_validated_only = use_validated_only
+        self.trading_halted = False
+        self.halt_reason = ""
 
         self.portfolio = PaperPortfolio(
             initial_capital=initial_capital,
@@ -165,8 +172,49 @@ class PaperTrader:
         # Track which signals we've processed
         self.processed_signals: set = set()
 
+        # Load validated symbols
+        self.validated_symbols = self._load_validated_symbols()
+
         if self.telegram.enabled:
             print("[Telegram] Notifications enabled")
+
+        if self.use_validated_only:
+            print(f"[Filter] Only trading {len(self.validated_symbols)} validated symbols")
+
+    def _load_validated_symbols(self) -> set:
+        """Load the list of validated symbols from watchlist file.
+
+        Includes:
+        - US stocks (5m): 55-68% win rate
+        - Crypto (4H): 61-80% win rate (NOT 5m which was 31%!)
+        """
+        watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
+        try:
+            with open(watchlist_path, 'r') as f:
+                data = json.load(f)
+                # US stocks validated on 5m
+                symbols = set(data.get('validated', []))
+                # Crypto validated on 4H (61-80% WR)
+                symbols.update(data.get('validated_4h', []))
+                return symbols
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            print(f"[Warning] Could not load validated watchlist: {e}")
+            return set()
+
+    def _check_circuit_breaker(self) -> bool:
+        """Check if trading should be halted due to drawdown."""
+        state = self.portfolio.get_state()
+        current_drawdown = state.get('max_drawdown', 0)
+
+        if current_drawdown >= self.max_drawdown:
+            if not self.trading_halted:
+                self.trading_halted = True
+                self.halt_reason = f"Max drawdown exceeded ({current_drawdown:.1f}% >= {self.max_drawdown}%)"
+                msg = f"CIRCUIT BREAKER TRIGGERED: {self.halt_reason}"
+                print(f"\n[HALT] {msg}")
+                self.telegram.send(f"<b>TRADING HALTED</b>\n\n{self.halt_reason}")
+            return True
+        return False
 
     def get_current_prices(self, symbols: List[str]) -> Dict[str, float]:
         """Get current prices for symbols."""
@@ -187,10 +235,22 @@ class PaperTrader:
 
     def get_pending_signals(self) -> List[Dict]:
         """Get signals that haven't been processed yet."""
+        # Check circuit breaker first
+        if self._check_circuit_breaker():
+            return []  # No new signals if trading halted
+
         signals = self.signal_store.get_actionable_signals(self.min_score)
 
         # Filter by quality
         signals = [s for s in signals if s['entry_quality'] in self.min_quality]
+
+        # Filter by validated symbols (CRITICAL: only trade backtested symbols)
+        if self.use_validated_only and self.validated_symbols:
+            original_count = len(signals)
+            signals = [s for s in signals if s['symbol'] in self.validated_symbols]
+            filtered_count = original_count - len(signals)
+            if filtered_count > 0:
+                print(f"  [Filter] Skipped {filtered_count} signals from unvalidated symbols")
 
         # Filter already processed
         signals = [s for s in signals if s['id'] not in self.processed_signals]
@@ -312,14 +372,20 @@ class PaperTrader:
         print(f"Min Quality: {', '.join(self.min_quality)}")
         print(f"Check Interval: {interval}s")
         print(f"Daily Summary: {daily_summary_hour}:00")
+        print(f"Max Drawdown: {self.max_drawdown}%")
+        if self.use_validated_only:
+            print(f"Validated Symbols: {len(self.validated_symbols)} ({', '.join(sorted(list(self.validated_symbols)[:5]))}...)")
         print("=" * 70)
         print("\nPress Ctrl+C to stop\n")
 
         self.show_status()
         last_summary_date = None
 
-        try:
-            while True:
+        consecutive_errors = 0
+        max_consecutive_errors = 5
+
+        while True:
+            try:
                 now = datetime.now()
                 timestamp = now.strftime("%H:%M:%S")
 
@@ -368,11 +434,28 @@ class PaperTrader:
                 if closed or alerts:
                     self.show_quick_status()
 
+                # Reset error counter on success
+                consecutive_errors = 0
                 time.sleep(interval)
 
-        except KeyboardInterrupt:
-            print("\n\nStopping...")
-            self.show_status()
+            except KeyboardInterrupt:
+                print("\n\nStopping...")
+                self.show_status()
+                break
+
+            except Exception as e:
+                consecutive_errors += 1
+                print(f"\n[ERROR] {timestamp} - {type(e).__name__}: {e}")
+
+                if consecutive_errors >= max_consecutive_errors:
+                    print(f"[FATAL] {consecutive_errors} consecutive errors - stopping")
+                    self.telegram.send(f"PAPER TRADER STOPPED\n{consecutive_errors} consecutive errors\nLast: {e}")
+                    break
+
+                # Exponential backoff: 30s, 60s, 120s, 240s, 480s
+                wait_time = min(30 * (2 ** (consecutive_errors - 1)), 600)
+                print(f"[RETRY] Waiting {wait_time}s before retry ({consecutive_errors}/{max_consecutive_errors})...")
+                time.sleep(wait_time)
 
     def show_signal(self, signal: Dict):
         """Display a signal for review."""
@@ -387,19 +470,29 @@ class PaperTrader:
         print(f"  R:R:        {signal['risk_reward']:.1f}x")
 
     def show_status(self):
-        """Show full portfolio status."""
+        """Show full portfolio status with live prices."""
         state = self.portfolio.get_state()
         positions = self.portfolio.get_open_positions()
         stats = self.portfolio.get_stats()
+
+        # Fetch live prices for open positions
+        live_prices = {}
+        if positions:
+            symbols = [p.symbol for p in positions]
+            live_prices = self.get_current_prices(symbols)
 
         print("\n" + "-" * 70)
         print("PORTFOLIO STATUS")
         print("-" * 70)
 
-        # Capital summary
-        equity = self.portfolio.get_equity()
+        # Capital summary with live prices
+        equity = self.portfolio.get_equity(live_prices)
         pnl = equity - state['initial_capital']
         pnl_pct = (pnl / state['initial_capital']) * 100
+
+        # Update drawdown with live prices
+        self.portfolio.update_drawdown(live_prices)
+        state = self.portfolio.get_state()  # Refresh state after drawdown update
 
         print(f"\n  Initial Capital:  ${state['initial_capital']:,.2f}")
         print(f"  Current Equity:   ${equity:,.2f}")
@@ -407,15 +500,21 @@ class PaperTrader:
         print(f"  Total P&L:        ${pnl:+,.2f} ({pnl_pct:+.2f}%)")
         print(f"  Max Drawdown:     {state['max_drawdown']:.2f}%")
 
-        # Open positions
+        # Open positions with live prices and P&L
         if positions:
             print(f"\n  Open Positions ({len(positions)}):")
             for pos in positions:
                 direction = "LONG" if pos.direction == 'long' else "SHORT"
-                value = pos.shares * pos.entry_price
+                current_price = live_prices.get(pos.symbol, pos.entry_price)
+                value = pos.shares * current_price
+                if pos.direction == 'long':
+                    pos_pnl = (current_price - pos.entry_price) * pos.shares
+                else:
+                    pos_pnl = (pos.entry_price - current_price) * pos.shares
+                pnl_sign = "+" if pos_pnl >= 0 else ""
                 print(f"    {pos.symbol:10} {direction:5} | "
                       f"{pos.shares:.2f} @ ${pos.entry_price:.2f} | "
-                      f"Value: ${value:.2f}")
+                      f"Value: ${value:.2f} | P&L: {pnl_sign}${pos_pnl:.2f}")
         else:
             print("\n  No open positions")
 
@@ -655,6 +754,10 @@ Workflow:
                         help='Send daily summary via Telegram and exit')
     parser.add_argument('--analyze', action='store_true',
                         help='Run performance analysis and show recommendations')
+    parser.add_argument('--max-drawdown', type=float, default=5.0,
+                        help='Max drawdown %% to halt trading (default: 5.0)')
+    parser.add_argument('--no-filter', action='store_true',
+                        help='Disable validated symbol filter (not recommended)')
 
     args = parser.parse_args()
 
@@ -662,7 +765,9 @@ Workflow:
         initial_capital=args.capital,
         min_score=args.min_score,
         auto_execute=args.auto,
-        max_positions=args.max_positions
+        max_positions=args.max_positions,
+        max_drawdown=args.max_drawdown,
+        use_validated_only=not args.no_filter
     )
 
     if args.reset:

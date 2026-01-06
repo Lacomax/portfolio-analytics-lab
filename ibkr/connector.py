@@ -261,10 +261,14 @@ class IBKRConnector:
             # Solicitar resumen de cuenta
             account_values = self.ib.accountSummary(self.account_id)
 
-            # Parsear valores
+            # Parsear valores (skip non-numeric values like 'INDIVIDUAL')
             values = {}
             for av in account_values:
-                values[av.tag] = float(av.value) if av.value else 0.0
+                try:
+                    values[av.tag] = float(av.value) if av.value else 0.0
+                except (ValueError, TypeError):
+                    # Skip non-numeric values like AccountType='INDIVIDUAL'
+                    pass
 
             # Crear AccountInfo
             account_info = AccountInfo(
