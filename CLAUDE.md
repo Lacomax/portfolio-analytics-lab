@@ -56,12 +56,19 @@ tradebot/
 │   ├── regime_backtest.py
 │   └── ...
 │
-├── # === OPTIMIZATION (16 scripts) ===
+├── # === OPTIMIZATION (3 unified + 5 engines + 10 archived) ===
 ├── optimization/
-│   ├── optimize_params.py      # Parameter optimization
-│   ├── signal_optimizer.py     # Signal optimization
-│   ├── optimizer_engine.py     # Optimization engine
-│   └── ...
+│   ├── # UNIFIED CLI COMMANDS (3 scripts)
+│   ├── params.py              # UNIFIED: filters, signals, watchlist
+│   ├── exits.py               # UNIFIED: targets, trails, stops, combined
+│   ├── run.py                 # UNIFIED: quick, standard, thorough, genetic, bayesian
+│   ├── # ENGINE/LIBRARY CODE (5 scripts - kept)
+│   ├── optimizer_engine.py    # Hybrid optimization engine
+│   ├── optimizer_unified.py   # Unified optimizer interface
+│   ├── bayesian.py            # Bayesian optimization
+│   ├── genetic_improved.py    # Genetic algorithm
+│   ├── multi_objective.py     # NSGA-II multi-objective
+│   └── archived/              # 10 replaced scripts (backup)
 │
 ├── # === VALIDATION (1 unified + 7 archived) ===
 ├── validation/
@@ -239,10 +246,32 @@ python analysis/signal.py score AAPL long  # Score specific signal
 python analysis/equity_curve.py            # Equity curve chart
 
 # ============================================================
-# OPTIMIZATION (in optimization/ folder)
+# OPTIMIZATION - PARAMS (optimization/params.py)
 # ============================================================
-python optimization/optimize_params.py     # Parameter optimization
-python optimization/signal_optimizer.py    # Signal optimization
+python optimization/params.py              # Filter optimization (default)
+python optimization/params.py filters      # Optimize filters (score, quality, direction)
+python optimization/params.py signals      # Optimize signal params (entry, stop, target)
+python optimization/params.py watchlist    # Optimize watchlist (symbol selection)
+python optimization/params.py --quick      # Quick mode
+python optimization/params.py --symbol SPY # Specific symbol
+
+# ============================================================
+# OPTIMIZATION - EXITS (optimization/exits.py)
+# ============================================================
+python optimization/exits.py               # Test all exit strategies (default)
+python optimization/exits.py targets       # Fixed target optimization
+python optimization/exits.py trails        # Trailing stop optimization
+python optimization/exits.py stops         # Stop loss optimization
+python optimization/exits.py combined      # Combined strategy test
+
+# ============================================================
+# OPTIMIZATION - RUN (optimization/run.py)
+# ============================================================
+python optimization/run.py                 # Standard optimization (~15 min)
+python optimization/run.py quick           # Quick optimization (~5 min)
+python optimization/run.py thorough        # Thorough optimization (~30-60 min)
+python optimization/run.py genetic         # Genetic algorithm
+python optimization/run.py bayesian        # Bayesian optimization
 
 # ============================================================
 # VALIDATION (validation/validate.py) - All validation modes
@@ -1454,6 +1483,15 @@ Presets: validated, candidates, new, biotech, sectors, beem, more, all, quick
 | `analysis/risk.py` | calculate, portfolio, simulate, sizing | Risk calculation and Monte Carlo |
 | `analysis/market.py` | vix, regime, volatility, hours, intraday | Market conditions and timing |
 | `analysis/signal.py` | quality, filter, train, score, apply | Signal quality and adaptive filters |
+
+### Optimization - Unified Commands (3 scripts, 10 archived)
+| File | Modes | Description |
+|------|-------|-------------|
+| `optimization/params.py` | filters, signals, watchlist | Parameter optimization (score, quality, symbols) |
+| `optimization/exits.py` | targets, trails, stops, combined | Exit strategy optimization |
+| `optimization/run.py` | quick, standard, thorough, genetic, bayesian | Run optimization algorithms |
+
+Engine files kept: `optimizer_engine.py`, `optimizer_unified.py`, `bayesian.py`, `genetic_improved.py`, `multi_objective.py`
 
 ### CLI Tools - Utilities
 | File | Description |

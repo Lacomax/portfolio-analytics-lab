@@ -23,7 +23,7 @@ try:
     SKOPT_AVAILABLE = True
 except ImportError:
     SKOPT_AVAILABLE = False
-    print("⚠️ Warning: scikit-optimize not installed. Install with: pip install scikit-optimize")
+    # scikit-optimize not installed - will be unavailable
 
 
 @dataclass
