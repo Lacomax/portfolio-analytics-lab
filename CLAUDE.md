@@ -37,19 +37,17 @@ tradebot/
 │   ├── trading_toolkit.py # Toolkit reference
 │   └── archived/         # 24 replaced scripts (backup)
 │
-├── # === ANALYSIS (18 scripts) ===
+├── # === ANALYSIS (5 unified + 1 utility + 17 archived) ===
 ├── analysis/
-│   ├── analyze_performance.py  # Performance analysis
-│   ├── trade_analyzer.py       # Trade patterns
-│   ├── monte_carlo.py          # Monte Carlo simulation
-│   ├── risk_calculator.py      # Risk calculator
-│   ├── check_correlation.py    # Correlation check
-│   ├── equity_curve.py         # Equity visualization
-│   ├── best_hours.py           # Best trading hours
-│   ├── adaptive_filter.py      # Adaptive learning
-│   ├── trade_journal.py        # Trade journal
-│   ├── volatility_finder.py    # Volatility analysis
-│   └── ...                     # 8 more analysis tools
+│   ├── # UNIFIED COMMANDS (5 consolidated scripts)
+│   ├── performance.py         # UNIFIED: stats, patterns, journal, log
+│   ├── symbol.py              # UNIFIED: stats, correlation, matrix, profile
+│   ├── risk.py                # UNIFIED: calculate, portfolio, simulate, sizing
+│   ├── market.py              # UNIFIED: vix, regime, volatility, hours, intraday
+│   ├── signal.py              # UNIFIED: quality, filter, train, score, apply
+│   ├── # UTILITIES
+│   ├── equity_curve.py        # Equity visualization (standalone)
+│   └── archived/              # 17 replaced scripts (backup)
 │
 ├── # === BACKTESTS (6 active scripts) ===
 ├── backtests/
@@ -185,13 +183,59 @@ scripts/start_discovery.bat background     # Windows: Minimized window
 scripts/start_discovery.bat stop           # Windows: Stop daemon
 
 # ============================================================
-# ANALYSIS (in analysis/ folder)
+# ANALYSIS - PERFORMANCE (analysis/performance.py)
 # ============================================================
-python analysis/analyze_performance.py     # Performance analysis
-python analysis/trade_analyzer.py          # Trade pattern analysis
-python analysis/monte_carlo.py             # Monte Carlo simulation
-python analysis/risk_calculator.py         # Risk calculator
-python analysis/check_correlation.py       # Correlation check
+python analysis/performance.py             # Full analysis (default)
+python analysis/performance.py stats       # Statistics only
+python analysis/performance.py patterns    # Trade patterns
+python analysis/performance.py journal     # Trade journal
+python analysis/performance.py log         # Performance log
+python analysis/performance.py --symbols   # By symbol breakdown
+python analysis/performance.py --times     # By time analysis
+python analysis/performance.py --recommendations  # Get recommendations
+
+# ============================================================
+# ANALYSIS - SYMBOL (analysis/symbol.py)
+# ============================================================
+python analysis/symbol.py AAPL             # Symbol stats (default)
+python analysis/symbol.py --all            # All traded symbols
+python analysis/symbol.py correlation AAPL # Check correlation
+python analysis/symbol.py correlation --compare TSLA NVDA  # Compare symbols
+python analysis/symbol.py matrix           # Correlation matrix
+python analysis/symbol.py profile AAPL     # Full symbol profile
+
+# ============================================================
+# ANALYSIS - RISK (analysis/risk.py)
+# ============================================================
+python analysis/risk.py AAPL 150 145 160   # Trade risk (entry stop target)
+python analysis/risk.py portfolio          # Portfolio risk summary
+python analysis/risk.py simulate           # Monte Carlo simulation
+python analysis/risk.py simulate --trades 200 --sims 5000  # Custom simulation
+python analysis/risk.py sizing             # Find optimal position size
+
+# ============================================================
+# ANALYSIS - MARKET (analysis/market.py)
+# ============================================================
+python analysis/market.py                  # Quick VIX check (default)
+python analysis/market.py vix              # VIX regime analysis
+python analysis/market.py regime           # ADX regime analysis
+python analysis/market.py volatility       # Volatility scan
+python analysis/market.py volatility --crypto  # Crypto volatility
+python analysis/market.py hours            # Best trading hours
+python analysis/market.py intraday         # Intraday patterns
+
+# ============================================================
+# ANALYSIS - SIGNAL (analysis/signal.py)
+# ============================================================
+python analysis/signal.py                  # Signal quality (default)
+python analysis/signal.py filter           # Adaptive filter status
+python analysis/signal.py train            # Train on recent outcomes
+python analysis/signal.py apply            # Apply filter to signals
+python analysis/signal.py score AAPL long  # Score specific signal
+
+# ============================================================
+# ANALYSIS - UTILITY
+# ============================================================
 python analysis/equity_curve.py            # Equity curve chart
 
 # ============================================================
@@ -1401,6 +1445,15 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `validation/validate.py` | quick, costs, revalidate, oos | Symbol validation and OOS testing |
 
 Presets: validated, candidates, new, biotech, sectors, beem, more, all, quick
+
+### Analysis - Unified Commands (5 scripts, 17 archived)
+| File | Modes | Description |
+|------|-------|-------------|
+| `analysis/performance.py` | full, stats, patterns, journal, log | Performance analysis and trade patterns |
+| `analysis/symbol.py` | stats, correlation, matrix, profile | Symbol stats and correlation |
+| `analysis/risk.py` | calculate, portfolio, simulate, sizing | Risk calculation and Monte Carlo |
+| `analysis/market.py` | vix, regime, volatility, hours, intraday | Market conditions and timing |
+| `analysis/signal.py` | quality, filter, train, score, apply | Signal quality and adaptive filters |
 
 ### CLI Tools - Utilities
 | File | Description |
