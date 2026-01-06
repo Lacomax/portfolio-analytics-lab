@@ -193,21 +193,9 @@ def run_daemon(args):
                 results = scan_with_unified_scorer(crypto_symbols)
                 for r in results:
                     if abs(r.score) >= args.min_score:
-                        sig = {
-                            'symbol': r.symbol,
-                            'score': r.score,
-                            'direction': r.direction,
-                            'entry_quality': r.entry_quality,
-                            'confidence': r.confidence,
-                            'price': r.entry_price,
-                            'stop_loss': r.stop_loss,
-                            'target': r.target,
-                            'risk_reward': r.risk_reward,
-                            'recommendation': r.recommendation,
-                        }
-                        store.store_signal(sig)
+                        store.save_signal(r)  # Pass signal object directly
                         if abs(r.score) >= args.alert:
-                            notifier.send_signal_alert(sig)
+                            notifier.send_signal_alert(r.to_dict())
                             print(f"  ALERT: {r.symbol} score={r.score:.0f}")
             except Exception as e:
                 print(f"  Error: {e}")
@@ -221,21 +209,9 @@ def run_daemon(args):
                     results = scan_with_unified_scorer(stock_symbols)
                     for r in results:
                         if abs(r.score) >= args.min_score:
-                            sig = {
-                                'symbol': r.symbol,
-                                'score': r.score,
-                                'direction': r.direction,
-                                'entry_quality': r.entry_quality,
-                                'confidence': r.confidence,
-                                'price': r.entry_price,
-                                'stop_loss': r.stop_loss,
-                                'target': r.target,
-                                'risk_reward': r.risk_reward,
-                                'recommendation': r.recommendation,
-                            }
-                            store.store_signal(sig)
+                            store.save_signal(r)  # Pass signal object directly
                             if abs(r.score) >= args.alert:
-                                notifier.send_signal_alert(sig)
+                                notifier.send_signal_alert(r.to_dict())
                                 print(f"  ALERT: {r.symbol} score={r.score:.0f}")
                 except Exception as e:
                     print(f"  Error: {e}")
@@ -314,11 +290,11 @@ def run_autotrader(args):
                             portfolio.open_position(
                                 symbol=symbol,
                                 direction=direction,
-                                entry_price=signal_result.entry_price,
+                                entry_price=signal_result.price,
                                 stop_loss=signal_result.stop_loss,
                                 target=signal_result.target,
                             )
-                            notifier.send(f"Opened {direction} {symbol} @ ${signal_result.entry_price:.2f}")
+                            notifier.send(f"Opened {direction} {symbol} @ ${signal_result.price:.2f}")
                         except Exception as e:
                             print(f"    Error opening: {e}")
 
