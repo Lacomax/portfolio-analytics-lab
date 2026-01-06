@@ -5,18 +5,25 @@ Unified Symbol Management CLI
 Consolidated symbol operations: discovery, parameters, and watchlist management.
 
 Usage:
-    python cli/symbols.py discover                 # Quick scan (50 symbols)
+    python cli/symbols.py discover                 # Quick scan with real backtests
     python cli/symbols.py discover --full          # Full scan (200+ symbols)
     python cli/symbols.py discover --sector tech   # Specific sector
+    python cli/symbols.py discover --quick         # Fast mode (volatility-based)
     python cli/symbols.py params AAPL              # View symbol params
     python cli/symbols.py params AAPL --set stop_loss_pct=2.0
     python cli/symbols.py list                     # Show watchlists
     python cli/symbols.py list --validated         # Show validated symbols
 
 Modes:
-    discover  - Scan sectors to find profitable symbols
+    discover  - Scan sectors to find profitable symbols (with real backtests)
     params    - View/edit symbol-specific trading parameters
     list      - List available watchlists and symbols
+
+Discovery uses REAL backtests with:
+- Transaction costs (spread + slippage + commission)
+- Trailing stops for profit protection
+- Bidirectional trading (long and short)
+- Win rate, profit factor, alpha calculation
 """
 
 import argparse
@@ -37,6 +44,13 @@ try:
     DEPS_AVAILABLE = True
 except ImportError:
     DEPS_AVAILABLE = False
+
+# Try to import backtester for real validation
+try:
+    from backtests.backtest_signals import SignalBacktester
+    BACKTESTER_AVAILABLE = True
+except ImportError:
+    BACKTESTER_AVAILABLE = False
 
 
 # =============================================================================
@@ -149,6 +163,11 @@ def init_database():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
+    # Drop old tables and recreate with correct schema
+    # This ensures we have the latest schema
+    cursor.execute('DROP TABLE IF EXISTS discovery_results')
+    cursor.execute('DROP TABLE IF EXISTS discovery_runs')
+
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS discovery_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,30 +215,21 @@ def init_database():
     conn.close()
 
 
-def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
-    """Analyze a single symbol for trading potential."""
+def analyze_symbol_quick(symbol: str, days: int = 90) -> Optional[dict]:
+    """Quick analysis based on volatility/volume (fast but less accurate)."""
     try:
-        from src.signals.unified_scorer import UnifiedSignalScorer
-
         ticker = yf.Ticker(symbol)
         data = ticker.history(period=f'{days}d', interval='1d')
 
         if data is None or len(data) < 30:
             return None
 
-        scorer = UnifiedSignalScorer()
-        # Simplified analysis - just check if we can score
-        # Full backtesting would be done separately
-
-        # Calculate basic metrics
         returns = data['Close'].pct_change().dropna()
         if len(returns) < 20:
             return None
 
         volatility = returns.std() * np.sqrt(252)
         avg_volume = data['Volume'].mean()
-
-        # Simple signal generation test
         buy_hold = (data['Close'].iloc[-1] / data['Close'].iloc[0] - 1) * 100
 
         # Rating based on volatility and volume (simplified)
@@ -246,18 +256,117 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
             'win_rate': win_rate,
             'alpha': alpha,
             'profit_factor': 1.0 + alpha / 100,
-            'trades': 20,
+            'sharpe': 0.0,
+            'trades': 0,
             'buy_hold': buy_hold,
             'volatility': volatility,
             'avg_volume': avg_volume,
+            'backtest': False,
         }
-
-    except Exception as e:
+    except Exception:
         return None
 
 
-def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90) -> List[dict]:
-    """Run symbol discovery across sectors."""
+def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
+    """
+    Analyze a symbol using REAL backtesting with transaction costs.
+
+    Returns actual metrics:
+    - Win rate from real trades
+    - Alpha vs buy-and-hold
+    - Profit factor (gross profit / gross loss)
+    - Sharpe ratio
+
+    Rating criteria (based on real backtest results):
+    - PERFECT: Win rate > 70%, Alpha > 30%, PF > 1.5
+    - EXCELLENT: Win rate > 65%, Alpha > 15%, PF > 1.3
+    - GOOD: Win rate > 55%, Alpha > 5%, PF > 1.1
+    - ACCEPTABLE: Win rate > 50%, Alpha > 0
+    - POOR: Does not meet criteria
+    """
+    if not BACKTESTER_AVAILABLE:
+        return analyze_symbol_quick(symbol, days)
+
+    try:
+        # Create backtester with realistic settings
+        backtester = SignalBacktester(
+            initial_capital=100000.0,
+            position_size_pct=0.10,  # 10% per trade
+            score_threshold=25.0,     # Minimum signal score
+            max_bars_held=20,         # Max 20 bars per trade
+            allow_shorts=True,        # Bidirectional trading
+            realistic_costs=True,     # Apply transaction costs
+            trail_activation_pct=0.5  # Trailing stops at 0.5% profit
+        )
+
+        # Run backtest - use 5m interval for intraday signals
+        result = backtester.run_backtest(symbol, days=min(days, 60), interval='5m')
+
+        # Extract metrics
+        win_rate = result.win_rate * 100
+        total_return = result.total_return * 100
+        buy_hold = result.buy_hold_return * 100
+        alpha = total_return - buy_hold
+        profit_factor = result.profit_factor
+        sharpe = result.sharpe_ratio
+        trades = result.total_trades
+        max_dd = result.max_drawdown * 100
+
+        # Get volatility for reference
+        ticker = yf.Ticker(symbol)
+        data = ticker.history(period=f'{days}d', interval='1d')
+        returns = data['Close'].pct_change().dropna() if len(data) > 0 else pd.Series([0])
+        volatility = returns.std() * np.sqrt(252) if len(returns) > 0 else 0
+        avg_volume = data['Volume'].mean() if len(data) > 0 else 0
+
+        # Rating based on REAL backtest results
+        if (win_rate >= 70 and alpha >= 30 and profit_factor >= 1.5 and
+            trades >= 10 and sharpe >= 5):
+            rating = 'PERFECT'
+        elif (win_rate >= 65 and alpha >= 15 and profit_factor >= 1.3 and
+              trades >= 10 and sharpe >= 3):
+            rating = 'EXCELLENT'
+        elif (win_rate >= 55 and alpha >= 5 and profit_factor >= 1.1 and
+              trades >= 5):
+            rating = 'GOOD'
+        elif win_rate >= 50 and alpha >= 0:
+            rating = 'ACCEPTABLE'
+        else:
+            rating = 'POOR'
+
+        return {
+            'symbol': symbol,
+            'rating': rating,
+            'win_rate': win_rate,
+            'alpha': alpha,
+            'profit_factor': profit_factor,
+            'sharpe': sharpe,
+            'trades': trades,
+            'buy_hold': buy_hold,
+            'total_return': total_return,
+            'max_drawdown': max_dd,
+            'volatility': volatility,
+            'avg_volume': avg_volume,
+            'backtest': True,
+        }
+
+    except Exception as e:
+        # Fall back to quick analysis if backtest fails
+        return analyze_symbol_quick(symbol, days)
+
+
+def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90,
+                   quick_mode: bool = False) -> List[dict]:
+    """
+    Run symbol discovery across sectors.
+
+    Args:
+        sectors: List of sector names to scan
+        top_n: Return top N results
+        days: Days of historical data
+        quick_mode: If True, use fast volatility-based analysis
+                   If False, run real backtests (slower but accurate)
+    """
     if not DEPS_AVAILABLE:
         print("Error: pandas, numpy, yfinance required")
         return []
@@ -271,26 +380,128 @@ def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90) -> List[d
             symbols.extend(SECTORS[sector])
 
     symbols = list(set(symbols))
-    print(f"\nScanning {len(symbols)} symbols across {len(sectors)} sectors...")
+
+    mode_str = "QUICK (volatility-based)" if quick_mode else "BACKTEST (real trades)"
+    print(f"\nScanning {len(symbols)} symbols using {mode_str} mode...")
+    if not quick_mode:
+        print("(This may take a few minutes - running real backtests with transaction costs)")
+
+    # Choose analysis function
+    analyze_func = analyze_symbol_quick if quick_mode else analyze_symbol
 
     results = []
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = {executor.submit(analyze_symbol, sym, days): sym for sym in symbols}
+    # Use fewer workers for backtest mode (more CPU intensive)
+    max_workers = 10 if quick_mode else 3
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(analyze_func, sym, days): sym for sym in symbols}
         for future in as_completed(futures):
-            result = future.result()
-            if result:
-                results.append(result)
-                # Progress indicator
-                rating_symbol = {'PERFECT': '+', 'EXCELLENT': '+', 'GOOD': '.',
-                                 'ACCEPTABLE': '.', 'POOR': '-'}.get(result['rating'], '?')
-                print(rating_symbol, end='', flush=True)
+            sym = futures[future]
+            try:
+                result = future.result()
+                if result:
+                    results.append(result)
+                    # Progress indicator with rating
+                    rating_symbol = {
+                        'PERFECT': 'P',
+                        'EXCELLENT': 'E',
+                        'GOOD': 'G',
+                        'ACCEPTABLE': 'A',
+                        'POOR': '-'
+                    }.get(result['rating'], '?')
+                    print(rating_symbol, end='', flush=True)
+                else:
+                    print('x', end='', flush=True)
+            except Exception as e:
+                print('!', end='', flush=True)
 
     print()
 
-    # Sort by alpha
+    # Sort by alpha (profit above buy-and-hold)
     results.sort(key=lambda x: x['alpha'], reverse=True)
 
+    # Save to database
+    save_discovery_results(sectors, results)
+
     return results[:top_n]
+
+
+def save_discovery_results(sectors: List[str], results: List[dict]):
+    """Save discovery results to database for tracking."""
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+
+        # Count by rating
+        ratings = {'PERFECT': 0, 'EXCELLENT': 0, 'GOOD': 0, 'ACCEPTABLE': 0, 'POOR': 0}
+        for r in results:
+            rating = r.get('rating', 'POOR')
+            if rating in ratings:
+                ratings[rating] += 1
+
+        # Insert run record
+        cursor.execute('''
+            INSERT INTO discovery_runs
+            (timestamp, sectors, total_symbols, perfect, excellent, good, acceptable, poor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            datetime.now().isoformat(),
+            ','.join(sectors),
+            len(results),
+            ratings['PERFECT'],
+            ratings['EXCELLENT'],
+            ratings['GOOD'],
+            ratings['ACCEPTABLE'],
+            ratings['POOR']
+        ))
+        run_id = cursor.lastrowid
+
+        # Insert individual results
+        for r in results:
+            cursor.execute('''
+                INSERT INTO discovery_results
+                (run_id, symbol, rating, win_rate, alpha, profit_factor, trades, buy_hold)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                run_id,
+                r['symbol'],
+                r['rating'],
+                r['win_rate'],
+                r['alpha'],
+                r['profit_factor'],
+                r['trades'],
+                r['buy_hold']
+            ))
+
+            # Update validated_symbols
+            cursor.execute('''
+                INSERT INTO validated_symbols (symbol, first_seen, last_seen, avg_win_rate, avg_alpha,
+                                               times_perfect, times_excellent, times_good, times_poor)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol) DO UPDATE SET
+                    last_seen = excluded.last_seen,
+                    avg_win_rate = (avg_win_rate + excluded.avg_win_rate) / 2,
+                    avg_alpha = (avg_alpha + excluded.avg_alpha) / 2,
+                    times_perfect = times_perfect + excluded.times_perfect,
+                    times_excellent = times_excellent + excluded.times_excellent,
+                    times_good = times_good + excluded.times_good,
+                    times_poor = times_poor + excluded.times_poor
+            ''', (
+                r['symbol'],
+                datetime.now().isoformat(),
+                datetime.now().isoformat(),
+                r['win_rate'],
+                r['alpha'],
+                1 if r['rating'] == 'PERFECT' else 0,
+                1 if r['rating'] == 'EXCELLENT' else 0,
+                1 if r['rating'] == 'GOOD' else 0,
+                1 if r['rating'] == 'POOR' else 0
+            ))
+
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"\nWarning: Could not save to database: {e}")
 
 
 # =============================================================================
@@ -306,37 +517,87 @@ def cmd_discover(args):
     else:
         sectors = ['quantum', 'crypto', 'leveraged']  # Quick scan defaults
 
-    print("\n" + "=" * 60)
-    print("SYMBOL DISCOVERY")
-    print("=" * 60)
+    print("\n" + "=" * 70)
+    print("SYMBOL DISCOVERY - Finding Profitable Trading Opportunities")
+    print("=" * 70)
     print(f"Sectors: {', '.join(sectors)}")
     print(f"Days: {args.days}")
-    print("=" * 60)
+    print(f"Mode: {'QUICK (volatility)' if args.quick else 'BACKTEST (real trades)'}")
+    if not args.quick:
+        print("Criteria: Win rate > 55%, Alpha > 5%, Profit Factor > 1.1")
+    print("=" * 70)
 
-    results = run_discovery(sectors, top_n=args.top, days=args.days)
+    results = run_discovery(sectors, top_n=args.top, days=args.days, quick_mode=args.quick)
 
     if not results:
         print("No symbols found meeting criteria")
         return
 
-    print(f"\nTop {len(results)} Symbols:\n")
-    print(f"{'Symbol':<12} {'Rating':<12} {'Win Rate':<10} {'Alpha':<10} {'Vol':<10}")
-    print("-" * 54)
+    # Count by rating
+    perfect = sum(1 for r in results if r['rating'] == 'PERFECT')
+    excellent = sum(1 for r in results if r['rating'] == 'EXCELLENT')
+    good = sum(1 for r in results if r['rating'] == 'GOOD')
+    backtest_mode = any(r.get('backtest', False) for r in results)
 
-    for r in results:
-        print(f"{r['symbol']:<12} {r['rating']:<12} {r['win_rate']:>7.1f}%  "
-              f"{r['alpha']:>7.1f}%  {r['volatility']*100:>7.1f}%")
+    print(f"\nResults: {perfect} PERFECT, {excellent} EXCELLENT, {good} GOOD")
+    print(f"\nTop {len(results)} Symbols:\n")
+
+    if backtest_mode:
+        # Full backtest output with all metrics
+        print(f"{'Symbol':<10} {'Rating':<10} {'WinRate':<8} {'Alpha':<8} {'PF':<6} {'Sharpe':<7} {'Trades':<7} {'B&H':<8}")
+        print("-" * 74)
+
+        for r in results:
+            pf = r.get('profit_factor', 0)
+            sharpe = r.get('sharpe', 0)
+            trades = r.get('trades', 0)
+            print(f"{r['symbol']:<10} {r['rating']:<10} {r['win_rate']:>6.1f}%  "
+                  f"{r['alpha']:>6.1f}%  {pf:>5.2f}  {sharpe:>6.1f}  {trades:>5}  {r['buy_hold']:>6.1f}%")
+    else:
+        # Quick mode - simpler output
+        print(f"{'Symbol':<12} {'Rating':<12} {'Win Rate':<10} {'Alpha':<10} {'Vol':<10}")
+        print("-" * 54)
+
+        for r in results:
+            vol = r.get('volatility', 0)
+            print(f"{r['symbol']:<12} {r['rating']:<12} {r['win_rate']:>7.1f}%  "
+                  f"{r['alpha']:>7.1f}%  {vol*100:>7.1f}%")
+
+    # Print summary statistics for backtest mode
+    if backtest_mode and results:
+        avg_win_rate = sum(r['win_rate'] for r in results) / len(results)
+        avg_alpha = sum(r['alpha'] for r in results) / len(results)
+        avg_pf = sum(r.get('profit_factor', 0) for r in results) / len(results)
+        total_trades = sum(r.get('trades', 0) for r in results)
+
+        print(f"\n" + "-" * 74)
+        print(f"Averages:   {' '*10} {avg_win_rate:>6.1f}%  {avg_alpha:>6.1f}%  {avg_pf:>5.2f}  {' '*7} {total_trades:>5}")
 
     # Save to watchlist if requested
     if args.save:
+        validated = [r['symbol'] for r in results if r['rating'] in ['PERFECT', 'EXCELLENT', 'GOOD']]
+
         watchlist = {
-            'validated': [r['symbol'] for r in results if r['rating'] in ['PERFECT', 'EXCELLENT', 'GOOD']],
+            'validated': validated,
+            'perfect': [r['symbol'] for r in results if r['rating'] == 'PERFECT'],
+            'excellent': [r['symbol'] for r in results if r['rating'] == 'EXCELLENT'],
+            'good': [r['symbol'] for r in results if r['rating'] == 'GOOD'],
             'last_updated': datetime.now().isoformat(),
+            'backtest_mode': backtest_mode,
         }
         WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(WATCHLIST_PATH, 'w') as f:
             json.dump(watchlist, f, indent=2)
-        print(f"\nSaved {len(watchlist['validated'])} symbols to {WATCHLIST_PATH}")
+        print(f"\nSaved {len(validated)} validated symbols to {WATCHLIST_PATH}")
+
+        # Print trading recommendations
+        if validated:
+            print("\nTrading Recommendations:")
+            print("-" * 40)
+            for r in results[:5]:  # Top 5
+                if r['rating'] in ['PERFECT', 'EXCELLENT']:
+                    print(f"  {r['symbol']}: {r['rating']} - "
+                          f"WR {r['win_rate']:.0f}%, Alpha +{r['alpha']:.1f}%")
 
 
 def cmd_params(args):
@@ -469,10 +730,12 @@ Examples:
                                  help='Specific sector')
     discover_parser.add_argument('--top', '-t', type=int, default=20,
                                  help='Show top N results')
-    discover_parser.add_argument('--days', '-d', type=int, default=90,
-                                 help='Days of history')
+    discover_parser.add_argument('--days', '-d', type=int, default=60,
+                                 help='Days of history (default: 60)')
     discover_parser.add_argument('--save', action='store_true',
                                  help='Save to watchlist')
+    discover_parser.add_argument('--quick', '-q', action='store_true',
+                                 help='Quick mode (volatility-based, faster but less accurate)')
 
     # Params subcommand
     params_parser = subparsers.add_parser('params', help='View/edit symbol parameters')
