@@ -96,7 +96,7 @@ def send_telegram(message: str) -> bool:
 # DAILY MODE
 # =============================================================================
 
-def daily_report(date_str: str = None, as_json: bool = False) -> Dict:
+def daily_report(date_str: str = None, as_json: bool = False, _internal: bool = False) -> Dict:
     """Generate daily report."""
     if not date_str:
         date_str = datetime.now().strftime('%Y-%m-%d')
@@ -135,6 +135,9 @@ def daily_report(date_str: str = None, as_json: bool = False) -> Dict:
 
     result['total_trades'] = result['wins'] + result['losses']
     result['win_rate'] = (result['wins'] / result['total_trades'] * 100) if result['total_trades'] > 0 else 0
+
+    if _internal:
+        return result
 
     if as_json:
         print(json.dumps(result, indent=2, default=str))
@@ -286,12 +289,14 @@ def profit_report(days: int = 30, goal: float = 0, as_json: bool = False) -> Dic
 # STREAK MODE
 # =============================================================================
 
-def streak_report(as_json: bool = False) -> Dict:
+def streak_report(as_json: bool = False, _internal: bool = False) -> Dict:
     """Analyze win/loss streaks."""
     trades = get_trades(days=90)
 
     if not trades:
         result = {'current': 0, 'type': 'none', 'best_win': 0, 'worst_loss': 0}
+        if _internal:
+            return result
         if as_json:
             print(json.dumps(result, indent=2))
         else:
@@ -346,6 +351,9 @@ def streak_report(as_json: bool = False) -> Dict:
     else:
         result['recommendation'] = 'NORMAL - Continue trading'
 
+    if _internal:
+        return result
+
     if as_json:
         print(json.dumps(result, indent=2))
         return result
@@ -376,8 +384,8 @@ def summary_report(as_json: bool = False) -> Dict:
     result = {
         'date': today,
         'portfolio': get_portfolio_status(),
-        'daily': daily_report(today, as_json=True),
-        'streak': streak_report(as_json=True)
+        'daily': daily_report(today, _internal=True),
+        'streak': streak_report(_internal=True)
     }
 
     if as_json:

@@ -589,7 +589,7 @@ Examples:
     if portfolio and args.capital == 10000:
         try:
             args.capital = portfolio.get_equity()
-        except:
+        except Exception:
             pass
 
     if args.mode == 'check':

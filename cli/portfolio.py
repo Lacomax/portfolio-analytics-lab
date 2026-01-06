@@ -429,7 +429,7 @@ Examples:
     if portfolio and args.portfolio == 10000:
         try:
             args.portfolio = portfolio.get_equity()
-        except:
+        except Exception:
             pass
 
     if args.mode == 'alerts':
