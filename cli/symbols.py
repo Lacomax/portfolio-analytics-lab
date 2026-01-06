@@ -98,6 +98,29 @@ SECTORS = {
         'DOGE-USD', 'AVAX-USD', 'LINK-USD', 'DOT-USD', 'ATOM-USD',
         'LTC-USD', 'SHIB-USD', 'AAVE-USD',
     ],
+    # New sectors for expanded discovery
+    'inverse_vol': [
+        'UVXY', 'VXX', 'VIXY', 'SVXY',  # Volatility
+        'UNG', 'BOIL', 'KOLD',  # Natural Gas
+    ],
+    'precious': [
+        'GDX', 'GLD', 'SLV', 'GOLD', 'NEM',  # Gold/Silver miners
+    ],
+    'airlines': [
+        'AAL', 'DAL', 'UAL', 'LUV', 'JBLU', 'SAVE',
+    ],
+    'retail': [
+        'GME', 'AMC', 'BBBY', 'WISH', 'CLOV',  # Meme stocks
+    ],
+    'space': [
+        'SPCE', 'RKLB', 'ASTR', 'RDW',  # Space stocks
+    ],
+    'fintech': [
+        'AFRM', 'UPST', 'SOFI', 'HOOD', 'NU',  # Fintech
+    ],
+    'cannabis': [
+        'TLRY', 'CGC', 'ACB', 'SNDL', 'CRON',  # Cannabis
+    ],
 }
 
 # Default parameters
