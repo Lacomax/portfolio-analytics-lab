@@ -20,26 +20,27 @@ tradebot/
 ├── monitor_market.py     # Market monitoring
 ├── discover_symbols.py   # Unified symbol discovery
 │
-├── # === CLI TOOLS (30 scripts) ===
+├── # === CLI TOOLS (16 active, 19 archived) ===
 ├── cli/
+│   ├── # UNIFIED COMMANDS (4 new consolidated scripts)
+│   ├── status.py         # UNIFIED status (--full|--health|--market|--ready)
+│   ├── trade.py          # UNIFIED trade (check|enter|exit|plan)
+│   ├── portfolio.py      # UNIFIED portfolio (alerts|snapshot|size|monitor)
+│   ├── report.py         # UNIFIED report (daily|weekly|profit|streak)
+│   ├── # SCANNERS
 │   ├── scanner.py        # UNIFIED scanner (--strategy market|alpha|validated|legendary|ultimate)
 │   ├── scan_market.py    # Simple market scan
-│   ├── cockpit.py        # Trading command center (full dashboard)
-│   ├── quick_status.py   # Quick system overview
-│   ├── quick_trade.py    # Fast trade entry
-│   ├── pretrade_check.py # Pre-trade validation
-│   ├── trade_entry.py    # Trade entry
-│   ├── trade_exit.py     # Trade exit
+│   ├── gap_scanner.py    # Gap scanner
+│   ├── scalp_scanner.py  # Scalping scanner (IB)
+│   ├── top_movers.py     # Top movers
+│   ├── # UTILITIES
 │   ├── alert_monitor.py  # Signal alerts + Telegram
 │   ├── morning_routine.py # Daily routine checklist
-│   ├── position_monitor.py # Position tracking
-│   ├── portfolio_alerts.py # Portfolio risk alerts
-│   ├── system_health.py  # System health check
-│   ├── live_ready.py     # Live trading readiness
-│   ├── market_check.py   # Market conditions
-│   ├── gap_scanner.py    # Gap scanner
-│   ├── top_movers.py     # Top movers
-│   └── ...               # 13 more CLI tools
+│   ├── sector_heatmap.py # Sector analysis
+│   ├── whatif.py         # Scenario simulation
+│   ├── all_tools.py      # Tool reference
+│   ├── trading_toolkit.py # Toolkit reference
+│   └── archived/         # 19 replaced scripts (backup)
 │
 ├── # === ANALYSIS (18 scripts) ===
 ├── analysis/
@@ -111,10 +112,53 @@ python telegram_bot.py                     # Telegram bot for /status etc.
 python monitor_market.py                   # Continuous market monitoring
 
 # ============================================================
-# CLI TOOLS (in cli/ folder)
+# CLI - STATUS (cli/status.py) - System overview
 # ============================================================
-python cli/quick_status.py                 # Quick system overview
-python cli/cockpit.py                      # Full trading dashboard
+python cli/status.py                       # Quick system overview (default)
+python cli/status.py --full                # Full cockpit view with positions
+python cli/status.py --health              # System health check
+python cli/status.py --market              # Market conditions (VIX, SPY trend)
+python cli/status.py --ready               # Live trading readiness check
+python cli/status.py --json                # JSON output
+
+# ============================================================
+# CLI - TRADE (cli/trade.py) - Trade management
+# ============================================================
+python cli/trade.py                        # Show open positions (default)
+python cli/trade.py check AAPL long        # Pre-trade validation
+python cli/trade.py enter AAPL long 100    # Enter 100 shares long
+python cli/trade.py enter TSLA short --auto # Auto from signal
+python cli/trade.py exit AAPL              # Close position
+python cli/trade.py exit --all             # Close all positions
+python cli/trade.py plan NVDA 500 480 550  # Quick trade planning
+
+# ============================================================
+# CLI - PORTFOLIO (cli/portfolio.py) - Portfolio management
+# ============================================================
+python cli/portfolio.py                    # Portfolio status (default)
+python cli/portfolio.py alerts             # Check portfolio alerts
+python cli/portfolio.py alerts --monitor   # Continuous alert monitoring
+python cli/portfolio.py snapshot           # Current snapshot
+python cli/portfolio.py snapshot --save    # Save snapshot to file
+python cli/portfolio.py snapshot --list    # List saved snapshots
+python cli/portfolio.py size 150 145 160   # Position sizing (entry stop target)
+python cli/portfolio.py monitor            # Monitor positions continuously
+
+# ============================================================
+# CLI - REPORT (cli/report.py) - Trading reports
+# ============================================================
+python cli/report.py                       # Today's summary (default)
+python cli/report.py daily                 # Daily report
+python cli/report.py daily --date 2026-01-05  # Specific date
+python cli/report.py weekly                # Weekly breakdown
+python cli/report.py profit --days 30      # Profit tracker
+python cli/report.py profit --goal 500     # With profit goal
+python cli/report.py streak                # Win/loss streaks
+python cli/report.py --telegram            # Send to Telegram
+
+# ============================================================
+# CLI - SCANNERS (cli/scanner.py, cli/scan_market.py)
+# ============================================================
 python cli/scan_market.py                  # Simple market scanner
 python cli/scanner.py                      # UNIFIED scanner (default: market)
 python cli/scanner.py --strategy alpha     # High-alpha symbols
@@ -122,9 +166,6 @@ python cli/scanner.py --strategy validated # Cost-validated symbols
 python cli/scanner.py --strategy legendary # LEGENDARY short-only
 python cli/scanner.py --strategy ultimate  # Ultimate portfolios
 python cli/scalp_scanner.py                # Scalping scanner (IB)
-python cli/pretrade_check.py AAPL long     # Pre-trade validation
-python cli/trade_entry.py AAPL long 100    # Enter a trade
-python cli/trade_exit.py AAPL              # Exit a position
 
 # ============================================================
 # SYMBOL DISCOVERY - Find new profitable symbols
@@ -267,220 +308,38 @@ python monte_carlo.py --json                # Output as JSON
 # ============================================================
 
 # ============================================================
-# PORTFOLIO ALERTS - Risk monitoring and notifications
+# ANALYSIS TOOLS (in analysis/ folder)
 # ============================================================
-python portfolio_alerts.py                 # Continuous monitoring
-python portfolio_alerts.py --check         # Single health check
-python portfolio_alerts.py --weekly        # Send weekly report
-python portfolio_alerts.py --threshold 10  # Alert at 10% drawdown
-python portfolio_alerts.py --interval 60   # Check every minute
-# ============================================================
+python analysis/analyze_performance.py     # Full performance analysis
+python analysis/trade_analyzer.py          # Trade pattern analysis
+python analysis/monte_carlo.py             # Monte Carlo simulation
+python analysis/risk_calculator.py AAPL 150 145 160  # Risk calculation
+python analysis/check_correlation.py AAPL  # Correlation check
+python analysis/equity_curve.py            # Equity visualization
+python analysis/adaptive_filter.py         # Adaptive learning
+python analysis/best_hours.py              # Best trading hours
+python analysis/volatility_finder.py       # Find volatility
+python analysis/trade_journal.py           # Trade notes
 
 # ============================================================
-# WATCHLIST OPTIMIZATION - Focus on winning symbols
+# OPTIMIZATION (in optimization/ folder)
 # ============================================================
-python optimize_watchlist.py               # Analyze all symbols
-python optimize_watchlist.py --top 10      # Show top 10 only
-python optimize_watchlist.py --generate    # Generate optimized list
-python optimize_watchlist.py --days 90     # Use 90 days of data
-# ============================================================
+python optimization/optimize_params.py     # Parameter optimization
+python optimization/signal_optimizer.py    # Signal optimization
+python optimization/optimize_watchlist.py  # Watchlist optimization
 
 # ============================================================
-# DASHBOARD - Everything at a glance
+# UTILITIES (in cli/ folder)
 # ============================================================
-python dashboard.py                        # Full dashboard
-python dashboard.py --compact              # Compact view
-python dashboard.py --watch                # Auto-refresh mode
-# ============================================================
+python cli/whatif.py                       # Scenario simulation
+python cli/sector_heatmap.py               # Sector analysis
+python cli/morning_routine.py              # Daily checklist
+python cli/alert_monitor.py                # Signal alerts + Telegram
+python cli/all_tools.py                    # Tool reference
 
-# ============================================================
-# TRADING COCKPIT - Unified command center (NEW)
-# ============================================================
-python cockpit.py                          # Full cockpit view
-python cockpit.py --compact                # One-screen compact view
-python cockpit.py --refresh 30             # Auto-refresh every 30s
-python cockpit.py --section positions      # Show specific section
-python cockpit.py --export                 # Export to JSON
-# ============================================================
-
-# ============================================================
-# WHAT-IF SIMULATOR - Test hypothetical scenarios
-# ============================================================
-python whatif.py                           # Interactive mode
-python whatif.py --compare                 # Compare all scenarios
-python whatif.py --scenario high-score     # Test specific scenario
-python whatif.py --scenario crypto-only    # Crypto focus
-python whatif.py --scenario conservative   # High score + excellent
-# ============================================================
-
-# ============================================================
-# EQUITY CURVE - Visualize performance over time
-# ============================================================
-python equity_curve.py                     # Full visualization
-python equity_curve.py --pnl               # Daily P&L bars only
-python equity_curve.py --drawdown          # Drawdown chart only
-# ============================================================
-
-# ============================================================
-# MARKET CHECK - Is it a good time to trade?
-# ============================================================
-python market_check.py                     # Quick conditions check
-python market_check.py --detailed          # Full analysis
-python market_check.py --json              # Output as JSON
-# ============================================================
-
-# ============================================================
-# CORRELATION CHECK - Avoid concentrated positions
-# ============================================================
-python check_correlation.py AAPL           # Check AAPL vs portfolio
-python check_correlation.py TSLA NVDA      # Check multiple symbols
-python check_correlation.py --portfolio    # Show portfolio matrix
-# ============================================================
-
-# ============================================================
-# ADAPTIVE FILTER - Learn what works for YOU
-# ============================================================
-python adaptive_filter.py                  # Train on recent outcomes
-python adaptive_filter.py --days 30        # Use 30 days of history
-python adaptive_filter.py --apply          # Apply filter to current signals
-python adaptive_filter.py --show           # Show learned parameters
-python adaptive_filter.py --reset          # Reset learned parameters
-# ============================================================
-
-# ============================================================
-# SYSTEM HEALTH - Pre-trading system check
-# ============================================================
-python system_health.py                    # Full health check
-python system_health.py --quick            # Essential checks only
-python system_health.py --fix              # Auto-fix common issues
-python system_health.py --notify           # Send report to Telegram
-python system_health.py --json             # Output as JSON
-python system_health.py --exit-code        # Return exit code for scripts
-# ============================================================
-
-# ============================================================
-# LIVE TRADING READINESS - Are you ready for real money?
-# ============================================================
-python live_ready.py                       # Full readiness check
-python live_ready.py --checklist           # Interactive pre-live checklist
-python live_ready.py --metrics             # Show minimum requirements
-python live_ready.py --approve             # Generate approval report
-python live_ready.py --json                # Output as JSON
-# ============================================================
-
-# Crypto market scanning (24/7 markets - EXCEPTIONAL ALPHA)
-python scan_market.py BTC-USD ETH-USD SOL-USD        # Scan top cryptos
-python backtest_signals.py --symbol BTC-USD --days 90 --adaptive-sizing  # BTC backtest
-python backtest_signals.py --portfolio BTC-USD ETH-USD SOL-USD --days 90  # Crypto portfolio
-
-# ============================================================
-# PRE-TRADE CHECKLIST - Validate before entering
-# ============================================================
-python pretrade_check.py AAPL long              # Basic pre-trade check
-python pretrade_check.py BTC-USD long --shares 10  # With position size
-python pretrade_check.py TSLA short --entry 200 --stop 210 --target 180
-python pretrade_check.py SPY long --json        # Output as JSON
-# ============================================================
-
-# ============================================================
-# QUICK STATUS - System overview at a glance
-# ============================================================
-python quick_status.py                          # Full status overview
-python quick_status.py --json                   # JSON output
-# Shows: Market status, daemon status, signals, paper trading, health
-# ============================================================
-
-# ============================================================
-# TRADE ENTRY - Unified trade entry with validation
-# ============================================================
-python trade_entry.py AAPL long 100             # Enter 100 shares long
-python trade_entry.py TSLA short --auto         # Auto from signal
-python trade_entry.py NVDA long --dry-run       # Validate only
-python trade_entry.py SPY long --entry 450 --stop 440 --target 470
-# ============================================================
-
-# ============================================================
-# TRADE EXIT - Close positions properly
-# ============================================================
-python trade_exit.py AAPL                       # Close AAPL position
-python trade_exit.py --show                     # Show open positions
-python trade_exit.py --all                      # Close all positions
-python trade_exit.py TSLA --partial 50          # Partial close
-python trade_exit.py NVDA --dry-run             # Simulate exit
-# ============================================================
-
-# ============================================================
-# TRADE ANALYZER - Learn from your trades
-# ============================================================
-python trade_analyzer.py                        # Analyze all trades
-python trade_analyzer.py --winners              # Focus on winners
-python trade_analyzer.py --losers               # Focus on losers
-python trade_analyzer.py --mistakes             # Identify mistakes
-python trade_analyzer.py --symbol AAPL          # Filter by symbol
-# ============================================================
-
-# ============================================================
-# SYMBOL STATS - Per-symbol performance
-# ============================================================
-python symbol_stats.py AAPL                     # Stats for AAPL
-python symbol_stats.py --all                    # All traded symbols
-python symbol_stats.py TSLA --signals           # Include signal history
-python symbol_stats.py --json                   # JSON output
-# ============================================================
-
-# ============================================================
-# PROFIT TRACKER - Track your P&L goals
-# ============================================================
-python profit_tracker.py                        # Today's P&L
-python profit_tracker.py --goal 500             # Set daily goal
-python profit_tracker.py --weekly               # Weekly breakdown
-python profit_tracker.py --chart                # ASCII P&L chart
-python profit_tracker.py --days 30              # 30-day chart
-# ============================================================
-
-# ============================================================
-# SIGNAL ALERT - Get notified on opportunities
-# ============================================================
-python signal_alert.py                          # Check for signals
-python signal_alert.py --threshold 40           # Min score 40
-python signal_alert.py --watch                  # Continuous monitoring
-python signal_alert.py --telegram               # Send to Telegram
-python signal_alert.py --interval 120           # Check every 2 min
-# ============================================================
-
-# ============================================================
-# PORTFOLIO SNAPSHOT - Save and compare states
-# ============================================================
-python portfolio_snapshot.py                    # Current snapshot
-python portfolio_snapshot.py --save             # Save to file
-python portfolio_snapshot.py --history          # Show saved snapshots
-python portfolio_snapshot.py --compare          # Compare with previous
-# ============================================================
-
-# ============================================================
-# DAILY REPORT - End of day summary
-# ============================================================
-python daily_report.py                          # Today's report
-python daily_report.py --date 2025-12-26        # Specific date
-python daily_report.py --telegram               # Send to Telegram
-python daily_report.py --save                   # Save to file
-# ============================================================
-
-# ============================================================
-# POSITION SIZER - Calculate optimal size
-# ============================================================
-python position_sizer_cli.py AAPL 150 145 160   # Entry, stop, target
-python position_sizer_cli.py AAPL --auto        # Auto from signal
-python position_sizer_cli.py TSLA 200 190 220 --risk-pct 1.5
-python position_sizer_cli.py NVDA 500 480 550 --portfolio 50000
-# ============================================================
-
-# ============================================================
-# ALL TOOLS REFERENCE - Quick help
-# ============================================================
-python all_tools.py                             # List all tools
-python all_tools.py --category analysis         # Tools by category
-python all_tools.py --search position           # Search for tool
+# Crypto market scanning (24/7 markets)
+python cli/scan_market.py BTC-USD ETH-USD SOL-USD  # Scan top cryptos
+python backtests/backtest_signals.py --symbol BTC-USD --days 90
 # ============================================================
 ```
 
@@ -1511,37 +1370,32 @@ print(f"Action: {result.action}")  # PROCEED / WAIT / AVOID
 | `src/liquidity/analyzer.py` | Liquidity analysis |
 | `src/options/analyzer.py` | Options analytics |
 
-### CLI Tools - Signal Generation
-| File | Description |
-|------|-------------|
-| `scan_market.py` | Live market scanning with signals |
-| `scan_alpha.py` | Scan high-alpha symbols (BTC miners, leveraged ETFs, etc.) |
-| `scan_validated.py` | Scan ONLY backtested symbols with proven alpha |
-| `signal_alert.py` | Get notified on strong signals |
-| `review_signals.py` | Review signal history |
+### CLI Tools - Unified Commands (4 consolidated scripts)
+| File | Modes | Description |
+|------|-------|-------------|
+| `cli/status.py` | (default), --full, --health, --market, --ready | System status and health checks |
+| `cli/trade.py` | positions, check, enter, exit, plan | Trade management and execution |
+| `cli/portfolio.py` | status, alerts, snapshot, size, monitor | Portfolio management and sizing |
+| `cli/report.py` | summary, daily, weekly, profit, streak | Trading reports and analysis |
 
-### CLI Tools - Trade Execution (NEW)
+### CLI Tools - Scanners
 | File | Description |
 |------|-------------|
-| `pretrade_check.py` | Pre-trade validation checklist |
-| `trade_entry.py` | Enter trades with validation |
-| `trade_exit.py` | Exit positions properly |
-| `position_sizer_cli.py` | Calculate optimal position size |
+| `cli/scanner.py` | UNIFIED scanner (--strategy: market, alpha, validated, legendary, ultimate) |
+| `cli/scan_market.py` | Simple market scanning with live signals |
+| `cli/scalp_scanner.py` | Scalping scanner (requires IB Gateway) |
+| `cli/gap_scanner.py` | Overnight gap detection |
+| `cli/top_movers.py` | Daily gainers and losers |
 
-### CLI Tools - Analysis (NEW)
+### CLI Tools - Utilities
 | File | Description |
 |------|-------------|
-| `trade_analyzer.py` | Analyze trade patterns |
-| `symbol_stats.py` | Per-symbol statistics |
-| `profit_tracker.py` | Track P&L with goals |
-| `portfolio_snapshot.py` | Save/compare portfolio states |
-| `daily_report.py` | Daily trading reports |
-
-### CLI Tools - System (NEW)
-| File | Description |
-|------|-------------|
-| `quick_status.py` | One-command system overview |
-| `all_tools.py` | Reference for all 40+ tools |
+| `cli/alert_monitor.py` | Signal alerts with Telegram notifications |
+| `cli/morning_routine.py` | Daily trading checklist |
+| `cli/sector_heatmap.py` | Sector performance analysis |
+| `cli/whatif.py` | Scenario simulation |
+| `cli/all_tools.py` | Reference for all CLI tools |
+| `review_signals.py` | Review signal history (root folder) |
 
 ### Other Important Files
 | File | Description |
