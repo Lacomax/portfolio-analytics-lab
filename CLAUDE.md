@@ -49,12 +49,11 @@ tradebot/
 │   ├── equity_curve.py        # Equity visualization (standalone)
 │   └── archived/              # 17 replaced scripts (backup)
 │
-├── # === BACKTESTS (6 active scripts) ===
+├── # === BACKTESTS (1 unified + 1 comprehensive + 4 archived) ===
 ├── backtests/
-│   ├── backtest_signals.py     # Main signal backtester
-│   ├── multi_strategy_backtest.py
-│   ├── regime_backtest.py
-│   └── ...
+│   ├── backtest.py            # UNIFIED: signals, regime, portfolio, quick
+│   ├── backtest_signals.py    # Comprehensive signal backtester (44KB)
+│   └── archived/              # 4 archived scripts (backup)
 │
 ├── # === OPTIMIZATION (3 unified + 5 engines + 10 archived) ===
 ├── optimization/
@@ -287,7 +286,19 @@ python validation/validate.py --preset all --days 90  # All symbols, 90 days
 python validation/validate.py revalidate --export results.json  # Export
 
 # ============================================================
-# BACKTESTING (in backtests/ folder)
+# BACKTESTING - UNIFIED (backtests/backtest.py)
+# ============================================================
+python backtests/backtest.py                     # Signal backtest SPY (default)
+python backtests/backtest.py signals             # Signal-based backtest
+python backtests/backtest.py regime              # Regime-filtered backtest
+python backtests/backtest.py portfolio           # Portfolio-level backtest
+python backtests/backtest.py quick               # Quick SMA crossover backtest
+python backtests/backtest.py --symbol AAPL       # Specific symbol
+python backtests/backtest.py --days 90           # 90-day period
+python backtests/backtest.py portfolio --symbols SPY QQQ NVDA  # Custom portfolio
+
+# ============================================================
+# BACKTESTING - COMPREHENSIVE (backtests/backtest_signals.py)
 # ============================================================
 python backtests/backtest_signals.py --symbol SPY --days 90
 python backtests/backtest_signals.py --portfolio SPY QQQ NVDA --days 90
@@ -1492,6 +1503,13 @@ Presets: validated, candidates, new, biotech, sectors, beem, more, all, quick
 | `optimization/run.py` | quick, standard, thorough, genetic, bayesian | Run optimization algorithms |
 
 Engine files kept: `optimizer_engine.py`, `optimizer_unified.py`, `bayesian.py`, `genetic_improved.py`, `multi_objective.py`
+
+### Backtests - Unified Command (1 script, 4 archived)
+| File | Modes | Description |
+|------|-------|-------------|
+| `backtests/backtest.py` | signals, regime, portfolio, quick | Unified backtesting system |
+
+Comprehensive backtester kept: `backtest_signals.py` (44KB, full-featured)
 
 ### CLI Tools - Utilities
 | File | Description |
