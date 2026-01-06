@@ -26,8 +26,9 @@ TELEGRAM_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '').strip('"')
 TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '').strip('"')
 
 # Trading config
-MIN_SCORE = 25  # Lowered from 40 to allow more signals
+MIN_SCORE = 40  # Balanced: not too loose, not too strict
 SCAN_INTERVAL = 120  # 2 minutes
+LONG_ONLY = False  # Trade both directions
 
 # =============================================================================
 # DYNAMIC WATCHLIST - Load from validated_watchlist.json if available
@@ -309,7 +310,7 @@ def main():
     print("=" * 60)
 
     # Initialize
-    portfolio = PaperPortfolio()
+    portfolio = PaperPortfolio(max_positions=10)
     fetcher = DataFetcher()
     scorer = UnifiedSignalScorer()
 
@@ -398,6 +399,10 @@ def main():
                         target = entry * (1 - target_pct)
 
                     direction = 'long' if score > 0 else 'short'
+
+                    # Skip shorts if LONG_ONLY mode
+                    if LONG_ONLY and direction == 'short':
+                        continue
 
                     # Check if we can trade
                     if not portfolio.can_open_position(symbol):

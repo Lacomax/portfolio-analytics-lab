@@ -11,9 +11,9 @@ PARAMS_FILE = Path(__file__).parent / "data" / "symbol_params.json"
 
 # Default parameters (used if symbol not configured)
 DEFAULT_PARAMS = {
-    'stop_loss_pct': 2.0,      # 2% stop loss (was ~0.5%)
-    'target_pct': 2.0,          # 2% target
-    'min_score': 25,            # Minimum signal score (lowered from 40)
+    'stop_loss_pct': 1.5,      # 1.5% stop loss (tighter - was 2%)
+    'target_pct': 3.0,          # 3% target (R:R = 2:1, need only 33% WR)
+    'min_score': 40,            # Minimum signal score
     'max_position_pct': 20,     # Max 20% of portfolio
     'enabled': True,            # Can trade this symbol
     'notes': ''                 # Notes about this symbol
@@ -33,9 +33,8 @@ SYMBOL_OVERRIDES = {
         'notes': 'High volatility'
     },
     'SOL-USD': {
-        'stop_loss_pct': 3.0,
-        'target_pct': 3.0,
-        'notes': 'Very volatile, needs wide stops - analysis showed 0.33% too tight'
+        'enabled': False,  # DISABLED: 0W 2L (0% WR)
+        'notes': 'DISABLED: 0 wins, -$20 P&L'
     },
     'XRP-USD': {
         'stop_loss_pct': 2.0,
@@ -49,27 +48,20 @@ SYMBOL_OVERRIDES = {
         'notes': 'High volatility meme coin'
     },
     'AVAX-USD': {
-        'stop_loss_pct': 3.0,
-        'target_pct': 3.0,
-        'notes': 'Volatile altcoin'
+        'enabled': False,  # DISABLED: 0W 2L (0% WR)
+        'notes': 'DISABLED: 0 wins, -$17 P&L'
     },
     'LINK-USD': {
-        'stop_loss_pct': 2.5,
-        'target_pct': 2.5,
-        'enabled': True,
-        'notes': '0 wins so far - monitor closely'
+        'enabled': False,  # DISABLED: 0W 4L = -$46 (0% WR)
+        'notes': 'DISABLED: 0 wins, -$46 P&L - worst performer'
     },
     'AAVE-USD': {
-        'stop_loss_pct': 3.0,
-        'target_pct': 3.0,
-        'min_score': 60,
-        'notes': '0 wins, -$48 P&L - require higher score'
+        'enabled': False,  # DISABLED: 0W 4L = -$48 (0% WR)
+        'notes': 'DISABLED: 0 wins, -$48 P&L'
     },
     'ADA-USD': {
-        'stop_loss_pct': 2.5,
-        'target_pct': 2.5,
-        'min_score': 60,
-        'notes': '0 wins - require higher score'
+        'enabled': False,  # DISABLED: 0W 2L (0% WR)
+        'notes': 'DISABLED: 0 wins'
     },
     'DOT-USD': {
         'stop_loss_pct': 2.5,
