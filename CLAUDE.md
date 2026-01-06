@@ -9,79 +9,92 @@ Upgraded with vector memory system inspired by successful Reddit experiment "Cla
 
 ```
 tradebot/
-├── # === CORE FILES (ROOT) ===
+├── # === CORE FILES (ROOT) - 9 files ===
 ├── run_trader_ib.py      # Main trader with IB Gateway (PRODUCTION)
 ├── run_trader.py         # Yahoo-only trader (fallback)
 ├── paper_trader.py       # Paper trading system
-├── trader_daemon.py      # 24/7 daemon mode
+├── trader_daemon.py      # 24/7 daemon mode ($0 API cost)
 ├── telegram_bot.py       # Telegram bot commands
 ├── symbol_params.py      # Per-symbol trading parameters
 ├── review_signals.py     # Signal review CLI
 ├── monitor_market.py     # Market monitoring
+├── discover_symbols.py   # Unified symbol discovery
 │
-├── # === CLI TOOLS (32 tools) ===
+├── # === CLI TOOLS (30 scripts) ===
 ├── cli/
-│   ├── dashboard.py      # Trading dashboard
-│   ├── cockpit.py        # Command center
+│   ├── scanner.py        # UNIFIED scanner (--strategy market|alpha|validated|legendary|ultimate)
+│   ├── scan_market.py    # Simple market scan
+│   ├── cockpit.py        # Trading command center (full dashboard)
 │   ├── quick_status.py   # Quick system overview
 │   ├── quick_trade.py    # Fast trade entry
-│   ├── scan_*.py         # Market scanners (5 files)
 │   ├── pretrade_check.py # Pre-trade validation
 │   ├── trade_entry.py    # Trade entry
 │   ├── trade_exit.py     # Trade exit
-│   └── ...               # 20+ more CLI tools
+│   ├── alert_monitor.py  # Signal alerts + Telegram
+│   ├── morning_routine.py # Daily routine checklist
+│   ├── position_monitor.py # Position tracking
+│   ├── portfolio_alerts.py # Portfolio risk alerts
+│   ├── system_health.py  # System health check
+│   ├── live_ready.py     # Live trading readiness
+│   ├── market_check.py   # Market conditions
+│   ├── gap_scanner.py    # Gap scanner
+│   ├── top_movers.py     # Top movers
+│   └── ...               # 13 more CLI tools
 │
-├── # === ANALYSIS (18 tools) ===
+├── # === ANALYSIS (18 scripts) ===
 ├── analysis/
-│   ├── analyze_performance.py
-│   ├── trade_analyzer.py
-│   ├── monte_carlo.py
-│   ├── risk_calculator.py
-│   └── ...               # Correlation, volatility, regime analysis
+│   ├── analyze_performance.py  # Performance analysis
+│   ├── trade_analyzer.py       # Trade patterns
+│   ├── monte_carlo.py          # Monte Carlo simulation
+│   ├── risk_calculator.py      # Risk calculator
+│   ├── check_correlation.py    # Correlation check
+│   ├── equity_curve.py         # Equity visualization
+│   ├── best_hours.py           # Best trading hours
+│   ├── adaptive_filter.py      # Adaptive learning
+│   ├── trade_journal.py        # Trade journal
+│   ├── volatility_finder.py    # Volatility analysis
+│   └── ...                     # 8 more analysis tools
 │
-├── # === DISCOVERY (51 scripts) ===
-├── discovery/
-│   └── discover_*.py     # Symbol discovery by sector
-│
-├── # === BACKTESTS (35 scripts) ===
+├── # === BACKTESTS (6 active scripts) ===
 ├── backtests/
-│   ├── backtest_signals.py
-│   └── *_test.py         # All test/validation scripts
+│   ├── backtest_signals.py     # Main signal backtester
+│   ├── multi_strategy_backtest.py
+│   ├── regime_backtest.py
+│   └── ...
 │
-├── # === OPTIMIZATION (17 scripts) ===
+├── # === OPTIMIZATION (16 scripts) ===
 ├── optimization/
-│   ├── optimize_params.py
-│   ├── signal_optimizer.py
-│   └── optimizer_engine.py
+│   ├── optimize_params.py      # Parameter optimization
+│   ├── signal_optimizer.py     # Signal optimization
+│   ├── optimizer_engine.py     # Optimization engine
+│   └── ...
 │
-├── # === VALIDATION (7 scripts) ===
+├── # === VALIDATION (8 scripts) ===
 ├── validation/
-│   └── validate_*.py     # Symbol validation scripts
-│
-├── # === DOCUMENTATION ===
-├── docs/
-│   ├── QUICK_START.md
-│   ├── QUICK_START_IB.md
-│   ├── STRATEGY_GUIDE.md
-│   └── ...               # 16 documentation files
+│   └── validate_*.py           # Symbol validation scripts
 │
 ├── # === SOURCE CODE ===
 ├── src/
-│   ├── signals/          # Signal generation
+│   ├── signals/          # Signal generation (UnifiedSignalScorer)
 │   ├── paper_trading/    # Paper trading engine
 │   ├── risk/             # Risk management
-│   ├── market_data/      # Data fetching
-│   ├── ensemble/         # Strategy ensemble
-│   └── ...               # Core modules
+│   ├── market_data/      # Data fetching (Yahoo, IBKR)
+│   ├── ensemble/         # 7-strategy ensemble
+│   ├── memory/           # Vector memory system
+│   ├── mcp_server/       # 36 MCP tools
+│   ├── regime/           # Market regime detection
+│   ├── utils/            # Retry, validation, market hours
+│   └── ...               # 25+ core modules
 │
 ├── # === OTHER FOLDERS ===
 ├── strategies/           # 7 trading strategies
 ├── ibkr/                 # Interactive Brokers integration
 ├── config/               # Configuration files
 ├── data/                 # Databases and data files
-├── tests/                # Unit tests
-├── scripts/              # Shell scripts
-└── archive/              # Old/unused files
+├── tests/                # Unit tests (3745 tests)
+├── docs/                 # Documentation (16 files)
+├── scripts/              # Shell/batch scripts
+└── archive/              # Archived files (safe backup)
 ```
 
 ## Key Commands
@@ -101,10 +114,13 @@ python monitor_market.py                   # Continuous market monitoring
 # CLI TOOLS (in cli/ folder)
 # ============================================================
 python cli/quick_status.py                 # Quick system overview
-python cli/dashboard.py                    # Full trading dashboard
-python cli/cockpit.py                      # Trading cockpit
-python cli/scan_market.py                  # Market scanner
-python cli/scan_validated.py               # Scan validated symbols only
+python cli/cockpit.py                      # Full trading dashboard
+python cli/scan_market.py                  # Simple market scanner
+python cli/scanner.py                      # UNIFIED scanner (default: market)
+python cli/scanner.py --strategy alpha     # High-alpha symbols
+python cli/scanner.py --strategy validated # Cost-validated symbols
+python cli/scanner.py --strategy legendary # LEGENDARY short-only
+python cli/scanner.py --strategy ultimate  # Ultimate portfolios
 python cli/scalp_scanner.py                # Scalping scanner (IB)
 python cli/pretrade_check.py AAPL long     # Pre-trade validation
 python cli/trade_entry.py AAPL long 100    # Enter a trade
