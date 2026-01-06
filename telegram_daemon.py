@@ -147,6 +147,10 @@ class TradingTelegramBot:
             msg += f"📦 Positions: {len(positions)}\n"
             msg += f"🔄 Trades: {state['trade_count']}\n"
 
+            # Commissions paid
+            total_commissions = self.portfolio.get_total_commissions()
+            msg += f"💸 Commissions: ${total_commissions:,.2f}\n"
+
             # IB Gateway status
             msg += "\n<b>🔌 IB Gateway</b>\n"
             ib_status = check_ib_gateway()

@@ -99,8 +99,9 @@ class PaperPortfolio:
         max_positions: int = 5,
         db_path: str = None,
         # Transaction costs (realistic IB-like costs)
-        commission_per_share: float = 0.005,  # $0.005 per share (IB tiered)
+        commission_per_share: float = 0.005,  # $0.005 per share (IB tiered) - stocks only
         min_commission: float = 1.00,  # Minimum $1 per trade
+        crypto_commission_pct: float = 0.15,  # 0.15% for crypto (IB charges 0.12-0.18%)
         slippage_pct: float = 0.05,  # 0.05% slippage
         spread_pct: float = 0.02  # 0.02% spread cost
     ):
@@ -111,6 +112,7 @@ class PaperPortfolio:
         # Transaction costs
         self.commission_per_share = commission_per_share
         self.min_commission = min_commission
+        self.crypto_commission_pct = crypto_commission_pct / 100  # Convert to decimal
         self.slippage_pct = slippage_pct / 100  # Convert to decimal
         self.spread_pct = spread_pct / 100  # Convert to decimal
 
@@ -217,6 +219,20 @@ class PaperPortfolio:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone()
             return dict(row) if row else None
+
+    def get_total_commissions(self) -> float:
+        """Get total commissions paid from trade log."""
+        import re
+        total = 0.0
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT notes FROM trade_log WHERE notes LIKE '%Commission%'").fetchall()
+            for row in rows:
+                notes = row[0] if row else ""
+                # Extract commission from notes like "Commission: $4.09"
+                match = re.search(r'Commission: \$([0-9.]+)', notes)
+                if match:
+                    total += float(match.group(1))
+        return total
 
     def get_cash(self) -> float:
         """Get available cash."""
@@ -343,18 +359,29 @@ class PaperPortfolio:
 
         return round(shares, 4)
 
-    def calculate_transaction_costs(self, shares: float, price: float) -> tuple:
+    def calculate_transaction_costs(self, shares: float, price: float, symbol: str = "") -> tuple:
         """
         Calculate transaction costs for a trade.
+
+        Args:
+            shares: Number of shares
+            price: Price per share
+            symbol: Symbol (used to determine if crypto for commission type)
 
         Returns:
             tuple: (commission, slippage_cost, spread_cost, total_cost)
         """
-        # Commission: per-share with minimum
-        commission = max(self.min_commission, shares * self.commission_per_share)
+        trade_value = shares * price
+
+        # Commission: percentage for crypto, per-share for stocks
+        if symbol.endswith('-USD'):
+            # Crypto: percentage-based (IB charges 0.12-0.18%)
+            commission = trade_value * self.crypto_commission_pct
+        else:
+            # Stocks: per-share with minimum
+            commission = max(self.min_commission, shares * self.commission_per_share)
 
         # Slippage: percentage of trade value
-        trade_value = shares * price
         slippage_cost = trade_value * self.slippage_pct
 
         # Spread: half spread on each side
@@ -413,7 +440,7 @@ class PaperPortfolio:
         fill_price = self.get_fill_price(entry_price, direction, is_entry=True)
 
         # Calculate transaction costs
-        commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price)
+        commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price, symbol)
 
         position_value = shares * fill_price
         total_deduction = position_value + commission  # Position value + commission
@@ -428,7 +455,7 @@ class PaperPortfolio:
                 return None
             shares = available_for_position / fill_price
             position_value = shares * fill_price
-            commission, _, _, _ = self.calculate_transaction_costs(shares, fill_price)
+            commission, _, _, _ = self.calculate_transaction_costs(shares, fill_price, symbol)
             total_deduction = position_value + commission
 
             # Final check - never go negative
@@ -510,7 +537,7 @@ class PaperPortfolio:
             fill_price = self.get_fill_price(exit_price, direction, is_entry=False)
 
             # Calculate exit commission
-            commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price)
+            commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price, symbol)
 
             # Calculate P&L including exit slippage (entry slippage already in entry_price)
             if direction == 'long':
