@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.58.0] - 2026-01-07 - V1 vs V2 Comparison & Bug Fixes
+
+### Added
+- **show_status.py**: Side-by-side comparison of V1 and V2 with live prices
+- **V2 Telegram commands**: `/statusv2`, `/positionsv2`, `/pnlv2`, `/tradesv2`, `/regime`
+- **V2 position_details**: Full position info in paper_trading_v2.json
+- **IBKR commissions in V2**: $0.005/share, min $1, max 0.5%
+
+### Fixed
+- **Timezone bug**: trading_calendar.py now uses US/Eastern (pytz)
+- **V2 current_positions bug**: Changed dict to list format for portfolio check
+- **Bare except statements**: Fixed in 3 files for Python guideline compliance
+
+### Changed
+- **CLAUDE.md**: Comprehensive documentation update
+  - V1 vs V2 comparison table
+  - Trading rules with full details
+  - All Telegram commands
+  - V2 filters explained
+  - Updated file descriptions
+
+## [2.57.0] - 2026-01-07 - Major Cleanup
+
+### Removed
+- 104 deprecated files removed from codebase
+- Consolidated CLI tools
+
+### Added
+- ARCHITECTURE.md documentation
+
 ## [2.0.0] - 2025-12-23 - Reddit Upgrade (Claude_Prophet)
 
 ### Added - Inspired by Claude_Prophet Experiment

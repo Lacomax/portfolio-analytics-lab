@@ -3,17 +3,39 @@
 ## Project Overview
 
 Python trading bot with autonomous capabilities via Claude Code + MCP servers.
+Two paper trading systems: **V1** (daemon-based) and **V2** (integrated).
 Vector memory system inspired by Reddit "Claude_Prophet" ($100k paper trading → 7.6% return).
+
+## V1 vs V2 Comparison
+
+| Feature | V1 (trader_daemon + paper_trader) | V2 (paper_trader_v2) |
+|---------|-----------------------------------|----------------------|
+| Architecture | Separate daemon + executor | Single integrated system |
+| Signal Source | trader_daemon.py → paper_trader.py | Built-in UnifiedSignalScorer |
+| Regime Filter | None | Market regime detection |
+| Sentiment Filter | None | Fear & Greed (blocks Extreme) |
+| Calendar Filter | Basic | Full (FOMC, CPI, NFP, earnings) |
+| Signal Quality | Any LONG/SHORT | Only EXCELLENT/GOOD |
+| Position Limits | 3 crypto + 3 stocks | 6 total (3 crypto + 3 stocks) |
+| Commissions | IBKR tiered ($0.005/share) | IBKR tiered ($0.005/share) |
+| Trailing Stops | At 2% profit | At 2% profit |
+| Breakeven | At 1.5% profit | At 1.5% profit |
+| State File | paper_trading.db | paper_trading_v2.json |
+
+**V1** is more aggressive (enters on any LONG/SHORT signal).
+**V2** is conservative (filters by regime, sentiment, quality).
 
 ## Architecture
 
 ```
 tradebot/
-├── run_trader_ib.py      # Main trader with IB Gateway (PRODUCTION)
-├── paper_trader.py       # Paper trading system
-├── trader_daemon.py      # 24/7 daemon mode ($0 API cost)
-├── telegram_daemon.py    # Telegram bot for /status etc.
+├── paper_trader.py       # V1: Paper trading executor
+├── trader_daemon.py      # V1: 24/7 signal daemon
+├── paper_trader_v2.py    # V2: Integrated paper trader
+├── telegram_daemon.py    # Telegram bot (/status, /statusv2, etc.)
+├── show_status.py        # Compare V1 and V2 side by side
 ├── discover_symbols.py   # Symbol discovery daemon
+├── run_trader_ib.py      # IB Gateway trader (PRODUCTION)
 ├── cli/                  # CLI tools (status, trade, portfolio, report, scan)
 ├── analysis/             # Analysis tools (performance, symbol, risk, market, signal)
 ├── backtests/            # Backtest tools
@@ -28,29 +50,40 @@ tradebot/
 ## Quick Commands
 
 ```bash
-# MAIN TRADING
-python paper_trader.py --auto              # Auto paper trading
-python trader_daemon.py                    # 24/7 daemon
-python telegram_daemon.py                  # Telegram bot
+# V1 PAPER TRADING (daemon-based, more aggressive)
+python trader_daemon.py --profile all       # Signal scanner daemon (stocks + crypto)
+python paper_trader.py --auto               # Auto-executor (reads from daemon)
+python paper_trader.py --status             # V1 portfolio status
+
+# V2 PAPER TRADING (integrated, conservative)
+python paper_trader_v2.py                   # V2 auto mode (integrated scanner + executor)
+python paper_trader_v2.py --status          # V2 status
+
+# COMPARE V1 vs V2
+python show_status.py                       # Side-by-side comparison with live prices
+
+# TELEGRAM BOT
+python telegram_daemon.py                   # Start Telegram bot
+# Commands: /status, /positions, /pnl, /trades, /signals
+#           /statusv2, /positionsv2, /pnlv2, /tradesv2, /regime
 
 # STATUS & MONITORING
-python cli/status.py                       # Quick status
-python cli/status.py --full                # Full cockpit
-python paper_trader.py --status            # Portfolio status
+python cli/status.py                        # Quick system status
+python cli/status.py --full                 # Full cockpit
 
 # SCANNING
-python cli/scan.py                         # Market scan
-python cli/scan.py simple                  # Quick signal scan
-python discover_symbols.py --daemon        # Discovery daemon
+python cli/scan.py                          # Market scan
+python cli/scan.py simple                   # Quick signal scan
+python discover_symbols.py --daemon         # Symbol discovery daemon
 
-# TRADING
-python cli/trade.py check AAPL long        # Pre-trade check
-python cli/trade.py enter AAPL long 100    # Enter position
-python cli/trade.py exit AAPL              # Exit position
+# TRADING (manual)
+python cli/trade.py check AAPL long         # Pre-trade check
+python cli/trade.py enter AAPL long 100     # Enter position
+python cli/trade.py exit AAPL               # Exit position
 
 # ANALYSIS
-python analysis/performance.py             # Performance analysis
-python analysis/risk.py AAPL 150 145 160   # Risk calculation
+python analysis/performance.py              # Performance analysis
+python analysis/risk.py AAPL 150 145 160    # Risk calculation
 
 # BACKTESTING
 python backtests/backtest.py --symbol SPY --days 90
@@ -58,10 +91,40 @@ python backtests/backtest.py --symbol SPY --days 90
 
 ## Trading Rules (CRITICAL)
 
-1. **Position Limits**: Max 20% per position, max 3 concurrent
-2. **Exit Rules**: Stop -8%, Target +10-15%, Time stop 4 hours
-3. **Circuit Breakers**: -5% daily loss = STOP ALL, 3 losses = PAUSE
-4. **Market Hours**: No trades 9:30-9:45 or 3:45-4:00
+### Position Limits
+- **V1**: 3 stocks + 3 crypto = 6 max concurrent
+- **V2**: 3 stocks + 3 crypto = 6 max concurrent
+- **Per position**: Max 20% of equity
+
+### Entry Rules
+- **V1**: Any LONG/SHORT signal from UnifiedSignalScorer
+- **V2**: Only EXCELLENT/GOOD quality + score > 40
+
+### Exit Rules
+- **Stop Loss**: -8% (moves to breakeven at +1.5%)
+- **Target**: +10-15%
+- **Trailing Stop**: Activates at +2% profit (3% trail distance)
+- **Time Stop**: 4 hours (optional)
+
+### Circuit Breakers
+- -5% daily loss = STOP ALL trading
+- 3 consecutive losses = PAUSE
+
+### Calendar Filters (V2 only)
+- **FOMC days**: No trading
+- **CPI/NFP days**: Wait until after 10:00 AM ET
+- **Earnings**: No trades 3 days before/1 day after
+
+### Market Hours (stocks only)
+- Trading: 9:30 AM - 4:00 PM ET
+- Avoid: 9:30-10:00 (opening volatility)
+- Avoid: 12:00-13:00 (lunch, low liquidity)
+- Avoid: 15:45-16:00 (closing volatility)
+- Avoid: Friday after 14:00 (weekend risk)
+
+### Commission Structure (IBKR Tiered)
+- $0.005/share (min $1, max 0.5% of trade value)
+- Applied on both entry and exit
 
 ## Validated Symbols
 
@@ -104,15 +167,33 @@ python backtests/backtest.py --symbol SPY --days 90
 
 ## Key Files
 
+### Main Executables
 | File | Purpose |
 |------|---------|
-| `paper_trader.py` | Paper trading with auto-execute |
-| `trader_daemon.py` | 24/7 signal scanner |
-| `telegram_daemon.py` | Telegram interactive commands |
-| `src/signals/unified_scorer.py` | Signal scoring engine |
-| `src/paper_trading/portfolio.py` | Portfolio management |
-| `data/validated_watchlist.json` | Validated symbols list |
-| `data/paper_trading.db` | Paper trading database |
+| `trader_daemon.py` | V1: 24/7 signal scanner daemon |
+| `paper_trader.py` | V1: Paper trading executor |
+| `paper_trader_v2.py` | V2: Integrated paper trader |
+| `telegram_daemon.py` | Telegram bot (V1 + V2 commands) |
+| `show_status.py` | Compare V1 vs V2 side-by-side |
+| `discover_symbols.py` | Symbol discovery daemon |
+| `run_trader_ib.py` | IB Gateway trader (production) |
+
+### Core Modules
+| File | Purpose |
+|------|---------|
+| `src/signals/unified_scorer.py` | Signal scoring engine (used by both V1 & V2) |
+| `src/paper_trading/portfolio.py` | V1 portfolio management |
+| `src/regime/market_regime.py` | V2: Market regime detection |
+| `src/calendar/trading_calendar.py` | V2: Calendar filters (FOMC, CPI, NFP) |
+| `src/data/alternative_data.py` | V2: Sentiment (Fear & Greed) |
+| `src/monitoring/strategy_monitor.py` | V2: Strategy health monitoring |
+
+### Data Files
+| File | Purpose |
+|------|---------|
+| `data/validated_watchlist.json` | Validated symbols (stocks + crypto) |
+| `data/paper_trading.db` | V1: Paper trading database |
+| `data/paper_trading_v2.json` | V2: Paper trading state |
 | `data/signals.db` | Signal history database |
 
 ## Environment Variables
@@ -134,8 +215,63 @@ IB_PORT=7497                         # IBKR paper trading port
 
 ## Recent Updates
 
+- **2026-01-07**: Added V2 position_details to show_status.py for comparison
+- **2026-01-07**: Fixed V2 current_positions bug (dict → list)
+- **2026-01-07**: Added IBKR commission structure to V2 ($0.005/share)
+- **2026-01-07**: Added V2 commands to telegram_daemon.py (/statusv2, /positionsv2, etc.)
+- **2026-01-07**: Fixed timezone bug in trading_calendar.py (uses ET now)
+- **2026-01-07**: Created show_status.py for V1 vs V2 comparison
+- **2026-01-07**: Fixed bare `except:` statements (Python guideline compliance)
 - **2026-01-06**: Fixed drawdown calculation bug (was using cash instead of equity)
 - **2026-01-06**: Added crypto 4H to paper trader validated symbols
 - **2026-01-06**: Created telegram_daemon.py for interactive commands
 - **2026-01-05**: Discovered 4H timeframe superiority for crypto (61-80% WR)
 - **2026-01-05**: Added interval parameter to unified scorer
+
+## Telegram Commands
+
+### V1 Commands
+| Command | Description |
+|---------|-------------|
+| `/status` | V1 portfolio status (equity, P&L, positions) |
+| `/positions` | V1 open positions list |
+| `/pnl` | V1 P&L summary |
+| `/trades` | V1 recent trades |
+| `/signals` | Latest signals from scanner |
+
+### V2 Commands
+| Command | Description |
+|---------|-------------|
+| `/statusv2` | V2 portfolio status |
+| `/positionsv2` | V2 open positions |
+| `/pnlv2` | V2 P&L summary |
+| `/tradesv2` | V2 recent trades |
+| `/regime` | Current market regime |
+
+## V2 Filters Explained
+
+V2 uses multiple filters to avoid bad trades:
+
+1. **Market Regime** (src/regime/market_regime.py)
+   - BULL: Long positions allowed
+   - BEAR: Short positions allowed
+   - SIDEWAYS: Reduced position size
+
+2. **Sentiment Filter** (src/data/alternative_data.py)
+   - Fear & Greed Index (CNN)
+   - Blocks trades at Extreme Greed/Fear
+   - Separate crypto fear/greed index
+
+3. **Calendar Filter** (src/calendar/trading_calendar.py)
+   - FOMC days: Block all trading
+   - CPI/NFP days: Wait until 10:00 AM ET
+   - Earnings: Block 3 days before, 1 day after
+
+4. **Strategy Health** (src/monitoring/strategy_monitor.py)
+   - Monitors recent win rate
+   - Reduces size during drawdown
+   - Pauses after consecutive losses
+
+5. **Signal Quality**
+   - Only EXCELLENT or GOOD quality
+   - Minimum score: |40|

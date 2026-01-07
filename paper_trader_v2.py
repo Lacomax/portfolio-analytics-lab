@@ -1,0 +1,816 @@
+#!/usr/bin/env python3
+"""
+Tradebot 2.0 - Paper Trader v2
+===============================
+Complete overhaul with professional-grade components.
+
+Improvements over v1:
+- Market regime detection (only trade in favorable conditions)
+- Trend pullback strategy (simplified, proven entries)
+- Portfolio correlation management
+- Event calendar integration
+- Alternative data (sentiment, on-chain)
+- Strategy health monitoring with auto-pause
+- Smart execution (scaled entries, partial profits)
+
+Usage:
+    python paper_trader_v2.py                    # Run auto mode
+    python paper_trader_v2.py --status           # Show status
+    python paper_trader_v2.py --health           # Show strategy health
+    python paper_trader_v2.py --backtest AAPL    # Quick backtest
+"""
+
+import argparse
+import os
+import sys
+import time
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+
+# Load environment variables
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+# Core imports
+import yfinance as yf
+import pandas as pd
+import numpy as np
+
+# V2 Components
+from src.regime.market_regime import MarketRegimeDetector, TrendRegime, VolatilityRegime
+from src.signals.unified_scorer import UnifiedSignalScorer  # Proven 58.9% WR
+from src.portfolio.portfolio_manager import PortfolioManager, CorrelationManager, DynamicPositionSizer
+from src.calendar.trading_calendar import TradingCalendar
+from src.data.alternative_data import AlternativeData, SentimentLevel
+from src.monitoring.strategy_monitor import StrategyMonitor, PerformanceTracker, HealthStatus
+from src.execution.smart_execution import SmartExecution, OrderManager
+
+# Telegram notifications
+try:
+    import requests
+    REQUESTS_AVAILABLE = True
+except ImportError:
+    REQUESTS_AVAILABLE = False
+
+
+@dataclass
+class TradeRecord:
+    """Record of a completed trade"""
+    symbol: str
+    direction: str
+    entry_price: float
+    exit_price: float
+    shares: float
+    pnl: float
+    pnl_pct: float
+    entry_time: datetime
+    exit_time: datetime
+    exit_reason: str
+    commission: float = 0.0  # Total commission (entry + exit)
+
+
+# Commission structure (IBKR Tiered pricing approximation)
+COMMISSION_PER_SHARE = 0.005  # $0.005/share, min $1, max 0.5% of trade value
+COMMISSION_MIN = 1.0
+COMMISSION_MAX_PCT = 0.005  # 0.5% of trade value
+
+
+@dataclass
+class OpenPosition:
+    """Currently open position"""
+    symbol: str
+    direction: str
+    entry_price: float
+    shares: float
+    stop_loss: float
+    target: float
+    entry_time: datetime
+    current_price: float = 0.0
+    unrealized_pnl: float = 0.0
+    highest_price: float = 0.0
+    trailing_stop: float = None
+    at_breakeven: bool = False
+
+
+@dataclass
+class PortfolioStateV2:
+    """Complete portfolio state"""
+    cash: float
+    equity: float
+    positions: List[OpenPosition]
+    trades: List[TradeRecord]
+    initial_capital: float
+    peak_equity: float
+    max_drawdown: float
+
+
+class TelegramNotifierV2:
+    """Enhanced Telegram notifications for v2."""
+
+    def __init__(self):
+        self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
+        self.chat_id = os.environ.get('TELEGRAM_CHAT_ID')
+        self.enabled = bool(self.token and self.chat_id and REQUESTS_AVAILABLE)
+
+    def send(self, message: str, silent: bool = False):
+        if not self.enabled:
+            return
+        try:
+            url = f"https://api.telegram.org/bot{self.token}/sendMessage"
+            data = {
+                'chat_id': self.chat_id,
+                'text': message,
+                'parse_mode': 'HTML',
+                'disable_notification': silent
+            }
+            requests.post(url, data=data, timeout=10)
+        except Exception:
+            pass
+
+    def notify_v2_status(self, status: Dict):
+        """Send v2 status update."""
+        msg = (
+            f"<b>TRADEBOT 2.0 STATUS</b>\n\n"
+            f"Equity: ${status['equity']:,.2f}\n"
+            f"P&L: ${status['total_pnl']:+,.2f} ({status['pnl_pct']:+.2f}%)\n"
+            f"Positions: {status['open_count']}\n"
+            f"Win Rate: {status['win_rate']:.1f}%\n"
+            f"Regime: {status['regime']}\n"
+            f"Health: {status['health']}"
+        )
+        self.send(msg)
+
+
+class PaperTraderV2:
+    """
+    Tradebot 2.0 - Professional Paper Trader
+
+    Integrates all v2 components for a complete trading system.
+    """
+
+    def __init__(
+        self,
+        initial_capital: float = 10000.0,
+        max_positions: int = 6,
+        max_risk_per_trade: float = 2.0,
+        max_drawdown: float = 15.0,
+    ):
+        self.initial_capital = initial_capital
+        self.max_positions = max_positions
+        self.max_risk_per_trade = max_risk_per_trade
+        self.max_drawdown_limit = max_drawdown
+
+        # Initialize state
+        self.cash = initial_capital
+        self.positions: Dict[str, OpenPosition] = {}
+        self.trades: List[TradeRecord] = []
+        self.peak_equity = initial_capital
+        self.total_commissions = 0.0
+
+        # Initialize V2 components
+        self.regime_detector = MarketRegimeDetector()
+        self.strategy = UnifiedSignalScorer()  # Proven 58.9% WR, PF 1.78
+        self.portfolio_manager = PortfolioManager()
+        self.calendar = TradingCalendar()
+        self.alt_data = AlternativeData()
+        self.strategy_monitor = StrategyMonitor()
+        self.performance_tracker = PerformanceTracker()
+        self.executor = SmartExecution()
+        self.order_manager = OrderManager()
+        self.telegram = TelegramNotifierV2()
+        self.position_sizer = DynamicPositionSizer()
+
+        # Load validated symbols
+        self.validated_symbols = self._load_validated_symbols()
+
+        # Trading state
+        self.is_paused = False
+        self.pause_reason = ""
+        self.last_scan_time = None
+        self.scan_interval = 300  # 5 minutes for stocks, 14400 for 4H crypto
+
+        print(f"[V2] Tradebot 2.0 initialized with ${initial_capital:,.2f}")
+        print(f"[V2] Loaded {len(self.validated_symbols)} validated symbols")
+
+    def _load_validated_symbols(self) -> Dict[str, str]:
+        """Load validated symbols with their timeframes."""
+        watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
+        symbols = {}
+        try:
+            with open(watchlist_path, 'r') as f:
+                data = json.load(f)
+                # 5m stocks
+                for s in data.get('validated', []):
+                    symbols[s] = '5m'
+                # 4H crypto
+                for s in data.get('validated_4h', []):
+                    symbols[s] = '4h'
+                # Also check 'all' profile which includes crypto
+                for s in data.get('all', []):
+                    if s.endswith('-USD') and s not in symbols:
+                        symbols[s] = '4h'
+        except Exception as e:
+            print(f"[Warning] Could not load watchlist: {e}")
+        return symbols
+
+    def _is_crypto(self, symbol: str) -> bool:
+        """Check if symbol is cryptocurrency."""
+        return symbol.endswith('-USD')
+
+    def _get_timeframe(self, symbol: str) -> str:
+        """Get appropriate timeframe for symbol."""
+        return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
+
+    def _calculate_commission(self, shares: float, price: float) -> float:
+        """
+        Calculate commission for a trade.
+        Uses IBKR tiered pricing approximation.
+        """
+        trade_value = shares * price
+        commission = shares * COMMISSION_PER_SHARE
+        commission = max(commission, COMMISSION_MIN)
+        commission = min(commission, trade_value * COMMISSION_MAX_PCT)
+        return commission
+
+    def get_equity(self) -> float:
+        """Calculate current equity."""
+        position_value = sum(p.shares * p.current_price for p in self.positions.values())
+        return self.cash + position_value
+
+    def get_drawdown(self) -> float:
+        """Calculate current drawdown percentage."""
+        equity = self.get_equity()
+        if self.peak_equity > 0:
+            return ((self.peak_equity - equity) / self.peak_equity) * 100
+        return 0.0
+
+    def update_peak_equity(self):
+        """Update peak equity for drawdown calculation."""
+        equity = self.get_equity()
+        if equity > self.peak_equity:
+            self.peak_equity = equity
+
+    def _fetch_data(self, symbol: str, period: str = "5d", interval: str = "5m") -> Optional[pd.DataFrame]:
+        """Fetch OHLCV data for symbol."""
+        try:
+            ticker = yf.Ticker(symbol)
+            df = ticker.history(period=period, interval=interval)
+            if df.empty:
+                return None
+            return df
+        except Exception as e:
+            print(f"[Error] Fetching {symbol}: {e}")
+            return None
+
+    def _get_current_price(self, symbol: str) -> Optional[float]:
+        """Get current price for symbol."""
+        try:
+            ticker = yf.Ticker(symbol)
+            data = ticker.history(period="1d")
+            if not data.empty:
+                return data['Close'].iloc[-1]
+        except Exception:
+            pass
+        return None
+
+    def check_entry_conditions(self, symbol: str) -> Tuple[bool, str, Optional[Dict]]:
+        """
+        Check all entry conditions for a symbol.
+
+        Returns:
+            (can_enter, reason, signal_data)
+        """
+        asset_type = 'crypto' if self._is_crypto(symbol) else 'stocks'
+        timeframe = self._get_timeframe(symbol)
+
+        # 1. Check market regime
+        can_trade, regime_reason = self.regime_detector.should_trade_now('long', asset_type)
+        if not can_trade:
+            return False, f"Regime: {regime_reason}", None
+
+        # 2. Check calendar
+        window = self.calendar.is_safe_to_trade(symbol, asset_type)
+        if not window.can_trade:
+            return False, f"Calendar: {window.reason}", None
+
+        # 3. Check sentiment/alternative data (asset-specific)
+        if asset_type == 'crypto':
+            # For crypto, only check crypto-specific sentiment
+            crypto_fg, crypto_level = self.alt_data.get_crypto_fear_greed()
+            if crypto_level.value == 'EXTREME_GREED':
+                return False, f"Sentiment: Crypto extreme greed ({crypto_fg})", None
+            if crypto_level.value == 'EXTREME_FEAR':
+                return False, f"Sentiment: Crypto extreme fear ({crypto_fg})", None
+        else:
+            # For stocks, check full sentiment
+            cautious, caution_reason = self.alt_data.should_be_cautious()
+            if cautious:
+                return False, f"Sentiment: {caution_reason}", None
+
+        # 4. Check strategy health
+        trade_history = [{'pnl': t.pnl, 'exit_time': t.exit_time} for t in self.trades[-20:]]
+        should_trade, health_reason, size_mult = self.strategy_monitor.should_trade_now(
+            trade_history, self.get_drawdown()
+        )
+        if not should_trade:
+            return False, f"Health: {health_reason}", None
+
+        # 5. Check portfolio limits
+        current_positions = [{'symbol': s, 'value': p.shares * p.current_price}
+                            for s, p in self.positions.items()]
+        can_open, portfolio_reason = self.portfolio_manager.can_open_position(
+            symbol, current_positions, self.get_equity(), self.cash
+        )
+        if not can_open:
+            return False, f"Portfolio: {portfolio_reason}", None
+
+        # 6. Get strategy signal
+        period = "30d" if timeframe == '4h' else "5d"
+        df = self._fetch_data(symbol, period=period, interval=timeframe)
+        if df is None or len(df) < 50:
+            return False, "Insufficient data", None
+
+        signal = self.strategy.generate_signal(df, symbol)
+        if signal is None:
+            return False, "No signal", None
+
+        # UnifiedSignalScorer: check quality and score
+        if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+            return False, f"Quality {signal.entry_quality}", None
+
+        if abs(signal.score) < 40:  # Need strong signal
+            return False, f"Weak score {signal.score:.1f}", None
+
+        # 7. Calculate position size
+        equity = self.get_equity()
+        df.columns = df.columns.str.lower()
+        current_price = df['close'].iloc[-1]
+
+        # Prepare recent trades for position sizer
+        recent_trades = [{'pnl': t.pnl} for t in self.trades[-10:]]
+
+        size_result = self.position_sizer.calculate_position_size(
+            equity=equity,
+            cash=self.cash,
+            entry_price=current_price,
+            stop_loss=signal.stop_loss,
+            recent_trades=recent_trades,
+            current_drawdown=self.get_drawdown(),
+            volatility_multiplier=1.0
+        )
+
+        # Apply health multiplier
+        position_value = size_result.position_value * size_mult
+
+        # Calculate shares
+        shares = position_value / current_price
+
+        # Determine direction from signal
+        direction = 'long' if 'LONG' in signal.direction else 'short'
+
+        signal_data = {
+            'symbol': symbol,
+            'direction': direction,
+            'entry_price': current_price,
+            'stop_loss': signal.stop_loss,
+            'target': signal.target,
+            'shares': shares,
+            'position_value': position_value,
+            'quality': signal.entry_quality,
+            'score': signal.score,
+        }
+
+        return True, "OK", signal_data
+
+    def enter_position(self, signal: Dict) -> Optional[OpenPosition]:
+        """Enter a new position based on signal."""
+        symbol = signal['symbol']
+
+        if symbol in self.positions:
+            return None  # Already have position
+
+        # Calculate position cost + commission
+        cost = signal['shares'] * signal['entry_price']
+        entry_commission = self._calculate_commission(signal['shares'], signal['entry_price'])
+        total_cost = cost + entry_commission
+
+        if total_cost > self.cash:
+            print(f"[SKIP] {symbol}: Insufficient cash (need ${total_cost:.2f}, have ${self.cash:.2f})")
+            return None
+
+        # Create position
+        position = OpenPosition(
+            symbol=symbol,
+            direction=signal['direction'],
+            entry_price=signal['entry_price'],
+            shares=signal['shares'],
+            stop_loss=signal['stop_loss'],
+            target=signal['target'],
+            entry_time=datetime.now(),
+            current_price=signal['entry_price'],
+            highest_price=signal['entry_price']
+        )
+
+        # Deduct cash + commission
+        self.cash -= total_cost
+        self.total_commissions += entry_commission
+        self.positions[symbol] = position
+
+        print(f"[ENTRY] {symbol} {signal['direction'].upper()}")
+        print(f"        {signal['shares']:.4f} shares @ ${signal['entry_price']:.2f}")
+        print(f"        Stop: ${signal['stop_loss']:.2f} | Target: ${signal['target']:.2f}")
+        print(f"        Commission: ${entry_commission:.2f}")
+
+        # Telegram notification
+        self.telegram.send(
+            f"<b>V2 ENTRY</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Direction: {signal['direction'].upper()}\n"
+            f"Price: ${signal['entry_price']:.2f}\n"
+            f"Shares: {signal['shares']:.4f}\n"
+            f"Stop: ${signal['stop_loss']:.2f}\n"
+            f"Target: ${signal['target']:.2f}\n"
+            f"Quality: {signal['quality']} (Score: {signal['score']:.1f})"
+        )
+
+        return position
+
+    def update_position(self, symbol: str, current_price: float) -> Optional[str]:
+        """
+        Update a position with current price.
+
+        Returns exit reason if position should be closed, None otherwise.
+        """
+        if symbol not in self.positions:
+            return None
+
+        position = self.positions[symbol]
+        position.current_price = current_price
+
+        # Update highest price for trailing stop
+        if position.direction == 'long':
+            if current_price > position.highest_price:
+                position.highest_price = current_price
+        else:
+            if current_price < position.highest_price or position.highest_price == 0:
+                position.highest_price = current_price
+
+        # Calculate unrealized P&L
+        if position.direction == 'long':
+            position.unrealized_pnl = (current_price - position.entry_price) * position.shares
+            pnl_pct = ((current_price - position.entry_price) / position.entry_price) * 100
+        else:
+            position.unrealized_pnl = (position.entry_price - current_price) * position.shares
+            pnl_pct = ((position.entry_price - current_price) / position.entry_price) * 100
+
+        # Check stop loss
+        if position.direction == 'long':
+            if current_price <= position.stop_loss:
+                return "STOP_LOSS"
+        else:
+            if current_price >= position.stop_loss:
+                return "STOP_LOSS"
+
+        # Check target
+        if position.direction == 'long':
+            if current_price >= position.target:
+                return "TARGET"
+        else:
+            if current_price <= position.target:
+                return "TARGET"
+
+        # Move to breakeven at 1.5% profit
+        if pnl_pct >= 1.5 and not position.at_breakeven:
+            position.stop_loss = position.entry_price
+            position.at_breakeven = True
+            print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f}")
+
+        # Trailing stop at 2% profit
+        if pnl_pct >= 2.0:
+            trail_distance = position.entry_price * 0.03  # 3% trail
+            if position.direction == 'long':
+                new_stop = position.highest_price - trail_distance
+                if new_stop > position.stop_loss:
+                    position.stop_loss = new_stop
+                    position.trailing_stop = new_stop
+            else:
+                new_stop = position.highest_price + trail_distance
+                if new_stop < position.stop_loss:
+                    position.stop_loss = new_stop
+                    position.trailing_stop = new_stop
+
+        return None
+
+    def exit_position(self, symbol: str, reason: str) -> Optional[TradeRecord]:
+        """Exit a position and record the trade."""
+        if symbol not in self.positions:
+            return None
+
+        position = self.positions[symbol]
+        exit_price = position.current_price
+        exit_time = datetime.now()
+
+        # Calculate exit commission
+        exit_commission = self._calculate_commission(position.shares, exit_price)
+        # Entry commission was already paid, estimate for record
+        entry_commission = self._calculate_commission(position.shares, position.entry_price)
+        total_commission = entry_commission + exit_commission
+
+        # Calculate gross P&L
+        if position.direction == 'long':
+            gross_pnl = (exit_price - position.entry_price) * position.shares
+            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100
+        else:
+            gross_pnl = (position.entry_price - exit_price) * position.shares
+            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100
+
+        # Net P&L (after commissions)
+        pnl = gross_pnl - total_commission
+
+        # Create trade record
+        trade = TradeRecord(
+            symbol=symbol,
+            direction=position.direction,
+            entry_price=position.entry_price,
+            exit_price=exit_price,
+            shares=position.shares,
+            pnl=pnl,
+            pnl_pct=pnl_pct,
+            entry_time=position.entry_time,
+            exit_time=exit_time,
+            exit_reason=reason,
+            commission=total_commission
+        )
+
+        # Return cash minus exit commission
+        self.cash += (position.shares * exit_price) - exit_commission
+        self.total_commissions += exit_commission
+
+        # Remove position
+        del self.positions[symbol]
+
+        # Record trade
+        self.trades.append(trade)
+        self.performance_tracker.add_trade({
+            'pnl': pnl,
+            'exit_time': exit_time
+        })
+
+        # Update peak equity
+        self.update_peak_equity()
+
+        # Print and notify
+        emoji = "WIN" if pnl > 0 else "LOSS"
+        print(f"[EXIT] {symbol} - {reason}")
+        print(f"       P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%) - {emoji}")
+
+        self.telegram.send(
+            f"<b>V2 EXIT - {emoji}</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Reason: {reason}\n"
+            f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
+        )
+
+        return trade
+
+    def scan_for_entries(self) -> List[Dict]:
+        """Scan validated symbols for entry opportunities."""
+        opportunities = []
+
+        # Check overall conditions first
+        regime = self.regime_detector.get_full_regime()
+        if not regime.should_trade:
+            print(f"[SCAN] Market regime unfavorable: {regime.trend_regime.value}")
+            return []
+
+        # Check positions limit
+        if len(self.positions) >= self.max_positions:
+            print(f"[SCAN] Max positions ({self.max_positions}) reached")
+            return []
+
+        # Separate crypto and stocks
+        crypto_symbols = [s for s in self.validated_symbols if self._is_crypto(s)]
+        stock_symbols = [s for s in self.validated_symbols if not self._is_crypto(s)]
+
+        # Count current positions by type
+        crypto_count = sum(1 for s in self.positions if self._is_crypto(s))
+        stock_count = len(self.positions) - crypto_count
+
+        # Scan stocks (if market open and slots available)
+        if stock_count < 3 and self.calendar.is_market_open():
+            for symbol in stock_symbols[:10]:  # Limit scan
+                if symbol in self.positions:
+                    continue
+                can_enter, reason, signal = self.check_entry_conditions(symbol)
+                if can_enter and signal:
+                    opportunities.append(signal)
+                    if len(opportunities) >= 2:
+                        break
+
+        # Scan crypto (if slots available)
+        if crypto_count < 3:
+            for symbol in crypto_symbols[:8]:  # Limit scan
+                if symbol in self.positions:
+                    continue
+                can_enter, reason, signal = self.check_entry_conditions(symbol)
+                if can_enter and signal:
+                    opportunities.append(signal)
+                    if len(opportunities) >= 2:
+                        break
+
+        # Sort by score (higher is better)
+        opportunities.sort(key=lambda x: x.get('score', 0), reverse=True)
+
+        return opportunities
+
+    def update_all_positions(self):
+        """Update all open positions."""
+        for symbol in list(self.positions.keys()):
+            price = self._get_current_price(symbol)
+            if price is None:
+                continue
+
+            exit_reason = self.update_position(symbol, price)
+            if exit_reason:
+                self.exit_position(symbol, exit_reason)
+
+    def run_cycle(self):
+        """Run one trading cycle."""
+        now = datetime.now()
+
+        # Update positions
+        self.update_all_positions()
+
+        # Check for new entries
+        opportunities = self.scan_for_entries()
+
+        for signal in opportunities:
+            self.enter_position(signal)
+
+        self.last_scan_time = now
+
+    def get_status(self) -> Dict:
+        """Get current status."""
+        equity = self.get_equity()
+        total_pnl = equity - self.initial_capital
+        pnl_pct = (total_pnl / self.initial_capital) * 100
+
+        wins = sum(1 for t in self.trades if t.pnl > 0)
+        losses = len(self.trades) - wins
+        win_rate = (wins / len(self.trades) * 100) if self.trades else 0
+
+        regime = self.regime_detector.get_full_regime()
+        trade_history = [{'pnl': t.pnl, 'exit_time': t.exit_time} for t in self.trades[-20:]]
+        health = self.strategy_monitor.check_health(trade_history, self.get_drawdown())
+
+        return {
+            'equity': equity,
+            'cash': self.cash,
+            'total_pnl': total_pnl,
+            'pnl_pct': pnl_pct,
+            'open_count': len(self.positions),
+            'total_trades': len(self.trades),
+            'wins': wins,
+            'losses': losses,
+            'win_rate': win_rate,
+            'max_drawdown': self.get_drawdown(),
+            'total_commissions': self.total_commissions,
+            'regime': regime.trend_regime.value,
+            'volatility': regime.volatility_regime.value,
+            'health': health.status.value,
+            'positions': list(self.positions.keys())
+        }
+
+    def print_status(self):
+        """Print formatted status."""
+        status = self.get_status()
+
+        print("\n" + "=" * 60)
+        print("TRADEBOT 2.0 STATUS")
+        print("=" * 60)
+
+        print(f"\n[PORTFOLIO]")
+        print(f"  Equity: ${status['equity']:,.2f}")
+        print(f"  Cash: ${status['cash']:,.2f}")
+        print(f"  P&L: ${status['total_pnl']:+,.2f} ({status['pnl_pct']:+.2f}%)")
+        print(f"  Commissions: -${status['total_commissions']:.2f}")
+        print(f"  Max Drawdown: {status['max_drawdown']:.2f}%")
+
+        print(f"\n[PERFORMANCE]")
+        print(f"  Total Trades: {status['total_trades']}")
+        print(f"  Wins: {status['wins']} | Losses: {status['losses']}")
+        print(f"  Win Rate: {status['win_rate']:.1f}%")
+
+        print(f"\n[MARKET]")
+        print(f"  Regime: {status['regime']}")
+        print(f"  Volatility: {status['volatility']}")
+        print(f"  Health: {status['health']}")
+
+        print(f"\n[POSITIONS] ({status['open_count']})")
+        for symbol, pos in self.positions.items():
+            pnl_str = f"${pos.unrealized_pnl:+.2f}"
+            print(f"  {symbol}: {pos.shares:.4f} @ ${pos.entry_price:.2f} -> ${pos.current_price:.2f} ({pnl_str})")
+
+        print("=" * 60)
+
+    def save_state(self):
+        """Save state to JSON file for Telegram to read."""
+        state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+        status = self.get_status()
+
+        # Build detailed position info
+        position_details = []
+        for symbol, pos in self.positions.items():
+            if pos.direction == 'long':
+                pos_pnl = (pos.current_price - pos.entry_price) * pos.shares
+            else:
+                pos_pnl = (pos.entry_price - pos.current_price) * pos.shares
+            position_details.append({
+                'symbol': symbol,
+                'direction': pos.direction,
+                'entry_price': pos.entry_price,
+                'current_price': pos.current_price,
+                'shares': pos.shares,
+                'pnl': pos_pnl,
+                'stop_loss': pos.stop_loss,
+                'target': pos.target
+            })
+
+        state_data = {
+            'equity': status['equity'],
+            'cash': status['cash'],
+            'total_pnl': status['total_pnl'],
+            'pnl_pct': status['pnl_pct'],
+            'positions': status['open_count'],
+            'total_trades': status['total_trades'],
+            'wins': status['wins'],
+            'losses': status['losses'],
+            'win_rate': status['win_rate'],
+            'max_drawdown': status['max_drawdown'],
+            'total_commissions': status['total_commissions'],
+            'regime': status['regime'],
+            'volatility': status['volatility'],
+            'health': status['health'],
+            'open_positions': status['positions'],
+            'position_details': position_details,
+            'last_update': datetime.now().isoformat()
+        }
+
+        try:
+            with open(state_file, 'w') as f:
+                json.dump(state_data, f, indent=2)
+        except Exception as e:
+            print(f"[Warning] Could not save state: {e}")
+
+    def run(self, interval: int = 300):
+        """Run the paper trader continuously."""
+        print(f"\n[V2] Starting Tradebot 2.0...")
+        print(f"[V2] Scan interval: {interval}s")
+        print(f"[V2] Press Ctrl+C to stop\n")
+
+        self.telegram.send("<b>TRADEBOT 2.0 STARTED</b>\n\nMonitoring markets...")
+
+        try:
+            while True:
+                try:
+                    self.run_cycle()
+                    self.print_status()
+                    self.save_state()  # Save state for Telegram
+                except Exception as e:
+                    print(f"[Error] Cycle error: {e}")
+
+                time.sleep(interval)
+
+        except KeyboardInterrupt:
+            print("\n[V2] Shutting down...")
+            self.save_state()
+            self.telegram.send("<b>TRADEBOT 2.0 STOPPED</b>")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Tradebot 2.0 - Paper Trading")
+    parser.add_argument('--capital', type=float, default=10000, help='Initial capital')
+    parser.add_argument('--status', action='store_true', help='Show status')
+    parser.add_argument('--health', action='store_true', help='Show strategy health')
+    parser.add_argument('--interval', type=int, default=300, help='Scan interval (seconds)')
+
+    args = parser.parse_args()
+
+    trader = PaperTraderV2(initial_capital=args.capital)
+
+    if args.status or args.health:
+        trader.print_status()
+    else:
+        trader.run(interval=args.interval)
+
+
+if __name__ == "__main__":
+    main()

@@ -37,6 +37,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 from src.paper_trading.portfolio import PaperPortfolio
 from src.persistence.signal_store import SignalStore
 
+# V2 imports
+try:
+    from src.regime.market_regime import MarketRegimeDetector
+    from src.data.alternative_data import AlternativeData
+    from src.monitoring.strategy_monitor import StrategyMonitor
+    V2_AVAILABLE = True
+except ImportError:
+    V2_AVAILABLE = False
+
 
 def check_ib_gateway() -> Dict:
     """Check IB Gateway connection status using simple socket test."""
@@ -100,17 +109,29 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
+        app.add_handler(CommandHandler("statusv2", self.cmd_statusv2))
+        app.add_handler(CommandHandler("regime", self.cmd_regime))
+        app.add_handler(CommandHandler("pnlv2", self.cmd_pnlv2))
+        app.add_handler(CommandHandler("positionsv2", self.cmd_positionsv2))
+        app.add_handler(CommandHandler("tradesv2", self.cmd_tradesv2))
         print("Telegram bot polling...")
         app.run_polling(drop_pending_updates=True)
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         msg = (
             "<b>Trading Bot</b>\n\n"
-            "/status - Estado\n"
+            "<b>V1 Commands:</b>\n"
+            "/status - Estado V1\n"
             "/pnl - P&L\n"
             "/positions - Posiciones\n"
             "/trades - Trades\n"
-            "/signals - Senales"
+            "/signals - Senales\n\n"
+            "<b>V2 Commands:</b>\n"
+            "/statusv2 - Estado Tradebot 2.0\n"
+            "/pnlv2 - P&L detallado V2\n"
+            "/positionsv2 - Posiciones V2\n"
+            "/tradesv2 - Historial trades V2\n"
+            "/regime - Regimen de mercado"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -282,6 +303,252 @@ class TradingTelegramBot:
 
                 msg += f"<b>{s['symbol']}</b>: {direction} ({score:+.0f})\n"
                 msg += f"  ${s.get('price', 0):.2f} | {s.get('entry_quality', 'N/A')}\n\n"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_statusv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Get Tradebot 2.0 status"""
+        try:
+            if not V2_AVAILABLE:
+                await update.message.reply_text("V2 modules not available")
+                return
+
+            # Get regime
+            regime_detector = MarketRegimeDetector()
+            regime = regime_detector.get_full_regime()
+
+            # Get sentiment
+            alt_data = AlternativeData()
+            crypto_fg, crypto_level = alt_data.get_crypto_fear_greed()
+            sentiment = alt_data.get_full_sentiment()
+
+            # Get health (mock - would need actual trade data)
+            monitor = StrategyMonitor()
+
+            # Try to read v2 state file if exists
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+            v2_equity = 10000.0
+            v2_pnl = 0.0
+            v2_positions = 0
+            v2_trades = 0
+            v2_wr = 0.0
+
+            v2_commissions = 0.0
+            v2_max_dd = 0.0
+
+            if v2_state_file.exists():
+                import json
+                with open(v2_state_file) as f:
+                    v2_data = json.load(f)
+                    v2_equity = v2_data.get('equity', 10000)
+                    v2_pnl = v2_data.get('total_pnl', 0)
+                    v2_positions = v2_data.get('positions', 0)
+                    v2_trades = v2_data.get('total_trades', 0)
+                    v2_wr = v2_data.get('win_rate', 0)
+                    v2_commissions = v2_data.get('total_commissions', 0)
+                    v2_max_dd = v2_data.get('max_drawdown', 0)
+
+            msg = "<b>TRADEBOT 2.0 STATUS</b>\n\n"
+
+            # Portfolio
+            msg += "<b>Portfolio</b>\n"
+            msg += f"  Equity: ${v2_equity:,.2f}\n"
+            msg += f"  P&L: ${v2_pnl:+,.2f}\n"
+            msg += f"  Commissions: -${v2_commissions:.2f}\n"
+            msg += f"  Max DD: {v2_max_dd:.2f}%\n"
+            msg += f"  Positions: {v2_positions}\n"
+            msg += f"  Trades: {v2_trades}\n"
+            if v2_trades > 0:
+                msg += f"  Win Rate: {v2_wr:.1f}%\n"
+
+            # Market Regime
+            msg += f"\n<b>Market Regime</b>\n"
+            regime_emoji = "🟢" if regime.trend_regime.value == "BULL" else "🔴" if regime.trend_regime.value == "BEAR" else "🟡"
+            msg += f"  {regime_emoji} Trend: {regime.trend_regime.value}\n"
+            vol_emoji = "🟢" if regime.volatility_regime.value in ["LOW", "NORMAL"] else "🟡" if regime.volatility_regime.value == "HIGH" else "🔴"
+            msg += f"  {vol_emoji} Volatility: {regime.volatility_regime.value}\n"
+            msg += f"  VIX: {regime.vix_level:.1f}\n"
+            trade_emoji = "✅" if regime.should_trade else "❌"
+            msg += f"  {trade_emoji} Should Trade: {regime.should_trade}\n"
+
+            # Sentiment
+            msg += f"\n<b>Sentiment</b>\n"
+            msg += f"  Stock F&G: {sentiment.fear_greed_value} ({sentiment.fear_greed_label.value})\n"
+            msg += f"  Crypto F&G: {crypto_fg} ({crypto_level.value})\n"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Get market regime details"""
+        try:
+            if not V2_AVAILABLE:
+                await update.message.reply_text("V2 modules not available")
+                return
+
+            regime_detector = MarketRegimeDetector()
+            regime = regime_detector.get_full_regime()
+
+            msg = "<b>MARKET REGIME</b>\n\n"
+
+            # Trend
+            if regime.trend_regime.value == "BULL":
+                msg += "🟢 <b>BULL MARKET</b>\n"
+            elif regime.trend_regime.value == "BEAR":
+                msg += "🔴 <b>BEAR MARKET</b>\n"
+            else:
+                msg += "🟡 <b>SIDEWAYS</b>\n"
+
+            msg += f"\n<b>SPY Analysis</b>\n"
+            msg += f"  Above SMA50: {'✅' if regime.spy_above_sma50 else '❌'}\n"
+            msg += f"  Above SMA200: {'✅' if regime.spy_above_sma200 else '❌'}\n"
+            msg += f"  SMA50 > SMA200: {'✅' if regime.sma50_above_sma200 else '❌'}\n"
+
+            msg += f"\n<b>Volatility</b>\n"
+            msg += f"  Regime: {regime.volatility_regime.value}\n"
+            msg += f"  VIX: {regime.vix_level:.1f}\n"
+
+            msg += f"\n<b>Trading</b>\n"
+            msg += f"  Should Trade: {'✅ YES' if regime.should_trade else '❌ NO'}\n"
+            msg += f"  Directions: {', '.join(regime.allowed_directions)}\n"
+            msg += f"  Size Mult: {regime.position_size_multiplier:.0%}\n"
+
+            if regime.reason:
+                msg += f"\n<b>Reason:</b> {regime.reason}"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_pnlv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Get V2 P&L details"""
+        try:
+            import json
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+
+            if not v2_state_file.exists():
+                await update.message.reply_text("V2 no ha iniciado aún")
+                return
+
+            with open(v2_state_file) as f:
+                state = json.load(f)
+
+            equity = state.get('equity', 10000)
+            initial = 10000  # Initial capital
+            total_pnl = state.get('total_pnl', 0)
+            pnl_pct = state.get('pnl_pct', 0)
+            commissions = state.get('total_commissions', 0)
+            max_dd = state.get('max_drawdown', 0)
+            wins = state.get('wins', 0)
+            losses = state.get('losses', 0)
+            total_trades = state.get('total_trades', 0)
+            win_rate = state.get('win_rate', 0)
+
+            msg = "<b>📊 V2 P&L</b>\n\n"
+            emoji = "📈" if total_pnl >= 0 else "📉"
+            msg += f"{emoji} <b>Total P&L:</b> ${total_pnl:+,.2f} ({pnl_pct:+.2f}%)\n\n"
+
+            msg += "<b>Portfolio</b>\n"
+            msg += f"  Initial: ${initial:,.2f}\n"
+            msg += f"  Equity: ${equity:,.2f}\n"
+            msg += f"  Max DD: {max_dd:.2f}%\n"
+            msg += f"  Commissions: -${commissions:.2f}\n\n"
+
+            msg += "<b>Performance</b>\n"
+            msg += f"  Trades: {total_trades}\n"
+            msg += f"  Wins: {wins} | Losses: {losses}\n"
+            if total_trades > 0:
+                msg += f"  Win Rate: {win_rate:.1f}%\n"
+                if wins > 0 and losses > 0:
+                    # Estimate profit factor
+                    avg_win = total_pnl / wins if wins > 0 and total_pnl > 0 else 0
+                    avg_loss = abs(total_pnl) / losses if losses > 0 and total_pnl < 0 else 1
+                    # This is simplified, real PF needs gross profits/losses
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_positionsv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Get V2 positions"""
+        try:
+            import json
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+
+            if not v2_state_file.exists():
+                await update.message.reply_text("V2 no ha iniciado aún")
+                return
+
+            with open(v2_state_file) as f:
+                state = json.load(f)
+
+            open_positions = state.get('open_positions', [])
+
+            if not open_positions:
+                await update.message.reply_text("No hay posiciones V2 abiertas")
+                return
+
+            msg = "<b>📦 POSICIONES V2</b>\n\n"
+            total_unrealized = 0.0
+
+            for symbol in open_positions:
+                # Fetch live price
+                if YF_AVAILABLE:
+                    try:
+                        ticker = yf.Ticker(symbol)
+                        data = ticker.history(period='1d')
+                        if not data.empty:
+                            current = float(data['Close'].iloc[-1])
+
+                            # Note: We don't have entry_price in the JSON
+                            # This would need to be added to save_state
+                            msg += f"<b>{symbol}</b>\n"
+                            msg += f"  Current: ${current:.4f}\n\n"
+                    except Exception:
+                        msg += f"<b>{symbol}</b>\n"
+                        msg += f"  (precio no disponible)\n\n"
+                else:
+                    msg += f"<b>{symbol}</b>\n\n"
+
+            msg += f"<b>Total positions:</b> {len(open_positions)}"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_tradesv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Get V2 trade history"""
+        try:
+            import json
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+
+            if not v2_state_file.exists():
+                await update.message.reply_text("V2 no ha iniciado aún")
+                return
+
+            with open(v2_state_file) as f:
+                state = json.load(f)
+
+            total_trades = state.get('total_trades', 0)
+            wins = state.get('wins', 0)
+            losses = state.get('losses', 0)
+            win_rate = state.get('win_rate', 0)
+
+            if total_trades == 0:
+                await update.message.reply_text("No hay trades V2 en historial")
+                return
+
+            msg = "<b>📜 TRADES V2</b>\n\n"
+            msg += f"Total: {total_trades}\n"
+            msg += f"✅ Wins: {wins}\n"
+            msg += f"❌ Losses: {losses}\n"
+            msg += f"Win Rate: {win_rate:.1f}%\n\n"
+
+            # Note: Detailed trade history would need to be persisted
+            msg += "<i>Nota: Historial detallado no disponible aún</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
