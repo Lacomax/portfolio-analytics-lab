@@ -157,7 +157,9 @@ class PaperTrader:
         min_score: float = 45,
         min_quality: List[str] = None,
         auto_execute: bool = False,
-        max_positions: int = 5,
+        max_positions: int = 6,  # Total max (fallback)
+        max_crypto_positions: int = 3,  # Max 3 crypto positions
+        max_stock_positions: int = 3,  # Max 3 stock positions
         max_drawdown: float = 20.0,  # Circuit breaker at 20% drawdown (realistic for crypto)
         use_validated_only: bool = True  # Only trade validated symbols
     ):
@@ -165,13 +167,15 @@ class PaperTrader:
         self.min_quality = min_quality or ['EXCELLENT', 'GOOD']
         self.auto_execute = auto_execute
         self.max_drawdown = max_drawdown
+        self.max_crypto_positions = max_crypto_positions
+        self.max_stock_positions = max_stock_positions
         self.use_validated_only = use_validated_only
         self.trading_halted = False
         self.halt_reason = ""
 
         self.portfolio = PaperPortfolio(
             initial_capital=initial_capital,
-            max_positions=max_positions
+            max_positions=max_positions  # Total cap
         )
         self.signal_store = SignalStore()
         self.telegram = TelegramNotifier()
@@ -207,6 +211,40 @@ class PaperTrader:
         except (FileNotFoundError, json.JSONDecodeError) as e:
             print(f"[Warning] Could not load validated watchlist: {e}")
             return set()
+
+    def _is_crypto(self, symbol: str) -> bool:
+        """Check if symbol is a cryptocurrency (ends with -USD)."""
+        return symbol.endswith('-USD')
+
+    def _count_positions_by_type(self) -> tuple[int, int]:
+        """Count open crypto and stock positions.
+
+        Returns:
+            (crypto_count, stock_count)
+        """
+        positions = self.portfolio.get_open_positions()
+        crypto_count = sum(1 for p in positions if self._is_crypto(p.symbol))
+        stock_count = len(positions) - crypto_count
+        return crypto_count, stock_count
+
+    def _can_open_position(self, symbol: str) -> tuple[bool, str]:
+        """Check if we can open a new position for this symbol.
+
+        Enforces separate limits for crypto (3) and stocks (3).
+
+        Returns:
+            (can_open, reason)
+        """
+        crypto_count, stock_count = self._count_positions_by_type()
+
+        if self._is_crypto(symbol):
+            if crypto_count >= self.max_crypto_positions:
+                return False, f"Max crypto positions ({self.max_crypto_positions}) reached"
+        else:
+            if stock_count >= self.max_stock_positions:
+                return False, f"Max stock positions ({self.max_stock_positions}) reached"
+
+        return True, ""
 
     def _check_circuit_breaker(self) -> bool:
         """Check if trading should be halted due to drawdown."""
@@ -267,6 +305,15 @@ class PaperTrader:
     def execute_signal(self, signal: Dict) -> Optional[Position]:
         """Execute a signal as a paper trade."""
         symbol = signal['symbol']
+
+        # Check position limits by type (crypto vs stocks)
+        can_open, reason = self._can_open_position(symbol)
+        if not can_open:
+            print(f"  [SKIP] {symbol}: {reason}")
+            self.processed_signals.add(signal['id'])
+            self.signal_store.update_status(signal['id'], 'skipped', reason)
+            return None
+
         direction = 'long' if 'LONG' in signal['direction'] else 'short'
 
         position = self.portfolio.open_position(
@@ -377,6 +424,7 @@ class PaperTrader:
         print("=" * 70)
         print(f"Min Score: {self.min_score}")
         print(f"Min Quality: {', '.join(self.min_quality)}")
+        print(f"Position Limits: Crypto {self.max_crypto_positions}, Stocks {self.max_stock_positions}")
         print(f"Check Interval: {interval}s")
         print(f"Daily Summary: {daily_summary_hour}:00")
         print(f"Max Drawdown: {self.max_drawdown}%")
@@ -509,7 +557,8 @@ class PaperTrader:
 
         # Open positions with live prices and P&L
         if positions:
-            print(f"\n  Open Positions ({len(positions)}):")
+            crypto_count, stock_count = self._count_positions_by_type()
+            print(f"\n  Open Positions ({len(positions)}) - Crypto: {crypto_count}/{self.max_crypto_positions}, Stocks: {stock_count}/{self.max_stock_positions}:")
             for pos in positions:
                 direction = "LONG" if pos.direction == 'long' else "SHORT"
                 current_price = live_prices.get(pos.symbol, pos.entry_price)
@@ -743,8 +792,12 @@ Workflow:
                         help='Initial capital (default: $10,000)')
     parser.add_argument('--min-score', '-m', type=float, default=45,
                         help='Minimum signal score (default: 45)')
-    parser.add_argument('--max-positions', type=int, default=5,
-                        help='Maximum concurrent positions (default: 5)')
+    parser.add_argument('--max-positions', type=int, default=6,
+                        help='Maximum total concurrent positions (default: 6)')
+    parser.add_argument('--max-crypto', type=int, default=3,
+                        help='Maximum crypto positions (default: 3)')
+    parser.add_argument('--max-stocks', type=int, default=3,
+                        help='Maximum stock positions (default: 3)')
     parser.add_argument('--auto', '-a', action='store_true',
                         help='Auto-execute all qualifying signals')
     parser.add_argument('--monitor', action='store_true',
@@ -773,6 +826,8 @@ Workflow:
         min_score=args.min_score,
         auto_execute=args.auto,
         max_positions=args.max_positions,
+        max_crypto_positions=args.max_crypto,
+        max_stock_positions=args.max_stocks,
         max_drawdown=args.max_drawdown,
         use_validated_only=not args.no_filter
     )
