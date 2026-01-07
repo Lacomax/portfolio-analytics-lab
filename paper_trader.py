@@ -151,7 +151,7 @@ class PaperTrader:
         min_quality: List[str] = None,
         auto_execute: bool = False,
         max_positions: int = 5,
-        max_drawdown: float = 5.0,  # Circuit breaker at 5% drawdown
+        max_drawdown: float = 20.0,  # Circuit breaker at 20% drawdown (realistic for crypto)
         use_validated_only: bool = True  # Only trade validated symbols
     ):
         self.min_score = min_score
@@ -754,8 +754,8 @@ Workflow:
                         help='Send daily summary via Telegram and exit')
     parser.add_argument('--analyze', action='store_true',
                         help='Run performance analysis and show recommendations')
-    parser.add_argument('--max-drawdown', type=float, default=5.0,
-                        help='Max drawdown %% to halt trading (default: 5.0)')
+    parser.add_argument('--max-drawdown', type=float, default=20.0,
+                        help='Max drawdown %% to halt trading (default: 20.0)')
     parser.add_argument('--no-filter', action='store_true',
                         help='Disable validated symbol filter (not recommended)')
 
