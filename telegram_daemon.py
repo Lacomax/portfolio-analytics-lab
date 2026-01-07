@@ -122,44 +122,51 @@ class TradingTelegramBot:
             state = self.portfolio.get_state()
             positions = self.portfolio.get_open_positions()
 
-            # Fetch live prices and calculate unrealized P&L
+            # Fetch live prices and calculate unrealized P&L per position
             symbols = [p.symbol for p in positions]
             live_prices = fetch_live_prices(symbols)
 
+            position_pnls = []
             unrealized_pnl = 0.0
             for pos in positions:
                 current = live_prices.get(pos.symbol, pos.current_price)
                 if pos.direction == 'long':
-                    unrealized_pnl += (current - pos.entry_price) * pos.shares
+                    pnl = (current - pos.entry_price) * pos.shares
                 else:
-                    unrealized_pnl += (pos.entry_price - current) * pos.shares
+                    pnl = (pos.entry_price - current) * pos.shares
+                unrealized_pnl += pnl
+                position_pnls.append((pos.symbol, pos.direction, pnl))
 
             total_pnl = state['total_pnl'] + unrealized_pnl
-            pnl_sign = "+" if total_pnl >= 0 else ""
 
             msg = "<b>📊 STATUS</b>\n\n"
             msg += f"💰 Capital: ${state['cash'] + sum(live_prices.get(p.symbol, p.current_price) * p.shares for p in positions):,.2f}\n"
             msg += f"💵 Cash: ${state['cash']:,.2f}\n"
             msg += f"📈 Realized: ${state['total_pnl']:+,.2f}\n"
             msg += f"📊 Unrealized: ${unrealized_pnl:+,.2f}\n"
-            msg += f"🎯 Total P&L: {pnl_sign}${total_pnl:,.2f}\n"
+            msg += f"🎯 Total P&L: ${total_pnl:+,.2f}\n"
             msg += f"📉 Drawdown: {state['max_drawdown']:.2f}%\n"
-            msg += f"📦 Positions: {len(positions)}\n"
             msg += f"🔄 Trades: {state['trade_count']}\n"
 
-            # Commissions paid
+            # Commissions paid (shown as negative since they cost money)
             total_commissions = self.portfolio.get_total_commissions()
-            msg += f"💸 Commissions: ${total_commissions:,.2f}\n"
+            msg += f"💸 Commissions: -${total_commissions:,.2f}\n"
+
+            # Positions with unrealized P&L
+            if position_pnls:
+                msg += f"\n<b>📦 POSITIONS ({len(positions)})</b>\n"
+                for symbol, direction, pnl in position_pnls:
+                    emoji = "🟢" if pnl >= 0 else "🔴"
+                    dir_emoji = "📈" if direction == 'long' else "📉"
+                    msg += f"{emoji} {symbol} {dir_emoji} ${pnl:+,.2f}\n"
 
             # IB Gateway status
             msg += "\n<b>🔌 IB Gateway</b>\n"
             ib_status = check_ib_gateway()
             if ib_status['status'] == 'connected':
                 msg += f"✅ Connected ({ib_status['type']})\n"
-                msg += f"   {ib_status['host']}:{ib_status['port']}\n"
             elif ib_status['status'] == 'disconnected':
                 msg += f"⚪ Not running\n"
-                msg += f"   (port {ib_status.get('port', 7497)})\n"
             else:
                 msg += f"⚠️ {ib_status.get('reason', 'Error')}\n"
 
