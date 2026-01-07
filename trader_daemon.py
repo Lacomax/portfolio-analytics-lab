@@ -32,6 +32,13 @@ from pathlib import Path
 from typing import List, Dict, Optional
 import json
 
+# Load environment variables from .env file
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # dotenv not installed, use system env vars
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 from src.signals.unified_scorer import scan_with_unified_scorer
@@ -264,16 +271,22 @@ class TraderDaemon:
             f"R:R: {sig['risk_reward']:.1f}x"
         )
 
-    def _scan_symbols(self, symbols: List[str], label: str) -> List[Dict]:
-        """Scan a set of symbols and store signals."""
+    def _scan_symbols(self, symbols: List[str], label: str, interval: str = '5m') -> List[Dict]:
+        """Scan a set of symbols and store signals.
+
+        Args:
+            symbols: List of symbols to scan
+            label: Label for logging (e.g., 'crypto', 'stocks')
+            interval: Timeframe interval ('5m' for stocks, '4h' for crypto)
+        """
         if not symbols:
             return []
 
         timestamp = datetime.now().strftime("%H:%M:%S")
-        print(f"[{timestamp}] Scanning {len(symbols)} {label}...", end=" ", flush=True)
+        print(f"[{timestamp}] Scanning {len(symbols)} {label} ({interval})...", end=" ", flush=True)
 
         try:
-            results = scan_with_unified_scorer(symbols, min_score=self.min_score)
+            results = scan_with_unified_scorer(symbols, min_score=self.min_score, interval=interval)
 
             new_signals = []
             for sig in results:
@@ -378,7 +391,7 @@ class TraderDaemon:
                 # Scan crypto (24/7)
                 if self.crypto_symbols and (now - last_crypto_scan) >= self.interval_crypto:
                     self.scan_count += 1
-                    self._scan_symbols(self.crypto_symbols, "crypto")
+                    self._scan_symbols(self.crypto_symbols, "crypto", interval="4h")
                     last_crypto_scan = now
 
                     self.store.update_daemon_status(
@@ -391,7 +404,7 @@ class TraderDaemon:
                 if self.stock_symbols and (now - last_stock_scan) >= self.interval_stocks:
                     if self._should_scan_stocks():
                         self.scan_count += 1
-                        self._scan_symbols(self.stock_symbols, "stocks")
+                        self._scan_symbols(self.stock_symbols, "stocks", interval="5m")
                         last_stock_scan = now
                     else:
                         # Log that market is closed

@@ -27,6 +27,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+# Load environment variables from .env file
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # dotenv not installed, use system env vars
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 from src.paper_trading.portfolio import PaperPortfolio, Position, PortfolioStats
