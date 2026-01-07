@@ -269,7 +269,10 @@ class SignalStore:
             return [dict(row) for row in rows]
 
     def get_actionable_signals(self, min_score: float = 40) -> List[Dict[str, Any]]:
-        """Get new signals that are actionable (high score, good quality)."""
+        """Get new signals that are actionable (high score, good quality).
+
+        Prioritizes EXCELLENT signals over GOOD, then by absolute score.
+        """
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("""
@@ -278,7 +281,12 @@ class SignalStore:
                 AND ABS(score) >= ?
                 AND entry_quality IN ('EXCELLENT', 'GOOD')
                 AND timestamp >= ?
-                ORDER BY ABS(score) DESC
+                ORDER BY
+                    CASE entry_quality
+                        WHEN 'EXCELLENT' THEN 0
+                        WHEN 'GOOD' THEN 1
+                    END,
+                    ABS(score) DESC
             """, (min_score, (datetime.now() - timedelta(hours=4)).isoformat())).fetchall()
             return [dict(row) for row in rows]
 
