@@ -643,12 +643,14 @@ class PaperPortfolio:
                 # Update highest price
                 highest = max(pos.highest_price or pos.entry_price, current_price)
 
-                # Calculate profit percentage
+                # Calculate profit percentages
                 profit_pct = (current_price - pos.entry_price) / pos.entry_price
+                highest_profit_pct = (highest - pos.entry_price) / pos.entry_price
 
                 # Determine stop level with breakeven and trailing
-                if profit_pct >= activation_pct:
-                    # Full trailing mode (2%+ profit)
+                # IMPORTANT: Once trailing is active, it stays active (use highest_profit_pct)
+                if pos.trailing_active or highest_profit_pct >= activation_pct:
+                    # Full trailing mode - stays active once triggered
                     trailing_stop = highest * (1 - trailing_pct)
                     trailing_stop = max(trailing_stop, pos.entry_price)  # Never below entry
                     trailing_active = True
@@ -658,10 +660,10 @@ class PaperPortfolio:
                             'type': 'TRAILING_ACTIVATED',
                             'symbol': pos.symbol,
                             'message': f'Trailing stop activated at ${trailing_stop:.2f}',
-                            'profit_pct': profit_pct * 100
+                            'profit_pct': highest_profit_pct * 100
                         })
-                elif profit_pct >= breakeven_pct:
-                    # Breakeven mode (1.5%+ profit)
+                elif highest_profit_pct >= breakeven_pct:
+                    # Breakeven mode - triggered by highest profit, not current
                     trailing_stop = pos.entry_price  # Move stop to entry
                     trailing_active = False
 
@@ -670,7 +672,7 @@ class PaperPortfolio:
                             'type': 'BREAKEVEN',
                             'symbol': pos.symbol,
                             'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
-                            'profit_pct': profit_pct * 100
+                            'profit_pct': highest_profit_pct * 100
                         })
                 else:
                     trailing_stop = pos.stop_loss
@@ -704,12 +706,14 @@ class PaperPortfolio:
                 # Update lowest price
                 lowest = min(pos.lowest_price or pos.entry_price, current_price)
 
-                # Calculate profit percentage
+                # Calculate profit percentages
                 profit_pct = (pos.entry_price - current_price) / pos.entry_price
+                lowest_profit_pct = (pos.entry_price - lowest) / pos.entry_price
 
                 # Determine stop level with breakeven and trailing
-                if profit_pct >= activation_pct:
-                    # Full trailing mode
+                # IMPORTANT: Once trailing is active, it stays active (use lowest_profit_pct)
+                if pos.trailing_active or lowest_profit_pct >= activation_pct:
+                    # Full trailing mode - stays active once triggered
                     trailing_stop = lowest * (1 + trailing_pct)
                     trailing_stop = min(trailing_stop, pos.entry_price)  # Never above entry
                     trailing_active = True
@@ -719,10 +723,10 @@ class PaperPortfolio:
                             'type': 'TRAILING_ACTIVATED',
                             'symbol': pos.symbol,
                             'message': f'Trailing stop activated at ${trailing_stop:.2f}',
-                            'profit_pct': profit_pct * 100
+                            'profit_pct': lowest_profit_pct * 100
                         })
-                elif profit_pct >= breakeven_pct:
-                    # Breakeven mode
+                elif lowest_profit_pct >= breakeven_pct:
+                    # Breakeven mode - triggered by lowest profit, not current
                     trailing_stop = pos.entry_price
                     trailing_active = False
 
@@ -731,7 +735,7 @@ class PaperPortfolio:
                             'type': 'BREAKEVEN',
                             'symbol': pos.symbol,
                             'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
-                            'profit_pct': profit_pct * 100
+                            'profit_pct': lowest_profit_pct * 100
                         })
                 else:
                     trailing_stop = pos.stop_loss
