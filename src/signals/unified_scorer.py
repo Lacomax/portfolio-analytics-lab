@@ -569,11 +569,20 @@ class UnifiedSignalScorer:
             # Also give more room to run in aligned trends
             target_multiplier *= 1.2
 
+        # Minimum stop distance: 2% for crypto, 1% for stocks
+        # This prevents getting stopped out on normal noise
+        min_stop_pct = 0.02  # 2% minimum stop distance
+        min_stop_distance = price * min_stop_pct
+
         if composite_score > 0:  # Long setup
             stop_loss = price - (stop_multiplier * atr)
+            # Enforce minimum stop distance
+            stop_loss = min(stop_loss, price - min_stop_distance)
             target = price + (target_multiplier * atr)
         else:  # Short setup
             stop_loss = price + (stop_multiplier * atr)
+            # Enforce minimum stop distance
+            stop_loss = max(stop_loss, price + min_stop_distance)
             target = price - (target_multiplier * atr)
 
         risk = abs(price - stop_loss)
