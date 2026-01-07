@@ -92,8 +92,23 @@ WATCHLISTS = {
     ],
 }
 
-# 'all' now defaults to validated symbols only
-WATCHLISTS['all'] = WATCHLISTS['validated']
+# Load validated symbols from JSON (includes 4H crypto)
+def _load_validated_from_json():
+    """Load validated symbols from watchlist JSON file."""
+    watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
+    try:
+        with open(watchlist_path, 'r') as f:
+            data = json.load(f)
+            # US stocks validated on 5m
+            symbols = list(data.get('validated', []))
+            # Crypto validated on 4H (61-80% WR)
+            symbols.extend(data.get('validated_4h', []))
+            return symbols
+    except (FileNotFoundError, json.JSONDecodeError):
+        return WATCHLISTS['validated']
+
+# 'all' now includes both validated stocks AND validated 4H crypto
+WATCHLISTS['all'] = _load_validated_from_json()
 
 # For research, use 'research' profile
 WATCHLISTS['research'] = (
