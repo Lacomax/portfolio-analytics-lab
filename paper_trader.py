@@ -54,6 +54,15 @@ try:
 except ImportError:
     REQUESTS_AVAILABLE = False
 
+# European symbols (use 4H timeframe)
+EUROPEAN_SYMBOLS = {
+    'HSBA.L', 'BA.L', 'RIO.L', 'BARC.L', 'RR.L', 'LLOY.L',  # UK
+    'RWE.DE',  # Germany
+    'SAN.MC', 'TEF.MC', 'BBVA.MC', 'IBE.MC',  # Spain
+    'BNP.PA',  # France
+    'ENEL.MI', 'UCG.MI',  # Italy
+}
+
 
 class TelegramNotifier:
     """Send notifications via Telegram."""
@@ -159,7 +168,8 @@ class PaperTrader:
         auto_execute: bool = False,
         max_positions: int = 6,  # Total max (fallback)
         max_crypto_positions: int = 3,  # Max 3 crypto positions
-        max_stock_positions: int = 3,  # Max 3 stock positions
+        max_stock_positions: int = 3,  # Max 3 US stock positions
+        max_european_positions: int = 3,  # Max 3 European stock positions
         max_drawdown: float = 20.0,  # Circuit breaker at 20% drawdown (realistic for crypto)
         use_validated_only: bool = True  # Only trade validated symbols
     ):
@@ -169,6 +179,7 @@ class PaperTrader:
         self.max_drawdown = max_drawdown
         self.max_crypto_positions = max_crypto_positions
         self.max_stock_positions = max_stock_positions
+        self.max_european_positions = max_european_positions
         self.use_validated_only = use_validated_only
         self.trading_halted = False
         self.halt_reason = ""
@@ -198,6 +209,7 @@ class PaperTrader:
         Includes:
         - US stocks (5m): 55-68% win rate
         - Crypto (4H): 61-80% win rate (NOT 5m which was 31%!)
+        - European stocks (4H): 53-79% win rate
         """
         watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
         try:
@@ -207,6 +219,8 @@ class PaperTrader:
                 symbols = set(data.get('validated', []))
                 # Crypto validated on 4H (61-80% WR)
                 symbols.update(data.get('validated_4h', []))
+                # European stocks validated on 4H (53-79% WR)
+                symbols.update(data.get('validated_europe_4h', []))
                 return symbols
         except (FileNotFoundError, json.JSONDecodeError) as e:
             print(f"[Warning] Could not load validated watchlist: {e}")
@@ -216,33 +230,41 @@ class PaperTrader:
         """Check if symbol is a cryptocurrency (ends with -USD)."""
         return symbol.endswith('-USD')
 
-    def _count_positions_by_type(self) -> tuple[int, int]:
-        """Count open crypto and stock positions.
+    def _is_european(self, symbol: str) -> bool:
+        """Check if symbol is a European stock."""
+        return symbol in EUROPEAN_SYMBOLS
+
+    def _count_positions_by_type(self) -> tuple[int, int, int]:
+        """Count open crypto, European, and US stock positions.
 
         Returns:
-            (crypto_count, stock_count)
+            (crypto_count, european_count, us_stock_count)
         """
         positions = self.portfolio.get_open_positions()
         crypto_count = sum(1 for p in positions if self._is_crypto(p.symbol))
-        stock_count = len(positions) - crypto_count
-        return crypto_count, stock_count
+        european_count = sum(1 for p in positions if self._is_european(p.symbol))
+        us_stock_count = len(positions) - crypto_count - european_count
+        return crypto_count, european_count, us_stock_count
 
     def _can_open_position(self, symbol: str) -> tuple[bool, str]:
         """Check if we can open a new position for this symbol.
 
-        Enforces separate limits for crypto (3) and stocks (3).
+        Enforces separate limits for crypto (3), European (3), and US stocks (3).
 
         Returns:
             (can_open, reason)
         """
-        crypto_count, stock_count = self._count_positions_by_type()
+        crypto_count, european_count, us_stock_count = self._count_positions_by_type()
 
         if self._is_crypto(symbol):
             if crypto_count >= self.max_crypto_positions:
                 return False, f"Max crypto positions ({self.max_crypto_positions}) reached"
+        elif self._is_european(symbol):
+            if european_count >= self.max_european_positions:
+                return False, f"Max European positions ({self.max_european_positions}) reached"
         else:
-            if stock_count >= self.max_stock_positions:
-                return False, f"Max stock positions ({self.max_stock_positions}) reached"
+            if us_stock_count >= self.max_stock_positions:
+                return False, f"Max US stock positions ({self.max_stock_positions}) reached"
 
         return True, ""
 

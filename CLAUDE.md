@@ -101,10 +101,10 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 
 ### Market Hours (stocks only)
 - Trading: 9:30 AM - 4:00 PM ET
-- Avoid: 9:30-10:00 (opening volatility)
-- Avoid: 12:00-13:00 (lunch, low liquidity)
-- Avoid: 15:45-16:00 (closing volatility)
-- Avoid: Friday after 14:00 (weekend risk)
+- **BLOCK**: 9:30-10:00 (opening volatility)
+- **BLOCK**: 12:00-13:00 (lunch, low liquidity)
+- **BLOCK**: 15:45-16:00 (closing volatility)
+- **BLOCK**: Friday after 14:00 (weekend risk)
 
 ### Commission Structure (V2 Realistic Costs)
 - **Base**: $0.005/share (min $1, max 0.5%)
@@ -112,16 +112,60 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 - **Slippage**: Dynamic 0.01-1.00% (based on volume and ATR volatility)
 - **Total estimated**: 0.15-1.50% per round-trip trade (depends on liquidity)
 
-## Validated Symbols
+## Validated Symbols (46 Total)
 
 **US Stocks (5m interval)**: 16 symbols with 55-68% win rate
 - Quantum: IONQ, RGTI, QBTS, ARQQ, QUBT
 - Leveraged: SOXS, LABD, TZA
-- Others: LAZR, HOOD, etc.
+- Others: HOOD, UPST, SPCE, etc.
 
 **Crypto (4H interval)**: 16 symbols with 61-80% win rate
-- ATOM-USD, AVAX-USD, NEAR-USD, SOL-USD, ETH-USD, BTC-USD
+- ATOM-USD, AVAX-USD, NEAR-USD, SOL-USD, BTC-USD
 - LINK-USD, DOT-USD, SAND-USD, AAVE-USD, etc.
+
+**European Stocks (4H interval)**: 14 symbols with 53-79% win rate
+- UK: HSBA.L, BA.L, RIO.L, BARC.L, RR.L, LLOY.L
+- Spain: SAN.MC, TEF.MC (79% WR!), BBVA.MC, IBE.MC
+- France: BNP.PA
+- Germany: RWE.DE
+- Italy: ENEL.MI (75% WR), UCG.MI
+
+## European Market Hours
+
+| Exchange | Local Hours | ET Hours | Symbols |
+|----------|-------------|----------|---------|
+| LSE (London) | 08:00-16:30 | 03:00-11:30 | HSBA.L, BA.L, RIO.L, etc. |
+| XETRA (Frankfurt) | 09:00-17:30 | 03:00-11:30 | RWE.DE |
+| BME (Madrid) | 09:00-17:30 | 03:00-11:30 | SAN.MC, TEF.MC, etc. |
+| Euronext (Paris) | 09:00-17:30 | 03:00-11:30 | BNP.PA |
+| Borsa (Milan) | 09:00-17:30 | 03:00-11:30 | ENEL.MI, UCG.MI |
+
+**Trading Schedule (24h coverage)**:
+- 00:00-03:00 ET: Crypto (4H)
+- 03:00-09:30 ET: Europe (4H)
+- 09:30-16:00 ET: US Stocks (5m)
+- 16:00-00:00 ET: Crypto (4H)
+
+## European Trading Rules
+
+**CRITICAL**: European stocks MUST use 4H timeframe (5m has high WR but poor PF on out-of-sample test).
+
+**Validation Commands**:
+```bash
+python validation/european_oos_validation.py --interval 4h --save  # Validate EU symbols
+python analysis/european_4h_analysis.py --save                      # Run 4H backtest
+python analysis/european_market_analysis.py --all --save            # Full EU analysis
+```
+
+**Top European Performers (by OOS profit factor)**:
+| Symbol | Name | WR | PF | Sector |
+|--------|------|-----|-----|--------|
+| TEF.MC | Telefonica | 78.6% | 3.04 | Telecom |
+| BA.L | BAE Systems | 64.3% | 2.56 | Defense |
+| RIO.L | Rio Tinto | 63.6% | 2.43 | Mining |
+| ENEL.MI | Enel | 75.0% | 2.14 | Utilities |
+| RR.L | Rolls-Royce | 66.7% | 2.10 | Aerospace |
+| SAN.MC | Santander | 57.1% | 1.56 | Banking |
 
 ## MCP Tools (36 Total)
 
@@ -222,10 +266,14 @@ python daemon_watchdog.py --status     # Check status
 **Critical Finding**: Crypto on 4H timeframe = 61-80% win rate vs 31% on 5m!
 - US stocks: 5m interval works (55-68% WR)
 - Crypto: 4H interval required (61-80% WR)
-- validated_watchlist.json has both `validated` (5m) and `validated_4h` (4H crypto)
+- European stocks: 4H interval required (53-79% WR)
+- validated_watchlist.json has `validated` (5m), `validated_4h` (crypto), `validated_europe_4h` (European)
 
 ## Recent Updates
 
+- **2026-01-08**: Added 14 European symbols validated on 4H timeframe (53-79% WR)
+- **2026-01-08**: Created european_oos_validation.py for European symbol validation
+- **2026-01-08**: European market analysis: UK, Germany, Spain, France, Italy
 - **2026-01-08**: FASE 6 - Added MetricsTracker for detailed trading analytics
 - **2026-01-08**: FASE 5 - ATR-based trailing stops (1.5x stocks, 2.0x crypto, 2.5x leveraged)
 - **2026-01-08**: FASE 4 - Kill switch (STOP_TRADING file), heartbeat, logging
@@ -362,6 +410,7 @@ python validation/walk_forward_validate.py --all --save
 | `MAX_PER_SECTOR` | 2 | Evita correlación |
 | `MAX_QUANTUM_STOCKS` | 2 | Correlación ~0.85 entre quantum stocks |
 | `MAX_LEVERAGED_ETFS` | 1 | Alto riesgo (3x apalancamiento) |
+| `MAX_EUROPEAN_POSITIONS` | 3 | Límite separado para Europa (4H) |
 | `MIN_SCORE` | 40 | Filtro de calidad |
 
 ### Troubleshooting Rápido

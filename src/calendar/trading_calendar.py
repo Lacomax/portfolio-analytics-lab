@@ -196,10 +196,28 @@ class TradingCalendar:
                     next_day += timedelta(days=1)
                 next_safe = next_day.replace(hour=10, minute=0, second=0)
 
-            # Dangerous hours
+            # Dangerous hours - BLOCK trading during volatile periods
             dangerous, danger_reason = self.is_dangerous_hour()
             if dangerous:
-                warnings.append(danger_reason)
+                can_trade = False
+                reason = danger_reason
+                # Calculate next safe time
+                now_et = datetime.now(ET) if ET else datetime.now()
+                t = now_et.time()
+                if time(9, 30) <= t < time(10, 0):
+                    next_safe = now_et.replace(hour=10, minute=0, second=0)
+                elif time(12, 0) <= t < time(13, 0):
+                    next_safe = now_et.replace(hour=13, minute=0, second=0)
+                elif time(15, 45) <= t < time(16, 0):
+                    # Next safe is tomorrow 10:00
+                    next_day = now_et + timedelta(days=1)
+                    while next_day.weekday() >= 5:
+                        next_day += timedelta(days=1)
+                    next_safe = next_day.replace(hour=10, minute=0, second=0)
+                elif now_et.weekday() == 4 and t >= time(14, 0):
+                    # Friday afternoon - next safe is Monday 10:00
+                    next_safe = now_et + timedelta(days=3 - now_et.weekday() % 7)
+                    next_safe = next_safe.replace(hour=10, minute=0, second=0)
 
         # FOMC (blocks all trading)
         if self.is_fomc_day():

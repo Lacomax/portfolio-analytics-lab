@@ -187,7 +187,31 @@ SECTOR_MAP = {
     'LINK-USD': 'crypto', 'DOT-USD': 'crypto', 'SAND-USD': 'crypto',
     'AAVE-USD': 'crypto', 'UNI-USD': 'crypto', 'MATIC-USD': 'crypto',
     'ADA-USD': 'crypto', 'XRP-USD': 'crypto', 'DOGE-USD': 'crypto',
+    # European Banking
+    'HSBA.L': 'eu_banking', 'BARC.L': 'eu_banking', 'LLOY.L': 'eu_banking',
+    'SAN.MC': 'eu_banking', 'BBVA.MC': 'eu_banking', 'BNP.PA': 'eu_banking',
+    'UCG.MI': 'eu_banking',
+    # European Defense/Aerospace
+    'BA.L': 'eu_defense', 'RR.L': 'eu_defense',
+    # European Mining
+    'RIO.L': 'eu_mining',
+    # European Telecom
+    'TEF.MC': 'eu_telecom',
+    # European Energy/Utilities
+    'RWE.DE': 'eu_energy', 'IBE.MC': 'eu_energy', 'ENEL.MI': 'eu_energy',
 }
+
+# European symbols (use 4H timeframe)
+EUROPEAN_SYMBOLS = {
+    'HSBA.L', 'BA.L', 'RIO.L', 'BARC.L', 'RR.L', 'LLOY.L',  # UK
+    'RWE.DE',  # Germany
+    'SAN.MC', 'TEF.MC', 'BBVA.MC', 'IBE.MC',  # Spain
+    'BNP.PA',  # France
+    'ENEL.MI', 'UCG.MI',  # Italy
+}
+
+# Max European positions (separate limit)
+MAX_EUROPEAN_POSITIONS = 3
 
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
@@ -851,6 +875,9 @@ class PaperTraderV2:
                 # 4H crypto
                 for s in data.get('validated_4h', []):
                     symbols[s] = '4h'
+                # 4H European stocks
+                for s in data.get('validated_europe_4h', []):
+                    symbols[s] = '4h'
                 # Also check 'all' profile which includes crypto
                 for s in data.get('all', []):
                     if s.endswith('-USD') and s not in symbols:
@@ -922,9 +949,40 @@ class PaperTraderV2:
         """Check if symbol is cryptocurrency."""
         return symbol.endswith('-USD')
 
+    def _is_european(self, symbol: str) -> bool:
+        """Check if symbol is a European stock."""
+        return symbol in EUROPEAN_SYMBOLS
+
     def _get_timeframe(self, symbol: str) -> str:
         """Get appropriate timeframe for symbol."""
+        # European stocks use 4H timeframe
+        if self._is_european(symbol):
+            return '4h'
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
+
+    def _is_european_market_open(self) -> bool:
+        """
+        Check if European markets are open.
+        European trading hours: 8:00-16:30 local = 3:00-11:30 ET (winter) / 2:00-10:30 ET (summer)
+        Using conservative window: 3:00-11:30 ET
+        """
+        try:
+            from datetime import timezone
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            hour = now_et.hour
+            minute = now_et.minute
+            time_decimal = hour + minute / 60
+
+            # European hours in ET: 3:00 to 11:30
+            # Avoid first 30 min (opening volatility) and last 30 min (closing)
+            return 3.5 <= time_decimal <= 11.0
+        except Exception:
+            # If timezone check fails, allow trading (conservative)
+            hour = datetime.now().hour
+            # Assume local time is close to ET, be permissive
+            return 3 <= hour <= 12
 
     def _calculate_commission(self, shares: float, price: float, symbol: str = None,
                                avg_volume: float = None, atr_pct: float = None) -> float:
@@ -1074,6 +1132,15 @@ class PaperTraderV2:
                 # All major cryptos are highly correlated (~0.8)
                 return False, f"Max correlated crypto ({MAX_CORRELATED_CRYPTO}) reached", None
 
+        # 2c2. Check European position limit (separate from US stocks)
+        if self._is_european(symbol):
+            eu_positions = [s for s in self.positions if self._is_european(s)]
+            if len(eu_positions) >= MAX_EUROPEAN_POSITIONS:
+                return False, f"Max European positions ({MAX_EUROPEAN_POSITIONS}) reached", None
+            # Check European market hours (3:00-11:30 ET)
+            if not self._is_european_market_open():
+                return False, "European market closed", None
+
         # 2d. Check quantum stocks limit (highly correlated, speculative)
         if symbol in QUANTUM_STOCKS:
             quantum_count = sum(1 for s in self.positions if s in QUANTUM_STOCKS)
@@ -1124,11 +1191,16 @@ class PaperTraderV2:
             return False, f"Portfolio: {portfolio_reason}", None
 
         # 6. Get strategy signal
-        period = "30d" if timeframe == '4h' else "5d"
+        # 4H needs 60d to get 100+ bars for signal generation (30d only gives ~87)
+        period = "60d" if timeframe == '4h' else "5d"
         df = self._fetch_data(symbol, period=period, interval=timeframe)
-        if df is None or len(df) < 50:
-            return False, "Insufficient data", None
+        # UnifiedSignalScorer requires 100+ bars for proper signals
+        min_bars = 100 if timeframe == '4h' else 50
+        if df is None or len(df) < min_bars:
+            return False, f"Insufficient data ({len(df) if df is not None else 0} bars, need {min_bars})", None
 
+        # Convert columns to lowercase for unified_scorer
+        df.columns = df.columns.str.lower()
         signal = self.strategy.generate_signal(df, symbol)
         if signal is None:
             return False, "No signal", None
@@ -1142,7 +1214,6 @@ class PaperTraderV2:
 
         # 7. Calculate position size
         equity = self.get_equity()
-        df.columns = df.columns.str.lower()
         current_price = df['close'].iloc[-1]
 
         # Prepare recent trades for position sizer
@@ -1536,17 +1607,20 @@ class PaperTraderV2:
             print(f"[SCAN] Max positions ({self.max_positions}) reached")
             return []
 
-        # Separate crypto and stocks
+        # Separate crypto, European, and US stocks
         crypto_symbols = [s for s in self.validated_symbols if self._is_crypto(s)]
-        stock_symbols = [s for s in self.validated_symbols if not self._is_crypto(s)]
+        european_symbols = [s for s in self.validated_symbols if self._is_european(s)]
+        us_stock_symbols = [s for s in self.validated_symbols
+                           if not self._is_crypto(s) and not self._is_european(s)]
 
         # Count current positions by type
         crypto_count = sum(1 for s in self.positions if self._is_crypto(s))
-        stock_count = len(self.positions) - crypto_count
+        european_count = sum(1 for s in self.positions if self._is_european(s))
+        us_stock_count = len(self.positions) - crypto_count - european_count
 
-        # Scan stocks (if market open and slots available)
-        if stock_count < 3 and self.calendar.is_market_open():
-            for symbol in stock_symbols[:10]:  # Limit scan
+        # Scan European stocks (if EU market open and slots available)
+        if european_count < MAX_EUROPEAN_POSITIONS and self._is_european_market_open():
+            for symbol in european_symbols[:10]:  # Limit scan
                 if symbol in self.positions:
                     continue
                 can_enter, reason, signal = self.check_entry_conditions(symbol)
@@ -1555,7 +1629,18 @@ class PaperTraderV2:
                     if len(opportunities) >= 2:
                         break
 
-        # Scan crypto (if slots available)
+        # Scan US stocks (if US market open and slots available)
+        if us_stock_count < 3 and self.calendar.is_market_open():
+            for symbol in us_stock_symbols[:10]:  # Limit scan
+                if symbol in self.positions:
+                    continue
+                can_enter, reason, signal = self.check_entry_conditions(symbol)
+                if can_enter and signal:
+                    opportunities.append(signal)
+                    if len(opportunities) >= 2:
+                        break
+
+        # Scan crypto (24/7, if slots available)
         if crypto_count < 3:
             for symbol in crypto_symbols[:8]:  # Limit scan
                 if symbol in self.positions:
