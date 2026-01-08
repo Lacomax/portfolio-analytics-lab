@@ -295,7 +295,11 @@ def fetch_prices_batch(symbols: List[str], period: str = "1d") -> Dict[str, floa
         if len(symbols) == 1:
             # Single symbol returns different structure
             if not data.empty and 'Close' in data.columns:
-                prices[symbols[0]] = float(data['Close'].iloc[-1])
+                close_val = data['Close'].iloc[-1]
+                # Handle both scalar and Series cases
+                if hasattr(close_val, 'iloc'):
+                    close_val = close_val.iloc[0]
+                prices[symbols[0]] = float(close_val)
         else:
             # Multiple symbols
             if not data.empty and 'Close' in data.columns:

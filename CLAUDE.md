@@ -33,12 +33,16 @@ Vector memory system inspired by Reddit "Claude_Prophet" ($100k paper trading �
 | Aspecto | V1 | V2 |
 |---------|----|----|
 | Position Limits | 3 crypto + 3 stocks | 3 crypto + 3 stocks |
+| Sector Limits | ❌ No | ✅ Max 2 quantum, max 2/sector |
 | Commissions | IBKR tiered ($0.005/share) | IBKR tiered ($0.005/share) |
-| Slippage | 0.05% | 0.05% |
-| Spread | 0.02% | 0.02% |
-| Trailing Stops | At 2% profit | At 2% profit |
-| Breakeven Stop | At 1.5% profit | At 1.5% profit |
+| Slippage | 0.05% | ✅ Dynamic (0.02-0.15% by volume) |
+| Spread | 0.02% | ✅ Dynamic (0.02-0.20% by volatility) |
+| Trailing Stops | At 2% profit | ✅ ATR-based (at 2.5% profit) |
+| Breakeven Stop | At 1.5% profit | At 1.85% profit |
 | Memory System | ❌ No | ✅ TradeMemoryManager |
+| Metrics Tracking | ❌ No | ✅ By quality/category |
+| Kill Switch | ❌ No | ✅ File-based (STOP_TRADING) |
+| Heartbeat | ❌ No | ✅ data/heartbeat_v2.json |
 
 ### Expectativas de Rendimiento
 
@@ -54,6 +58,36 @@ INVERSE_ETFS = {'TZA', 'SOXS', 'DUST', 'JDST', 'LABD'}
 # ETFs Bull - solo permitidos en BULL
 BULL_ETFS = {'LABU', 'SOXL'}
 ```
+
+### V2 Advanced Features (2026-01-08)
+
+**Sector Concentration Limits**:
+```python
+MAX_QUANTUM_STOCKS = 2    # Max quantum stocks: IONQ, RGTI, QBTS, ARQQ, QUBT
+MAX_PER_SECTOR = 2        # Max per sector: quantum, semiconductor, biotech, crypto
+```
+
+**Dynamic Costs**:
+- **Spread**: 0.02% (low vol) to 0.20% (high vol) based on ATR
+- **Slippage**: 0.02% (high volume) to 0.15% (low volume) based on relative volume
+
+**ATR-Based Trailing Stop**:
+- Stocks: 1.5x ATR trail distance
+- Crypto: 2.0x ATR trail distance
+- Leveraged ETFs: 2.5x ATR trail distance
+- Activation: At +2.5% profit
+
+**Operational Robustness**:
+- **Kill Switch**: Create `STOP_TRADING` file to pause trading
+- **Heartbeat**: `data/heartbeat_v2.json` updated every cycle
+- **Logging**: Logs to `logs/paper_trader_v2.log`
+
+**Metrics Tracking**:
+```bash
+python paper_trader_v2.py --metrics       # Show detailed metrics
+python paper_trader_v2.py --save-metrics  # Save to JSON
+```
+Tracks: win rate by quality (EXCELLENT/GOOD), by asset type, by sector, MFE/MAE
 
 ## Architecture
 
@@ -88,6 +122,8 @@ python paper_trader.py --status             # V1 portfolio status
 # V2 PAPER TRADING (integrated, conservative)
 python paper_trader_v2.py                   # V2 auto mode (integrated scanner + executor)
 python paper_trader_v2.py --status          # V2 status
+python paper_trader_v2.py --metrics         # Detailed metrics by quality/category
+python paper_trader_v2.py --save-metrics    # Save metrics to JSON
 
 # COMPARE V1 vs V2
 python show_status.py                       # Side-by-side comparison with live prices
@@ -117,6 +153,18 @@ python analysis/risk.py AAPL 150 145 160    # Risk calculation
 
 # BACKTESTING
 python backtests/backtest.py --symbol SPY --days 90
+
+# WALK-FORWARD VALIDATION (anti-overfitting)
+python validation/walk_forward_validate.py AAPL          # Single symbol
+python validation/walk_forward_validate.py --all         # All validated symbols
+python validation/walk_forward_validate.py --crypto      # Crypto only (4h)
+python validation/walk_forward_validate.py --stocks      # Stocks only (5m)
+python validation/walk_forward_validate.py --save        # Save results to JSON
+
+# DAEMON MANAGEMENT
+python daemon_watchdog.py                   # Auto-restart crashed daemons
+python daemon_watchdog.py --status          # Check daemon status
+python daemon_watchdog.py --stop-all        # Stop all daemons
 ```
 
 ## Trading Rules (CRITICAL)
@@ -202,11 +250,13 @@ python backtests/backtest.py --symbol SPY --days 90
 |------|---------|
 | `trader_daemon.py` | V1: 24/7 signal scanner daemon |
 | `paper_trader.py` | V1: Paper trading executor |
-| `paper_trader_v2.py` | V2: Integrated paper trader |
+| `paper_trader_v2.py` | V2: Integrated paper trader (with metrics, kill switch, heartbeat) |
 | `telegram_daemon.py` | Telegram bot (V1 + V2 commands) |
+| `daemon_watchdog.py` | Auto-restart daemons, heartbeat monitoring |
 | `show_status.py` | Compare V1 vs V2 side-by-side |
 | `discover_symbols.py` | Symbol discovery daemon |
 | `run_trader_ib.py` | IB Gateway trader (production) |
+| `validation/walk_forward_validate.py` | Walk-forward validation for overfitting prevention |
 
 ### Core Modules
 | File | Purpose |
@@ -217,6 +267,7 @@ python backtests/backtest.py --symbol SPY --days 90
 | `src/calendar/trading_calendar.py` | V2: Calendar filters (FOMC, CPI, NFP) |
 | `src/data/alternative_data.py` | V2: Sentiment (Fear & Greed) |
 | `src/monitoring/strategy_monitor.py` | V2: Strategy health monitoring |
+| `src/backtest/backtest_engine_v2.py` | Walk-forward validation engine |
 
 ### Data Files
 | File | Purpose |
@@ -225,6 +276,11 @@ python backtests/backtest.py --symbol SPY --days 90
 | `data/paper_trading.db` | V1: Paper trading database |
 | `data/paper_trading_v2.json` | V2: Paper trading state |
 | `data/signals.db` | Signal history database |
+| `data/heartbeat_v2.json` | V2: Daemon heartbeat status |
+| `data/heartbeat_trader.json` | V1: Trader daemon heartbeat |
+| `data/heartbeat_telegram.json` | Telegram daemon heartbeat |
+| `data/walk_forward_results.json` | Walk-forward validation results |
+| `logs/paper_trader_v2.log` | V2: Trading logs |
 
 ## Environment Variables
 
@@ -262,6 +318,12 @@ python daemon_watchdog.py --status     # Check status
 
 ## Recent Updates
 
+- **2026-01-08**: FASE 6 - Added MetricsTracker for detailed trading analytics
+- **2026-01-08**: FASE 5 - ATR-based trailing stops (1.5x stocks, 2.0x crypto, 2.5x leveraged)
+- **2026-01-08**: FASE 4 - Kill switch (STOP_TRADING file), heartbeat, logging
+- **2026-01-08**: FASE 3 - Walk-forward validation (validation/walk_forward_validate.py)
+- **2026-01-08**: FASE 2 - Sector limits (max 2 quantum, max 2/sector)
+- **2026-01-08**: FASE 1 - Realistic costs (breakeven 1.85%, dynamic spread/slippage)
 - **2026-01-08**: Added `_load_state()` to V2 - positions now persist across restarts
 - **2026-01-08**: Fixed `/signals` to show all recent signals (not just status='new')
 - **2026-01-08**: Added entry_time to V2 positions and Telegram commands
