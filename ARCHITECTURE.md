@@ -3,11 +3,32 @@
 ## Overview
 
 Python trading bot with autonomous Claude AI integration via MCP (Model Context Protocol).
-Supports paper trading, live IB Gateway, 7 validated strategies, and 36 MCP tools.
+Two paper trading systems: **V1** (daemon-based) and **V2** (integrated with advanced features).
 
-**Version:** 2.57.0
+**Version:** 2.58.0
 **Python:** 3.8+
 **License:** MIT
+
+---
+
+## V1 vs V2 Paper Trading Systems
+
+| Feature | V1 (trader_daemon + paper_trader) | V2 (paper_trader_v2) |
+|---------|-----------------------------------|----------------------|
+| **Architecture** | Separate daemon + executor | Single integrated system |
+| **Signal Source** | trader_daemon.py signals | Built-in UnifiedSignalScorer |
+| **State File** | paper_trading.db (SQLite) | paper_trading_v2.json |
+| **Entry Filters** | Any LONG/SHORT | EXCELLENT/GOOD quality only |
+| **Market Regime** | No | BULL/BEAR/SIDEWAYS filter |
+| **Sentiment** | No | Fear & Greed Index |
+| **Calendar** | Basic | FOMC, CPI, NFP filters |
+| **Sector Limits** | No | Max 2 quantum, max 2/sector |
+| **Dynamic Costs** | Fixed 0.05% | Dynamic spread/slippage |
+| **Trailing Stops** | Fixed 3% | ATR-based (1.5x-2.5x) |
+| **Kill Switch** | No | File-based (STOP_TRADING) |
+| **Heartbeat** | No | data/heartbeat_v2.json |
+| **Metrics** | Basic | By quality/category/sector |
+| **Memory System** | No | TradeMemoryManager |
 
 ---
 
@@ -382,9 +403,18 @@ This would reduce from 62 to ~25 modules.
 
 ## Version History
 
-See `CLAUDE.md` for complete version history with all features.
+**Current:** v2.58.0 (2026-01-08)
 
-**Current:** v2.57.0 (2026-01-07)
-- 104 deprecated files removed
-- CLI tools consolidated
-- Architecture documentation added
+### Recent Changes
+- **2026-01-08**: V2 FASE 1-6 improvements
+  - FASE 1: Realistic costs (breakeven 1.85%, dynamic spread/slippage)
+  - FASE 2: Sector limits (max 2 quantum, max 2/sector)
+  - FASE 3: Walk-forward validation
+  - FASE 4: Operational robustness (kill switch, heartbeat, logging)
+  - FASE 5: ATR-based trailing stops
+  - FASE 6: Metrics tracking by quality/category
+- **2026-01-07**: V1 vs V2 comparison, Telegram commands
+- **2026-01-06**: Crypto 4H timeframe discovery (61-80% WR)
+- **2026-01-05**: V2 paper trader created
+
+See `docs/CHANGELOG.md` for complete history.

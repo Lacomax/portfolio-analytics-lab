@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.59.0] - 2026-01-08 - V2 FASE 1-6 & Documentation Consolidation
+
+### Added (V2 Paper Trader)
+- **FASE 1 - Realistic Costs**: Breakeven 1.85%, dynamic spread (0.02-0.20%), dynamic slippage (0.02-0.15%)
+- **FASE 2 - Sector Limits**: MAX_QUANTUM_STOCKS=2, MAX_PER_SECTOR=2, SECTOR_MAP
+- **FASE 3 - Walk-Forward Validation**: validation/walk_forward_validate.py, WalkForwardValidator class
+- **FASE 4 - Operational Robustness**: Kill switch (STOP_TRADING file), heartbeat, file logging
+- **FASE 5 - ATR Trailing Stops**: 1.5x stocks, 2.0x crypto, 2.5x leveraged ETFs
+- **FASE 6 - Metrics Tracking**: MetricsTracker class, win rate by quality/asset/sector, MFE/MAE
+
+### Changed
+- **Documentation Consolidation**: Reduced from 22 .md files to 7
+  - Kept: CLAUDE.md, README.md, ARCHITECTURE.md, CHANGELOG.md, IB_GATEWAY_SETUP.md, QUICK_START_IB.md, HISTORICAL_2024.md
+  - Deleted: 16 obsolete/duplicate documentation files
+- **ARCHITECTURE.md**: Added V1 vs V2 comparison table, version history
+- **CLAUDE.md**: Simplified, now references ARCHITECTURE.md for system details
+
+### Fixed
+- **FutureWarning**: pandas Series handling in get_batch_prices()
+
 ## [2.58.0] - 2026-01-07 - V1 vs V2 Comparison & Bug Fixes
 
 ### Added
