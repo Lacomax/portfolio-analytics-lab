@@ -1,0 +1,335 @@
+{
+  "metadata": {
+    "created": "2026-01-08",
+    "purpose": "Asian market symbols for walk-forward validation",
+    "status": "PENDING_VALIDATION",
+    "data_source": "yfinance",
+    "note": "Validate before trading - run walk_forward_validate.py"
+  },
+  
+  "japan": {
+    "interval": "5m",
+    "market_hours_cet": "01:00-07:00",
+    "currency": "JPY",
+    "index": "^N225",
+    "futures": ["NKD=F"],
+    "candidates": [
+      {
+        "symbol": "7203.T",
+        "name": "Toyota",
+        "sector": "Auto",
+        "avg_volume": "high",
+        "notes": "Most liquid Japanese stock"
+      },
+      {
+        "symbol": "6758.T",
+        "name": "Sony",
+        "sector": "Tech",
+        "avg_volume": "high",
+        "notes": "High volatility tech"
+      },
+      {
+        "symbol": "9984.T",
+        "name": "SoftBank Group",
+        "sector": "Tech/Investment",
+        "avg_volume": "high",
+        "notes": "Very volatile, tech holdings"
+      },
+      {
+        "symbol": "6861.T",
+        "name": "Keyence",
+        "sector": "Tech/Automation",
+        "avg_volume": "medium",
+        "notes": "High-quality industrial"
+      },
+      {
+        "symbol": "8306.T",
+        "name": "Mitsubishi UFJ",
+        "sector": "Banking",
+        "avg_volume": "high",
+        "notes": "Largest bank"
+      },
+      {
+        "symbol": "7267.T",
+        "name": "Honda",
+        "sector": "Auto",
+        "avg_volume": "high",
+        "notes": "Correlates with Toyota"
+      },
+      {
+        "symbol": "6501.T",
+        "name": "Hitachi",
+        "sector": "Industrial",
+        "avg_volume": "medium",
+        "notes": "Diversified industrial"
+      },
+      {
+        "symbol": "9432.T",
+        "name": "NTT",
+        "sector": "Telecom",
+        "avg_volume": "medium",
+        "notes": "Defensive, less volatile"
+      }
+    ]
+  },
+  
+  "hong_kong": {
+    "interval": "5m",
+    "market_hours_cet": "02:30-09:00",
+    "currency": "HKD",
+    "index": "^HSI",
+    "futures": ["HSI=F"],
+    "candidates": [
+      {
+        "symbol": "9988.HK",
+        "name": "Alibaba",
+        "sector": "Tech/E-commerce",
+        "avg_volume": "very_high",
+        "notes": "Most traded, HIGH volatility"
+      },
+      {
+        "symbol": "0700.HK",
+        "name": "Tencent",
+        "sector": "Tech/Gaming",
+        "avg_volume": "very_high",
+        "notes": "Second most traded"
+      },
+      {
+        "symbol": "9618.HK",
+        "name": "JD.com",
+        "sector": "Tech/E-commerce",
+        "avg_volume": "high",
+        "notes": "E-commerce, correlates BABA"
+      },
+      {
+        "symbol": "3690.HK",
+        "name": "Meituan",
+        "sector": "Tech/Delivery",
+        "avg_volume": "high",
+        "notes": "Food delivery giant"
+      },
+      {
+        "symbol": "1211.HK",
+        "name": "BYD",
+        "sector": "EV/Auto",
+        "avg_volume": "high",
+        "notes": "EV leader, HIGH volatility"
+      },
+      {
+        "symbol": "2318.HK",
+        "name": "Ping An Insurance",
+        "sector": "Insurance",
+        "avg_volume": "high",
+        "notes": "Largest insurer"
+      },
+      {
+        "symbol": "0941.HK",
+        "name": "China Mobile",
+        "sector": "Telecom",
+        "avg_volume": "medium",
+        "notes": "Defensive, dividend"
+      },
+      {
+        "symbol": "1810.HK",
+        "name": "Xiaomi",
+        "sector": "Tech/Consumer",
+        "avg_volume": "high",
+        "notes": "Consumer electronics"
+      },
+      {
+        "symbol": "9888.HK",
+        "name": "Baidu",
+        "sector": "Tech/AI",
+        "avg_volume": "medium",
+        "notes": "AI play, volatile"
+      },
+      {
+        "symbol": "2020.HK",
+        "name": "Anta Sports",
+        "sector": "Consumer",
+        "avg_volume": "medium",
+        "notes": "Sportswear, growth"
+      }
+    ]
+  },
+  
+  "australia": {
+    "interval": "5m",
+    "market_hours_cet": "00:00-06:00",
+    "currency": "AUD",
+    "index": "^AXJO",
+    "futures": [],
+    "candidates": [
+      {
+        "symbol": "BHP.AX",
+        "name": "BHP Group",
+        "sector": "Mining",
+        "avg_volume": "very_high",
+        "notes": "Largest miner, commodity play"
+      },
+      {
+        "symbol": "CBA.AX",
+        "name": "Commonwealth Bank",
+        "sector": "Banking",
+        "avg_volume": "high",
+        "notes": "Largest AU bank"
+      },
+      {
+        "symbol": "CSL.AX",
+        "name": "CSL Limited",
+        "sector": "Healthcare",
+        "avg_volume": "high",
+        "notes": "Biotech leader"
+      },
+      {
+        "symbol": "RIO.AX",
+        "name": "Rio Tinto",
+        "sector": "Mining",
+        "avg_volume": "high",
+        "notes": "Mining, correlates BHP"
+      },
+      {
+        "symbol": "FMG.AX",
+        "name": "Fortescue Metals",
+        "sector": "Mining/Iron",
+        "avg_volume": "high",
+        "notes": "Iron ore, HIGH volatility"
+      },
+      {
+        "symbol": "WDS.AX",
+        "name": "Woodside Energy",
+        "sector": "Energy/LNG",
+        "avg_volume": "high",
+        "notes": "LNG producer"
+      }
+    ]
+  },
+  
+  "korea": {
+    "interval": "5m",
+    "market_hours_cet": "01:00-07:30",
+    "currency": "KRW",
+    "index": "^KS11",
+    "futures": [],
+    "candidates": [
+      {
+        "symbol": "005930.KS",
+        "name": "Samsung Electronics",
+        "sector": "Tech/Semiconductors",
+        "avg_volume": "very_high",
+        "notes": "Most liquid Korean stock"
+      },
+      {
+        "symbol": "000660.KS",
+        "name": "SK Hynix",
+        "sector": "Semiconductors",
+        "avg_volume": "high",
+        "notes": "Memory chips, volatile"
+      },
+      {
+        "symbol": "373220.KS",
+        "name": "LG Energy Solution",
+        "sector": "EV/Batteries",
+        "avg_volume": "high",
+        "notes": "EV batteries"
+      },
+      {
+        "symbol": "005380.KS",
+        "name": "Hyundai Motor",
+        "sector": "Auto",
+        "avg_volume": "high",
+        "notes": "Auto + EV"
+      }
+    ]
+  },
+  
+  "singapore": {
+    "interval": "5m",
+    "market_hours_cet": "02:00-10:00",
+    "currency": "SGD",
+    "index": "^STI",
+    "futures": [],
+    "candidates": [
+      {
+        "symbol": "D05.SI",
+        "name": "DBS Group",
+        "sector": "Banking",
+        "avg_volume": "high",
+        "notes": "Largest SG bank"
+      },
+      {
+        "symbol": "O39.SI",
+        "name": "OCBC Bank",
+        "sector": "Banking",
+        "avg_volume": "medium",
+        "notes": "Second largest bank"
+      },
+      {
+        "symbol": "U11.SI",
+        "name": "UOB",
+        "sector": "Banking",
+        "avg_volume": "medium",
+        "notes": "Third largest bank"
+      },
+      {
+        "symbol": "Z74.SI",
+        "name": "Singtel",
+        "sector": "Telecom",
+        "avg_volume": "medium",
+        "notes": "Telecom giant"
+      }
+    ]
+  },
+
+  "recommended_first_batch": {
+    "description": "Start validation with these HIGH LIQUIDITY symbols",
+    "symbols": [
+      "9988.HK",
+      "0700.HK",
+      "7203.T",
+      "9984.T",
+      "005930.KS",
+      "BHP.AX",
+      "1211.HK"
+    ],
+    "rationale": "Most liquid, highest volatility, best data quality in yfinance"
+  },
+
+  "validation_commands": {
+    "single": "python validation/walk_forward_validate.py 9988.HK --interval 5m --days 180",
+    "batch_hk": "python validation/walk_forward_validate.py 9988.HK 0700.HK 9618.HK 1211.HK --interval 5m",
+    "batch_japan": "python validation/walk_forward_validate.py 7203.T 6758.T 9984.T --interval 5m",
+    "all_recommended": "python validation/walk_forward_validate.py 9988.HK 0700.HK 7203.T 9984.T 005930.KS BHP.AX 1211.HK --interval 5m --save"
+  },
+
+  "sector_limits_recommendation": {
+    "china_tech": {
+      "symbols": ["9988.HK", "0700.HK", "9618.HK", "3690.HK", "9888.HK", "1810.HK"],
+      "max_positions": 2,
+      "reason": "High correlation between Chinese tech stocks"
+    },
+    "mining": {
+      "symbols": ["BHP.AX", "RIO.AX", "FMG.AX"],
+      "max_positions": 2,
+      "reason": "Correlate with commodity prices"
+    },
+    "japanese_auto": {
+      "symbols": ["7203.T", "7267.T"],
+      "max_positions": 1,
+      "reason": "Same sector, high correlation"
+    },
+    "korean_semi": {
+      "symbols": ["005930.KS", "000660.KS"],
+      "max_positions": 1,
+      "reason": "Both memory/semiconductor"
+    }
+  },
+
+  "timezone_notes": {
+    "tokyo_open_cet": "01:00 (00:00 in summer)",
+    "hong_kong_open_cet": "02:30 (01:30 in summer)",
+    "sydney_open_cet": "00:00 (summer varies)",
+    "overlap_hk_tokyo": "02:30-07:00 CET",
+    "warning": "You'll be sleeping during most Asian trading hours"
+  }
+}

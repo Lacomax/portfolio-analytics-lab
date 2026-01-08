@@ -210,6 +210,8 @@ class PaperTrader:
         - US stocks (5m): 55-68% win rate
         - Crypto (4H): 61-80% win rate (NOT 5m which was 31%!)
         - European stocks (4H): 53-79% win rate
+        - Asian stocks (1H): 63-94% win rate
+        - Emerging ADRs (1H): 78% win rate
         """
         watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
         try:
@@ -221,6 +223,10 @@ class PaperTrader:
                 symbols.update(data.get('validated_4h', []))
                 # European stocks validated on 4H (53-79% WR)
                 symbols.update(data.get('validated_europe_4h', []))
+                # Asian stocks validated on 1H (63-94% WR)
+                symbols.update(data.get('validated_asia_1h', []))
+                # Emerging market ADRs validated on 1H
+                symbols.update(data.get('validated_emerging_1h', []))
                 return symbols
         except (FileNotFoundError, json.JSONDecodeError) as e:
             print(f"[Warning] Could not load validated watchlist: {e}")
@@ -364,8 +370,14 @@ class PaperTrader:
 
         return position
 
-    def update_positions(self) -> tuple[List[tuple], List[Dict]]:
-        """Update position prices and check stops/targets."""
+    def update_positions(self, pending_signals: List[Dict] = None) -> tuple[List[tuple], List[Dict]]:
+        """Update position prices and check stops/targets.
+
+        Args:
+            pending_signals: List of pending signals to check before closing.
+                            If there's a signal to reopen in same direction,
+                            skip closing to avoid double commissions.
+        """
         positions = self.portfolio.get_open_positions()
         if not positions:
             return [], []
@@ -376,7 +388,7 @@ class PaperTrader:
         if not prices:
             return [], []
 
-        return self.portfolio.update_position_prices(prices)
+        return self.portfolio.update_position_prices(prices, pending_signals=pending_signals or [])
 
     def run_interactive(self):
         """Run in interactive mode - prompt for each signal."""
@@ -486,8 +498,8 @@ class PaperTrader:
                             print(f"  EXECUTED: {direction} {position.symbol} - "
                                   f"{position.shares:.2f} shares @ ${position.entry_price:.2f}")
 
-                # Update positions
-                closed, alerts = self.update_positions()
+                # Update positions - pass pending signals to avoid closing if same direction signal exists
+                closed, alerts = self.update_positions(pending_signals=signals)
 
                 # Show important alerts and send Telegram
                 for alert in alerts:
@@ -500,6 +512,8 @@ class PaperTrader:
                         self.telegram.notify_trailing(alert['symbol'], 0)
                     elif alert_type == 'STOP_WARNING':
                         print(f"  [WARNING] {alert['symbol']}: Approaching stop!")
+                    elif alert_type == 'SKIP_CLOSE_SAME_SIGNAL':
+                        print(f"  [HOLD] {alert['symbol']}: Kept open - same direction signal pending")
 
                 # Show closed positions and send Telegram
                 for pos, reason, pnl in closed:

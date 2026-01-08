@@ -751,6 +751,12 @@ class TradingTelegramBot:
                     msg += f"   🎯 Target: ${target:.4f}\n"
 
                 msg += f"   Shares: {shares:.2f}\n"
+
+                # Entry commission
+                entry_commission = pos.get('entry_commission', 0)
+                if entry_commission > 0:
+                    msg += f"   💰 Entry Fee: ${entry_commission:.2f}\n"
+
                 if entry_time:
                     entry_dt_str = datetime.fromisoformat(entry_time).strftime("%d/%m %H:%M")
                     msg += f"   ⏱️ {entry_dt_str} ({held_str})\n"
@@ -815,6 +821,14 @@ class TradingTelegramBot:
 
                     msg += f"\n{emoji} <b>{symbol}</b> ({direction})\n"
                     msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.1f}%)\n"
+
+                    # Show commissions
+                    entry_comm = trade.get('entry_commission', 0)
+                    exit_comm = trade.get('exit_commission', 0)
+                    total_comm = trade.get('commission', entry_comm + exit_comm)
+                    if total_comm > 0:
+                        msg += f"   💰 Fees: ${entry_comm:.2f} + ${exit_comm:.2f} = ${total_comm:.2f}\n"
+
                     if exit_dt_str:
                         msg += f"   ⏱️ Closed: {exit_dt_str}"
                         if duration:

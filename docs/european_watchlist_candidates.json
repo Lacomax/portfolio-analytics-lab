@@ -1,0 +1,725 @@
+{
+  "metadata": {
+    "created": "2026-01-08",
+    "purpose": "European market symbols for walk-forward validation",
+    "status": "PENDING_VALIDATION",
+    "data_source": "yfinance",
+    "note": "Validate before trading - run walk_forward_validate.py"
+  },
+
+  "germany": {
+    "interval": "5m",
+    "exchange": "XETRA",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "EUR",
+    "index": "^GDAXI",
+    "futures": ["FDAX", "^GDAXIF"],
+    "suffix": ".DE",
+    "candidates": [
+      {
+        "symbol": "SAP.DE",
+        "name": "SAP",
+        "sector": "Tech/Software",
+        "dax": true,
+        "notes": "Most liquid German stock"
+      },
+      {
+        "symbol": "SIE.DE",
+        "name": "Siemens",
+        "sector": "Industrial",
+        "dax": true,
+        "notes": "Industrial giant"
+      },
+      {
+        "symbol": "ALV.DE",
+        "name": "Allianz",
+        "sector": "Insurance",
+        "dax": true,
+        "notes": "Largest insurer"
+      },
+      {
+        "symbol": "DTE.DE",
+        "name": "Deutsche Telekom",
+        "sector": "Telecom",
+        "dax": true,
+        "notes": "T-Mobile parent"
+      },
+      {
+        "symbol": "MUV2.DE",
+        "name": "Munich Re",
+        "sector": "Insurance",
+        "dax": true,
+        "notes": "Reinsurance"
+      },
+      {
+        "symbol": "BAS.DE",
+        "name": "BASF",
+        "sector": "Chemicals",
+        "dax": true,
+        "notes": "Chemical giant"
+      },
+      {
+        "symbol": "BMW.DE",
+        "name": "BMW",
+        "sector": "Auto",
+        "dax": true,
+        "notes": "Premium auto"
+      },
+      {
+        "symbol": "MBG.DE",
+        "name": "Mercedes-Benz",
+        "sector": "Auto",
+        "dax": true,
+        "notes": "Luxury auto"
+      },
+      {
+        "symbol": "VOW3.DE",
+        "name": "Volkswagen",
+        "sector": "Auto",
+        "dax": true,
+        "notes": "Largest EU automaker"
+      },
+      {
+        "symbol": "DBK.DE",
+        "name": "Deutsche Bank",
+        "sector": "Banking",
+        "dax": true,
+        "notes": "Volatile banking"
+      },
+      {
+        "symbol": "IFX.DE",
+        "name": "Infineon",
+        "sector": "Semiconductors",
+        "dax": true,
+        "notes": "Chips, high volatility"
+      },
+      {
+        "symbol": "ADS.DE",
+        "name": "Adidas",
+        "sector": "Consumer",
+        "dax": true,
+        "notes": "Sportswear"
+      },
+      {
+        "symbol": "RHM.DE",
+        "name": "Rheinmetall",
+        "sector": "Defense",
+        "dax": true,
+        "notes": "Defense, trending"
+      },
+      {
+        "symbol": "SHL.DE",
+        "name": "Siemens Healthineers",
+        "sector": "Healthcare",
+        "dax": true,
+        "notes": "Medical equipment"
+      },
+      {
+        "symbol": "HEN3.DE",
+        "name": "Henkel",
+        "sector": "Consumer",
+        "dax": true,
+        "notes": "Consumer goods"
+      },
+      {
+        "symbol": "DHL.DE",
+        "name": "DHL Group",
+        "sector": "Logistics",
+        "dax": true,
+        "notes": "Ex Deutsche Post"
+      }
+    ]
+  },
+
+  "france": {
+    "interval": "5m",
+    "exchange": "Euronext Paris",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "EUR",
+    "index": "^FCHI",
+    "suffix": ".PA",
+    "candidates": [
+      {
+        "symbol": "MC.PA",
+        "name": "LVMH",
+        "sector": "Luxury",
+        "cac40": true,
+        "notes": "Largest EU company by market cap"
+      },
+      {
+        "symbol": "OR.PA",
+        "name": "L'Oréal",
+        "sector": "Consumer/Beauty",
+        "cac40": true,
+        "notes": "Cosmetics giant"
+      },
+      {
+        "symbol": "TTE.PA",
+        "name": "TotalEnergies",
+        "sector": "Energy",
+        "cac40": true,
+        "notes": "Oil & gas major"
+      },
+      {
+        "symbol": "SAN.PA",
+        "name": "Sanofi",
+        "sector": "Pharma",
+        "cac40": true,
+        "notes": "Pharma giant"
+      },
+      {
+        "symbol": "AIR.PA",
+        "name": "Airbus",
+        "sector": "Aerospace",
+        "cac40": true,
+        "notes": "Boeing competitor"
+      },
+      {
+        "symbol": "BNP.PA",
+        "name": "BNP Paribas",
+        "sector": "Banking",
+        "cac40": true,
+        "notes": "Largest EU bank"
+      },
+      {
+        "symbol": "AI.PA",
+        "name": "Air Liquide",
+        "sector": "Industrial Gas",
+        "cac40": true,
+        "notes": "Industrial gases"
+      },
+      {
+        "symbol": "KER.PA",
+        "name": "Kering",
+        "sector": "Luxury",
+        "cac40": true,
+        "notes": "Gucci parent, volatile"
+      },
+      {
+        "symbol": "RMS.PA",
+        "name": "Hermès",
+        "sector": "Luxury",
+        "cac40": true,
+        "notes": "Ultra luxury"
+      },
+      {
+        "symbol": "SU.PA",
+        "name": "Schneider Electric",
+        "sector": "Industrial",
+        "cac40": true,
+        "notes": "Energy management"
+      },
+      {
+        "symbol": "CS.PA",
+        "name": "AXA",
+        "sector": "Insurance",
+        "cac40": true,
+        "notes": "Insurance giant"
+      },
+      {
+        "symbol": "DG.PA",
+        "name": "Vinci",
+        "sector": "Construction",
+        "cac40": true,
+        "notes": "Infrastructure"
+      },
+      {
+        "symbol": "SGO.PA",
+        "name": "Saint-Gobain",
+        "sector": "Materials",
+        "cac40": true,
+        "notes": "Building materials"
+      },
+      {
+        "symbol": "CAP.PA",
+        "name": "Capgemini",
+        "sector": "Tech/Consulting",
+        "cac40": true,
+        "notes": "IT services"
+      }
+    ]
+  },
+
+  "netherlands": {
+    "interval": "5m",
+    "exchange": "Euronext Amsterdam",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "EUR",
+    "index": "^AEX",
+    "suffix": ".AS",
+    "candidates": [
+      {
+        "symbol": "ASML.AS",
+        "name": "ASML",
+        "sector": "Semiconductors",
+        "aex": true,
+        "notes": "Monopoly in EUV, VERY liquid"
+      },
+      {
+        "symbol": "INGA.AS",
+        "name": "ING Group",
+        "sector": "Banking",
+        "aex": true,
+        "notes": "Major EU bank"
+      },
+      {
+        "symbol": "PHIA.AS",
+        "name": "Philips",
+        "sector": "Healthcare",
+        "aex": true,
+        "notes": "Medical tech"
+      },
+      {
+        "symbol": "AD.AS",
+        "name": "Ahold Delhaize",
+        "sector": "Retail",
+        "aex": true,
+        "notes": "Supermarkets"
+      },
+      {
+        "symbol": "UNA.AS",
+        "name": "Unilever",
+        "sector": "Consumer",
+        "aex": true,
+        "notes": "Consumer goods giant"
+      },
+      {
+        "symbol": "HEIA.AS",
+        "name": "Heineken",
+        "sector": "Beverages",
+        "aex": true,
+        "notes": "Beer"
+      },
+      {
+        "symbol": "WKL.AS",
+        "name": "Wolters Kluwer",
+        "sector": "Publishing/Tech",
+        "aex": true,
+        "notes": "Information services"
+      },
+      {
+        "symbol": "PRX.AS",
+        "name": "Prosus",
+        "sector": "Tech/Investment",
+        "aex": true,
+        "notes": "Tencent stake, volatile"
+      }
+    ]
+  },
+
+  "spain": {
+    "interval": "5m",
+    "exchange": "BME (Madrid)",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "EUR",
+    "index": "^IBEX",
+    "suffix": ".MC",
+    "candidates": [
+      {
+        "symbol": "SAN.MC",
+        "name": "Banco Santander",
+        "sector": "Banking",
+        "ibex": true,
+        "notes": "Largest Spanish bank"
+      },
+      {
+        "symbol": "BBVA.MC",
+        "name": "BBVA",
+        "sector": "Banking",
+        "ibex": true,
+        "notes": "Second largest bank"
+      },
+      {
+        "symbol": "ITX.MC",
+        "name": "Inditex",
+        "sector": "Retail/Fashion",
+        "ibex": true,
+        "notes": "Zara parent, very liquid"
+      },
+      {
+        "symbol": "IBE.MC",
+        "name": "Iberdrola",
+        "sector": "Utilities",
+        "ibex": true,
+        "notes": "Renewables leader"
+      },
+      {
+        "symbol": "TEF.MC",
+        "name": "Telefónica",
+        "sector": "Telecom",
+        "ibex": true,
+        "notes": "Tu empresa! 😉"
+      },
+      {
+        "symbol": "REP.MC",
+        "name": "Repsol",
+        "sector": "Energy",
+        "ibex": true,
+        "notes": "Oil & gas"
+      },
+      {
+        "symbol": "ACS.MC",
+        "name": "ACS",
+        "sector": "Construction",
+        "ibex": true,
+        "notes": "Infrastructure"
+      },
+      {
+        "symbol": "FER.MC",
+        "name": "Ferrovial",
+        "sector": "Infrastructure",
+        "ibex": true,
+        "notes": "Toll roads, airports"
+      },
+      {
+        "symbol": "AENA.MC",
+        "name": "Aena",
+        "sector": "Airports",
+        "ibex": true,
+        "notes": "Airport operator"
+      },
+      {
+        "symbol": "CABK.MC",
+        "name": "CaixaBank",
+        "sector": "Banking",
+        "ibex": true,
+        "notes": "Third largest bank"
+      }
+    ]
+  },
+
+  "italy": {
+    "interval": "5m",
+    "exchange": "Borsa Italiana",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "EUR",
+    "index": "^FTMIB",
+    "suffix": ".MI",
+    "candidates": [
+      {
+        "symbol": "ENEL.MI",
+        "name": "Enel",
+        "sector": "Utilities",
+        "ftmib": true,
+        "notes": "Largest utility"
+      },
+      {
+        "symbol": "ENI.MI",
+        "name": "Eni",
+        "sector": "Energy",
+        "ftmib": true,
+        "notes": "Oil & gas"
+      },
+      {
+        "symbol": "ISP.MI",
+        "name": "Intesa Sanpaolo",
+        "sector": "Banking",
+        "ftmib": true,
+        "notes": "Largest Italian bank"
+      },
+      {
+        "symbol": "UCG.MI",
+        "name": "UniCredit",
+        "sector": "Banking",
+        "ftmib": true,
+        "notes": "Second largest bank"
+      },
+      {
+        "symbol": "RACE.MI",
+        "name": "Ferrari",
+        "sector": "Auto/Luxury",
+        "ftmib": true,
+        "notes": "Luxury cars"
+      },
+      {
+        "symbol": "STLA.MI",
+        "name": "Stellantis",
+        "sector": "Auto",
+        "ftmib": true,
+        "notes": "Fiat-Chrysler-Peugeot"
+      },
+      {
+        "symbol": "G.MI",
+        "name": "Generali",
+        "sector": "Insurance",
+        "ftmib": true,
+        "notes": "Insurance"
+      }
+    ]
+  },
+
+  "uk": {
+    "interval": "5m",
+    "exchange": "LSE",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "GBP",
+    "index": "^FTSE",
+    "suffix": ".L",
+    "candidates": [
+      {
+        "symbol": "SHEL.L",
+        "name": "Shell",
+        "sector": "Energy",
+        "ftse100": true,
+        "notes": "Oil major"
+      },
+      {
+        "symbol": "AZN.L",
+        "name": "AstraZeneca",
+        "sector": "Pharma",
+        "ftse100": true,
+        "notes": "Pharma giant"
+      },
+      {
+        "symbol": "HSBA.L",
+        "name": "HSBC",
+        "sector": "Banking",
+        "ftse100": true,
+        "notes": "Global bank"
+      },
+      {
+        "symbol": "ULVR.L",
+        "name": "Unilever",
+        "sector": "Consumer",
+        "ftse100": true,
+        "notes": "Consumer goods"
+      },
+      {
+        "symbol": "BP.L",
+        "name": "BP",
+        "sector": "Energy",
+        "ftse100": true,
+        "notes": "Oil major"
+      },
+      {
+        "symbol": "GSK.L",
+        "name": "GSK",
+        "sector": "Pharma",
+        "ftse100": true,
+        "notes": "Pharma"
+      },
+      {
+        "symbol": "RIO.L",
+        "name": "Rio Tinto",
+        "sector": "Mining",
+        "ftse100": true,
+        "notes": "Mining giant"
+      },
+      {
+        "symbol": "LLOY.L",
+        "name": "Lloyds",
+        "sector": "Banking",
+        "ftse100": true,
+        "notes": "UK retail bank"
+      },
+      {
+        "symbol": "BARC.L",
+        "name": "Barclays",
+        "sector": "Banking",
+        "ftse100": true,
+        "notes": "UK bank"
+      },
+      {
+        "symbol": "VOD.L",
+        "name": "Vodafone",
+        "sector": "Telecom",
+        "ftse100": true,
+        "notes": "Telecom"
+      },
+      {
+        "symbol": "BA.L",
+        "name": "BAE Systems",
+        "sector": "Defense",
+        "ftse100": true,
+        "notes": "Defense, trending"
+      },
+      {
+        "symbol": "DGE.L",
+        "name": "Diageo",
+        "sector": "Beverages",
+        "ftse100": true,
+        "notes": "Spirits"
+      }
+    ]
+  },
+
+  "switzerland": {
+    "interval": "5m",
+    "exchange": "SIX",
+    "market_hours_cet": "09:00-17:30",
+    "currency": "CHF",
+    "index": "^SSMI",
+    "suffix": ".SW",
+    "candidates": [
+      {
+        "symbol": "NESN.SW",
+        "name": "Nestlé",
+        "sector": "Consumer/Food",
+        "smi": true,
+        "notes": "Largest food company"
+      },
+      {
+        "symbol": "ROG.SW",
+        "name": "Roche",
+        "sector": "Pharma",
+        "smi": true,
+        "notes": "Pharma giant"
+      },
+      {
+        "symbol": "NOVN.SW",
+        "name": "Novartis",
+        "sector": "Pharma",
+        "smi": true,
+        "notes": "Pharma giant"
+      },
+      {
+        "symbol": "UBSG.SW",
+        "name": "UBS",
+        "sector": "Banking",
+        "smi": true,
+        "notes": "Wealth management"
+      },
+      {
+        "symbol": "ABBN.SW",
+        "name": "ABB",
+        "sector": "Industrial",
+        "smi": true,
+        "notes": "Automation"
+      },
+      {
+        "symbol": "ZURN.SW",
+        "name": "Zurich Insurance",
+        "sector": "Insurance",
+        "smi": true,
+        "notes": "Insurance"
+      },
+      {
+        "symbol": "SREN.SW",
+        "name": "Swiss Re",
+        "sector": "Reinsurance",
+        "smi": true,
+        "notes": "Reinsurance"
+      }
+    ]
+  },
+
+  "indices_and_futures": {
+    "indices": [
+      {"symbol": "^GDAXI", "name": "DAX 40", "country": "Germany"},
+      {"symbol": "^FCHI", "name": "CAC 40", "country": "France"},
+      {"symbol": "^FTSE", "name": "FTSE 100", "country": "UK"},
+      {"symbol": "^STOXX50E", "name": "EURO STOXX 50", "country": "EU"},
+      {"symbol": "^AEX", "name": "AEX", "country": "Netherlands"},
+      {"symbol": "^IBEX", "name": "IBEX 35", "country": "Spain"},
+      {"symbol": "^FTMIB", "name": "FTSE MIB", "country": "Italy"},
+      {"symbol": "^SSMI", "name": "SMI", "country": "Switzerland"}
+    ],
+    "futures_yfinance": [
+      {"symbol": "^GDAXIF", "name": "DAX Future (index)", "notes": "May have limited data"},
+      {"symbol": "ESTX50", "name": "EURO STOXX 50 Future", "notes": "Check availability"}
+    ],
+    "futures_ib_only": [
+      {"symbol": "FDAX", "name": "DAX Future", "exchange": "EUREX"},
+      {"symbol": "FESX", "name": "EURO STOXX 50 Future", "exchange": "EUREX"}
+    ]
+  },
+
+  "recommended_first_batch": {
+    "description": "Start validation with these HIGH LIQUIDITY symbols",
+    "symbols": [
+      "ASML.AS",
+      "SAP.DE",
+      "MC.PA",
+      "ITX.MC",
+      "SHEL.L",
+      "NESN.SW",
+      "SIE.DE",
+      "AIR.PA",
+      "IFX.DE",
+      "SAN.MC"
+    ],
+    "rationale": "Most liquid in each market, diverse sectors, high volatility"
+  },
+
+  "high_volatility_picks": {
+    "description": "Higher risk/reward, more trading opportunities",
+    "symbols": [
+      "IFX.DE",
+      "DBK.DE",
+      "KER.PA",
+      "PRX.AS",
+      "VOW3.DE",
+      "RHM.DE",
+      "BARC.L"
+    ],
+    "rationale": "More volatile = more signals, but also more risk"
+  },
+
+  "defensive_picks": {
+    "description": "Lower volatility, steadier",
+    "symbols": [
+      "NESN.SW",
+      "OR.PA",
+      "DTE.DE",
+      "AD.AS",
+      "IBE.MC"
+    ],
+    "rationale": "Less volatile, good for regime changes"
+  },
+
+  "validation_commands": {
+    "single": "python validation/walk_forward_validate.py ASML.AS --interval 5m --days 180",
+    "batch_germany": "python validation/walk_forward_validate.py SAP.DE SIE.DE IFX.DE BMW.DE DBK.DE --interval 5m",
+    "batch_france": "python validation/walk_forward_validate.py MC.PA AIR.PA TTE.PA BNP.PA --interval 5m",
+    "batch_recommended": "python validation/walk_forward_validate.py ASML.AS SAP.DE MC.PA ITX.MC SHEL.L NESN.SW --interval 5m --save",
+    "all_liquid": "python validation/walk_forward_validate.py ASML.AS SAP.DE SIE.DE MC.PA AIR.PA ITX.MC SAN.MC SHEL.L AZN.L NESN.SW --interval 5m --save"
+  },
+
+  "sector_limits_recommendation": {
+    "german_auto": {
+      "symbols": ["BMW.DE", "MBG.DE", "VOW3.DE"],
+      "max_positions": 1,
+      "reason": "High correlation, same macro factors"
+    },
+    "french_luxury": {
+      "symbols": ["MC.PA", "KER.PA", "RMS.PA"],
+      "max_positions": 2,
+      "reason": "Luxury sector correlation"
+    },
+    "eu_banks": {
+      "symbols": ["DBK.DE", "BNP.PA", "SAN.MC", "BBVA.MC", "ISP.MI", "UCG.MI", "INGA.AS"],
+      "max_positions": 2,
+      "reason": "All affected by ECB rates"
+    },
+    "oil_energy": {
+      "symbols": ["TTE.PA", "SHEL.L", "BP.L", "REP.MC", "ENI.MI"],
+      "max_positions": 2,
+      "reason": "Oil price correlation"
+    },
+    "pharma": {
+      "symbols": ["SAN.PA", "AZN.L", "GSK.L", "ROG.SW", "NOVN.SW"],
+      "max_positions": 2,
+      "reason": "Similar macro factors"
+    },
+    "defense": {
+      "symbols": ["RHM.DE", "BA.L", "AIR.PA"],
+      "max_positions": 2,
+      "reason": "Geopolitical correlation"
+    }
+  },
+
+  "timezone_notes": {
+    "all_europe_open_cet": "09:00",
+    "all_europe_close_cet": "17:30",
+    "uk_same_hours": "Yes, despite different timezone",
+    "switzerland_same_hours": "Yes",
+    "advantage": "All European markets open SIMULTANEOUSLY - easier to manage"
+  },
+
+  "currency_exposure": {
+    "EUR": ["Germany", "France", "Netherlands", "Spain", "Italy"],
+    "GBP": ["UK"],
+    "CHF": ["Switzerland"],
+    "note": "Consider hedging or focusing on EUR-only for simplicity"
+  }
+}

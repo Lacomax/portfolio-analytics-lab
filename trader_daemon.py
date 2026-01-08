@@ -92,7 +92,7 @@ WATCHLISTS = {
     ],
 }
 
-# Load validated symbols from JSON (includes 4H crypto)
+# Load validated symbols from JSON (includes 4H crypto, EU, Asia, Emerging)
 def _load_validated_from_json():
     """Load validated symbols from watchlist JSON file."""
     watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
@@ -103,6 +103,12 @@ def _load_validated_from_json():
             symbols = list(data.get('validated', []))
             # Crypto validated on 4H (61-80% WR)
             symbols.extend(data.get('validated_4h', []))
+            # European stocks validated on 4H
+            symbols.extend(data.get('validated_europe_4h', []))
+            # Asian stocks validated on 1H
+            symbols.extend(data.get('validated_asia_1h', []))
+            # Emerging market ADRs validated on 1H
+            symbols.extend(data.get('validated_emerging_1h', []))
             return symbols
     except (FileNotFoundError, json.JSONDecodeError):
         return WATCHLISTS['validated']

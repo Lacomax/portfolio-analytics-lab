@@ -69,6 +69,9 @@ def fetch_historical_data(symbol: str, interval: str = '5m', months: int = 12) -
             # Fetch 60 days at a time, concatenate
             # For now, just get max available
             df = ticker.history(period="60d", interval=interval)
+        elif interval == '1h':
+            # 1h data: yfinance supports up to 2 years (730 days)
+            df = ticker.history(period="2y", interval="1h")
         elif interval == '4h':
             # 4h data: yfinance doesn't support 4h directly
             # Use 1h and resample
@@ -167,6 +170,12 @@ def validate_symbol(
         train_months = 1  # Approximately
         test_months = 1
 
+    # For 1h interval, use similar settings as 4h
+    if interval == '1h':
+        # 1h data available for 2 years, use monthly windows
+        train_months = train_months if train_months else 3
+        test_months = test_months if test_months else 1
+
     df = fetch_historical_data(symbol, interval)
     if df is None or len(df) < 500:
         if verbose:
@@ -185,6 +194,15 @@ def validate_symbol(
             step_months=1,
             min_train_trades=10,
             min_test_trades=5
+        )
+    elif interval == '1h':
+        # For 1h data, use monthly windows (similar to 4h)
+        validator = WalkForwardValidator(
+            train_months=train_months,
+            test_months=test_months,
+            step_months=test_months,
+            min_train_trades=15,  # 1h has more bars than 4h
+            min_test_trades=8
         )
     else:
         validator = WalkForwardValidator(

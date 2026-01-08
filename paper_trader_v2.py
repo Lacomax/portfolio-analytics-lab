@@ -115,6 +115,8 @@ class TradeRecord:
     exit_time: datetime
     exit_reason: str
     commission: float = 0.0  # Total commission (entry + exit)
+    entry_commission: float = 0.0  # Commission paid at entry
+    exit_commission: float = 0.0  # Commission paid at exit
     # Tracking fields for metrics
     signal_quality: str = "UNKNOWN"  # EXCELLENT, GOOD, FAIR, POOR
     signal_score: float = 0.0  # -100 to +100
@@ -199,6 +201,8 @@ SECTOR_MAP = {
     'TEF.MC': 'eu_telecom',
     # European Energy/Utilities
     'RWE.DE': 'eu_energy', 'IBE.MC': 'eu_energy', 'ENEL.MI': 'eu_energy',
+    # Emerging Markets Mining
+    'VALE': 'emerging_mining',
 }
 
 # European symbols (use 4H timeframe)
@@ -212,6 +216,56 @@ EUROPEAN_SYMBOLS = {
 
 # Max European positions (separate limit)
 MAX_EUROPEAN_POSITIONS = 3
+
+# Asian symbols (use 1H timeframe) - Trade during US night
+ASIAN_SYMBOLS = {
+    # Singapore (SGX) - 3 symbols
+    'D05.SI',   # DBS Bank
+    'U11.SI',   # UOB
+    'O39.SI',   # OCBC Bank
+    # India (NSE) - 1 symbol
+    'TCS.NS',   # TCS
+    # Japan (TSE) - 4 symbols
+    '9984.T',   # SoftBank
+    '9432.T',   # NTT (best performer: 94.1% WR, 4.89 PF)
+    '6861.T',   # Keyence
+    '8306.T',   # Mitsubishi UFJ
+    # Hong Kong (HKEX) - 3 symbols
+    '1810.HK',  # Xiaomi
+    '1211.HK',  # BYD
+    '3690.HK',  # Meituan
+}
+
+# Asian market hours in ET (decimal format, handles overnight trading)
+# Note: These markets trade during US night, crossing midnight
+ASIAN_MARKET_HOURS = {
+    # Singapore: 20:00-04:00 ET (safe window 20:30-03:30)
+    'D05.SI': {'open': 20.0, 'close': 4.0, 'safe_open': 20.5, 'safe_close': 3.5, 'market': 'SGX'},
+    'U11.SI': {'open': 20.0, 'close': 4.0, 'safe_open': 20.5, 'safe_close': 3.5, 'market': 'SGX'},
+    'O39.SI': {'open': 20.0, 'close': 4.0, 'safe_open': 20.5, 'safe_close': 3.5, 'market': 'SGX'},
+    # India: 22:45-05:00 ET (safe window 23:15-04:30)
+    'TCS.NS': {'open': 22.75, 'close': 5.0, 'safe_open': 23.25, 'safe_close': 4.5, 'market': 'NSE'},
+    # Japan: 19:00-01:00 ET (safe window 19:30-00:30, lunch 21:30-22:30)
+    '9984.T': {'open': 19.0, 'close': 1.0, 'safe_open': 19.5, 'safe_close': 0.5, 'market': 'TSE', 'lunch_start': 21.5, 'lunch_end': 22.5},
+    '9432.T': {'open': 19.0, 'close': 1.0, 'safe_open': 19.5, 'safe_close': 0.5, 'market': 'TSE', 'lunch_start': 21.5, 'lunch_end': 22.5},
+    '6861.T': {'open': 19.0, 'close': 1.0, 'safe_open': 19.5, 'safe_close': 0.5, 'market': 'TSE', 'lunch_start': 21.5, 'lunch_end': 22.5},
+    '8306.T': {'open': 19.0, 'close': 1.0, 'safe_open': 19.5, 'safe_close': 0.5, 'market': 'TSE', 'lunch_start': 21.5, 'lunch_end': 22.5},
+    # Hong Kong: 21:30-04:00 ET (safe window 22:00-03:30, lunch 00:00-01:00)
+    '1810.HK': {'open': 21.5, 'close': 4.0, 'safe_open': 22.0, 'safe_close': 3.5, 'market': 'HKEX', 'lunch_start': 0.0, 'lunch_end': 1.0},
+    '1211.HK': {'open': 21.5, 'close': 4.0, 'safe_open': 22.0, 'safe_close': 3.5, 'market': 'HKEX', 'lunch_start': 0.0, 'lunch_end': 1.0},
+    '3690.HK': {'open': 21.5, 'close': 4.0, 'safe_open': 22.0, 'safe_close': 3.5, 'market': 'HKEX', 'lunch_start': 0.0, 'lunch_end': 1.0},
+}
+
+# Max Asian positions (separate limit)
+MAX_ASIAN_POSITIONS = 3
+
+# Emerging market ADRs (use 1H timeframe) - Trade during US hours
+EMERGING_SYMBOLS = {
+    'VALE',  # Vale (Brazil iron ore) - 78.1% WR, 1.52 PF
+}
+
+# Max Emerging positions (separate limit)
+MAX_EMERGING_POSITIONS = 1
 
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
@@ -706,6 +760,7 @@ class OpenPosition:
     memory_trade_id: int = None  # For linking to memory system
     atr: float = 0.0  # ATR at entry for dynamic trailing stop
     atr_multiplier: float = 1.5  # Trailing distance = ATR * multiplier
+    entry_commission: float = 0.0  # Commission paid at entry (for real breakeven calc)
     # Tracking fields
     signal_quality: str = "UNKNOWN"  # EXCELLENT, GOOD, FAIR, POOR
     signal_score: float = 0.0  # Original signal score
@@ -878,6 +933,12 @@ class PaperTraderV2:
                 # 4H European stocks
                 for s in data.get('validated_europe_4h', []):
                     symbols[s] = '4h'
+                # 1H Asian stocks
+                for s in data.get('validated_asia_1h', []):
+                    symbols[s] = '1h'
+                # 1H Emerging market ADRs
+                for s in data.get('validated_emerging_1h', []):
+                    symbols[s] = '1h'
                 # Also check 'all' profile which includes crypto
                 for s in data.get('all', []):
                     if s.endswith('-USD') and s not in symbols:
@@ -918,6 +979,8 @@ class PaperTraderV2:
                     current_price=pos_data.get('current_price', pos_data['entry_price']),
                     highest_price=pos_data.get('current_price', pos_data['entry_price']),
                     lowest_price=pos_data.get('current_price', pos_data['entry_price']),
+                    entry_commission=pos_data.get('entry_commission', 0.0),
+                    at_breakeven=pos_data.get('at_breakeven', False),
                 )
                 self.positions[pos_data['symbol']] = position
 
@@ -958,6 +1021,9 @@ class PaperTraderV2:
         # European stocks use 4H timeframe
         if self._is_european(symbol):
             return '4h'
+        # Asian stocks use 1H timeframe
+        if self._is_asian(symbol):
+            return '1h'
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
 
     def _is_european_market_open(self) -> bool:
@@ -983,6 +1049,236 @@ class PaperTraderV2:
             hour = datetime.now().hour
             # Assume local time is close to ET, be permissive
             return 3 <= hour <= 12
+
+    def _should_close_european_positions(self) -> bool:
+        """
+        Check if it's time to close European positions before market close.
+        Returns True if time is between 10:50 and 11:00 ET (10 min window before close).
+        """
+        try:
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            time_decimal = now_et.hour + now_et.minute / 60
+            # Close EU positions between 10:50 and 11:00 ET
+            return 10.833 <= time_decimal <= 11.0  # 10:50 to 11:00
+        except Exception:
+            return False
+
+    def _can_open_european_position(self) -> Tuple[bool, str]:
+        """
+        Check if we can open new European positions.
+        Don't open after 10:30 ET (30 min before close).
+        """
+        try:
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            time_decimal = now_et.hour + now_et.minute / 60
+
+            # EU market hours: 3:30 to 11:00 ET
+            if time_decimal < 3.5:
+                return False, "EU market not open yet (opens 3:30 ET)"
+            elif time_decimal > 10.5:  # After 10:30 ET
+                return False, "EU market closing soon (no new entries after 10:30 ET)"
+            elif time_decimal > 11.0:
+                return False, "EU market closed"
+            return True, "OK"
+        except Exception:
+            return True, "OK"
+
+    def close_european_positions_before_close(self) -> int:
+        """
+        Close all European positions before market close (called at ~10:50 ET).
+        Returns number of positions closed.
+        """
+        if not self._should_close_european_positions():
+            return 0
+
+        closed = 0
+        eu_positions = [s for s in self.positions.keys() if self._is_european(s)]
+
+        for symbol in eu_positions:
+            logger.info(f"Closing {symbol} before EU market close")
+            trade = self.exit_position(symbol, "EU_MARKET_CLOSE")
+            if trade:
+                closed += 1
+                logger.info(f"Closed {symbol}: P&L ${trade.pnl:+.2f}")
+
+        if closed > 0:
+            logger.info(f"Closed {closed} EU positions before market close")
+
+        return closed
+
+    # ===================== ASIAN MARKET METHODS =====================
+
+    def _is_asian(self, symbol: str) -> bool:
+        """Check if symbol is an Asian stock."""
+        return symbol in ASIAN_SYMBOLS
+
+    def _is_emerging(self, symbol: str) -> bool:
+        """Check if symbol is an emerging market ADR."""
+        return symbol in EMERGING_SYMBOLS
+
+    def _is_in_time_range_overnight(self, time_decimal: float, open_time: float, close_time: float) -> bool:
+        """
+        Check if time is within range, handling overnight sessions (crossing midnight).
+        For example: open=20.0, close=4.0 means 20:00 to 04:00 next day.
+        """
+        if open_time < close_time:
+            # Normal range (e.g., 9:30 to 16:00)
+            return open_time <= time_decimal <= close_time
+        else:
+            # Overnight range (e.g., 20:00 to 04:00)
+            return time_decimal >= open_time or time_decimal <= close_time
+
+    def _is_asian_market_open(self, symbol: str) -> bool:
+        """
+        Check if the specific Asian market is open for this symbol.
+        Handles overnight trading hours.
+        """
+        if symbol not in ASIAN_MARKET_HOURS:
+            return False
+
+        try:
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            time_decimal = now_et.hour + now_et.minute / 60
+
+            hours = ASIAN_MARKET_HOURS[symbol]
+            safe_open = hours['safe_open']
+            safe_close = hours['safe_close']
+
+            # Check if in safe trading window
+            in_window = self._is_in_time_range_overnight(time_decimal, safe_open, safe_close)
+
+            # Check lunch break for Japan (21:30-22:30 ET) and Hong Kong (00:00-01:00 ET)
+            if 'lunch_start' in hours:
+                lunch_start = hours['lunch_start']
+                lunch_end = hours['lunch_end']
+                # Handle Hong Kong lunch (00:00-01:00) which is after midnight
+                if lunch_start == 0.0:  # Hong Kong lunch starts at midnight
+                    if time_decimal <= lunch_end:  # 00:00-01:00
+                        return False  # During lunch break
+                elif lunch_start <= time_decimal <= lunch_end:
+                    return False  # During lunch break (Japan)
+
+            return in_window
+        except Exception:
+            return False
+
+    def _should_close_asian_position(self, symbol: str) -> bool:
+        """
+        Check if it's time to close a specific Asian position before market close.
+        Returns True if within 10 minutes of safe close time.
+        """
+        if symbol not in ASIAN_MARKET_HOURS:
+            return False
+
+        try:
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            time_decimal = now_et.hour + now_et.minute / 60
+
+            hours = ASIAN_MARKET_HOURS[symbol]
+            safe_close = hours['safe_close']
+
+            # Close window: 10 minutes before safe_close
+            close_window_start = safe_close - (10 / 60)  # 10 minutes before
+
+            # Handle overnight: if safe_close is small (e.g., 0.5 = 00:30)
+            if safe_close < 6:  # Market closes early morning
+                # After midnight
+                if time_decimal < 6:
+                    return close_window_start <= time_decimal <= safe_close
+                # Before midnight - not close time yet
+                return False
+            else:
+                return close_window_start <= time_decimal <= safe_close
+        except Exception:
+            return False
+
+    def _can_open_asian_position(self, symbol: str) -> Tuple[bool, str]:
+        """
+        Check if we can open a new position for this Asian symbol.
+        Don't open in last 30 min before market close.
+        """
+        if symbol not in ASIAN_MARKET_HOURS:
+            return False, f"{symbol} not in Asian markets"
+
+        try:
+            import pytz
+            et = pytz.timezone('US/Eastern')
+            now_et = datetime.now(et)
+            time_decimal = now_et.hour + now_et.minute / 60
+
+            hours = ASIAN_MARKET_HOURS[symbol]
+            market = hours['market']
+            safe_open = hours['safe_open']
+            safe_close = hours['safe_close']
+
+            # No entry in last 30 minutes
+            no_entry_time = safe_close - 0.5  # 30 min before close
+            if no_entry_time < 0:
+                no_entry_time += 24
+
+            # Check if market is open
+            if not self._is_asian_market_open(symbol):
+                # Determine if before or after market
+                open_time = hours['open']
+                close_time = hours['close']
+
+                # Check lunch break for Japan and Hong Kong
+                if 'lunch_start' in hours:
+                    lunch_start = hours['lunch_start']
+                    lunch_end = hours['lunch_end']
+                    # Handle Hong Kong lunch (00:00-01:00)
+                    if lunch_start == 0.0 and time_decimal <= lunch_end:
+                        return False, f"{market} lunch break (00:00-01:00 ET)"
+                    elif lunch_start > 0 and lunch_start <= time_decimal <= lunch_end:
+                        return False, f"{market} lunch break ({int(lunch_start)}:{int((lunch_start%1)*60):02d}-{int(lunch_end)}:{int((lunch_end%1)*60):02d} ET)"
+
+                return False, f"{market} market not open"
+
+            # Check if too close to market close (last 30 min)
+            # Handle overnight markets
+            if safe_close < 6:  # Closes early morning
+                if time_decimal < 6 and time_decimal >= no_entry_time:
+                    return False, f"{market} closing soon (no entries last 30 min)"
+            else:
+                if time_decimal >= no_entry_time:
+                    return False, f"{market} closing soon (no entries last 30 min)"
+
+            return True, "OK"
+        except Exception as e:
+            return False, f"Error checking {symbol}: {e}"
+
+    def close_asian_positions_before_close(self) -> int:
+        """
+        Close Asian positions before their respective markets close.
+        Each market has different close times.
+        Returns number of positions closed.
+        """
+        closed = 0
+        asian_positions = [s for s in self.positions.keys() if self._is_asian(s)]
+
+        for symbol in asian_positions:
+            if self._should_close_asian_position(symbol):
+                market = ASIAN_MARKET_HOURS.get(symbol, {}).get('market', 'ASIA')
+                logger.info(f"Closing {symbol} before {market} market close")
+                trade = self.exit_position(symbol, f"{market}_MARKET_CLOSE")
+                if trade:
+                    closed += 1
+                    logger.info(f"Closed {symbol}: P&L ${trade.pnl:+.2f}")
+
+        if closed > 0:
+            logger.info(f"Closed {closed} Asian positions before market close")
+
+        return closed
+
+    # ===================== END ASIAN MARKET METHODS =====================
 
     def _calculate_commission(self, shares: float, price: float, symbol: str = None,
                                avg_volume: float = None, atr_pct: float = None) -> float:
@@ -1137,9 +1433,27 @@ class PaperTraderV2:
             eu_positions = [s for s in self.positions if self._is_european(s)]
             if len(eu_positions) >= MAX_EUROPEAN_POSITIONS:
                 return False, f"Max European positions ({MAX_EUROPEAN_POSITIONS}) reached", None
-            # Check European market hours (3:00-11:30 ET)
-            if not self._is_european_market_open():
-                return False, "European market closed", None
+            # Check European market hours - don't enter after 10:30 ET (30 min before close)
+            can_open_eu, eu_reason = self._can_open_european_position()
+            if not can_open_eu:
+                return False, eu_reason, None
+
+        # 2c3. Check Asian position limit (separate from US stocks)
+        if self._is_asian(symbol):
+            asia_positions = [s for s in self.positions if self._is_asian(s)]
+            if len(asia_positions) >= MAX_ASIAN_POSITIONS:
+                return False, f"Max Asian positions ({MAX_ASIAN_POSITIONS}) reached", None
+            # Check Asian market hours
+            can_open_asia, asia_reason = self._can_open_asian_position(symbol)
+            if not can_open_asia:
+                return False, asia_reason, None
+
+        # 2c4. Check Emerging market position limit
+        if self._is_emerging(symbol):
+            emerging_positions = [s for s in self.positions if self._is_emerging(s)]
+            if len(emerging_positions) >= MAX_EMERGING_POSITIONS:
+                return False, f"Max Emerging positions ({MAX_EMERGING_POSITIONS}) reached", None
+            # Emerging ADRs trade during US market hours - same as US stocks
 
         # 2d. Check quantum stocks limit (highly correlated, speculative)
         if symbol in QUANTUM_STOCKS:
@@ -1325,6 +1639,7 @@ class PaperTraderV2:
             lowest_price=signal['entry_price'],   # For shorts: start tracking from entry
             atr=signal.get('atr', signal['entry_price'] * 0.02),  # Store ATR for trailing
             atr_multiplier=signal.get('atr_multiplier', 1.5),  # Multiplier based on asset type
+            entry_commission=entry_commission,  # Store for real breakeven calculation
             signal_quality=signal.get('quality', 'UNKNOWN'),  # Track signal quality
             signal_score=signal.get('score', 0.0),  # Track signal score
         )
@@ -1435,12 +1750,27 @@ class PaperTraderV2:
             if current_price <= position.target:
                 return "TARGET"
 
-        # Move to breakeven at BREAKEVEN_PCT profit (1.85% covers round-trip costs)
-        if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
-            position.stop_loss = position.entry_price
-            position.at_breakeven = True
-            print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f} (at {BREAKEVEN_PCT}% profit)")
-            self.telegram.notify_breakeven(symbol)
+        # REAL BREAKEVEN: Move stop to entry when net P&L (after commissions) >= 0
+        # This ensures we don't lose money even if stopped out at entry price
+        if not position.at_breakeven:
+            # Calculate estimated exit commission (same as entry)
+            estimated_exit_commission = self._calculate_commission(
+                position.shares, current_price, symbol
+            )
+            # Total cost = entry commission + exit commission
+            total_commission = position.entry_commission + estimated_exit_commission
+            # Real P&L = gross P&L - total commissions
+            trade_value = position.shares * position.entry_price
+            real_pnl = position.unrealized_pnl - estimated_exit_commission
+            real_pnl_pct = (real_pnl / trade_value) * 100 if trade_value > 0 else 0
+
+            # Move to breakeven when real P&L >= 0 (true breakeven)
+            if real_pnl >= 0:
+                position.stop_loss = position.entry_price
+                position.at_breakeven = True
+                print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f}")
+                print(f"            Real P&L: ${real_pnl:+.2f} ({real_pnl_pct:+.2f}%) after ${total_commission:.2f} commissions")
+                self.telegram.notify_breakeven(symbol)
 
         # Trailing stop at TRAILING_ACTIVATION_PCT profit
         # Trail distance is ATR-based (adapts to symbol volatility)
@@ -1497,9 +1827,10 @@ class PaperTraderV2:
 
         # Calculate exit commission
         exit_commission = self._calculate_commission(position.shares, exit_price, symbol)
-        # Entry commission was already deducted from cash at entry, but store for record
-        entry_commission = self._calculate_commission(position.shares, position.entry_price, symbol)
-        total_commission = entry_commission + exit_commission  # For record only
+        # Use stored entry commission if available, otherwise recalculate
+        entry_commission = position.entry_commission if position.entry_commission > 0 else \
+            self._calculate_commission(position.shares, position.entry_price, symbol)
+        total_commission = entry_commission + exit_commission
 
         # Calculate gross P&L
         if position.direction == 'long':
@@ -1537,6 +1868,8 @@ class PaperTraderV2:
             exit_time=exit_time,
             exit_reason=reason,
             commission=total_commission,
+            entry_commission=entry_commission,
+            exit_commission=exit_commission,
             # Tracking fields
             signal_quality=position.signal_quality,
             signal_score=position.signal_score,
@@ -1613,16 +1946,35 @@ class PaperTraderV2:
             print(f"[SCAN] Max positions ({self.max_positions}) reached")
             return []
 
-        # Separate crypto, European, and US stocks
+        # Separate crypto, European, Asian, Emerging, and US stocks
         crypto_symbols = [s for s in self.validated_symbols if self._is_crypto(s)]
         european_symbols = [s for s in self.validated_symbols if self._is_european(s)]
+        asian_symbols = [s for s in self.validated_symbols if self._is_asian(s)]
+        emerging_symbols = [s for s in self.validated_symbols if self._is_emerging(s)]
         us_stock_symbols = [s for s in self.validated_symbols
-                           if not self._is_crypto(s) and not self._is_european(s)]
+                           if not self._is_crypto(s) and not self._is_european(s)
+                           and not self._is_asian(s) and not self._is_emerging(s)]
 
         # Count current positions by type
         crypto_count = sum(1 for s in self.positions if self._is_crypto(s))
         european_count = sum(1 for s in self.positions if self._is_european(s))
-        us_stock_count = len(self.positions) - crypto_count - european_count
+        asian_count = sum(1 for s in self.positions if self._is_asian(s))
+        emerging_count = sum(1 for s in self.positions if self._is_emerging(s))
+        us_stock_count = len(self.positions) - crypto_count - european_count - asian_count - emerging_count
+
+        # Scan Asian stocks (if their market open and slots available)
+        if asian_count < MAX_ASIAN_POSITIONS:
+            for symbol in asian_symbols:
+                if symbol in self.positions:
+                    continue
+                # Check if this specific Asian market is open
+                if not self._is_asian_market_open(symbol):
+                    continue
+                can_enter, reason, signal = self.check_entry_conditions(symbol)
+                if can_enter and signal:
+                    opportunities.append(signal)
+                    if len(opportunities) >= 2:
+                        break
 
         # Scan European stocks (if EU market open and slots available)
         if european_count < MAX_EUROPEAN_POSITIONS and self._is_european_market_open():
@@ -1645,6 +1997,16 @@ class PaperTraderV2:
                     opportunities.append(signal)
                     if len(opportunities) >= 2:
                         break
+
+        # Scan Emerging ADRs (if US market open and slots available)
+        if emerging_count < MAX_EMERGING_POSITIONS and self.calendar.is_market_open():
+            for symbol in emerging_symbols:
+                if symbol in self.positions:
+                    continue
+                can_enter, reason, signal = self.check_entry_conditions(symbol)
+                if can_enter and signal:
+                    opportunities.append(signal)
+                    break
 
         # Scan crypto (24/7, if slots available)
         if crypto_count < 3:
@@ -1801,6 +2163,12 @@ class PaperTraderV2:
         """Run one trading cycle."""
         now = datetime.now()
 
+        # Close European positions before market close (10:50-11:00 ET)
+        self.close_european_positions_before_close()
+
+        # Close Asian positions before their respective market closes
+        self.close_asian_positions_before_close()
+
         # Update positions
         self.update_all_positions()
 
@@ -1921,7 +2289,9 @@ class PaperTraderV2:
                 'pnl': pos_pnl,
                 'stop_loss': pos.stop_loss,
                 'target': pos.target,
-                'entry_time': pos.entry_time.isoformat() if pos.entry_time else None
+                'entry_time': pos.entry_time.isoformat() if pos.entry_time else None,
+                'entry_commission': pos.entry_commission,
+                'at_breakeven': pos.at_breakeven
             })
 
         # Build trades history with timestamps
@@ -1945,7 +2315,9 @@ class PaperTraderV2:
                 'exit_time': trade.exit_time.isoformat() if trade.exit_time else None,
                 'duration': duration_str,
                 'exit_reason': trade.exit_reason,
-                'commission': trade.commission
+                'commission': trade.commission,
+                'entry_commission': trade.entry_commission,
+                'exit_commission': trade.exit_commission
             })
 
         state_data = {

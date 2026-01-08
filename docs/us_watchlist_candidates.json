@@ -1,0 +1,698 @@
+{
+  "metadata": {
+    "created": "2026-01-08",
+    "purpose": "US market symbols - validated and candidates",
+    "data_source": "yfinance",
+    "note": "Includes currently validated symbols + new candidates"
+  },
+
+  "market_info": {
+    "exchange": "NYSE / NASDAQ",
+    "market_hours_cet": "15:30-22:00",
+    "market_hours_et": "09:30-16:00",
+    "currency": "USD",
+    "indices": ["^GSPC", "^DJI", "^IXIC", "^RUT"],
+    "interval": "5m"
+  },
+
+  "currently_validated": {
+    "description": "Símbolos YA validados en tu proyecto (de CLAUDE.md)",
+    "stocks_5m": [
+      "IONQ", "RGTI", "QBTS", "ARQQ", "QUBT",
+      "SOUN", "KULR", "LCID", "MSTR", "COIN",
+      "HOOD", "AFRM", "UPST", "SMCI", "AMD", "NVDA"
+    ],
+    "crypto_4h": [
+      "BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD",
+      "XRP-USD", "ADA-USD", "AVAX-USD", "LINK-USD",
+      "DOT-USD", "MATIC-USD", "ATOM-USD", "UNI-USD",
+      "LTC-USD", "BCH-USD", "NEAR-USD", "FTM-USD"
+    ]
+  },
+
+  "mega_caps": {
+    "description": "Magnificent 7 + otros mega caps >$500B",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "AAPL",
+        "name": "Apple",
+        "sector": "Tech",
+        "market_cap": "3T+",
+        "notes": "Most liquid US stock"
+      },
+      {
+        "symbol": "MSFT",
+        "name": "Microsoft",
+        "sector": "Tech",
+        "market_cap": "3T+",
+        "notes": "Cloud + AI leader"
+      },
+      {
+        "symbol": "GOOGL",
+        "name": "Alphabet",
+        "sector": "Tech",
+        "market_cap": "2T+",
+        "notes": "Search + Cloud"
+      },
+      {
+        "symbol": "AMZN",
+        "name": "Amazon",
+        "sector": "Tech/Retail",
+        "market_cap": "2T+",
+        "notes": "E-commerce + AWS"
+      },
+      {
+        "symbol": "NVDA",
+        "name": "NVIDIA",
+        "sector": "Semiconductors",
+        "market_cap": "3T+",
+        "validated": true,
+        "notes": "AI chips king, VERY volatile"
+      },
+      {
+        "symbol": "META",
+        "name": "Meta",
+        "sector": "Tech",
+        "market_cap": "1.5T+",
+        "notes": "Social + AI"
+      },
+      {
+        "symbol": "TSLA",
+        "name": "Tesla",
+        "sector": "EV/Auto",
+        "market_cap": "1T+",
+        "notes": "EV leader, EXTREME volatility"
+      },
+      {
+        "symbol": "BRK-B",
+        "name": "Berkshire Hathaway",
+        "sector": "Conglomerate",
+        "market_cap": "900B+",
+        "notes": "Buffett, less volatile"
+      }
+    ]
+  },
+
+  "semiconductors": {
+    "description": "Chip stocks - high volatility, cyclical",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "NVDA",
+        "name": "NVIDIA",
+        "validated": true,
+        "notes": "AI chips, very liquid"
+      },
+      {
+        "symbol": "AMD",
+        "name": "AMD",
+        "validated": true,
+        "notes": "CPU/GPU competitor"
+      },
+      {
+        "symbol": "SMCI",
+        "name": "Super Micro Computer",
+        "validated": true,
+        "notes": "AI servers, EXTREME volatility"
+      },
+      {
+        "symbol": "INTC",
+        "name": "Intel",
+        "notes": "Turnaround story, volatile"
+      },
+      {
+        "symbol": "AVGO",
+        "name": "Broadcom",
+        "notes": "Diversified chips"
+      },
+      {
+        "symbol": "QCOM",
+        "name": "Qualcomm",
+        "notes": "Mobile chips"
+      },
+      {
+        "symbol": "MU",
+        "name": "Micron",
+        "notes": "Memory, cyclical"
+      },
+      {
+        "symbol": "MRVL",
+        "name": "Marvell",
+        "notes": "Data center chips"
+      },
+      {
+        "symbol": "ARM",
+        "name": "ARM Holdings",
+        "notes": "Chip architecture, volatile IPO"
+      },
+      {
+        "symbol": "AMAT",
+        "name": "Applied Materials",
+        "notes": "Chip equipment"
+      },
+      {
+        "symbol": "LRCX",
+        "name": "Lam Research",
+        "notes": "Chip equipment"
+      },
+      {
+        "symbol": "KLAC",
+        "name": "KLA Corp",
+        "notes": "Chip equipment"
+      }
+    ],
+    "sector_limit": 3,
+    "correlation_warning": "All highly correlated to AI/chip cycle"
+  },
+
+  "quantum_computing": {
+    "description": "Quantum stocks - EXTREME volatility, speculative",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "IONQ",
+        "name": "IonQ",
+        "validated": true,
+        "notes": "Pure play quantum"
+      },
+      {
+        "symbol": "RGTI",
+        "name": "Rigetti Computing",
+        "validated": true,
+        "notes": "Quantum hardware"
+      },
+      {
+        "symbol": "QBTS",
+        "name": "D-Wave Quantum",
+        "validated": true,
+        "notes": "Quantum annealing"
+      },
+      {
+        "symbol": "ARQQ",
+        "name": "Arqit Quantum",
+        "validated": true,
+        "notes": "Quantum encryption"
+      },
+      {
+        "symbol": "QUBT",
+        "name": "Quantum Computing Inc",
+        "validated": true,
+        "notes": "Quantum software"
+      }
+    ],
+    "sector_limit": 2,
+    "correlation_warning": "ALL move together - treat as ONE position"
+  },
+
+  "ai_software": {
+    "description": "AI/ML software and platforms",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "PLTR",
+        "name": "Palantir",
+        "notes": "AI/Data analytics, volatile"
+      },
+      {
+        "symbol": "AI",
+        "name": "C3.ai",
+        "notes": "Enterprise AI, very volatile"
+      },
+      {
+        "symbol": "SOUN",
+        "name": "SoundHound AI",
+        "validated": true,
+        "notes": "Voice AI"
+      },
+      {
+        "symbol": "BBAI",
+        "name": "BigBear.ai",
+        "notes": "Defense AI"
+      },
+      {
+        "symbol": "PATH",
+        "name": "UiPath",
+        "notes": "RPA automation"
+      },
+      {
+        "symbol": "SNOW",
+        "name": "Snowflake",
+        "notes": "Data cloud"
+      },
+      {
+        "symbol": "DDOG",
+        "name": "Datadog",
+        "notes": "Observability"
+      },
+      {
+        "symbol": "MDB",
+        "name": "MongoDB",
+        "notes": "Database"
+      },
+      {
+        "symbol": "CRWD",
+        "name": "CrowdStrike",
+        "notes": "Cybersecurity + AI"
+      }
+    ],
+    "sector_limit": 2
+  },
+
+  "fintech": {
+    "description": "Financial technology - crypto exposure",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "COIN",
+        "name": "Coinbase",
+        "validated": true,
+        "notes": "Crypto exchange, follows BTC"
+      },
+      {
+        "symbol": "MSTR",
+        "name": "MicroStrategy",
+        "validated": true,
+        "notes": "BTC proxy, EXTREME volatility"
+      },
+      {
+        "symbol": "HOOD",
+        "name": "Robinhood",
+        "validated": true,
+        "notes": "Retail trading"
+      },
+      {
+        "symbol": "AFRM",
+        "name": "Affirm",
+        "validated": true,
+        "notes": "BNPL, volatile"
+      },
+      {
+        "symbol": "UPST",
+        "name": "Upstart",
+        "validated": true,
+        "notes": "AI lending, VERY volatile"
+      },
+      {
+        "symbol": "SQ",
+        "name": "Block (Square)",
+        "notes": "Payments + BTC"
+      },
+      {
+        "symbol": "PYPL",
+        "name": "PayPal",
+        "notes": "Payments"
+      },
+      {
+        "symbol": "SOFI",
+        "name": "SoFi",
+        "notes": "Digital bank"
+      },
+      {
+        "symbol": "NU",
+        "name": "Nu Holdings",
+        "notes": "Brazilian fintech"
+      }
+    ],
+    "sector_limit": 2,
+    "correlation_warning": "COIN, MSTR highly correlated to BTC"
+  },
+
+  "ev_clean_energy": {
+    "description": "Electric vehicles and clean energy",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "TSLA",
+        "name": "Tesla",
+        "notes": "EV leader, mega volatile"
+      },
+      {
+        "symbol": "LCID",
+        "name": "Lucid Motors",
+        "validated": true,
+        "notes": "Luxury EV"
+      },
+      {
+        "symbol": "RIVN",
+        "name": "Rivian",
+        "notes": "EV trucks"
+      },
+      {
+        "symbol": "NIO",
+        "name": "NIO",
+        "notes": "Chinese EV (ADR)"
+      },
+      {
+        "symbol": "XPEV",
+        "name": "XPeng",
+        "notes": "Chinese EV (ADR)"
+      },
+      {
+        "symbol": "LI",
+        "name": "Li Auto",
+        "notes": "Chinese EV (ADR)"
+      },
+      {
+        "symbol": "PLUG",
+        "name": "Plug Power",
+        "notes": "Hydrogen, speculative"
+      },
+      {
+        "symbol": "FSLR",
+        "name": "First Solar",
+        "notes": "Solar panels"
+      },
+      {
+        "symbol": "ENPH",
+        "name": "Enphase",
+        "notes": "Solar inverters"
+      },
+      {
+        "symbol": "SEDG",
+        "name": "SolarEdge",
+        "notes": "Solar tech"
+      }
+    ],
+    "sector_limit": 2,
+    "correlation_warning": "EV stocks move together"
+  },
+
+  "btc_miners": {
+    "description": "Bitcoin miners - follow BTC with leverage",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "MARA",
+        "name": "Marathon Digital",
+        "notes": "Largest BTC miner"
+      },
+      {
+        "symbol": "RIOT",
+        "name": "Riot Platforms",
+        "notes": "BTC miner"
+      },
+      {
+        "symbol": "CLSK",
+        "name": "CleanSpark",
+        "notes": "BTC miner"
+      },
+      {
+        "symbol": "HUT",
+        "name": "Hut 8 Mining",
+        "notes": "Canadian miner"
+      },
+      {
+        "symbol": "BITF",
+        "name": "Bitfarms",
+        "notes": "BTC miner"
+      },
+      {
+        "symbol": "CIFR",
+        "name": "Cipher Mining",
+        "notes": "BTC miner"
+      }
+    ],
+    "sector_limit": 2,
+    "correlation_warning": "ALL follow BTC with 2-3x beta"
+  },
+
+  "leveraged_etfs": {
+    "description": "Leveraged ETFs - for experienced traders ONLY",
+    "interval": "5m",
+    "warning": "DECAY RISK - not for holding overnight!",
+    "candidates": [
+      {
+        "symbol": "TQQQ",
+        "name": "3x NASDAQ",
+        "leverage": "3x",
+        "notes": "Most liquid leveraged ETF"
+      },
+      {
+        "symbol": "SQQQ",
+        "name": "-3x NASDAQ",
+        "leverage": "-3x",
+        "notes": "Short NASDAQ"
+      },
+      {
+        "symbol": "SPXL",
+        "name": "3x S&P 500",
+        "leverage": "3x",
+        "notes": "Bull S&P"
+      },
+      {
+        "symbol": "SPXS",
+        "name": "-3x S&P 500",
+        "leverage": "-3x",
+        "notes": "Bear S&P"
+      },
+      {
+        "symbol": "SOXL",
+        "name": "3x Semiconductors",
+        "leverage": "3x",
+        "notes": "Bull chips"
+      },
+      {
+        "symbol": "SOXS",
+        "name": "-3x Semiconductors",
+        "leverage": "-3x",
+        "notes": "Bear chips"
+      },
+      {
+        "symbol": "UVXY",
+        "name": "1.5x VIX",
+        "leverage": "1.5x",
+        "notes": "Volatility play"
+      },
+      {
+        "symbol": "LABU",
+        "name": "3x Biotech",
+        "leverage": "3x",
+        "notes": "Bull biotech"
+      },
+      {
+        "symbol": "FNGU",
+        "name": "3x FANG+",
+        "leverage": "3x",
+        "notes": "Bull mega tech"
+      },
+      {
+        "symbol": "BITX",
+        "name": "2x Bitcoin",
+        "leverage": "2x",
+        "notes": "Leveraged BTC"
+      }
+    ],
+    "sector_limit": 1,
+    "atr_multiplier": 2.5,
+    "warning_repeated": "THESE DECAY - intraday only!"
+  },
+
+  "biotech_pharma": {
+    "description": "Biotechnology and pharmaceuticals",
+    "interval": "5m",
+    "candidates": [
+      {
+        "symbol": "MRNA",
+        "name": "Moderna",
+        "notes": "mRNA vaccines, volatile"
+      },
+      {
+        "symbol": "BNTX",
+        "name": "BioNTech",
+        "notes": "mRNA, German ADR"
+      },
+      {
+        "symbol": "VRTX",
+        "name": "Vertex Pharma",
+        "notes": "CF drugs"
+      },
+      {
+        "symbol": "REGN",
+        "name": "Regeneron",
+        "notes": "Biotech"
+      },
+      {
+        "symbol": "GILD",
+        "name": "Gilead",
+        "notes": "HIV drugs"
+      },
+      {
+        "symbol": "BIIB",
+        "name": "Biogen",
+        "notes": "Neuro drugs"
+      },
+      {
+        "symbol": "AMGN",
+        "name": "Amgen",
+        "notes": "Large biotech"
+      }
+    ],
+    "sector_limit": 2,
+    "correlation_warning": "FDA binary events = gaps"
+  },
+
+  "traditional_sectors": {
+    "banks": {
+      "candidates": [
+        {"symbol": "JPM", "name": "JPMorgan", "notes": "Largest US bank"},
+        {"symbol": "BAC", "name": "Bank of America", "notes": "Consumer bank"},
+        {"symbol": "WFC", "name": "Wells Fargo", "notes": "Regional focus"},
+        {"symbol": "GS", "name": "Goldman Sachs", "notes": "Investment bank"},
+        {"symbol": "MS", "name": "Morgan Stanley", "notes": "Wealth mgmt"},
+        {"symbol": "C", "name": "Citigroup", "notes": "Global bank"}
+      ],
+      "sector_limit": 2
+    },
+    "energy": {
+      "candidates": [
+        {"symbol": "XOM", "name": "Exxon Mobil", "notes": "Oil major"},
+        {"symbol": "CVX", "name": "Chevron", "notes": "Oil major"},
+        {"symbol": "COP", "name": "ConocoPhillips", "notes": "E&P"},
+        {"symbol": "SLB", "name": "Schlumberger", "notes": "Oil services"},
+        {"symbol": "OXY", "name": "Occidental", "notes": "Buffett owns"},
+        {"symbol": "DVN", "name": "Devon Energy", "notes": "Shale"}
+      ],
+      "sector_limit": 2
+    },
+    "defense": {
+      "candidates": [
+        {"symbol": "LMT", "name": "Lockheed Martin", "notes": "F-35"},
+        {"symbol": "RTX", "name": "RTX (Raytheon)", "notes": "Missiles"},
+        {"symbol": "NOC", "name": "Northrop Grumman", "notes": "B-21"},
+        {"symbol": "GD", "name": "General Dynamics", "notes": "Tanks, subs"},
+        {"symbol": "BA", "name": "Boeing", "notes": "Also commercial"}
+      ],
+      "sector_limit": 2
+    },
+    "retail": {
+      "candidates": [
+        {"symbol": "WMT", "name": "Walmart", "notes": "Largest retailer"},
+        {"symbol": "COST", "name": "Costco", "notes": "Membership"},
+        {"symbol": "TGT", "name": "Target", "notes": "Consumer"},
+        {"symbol": "HD", "name": "Home Depot", "notes": "Home improvement"},
+        {"symbol": "LOW", "name": "Lowe's", "notes": "Home improvement"}
+      ],
+      "sector_limit": 2
+    },
+    "healthcare": {
+      "candidates": [
+        {"symbol": "UNH", "name": "UnitedHealth", "notes": "Health insurance"},
+        {"symbol": "JNJ", "name": "Johnson & Johnson", "notes": "Pharma + consumer"},
+        {"symbol": "PFE", "name": "Pfizer", "notes": "Big pharma"},
+        {"symbol": "ABBV", "name": "AbbVie", "notes": "Humira"},
+        {"symbol": "LLY", "name": "Eli Lilly", "notes": "Diabetes, weight loss"},
+        {"symbol": "MRK", "name": "Merck", "notes": "Keytruda"}
+      ],
+      "sector_limit": 2
+    }
+  },
+
+  "crypto": {
+    "description": "Cryptocurrencies via yfinance",
+    "interval": "4H",
+    "note": "24/7 trading",
+    "validated": [
+      "BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD",
+      "XRP-USD", "ADA-USD", "AVAX-USD", "LINK-USD",
+      "DOT-USD", "MATIC-USD", "ATOM-USD", "UNI-USD",
+      "LTC-USD", "BCH-USD", "NEAR-USD", "FTM-USD"
+    ],
+    "additional_candidates": [
+      {"symbol": "BNB-USD", "name": "Binance Coin"},
+      {"symbol": "TON-USD", "name": "Toncoin"},
+      {"symbol": "TRX-USD", "name": "TRON"},
+      {"symbol": "SHIB-USD", "name": "Shiba Inu"},
+      {"symbol": "APT-USD", "name": "Aptos"},
+      {"symbol": "SUI-USD", "name": "Sui"},
+      {"symbol": "INJ-USD", "name": "Injective"},
+      {"symbol": "SEI-USD", "name": "Sei"},
+      {"symbol": "OP-USD", "name": "Optimism"},
+      {"symbol": "ARB-USD", "name": "Arbitrum"},
+      {"symbol": "RNDR-USD", "name": "Render"},
+      {"symbol": "FET-USD", "name": "Fetch.ai"},
+      {"symbol": "AGIX-USD", "name": "SingularityNET"},
+      {"symbol": "WLD-USD", "name": "Worldcoin"}
+    ],
+    "sector_limit": 4,
+    "correlation_warning": "All follow BTC"
+  },
+
+  "indices_and_futures": {
+    "indices": [
+      {"symbol": "^GSPC", "name": "S&P 500"},
+      {"symbol": "^DJI", "name": "Dow Jones"},
+      {"symbol": "^IXIC", "name": "NASDAQ Composite"},
+      {"symbol": "^NDX", "name": "NASDAQ 100"},
+      {"symbol": "^RUT", "name": "Russell 2000"},
+      {"symbol": "^VIX", "name": "VIX Volatility"}
+    ],
+    "futures": [
+      {"symbol": "ES=F", "name": "E-mini S&P 500"},
+      {"symbol": "NQ=F", "name": "E-mini NASDAQ"},
+      {"symbol": "YM=F", "name": "E-mini Dow"},
+      {"symbol": "RTY=F", "name": "E-mini Russell"},
+      {"symbol": "CL=F", "name": "Crude Oil"},
+      {"symbol": "GC=F", "name": "Gold"},
+      {"symbol": "SI=F", "name": "Silver"}
+    ]
+  },
+
+  "recommended_batches": {
+    "high_volatility_trading": {
+      "description": "For active day trading - highest volatility",
+      "symbols": [
+        "NVDA", "TSLA", "AMD", "SMCI", "MSTR",
+        "COIN", "IONQ", "SOUN", "UPST", "PLTR"
+      ]
+    },
+    "mega_cap_safe": {
+      "description": "Less volatile, high liquidity",
+      "symbols": [
+        "AAPL", "MSFT", "GOOGL", "AMZN", "META",
+        "JPM", "UNH", "JNJ", "WMT", "COST"
+      ]
+    },
+    "speculative_moon": {
+      "description": "High risk / high reward",
+      "symbols": [
+        "IONQ", "RGTI", "QBTS", "SMCI", "MSTR",
+        "COIN", "RIVN", "AI", "PLTR", "MARA"
+      ]
+    },
+    "balanced_portfolio": {
+      "description": "Mix of sectors",
+      "symbols": [
+        "NVDA", "AAPL", "JPM", "UNH", "XOM",
+        "COST", "LMT", "COIN", "MSFT", "AMZN"
+      ]
+    }
+  },
+
+  "sector_limits_summary": {
+    "quantum": {"symbols": "IONQ, RGTI, QBTS, ARQQ, QUBT", "max": 2},
+    "semiconductors": {"symbols": "NVDA, AMD, SMCI, INTC, AVGO, etc.", "max": 3},
+    "fintech_crypto": {"symbols": "COIN, MSTR, HOOD, AFRM, etc.", "max": 2},
+    "btc_miners": {"symbols": "MARA, RIOT, CLSK, etc.", "max": 2},
+    "ev": {"symbols": "TSLA, LCID, RIVN, NIO, etc.", "max": 2},
+    "leveraged": {"symbols": "TQQQ, SOXL, etc.", "max": 1},
+    "banks": {"symbols": "JPM, BAC, GS, etc.", "max": 2},
+    "energy": {"symbols": "XOM, CVX, etc.", "max": 2}
+  },
+
+  "validation_commands": {
+    "validated_stocks": "python validation/walk_forward_validate.py IONQ RGTI QBTS SOUN MSTR COIN SMCI AMD NVDA --interval 5m",
+    "mega_caps": "python validation/walk_forward_validate.py AAPL MSFT GOOGL AMZN META TSLA --interval 5m",
+    "high_vol": "python validation/walk_forward_validate.py NVDA TSLA AMD SMCI MSTR COIN PLTR --interval 5m",
+    "new_candidates": "python validation/walk_forward_validate.py PLTR AI ARM SOFI MRNA --interval 5m --save",
+    "crypto": "python validation/walk_forward_validate.py BTC-USD ETH-USD SOL-USD --interval 4h"
+  },
+
+  "trading_hours_notes": {
+    "regular": "09:30-16:00 ET = 15:30-22:00 CET",
+    "pre_market": "04:00-09:30 ET = 10:00-15:30 CET",
+    "after_hours": "16:00-20:00 ET = 22:00-02:00 CET",
+    "avoid_times_et": ["09:30-10:00", "15:45-16:00"],
+    "best_times_et": ["10:00-11:30", "14:00-15:30"]
+  }
+}

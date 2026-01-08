@@ -622,7 +622,8 @@ class PaperPortfolio:
         prices: Dict[str, float],
         trailing_pct: float = 0.03,  # 3% trailing stop
         activation_pct: float = 0.02,  # Activate trailing at 2% profit
-        breakeven_pct: float = 0.015  # Move to breakeven at 1.5% profit
+        breakeven_pct: float = 0.015,  # Move to breakeven at 1.5% profit
+        pending_signals: List[Dict] = None  # Signals to check before closing
     ) -> tuple[List[tuple], List[Dict]]:
         """
         Update current prices for open positions and check stops/targets.
@@ -637,7 +638,10 @@ class PaperPortfolio:
         2. Trailing: At 2% profit, stop trails 3% from high/low
         3. Hard stops: Original stop loss always enforced
         4. Targets: Take profit at target price
+        5. Signal check: Don't close if there's a signal to reopen same direction
         """
+        if pending_signals is None:
+            pending_signals = []
         positions = self.get_open_positions()
         closed_positions = []
         alerts = []
@@ -702,6 +706,20 @@ class PaperPortfolio:
 
                 # Check exits
                 if current_price <= trailing_stop:
+                    # Check if there's a pending signal to reopen in same direction
+                    has_same_signal = any(
+                        s.get('symbol') == pos.symbol and 'LONG' in s.get('direction', '')
+                        for s in pending_signals
+                    )
+                    if has_same_signal and trailing_active:
+                        # Skip closing - there's a signal to reopen immediately
+                        # This avoids paying double commissions
+                        alerts.append({
+                            'type': 'SKIP_CLOSE_SAME_SIGNAL',
+                            'symbol': pos.symbol,
+                            'message': f'Skipped trailing stop - LONG signal pending',
+                        })
+                        continue
                     reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
                     pnl = self.close_position(pos.id, current_price, reason=reason)
                     closed_positions.append((pos, reason.upper(), pnl))
@@ -765,6 +783,20 @@ class PaperPortfolio:
 
                 # Check exits
                 if current_price >= trailing_stop:
+                    # Check if there's a pending signal to reopen in same direction
+                    has_same_signal = any(
+                        s.get('symbol') == pos.symbol and 'SHORT' in s.get('direction', '')
+                        for s in pending_signals
+                    )
+                    if has_same_signal and trailing_active:
+                        # Skip closing - there's a signal to reopen immediately
+                        # This avoids paying double commissions
+                        alerts.append({
+                            'type': 'SKIP_CLOSE_SAME_SIGNAL',
+                            'symbol': pos.symbol,
+                            'message': f'Skipped trailing stop - SHORT signal pending',
+                        })
+                        continue
                     reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
                     pnl = self.close_position(pos.id, current_price, reason=reason)
                     closed_positions.append((pos, reason.upper(), pnl))

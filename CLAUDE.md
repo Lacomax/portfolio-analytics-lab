@@ -114,7 +114,7 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 - **Slippage**: Dynamic 0.01-1.00% (based on volume and ATR volatility)
 - **Total estimated**: 0.15-1.50% per round-trip trade (depends on liquidity)
 
-## Validated Symbols (46 Total)
+## Validated Symbols (57 Total)
 
 **US Stocks (5m interval)**: 16 symbols with 55-68% win rate
 - Quantum: IONQ, RGTI, QBTS, ARQQ, QUBT
@@ -132,6 +132,12 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 - Germany: RWE.DE
 - Italy: ENEL.MI (75% WR), UCG.MI
 
+**Asian Stocks (1H interval)**: 11 symbols with 63-94% win rate
+- Japan (4): 9432.T (NTT, 94.1% WR!), 9984.T, 6861.T, 8306.T
+- Singapore (3): D05.SI, U11.SI (90% WR), O39.SI
+- Hong Kong (3): 1810.HK, 1211.HK, 3690.HK
+- India (1): TCS.NS (78.6% WR)
+
 ## European Market Hours
 
 | Exchange | Local Hours | ET Hours | Symbols |
@@ -143,10 +149,21 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 | Borsa (Milan) | 09:00-17:30 | 03:00-11:30 | ENEL.MI, UCG.MI |
 
 **Trading Schedule (24h coverage)**:
-- 00:00-03:00 ET: Crypto (4H)
+- 00:00-03:00 ET: Crypto (4H) + Asia (1H)
 - 03:00-09:30 ET: Europe (4H)
 - 09:30-16:00 ET: US Stocks (5m)
-- 16:00-00:00 ET: Crypto (4H)
+- 16:00-00:00 ET: Crypto (4H) + Asia (1H)
+
+## Asian Market Hours
+
+| Exchange | Local Hours | ET Hours | Symbols | Note |
+|----------|-------------|----------|---------|------|
+| TSE (Japan) | 09:00-15:00 JST | 19:00-01:00 | 9432.T, 9984.T, 6861.T, 8306.T | Lunch: 21:30-22:30 ET |
+| SGX (Singapore) | 09:00-17:00 SGT | 20:00-04:00 | D05.SI, U11.SI, O39.SI | Safe: 20:30-03:30 ET |
+| HKEX (Hong Kong) | 09:30-16:00 HKT | 21:30-04:00 | 1810.HK, 1211.HK, 3690.HK | Lunch: 00:00-01:00 ET |
+| NSE (India) | 09:15-15:30 IST | 22:45-05:00 | TCS.NS | Safe: 23:15-04:30 ET |
+
+**CRITICAL**: Asian markets trade during US NIGHT. Max 3 Asian positions.
 
 ## European Trading Rules
 
@@ -168,6 +185,34 @@ python analysis/european_market_analysis.py --all --save            # Full EU an
 | ENEL.MI | Enel | 75.0% | 2.14 | Utilities |
 | RR.L | Rolls-Royce | 66.7% | 2.10 | Aerospace |
 | SAN.MC | Santander | 57.1% | 1.56 | Banking |
+
+## Asian Trading Rules
+
+**CRITICAL**: Asian stocks use 1H timeframe. Markets trade during US night (19:00-05:00 ET).
+
+**Position Limits**:
+- Max 3 Asian positions
+- Auto-close 10 min before each market closes
+- Max 2 per sector (e.g., max 2 Singapore banks)
+
+**Top Asian Performers (by profit factor)**:
+| Symbol | Name | WR | PF | Market | Hours ET |
+|--------|------|-----|-----|--------|----------|
+| 9432.T | NTT | **94.1%** | **4.89** | TSE | 19:00-01:00 |
+| U11.SI | UOB | **90.0%** | **2.51** | SGX | 20:00-04:00 |
+| O39.SI | OCBC Bank | 88.9% | 1.46 | SGX | 20:00-04:00 |
+| D05.SI | DBS Bank | 88.2% | 1.70 | SGX | 20:00-04:00 |
+| TCS.NS | TCS | 78.6% | 1.20 | NSE | 22:45-05:00 |
+| 1810.HK | Xiaomi | 64.0% | 1.72 | HKEX | 21:30-04:00 |
+| 1211.HK | BYD | 66.7% | 1.70 | HKEX | 21:30-04:00 |
+| 9984.T | SoftBank | 67.5% | 1.46 | TSE | 19:00-01:00 |
+| 6861.T | Keyence | 73.9% | 1.55 | TSE | 19:00-01:00 |
+| 8306.T | Mitsubishi UFJ | 76.9% | 1.29 | TSE | 19:00-01:00 |
+| 3690.HK | Meituan | 63.0% | 1.29 | HKEX | 21:30-04:00 |
+
+**Lunch Breaks**:
+- **Japan (TSE)**: 21:30-22:30 ET - No trading
+- **Hong Kong (HKEX)**: 00:00-01:00 ET - No trading
 
 ## MCP Tools (36 Total)
 
@@ -273,6 +318,11 @@ python daemon_watchdog.py --status     # Check status
 
 ## Recent Updates
 
+- **2026-01-08**: Added 11 Asian symbols (Japan, Singapore, Hong Kong, India) on 1H timeframe (63-94% WR)
+- **2026-01-08**: Real breakeven: stop moves to entry when net P&L >= $0 (after commissions)
+- **2026-01-08**: Skip close if same direction signal pending (avoids double commission)
+- **2026-01-08**: Auto-close positions 10 min before market close (EU + Asia)
+- **2026-01-08**: Added VALE (Brazil) as emerging market ADR on 1H
 - **2026-01-08**: Enhanced Telegram `/positions` display: status badges (🔒 trailing, ✅ BE, ⚡ warning), targets, EU/US split
 - **2026-01-08**: Improved daemon_watchdog: added `--start`/`--stop` for individual daemons, now manages paper_trader.py
 - **2026-01-08**: Fixed V2 realized P&L calculation (now uses trades_history)
@@ -405,17 +455,21 @@ python validation/walk_forward_validate.py --all --save
 | "Calendar filter: FOMC" | V2 no tradea en días FOMC |
 | Pocas entradas en V2 | Normal, V2 solo acepta EXCELLENT/GOOD |
 | "Max stock positions" | V1/V2 tienen límites separados (3+3) |
+| "Asian market closed" | Normal, cada mercado asiático tiene horario diferente |
+| "Skip close - signal pending" | Normal, evita doble comisión si hay señal para reabrir |
 
 ### Límites Hardcodeados (NO modificar sin backtest)
 
 | Constante | Valor | Por qué |
 |-----------|-------|---------|
-| `BREAKEVEN_PCT` | 1.85% | Cubre comisiones reales |
+| `BREAKEVEN` | Real BE | Stop a entry cuando P&L neto >= $0 (después de comisiones) |
 | `MAX_POSITIONS` | 5 | Max 3 stocks, max 3 crypto |
 | `MAX_PER_SECTOR` | 2 | Evita correlación |
 | `MAX_QUANTUM_STOCKS` | 2 | Correlación ~0.85 entre quantum stocks |
 | `MAX_LEVERAGED_ETFS` | 1 | Alto riesgo (3x apalancamiento) |
 | `MAX_EUROPEAN_POSITIONS` | 3 | Límite separado para Europa (4H) |
+| `MAX_ASIAN_POSITIONS` | 3 | Límite separado para Asia (1H) |
+| `MAX_EMERGING_POSITIONS` | 1 | Solo VALE por ahora |
 | `MIN_SCORE` | 40 | Filtro de calidad |
 
 ### Troubleshooting Rápido
