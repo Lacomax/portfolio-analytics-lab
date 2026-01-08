@@ -1377,6 +1377,9 @@ class PaperTraderV2:
             except Exception as e:
                 print(f"[Memory] Could not save decision: {e}")
 
+        # Save state immediately after entry to prevent data loss
+        self.save_state()
+
         return position
 
     def update_position(self, symbol: str, current_price: float) -> Optional[str]:
@@ -1589,6 +1592,9 @@ class PaperTraderV2:
                 self.memory.update_trade_outcome(position.memory_trade_id, outcome)
             except Exception as e:
                 print(f"[Memory] Could not record outcome: {e}")
+
+        # Save state immediately after exit to prevent data loss
+        self.save_state()
 
         return trade
 
