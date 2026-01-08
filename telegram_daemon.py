@@ -321,7 +321,7 @@ class TradingTelegramBot:
             await update.message.reply_text(f"Error: {e}")
 
     async def cmd_statusv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get Tradebot 2.0 status"""
+        """Get Tradebot 2.0 status - same format as V1 with regime info"""
         try:
             if not V2_AVAILABLE:
                 await update.message.reply_text("V2 modules not available")
@@ -336,59 +336,69 @@ class TradingTelegramBot:
             crypto_fg, crypto_level = alt_data.get_crypto_fear_greed()
             sentiment = alt_data.get_full_sentiment()
 
-            # Get health (mock - would need actual trade data)
-            monitor = StrategyMonitor()
-
             # Try to read v2 state file if exists
             v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+            v2_data = {}
             v2_equity = 10000.0
+            v2_cash = 10000.0
             v2_pnl = 0.0
             v2_positions = 0
             v2_trades = 0
-            v2_wr = 0.0
-
             v2_commissions = 0.0
             v2_max_dd = 0.0
+            position_details = []
 
             if v2_state_file.exists():
                 import json
                 with open(v2_state_file) as f:
                     v2_data = json.load(f)
                     v2_equity = v2_data.get('equity', 10000)
+                    v2_cash = v2_data.get('cash', 10000)
                     v2_pnl = v2_data.get('total_pnl', 0)
                     v2_positions = v2_data.get('positions', 0)
                     v2_trades = v2_data.get('total_trades', 0)
-                    v2_wr = v2_data.get('win_rate', 0)
                     v2_commissions = v2_data.get('total_commissions', 0)
                     v2_max_dd = v2_data.get('max_drawdown', 0)
+                    position_details = v2_data.get('position_details', [])
 
-            msg = "<b>TRADEBOT 2.0 STATUS</b>\n\n"
+            # Calculate unrealized P&L from positions
+            unrealized_pnl = sum(p.get('pnl', 0) for p in position_details)
+            # Realized = total - unrealized (approximation, V2 doesn't track separately yet)
+            realized_pnl = v2_pnl - unrealized_pnl
 
-            # Portfolio
-            msg += "<b>Portfolio</b>\n"
-            msg += f"  Equity: ${v2_equity:,.2f}\n"
-            msg += f"  P&L: ${v2_pnl:+,.2f}\n"
-            msg += f"  Commissions: -${v2_commissions:.2f}\n"
-            msg += f"  Max DD: {v2_max_dd:.2f}%\n"
-            msg += f"  Positions: {v2_positions}\n"
-            msg += f"  Trades: {v2_trades}\n"
-            if v2_trades > 0:
-                msg += f"  Win Rate: {v2_wr:.1f}%\n"
+            # Same format as V1
+            msg = "<b>📊 [V2] STATUS</b>\n\n"
+            msg += f"💰 Capital: ${v2_equity:,.2f}\n"
+            msg += f"💵 Cash: ${v2_cash:,.2f}\n"
+            msg += f"📈 Realized: ${realized_pnl:+,.2f}\n"
+            msg += f"📊 Unrealized: ${unrealized_pnl:+,.2f}\n"
+            msg += f"🎯 Total P&L: ${v2_pnl:+,.2f}\n"
+            msg += f"📉 Drawdown: {v2_max_dd:.2f}%\n"
+            msg += f"🔄 Trades: {v2_trades}\n"
+            msg += f"💸 Commissions: -${v2_commissions:,.2f}\n"
 
-            # Market Regime
-            msg += f"\n<b>Market Regime</b>\n"
+            # Positions with unrealized P&L (same format as V1)
+            if position_details:
+                msg += f"\n<b>📦 POSITIONS ({len(position_details)})</b>\n"
+                for pos in position_details:
+                    pnl = pos.get('pnl', 0)
+                    emoji = "🟢" if pnl >= 0 else "🔴"
+                    dir_emoji = "📈" if pos['direction'] == 'long' else "📉"
+                    msg += f"{emoji} {pos['symbol']} {dir_emoji} ${pnl:+,.2f}\n"
+
+            # Market Regime (V2 extra info)
+            msg += f"\n<b>🌍 Market Regime</b>\n"
             regime_emoji = "🟢" if regime.trend_regime.value == "BULL" else "🔴" if regime.trend_regime.value == "BEAR" else "🟡"
-            msg += f"  {regime_emoji} Trend: {regime.trend_regime.value}\n"
+            msg += f"{regime_emoji} Trend: {regime.trend_regime.value}\n"
             vol_emoji = "🟢" if regime.volatility_regime.value in ["LOW", "NORMAL"] else "🟡" if regime.volatility_regime.value == "HIGH" else "🔴"
-            msg += f"  {vol_emoji} Volatility: {regime.volatility_regime.value}\n"
-            msg += f"  VIX: {regime.vix_level:.1f}\n"
+            msg += f"{vol_emoji} Volatility: {regime.volatility_regime.value}\n"
             trade_emoji = "✅" if regime.should_trade else "❌"
-            msg += f"  {trade_emoji} Should Trade: {regime.should_trade}\n"
+            msg += f"{trade_emoji} Trade: {regime.should_trade}\n"
 
-            # Sentiment
-            msg += f"\n<b>Sentiment</b>\n"
-            msg += f"  Stock F&G: {sentiment.fear_greed_value} ({sentiment.fear_greed_label.value})\n"
-            msg += f"  Crypto F&G: {crypto_fg} ({crypto_level.value})\n"
+            # Sentiment (V2 extra info)
+            msg += f"\n<b>💭 Sentiment</b>\n"
+            msg += f"📊 Stock F&G: {sentiment.fear_greed_value} ({sentiment.fear_greed_label.value})\n"
+            msg += f"₿ Crypto F&G: {crypto_fg} ({crypto_level.value})\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -436,7 +446,7 @@ class TradingTelegramBot:
             await update.message.reply_text(f"Error: {e}")
 
     async def cmd_pnlv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get V2 P&L details"""
+        """Get V2 P&L details - same format as V1"""
         try:
             import json
             v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
@@ -448,44 +458,29 @@ class TradingTelegramBot:
             with open(v2_state_file) as f:
                 state = json.load(f)
 
-            equity = state.get('equity', 10000)
             initial = 10000  # Initial capital
             total_pnl = state.get('total_pnl', 0)
             pnl_pct = state.get('pnl_pct', 0)
-            commissions = state.get('total_commissions', 0)
-            max_dd = state.get('max_drawdown', 0)
-            wins = state.get('wins', 0)
-            losses = state.get('losses', 0)
             total_trades = state.get('total_trades', 0)
+            wins = state.get('wins', 0)
             win_rate = state.get('win_rate', 0)
 
-            msg = "<b>📊 V2 P&L</b>\n\n"
-            emoji = "📈" if total_pnl >= 0 else "📉"
-            msg += f"{emoji} <b>Total P&L:</b> ${total_pnl:+,.2f} ({pnl_pct:+.2f}%)\n\n"
+            # Same format as V1
+            msg = "<b>💰 [V2] P&L</b>\n\n"
+            pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
+            msg += f"{pnl_emoji} Total: ${total_pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
+            msg += f"🔄 Trades: {total_trades}\n"
+            msg += f"✅ Wins: {wins}\n"
 
-            msg += "<b>Portfolio</b>\n"
-            msg += f"  Initial: ${initial:,.2f}\n"
-            msg += f"  Equity: ${equity:,.2f}\n"
-            msg += f"  Max DD: {max_dd:.2f}%\n"
-            msg += f"  Commissions: -${commissions:.2f}\n\n"
-
-            msg += "<b>Performance</b>\n"
-            msg += f"  Trades: {total_trades}\n"
-            msg += f"  Wins: {wins} | Losses: {losses}\n"
             if total_trades > 0:
-                msg += f"  Win Rate: {win_rate:.1f}%\n"
-                if wins > 0 and losses > 0:
-                    # Estimate profit factor
-                    avg_win = total_pnl / wins if wins > 0 and total_pnl > 0 else 0
-                    avg_loss = abs(total_pnl) / losses if losses > 0 and total_pnl < 0 else 1
-                    # This is simplified, real PF needs gross profits/losses
+                msg += f"📊 Win Rate: {win_rate:.1f}%\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             await update.message.reply_text(f"Error: {e}")
 
     async def cmd_positionsv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get V2 positions"""
+        """Get V2 positions - same format as V1"""
         try:
             import json
             v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
@@ -497,42 +492,50 @@ class TradingTelegramBot:
             with open(v2_state_file) as f:
                 state = json.load(f)
 
-            open_positions = state.get('open_positions', [])
+            position_details = state.get('position_details', [])
 
-            if not open_positions:
+            if not position_details:
                 await update.message.reply_text("No hay posiciones V2 abiertas")
                 return
 
-            msg = "<b>📦 POSICIONES V2</b>\n\n"
-            total_unrealized = 0.0
+            # Same format as V1
+            msg = f"<b>📦 [V2] POSICIONES</b>\n\n"
+            total_pnl = 0.0
 
-            for symbol in open_positions:
-                # Fetch live price
-                if YF_AVAILABLE:
-                    try:
-                        ticker = yf.Ticker(symbol)
-                        data = ticker.history(period='1d')
-                        if not data.empty:
-                            current = float(data['Close'].iloc[-1])
+            for pos in position_details:
+                symbol = pos['symbol']
+                direction = pos['direction'].upper()
+                entry_price = pos['entry_price']
+                current = pos['current_price']
+                shares = pos['shares']
+                stop_loss = pos['stop_loss']
+                pnl = pos.get('pnl', 0)
 
-                            # Note: We don't have entry_price in the JSON
-                            # This would need to be added to save_state
-                            msg += f"<b>{symbol}</b>\n"
-                            msg += f"  Current: ${current:.4f}\n\n"
-                    except Exception:
-                        msg += f"<b>{symbol}</b>\n"
-                        msg += f"  (precio no disponible)\n\n"
+                # Calculate P&L percentage
+                if direction == 'LONG':
+                    pnl_pct = ((current - entry_price) / entry_price) * 100
                 else:
-                    msg += f"<b>{symbol}</b>\n\n"
+                    pnl_pct = ((entry_price - current) / entry_price) * 100
 
-            msg += f"<b>Total positions:</b> {len(open_positions)}"
+                total_pnl += pnl
+                emoji = "🟢" if pnl >= 0 else "🔴"
+                dir_emoji = "📈" if direction == 'LONG' else "📉"
+
+                msg += f"{emoji} <b>{symbol}</b> {dir_emoji} ({direction})\n"
+                msg += f"   Entry: ${entry_price:.4f}\n"
+                msg += f"   Current: ${current:.4f}\n"
+                msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
+                msg += f"   Stop: ${stop_loss:.4f}\n"
+                msg += f"   Shares: {shares:.2f}\n\n"
+
+            msg += f"<b>🎯 Total Unrealized: ${total_pnl:+,.2f}</b>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             await update.message.reply_text(f"Error: {e}")
 
     async def cmd_tradesv2(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get V2 trade history"""
+        """Get V2 trade history - same format as V1"""
         try:
             import json
             v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
@@ -548,19 +551,20 @@ class TradingTelegramBot:
             wins = state.get('wins', 0)
             losses = state.get('losses', 0)
             win_rate = state.get('win_rate', 0)
+            total_pnl = state.get('total_pnl', 0)
 
             if total_trades == 0:
                 await update.message.reply_text("No hay trades V2 en historial")
                 return
 
-            msg = "<b>📜 TRADES V2</b>\n\n"
-            msg += f"Total: {total_trades}\n"
-            msg += f"✅ Wins: {wins}\n"
-            msg += f"❌ Losses: {losses}\n"
-            msg += f"Win Rate: {win_rate:.1f}%\n\n"
-
-            # Note: Detailed trade history would need to be persisted
-            msg += "<i>Nota: Historial detallado no disponible aún</i>"
+            # Same format as V1
+            msg = "<b>📜 [V2] TRADES</b>\n\n"
+            msg += f"🔄 Total: {total_trades}\n"
+            msg += f"🟢 Wins: {wins}\n"
+            msg += f"🔴 Losses: {losses}\n"
+            msg += f"📊 Win Rate: {win_rate:.1f}%\n"
+            pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
+            msg += f"{pnl_emoji} P&L Total: ${total_pnl:+,.2f}\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
