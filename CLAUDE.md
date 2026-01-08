@@ -360,6 +360,8 @@ python validation/walk_forward_validate.py --all --save
 | `BREAKEVEN_PCT` | 1.85% | Cubre comisiones reales |
 | `MAX_POSITIONS` | 5 | Max 3 stocks, max 3 crypto |
 | `MAX_PER_SECTOR` | 2 | Evita correlación |
+| `MAX_QUANTUM_STOCKS` | 2 | Correlación ~0.85 entre quantum stocks |
+| `MAX_LEVERAGED_ETFS` | 1 | Alto riesgo (3x apalancamiento) |
 | `MIN_SCORE` | 40 | Filtro de calidad |
 
 ### Troubleshooting Rápido
