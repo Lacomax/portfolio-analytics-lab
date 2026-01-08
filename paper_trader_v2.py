@@ -1671,7 +1671,84 @@ class PaperTraderV2:
 
             exit_reason = self.update_position(symbol, price)
             if exit_reason:
+                # Before closing, check if there's a fresh signal for same symbol/direction
+                # This avoids paying double commissions for close+reopen
+                if self._should_keep_position(symbol, exit_reason):
+                    continue  # Skip close, keep position
                 self.exit_position(symbol, exit_reason)
+
+    def _should_keep_position(self, symbol: str, exit_reason: str) -> bool:
+        """
+        Check if we should keep a position open instead of closing it.
+
+        If there's a fresh signal for the same symbol in the same direction,
+        we keep the position to avoid double commission fees.
+
+        Returns True if position should be kept, False if it should close.
+        """
+        # Only apply this logic for stop-loss or target exits, not regime changes
+        if "REGIME" in exit_reason:
+            return False
+
+        position = self.positions.get(symbol)
+        if not position:
+            return False
+
+        try:
+            # Get fresh signal for this symbol
+            timeframe = self._get_timeframe(symbol)
+            period = "60d" if timeframe == '4h' else "5d"
+            df = self._fetch_data(symbol, period=period, interval=timeframe)
+
+            if df is None or len(df) < 50:
+                return False
+
+            df.columns = df.columns.str.lower()
+            signal = self.strategy.generate_signal(df, symbol)
+
+            if signal is None:
+                return False
+
+            # Check if signal is good quality and same direction
+            if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+                return False
+            if abs(signal.score) < 40:
+                return False
+
+            # Determine signal direction
+            if 'LONG' in signal.direction:
+                signal_dir = 'long'
+            elif 'SHORT' in signal.direction:
+                signal_dir = 'short'
+            else:
+                return False
+
+            # If same direction, keep position and update stop/target
+            if signal_dir == position.direction:
+                old_stop = position.stop_loss
+                old_target = position.target
+
+                # Update to new signal's stop/target (but don't make stop worse)
+                if position.direction == 'long':
+                    # For longs: new stop should be higher (tighter) to keep
+                    if signal.stop_loss > position.stop_loss:
+                        position.stop_loss = signal.stop_loss
+                    position.target = signal.target
+                else:
+                    # For shorts: new stop should be lower (tighter) to keep
+                    if signal.stop_loss < position.stop_loss:
+                        position.stop_loss = signal.stop_loss
+                    position.target = signal.target
+
+                print(f"[KEEP] {symbol}: Fresh {signal.entry_quality} signal detected, keeping position")
+                print(f"       Stop: ${old_stop:.2f} -> ${position.stop_loss:.2f}, Target: ${old_target:.2f} -> ${position.target:.2f}")
+                logger.info(f"Kept position {symbol} due to fresh signal (saved commission)")
+                return True
+
+        except Exception as e:
+            logger.warning(f"Error checking fresh signal for {symbol}: {e}")
+
+        return False
 
     def check_regime_alignment(self):
         """

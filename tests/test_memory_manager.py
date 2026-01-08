@@ -29,12 +29,23 @@ from src.memory import (
 @pytest.fixture
 def temp_db():
     """Create a temporary database for testing"""
+    import gc
+    import time
     with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
         db_path = f.name
     yield db_path
-    # Cleanup
-    if os.path.exists(db_path):
-        os.remove(db_path)
+    # Force garbage collection to close any open SQLite connections
+    gc.collect()
+    # Retry deletion with delay for Windows file locking
+    for attempt in range(3):
+        try:
+            if os.path.exists(db_path):
+                os.remove(db_path)
+            break
+        except PermissionError:
+            if attempt < 2:
+                time.sleep(0.1)  # Wait 100ms before retry
+            # On final attempt, ignore - Windows will clean up temp files
 
 
 @pytest.fixture
