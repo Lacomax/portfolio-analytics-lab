@@ -1,96 +1,52 @@
-# DAX Trading System v2.0 - Requirements
-# Core data processing and numerical computing
+# Trading Bot - Requirements
+# Core data processing
 numpy>=1.21.0
 pandas>=1.3.0
-numba>=0.56.0
-
-# Machine learning and statistical analysis
-scikit-learn>=1.0.0
 scipy>=1.7.0
 
-# Visualization and plotting
+# Machine learning
+scikit-learn>=1.0.0
+
+# Visualization (optional - for analysis scripts)
 matplotlib>=3.5.0
 seaborn>=0.11.0
 
-# Optional: High-performance computing (install if available)
-# polars>=0.20.0  # Migration paused - use pandas for consistency (see PYTHON_GUIDELINES.md)
-# cupy-cuda11x>=10.0.0  # GPU acceleration (requires NVIDIA GPU)
+# Data provider
+yfinance>=0.2.28
 
-# Development and testing (optional)
-pytest>=6.0.0
-pytest-asyncio>=0.21.0  # Required for async test support
-jupyter>=1.0.0
-
-# Data validation
-openpyxl>=3.0.0  # Excel file support
-
-# Performance monitoring
-psutil>=5.8.0
-memory-profiler>=0.60.0
-
-# Time zone handling
-pytz>=2021.3
-
-# Statistical testing
-statsmodels>=0.13.0
-
-# Optional: Advanced optimization
-# optuna>=3.0.0  # Bayesian optimization
-# hyperopt>=0.2.7  # Alternative optimization
-
-# Optional: Deep learning (if using neural networks)
-# torch>=1.10.0
-# tensorflow>=2.8.0
-
-# Optional: Real-time data (for live trading)
-# websockets>=10.0
-# asyncio>=3.4.3
-# requests>=2.25.0
-
-# Optional: Database support
-# sqlalchemy>=1.4.0
-# sqlite3  # Built into Python
-
-# Configuration management
-pyyaml>=6.0  # REQUERIDO para config.yaml
-python-dotenv>=1.0.0  # Para variables de entorno
+# Configuration
+pyyaml>=6.0
+python-dotenv>=1.0.0
 
 # Interactive Brokers
-ib-async>=1.0.2  # Sucesor de ib_insync (archivado)
+ib-async>=1.0.2
 
 # Telegram notifications
 python-telegram-bot[async]>=20.7
 
-# Utilities
-tqdm>=4.65.0  # Progress bars
-loguru>=0.7.2  # Logging avanzado
-click>=8.1.0  # CLI interface
-colorama>=0.4.6  # Terminal colors
-
-# Data providers (opcional)
-tvDatafeed>=2.1.0  # TradingView data
-yfinance>=0.2.28  # Yahoo Finance
-
-# Advanced optimization
-scikit-optimize>=0.9.0  # Bayesian optimization
-
 # Async support
 aiohttp>=3.8.5
-nest-asyncio>=1.5.7
 
-# Development tools (recommended)
-ruff>=0.1.0  # Code formatting and linting (replaces black, flake8, isort)
-mypy>=1.0.0  # Type checking
-pytest-cov>=4.0.0  # Test coverage
+# Logging
+loguru>=0.7.2
 
-# Claude_Prophet Features (optional but recommended)
-# Semantic embeddings for trade similarity search
+# Optimization
+scikit-optimize>=0.9.0
+
+# AI features (optional - for news analysis)
 sentence-transformers>=2.2.0
+google-generativeai>=0.3.0
+anthropic>=0.18.0
 
-# AI news analysis
-google-generativeai>=0.3.0  # Gemini API
-anthropic>=0.18.0  # Claude API
+# News sources
+feedparser>=6.0.0
+beautifulsoup4>=4.12.0
 
-# Real news sources
-feedparser>=6.0.0  # RSS parsing
-beautifulsoup4>=4.12.0  # Web scraping
+# Testing
+pytest>=6.0.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.0.0
+
+# Development (optional)
+ruff>=0.1.0
+mypy>=1.0.0
