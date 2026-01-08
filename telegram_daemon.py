@@ -427,7 +427,7 @@ class TradingTelegramBot:
                     ts = datetime.fromisoformat(s.get('timestamp', ''))
                     age_mins = (datetime.now() - ts).total_seconds() / 60
                     age = f"({age_mins:.0f}m)"
-                except:
+                except Exception:
                     pass
 
                 status_emoji = "" if status == 'new' else f" [{status}]"
