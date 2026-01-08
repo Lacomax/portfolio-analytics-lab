@@ -92,13 +92,62 @@ COMMISSION_MIN = 1.0
 COMMISSION_MAX_PCT = 0.005  # 0.5% of trade value
 # Crypto: 0.15% of trade value (IB charges 0.12-0.18%)
 CRYPTO_COMMISSION_PCT = 0.0015  # 0.15%
-# Additional transaction costs (same as V1)
-SLIPPAGE_PCT = 0.0005  # 0.05% slippage
-SPREAD_PCT = 0.0002    # 0.02% spread
+# Additional transaction costs
+# Breakeven needs to cover round-trip costs:
+# - Stocks: ~0.35% round trip (2x commission + slippage + spread)
+# - Crypto: ~0.40% round trip (2x 0.15% + slippage + spread)
+# Conservative: 1.85% covers costs + small buffer
+BREAKEVEN_PCT = 1.85  # Move stop to breakeven at this profit %
+TRAILING_ACTIVATION_PCT = 2.5  # Activate trailing stop at this profit %
+
+# Base slippage and spread (overridden by dynamic calculation)
+BASE_SLIPPAGE_PCT = 0.0005  # 0.05% base slippage
+BASE_SPREAD_PCT = 0.0002    # 0.02% base spread
 
 # Risk limits
 MAX_LEVERAGED_ETFS = 1  # Max 1 leveraged ETF position at a time (high risk)
 MAX_CORRELATED_CRYPTO = 2  # Max 2 highly correlated crypto positions
+MAX_QUANTUM_STOCKS = 2  # Max 2 quantum computing stocks (highly correlated)
+MAX_PER_SECTOR = 2  # Max 2 positions per sector
+
+# Quantum computing stocks - highly correlated, speculative
+QUANTUM_STOCKS = {
+    'IONQ',   # IonQ
+    'RGTI',   # Rigetti Computing
+    'QBTS',   # D-Wave Quantum
+    'ARQQ',   # Arqit Quantum
+    'QUBT',   # Quantum Computing Inc
+}
+
+# Sector classification for concentration limits
+SECTOR_MAP = {
+    # Quantum Computing
+    'IONQ': 'quantum', 'RGTI': 'quantum', 'QBTS': 'quantum',
+    'ARQQ': 'quantum', 'QUBT': 'quantum',
+    # Semiconductors
+    'SOXS': 'semiconductor', 'SOXL': 'semiconductor',
+    'NVDA': 'semiconductor', 'AMD': 'semiconductor', 'INTC': 'semiconductor',
+    # Biotech
+    'LABD': 'biotech', 'LABU': 'biotech',
+    'MRNA': 'biotech', 'BNTX': 'biotech',
+    # Fintech / Trading platforms
+    'HOOD': 'fintech', 'COIN': 'fintech', 'SQ': 'fintech',
+    # EV / Autonomous
+    'TSLA': 'ev', 'RIVN': 'ev', 'LCID': 'ev', 'LAZR': 'ev',
+    # Broad Market ETFs
+    'SPY': 'market', 'QQQ': 'market', 'IWM': 'market',
+    'TZA': 'market', 'SPXS': 'market', 'TQQQ': 'market',
+    # China
+    'YANG': 'china', 'YINN': 'china', 'FXI': 'china',
+    # Energy
+    'ERY': 'energy', 'USO': 'energy', 'XLE': 'energy',
+    # Crypto (all grouped)
+    'BTC-USD': 'crypto', 'ETH-USD': 'crypto', 'SOL-USD': 'crypto',
+    'AVAX-USD': 'crypto', 'ATOM-USD': 'crypto', 'NEAR-USD': 'crypto',
+    'LINK-USD': 'crypto', 'DOT-USD': 'crypto', 'SAND-USD': 'crypto',
+    'AAVE-USD': 'crypto', 'UNI-USD': 'crypto', 'MATIC-USD': 'crypto',
+    'ADA-USD': 'crypto', 'XRP-USD': 'crypto', 'DOGE-USD': 'crypto',
+}
 
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
@@ -245,6 +294,97 @@ def calculate_atr(df: pd.DataFrame, period: int = 14) -> Optional[float]:
         return float(atr) if pd.notna(atr) else None
     except Exception:
         return None
+
+
+def calculate_dynamic_spread(symbol: str, avg_volume: float = None, is_crypto: bool = False) -> float:
+    """
+    Calculate dynamic spread based on symbol characteristics.
+
+    Spread varies by:
+    - Asset type (crypto typically higher)
+    - Volume (higher volume = tighter spread)
+    - Symbol type (leveraged ETFs have wider spreads)
+
+    Returns spread as decimal (e.g., 0.001 = 0.1%)
+    """
+    # Base spreads by asset type
+    if is_crypto:
+        base_spread = 0.0010  # 0.10% for crypto (typically higher)
+    elif symbol in LEVERAGED_ETFS:
+        base_spread = 0.0005  # 0.05% for leveraged ETFs (more volatile)
+    else:
+        base_spread = 0.0002  # 0.02% for regular stocks
+
+    # Adjust by volume if available
+    if avg_volume:
+        if avg_volume > 10_000_000:  # Very liquid
+            volume_mult = 0.5
+        elif avg_volume > 1_000_000:  # Liquid
+            volume_mult = 0.75
+        elif avg_volume > 100_000:    # Normal
+            volume_mult = 1.0
+        else:                          # Illiquid
+            volume_mult = 2.0
+
+        base_spread *= volume_mult
+
+    # Minimum and maximum spreads
+    min_spread = 0.0001  # 0.01% minimum
+    max_spread = 0.0050  # 0.50% maximum
+
+    return max(min_spread, min(max_spread, base_spread))
+
+
+def calculate_dynamic_slippage(symbol: str, avg_volume: float = None, atr_pct: float = None, is_crypto: bool = False) -> float:
+    """
+    Calculate dynamic slippage based on volume and volatility.
+
+    Slippage varies by:
+    - Volume (lower volume = higher slippage)
+    - Volatility/ATR (higher volatility = higher slippage)
+    - Asset type
+
+    Returns slippage as decimal (e.g., 0.001 = 0.1%)
+    """
+    # Base slippage by asset type
+    if is_crypto:
+        base_slippage = 0.0008  # 0.08% for crypto
+    elif symbol in LEVERAGED_ETFS:
+        base_slippage = 0.0006  # 0.06% for leveraged ETFs
+    else:
+        base_slippage = 0.0003  # 0.03% for regular stocks
+
+    # Adjust by volume
+    if avg_volume:
+        if avg_volume > 10_000_000:
+            volume_mult = 0.5
+        elif avg_volume > 1_000_000:
+            volume_mult = 0.75
+        elif avg_volume > 100_000:
+            volume_mult = 1.0
+        else:
+            volume_mult = 2.5  # Illiquid = much higher slippage
+
+        base_slippage *= volume_mult
+
+    # Adjust by volatility (ATR as % of price)
+    if atr_pct:
+        if atr_pct > 0.05:      # >5% daily ATR = very volatile
+            vol_mult = 2.0
+        elif atr_pct > 0.03:    # 3-5% = volatile
+            vol_mult = 1.5
+        elif atr_pct > 0.01:    # 1-3% = normal
+            vol_mult = 1.0
+        else:                    # <1% = low volatility
+            vol_mult = 0.75
+
+        base_slippage *= vol_mult
+
+    # Minimum and maximum slippage
+    min_slippage = 0.0001  # 0.01% minimum
+    max_slippage = 0.0100  # 1.00% maximum
+
+    return max(min_slippage, min(max_slippage, base_slippage))
 
 
 @dataclass
@@ -500,18 +640,20 @@ class PaperTraderV2:
         """Get appropriate timeframe for symbol."""
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
 
-    def _calculate_commission(self, shares: float, price: float, symbol: str = None) -> float:
+    def _calculate_commission(self, shares: float, price: float, symbol: str = None,
+                               avg_volume: float = None, atr_pct: float = None) -> float:
         """
         Calculate total transaction cost for a trade.
-        Includes: commission + slippage + spread (same as V1)
-        - Crypto: 0.15% commission
+        Includes: commission + dynamic slippage + dynamic spread
+        - Crypto: 0.15% commission + higher spread/slippage
         - Stocks: $0.005/share, min $1, max 0.5%
-        - All: +0.05% slippage + 0.02% spread
+        - Slippage/spread adjust based on volume and volatility
         """
         trade_value = shares * price
+        is_crypto = symbol and self._is_crypto(symbol)
 
         # Commission (different for crypto vs stocks)
-        if symbol and self._is_crypto(symbol):
+        if is_crypto:
             commission = trade_value * CRYPTO_COMMISSION_PCT
         else:
             # Stocks use per-share commission
@@ -519,9 +661,12 @@ class PaperTraderV2:
             commission = max(commission, COMMISSION_MIN)
             commission = min(commission, trade_value * COMMISSION_MAX_PCT)
 
-        # Add slippage and spread (same for all assets)
-        slippage = trade_value * SLIPPAGE_PCT
-        spread = trade_value * SPREAD_PCT
+        # Dynamic slippage and spread based on symbol characteristics
+        spread_pct = calculate_dynamic_spread(symbol or '', avg_volume, is_crypto)
+        slippage_pct = calculate_dynamic_slippage(symbol or '', avg_volume, atr_pct, is_crypto)
+
+        slippage = trade_value * slippage_pct
+        spread = trade_value * spread_pct
 
         return commission + slippage + spread
 
@@ -642,6 +787,19 @@ class PaperTraderV2:
             if len(crypto_positions) >= MAX_CORRELATED_CRYPTO:
                 # All major cryptos are highly correlated (~0.8)
                 return False, f"Max correlated crypto ({MAX_CORRELATED_CRYPTO}) reached", None
+
+        # 2d. Check quantum stocks limit (highly correlated, speculative)
+        if symbol in QUANTUM_STOCKS:
+            quantum_count = sum(1 for s in self.positions if s in QUANTUM_STOCKS)
+            if quantum_count >= MAX_QUANTUM_STOCKS:
+                return False, f"Max quantum stocks ({MAX_QUANTUM_STOCKS}) reached", None
+
+        # 2e. Check sector concentration limit
+        symbol_sector = SECTOR_MAP.get(symbol)
+        if symbol_sector and symbol_sector != 'crypto':  # Crypto handled above
+            sector_count = sum(1 for s in self.positions if SECTOR_MAP.get(s) == symbol_sector)
+            if sector_count >= MAX_PER_SECTOR:
+                return False, f"Max {symbol_sector} sector ({MAX_PER_SECTOR}) reached", None
 
         # 3. Check calendar
         window = self.calendar.is_safe_to_trade(symbol, asset_type)
@@ -895,16 +1053,16 @@ class PaperTraderV2:
             if current_price <= position.target:
                 return "TARGET"
 
-        # Move to breakeven at 1.5% profit
-        if pnl_pct >= 1.5 and not position.at_breakeven:
+        # Move to breakeven at BREAKEVEN_PCT profit (1.85% covers round-trip costs)
+        if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
             position.stop_loss = position.entry_price
             position.at_breakeven = True
-            print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f}")
+            print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f} (at {BREAKEVEN_PCT}% profit)")
             self.telegram.notify_breakeven(symbol)
 
-        # Trailing stop at 2% profit
+        # Trailing stop at TRAILING_ACTIVATION_PCT profit
         # Trail distance is 1.5% from peak/trough to ensure stop stays in profit
-        if pnl_pct >= 2.0:
+        if pnl_pct >= TRAILING_ACTIVATION_PCT:
             was_trailing = position.trailing_stop is not None
             if position.direction == 'long':
                 # For longs: trail below highest price reached
