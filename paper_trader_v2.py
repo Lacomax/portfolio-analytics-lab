@@ -103,7 +103,7 @@ except ImportError:
 
 @dataclass
 class TradeRecord:
-    """Record of a completed trade"""
+    """Record of a completed trade with tracking metadata"""
     symbol: str
     direction: str
     entry_price: float
@@ -115,6 +115,14 @@ class TradeRecord:
     exit_time: datetime
     exit_reason: str
     commission: float = 0.0  # Total commission (entry + exit)
+    # Tracking fields for metrics
+    signal_quality: str = "UNKNOWN"  # EXCELLENT, GOOD, FAIR, POOR
+    signal_score: float = 0.0  # -100 to +100
+    asset_type: str = "stock"  # stock, crypto, etf, leveraged_etf
+    sector: str = "unknown"  # quantum, semiconductor, biotech, etc.
+    holding_hours: float = 0.0  # Duration of trade
+    max_favorable: float = 0.0  # Max profit during trade (%)
+    max_adverse: float = 0.0  # Max drawdown during trade (%)
 
 
 # Commission structure (IBKR Tiered pricing approximation)
@@ -367,6 +375,173 @@ def calculate_dynamic_spread(symbol: str, avg_volume: float = None, is_crypto: b
     return max(min_spread, min(max_spread, base_spread))
 
 
+class MetricsTracker:
+    """
+    Tracks and calculates trading metrics by various dimensions.
+
+    Metrics tracked:
+    - By signal quality (EXCELLENT, GOOD, FAIR, POOR)
+    - By asset type (stock, crypto, leveraged_etf)
+    - By sector (quantum, semiconductor, biotech, etc.)
+    - By exit reason (TARGET, STOP_LOSS, TRAILING, TIME)
+    - By direction (long, short)
+    """
+
+    def __init__(self, trades: List[TradeRecord] = None):
+        self.trades = trades or []
+
+    def add_trade(self, trade: TradeRecord):
+        """Add a trade to the tracker."""
+        self.trades.append(trade)
+
+    def calculate_metrics(self, trades: List[TradeRecord] = None) -> Dict:
+        """Calculate comprehensive metrics from trades."""
+        trades = trades or self.trades
+        if not trades:
+            return {"error": "No trades to analyze"}
+
+        metrics = {
+            "total_trades": len(trades),
+            "total_pnl": sum(t.pnl for t in trades),
+            "win_rate": self._win_rate(trades),
+            "profit_factor": self._profit_factor(trades),
+            "avg_winner": self._avg_winner(trades),
+            "avg_loser": self._avg_loser(trades),
+            "avg_holding_hours": np.mean([t.holding_hours for t in trades]) if trades else 0,
+            "by_quality": self._metrics_by_field(trades, "signal_quality"),
+            "by_asset_type": self._metrics_by_field(trades, "asset_type"),
+            "by_sector": self._metrics_by_field(trades, "sector"),
+            "by_exit_reason": self._metrics_by_field(trades, "exit_reason"),
+            "by_direction": self._metrics_by_field(trades, "direction"),
+            "excursion_analysis": self._excursion_analysis(trades),
+        }
+        return metrics
+
+    def _win_rate(self, trades: List[TradeRecord]) -> float:
+        if not trades:
+            return 0.0
+        winners = sum(1 for t in trades if t.pnl > 0)
+        return (winners / len(trades)) * 100
+
+    def _profit_factor(self, trades: List[TradeRecord]) -> float:
+        gross_profit = sum(t.pnl for t in trades if t.pnl > 0)
+        gross_loss = abs(sum(t.pnl for t in trades if t.pnl <= 0))
+        return gross_profit / gross_loss if gross_loss > 0 else float('inf')
+
+    def _avg_winner(self, trades: List[TradeRecord]) -> float:
+        winners = [t for t in trades if t.pnl > 0]
+        return np.mean([t.pnl for t in winners]) if winners else 0.0
+
+    def _avg_loser(self, trades: List[TradeRecord]) -> float:
+        losers = [t for t in trades if t.pnl <= 0]
+        return np.mean([t.pnl for t in losers]) if losers else 0.0
+
+    def _metrics_by_field(self, trades: List[TradeRecord], field: str) -> Dict:
+        """Calculate metrics grouped by a specific field."""
+        from collections import defaultdict
+        groups = defaultdict(list)
+
+        for trade in trades:
+            key = getattr(trade, field, "unknown")
+            groups[key].append(trade)
+
+        result = {}
+        for key, group_trades in groups.items():
+            if not group_trades:
+                continue
+            winners = sum(1 for t in group_trades if t.pnl > 0)
+            result[key] = {
+                "trades": len(group_trades),
+                "wins": winners,
+                "losses": len(group_trades) - winners,
+                "win_rate": (winners / len(group_trades)) * 100,
+                "total_pnl": sum(t.pnl for t in group_trades),
+                "avg_pnl": np.mean([t.pnl for t in group_trades]),
+                "profit_factor": self._profit_factor(group_trades),
+            }
+        return result
+
+    def _excursion_analysis(self, trades: List[TradeRecord]) -> Dict:
+        """Analyze max favorable and adverse excursion."""
+        if not trades:
+            return {}
+
+        winners = [t for t in trades if t.pnl > 0]
+        losers = [t for t in trades if t.pnl <= 0]
+
+        return {
+            "avg_max_favorable": np.mean([t.max_favorable for t in trades]) if trades else 0,
+            "avg_max_adverse": np.mean([t.max_adverse for t in trades]) if trades else 0,
+            "winners_avg_mfe": np.mean([t.max_favorable for t in winners]) if winners else 0,
+            "losers_avg_mae": np.mean([t.max_adverse for t in losers]) if losers else 0,
+        }
+
+    def get_summary_table(self) -> str:
+        """Generate a formatted summary table."""
+        metrics = self.calculate_metrics()
+        if "error" in metrics:
+            return metrics["error"]
+
+        lines = [
+            "=" * 60,
+            "TRADING METRICS SUMMARY",
+            "=" * 60,
+            f"\n[OVERALL]",
+            f"  Total Trades: {metrics['total_trades']}",
+            f"  Win Rate: {metrics['win_rate']:.1f}%",
+            f"  Profit Factor: {metrics['profit_factor']:.2f}",
+            f"  Total P&L: ${metrics['total_pnl']:.2f}",
+            f"  Avg Winner: ${metrics['avg_winner']:.2f}",
+            f"  Avg Loser: ${metrics['avg_loser']:.2f}",
+            f"  Avg Holding: {metrics['avg_holding_hours']:.1f} hours",
+        ]
+
+        # By Quality
+        if metrics['by_quality']:
+            lines.append(f"\n[BY SIGNAL QUALITY]")
+            for quality, data in sorted(metrics['by_quality'].items()):
+                lines.append(f"  {quality}: {data['trades']} trades, {data['win_rate']:.1f}% WR, ${data['total_pnl']:.2f}")
+
+        # By Asset Type
+        if metrics['by_asset_type']:
+            lines.append(f"\n[BY ASSET TYPE]")
+            for asset, data in sorted(metrics['by_asset_type'].items()):
+                lines.append(f"  {asset}: {data['trades']} trades, {data['win_rate']:.1f}% WR, ${data['total_pnl']:.2f}")
+
+        # By Exit Reason
+        if metrics['by_exit_reason']:
+            lines.append(f"\n[BY EXIT REASON]")
+            for reason, data in sorted(metrics['by_exit_reason'].items()):
+                lines.append(f"  {reason}: {data['trades']} trades, {data['win_rate']:.1f}% WR")
+
+        lines.append("=" * 60)
+        return "\n".join(lines)
+
+    def save_to_json(self, filepath: Path):
+        """Save metrics to JSON file."""
+        metrics = self.calculate_metrics()
+        metrics['timestamp'] = datetime.now().isoformat()
+        metrics['trades_data'] = [
+            {
+                'symbol': t.symbol,
+                'direction': t.direction,
+                'pnl': t.pnl,
+                'pnl_pct': t.pnl_pct,
+                'exit_reason': t.exit_reason,
+                'signal_quality': t.signal_quality,
+                'asset_type': t.asset_type,
+                'sector': t.sector,
+                'holding_hours': t.holding_hours,
+                'entry_time': t.entry_time.isoformat() if isinstance(t.entry_time, datetime) else str(t.entry_time),
+                'exit_time': t.exit_time.isoformat() if isinstance(t.exit_time, datetime) else str(t.exit_time),
+            }
+            for t in self.trades
+        ]
+
+        with open(filepath, 'w') as f:
+            json.dump(metrics, f, indent=2, default=str)
+
+
 def check_kill_switch() -> bool:
     """
     Check if kill switch is active.
@@ -503,6 +678,11 @@ class OpenPosition:
     memory_trade_id: int = None  # For linking to memory system
     atr: float = 0.0  # ATR at entry for dynamic trailing stop
     atr_multiplier: float = 1.5  # Trailing distance = ATR * multiplier
+    # Tracking fields
+    signal_quality: str = "UNKNOWN"  # EXCELLENT, GOOD, FAIR, POOR
+    signal_score: float = 0.0  # Original signal score
+    max_pnl_pct: float = 0.0  # Max favorable excursion (%)
+    min_pnl_pct: float = 0.0  # Max adverse excursion (%)
 
 
 @dataclass
@@ -611,6 +791,9 @@ class PaperTraderV2:
         self.trades: List[TradeRecord] = []
         self.peak_equity = initial_capital
         self.total_commissions = 0.0
+
+        # Initialize metrics tracker
+        self.metrics_tracker = MetricsTracker()
 
         # Initialize V2 components
         self.regime_detector = MarketRegimeDetector()
@@ -1053,7 +1236,7 @@ class PaperTraderV2:
             print(f"[SKIP] {symbol}: Insufficient cash (need ${total_cost:.2f}, have ${self.cash:.2f})")
             return None
 
-        # Create position with ATR for dynamic trailing
+        # Create position with ATR for dynamic trailing and tracking fields
         position = OpenPosition(
             symbol=symbol,
             direction=signal['direction'],
@@ -1066,7 +1249,9 @@ class PaperTraderV2:
             highest_price=signal['entry_price'],  # For longs: start tracking from entry
             lowest_price=signal['entry_price'],   # For shorts: start tracking from entry
             atr=signal.get('atr', signal['entry_price'] * 0.02),  # Store ATR for trailing
-            atr_multiplier=signal.get('atr_multiplier', 1.5)  # Multiplier based on asset type
+            atr_multiplier=signal.get('atr_multiplier', 1.5),  # Multiplier based on asset type
+            signal_quality=signal.get('quality', 'UNKNOWN'),  # Track signal quality
+            signal_score=signal.get('score', 0.0),  # Track signal score
         )
 
         # Deduct cash + commission
@@ -1149,6 +1334,12 @@ class PaperTraderV2:
         else:
             position.unrealized_pnl = (position.entry_price - current_price) * position.shares
             pnl_pct = ((position.entry_price - current_price) / position.entry_price) * 100
+
+        # Track max favorable and adverse excursion for metrics
+        if pnl_pct > position.max_pnl_pct:
+            position.max_pnl_pct = pnl_pct
+        if pnl_pct < position.min_pnl_pct:
+            position.min_pnl_pct = pnl_pct
 
         # Check stop loss
         if position.direction == 'long':
@@ -1243,7 +1434,19 @@ class PaperTraderV2:
         # Net P&L (subtract only exit commission - entry was already deducted from cash)
         pnl = gross_pnl - exit_commission
 
-        # Create trade record
+        # Determine asset type and sector for tracking
+        if self._is_crypto(symbol):
+            asset_type = "crypto"
+        elif symbol in LEVERAGED_ETFS:
+            asset_type = "leveraged_etf"
+        else:
+            asset_type = "stock"
+        sector = SECTOR_MAP.get(symbol, "unknown")
+
+        # Calculate holding time
+        holding_hours = (exit_time - position.entry_time).total_seconds() / 3600
+
+        # Create trade record with full tracking data
         trade = TradeRecord(
             symbol=symbol,
             direction=position.direction,
@@ -1255,7 +1458,15 @@ class PaperTraderV2:
             entry_time=position.entry_time,
             exit_time=exit_time,
             exit_reason=reason,
-            commission=total_commission
+            commission=total_commission,
+            # Tracking fields
+            signal_quality=position.signal_quality,
+            signal_score=position.signal_score,
+            asset_type=asset_type,
+            sector=sector,
+            holding_hours=holding_hours,
+            max_favorable=position.max_pnl_pct,
+            max_adverse=position.min_pnl_pct,
         )
 
         # Return cash based on position type
@@ -1273,6 +1484,7 @@ class PaperTraderV2:
 
         # Record trade
         self.trades.append(trade)
+        self.metrics_tracker.add_trade(trade)  # Add to metrics tracker
         self.performance_tracker.add_trade({
             'pnl': pnl,
             'exit_time': exit_time
@@ -1497,6 +1709,25 @@ class PaperTraderV2:
 
         print("=" * 60)
 
+    def print_metrics(self):
+        """Print detailed trading metrics."""
+        if not self.trades:
+            print("\nNo trades to analyze yet.")
+            return
+
+        # Update metrics tracker with all trades
+        self.metrics_tracker.trades = self.trades
+        print(self.metrics_tracker.get_summary_table())
+
+    def save_metrics(self, filepath: Path = None):
+        """Save metrics to JSON file."""
+        if filepath is None:
+            filepath = Path(__file__).parent / "data" / "trading_metrics_v2.json"
+
+        self.metrics_tracker.trades = self.trades
+        self.metrics_tracker.save_to_json(filepath)
+        print(f"[Metrics] Saved to {filepath}")
+
     def save_state(self):
         """Save state to JSON file for Telegram to read."""
         state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
@@ -1655,13 +1886,20 @@ def main():
     parser.add_argument('--capital', type=float, default=10000, help='Initial capital')
     parser.add_argument('--status', action='store_true', help='Show status')
     parser.add_argument('--health', action='store_true', help='Show strategy health')
+    parser.add_argument('--metrics', action='store_true', help='Show detailed trading metrics')
+    parser.add_argument('--save-metrics', action='store_true', help='Save metrics to JSON')
     parser.add_argument('--interval', type=int, default=300, help='Scan interval (seconds)')
 
     args = parser.parse_args()
 
     trader = PaperTraderV2(initial_capital=args.capital)
 
-    if args.status or args.health:
+    if args.metrics:
+        trader.print_metrics()
+    elif args.save_metrics:
+        trader.print_metrics()
+        trader.save_metrics()
+    elif args.status or args.health:
         trader.print_status()
     else:
         trader.run(interval=args.interval)
