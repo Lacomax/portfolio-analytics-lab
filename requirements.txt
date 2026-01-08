@@ -18,6 +18,7 @@ seaborn>=0.11.0
 
 # Development and testing (optional)
 pytest>=6.0.0
+pytest-asyncio>=0.21.0  # Required for async test support
 jupyter>=1.0.0
 
 # Data validation
