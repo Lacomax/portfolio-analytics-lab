@@ -551,7 +551,16 @@ class PaperPortfolio:
             pnl = gross_pnl - commission
 
             now = datetime.now().isoformat()
-            exit_value = shares * fill_price - commission  # Net proceeds after commission
+
+            # Calculate cash to return based on position type
+            if direction == 'long':
+                # Long: sell shares, receive exit price minus commission
+                exit_value = shares * fill_price - commission
+            else:
+                # Short: return margin (entry value) plus profit minus commission
+                # When opening short, we deducted entry_value from cash
+                # Now we return that plus/minus the P&L
+                exit_value = shares * entry_price + gross_pnl - commission
 
             # Determine status based on reason
             if reason == "stop":

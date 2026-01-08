@@ -160,8 +160,20 @@ class TradingTelegramBot:
 
             total_pnl = state['total_pnl'] + unrealized_pnl
 
+            # Calculate equity properly (different for long vs short)
+            equity = state['cash']
+            for pos in positions:
+                current = live_prices.get(pos.symbol, pos.current_price)
+                if pos.direction == 'long':
+                    equity += pos.shares * current
+                else:
+                    # Short: entry_value + unrealized_pnl
+                    entry_value = pos.shares * pos.entry_price
+                    unrealized = (pos.entry_price - current) * pos.shares
+                    equity += entry_value + unrealized
+
             msg = "<b>📊 STATUS</b>\n\n"
-            msg += f"💰 Capital: ${state['cash'] + sum(live_prices.get(p.symbol, p.current_price) * p.shares for p in positions):,.2f}\n"
+            msg += f"💰 Capital: ${equity:,.2f}\n"
             msg += f"💵 Cash: ${state['cash']:,.2f}\n"
             msg += f"📈 Realized: ${state['total_pnl']:+,.2f}\n"
             msg += f"📊 Unrealized: ${unrealized_pnl:+,.2f}\n"
