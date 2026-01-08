@@ -501,6 +501,8 @@ class OpenPosition:
     trailing_stop: float = None
     at_breakeven: bool = False
     memory_trade_id: int = None  # For linking to memory system
+    atr: float = 0.0  # ATR at entry for dynamic trailing stop
+    atr_multiplier: float = 1.5  # Trailing distance = ATR * multiplier
 
 
 @dataclass
@@ -1009,6 +1011,16 @@ class PaperTraderV2:
         else:
             stop_loss = signal.stop_loss
 
+        # Calculate ATR multiplier based on asset type
+        # Crypto is more volatile, use larger multiplier
+        is_crypto = self._is_crypto(symbol)
+        if is_crypto:
+            atr_trail_mult = 2.0  # 2x ATR for crypto (more volatile)
+        elif symbol in LEVERAGED_ETFS:
+            atr_trail_mult = 2.5  # 2.5x ATR for leveraged ETFs (very volatile)
+        else:
+            atr_trail_mult = 1.5  # 1.5x ATR for regular stocks
+
         signal_data = {
             'symbol': symbol,
             'direction': direction,
@@ -1019,6 +1031,8 @@ class PaperTraderV2:
             'position_value': position_value,
             'quality': signal.entry_quality,
             'score': signal.score,
+            'atr': atr if atr else current_price * 0.02,  # Default to 2% if no ATR
+            'atr_multiplier': atr_trail_mult,
         }
 
         return True, "OK", signal_data
@@ -1039,7 +1053,7 @@ class PaperTraderV2:
             print(f"[SKIP] {symbol}: Insufficient cash (need ${total_cost:.2f}, have ${self.cash:.2f})")
             return None
 
-        # Create position
+        # Create position with ATR for dynamic trailing
         position = OpenPosition(
             symbol=symbol,
             direction=signal['direction'],
@@ -1050,7 +1064,9 @@ class PaperTraderV2:
             entry_time=datetime.now(),
             current_price=signal['entry_price'],
             highest_price=signal['entry_price'],  # For longs: start tracking from entry
-            lowest_price=signal['entry_price']    # For shorts: start tracking from entry
+            lowest_price=signal['entry_price'],   # For shorts: start tracking from entry
+            atr=signal.get('atr', signal['entry_price'] * 0.02),  # Store ATR for trailing
+            atr_multiplier=signal.get('atr_multiplier', 1.5)  # Multiplier based on asset type
         )
 
         # Deduct cash + commission
@@ -1158,26 +1174,45 @@ class PaperTraderV2:
             self.telegram.notify_breakeven(symbol)
 
         # Trailing stop at TRAILING_ACTIVATION_PCT profit
-        # Trail distance is 1.5% from peak/trough to ensure stop stays in profit
+        # Trail distance is ATR-based (adapts to symbol volatility)
         if pnl_pct >= TRAILING_ACTIVATION_PCT:
             was_trailing = position.trailing_stop is not None
+
+            # Calculate ATR-based trail distance
+            # atr_multiplier varies by asset type (1.5 stocks, 2.0 crypto, 2.5 leveraged)
+            if position.atr > 0:
+                trail_distance = position.atr * position.atr_multiplier
+            else:
+                # Fallback to percentage if no ATR
+                trail_distance = position.entry_price * 0.015
+
+            # Ensure minimum trail distance (at least 1% from peak)
+            min_trail = position.highest_price * 0.01 if position.direction == 'long' else position.lowest_price * 0.01
+            trail_distance = max(trail_distance, min_trail)
+
             if position.direction == 'long':
                 # For longs: trail below highest price reached
-                trail_distance = position.highest_price * 0.015  # 1.5% from peak
                 new_stop = position.highest_price - trail_distance
+                # Ensure stop is above entry (in profit)
+                new_stop = max(new_stop, position.entry_price * 1.001)
                 if new_stop > position.stop_loss:
+                    old_stop = position.stop_loss
                     position.stop_loss = new_stop
                     position.trailing_stop = new_stop
                     if not was_trailing:
+                        logger.info(f"[TRAIL] {symbol}: ATR-based trailing activated @ ${new_stop:.2f} (ATR={position.atr:.4f}, mult={position.atr_multiplier})")
                         self.telegram.notify_trailing(symbol, new_stop)
             else:
                 # For shorts: trail above lowest price reached
-                trail_distance = position.lowest_price * 0.015  # 1.5% from trough
                 new_stop = position.lowest_price + trail_distance
+                # Ensure stop is below entry (in profit)
+                new_stop = min(new_stop, position.entry_price * 0.999)
                 if new_stop < position.stop_loss:
+                    old_stop = position.stop_loss
                     position.stop_loss = new_stop
                     position.trailing_stop = new_stop
                     if not was_trailing:
+                        logger.info(f"[TRAIL] {symbol}: ATR-based trailing activated @ ${new_stop:.2f} (ATR={position.atr:.4f}, mult={position.atr_multiplier})")
                         self.telegram.notify_trailing(symbol, new_stop)
 
         return None
