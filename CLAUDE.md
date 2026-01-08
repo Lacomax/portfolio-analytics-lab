@@ -58,8 +58,10 @@ python validation/walk_forward_validate.py --stocks      # Stocks only (5m)
 python validation/walk_forward_validate.py --save        # Save results to JSON
 
 # DAEMON MANAGEMENT
-python daemon_watchdog.py                   # Auto-restart crashed daemons
+python daemon_watchdog.py                   # Auto-restart crashed daemons (monitoring loop)
 python daemon_watchdog.py --status          # Check daemon status
+python daemon_watchdog.py --start <name>    # Start specific daemon (trader_daemon, paper_trader, paper_trader_v2, telegram_daemon)
+python daemon_watchdog.py --stop <name>     # Stop specific daemon
 python daemon_watchdog.py --stop-all        # Stop all daemons
 ```
 
@@ -271,6 +273,9 @@ python daemon_watchdog.py --status     # Check status
 
 ## Recent Updates
 
+- **2026-01-08**: Enhanced Telegram `/positions` display: status badges (🔒 trailing, ✅ BE, ⚡ warning), targets, EU/US split
+- **2026-01-08**: Improved daemon_watchdog: added `--start`/`--stop` for individual daemons, now manages paper_trader.py
+- **2026-01-08**: Fixed V2 realized P&L calculation (now uses trades_history)
 - **2026-01-08**: Added 14 European symbols validated on 4H timeframe (53-79% WR)
 - **2026-01-08**: Created european_oos_validation.py for European symbol validation
 - **2026-01-08**: European market analysis: UK, Germany, Spain, France, Italy

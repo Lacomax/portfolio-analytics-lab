@@ -579,8 +579,8 @@ class PaperTrader:
 
         # Open positions with live prices and P&L
         if positions:
-            crypto_count, stock_count = self._count_positions_by_type()
-            print(f"\n  Open Positions ({len(positions)}) - Crypto: {crypto_count}/{self.max_crypto_positions}, Stocks: {stock_count}/{self.max_stock_positions}:")
+            crypto_count, eu_count, us_count = self._count_positions_by_type()
+            print(f"\n  Open Positions ({len(positions)}) - Crypto: {crypto_count}/{self.max_crypto_positions}, EU: {eu_count}/{self.max_european_positions}, US: {us_count}/{self.max_stock_positions}:")
             for pos in positions:
                 direction = "LONG" if pos.direction == 'long' else "SHORT"
                 current_price = live_prices.get(pos.symbol, pos.entry_price)

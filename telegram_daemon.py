@@ -115,8 +115,6 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("positionsv2", self.cmd_positionsv2))
         app.add_handler(CommandHandler("tradesv2", self.cmd_tradesv2))
         # New commands
-        app.add_handler(CommandHandler("quick", self.cmd_quick))
-        app.add_handler(CommandHandler("q", self.cmd_quick))  # Alias
         app.add_handler(CommandHandler("compare", self.cmd_compare))
         app.add_handler(CommandHandler("alerts", self.cmd_alerts))
         print("Telegram bot polling...")
@@ -126,7 +124,6 @@ class TradingTelegramBot:
         msg = (
             "<b>🤖 Trading Bot</b>\n\n"
             "<b>⚡ Quick:</b>\n"
-            "/q o /quick - Status rápido V1+V2\n"
             "/compare - Comparar V1 vs V2\n\n"
             "<b>📊 V1 Commands:</b>\n"
             "/status - Estado completo V1\n"
@@ -288,8 +285,9 @@ class TradingTelegramBot:
             symbols = [p.symbol for p in positions]
             live_prices = fetch_live_prices(symbols)
 
-            msg = "<b>📦 POSICIONES</b>\n\n"
+            msg = "<b>📦 [V1] POSICIONES</b>\n\n"
             total_pnl = 0.0
+            BREAKEVEN_PCT = 1.85  # Breakeven threshold
 
             for pos in positions:
                 direction = pos.direction.upper() if hasattr(pos, 'direction') else 'LONG'
@@ -305,6 +303,17 @@ class TradingTelegramBot:
                     pnl = (pos.entry_price - current) * pos.shares
                     pnl_pct = ((pos.entry_price - current) / pos.entry_price) * 100
 
+                # Check if profit passed breakeven threshold (eligible for BE)
+                profit_above_be = pnl_pct >= BREAKEVEN_PCT
+
+                # Get trailing stop and target from V1 position data
+                trailing_stop = getattr(pos, 'trailing_stop', 0) or pos.stop_loss
+                is_trailing = getattr(pos, 'trailing_active', False)
+                target = getattr(pos, 'target', 0)
+
+                # Check if stop is at breakeven (within 0.5% of entry)
+                stop_at_entry = abs(trailing_stop - pos.entry_price) / pos.entry_price < 0.005
+
                 # Calculate time held
                 held_str = ""
                 if hasattr(pos, 'entry_time') and pos.entry_time:
@@ -316,21 +325,48 @@ class TradingTelegramBot:
                     held_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
 
                 total_pnl += pnl
-                pnl_sign = "+" if pnl >= 0 else ""
                 emoji = "🟢" if pnl >= 0 else "🔴"
+                dir_emoji = "📈" if direction == 'LONG' else "📉"
 
-                msg += f"{emoji} <b>{pos.symbol}</b> ({direction})\n"
+                # Status badges - what state is the position in?
+                # 🔒 = trailing (stop above entry, profit locked)
+                # ✅ = stop at breakeven (stop = entry)
+                # ⚡ = profit > 1.85% but stop not moved yet (should be at BE!)
+                # (none) = normal, still at risk
+                status_badges = ""
+                if is_trailing:
+                    status_badges = "🔒"  # Trailing - profit locked
+                elif stop_at_entry:
+                    status_badges = "✅"  # Stop at breakeven
+                elif profit_above_be:
+                    status_badges = "⚡"  # Profit OK but stop not moved!
+
+                msg += f"{emoji} <b>{pos.symbol}</b> {dir_emoji} {status_badges}\n"
                 msg += f"   Entry: ${pos.entry_price:.4f}\n"
                 msg += f"   Current: ${current:.4f}\n"
-                msg += f"   P&L: {pnl_sign}${pnl:.2f} ({pnl_sign}{pnl_pct:.2f}%)\n"
-                msg += f"   Stop: ${pos.stop_loss:.4f}\n"
+                msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
+
+                # Stop loss with indicator
+                if is_trailing:
+                    msg += f"   🔒 Trail: ${trailing_stop:.4f}\n"
+                elif stop_at_entry:
+                    msg += f"   ✅ BE: ${trailing_stop:.4f}\n"
+                elif profit_above_be:
+                    msg += f"   ⚠️ Stop: ${pos.stop_loss:.4f} (debería ser BE!)\n"
+                else:
+                    msg += f"   🛑 Stop: ${pos.stop_loss:.4f}\n"
+
+                # Target (Take Profit)
+                if target > 0:
+                    msg += f"   🎯 Target: ${target:.4f}\n"
+
                 msg += f"   Shares: {pos.shares:.2f}\n"
                 if hasattr(pos, 'entry_time') and pos.entry_time:
                     entry_dt_str = pos.entry_time.strftime("%d/%m %H:%M")
-                    msg += f"   ⏱️ Open: {entry_dt_str} ({held_str})\n"
+                    msg += f"   ⏱️ {entry_dt_str} ({held_str})\n"
                 msg += "\n"
 
-            msg += f"<b>Total Unrealized: ${total_pnl:+,.2f}</b>"
+            msg += f"<b>🎯 Total Unrealized: ${total_pnl:+,.2f}</b>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -465,6 +501,7 @@ class TradingTelegramBot:
             v2_commissions = 0.0
             v2_max_dd = 0.0
             position_details = []
+            trades_history = []
 
             if v2_state_file.exists():
                 import json
@@ -478,11 +515,12 @@ class TradingTelegramBot:
                     v2_commissions = v2_data.get('total_commissions', 0)
                     v2_max_dd = v2_data.get('max_drawdown', 0)
                     position_details = v2_data.get('position_details', [])
+                    trades_history = v2_data.get('trades_history', [])
 
             # Calculate unrealized P&L from positions
             unrealized_pnl = sum(p.get('pnl', 0) for p in position_details)
-            # Realized = total - unrealized (approximation, V2 doesn't track separately yet)
-            realized_pnl = v2_pnl - unrealized_pnl
+            # Realized P&L = sum of closed trade P&Ls from trades_history
+            realized_pnl = sum(t.get('pnl', 0) for t in trades_history)
 
             # Same format as V1
             msg = "<b>📊 [V2] STATUS</b>\n\n"
@@ -585,11 +623,12 @@ class TradingTelegramBot:
             win_rate = state.get('win_rate', 0)
             commissions = state.get('total_commissions', 0)
             position_details = state.get('position_details', [])
+            trades_history = state.get('trades_history', [])
 
             # Calculate unrealized P&L from positions
             unrealized_pnl = sum(p.get('pnl', 0) for p in position_details)
-            # V2 total_pnl already includes commissions, so realized = total - unrealized
-            realized_pnl = total_pnl - unrealized_pnl
+            # Realized P&L = sum of closed trade P&Ls from trades_history
+            realized_pnl = sum(t.get('pnl', 0) for t in trades_history)
 
             # Same format as V1
             msg = "<b>💰 [V2] P&L</b>\n\n"
@@ -634,6 +673,8 @@ class TradingTelegramBot:
             msg = f"<b>📦 [V2] POSICIONES</b>\n\n"
             total_pnl = 0.0
 
+            BREAKEVEN_PCT = 1.85  # Breakeven threshold
+
             for pos in position_details:
                 symbol = pos['symbol']
                 direction = pos['direction'].upper()
@@ -641,6 +682,7 @@ class TradingTelegramBot:
                 current = pos['current_price']
                 shares = pos['shares']
                 stop_loss = pos['stop_loss']
+                target = pos.get('target', 0)
                 pnl = pos.get('pnl', 0)
                 entry_time = pos.get('entry_time')
 
@@ -649,6 +691,18 @@ class TradingTelegramBot:
                     pnl_pct = ((current - entry_price) / entry_price) * 100
                 else:
                     pnl_pct = ((entry_price - current) / entry_price) * 100
+
+                # Check if profit passed breakeven threshold
+                profit_above_be = pnl_pct >= BREAKEVEN_PCT
+
+                # Check if stop is at breakeven (within 0.5% of entry)
+                stop_at_entry = abs(stop_loss - entry_price) / entry_price < 0.005
+
+                # Check trailing stop status (stop moved past entry = locked profit)
+                if direction == 'LONG':
+                    is_trailing = stop_loss > entry_price * 1.005
+                else:
+                    is_trailing = stop_loss < entry_price * 0.995
 
                 # Calculate time held
                 held_str = ""
@@ -665,15 +719,41 @@ class TradingTelegramBot:
                 emoji = "🟢" if pnl >= 0 else "🔴"
                 dir_emoji = "📈" if direction == 'LONG' else "📉"
 
-                msg += f"{emoji} <b>{symbol}</b> {dir_emoji} ({direction})\n"
+                # Status badges
+                # 🔒 = trailing (stop above entry, profit locked)
+                # ✅ = stop at breakeven
+                # ⚡ = profit > 1.85% but stop not moved yet
+                status_badges = ""
+                if is_trailing:
+                    status_badges = "🔒"
+                elif stop_at_entry:
+                    status_badges = "✅"
+                elif profit_above_be:
+                    status_badges = "⚡"
+
+                msg += f"{emoji} <b>{symbol}</b> {dir_emoji} {status_badges}\n"
                 msg += f"   Entry: ${entry_price:.4f}\n"
                 msg += f"   Current: ${current:.4f}\n"
                 msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
-                msg += f"   Stop: ${stop_loss:.4f}\n"
+
+                # Stop loss with indicator
+                if is_trailing:
+                    msg += f"   🔒 Trail: ${stop_loss:.4f}\n"
+                elif stop_at_entry:
+                    msg += f"   ✅ BE: ${stop_loss:.4f}\n"
+                elif profit_above_be:
+                    msg += f"   ⚠️ Stop: ${stop_loss:.4f} (debería ser BE!)\n"
+                else:
+                    msg += f"   🛑 Stop: ${stop_loss:.4f}\n"
+
+                # Target
+                if target > 0:
+                    msg += f"   🎯 Target: ${target:.4f}\n"
+
                 msg += f"   Shares: {shares:.2f}\n"
                 if entry_time:
                     entry_dt_str = datetime.fromisoformat(entry_time).strftime("%d/%m %H:%M")
-                    msg += f"   ⏱️ Open: {entry_dt_str} ({held_str})\n"
+                    msg += f"   ⏱️ {entry_dt_str} ({held_str})\n"
                 msg += "\n"
 
             msg += f"<b>🎯 Total Unrealized: ${total_pnl:+,.2f}</b>"
@@ -742,65 +822,6 @@ class TradingTelegramBot:
                         msg += "\n"
                     if exit_reason:
                         msg += f"   📍 {exit_reason}\n"
-
-            await update.message.reply_text(msg, parse_mode='HTML')
-        except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
-
-    async def cmd_quick(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Ultra-fast status - just equity and P&L for both V1 and V2"""
-        try:
-            import json
-
-            # V1 data
-            state = self.portfolio.get_state()
-            positions = self.portfolio.get_open_positions()
-            symbols = [p.symbol for p in positions]
-            live_prices = fetch_live_prices(symbols)
-
-            # V1 equity calculation
-            v1_equity = state['cash']
-            v1_unrealized = 0.0
-            for pos in positions:
-                current = live_prices.get(pos.symbol, pos.current_price)
-                if pos.direction == 'long':
-                    v1_equity += pos.shares * current
-                    v1_unrealized += (current - pos.entry_price) * pos.shares
-                else:
-                    entry_value = pos.shares * pos.entry_price
-                    unrealized = (pos.entry_price - current) * pos.shares
-                    v1_equity += entry_value + unrealized
-                    v1_unrealized += unrealized
-
-            v1_total_pnl = state['total_pnl'] + v1_unrealized
-            v1_pct = (v1_total_pnl / state['initial_capital']) * 100
-
-            # V2 data
-            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
-            v2_equity = 10000.0
-            v2_pnl = 0.0
-            v2_pct = 0.0
-
-            if v2_state_file.exists():
-                with open(v2_state_file) as f:
-                    v2_data = json.load(f)
-                    v2_equity = v2_data.get('equity', 10000)
-                    v2_pnl = v2_data.get('total_pnl', 0)
-                    v2_pct = v2_data.get('pnl_pct', 0)
-
-            # Combined total
-            total_equity = v1_equity + v2_equity
-            total_pnl = v1_total_pnl + v2_pnl
-
-            v1_emoji = "🟢" if v1_total_pnl >= 0 else "🔴"
-            v2_emoji = "🟢" if v2_pnl >= 0 else "🔴"
-            total_emoji = "🟢" if total_pnl >= 0 else "🔴"
-
-            msg = "<b>⚡ QUICK STATUS</b>\n\n"
-            msg += f"<b>V1:</b> ${v1_equity:,.0f} {v1_emoji} ${v1_total_pnl:+,.0f} ({v1_pct:+.1f}%)\n"
-            msg += f"<b>V2:</b> ${v2_equity:,.0f} {v2_emoji} ${v2_pnl:+,.0f} ({v2_pct:+.1f}%)\n"
-            msg += f"━━━━━━━━━━━━━━━━━\n"
-            msg += f"<b>TOTAL:</b> ${total_equity:,.0f} {total_emoji} ${total_pnl:+,.0f}\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

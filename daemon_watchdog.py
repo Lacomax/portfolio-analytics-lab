@@ -39,10 +39,19 @@ logger = logging.getLogger(__name__)
 DAEMONS = {
     'trader_daemon': {
         'script': 'trader_daemon.py',
+        'args': ['--profile', 'all'],
         'description': 'Signal Scanner (V1)',
         'required': True,
         'restart_delay': 10,  # seconds before restart
         'max_restarts': 5,    # max restarts per hour
+    },
+    'paper_trader': {
+        'script': 'paper_trader.py',
+        'args': ['--auto'],
+        'description': 'Paper Trader (V1)',
+        'required': True,
+        'restart_delay': 10,
+        'max_restarts': 5,
     },
     'paper_trader_v2': {
         'script': 'paper_trader_v2.py',
@@ -120,6 +129,45 @@ class DaemonWatchdog:
 
         return len(self.restart_counts[name]) < max_restarts
 
+    def _kill_existing_instances(self, script_name: str) -> int:
+        """Kill any existing instances of a script to prevent duplicates."""
+        import platform
+        killed = 0
+
+        if platform.system() == 'Windows':
+            try:
+                # Get PIDs of matching processes
+                result = subprocess.run(
+                    ['powershell', '-Command',
+                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script_name}%'\" | "
+                     "Select-Object -ExpandProperty ProcessId"],
+                    capture_output=True,
+                    text=True
+                )
+                pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
+
+                for pid in pids:
+                    try:
+                        subprocess.run(['powershell', '-Command', f'Stop-Process -Id {pid} -Force'],
+                                       capture_output=True)
+                        logger.info(f"Killed existing instance of {script_name} (PID: {pid})")
+                        killed += 1
+                    except Exception:
+                        pass
+            except Exception as e:
+                logger.warning(f"Error checking for existing instances: {e}")
+        else:
+            try:
+                result = subprocess.run(['pkill', '-f', script_name], capture_output=True)
+                if result.returncode == 0:
+                    killed += 1
+            except Exception:
+                pass
+
+        if killed > 0:
+            time.sleep(1)  # Give processes time to die
+        return killed
+
     def start_daemon(self, name: str) -> bool:
         """Start a specific daemon."""
         if name not in DAEMONS:
@@ -133,10 +181,18 @@ class DaemonWatchdog:
             logger.error(f"Script not found: {script_path}")
             return False
 
+        # Kill any existing instances first to prevent duplicates
+        self._kill_existing_instances(config['script'])
+
         try:
+            # Build command with optional args
+            cmd = [sys.executable, str(script_path)]
+            if 'args' in config:
+                cmd.extend(config['args'])
+
             # Start the process
             proc = subprocess.Popen(
-                [sys.executable, str(script_path)],
+                cmd,
                 cwd=str(self.base_path),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -363,14 +419,17 @@ def check_existing_processes() -> Dict[str, bool]:
         for name, config in DAEMONS.items():
             script = config['script']
             try:
+                # Use PowerShell instead of wmic (more reliable on modern Windows)
                 result = subprocess.run(
-                    ['wmic', 'process', 'where', f"commandline like '%{script}%'", 'get', 'processid'],
+                    ['powershell', '-Command',
+                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
+                     "Select-Object -ExpandProperty ProcessId"],
                     capture_output=True,
                     text=True
                 )
                 # Check if any PIDs returned
-                lines = [l.strip() for l in result.stdout.strip().split('\n') if l.strip() and l.strip() != 'ProcessId']
-                status[name] = len(lines) > 0
+                pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
+                status[name] = len(pids) > 0
             except Exception:
                 status[name] = False
     else:
@@ -435,7 +494,29 @@ def main():
         print("All daemons stopped")
         return
 
-    # Run watchdog
+    if args.start:
+        # Start a specific daemon (one-shot, no monitoring loop)
+        if args.start not in DAEMONS:
+            print(f"Unknown daemon: {args.start}")
+            print(f"Available: {', '.join(DAEMONS.keys())}")
+            return
+        watchdog = DaemonWatchdog()
+        watchdog.start_daemon(args.start)
+        print(f"Started {args.start}")
+        return
+
+    if args.stop:
+        # Stop a specific daemon
+        if args.stop not in DAEMONS:
+            print(f"Unknown daemon: {args.stop}")
+            print(f"Available: {', '.join(DAEMONS.keys())}")
+            return
+        watchdog = DaemonWatchdog()
+        watchdog._kill_existing_instances(DAEMONS[args.stop]['script'])
+        print(f"Stopped {args.stop}")
+        return
+
+    # Run watchdog monitoring loop (default behavior)
     watchdog = DaemonWatchdog()
     watchdog.run()
 
