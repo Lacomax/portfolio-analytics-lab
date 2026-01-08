@@ -66,8 +66,8 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 ## Trading Rules (CRITICAL)
 
 ### Position Limits
-- **V1**: 3 stocks + 3 crypto = 6 max concurrent
-- **V2**: 3 stocks + 3 crypto = 6 max concurrent
+- **V1**: Max 5 total (max 3 stocks, max 3 crypto)
+- **V2**: Max 5 total (max 3 stocks, max 3 crypto)
 - **Per position**: Max 20% of equity
 
 ### Entry Rules
@@ -75,19 +75,29 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 - **V2**: Only EXCELLENT/GOOD quality + score > 40
 
 ### Exit Rules
-- **Stop Loss**: -8% (moves to breakeven at +1.5%)
+- **Stop Loss**: ATR-based (2x ATR), minimum 8%
+- **Breakeven**: Stop moves to entry price at **+1.85%** profit (covers real costs)
 - **Target**: +10-15%
-- **Trailing Stop**: Activates at +2% profit (3% trail distance)
+- **Trailing Stop (V2)**: ATR-based multipliers by asset type:
+  - Stocks: 1.5x ATR
+  - Crypto: 2.0x ATR
+  - Leveraged ETFs: 2.5x ATR
 - **Time Stop**: 4 hours (optional)
 
 ### Circuit Breakers
 - -5% daily loss = STOP ALL trading
 - 3 consecutive losses = PAUSE
+- **Kill Switch (V2)**: Create file `data/STOP_TRADING` to halt all trading
 
 ### Calendar Filters (V2 only)
 - **FOMC days**: No trading
 - **CPI/NFP days**: Wait until after 10:00 AM ET
 - **Earnings**: No trades 3 days before/1 day after
+
+### Sector Limits (V2 only)
+- **Max 2 per sector** (quantum, miners, EV, etc.)
+- **Max 2 quantum stocks** (IONQ, RGTI, QBTS, ARQQ, QUBT - correlation ~0.85)
+- **Max 1 leveraged ETF** (high risk)
 
 ### Market Hours (stocks only)
 - Trading: 9:30 AM - 4:00 PM ET
@@ -96,9 +106,11 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 - Avoid: 15:45-16:00 (closing volatility)
 - Avoid: Friday after 14:00 (weekend risk)
 
-### Commission Structure (IBKR Tiered)
-- $0.005/share (min $1, max 0.5% of trade value)
-- Applied on both entry and exit
+### Commission Structure (V2 Realistic Costs)
+- **Base**: $0.005/share (min $1, max 0.5%)
+- **Spread**: Dynamic 0.02-0.20% (based on symbol liquidity)
+- **Slippage**: Dynamic 0.02-0.15% (based on ATR volatility)
+- **Total estimated**: 0.15-0.50% per round-trip trade
 
 ## Validated Symbols
 
@@ -285,3 +297,77 @@ V2 uses multiple filters to avoid bad trades:
 5. **Signal Quality**
    - Only EXCELLENT or GOOD quality
    - Minimum score: |40|
+
+## Metrics Tracking (V2 only)
+
+```bash
+python paper_trader_v2.py --metrics        # Ver métricas en terminal
+python paper_trader_v2.py --save-metrics   # Guardar a JSON
+```
+
+**Métricas disponibles:**
+| Dimensión | Qué mide |
+|-----------|----------|
+| By Quality | Win rate para EXCELLENT vs GOOD vs FAIR |
+| By Category | Win rate para stocks vs crypto vs leveraged |
+| By Sector | Win rate para quantum vs miners vs EV |
+| MFE/MAE | Maximum Favorable/Adverse Excursion |
+
+**Archivo de datos:** `data/metrics_v2.json`
+
+## Quick Diagnostics
+
+### "¿El bot está corriendo?"
+```bash
+python daemon_watchdog.py --status
+cat data/heartbeat_v2.json
+```
+
+### "¿Por qué no entra trades?"
+```bash
+python paper_trader_v2.py --status
+# Verificar: Positions (¿Ya tiene 6?), Kill switch, Regime, Health
+```
+
+### "¿Cómo va el performance?"
+```bash
+python paper_trader_v2.py --metrics
+python show_status.py                      # V1 vs V2 comparison
+```
+
+### "¿Mis símbolos tienen overfitting?"
+```bash
+python validation/walk_forward_validate.py --all --save
+```
+
+## Known Issues & Gotchas
+
+### Comportamientos Esperados (NO son bugs)
+
+| Comportamiento | Explicación |
+|----------------|-------------|
+| "Sector limit reached" | Normal, máximo 2 posiciones por sector |
+| "Kill switch active" | Archivo `data/STOP_TRADING` existe |
+| "Regime filter: SIDEWAYS" | V2 reduce tamaño en mercado lateral |
+| "Calendar filter: FOMC" | V2 no tradea en días FOMC |
+| Pocas entradas en V2 | Normal, V2 solo acepta EXCELLENT/GOOD |
+| "Max stock positions" | V1/V2 tienen límites separados (3+3) |
+
+### Límites Hardcodeados (NO modificar sin backtest)
+
+| Constante | Valor | Por qué |
+|-----------|-------|---------|
+| `BREAKEVEN_PCT` | 1.85% | Cubre comisiones reales |
+| `MAX_POSITIONS` | 5 | Max 3 stocks, max 3 crypto |
+| `MAX_PER_SECTOR` | 2 | Evita correlación |
+| `MIN_SCORE` | 40 | Filtro de calidad |
+
+### Troubleshooting Rápido
+
+| Síntoma | Diagnóstico | Solución |
+|---------|-------------|----------|
+| Bot no entra trades | Kill switch activo | `rm data/STOP_TRADING` |
+| Bot no entra trades | Regime SIDEWAYS | Esperar cambio de régimen |
+| Bot no entra trades | Ya tiene 6 posiciones | Esperar que cierren |
+| "Error fetching data" | yfinance rate limit | Esperar 1 min, reintenta auto |
+| Telegram no responde | Daemon caído | `python telegram_daemon.py` |

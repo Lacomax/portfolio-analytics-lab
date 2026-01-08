@@ -5,7 +5,7 @@
 Python trading bot with autonomous Claude AI integration via MCP (Model Context Protocol).
 Two paper trading systems: **V1** (daemon-based) and **V2** (integrated with advanced features).
 
-**Version:** 2.58.0
+**Version:** 2.59.0
 **Python:** 3.8+
 **License:** MIT
 
@@ -194,14 +194,24 @@ tradebot/
 - Restricted: 3.5-5% (close only)
 - Halted: > 5% (stop all trading)
 
-### 4. Paper Trading (`src/paper_trading/`)
+### 4. Paper Trading
 
-Virtual portfolio with realistic simulation:
-- Commission: 0.15% for crypto, $0.005/share for stocks
-- Slippage: 0.05% of trade value
-- Spread: 0.02% per side
-- Breakeven stops at 1.5% profit
-- Trailing stops at 2% profit
+**V1** (`src/paper_trading/portfolio.py` + `paper_trader.py`):
+- Commission: 0.15% crypto, $0.005/share stocks
+- Slippage: 0.05% fixed
+- Spread: 0.02% fixed
+- Breakeven at 1.5% profit
+- Trailing: 3% fixed
+
+**V2** (`paper_trader_v2.py`) - FASE 1-6 improvements:
+- Commission: $0.005/share (min $1, max 0.5%)
+- Slippage: **Dynamic 0.02-0.15%** (ATR-based)
+- Spread: **Dynamic 0.02-0.20%** (liquidity-based)
+- Breakeven at **1.85%** profit (covers real costs)
+- Trailing: **ATR-based** (1.5x stocks, 2.0x crypto, 2.5x leveraged)
+- Sector limits: Max 2 per sector
+- Kill switch: `data/STOP_TRADING` file
+- Metrics: By quality, category, sector
 
 ### 5. MCP Server (`src/mcp_server/`)
 
@@ -293,7 +303,7 @@ Signal (score > 40)
 ```yaml
 # Position limits
 max_position_pct: 20      # Max 20% per position
-max_positions: 5          # Max 5 concurrent
+max_positions: 5          # Max 5 concurrent (max 3 stocks OR max 3 crypto)
 
 # Exit rules
 stop_loss_pct: 8          # -8% stop loss
@@ -324,18 +334,9 @@ IB_PORT=7497  # 7497=paper, 7496=live
 
 ## Validated Symbols
 
-12 symbols profitable after 0.12% transaction costs:
+**16 US Stocks (5m)** + **16 Crypto (4H)** validated after realistic transaction costs.
 
-| Symbol | Category | Alpha | Win Rate |
-|--------|----------|-------|----------|
-| LAZR | Lidar | +114.84% | 66.2% |
-| ARQQ | Quantum | +71.08% | 68.2% |
-| WKHS | EV | +65.04% | 61.6% |
-| RGTI | Quantum | +63.58% | 76.6% |
-| QUBT | Quantum | +63.22% | 75.1% |
-| IONQ | Quantum | +53.72% | 74.6% |
-
-**Full list in CLAUDE.md**
+See `CLAUDE.md` for complete list of validated symbols with win rates.
 
 ---
 
@@ -403,7 +404,7 @@ This would reduce from 62 to ~25 modules.
 
 ## Version History
 
-**Current:** v2.58.0 (2026-01-08)
+**Current:** v2.59.0 (2026-01-08)
 
 ### Recent Changes
 - **2026-01-08**: V2 FASE 1-6 improvements

@@ -1,4 +1,4 @@
-# Trading Bot v2.57.0
+# Trading Bot v2.59.0
 
 Autonomous trading bot with Claude AI integration via MCP (Model Context Protocol).
 Supports paper trading, IB Gateway, 7 validated strategies, and 36 MCP tools.
@@ -107,17 +107,18 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
 
 ## Validated Symbols
 
-12 symbols profitable after 0.12% costs:
+**16 US Stocks (5m)** + **16 Crypto (4H)** validated after realistic transaction costs.
 
-| Symbol | Alpha | Win Rate |
-|--------|-------|----------|
-| LAZR | +114.84% | 66.2% |
-| ARQQ | +71.08% | 68.2% |
-| QUBT | +63.22% | 75.1% |
-| IONQ | +53.72% | 74.6% |
-| RIOT | +43.87% | 74.8% |
+Top performers:
 
-Full list with parameters in [CLAUDE.md](CLAUDE.md).
+| Symbol | Category | Alpha | Win Rate |
+|--------|----------|-------|----------|
+| LAZR | Lidar | +114.84% | 66.2% |
+| QUBT | Quantum | +63.22% | 75.1% |
+| IONQ | Quantum | +53.72% | 74.6% |
+| ATOM-USD | Crypto | - | 80% |
+
+**Full list:** See [CLAUDE.md](CLAUDE.md#validated-symbols)
 
 ---
 
@@ -127,7 +128,7 @@ Full list with parameters in [CLAUDE.md](CLAUDE.md).
 
 ```yaml
 max_position_pct: 20    # Max 20% per position
-max_positions: 5        # Max 5 concurrent
+max_positions: 5        # Max 5 concurrent (max 3 stocks OR max 3 crypto)
 stop_loss_pct: 8        # -8% stop loss
 target_gain_pct: 12     # +12% target
 max_daily_loss_pct: 5   # Circuit breaker at -5%
@@ -191,8 +192,10 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v2.59.0** (2026-01-08): FASES 1-6 implementation, documentation consolidation
+- **v2.58.0** (2026-01-07): V1 vs V2 comparison, Telegram V2 commands
 - **v2.57.0** (2026-01-07): Major cleanup - removed 104 deprecated files, consolidated CLI
 - **v2.56.0**: Trading infrastructure & workflow tools
 - **v2.55.0**: Signal optimization & risk management
 
-Full history in [CLAUDE.md](CLAUDE.md).
+Full history in [docs/CHANGELOG.md](docs/CHANGELOG.md).

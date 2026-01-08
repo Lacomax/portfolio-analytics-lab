@@ -5,10 +5,12 @@ Guía paso a paso para conectar tu cuenta de paper trading con FDAX.
 ## 📋 Tu Configuración
 
 **Cuenta de Paper Trading:**
-- Usuario: `gelaaassen`
-- Password: `gelaaassen0`
+- Usuario: `YOUR_IB_USERNAME`
+- Password: `YOUR_IB_PASSWORD`
 - Modo: Paper Trading
 - Instrumento: FDAX (DAX Future)
+
+> **SEGURIDAD**: Nunca compartas credenciales en código o documentación. Usa variables de entorno o archivo `.env` (no commiteado).
 
 ---
 
@@ -32,8 +34,8 @@ Guía paso a paso para conectar tu cuenta de paper trading con FDAX.
 
 2. **Hacer Login:**
    ```
-   Usuario: gelaaassen
-   Password: gelaaassen0
+   Usuario: YOUR_IB_USERNAME
+   Password: YOUR_IB_PASSWORD
    ```
 
 3. **Seleccionar modo: "Paper Trading"** (muy importante!)
@@ -340,7 +342,7 @@ Si quieres recibir notificaciones:
 Antes de paper trading:
 
 - [ ] TWS/Gateway ejecutándose
-- [ ] Login con gelaaassen
+- [ ] Login con tus credenciales de IB
 - [ ] API habilitada (puerto 7497)
 - [ ] Tests pasados (python test_ib_fdax.py)
 - [ ] Horario de mercado verificado

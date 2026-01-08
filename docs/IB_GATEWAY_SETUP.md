@@ -36,12 +36,20 @@ Enable for safety:
 
 ## Port Reference
 
-| Port | Usage |
-|------|-------|
-| 4001 | IB Gateway LIVE |
-| 4002 | IB Gateway PAPER |
-| 7496 | TWS LIVE |
-| 7497 | TWS PAPER |
+| Puerto | Aplicación | Modo | Cuándo usar |
+|--------|------------|------|-------------|
+| 4001 | IB Gateway | LIVE | Producción headless (servidores, bots 24/7) |
+| 4002 | IB Gateway | PAPER | Paper trading headless |
+| 7496 | TWS (Workstation) | LIVE | Producción con GUI |
+| 7497 | TWS (Workstation) | PAPER | Paper trading con GUI, desarrollo |
+
+**¿Gateway o TWS?**
+- **IB Gateway**: Ligero, sin GUI, ideal para servidores y bots 24/7
+- **TWS**: GUI completa, ideal para desarrollo, debugging, y trading manual
+
+**Este proyecto usa por defecto:**
+- Desarrollo: TWS en puerto 7497 (paper) - ver QUICK_START_IB.md
+- Producción: Gateway en puerto 4002 (paper) o 4001 (live)
 
 ## Testing Connection
 
