@@ -114,24 +114,34 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("pnlv2", self.cmd_pnlv2))
         app.add_handler(CommandHandler("positionsv2", self.cmd_positionsv2))
         app.add_handler(CommandHandler("tradesv2", self.cmd_tradesv2))
+        # New commands
+        app.add_handler(CommandHandler("quick", self.cmd_quick))
+        app.add_handler(CommandHandler("q", self.cmd_quick))  # Alias
+        app.add_handler(CommandHandler("compare", self.cmd_compare))
+        app.add_handler(CommandHandler("alerts", self.cmd_alerts))
         print("Telegram bot polling...")
         app.run_polling(drop_pending_updates=True)
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         msg = (
-            "<b>Trading Bot</b>\n\n"
-            "<b>V1 Commands:</b>\n"
-            "/status - Estado V1\n"
-            "/pnl - P&L\n"
-            "/positions - Posiciones\n"
-            "/trades - Trades\n"
-            "/signals - Senales\n\n"
-            "<b>V2 Commands:</b>\n"
+            "<b>🤖 Trading Bot</b>\n\n"
+            "<b>⚡ Quick:</b>\n"
+            "/q o /quick - Status rápido V1+V2\n"
+            "/compare - Comparar V1 vs V2\n\n"
+            "<b>📊 V1 Commands:</b>\n"
+            "/status - Estado completo V1\n"
+            "/pnl - P&L detallado\n"
+            "/positions - Posiciones abiertas\n"
+            "/trades - Historial trades\n"
+            "/signals - Señales activas\n\n"
+            "<b>🚀 V2 Commands:</b>\n"
             "/statusv2 - Estado Tradebot 2.0\n"
             "/pnlv2 - P&L detallado V2\n"
             "/positionsv2 - Posiciones V2\n"
             "/tradesv2 - Historial trades V2\n"
-            "/regime - Regimen de mercado"
+            "/regime - Régimen de mercado\n\n"
+            "<b>🔔 Alerts:</b>\n"
+            "/alerts - Config alertas"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -211,22 +221,56 @@ class TradingTelegramBot:
         try:
             state = self.portfolio.get_state()
             stats = self.portfolio.get_stats()
+            positions = self.portfolio.get_open_positions()
+            trades = self.portfolio.get_trade_history(limit=100)
 
-            pnl_sign = "+" if state['total_pnl'] >= 0 else ""
-            pnl_pct = (state['total_pnl'] / state['initial_capital']) * 100
+            # Calculate unrealized P&L
+            symbols = [p.symbol for p in positions]
+            live_prices = fetch_live_prices(symbols)
+            unrealized_pnl = 0.0
+            for pos in positions:
+                current = live_prices.get(pos.symbol, pos.current_price)
+                if pos.direction == 'long':
+                    unrealized_pnl += (current - pos.entry_price) * pos.shares
+                else:
+                    unrealized_pnl += (pos.entry_price - current) * pos.shares
 
-            msg = "<b>P&L</b>\n\n"
-            msg += f"Total: {pnl_sign}${state['total_pnl']:,.2f} ({pnl_sign}{pnl_pct:.2f}%)\n"
-            msg += f"Trades: {state['trade_count']}\n"
-            msg += f"Wins: {state['win_count']}\n"
+            realized_pnl = state['total_pnl']
+            total_pnl = realized_pnl + unrealized_pnl
+            total_pct = (total_pnl / state['initial_capital']) * 100
+
+            msg = "<b>💰 [V1] P&L</b>\n\n"
+            msg += f"📈 Realized: ${realized_pnl:+,.2f}\n"
+            msg += f"📊 Unrealized: ${unrealized_pnl:+,.2f}\n"
+            pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
+            msg += f"{pnl_emoji} <b>Total: ${total_pnl:+,.2f} ({total_pct:+.2f}%)</b>\n\n"
+
+            msg += f"🔄 Trades: {state['trade_count']}\n"
+            msg += f"✅ Wins: {state['win_count']}\n"
+            losses = state['trade_count'] - state['win_count']
+            msg += f"❌ Losses: {losses}\n"
 
             if state['trade_count'] > 0:
                 wr = (state['win_count'] / state['trade_count']) * 100
-                msg += f"Win Rate: {wr:.1f}%\n"
+                msg += f"📊 Win Rate: {wr:.1f}%\n"
 
-            # Stats is a dataclass, access attributes directly
-            if stats:
-                msg += f"Profit Factor: {stats.profit_factor:.2f}\n"
+            if stats and stats.profit_factor > 0:
+                msg += f"📈 Profit Factor: {stats.profit_factor:.2f}\n"
+
+            # Calculate additional stats from trade history
+            if trades:
+                pnls = [t.get('pnl', 0) for t in trades]
+                wins = [p for p in pnls if p > 0]
+                losses_pnl = [p for p in pnls if p < 0]
+
+                if wins:
+                    msg += f"\n<b>📊 Stats</b>\n"
+                    msg += f"  Avg Win: ${sum(wins)/len(wins):,.2f}\n"
+                if losses_pnl:
+                    msg += f"  Avg Loss: ${sum(losses_pnl)/len(losses_pnl):,.2f}\n"
+                if pnls:
+                    msg += f"  Best: ${max(pnls):+,.2f}\n"
+                    msg += f"  Worst: ${min(pnls):+,.2f}\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -308,13 +352,23 @@ class TradingTelegramBot:
                 await update.message.reply_text("No hay senales recientes")
                 return
 
-            msg = "<b>SENALES</b>\n\n"
-            for s in signals[:5]:
+            # Deduplicate by symbol - keep best signal per symbol
+            best_signals = {}
+            for s in signals:
+                symbol = s.get('symbol')
+                if symbol not in best_signals:
+                    best_signals[symbol] = s
+                # Already sorted by quality then score, so first one is best
+
+            msg = "<b>📡 SENALES</b>\n\n"
+            for s in list(best_signals.values())[:5]:
                 score = s.get('score', 0)
                 direction = "LONG" if score > 0 else "SHORT"
+                quality = s.get('entry_quality', 'N/A')
+                quality_emoji = "⭐" if quality == 'EXCELLENT' else "✅" if quality == 'GOOD' else "⚪"
 
-                msg += f"<b>{s['symbol']}</b>: {direction} ({score:+.0f})\n"
-                msg += f"  ${s.get('price', 0):.2f} | {s.get('entry_quality', 'N/A')}\n\n"
+                msg += f"{quality_emoji} <b>{s['symbol']}</b>: {direction} ({score:+.0f})\n"
+                msg += f"   ${s.get('price', 0):.2f} | {quality}\n\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -463,17 +517,31 @@ class TradingTelegramBot:
             pnl_pct = state.get('pnl_pct', 0)
             total_trades = state.get('total_trades', 0)
             wins = state.get('wins', 0)
+            losses = state.get('losses', 0)
             win_rate = state.get('win_rate', 0)
+            commissions = state.get('total_commissions', 0)
+            position_details = state.get('position_details', [])
+
+            # Calculate unrealized P&L from positions
+            unrealized_pnl = sum(p.get('pnl', 0) for p in position_details)
+            # V2 total_pnl already includes commissions, so realized = total - unrealized
+            realized_pnl = total_pnl - unrealized_pnl
 
             # Same format as V1
             msg = "<b>💰 [V2] P&L</b>\n\n"
+            msg += f"📈 Realized: ${realized_pnl:+,.2f}\n"
+            msg += f"📊 Unrealized: ${unrealized_pnl:+,.2f}\n"
             pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
-            msg += f"{pnl_emoji} Total: ${total_pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
+            msg += f"{pnl_emoji} <b>Total: ${total_pnl:+,.2f} ({pnl_pct:+.2f}%)</b>\n\n"
+
             msg += f"🔄 Trades: {total_trades}\n"
             msg += f"✅ Wins: {wins}\n"
+            msg += f"❌ Losses: {losses}\n"
 
             if total_trades > 0:
                 msg += f"📊 Win Rate: {win_rate:.1f}%\n"
+
+            msg += f"💸 Commissions: -${commissions:,.2f}\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -569,6 +637,153 @@ class TradingTelegramBot:
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_quick(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Ultra-fast status - just equity and P&L for both V1 and V2"""
+        try:
+            import json
+
+            # V1 data
+            state = self.portfolio.get_state()
+            positions = self.portfolio.get_open_positions()
+            symbols = [p.symbol for p in positions]
+            live_prices = fetch_live_prices(symbols)
+
+            # V1 equity calculation
+            v1_equity = state['cash']
+            v1_unrealized = 0.0
+            for pos in positions:
+                current = live_prices.get(pos.symbol, pos.current_price)
+                if pos.direction == 'long':
+                    v1_equity += pos.shares * current
+                    v1_unrealized += (current - pos.entry_price) * pos.shares
+                else:
+                    entry_value = pos.shares * pos.entry_price
+                    unrealized = (pos.entry_price - current) * pos.shares
+                    v1_equity += entry_value + unrealized
+                    v1_unrealized += unrealized
+
+            v1_total_pnl = state['total_pnl'] + v1_unrealized
+            v1_pct = (v1_total_pnl / state['initial_capital']) * 100
+
+            # V2 data
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+            v2_equity = 10000.0
+            v2_pnl = 0.0
+            v2_pct = 0.0
+
+            if v2_state_file.exists():
+                with open(v2_state_file) as f:
+                    v2_data = json.load(f)
+                    v2_equity = v2_data.get('equity', 10000)
+                    v2_pnl = v2_data.get('total_pnl', 0)
+                    v2_pct = v2_data.get('pnl_pct', 0)
+
+            # Combined total
+            total_equity = v1_equity + v2_equity
+            total_pnl = v1_total_pnl + v2_pnl
+
+            v1_emoji = "🟢" if v1_total_pnl >= 0 else "🔴"
+            v2_emoji = "🟢" if v2_pnl >= 0 else "🔴"
+            total_emoji = "🟢" if total_pnl >= 0 else "🔴"
+
+            msg = "<b>⚡ QUICK STATUS</b>\n\n"
+            msg += f"<b>V1:</b> ${v1_equity:,.0f} {v1_emoji} ${v1_total_pnl:+,.0f} ({v1_pct:+.1f}%)\n"
+            msg += f"<b>V2:</b> ${v2_equity:,.0f} {v2_emoji} ${v2_pnl:+,.0f} ({v2_pct:+.1f}%)\n"
+            msg += f"━━━━━━━━━━━━━━━━━\n"
+            msg += f"<b>TOTAL:</b> ${total_equity:,.0f} {total_emoji} ${total_pnl:+,.0f}\n"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_compare(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Compare V1 vs V2 side by side"""
+        try:
+            import json
+
+            # V1 data
+            state = self.portfolio.get_state()
+            positions = self.portfolio.get_open_positions()
+            symbols = [p.symbol for p in positions]
+            live_prices = fetch_live_prices(symbols)
+
+            v1_equity = state['cash']
+            v1_unrealized = 0.0
+            for pos in positions:
+                current = live_prices.get(pos.symbol, pos.current_price)
+                if pos.direction == 'long':
+                    v1_equity += pos.shares * current
+                    v1_unrealized += (current - pos.entry_price) * pos.shares
+                else:
+                    entry_value = pos.shares * pos.entry_price
+                    unrealized = (pos.entry_price - current) * pos.shares
+                    v1_equity += entry_value + unrealized
+                    v1_unrealized += unrealized
+
+            v1_total_pnl = state['total_pnl'] + v1_unrealized
+            v1_trades = state['trade_count']
+            v1_wins = state['win_count']
+            v1_wr = (v1_wins / v1_trades * 100) if v1_trades > 0 else 0
+            v1_positions = len(positions)
+
+            # V2 data
+            v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+            v2_equity = 10000.0
+            v2_pnl = 0.0
+            v2_trades = 0
+            v2_wins = 0
+            v2_wr = 0.0
+            v2_positions = 0
+            v2_regime = "N/A"
+
+            if v2_state_file.exists():
+                with open(v2_state_file) as f:
+                    v2_data = json.load(f)
+                    v2_equity = v2_data.get('equity', 10000)
+                    v2_pnl = v2_data.get('total_pnl', 0)
+                    v2_trades = v2_data.get('total_trades', 0)
+                    v2_wins = v2_data.get('wins', 0)
+                    v2_wr = v2_data.get('win_rate', 0)
+                    v2_positions = v2_data.get('positions', 0)
+                    v2_regime = v2_data.get('regime', 'N/A')
+
+            # Format comparison
+            msg = "<b>📊 V1 vs V2 COMPARISON</b>\n\n"
+            msg += "<pre>"
+            msg += f"{'Metric':<12} {'V1':>10} {'V2':>10}\n"
+            msg += f"{'─'*34}\n"
+            msg += f"{'Equity':<12} ${v1_equity:>8,.0f} ${v2_equity:>8,.0f}\n"
+            msg += f"{'P&L':<12} ${v1_total_pnl:>+8,.0f} ${v2_pnl:>+8,.0f}\n"
+            msg += f"{'Trades':<12} {v1_trades:>10} {v2_trades:>10}\n"
+            msg += f"{'Wins':<12} {v1_wins:>10} {v2_wins:>10}\n"
+            msg += f"{'Win Rate':<12} {v1_wr:>9.1f}% {v2_wr:>9.1f}%\n"
+            msg += f"{'Positions':<12} {v1_positions:>10} {v2_positions:>10}\n"
+            msg += "</pre>\n"
+
+            # Winner
+            if v1_total_pnl > v2_pnl:
+                msg += "🏆 <b>V1 leads!</b>"
+            elif v2_pnl > v1_total_pnl:
+                msg += "🏆 <b>V2 leads!</b>"
+            else:
+                msg += "🤝 <b>Tied!</b>"
+
+            msg += f"\n\n🌍 Regime: {v2_regime}"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_alerts(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Manage alert settings"""
+        msg = "<b>🔔 ALERTS</b>\n\n"
+        msg += "Alertas activas:\n"
+        msg += "✅ Entry/Exit de posiciones\n"
+        msg += "✅ Breakeven activado\n"
+        msg += "✅ Trailing stop activado\n\n"
+        msg += "<i>Configuración de alertas en desarrollo</i>"
+        await update.message.reply_text(msg, parse_mode='HTML')
 
 
 def main():
