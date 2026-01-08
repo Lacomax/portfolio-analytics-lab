@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""
+Walk-Forward Validation Script
+==============================
+Validates symbols using walk-forward methodology to prevent overfitting.
+
+Usage:
+    python validation/walk_forward_validate.py AAPL          # Single symbol
+    python validation/walk_forward_validate.py --all         # All validated symbols
+    python validation/walk_forward_validate.py --crypto      # Crypto only
+    python validation/walk_forward_validate.py --stocks      # Stocks only
+    python validation/walk_forward_validate.py --save        # Save results to JSON
+"""
+
+import argparse
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import pandas as pd
+import yfinance as yf
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from src.backtest.backtest_engine_v2 import (
+    WalkForwardValidator,
+    WalkForwardResult,
+    print_walk_forward_result
+)
+from src.signals.unified_scorer import UnifiedSignalScorer
+
+
+def load_validated_symbols() -> Dict[str, str]:
+    """Load validated symbols from watchlist."""
+    watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
+    symbols = {}
+    try:
+        with open(watchlist_path, 'r') as f:
+            data = json.load(f)
+            for s in data.get('validated', []):
+                symbols[s] = '5m'
+            for s in data.get('validated_4h', []):
+                symbols[s] = '4h'
+            for s in data.get('all', []):
+                if s.endswith('-USD') and s not in symbols:
+                    symbols[s] = '4h'
+    except Exception as e:
+        print(f"[Error] Could not load watchlist: {e}")
+    return symbols
+
+
+def fetch_historical_data(symbol: str, interval: str = '5m', months: int = 12) -> Optional[pd.DataFrame]:
+    """
+    Fetch historical data for walk-forward validation.
+
+    For proper validation we need at least 12 months of data:
+    - 6 months training windows
+    - 2 months test windows
+    - Multiple rolling windows
+    """
+    try:
+        ticker = yf.Ticker(symbol)
+
+        # For 5m data, yfinance only allows 60 days max
+        # For 4h data, we can get more history
+        if interval == '5m':
+            # Fetch 60 days at a time, concatenate
+            # For now, just get max available
+            df = ticker.history(period="60d", interval=interval)
+        elif interval == '4h':
+            # 4h data: yfinance doesn't support 4h directly
+            # Use 1h and resample
+            df = ticker.history(period="2y", interval="1h")
+            if not df.empty:
+                df = df.resample('4h').agg({
+                    'Open': 'first',
+                    'High': 'max',
+                    'Low': 'min',
+                    'Close': 'last',
+                    'Volume': 'sum'
+                }).dropna()
+        else:
+            # Daily for longer history
+            df = ticker.history(period="2y", interval="1d")
+
+        if df.empty:
+            print(f"[Warning] No data for {symbol}")
+            return None
+
+        return df
+
+    except Exception as e:
+        print(f"[Error] Fetching {symbol}: {e}")
+        return None
+
+
+def create_signal_generator(scorer: UnifiedSignalScorer, symbol: str):
+    """Create a signal generator function for the backtest engine."""
+    def signal_generator(df: pd.DataFrame) -> Optional[Dict]:
+        try:
+            signal = scorer.generate_signal(df, symbol)
+            if signal is None:
+                return None
+
+            # Only take GOOD or EXCELLENT signals
+            if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+                return None
+
+            # Need strong signal
+            if abs(signal.score) < 40:
+                return None
+
+            # Determine direction
+            if 'LONG' in signal.direction:
+                direction = 'long'
+            elif 'SHORT' in signal.direction:
+                direction = 'short'
+            else:
+                return None
+
+            return {
+                'direction': direction,
+                'stop_loss': signal.stop_loss,
+                'target': signal.target,
+                'score': signal.score,
+                'quality': signal.entry_quality
+            }
+        except Exception:
+            return None
+
+    return signal_generator
+
+
+def validate_symbol(
+    symbol: str,
+    interval: str = '5m',
+    train_months: int = 3,
+    test_months: int = 1,
+    verbose: bool = True
+) -> Optional[WalkForwardResult]:
+    """
+    Run walk-forward validation on a single symbol.
+
+    Args:
+        symbol: Symbol to validate
+        interval: Data interval (5m, 4h, 1d)
+        train_months: Months for training window
+        test_months: Months for test window
+        verbose: Print results
+
+    Returns:
+        WalkForwardResult or None if failed
+    """
+    if verbose:
+        print(f"\n[Validating] {symbol} ({interval} interval)")
+        print(f"  Train window: {train_months} months")
+        print(f"  Test window: {test_months} months")
+
+    # Fetch data
+    # For 5m interval, we need to use shorter windows due to data limits
+    if interval == '5m':
+        # 5m data limited to 60 days, use days instead of months
+        actual_train = min(train_months * 30, 40)  # ~40 days train
+        actual_test = min(test_months * 30, 15)    # ~15 days test
+        train_months = 1  # Approximately
+        test_months = 1
+
+    df = fetch_historical_data(symbol, interval)
+    if df is None or len(df) < 500:
+        if verbose:
+            print(f"  [SKIP] Insufficient data ({len(df) if df is not None else 0} bars)")
+        return None
+
+    if verbose:
+        print(f"  Data: {len(df)} bars from {df.index.min()} to {df.index.max()}")
+
+    # Create validator with appropriate windows
+    if interval == '5m':
+        # For 5m data, use smaller windows (days effectively)
+        validator = WalkForwardValidator(
+            train_months=1,
+            test_months=1,
+            step_months=1,
+            min_train_trades=10,
+            min_test_trades=5
+        )
+    else:
+        validator = WalkForwardValidator(
+            train_months=train_months,
+            test_months=test_months,
+            step_months=test_months,
+            min_train_trades=20,
+            min_test_trades=10
+        )
+
+    # Create signal generator
+    scorer = UnifiedSignalScorer()
+    signal_gen = create_signal_generator(scorer, symbol)
+
+    # Run validation
+    result = validator.validate(df, signal_gen, symbol)
+
+    if verbose:
+        print_walk_forward_result(result)
+
+    return result
+
+
+def validate_all_symbols(
+    symbols: Dict[str, str],
+    save_results: bool = False
+) -> Dict[str, WalkForwardResult]:
+    """Validate all symbols and return results."""
+    results = {}
+    passed = []
+    failed = []
+    skipped = []
+
+    print(f"\n{'='*70}")
+    print(f"WALK-FORWARD VALIDATION - {len(symbols)} symbols")
+    print(f"{'='*70}")
+
+    for symbol, interval in symbols.items():
+        result = validate_symbol(symbol, interval, verbose=False)
+
+        if result is None:
+            skipped.append(symbol)
+            print(f"  [SKIP] {symbol}")
+        elif result.passed:
+            passed.append(symbol)
+            results[symbol] = result
+            print(f"  [PASS] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f}")
+        else:
+            failed.append(symbol)
+            results[symbol] = result
+            print(f"  [FAIL] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f}")
+
+    # Summary
+    print(f"\n{'='*70}")
+    print(f"SUMMARY")
+    print(f"{'='*70}")
+    print(f"  Passed: {len(passed)} symbols")
+    print(f"  Failed: {len(failed)} symbols")
+    print(f"  Skipped: {len(skipped)} symbols (insufficient data)")
+
+    if passed:
+        print(f"\n  Validated symbols: {', '.join(passed)}")
+
+    if failed:
+        print(f"\n  Failed symbols: {', '.join(failed)}")
+
+    # Save results
+    if save_results:
+        output_path = Path(__file__).parent.parent / "data" / "walk_forward_results.json"
+        save_data = {
+            "timestamp": datetime.now().isoformat(),
+            "passed": passed,
+            "failed": failed,
+            "skipped": skipped,
+            "details": {
+                symbol: {
+                    "oos_win_rate": r.oos_win_rate,
+                    "oos_profit_factor": r.oos_profit_factor,
+                    "oos_total_trades": r.oos_total_trades,
+                    "overfitting_score": r.overfitting_score,
+                    "passed": r.passed
+                }
+                for symbol, r in results.items()
+            }
+        }
+        with open(output_path, 'w') as f:
+            json.dump(save_data, f, indent=2)
+        print(f"\n  Results saved to: {output_path}")
+
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Walk-Forward Validation")
+    parser.add_argument('symbol', nargs='?', help='Symbol to validate')
+    parser.add_argument('--all', action='store_true', help='Validate all symbols')
+    parser.add_argument('--crypto', action='store_true', help='Validate crypto only')
+    parser.add_argument('--stocks', action='store_true', help='Validate stocks only')
+    parser.add_argument('--save', action='store_true', help='Save results to JSON')
+    parser.add_argument('--interval', default=None, help='Override interval (5m, 4h, 1d)')
+    parser.add_argument('--train', type=int, default=3, help='Training months')
+    parser.add_argument('--test', type=int, default=1, help='Test months')
+
+    args = parser.parse_args()
+
+    if args.all or args.crypto or args.stocks:
+        symbols = load_validated_symbols()
+
+        if args.crypto:
+            symbols = {s: i for s, i in symbols.items() if s.endswith('-USD')}
+        elif args.stocks:
+            symbols = {s: i for s, i in symbols.items() if not s.endswith('-USD')}
+
+        validate_all_symbols(symbols, save_results=args.save)
+
+    elif args.symbol:
+        symbols = load_validated_symbols()
+        interval = args.interval or symbols.get(args.symbol, '5m')
+
+        result = validate_symbol(
+            args.symbol,
+            interval=interval,
+            train_months=args.train,
+            test_months=args.test
+        )
+
+        if result and args.save:
+            output_path = Path(__file__).parent.parent / "data" / f"wf_{args.symbol}.json"
+            save_data = {
+                "symbol": args.symbol,
+                "timestamp": datetime.now().isoformat(),
+                "oos_win_rate": result.oos_win_rate,
+                "oos_profit_factor": result.oos_profit_factor,
+                "overfitting_score": result.overfitting_score,
+                "passed": result.passed,
+                "windows": [
+                    {
+                        "train_wr": w.train_win_rate,
+                        "test_wr": w.test_win_rate,
+                        "degradation": w.degradation_pct
+                    }
+                    for w in result.windows
+                ]
+            }
+            with open(output_path, 'w') as f:
+                json.dump(save_data, f, indent=2)
+            print(f"\nResults saved to: {output_path}")
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()
