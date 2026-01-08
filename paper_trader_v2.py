@@ -25,10 +25,42 @@ import os
 import sys
 import time
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, field
+
+# =============================================================================
+# Logging Setup
+# =============================================================================
+LOG_DIR = Path(__file__).parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+# Configure structured logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S',
+    handlers=[
+        logging.FileHandler(LOG_DIR / "paper_trader_v2.log", encoding='utf-8'),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# =============================================================================
+# Operational Robustness Constants
+# =============================================================================
+# Kill switch: Create this file to stop all trading immediately
+KILL_SWITCH_FILE = Path(__file__).parent / "STOP_TRADING"
+
+# Heartbeat: Updated every cycle to show daemon is alive
+HEARTBEAT_FILE = Path(__file__).parent / "data" / "heartbeat_v2.json"
+HEARTBEAT_INTERVAL = 60  # seconds
+
+# Max time without heartbeat before considered dead (for watchdog)
+HEARTBEAT_TIMEOUT = 300  # 5 minutes
 
 # Load environment variables
 try:
@@ -333,6 +365,71 @@ def calculate_dynamic_spread(symbol: str, avg_volume: float = None, is_crypto: b
     max_spread = 0.0050  # 0.50% maximum
 
     return max(min_spread, min(max_spread, base_spread))
+
+
+def check_kill_switch() -> bool:
+    """
+    Check if kill switch is active.
+    Create a file named STOP_TRADING in the project root to stop all trading.
+
+    Returns True if trading should STOP.
+    """
+    if KILL_SWITCH_FILE.exists():
+        try:
+            # Read reason if file has content
+            content = KILL_SWITCH_FILE.read_text().strip()
+            reason = content if content else "Manual kill switch activated"
+            logger.warning(f"KILL SWITCH ACTIVE: {reason}")
+        except Exception:
+            logger.warning("KILL SWITCH ACTIVE: Manual stop requested")
+        return True
+    return False
+
+
+def write_heartbeat(status: str = "running", positions: int = 0, equity: float = 0.0):
+    """
+    Write heartbeat file to indicate daemon is alive.
+    Watchdog monitors this to detect hung processes.
+    """
+    try:
+        heartbeat_data = {
+            "daemon": "paper_trader_v2",
+            "status": status,
+            "timestamp": datetime.now().isoformat(),
+            "positions": positions,
+            "equity": equity,
+            "pid": os.getpid(),
+        }
+        with open(HEARTBEAT_FILE, 'w') as f:
+            json.dump(heartbeat_data, f, indent=2)
+    except Exception as e:
+        logger.warning(f"Failed to write heartbeat: {e}")
+
+
+def check_heartbeat(daemon_name: str = "paper_trader_v2") -> Optional[Dict]:
+    """
+    Check if a daemon's heartbeat is recent.
+    Returns heartbeat data if alive, None if dead/stale.
+    """
+    heartbeat_file = Path(__file__).parent / "data" / f"heartbeat_{daemon_name.replace('paper_trader_', '')}.json"
+
+    if not heartbeat_file.exists():
+        return None
+
+    try:
+        with open(heartbeat_file, 'r') as f:
+            data = json.load(f)
+
+        last_beat = datetime.fromisoformat(data['timestamp'])
+        age_seconds = (datetime.now() - last_beat).total_seconds()
+
+        if age_seconds > HEARTBEAT_TIMEOUT:
+            return None  # Stale heartbeat
+
+        data['age_seconds'] = age_seconds
+        return data
+    except Exception:
+        return None
 
 
 def calculate_dynamic_slippage(symbol: str, avg_volume: float = None, atr_pct: float = None, is_crypto: bool = False) -> float:
@@ -1447,28 +1544,75 @@ class PaperTraderV2:
             print(f"[Warning] Could not save state: {e}")
 
     def run(self, interval: int = 300):
-        """Run the paper trader continuously."""
-        print(f"\n[V2] Starting Tradebot 2.0...")
-        print(f"[V2] Scan interval: {interval}s")
-        print(f"[V2] Press Ctrl+C to stop\n")
+        """Run the paper trader continuously with operational robustness."""
+        logger.info("=" * 50)
+        logger.info("TRADEBOT 2.0 STARTING")
+        logger.info("=" * 50)
+        logger.info(f"Scan interval: {interval}s")
+        logger.info(f"Kill switch file: {KILL_SWITCH_FILE}")
+        logger.info(f"Heartbeat file: {HEARTBEAT_FILE}")
+        logger.info("Press Ctrl+C to stop")
+        logger.info("=" * 50)
 
         self.telegram.send("<b>TRADEBOT 2.0 STARTED</b>\n\nMonitoring markets...")
 
+        # Initial heartbeat
+        write_heartbeat("starting", len(self.positions), self.get_equity())
+
+        cycle_count = 0
+        last_heartbeat = time.time()
+
         try:
             while True:
+                cycle_count += 1
+
+                # === KILL SWITCH CHECK ===
+                if check_kill_switch():
+                    logger.warning("KILL SWITCH ACTIVATED - Stopping trading")
+                    self.telegram.send("<b>KILL SWITCH ACTIVATED</b>\n\nTrading stopped. Remove STOP_TRADING file to resume.")
+                    write_heartbeat("killed", len(self.positions), self.get_equity())
+
+                    # Wait for kill switch to be removed
+                    while check_kill_switch():
+                        time.sleep(30)
+                        write_heartbeat("paused", len(self.positions), self.get_equity())
+
+                    logger.info("Kill switch removed - Resuming trading")
+                    self.telegram.send("<b>TRADING RESUMED</b>\n\nKill switch removed.")
+
+                # === MAIN TRADING CYCLE ===
                 try:
                     self.run_cycle()
                     self.print_status()
-                    self.save_state()  # Save state for Telegram
+                    self.save_state()
+
+                    # Log cycle completion
+                    if cycle_count % 12 == 0:  # Every hour (at 5min intervals)
+                        status = self.get_status()
+                        logger.info(f"Hourly: Equity=${status['equity']:,.2f}, Positions={status['open_count']}, WR={status['win_rate']:.1f}%")
+
                 except Exception as e:
-                    print(f"[Error] Cycle error: {e}")
+                    logger.error(f"Cycle error: {e}", exc_info=True)
+                    self.telegram.send(f"<b>[V2] ERROR</b>\n\n{str(e)[:200]}")
+
+                # === HEARTBEAT ===
+                current_time = time.time()
+                if current_time - last_heartbeat >= HEARTBEAT_INTERVAL:
+                    equity = self.get_equity()
+                    write_heartbeat("running", len(self.positions), equity)
+                    last_heartbeat = current_time
 
                 time.sleep(interval)
 
         except KeyboardInterrupt:
-            print("\n[V2] Shutting down...")
+            logger.info("Shutdown requested (Ctrl+C)")
+
+        finally:
+            logger.info("Shutting down gracefully...")
             self.save_state()
+            write_heartbeat("stopped", len(self.positions), self.get_equity())
             self.telegram.send("<b>TRADEBOT 2.0 STOPPED</b>")
+            logger.info("Shutdown complete")
 
 
 def main():

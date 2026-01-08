@@ -22,6 +22,7 @@ import sys
 import signal
 import argparse
 import logging
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional, List
@@ -61,6 +62,17 @@ DAEMONS = {
 
 # Watchdog check interval (seconds)
 CHECK_INTERVAL = 30
+
+# Heartbeat monitoring
+HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
+HEARTBEAT_FILES = {
+    'paper_trader_v2': Path(__file__).parent / 'data' / 'heartbeat_v2.json',
+    'trader_daemon': Path(__file__).parent / 'data' / 'heartbeat_trader.json',
+    'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
+}
+
+# Kill switch file
+KILL_SWITCH_FILE = Path(__file__).parent / 'STOP_TRADING'
 
 
 class DaemonWatchdog:
@@ -196,16 +208,67 @@ class DaemonWatchdog:
         for name in DAEMONS:
             self.stop_daemon(name)
 
+    def _check_heartbeat(self, name: str) -> Optional[dict]:
+        """
+        Check if daemon's heartbeat is recent.
+        Returns heartbeat data if alive, None if stale/missing.
+        """
+        heartbeat_file = HEARTBEAT_FILES.get(name)
+        if not heartbeat_file or not heartbeat_file.exists():
+            return None
+
+        try:
+            with open(heartbeat_file, 'r') as f:
+                data = json.load(f)
+
+            last_beat = datetime.fromisoformat(data['timestamp'])
+            age_seconds = (datetime.now() - last_beat).total_seconds()
+
+            if age_seconds > HEARTBEAT_TIMEOUT:
+                logger.warning(f"{name} heartbeat stale ({age_seconds:.0f}s old)")
+                return None
+
+            data['age_seconds'] = age_seconds
+            return data
+        except Exception as e:
+            logger.debug(f"Could not read heartbeat for {name}: {e}")
+            return None
+
+    def _is_kill_switch_active(self) -> bool:
+        """Check if kill switch is active."""
+        return KILL_SWITCH_FILE.exists()
+
     def check_and_restart(self):
-        """Check all daemons and restart any that have stopped."""
+        """Check all daemons and restart any that have stopped or are hung."""
+        # Check kill switch first
+        if self._is_kill_switch_active():
+            logger.info("Kill switch active - skipping restart checks")
+            return
+
         for name, config in DAEMONS.items():
-            if not self._is_process_running(name):
+            process_running = self._is_process_running(name)
+            heartbeat = self._check_heartbeat(name)
+
+            # Case 1: Process not running
+            if not process_running:
                 if config['required']:
                     logger.warning(f"{name} is not running!")
                     self.restart_daemon(name)
 
+            # Case 2: Process running but heartbeat stale (hung process)
+            elif heartbeat is None and name in HEARTBEAT_FILES:
+                logger.warning(f"{name} appears hung (no heartbeat)!")
+                self.restart_daemon(name)
+
+            # Case 3: Process running and heartbeat OK
+            elif heartbeat:
+                age = heartbeat.get('age_seconds', 0)
+                status = heartbeat.get('status', 'unknown')
+                if age > 120:  # Log if heartbeat is getting old
+                    logger.debug(f"{name}: heartbeat {age:.0f}s old, status={status}")
+
     def get_status(self) -> Dict[str, dict]:
-        """Get status of all daemons."""
+        """Get status of all daemons including heartbeat info."""
         status = {}
         for name, config in DAEMONS.items():
             running = self._is_process_running(name)
@@ -213,31 +276,54 @@ class DaemonWatchdog:
             pid = pid.pid if pid and running else None
 
             restarts = len(self.restart_counts[name])
+            heartbeat = self._check_heartbeat(name)
 
             status[name] = {
                 'running': running,
                 'pid': pid,
                 'description': config['description'],
                 'restarts_last_hour': restarts,
+                'heartbeat': heartbeat,
+                'healthy': running and (heartbeat is not None or name not in HEARTBEAT_FILES),
             }
         return status
 
     def print_status(self):
-        """Print status table."""
+        """Print status table with heartbeat info."""
         status = self.get_status()
 
         print("\n" + "=" * 60)
         print("DAEMON STATUS")
         print("=" * 60)
 
+        # Kill switch status
+        if self._is_kill_switch_active():
+            print("\n[KILL SWITCH ACTIVE] - Trading paused")
+
         for name, info in status.items():
-            emoji = "OK" if info['running'] else "STOPPED"
+            if info['healthy']:
+                status_str = "HEALTHY"
+            elif info['running']:
+                status_str = "RUNNING (no heartbeat)"
+            else:
+                status_str = "STOPPED"
+
             pid_str = f"PID: {info['pid']}" if info['pid'] else "Not running"
             restarts = info['restarts_last_hour']
 
-            print(f"\n[{emoji}] {name}")
+            print(f"\n[{status_str}] {name}")
             print(f"     {info['description']}")
             print(f"     {pid_str}")
+
+            # Heartbeat info
+            hb = info.get('heartbeat')
+            if hb:
+                age = hb.get('age_seconds', 0)
+                hb_status = hb.get('status', 'unknown')
+                print(f"     Heartbeat: {age:.0f}s ago ({hb_status})")
+            elif name in HEARTBEAT_FILES:
+                print(f"     Heartbeat: MISSING")
+
             if restarts > 0:
                 print(f"     Restarts (last hour): {restarts}")
 
