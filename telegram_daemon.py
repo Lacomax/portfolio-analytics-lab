@@ -305,6 +305,16 @@ class TradingTelegramBot:
                     pnl = (pos.entry_price - current) * pos.shares
                     pnl_pct = ((pos.entry_price - current) / pos.entry_price) * 100
 
+                # Calculate time held
+                held_str = ""
+                if hasattr(pos, 'entry_time') and pos.entry_time:
+                    from datetime import datetime
+                    now = datetime.now()
+                    duration = now - pos.entry_time
+                    hours = int(duration.total_seconds() // 3600)
+                    minutes = int((duration.total_seconds() % 3600) // 60)
+                    held_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
+
                 total_pnl += pnl
                 pnl_sign = "+" if pnl >= 0 else ""
                 emoji = "🟢" if pnl >= 0 else "🔴"
@@ -314,7 +324,11 @@ class TradingTelegramBot:
                 msg += f"   Current: ${current:.4f}\n"
                 msg += f"   P&L: {pnl_sign}${pnl:.2f} ({pnl_sign}{pnl_pct:.2f}%)\n"
                 msg += f"   Stop: ${pos.stop_loss:.4f}\n"
-                msg += f"   Shares: {pos.shares:.2f}\n\n"
+                msg += f"   Shares: {pos.shares:.2f}\n"
+                if hasattr(pos, 'entry_time') and pos.entry_time:
+                    entry_dt_str = pos.entry_time.strftime("%d/%m %H:%M")
+                    msg += f"   ⏱️ Open: {entry_dt_str} ({held_str})\n"
+                msg += "\n"
 
             msg += f"<b>Total Unrealized: ${total_pnl:+,.2f}</b>"
 
@@ -324,21 +338,47 @@ class TradingTelegramBot:
 
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
+            from datetime import datetime
             trades = self.portfolio.get_trade_history(limit=10)
 
             if not trades:
                 await update.message.reply_text("No hay trades en historial")
                 return
 
-            msg = "<b>TRADES</b>\n\n"
+            msg = "<b>📜 TRADES</b>\n\n"
             for t in trades[:10]:
                 # Trades are dicts
                 pnl = t.get('pnl', 0)
-                pnl_sign = "+" if pnl >= 0 else ""
-                result = "WIN" if pnl > 0 else "LOSS"
+                pnl_pct = t.get('pnl_percent', 0)
                 direction = t.get('direction', 'long').upper()
+                entry_time = t.get('entry_time')
+                exit_time = t.get('exit_time')
 
-                msg += f"{t['symbol']} {direction}: {pnl_sign}${pnl:.2f} ({result})\n"
+                emoji = "🟢" if pnl > 0 else "🔴"
+
+                # Calculate duration
+                duration_str = ""
+                exit_dt_str = ""
+                if entry_time and exit_time:
+                    try:
+                        entry_dt = datetime.fromisoformat(entry_time)
+                        exit_dt = datetime.fromisoformat(exit_time)
+                        duration = exit_dt - entry_dt
+                        hours = int(duration.total_seconds() // 3600)
+                        minutes = int((duration.total_seconds() % 3600) // 60)
+                        duration_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
+                        exit_dt_str = exit_dt.strftime("%d/%m %H:%M")
+                    except (ValueError, TypeError):
+                        pass
+
+                msg += f"{emoji} <b>{t['symbol']}</b> ({direction})\n"
+                msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.1f}%)\n"
+                if exit_dt_str:
+                    msg += f"   ⏱️ Closed: {exit_dt_str}"
+                    if duration_str:
+                        msg += f" (held {duration_str})"
+                    msg += "\n"
+                msg += "\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -578,12 +618,24 @@ class TradingTelegramBot:
                 shares = pos['shares']
                 stop_loss = pos['stop_loss']
                 pnl = pos.get('pnl', 0)
+                entry_time = pos.get('entry_time')
 
                 # Calculate P&L percentage
                 if direction == 'LONG':
                     pnl_pct = ((current - entry_price) / entry_price) * 100
                 else:
                     pnl_pct = ((entry_price - current) / entry_price) * 100
+
+                # Calculate time held
+                held_str = ""
+                if entry_time:
+                    from datetime import datetime
+                    entry_dt = datetime.fromisoformat(entry_time)
+                    now = datetime.now()
+                    duration = now - entry_dt
+                    hours = int(duration.total_seconds() // 3600)
+                    minutes = int((duration.total_seconds() % 3600) // 60)
+                    held_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
 
                 total_pnl += pnl
                 emoji = "🟢" if pnl >= 0 else "🔴"
@@ -594,7 +646,11 @@ class TradingTelegramBot:
                 msg += f"   Current: ${current:.4f}\n"
                 msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.2f}%)\n"
                 msg += f"   Stop: ${stop_loss:.4f}\n"
-                msg += f"   Shares: {shares:.2f}\n\n"
+                msg += f"   Shares: {shares:.2f}\n"
+                if entry_time:
+                    entry_dt_str = datetime.fromisoformat(entry_time).strftime("%d/%m %H:%M")
+                    msg += f"   ⏱️ Open: {entry_dt_str} ({held_str})\n"
+                msg += "\n"
 
             msg += f"<b>🎯 Total Unrealized: ${total_pnl:+,.2f}</b>"
 
@@ -606,6 +662,7 @@ class TradingTelegramBot:
         """Get V2 trade history - same format as V1"""
         try:
             import json
+            from datetime import datetime
             v2_state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
 
             if not v2_state_file.exists():
@@ -620,12 +677,13 @@ class TradingTelegramBot:
             losses = state.get('losses', 0)
             win_rate = state.get('win_rate', 0)
             total_pnl = state.get('total_pnl', 0)
+            trades_history = state.get('trades_history', [])
 
             if total_trades == 0:
                 await update.message.reply_text("No hay trades V2 en historial")
                 return
 
-            # Same format as V1
+            # Summary header
             msg = "<b>📜 [V2] TRADES</b>\n\n"
             msg += f"🔄 Total: {total_trades}\n"
             msg += f"🟢 Wins: {wins}\n"
@@ -633,6 +691,33 @@ class TradingTelegramBot:
             msg += f"📊 Win Rate: {win_rate:.1f}%\n"
             pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
             msg += f"{pnl_emoji} P&L Total: ${total_pnl:+,.2f}\n"
+
+            # Recent trades with timestamps
+            if trades_history:
+                msg += "\n<b>📋 Recent Trades:</b>\n"
+                for trade in trades_history[-5:]:  # Last 5 trades
+                    symbol = trade['symbol']
+                    direction = trade['direction'].upper()
+                    pnl = trade.get('pnl', 0)
+                    pnl_pct = trade.get('pnl_pct', 0)
+                    exit_time = trade.get('exit_time')
+                    duration = trade.get('duration', '')
+                    exit_reason = trade.get('exit_reason', '')
+
+                    emoji = "🟢" if pnl >= 0 else "🔴"
+                    exit_dt_str = ""
+                    if exit_time:
+                        exit_dt_str = datetime.fromisoformat(exit_time).strftime("%d/%m %H:%M")
+
+                    msg += f"\n{emoji} <b>{symbol}</b> ({direction})\n"
+                    msg += f"   P&L: ${pnl:+,.2f} ({pnl_pct:+.1f}%)\n"
+                    if exit_dt_str:
+                        msg += f"   ⏱️ Closed: {exit_dt_str}"
+                        if duration:
+                            msg += f" (held {duration})"
+                        msg += "\n"
+                    if exit_reason:
+                        msg += f"   📍 {exit_reason}\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

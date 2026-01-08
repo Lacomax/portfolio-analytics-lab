@@ -353,7 +353,7 @@ def run_autotrader(args):
 
         for symbol in scan_symbols:
             try:
-                data = fetcher.fetch(symbol, interval='5m', period='5d')
+                data = fetcher.get_intraday_data(symbol, interval='5m', days=5)
                 if data is None or len(data) < 50:
                     continue
 

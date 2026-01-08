@@ -84,6 +84,9 @@ COMMISSION_MIN = 1.0
 COMMISSION_MAX_PCT = 0.005  # 0.5% of trade value
 # Crypto: 0.15% of trade value (IB charges 0.12-0.18%)
 CRYPTO_COMMISSION_PCT = 0.0015  # 0.15%
+# Additional transaction costs (same as V1)
+SLIPPAGE_PCT = 0.0005  # 0.05% slippage
+SPREAD_PCT = 0.0002    # 0.02% spread
 
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
@@ -124,7 +127,8 @@ class OpenPosition:
     entry_time: datetime
     current_price: float = 0.0
     unrealized_pnl: float = 0.0
-    highest_price: float = 0.0
+    highest_price: float = 0.0  # For longs: track peak for trailing stop
+    lowest_price: float = float('inf')  # For shorts: track trough for trailing stop
     trailing_stop: float = None
     at_breakeven: bool = False
 
@@ -292,14 +296,15 @@ class PaperTraderV2:
 
     def _calculate_commission(self, shares: float, price: float, symbol: str = None) -> float:
         """
-        Calculate commission for a trade.
-        Uses IBKR tiered pricing approximation.
-        - Crypto: 0.15% of trade value
+        Calculate total transaction cost for a trade.
+        Includes: commission + slippage + spread (same as V1)
+        - Crypto: 0.15% commission
         - Stocks: $0.005/share, min $1, max 0.5%
+        - All: +0.05% slippage + 0.02% spread
         """
         trade_value = shares * price
 
-        # Crypto uses percentage-based commission
+        # Commission (different for crypto vs stocks)
         if symbol and self._is_crypto(symbol):
             commission = trade_value * CRYPTO_COMMISSION_PCT
         else:
@@ -308,7 +313,11 @@ class PaperTraderV2:
             commission = max(commission, COMMISSION_MIN)
             commission = min(commission, trade_value * COMMISSION_MAX_PCT)
 
-        return commission
+        # Add slippage and spread (same for all assets)
+        slippage = trade_value * SLIPPAGE_PCT
+        spread = trade_value * SPREAD_PCT
+
+        return commission + slippage + spread
 
     def get_equity(self) -> float:
         """Calculate current equity."""
@@ -360,6 +369,21 @@ class PaperTraderV2:
         except Exception:
             pass
         return None
+
+    def refresh_prices(self):
+        """
+        Refresh current prices for all open positions.
+        Call this before get_status/get_equity/get_drawdown to avoid stale prices.
+        """
+        for symbol, position in self.positions.items():
+            price = self._get_current_price(symbol)
+            if price:
+                position.current_price = price
+                # Update unrealized P&L
+                if position.direction == 'long':
+                    position.unrealized_pnl = (price - position.entry_price) * position.shares
+                else:
+                    position.unrealized_pnl = (position.entry_price - price) * position.shares
 
     def check_entry_conditions(self, symbol: str) -> Tuple[bool, str, Optional[Dict]]:
         """
@@ -510,7 +534,8 @@ class PaperTraderV2:
             target=signal['target'],
             entry_time=datetime.now(),
             current_price=signal['entry_price'],
-            highest_price=signal['entry_price']
+            highest_price=signal['entry_price'],  # For longs: start tracking from entry
+            lowest_price=signal['entry_price']    # For shorts: start tracking from entry
         )
 
         # Deduct cash + commission
@@ -547,13 +572,15 @@ class PaperTraderV2:
         position = self.positions[symbol]
         position.current_price = current_price
 
-        # Update highest price for trailing stop
+        # Update price extremes for trailing stop
         if position.direction == 'long':
+            # For longs: track highest price (profit when price rises)
             if current_price > position.highest_price:
                 position.highest_price = current_price
         else:
-            if current_price < position.highest_price or position.highest_price == 0:
-                position.highest_price = current_price
+            # For shorts: track lowest price (profit when price falls)
+            if current_price < position.lowest_price:
+                position.lowest_price = current_price
 
         # Calculate unrealized P&L
         if position.direction == 'long':
@@ -598,7 +625,8 @@ class PaperTraderV2:
                     if not was_trailing:
                         self.telegram.notify_trailing(symbol, new_stop)
             else:
-                new_stop = position.highest_price + trail_distance
+                # For shorts: trail above lowest price reached
+                new_stop = position.lowest_price + trail_distance
                 if new_stop < position.stop_loss:
                     position.stop_loss = new_stop
                     position.trailing_stop = new_stop
@@ -618,9 +646,9 @@ class PaperTraderV2:
 
         # Calculate exit commission
         exit_commission = self._calculate_commission(position.shares, exit_price, symbol)
-        # Entry commission was already paid, estimate for record
+        # Entry commission was already deducted from cash at entry, but store for record
         entry_commission = self._calculate_commission(position.shares, position.entry_price, symbol)
-        total_commission = entry_commission + exit_commission
+        total_commission = entry_commission + exit_commission  # For record only
 
         # Calculate gross P&L
         if position.direction == 'long':
@@ -630,8 +658,8 @@ class PaperTraderV2:
             gross_pnl = (position.entry_price - exit_price) * position.shares
             pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100
 
-        # Net P&L (after commissions)
-        pnl = gross_pnl - total_commission
+        # Net P&L (subtract only exit commission - entry was already deducted from cash)
+        pnl = gross_pnl - exit_commission
 
         # Create trade record
         trade = TradeRecord(
@@ -808,6 +836,8 @@ class PaperTraderV2:
 
     def get_status(self) -> Dict:
         """Get current status."""
+        # Refresh prices before calculating equity to avoid stale values
+        self.refresh_prices()
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital
         pnl_pct = (total_pnl / self.initial_capital) * 100
@@ -890,7 +920,32 @@ class PaperTraderV2:
                 'shares': pos.shares,
                 'pnl': pos_pnl,
                 'stop_loss': pos.stop_loss,
-                'target': pos.target
+                'target': pos.target,
+                'entry_time': pos.entry_time.isoformat() if pos.entry_time else None
+            })
+
+        # Build trades history with timestamps
+        trades_history = []
+        for trade in self.trades[-20:]:  # Last 20 trades
+            duration = trade.exit_time - trade.entry_time if trade.entry_time and trade.exit_time else None
+            duration_str = None
+            if duration:
+                hours = int(duration.total_seconds() // 3600)
+                minutes = int((duration.total_seconds() % 3600) // 60)
+                duration_str = f"{hours}h {minutes}m" if hours > 0 else f"{minutes}m"
+            trades_history.append({
+                'symbol': trade.symbol,
+                'direction': trade.direction,
+                'entry_price': trade.entry_price,
+                'exit_price': trade.exit_price,
+                'shares': trade.shares,
+                'pnl': trade.pnl,
+                'pnl_pct': trade.pnl_pct,
+                'entry_time': trade.entry_time.isoformat() if trade.entry_time else None,
+                'exit_time': trade.exit_time.isoformat() if trade.exit_time else None,
+                'duration': duration_str,
+                'exit_reason': trade.exit_reason,
+                'commission': trade.commission
             })
 
         state_data = {
@@ -910,6 +965,7 @@ class PaperTraderV2:
             'health': status['health'],
             'open_positions': status['positions'],
             'position_details': position_details,
+            'trades_history': trades_history,
             'last_update': datetime.now().isoformat()
         }
 

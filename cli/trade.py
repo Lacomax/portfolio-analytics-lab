@@ -63,7 +63,7 @@ def get_signal(symbol: str) -> Optional[Dict]:
         from src.market_data.live_fetcher import LiveMarketFetcher
 
         fetcher = LiveMarketFetcher()
-        df = fetcher.fetch(symbol, period="60d", interval="1h")
+        df = fetcher.get_intraday_data(symbol, interval='1h', days=60)
         if df is None or df.empty:
             return None
 

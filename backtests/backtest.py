@@ -88,7 +88,7 @@ def run_signal_backtest(symbol: str, days: int = 60, score_threshold: int = 25,
 
     # Fetch data
     fetcher = LiveMarketFetcher()
-    df = fetcher.fetch(symbol, interval='5m', period=f'{days}d')
+    df = fetcher.get_intraday_data(symbol, interval='5m', days=days)
 
     if df is None or len(df) < 100:
         print(f"Insufficient data for {symbol}")

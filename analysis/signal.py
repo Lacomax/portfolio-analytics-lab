@@ -107,7 +107,7 @@ def get_signals_with_outcomes() -> List[Dict]:
                     if entry_time and 'T' in entry_time:
                         try:
                             hour = int(entry_time.split('T')[1][:2])
-                        except:
+                        except (ValueError, IndexError):
                             pass
 
                     results.append({
