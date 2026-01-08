@@ -78,9 +78,12 @@ class TradeRecord:
 
 
 # Commission structure (IBKR Tiered pricing approximation)
-COMMISSION_PER_SHARE = 0.005  # $0.005/share, min $1, max 0.5% of trade value
+# Stocks: $0.005/share, min $1, max 0.5% of trade value
+COMMISSION_PER_SHARE = 0.005
 COMMISSION_MIN = 1.0
 COMMISSION_MAX_PCT = 0.005  # 0.5% of trade value
+# Crypto: 0.15% of trade value (IB charges 0.12-0.18%)
+CRYPTO_COMMISSION_PCT = 0.0015  # 0.15%
 
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
@@ -287,15 +290,24 @@ class PaperTraderV2:
         """Get appropriate timeframe for symbol."""
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
 
-    def _calculate_commission(self, shares: float, price: float) -> float:
+    def _calculate_commission(self, shares: float, price: float, symbol: str = None) -> float:
         """
         Calculate commission for a trade.
         Uses IBKR tiered pricing approximation.
+        - Crypto: 0.15% of trade value
+        - Stocks: $0.005/share, min $1, max 0.5%
         """
         trade_value = shares * price
-        commission = shares * COMMISSION_PER_SHARE
-        commission = max(commission, COMMISSION_MIN)
-        commission = min(commission, trade_value * COMMISSION_MAX_PCT)
+
+        # Crypto uses percentage-based commission
+        if symbol and self._is_crypto(symbol):
+            commission = trade_value * CRYPTO_COMMISSION_PCT
+        else:
+            # Stocks use per-share commission
+            commission = shares * COMMISSION_PER_SHARE
+            commission = max(commission, COMMISSION_MIN)
+            commission = min(commission, trade_value * COMMISSION_MAX_PCT)
+
         return commission
 
     def get_equity(self) -> float:
@@ -481,7 +493,7 @@ class PaperTraderV2:
 
         # Calculate position cost + commission
         cost = signal['shares'] * signal['entry_price']
-        entry_commission = self._calculate_commission(signal['shares'], signal['entry_price'])
+        entry_commission = self._calculate_commission(signal['shares'], signal['entry_price'], symbol)
         total_cost = cost + entry_commission
 
         if total_cost > self.cash:
@@ -605,9 +617,9 @@ class PaperTraderV2:
         exit_time = datetime.now()
 
         # Calculate exit commission
-        exit_commission = self._calculate_commission(position.shares, exit_price)
+        exit_commission = self._calculate_commission(position.shares, exit_price, symbol)
         # Entry commission was already paid, estimate for record
-        entry_commission = self._calculate_commission(position.shares, position.entry_price)
+        entry_commission = self._calculate_commission(position.shares, position.entry_price, symbol)
         total_commission = entry_commission + exit_commission
 
         # Calculate gross P&L
