@@ -105,6 +105,9 @@ class UnifiedSignalScorer:
         """Calculate all required technical indicators"""
         df = df.copy()
 
+        # Normalize column names to lowercase
+        df.columns = df.columns.str.lower()
+
         # EMAs
         df['ema_fast'] = df['close'].ewm(span=self.ema_fast, adjust=False).mean()
         df['ema_slow'] = df['close'].ewm(span=self.ema_slow, adjust=False).mean()
@@ -569,9 +572,9 @@ class UnifiedSignalScorer:
             # Also give more room to run in aligned trends
             target_multiplier *= 1.2
 
-        # Minimum stop distance: 2% for crypto, 1% for stocks
-        # This prevents getting stopped out on normal noise
-        min_stop_pct = 0.02  # 2% minimum stop distance
+        # Minimum stop distance: 5% to prevent premature stops on normal volatility
+        # Increased from 2% based on V2 backtest analysis (2026-01-08)
+        min_stop_pct = 0.05  # 5% minimum stop distance
         min_stop_distance = price * min_stop_pct
 
         if composite_score > 0:  # Long setup

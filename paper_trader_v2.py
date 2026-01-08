@@ -82,6 +82,32 @@ COMMISSION_PER_SHARE = 0.005  # $0.005/share, min $1, max 0.5% of trade value
 COMMISSION_MIN = 1.0
 COMMISSION_MAX_PCT = 0.005  # 0.5% of trade value
 
+# Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
+# These ETFs go UP when market goes DOWN
+INVERSE_ETFS = {
+    'TZA',   # Small Cap Bear 3x
+    'SOXS',  # Semiconductor Bear 3x
+    'LABD',  # Biotech Bear 3x
+    'SPXS',  # S&P 500 Bear 3x
+    'SDOW',  # Dow Bear 3x
+    'TECS',  # Tech Bear 3x
+    'FAZ',   # Financial Bear 3x
+    'ERY',   # Energy Bear 2x
+    'YANG',  # China Bear 3x
+}
+
+# Bull ETFs - only allow LONG in BULL regimes
+BULL_ETFS = {
+    'LABU',  # Biotech Bull 3x
+    'SOXL',  # Semiconductor Bull 3x
+    'TQQQ',  # Nasdaq Bull 3x
+    'SPXL',  # S&P 500 Bull 3x
+    'UDOW',  # Dow Bull 3x
+    'TECL',  # Tech Bull 3x
+    'FAS',   # Financial Bull 3x
+    'YINN',  # China Bull 3x
+}
+
 
 @dataclass
 class OpenPosition:
@@ -113,7 +139,7 @@ class PortfolioStateV2:
 
 
 class TelegramNotifierV2:
-    """Enhanced Telegram notifications for v2."""
+    """Telegram notifications for V2 - same format as V1."""
 
     def __init__(self):
         self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
@@ -135,10 +161,42 @@ class TelegramNotifierV2:
         except Exception:
             pass
 
+    def notify_entry(self, symbol: str, direction: str, entry: float, stop: float, target: float, shares: float):
+        """Notify of position entry - same format as V1."""
+        msg = (
+            f"<b>[V2] PAPER TRADE OPENED</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Direction: {direction.upper()}\n"
+            f"Entry: ${entry:.2f}\n"
+            f"Shares: {shares:.4f}\n"
+            f"Stop: ${stop:.2f}\n"
+            f"Target: ${target:.2f}"
+        )
+        self.send(msg)
+
+    def notify_exit(self, symbol: str, reason: str, pnl: float, pnl_pct: float):
+        """Notify of position exit - same format as V1."""
+        emoji = "WIN" if pnl > 0 else "LOSS"
+        msg = (
+            f"<b>[V2] PAPER TRADE CLOSED - {emoji}</b>\n\n"
+            f"Symbol: {symbol}\n"
+            f"Reason: {reason}\n"
+            f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
+        )
+        self.send(msg)
+
+    def notify_breakeven(self, symbol: str):
+        """Notify when stop moves to breakeven."""
+        self.send(f"<b>[V2] BREAKEVEN</b>: {symbol} - Risk eliminated!", silent=True)
+
+    def notify_trailing(self, symbol: str, stop: float):
+        """Notify when trailing stop activates."""
+        self.send(f"<b>[V2] TRAILING</b>: {symbol} - Stop at ${stop:.2f}", silent=True)
+
     def notify_v2_status(self, status: Dict):
         """Send v2 status update."""
         msg = (
-            f"<b>TRADEBOT 2.0 STATUS</b>\n\n"
+            f"<b>[V2] STATUS</b>\n\n"
             f"Equity: ${status['equity']:,.2f}\n"
             f"P&L: ${status['total_pnl']:+,.2f} ({status['pnl_pct']:+.2f}%)\n"
             f"Positions: {status['open_count']}\n"
@@ -291,10 +349,19 @@ class PaperTraderV2:
         asset_type = 'crypto' if self._is_crypto(symbol) else 'stocks'
         timeframe = self._get_timeframe(symbol)
 
-        # 1. Check market regime
-        can_trade, regime_reason = self.regime_detector.should_trade_now('long', asset_type)
-        if not can_trade:
-            return False, f"Regime: {regime_reason}", None
+        # 1. Get current regime
+        regime = self.regime_detector.get_full_regime()
+        trend = regime.trend_regime.value  # BULL, BEAR, SIDEWAYS
+
+        # 2. Check leveraged ETF regime alignment
+        if symbol in INVERSE_ETFS:
+            # Inverse ETFs (TZA, SOXS, LABD) - only allow in BEAR/SIDEWAYS
+            if trend == 'BULL':
+                return False, f"Inverse ETF {symbol} blocked in BULL regime", None
+        elif symbol in BULL_ETFS:
+            # Bull ETFs (LABU, SOXL) - only allow in BULL
+            if trend != 'BULL':
+                return False, f"Bull ETF {symbol} blocked in {trend} regime", None
 
         # 2. Check calendar
         window = self.calendar.is_safe_to_trade(symbol, asset_type)
@@ -376,6 +443,11 @@ class PaperTraderV2:
         # Determine direction from signal
         direction = 'long' if 'LONG' in signal.direction else 'short'
 
+        # 8. Check signal direction against regime
+        can_trade_direction, direction_reason = self.regime_detector.should_trade_now(direction, asset_type)
+        if not can_trade_direction:
+            return False, f"Regime blocks {direction}: {direction_reason}", None
+
         signal_data = {
             'symbol': symbol,
             'direction': direction,
@@ -429,16 +501,14 @@ class PaperTraderV2:
         print(f"        Stop: ${signal['stop_loss']:.2f} | Target: ${signal['target']:.2f}")
         print(f"        Commission: ${entry_commission:.2f}")
 
-        # Telegram notification
-        self.telegram.send(
-            f"<b>V2 ENTRY</b>\n\n"
-            f"Symbol: {symbol}\n"
-            f"Direction: {signal['direction'].upper()}\n"
-            f"Price: ${signal['entry_price']:.2f}\n"
-            f"Shares: {signal['shares']:.4f}\n"
-            f"Stop: ${signal['stop_loss']:.2f}\n"
-            f"Target: ${signal['target']:.2f}\n"
-            f"Quality: {signal['quality']} (Score: {signal['score']:.1f})"
+        # Telegram notification (same format as V1)
+        self.telegram.notify_entry(
+            symbol=symbol,
+            direction=signal['direction'],
+            entry=signal['entry_price'],
+            stop=signal['stop_loss'],
+            target=signal['target'],
+            shares=signal['shares']
         )
 
         return position
@@ -492,20 +562,26 @@ class PaperTraderV2:
             position.stop_loss = position.entry_price
             position.at_breakeven = True
             print(f"[BREAKEVEN] {symbol} - Stop moved to ${position.entry_price:.2f}")
+            self.telegram.notify_breakeven(symbol)
 
         # Trailing stop at 2% profit
         if pnl_pct >= 2.0:
             trail_distance = position.entry_price * 0.03  # 3% trail
+            was_trailing = position.trailing_stop is not None
             if position.direction == 'long':
                 new_stop = position.highest_price - trail_distance
                 if new_stop > position.stop_loss:
                     position.stop_loss = new_stop
                     position.trailing_stop = new_stop
+                    if not was_trailing:
+                        self.telegram.notify_trailing(symbol, new_stop)
             else:
                 new_stop = position.highest_price + trail_distance
                 if new_stop < position.stop_loss:
                     position.stop_loss = new_stop
                     position.trailing_stop = new_stop
+                    if not was_trailing:
+                        self.telegram.notify_trailing(symbol, new_stop)
 
         return None
 
@@ -567,17 +643,12 @@ class PaperTraderV2:
         # Update peak equity
         self.update_peak_equity()
 
-        # Print and notify
+        # Print and notify (same format as V1)
         emoji = "WIN" if pnl > 0 else "LOSS"
         print(f"[EXIT] {symbol} - {reason}")
         print(f"       P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%) - {emoji}")
 
-        self.telegram.send(
-            f"<b>V2 EXIT - {emoji}</b>\n\n"
-            f"Symbol: {symbol}\n"
-            f"Reason: {reason}\n"
-            f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
-        )
+        self.telegram.notify_exit(symbol, reason, pnl, pnl_pct)
 
         return trade
 
@@ -642,12 +713,62 @@ class PaperTraderV2:
             if exit_reason:
                 self.exit_position(symbol, exit_reason)
 
+    def check_regime_alignment(self):
+        """
+        Check and close positions that are misaligned with current regime.
+
+        - In BULL: close shorts (except inverse ETF longs)
+        - In BEAR: close longs (except bull ETF shorts)
+        - Close inverse ETF longs in BULL
+        - Close bull ETF longs in BEAR
+        """
+        regime = self.regime_detector.get_full_regime()
+        trend = regime.trend_regime.value  # BULL, BEAR, SIDEWAYS
+
+        for symbol in list(self.positions.keys()):
+            position = self.positions[symbol]
+            should_close = False
+            close_reason = ""
+
+            # Check inverse ETF longs in BULL
+            if symbol in INVERSE_ETFS and position.direction == 'long' and trend == 'BULL':
+                should_close = True
+                close_reason = f"REGIME_CHANGE: Inverse ETF {symbol} long closed - BULL regime"
+
+            # Check bull ETF longs in BEAR
+            elif symbol in BULL_ETFS and position.direction == 'long' and trend == 'BEAR':
+                should_close = True
+                close_reason = f"REGIME_CHANGE: Bull ETF {symbol} long closed - BEAR regime"
+
+            # Check regular shorts in BULL (non-ETF)
+            elif position.direction == 'short' and trend == 'BULL' and symbol not in INVERSE_ETFS:
+                should_close = True
+                close_reason = f"REGIME_CHANGE: {symbol} short closed - BULL regime"
+
+            # Check regular longs in BEAR (non-ETF)
+            elif position.direction == 'long' and trend == 'BEAR' and symbol not in BULL_ETFS:
+                # Only close if we're in strong BEAR - give some slack
+                if self.get_drawdown() > 3:  # More than 3% drawdown
+                    should_close = True
+                    close_reason = f"REGIME_CHANGE: {symbol} long closed - BEAR regime + high drawdown"
+
+            if should_close:
+                # Update price before closing
+                price = self._get_current_price(symbol)
+                if price:
+                    self.update_position(symbol, price)
+                print(f"[REGIME] {close_reason}")
+                self.exit_position(symbol, close_reason)
+
     def run_cycle(self):
         """Run one trading cycle."""
         now = datetime.now()
 
         # Update positions
         self.update_all_positions()
+
+        # Check regime alignment - close misaligned positions
+        self.check_regime_alignment()
 
         # Check for new entries
         opportunities = self.scan_for_entries()

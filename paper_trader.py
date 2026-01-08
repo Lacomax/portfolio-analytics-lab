@@ -83,7 +83,7 @@ class TelegramNotifier:
     def notify_entry(self, symbol: str, direction: str, entry: float, stop: float, target: float, shares: float):
         """Notify of position entry."""
         msg = (
-            f"<b>PAPER TRADE OPENED</b>\n\n"
+            f"<b>[V1] PAPER TRADE OPENED</b>\n\n"
             f"Symbol: {symbol}\n"
             f"Direction: {direction.upper()}\n"
             f"Entry: ${entry:.2f}\n"
@@ -97,7 +97,7 @@ class TelegramNotifier:
         """Notify of position exit."""
         emoji = "WIN" if pnl > 0 else "LOSS"
         msg = (
-            f"<b>PAPER TRADE CLOSED - {emoji}</b>\n\n"
+            f"<b>[V1] PAPER TRADE CLOSED - {emoji}</b>\n\n"
             f"Symbol: {symbol}\n"
             f"Reason: {reason}\n"
             f"P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
@@ -106,11 +106,11 @@ class TelegramNotifier:
 
     def notify_breakeven(self, symbol: str):
         """Notify when stop moves to breakeven."""
-        self.send(f"<b>BREAKEVEN</b>: {symbol} - Risk eliminated!", silent=True)
+        self.send(f"<b>[V1] BREAKEVEN</b>: {symbol} - Risk eliminated!", silent=True)
 
     def notify_trailing(self, symbol: str, stop: float):
         """Notify when trailing stop activates."""
-        self.send(f"<b>TRAILING</b>: {symbol} - Stop at ${stop:.2f}", silent=True)
+        self.send(f"<b>[V1] TRAILING</b>: {symbol} - Stop at ${stop:.2f}", silent=True)
 
     def notify_daily_summary(self, stats: Dict):
         """Send end-of-day performance summary."""
