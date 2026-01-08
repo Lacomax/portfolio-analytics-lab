@@ -8,22 +8,52 @@ Vector memory system inspired by Reddit "Claude_Prophet" ($100k paper trading �
 
 ## V1 vs V2 Comparison
 
-| Feature | V1 (trader_daemon + paper_trader) | V2 (paper_trader_v2) |
-|---------|-----------------------------------|----------------------|
-| Architecture | Separate daemon + executor | Single integrated system |
-| Signal Source | trader_daemon.py → paper_trader.py | Built-in UnifiedSignalScorer |
-| Regime Filter | None | Market regime detection |
-| Sentiment Filter | None | Fear & Greed (blocks Extreme) |
-| Calendar Filter | Basic | Full (FOMC, CPI, NFP, earnings) |
-| Signal Quality | Any LONG/SHORT | Only EXCELLENT/GOOD |
-| Position Limits | 3 crypto + 3 stocks | 6 total (3 crypto + 3 stocks) |
-| Commissions | IBKR tiered ($0.005/share) | IBKR tiered ($0.005/share) |
-| Trailing Stops | At 2% profit | At 2% profit |
-| Breakeven | At 1.5% profit | At 1.5% profit |
-| State File | paper_trading.db | paper_trading_v2.json |
+| Feature | V1 (Agresivo) | V2 (Conservador) |
+|---------|---------------|------------------|
+| **Architecture** | Separate daemon + executor | Single integrated system |
+| **Signal Source** | trader_daemon.py → paper_trader.py | Built-in UnifiedSignalScorer |
+| **State File** | paper_trading.db (SQLite) | paper_trading_v2.json |
+| **State Persistence** | Automatic (SQLite) | `_load_state()` on startup |
 
-**V1** is more aggressive (enters on any LONG/SHORT signal).
-**V2** is conservative (filters by regime, sentiment, quality).
+### Filtros de Entrada
+
+| Filtro | V1 | V2 |
+|--------|----|----|
+| Régimen de mercado | ❌ No tiene | ✅ BULL/BEAR/SIDEWAYS |
+| Sentimiento (Fear & Greed) | ❌ No tiene | ✅ Bloquea Extreme Greed |
+| Calendario (FOMC, CPI, NFP) | ❌ Básico | ✅ Completo |
+| Calidad de señal | Cualquier LONG/SHORT | Solo EXCELLENT/GOOD |
+| Score mínimo | ≥40 | ≥40 |
+| **Stocks fuera de horario** | ✅ Entra siempre | ❌ Solo market hours (9:30-16:00 ET) |
+| **ETFs inversos en BULL** | ✅ Entra (JDST, SOXS, TZA) | ❌ Bloqueados |
+| **ETFs bull en BEAR** | ✅ Entra (SOXL, LABU) | ❌ Bloqueados |
+
+### Gestión de Posiciones
+
+| Aspecto | V1 | V2 |
+|---------|----|----|
+| Position Limits | 3 crypto + 3 stocks | 3 crypto + 3 stocks |
+| Commissions | IBKR tiered ($0.005/share) | IBKR tiered ($0.005/share) |
+| Slippage | 0.05% | 0.05% |
+| Spread | 0.02% | 0.02% |
+| Trailing Stops | At 2% profit | At 2% profit |
+| Breakeven Stop | At 1.5% profit | At 1.5% profit |
+| Memory System | ❌ No | ✅ TradeMemoryManager |
+
+### Expectativas de Rendimiento
+
+- **V1**: Más trades, más exposición, más volatilidad, potencialmente más P&L pero más riesgo
+- **V2**: Menos trades, más selectivo, mejor win rate esperado, menos drawdown
+
+### ETFs Especiales (V2)
+
+```python
+# ETFs Inversos - solo permitidos en BEAR/SIDEWAYS
+INVERSE_ETFS = {'TZA', 'SOXS', 'DUST', 'JDST', 'LABD'}
+
+# ETFs Bull - solo permitidos en BULL
+BULL_ETFS = {'LABU', 'SOXL'}
+```
 
 ## Architecture
 
@@ -206,6 +236,23 @@ IB_HOST=127.0.0.1                    # IBKR host
 IB_PORT=7497                         # IBKR paper trading port
 ```
 
+## Windows Tips
+
+**Starting background processes**: Use PowerShell `Start-Process`, NOT `start /B`:
+```powershell
+# CORRECT - PowerShell
+Start-Process -FilePath python -ArgumentList 'script.py' -WorkingDirectory 'C:\path\to\dir' -WindowStyle Hidden
+
+# WRONG - bash interprets /B as drive B:/
+start /B python script.py
+```
+
+**Stopping daemons**: Use the watchdog:
+```bash
+python daemon_watchdog.py --stop-all   # Stop all daemons
+python daemon_watchdog.py --status     # Check status
+```
+
 ## Timeframe Discovery (2026-01-06)
 
 **Critical Finding**: Crypto on 4H timeframe = 61-80% win rate vs 31% on 5m!
@@ -215,6 +262,11 @@ IB_PORT=7497                         # IBKR paper trading port
 
 ## Recent Updates
 
+- **2026-01-08**: Added `_load_state()` to V2 - positions now persist across restarts
+- **2026-01-08**: Fixed `/signals` to show all recent signals (not just status='new')
+- **2026-01-08**: Added entry_time to V2 positions and Telegram commands
+- **2026-01-08**: Added memory system integration to V2 (TradeMemoryManager)
+- **2026-01-08**: Created daemon_watchdog.py for auto-restart of daemons
 - **2026-01-07**: Added V2 position_details to show_status.py for comparison
 - **2026-01-07**: Fixed V2 current_positions bug (dict → list)
 - **2026-01-07**: Added IBKR commission structure to V2 ($0.005/share)

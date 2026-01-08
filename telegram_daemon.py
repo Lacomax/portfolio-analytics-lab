@@ -386,29 +386,53 @@ class TradingTelegramBot:
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
-            signals = self.signal_store.get_actionable_signals(min_score=30)
+            # Get ALL recent signals (not just 'new' status)
+            from datetime import datetime, timedelta
+            import sqlite3
+
+            db_path = Path(__file__).parent / "data" / "signals.db"
+            with sqlite3.connect(db_path) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute("""
+                    SELECT * FROM signals
+                    WHERE ABS(score) >= 40
+                    AND entry_quality IN ('EXCELLENT', 'GOOD')
+                    AND timestamp >= ?
+                    ORDER BY timestamp DESC
+                """, ((datetime.now() - timedelta(hours=2)).isoformat(),)).fetchall()
+                signals = [dict(row) for row in rows]
 
             if not signals:
-                await update.message.reply_text("No hay senales recientes")
+                await update.message.reply_text("No hay senales recientes (ultimas 2h)")
                 return
 
-            # Deduplicate by symbol - keep best signal per symbol
+            # Deduplicate by symbol - keep most recent signal per symbol
             best_signals = {}
             for s in signals:
                 symbol = s.get('symbol')
                 if symbol not in best_signals:
                     best_signals[symbol] = s
-                # Already sorted by quality then score, so first one is best
 
-            msg = "<b>📡 SENALES</b>\n\n"
-            for s in list(best_signals.values())[:5]:
+            msg = "<b>📡 SENALES (2h)</b>\n\n"
+            for s in list(best_signals.values())[:8]:
                 score = s.get('score', 0)
                 direction = "LONG" if score > 0 else "SHORT"
                 quality = s.get('entry_quality', 'N/A')
+                status = s.get('status', 'new')
                 quality_emoji = "⭐" if quality == 'EXCELLENT' else "✅" if quality == 'GOOD' else "⚪"
 
-                msg += f"{quality_emoji} <b>{s['symbol']}</b>: {direction} ({score:+.0f})\n"
-                msg += f"   ${s.get('price', 0):.2f} | {quality}\n\n"
+                # Age calculation
+                age = ""
+                try:
+                    ts = datetime.fromisoformat(s.get('timestamp', ''))
+                    age_mins = (datetime.now() - ts).total_seconds() / 60
+                    age = f"({age_mins:.0f}m)"
+                except:
+                    pass
+
+                status_emoji = "" if status == 'new' else f" [{status}]"
+                msg += f"{quality_emoji} <b>{s['symbol']}</b>: {direction} ({score:+.0f}){status_emoji}\n"
+                msg += f"   ${s.get('price', 0):.2f} | {quality} {age}\n\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

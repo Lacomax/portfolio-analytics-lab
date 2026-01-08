@@ -134,8 +134,8 @@ class OpenPosition:
     entry_time: datetime
     current_price: float = 0.0
     unrealized_pnl: float = 0.0
-    highest_price: float = 0.0  # For longs: track peak for trailing stop
-    lowest_price: float = float('inf')  # For shorts: track trough for trailing stop
+    highest_price: float = 0.0  # For longs: track peak for trailing stop (set to entry_price on creation)
+    lowest_price: float = 0.0   # For shorts: track trough for trailing stop (set to entry_price on creation)
     trailing_stop: float = None
     at_breakeven: bool = False
     memory_trade_id: int = None  # For linking to memory system
@@ -279,8 +279,13 @@ class PaperTraderV2:
         self.last_scan_time = None
         self.scan_interval = 300  # 5 minutes for stocks, 14400 for 4H crypto
 
-        print(f"[V2] Tradebot 2.0 initialized with ${initial_capital:,.2f}")
+        # Try to load previous state
+        self._load_state()
+
+        print(f"[V2] Tradebot 2.0 initialized with ${self.cash + sum(p.shares * p.current_price for p in self.positions.values()):,.2f}")
         print(f"[V2] Loaded {len(self.validated_symbols)} validated symbols")
+        if self.positions:
+            print(f"[V2] Restored {len(self.positions)} open positions")
 
     def _load_validated_symbols(self) -> Dict[str, str]:
         """Load validated symbols with their timeframes."""
@@ -302,6 +307,65 @@ class PaperTraderV2:
         except Exception as e:
             print(f"[Warning] Could not load watchlist: {e}")
         return symbols
+
+    def _load_state(self):
+        """Load saved state from JSON file."""
+        state_file = Path(__file__).parent / "data" / "paper_trading_v2.json"
+        if not state_file.exists():
+            return
+
+        try:
+            with open(state_file, 'r') as f:
+                state = json.load(f)
+
+            # Restore basic state
+            self.cash = state.get('cash', self.initial_capital)
+            self.total_commissions = state.get('total_commissions', 0.0)
+            self.peak_equity = state.get('equity', self.initial_capital)
+
+            # Restore positions
+            for pos_data in state.get('position_details', []):
+                entry_time = None
+                if pos_data.get('entry_time'):
+                    entry_time = datetime.fromisoformat(pos_data['entry_time'])
+
+                position = OpenPosition(
+                    symbol=pos_data['symbol'],
+                    direction=pos_data['direction'],
+                    entry_price=pos_data['entry_price'],
+                    shares=pos_data['shares'],
+                    stop_loss=pos_data['stop_loss'],
+                    target=pos_data['target'],
+                    entry_time=entry_time or datetime.now(),
+                    current_price=pos_data.get('current_price', pos_data['entry_price']),
+                    highest_price=pos_data.get('current_price', pos_data['entry_price']),
+                    lowest_price=pos_data.get('current_price', pos_data['entry_price']),
+                )
+                self.positions[pos_data['symbol']] = position
+
+            # Restore trade history
+            for trade_data in state.get('trades_history', []):
+                entry_time = datetime.fromisoformat(trade_data['entry_time']) if trade_data.get('entry_time') else datetime.now()
+                exit_time = datetime.fromisoformat(trade_data['exit_time']) if trade_data.get('exit_time') else datetime.now()
+
+                trade = TradeRecord(
+                    symbol=trade_data['symbol'],
+                    direction=trade_data['direction'],
+                    entry_price=trade_data['entry_price'],
+                    exit_price=trade_data['exit_price'],
+                    shares=trade_data['shares'],
+                    pnl=trade_data['pnl'],
+                    pnl_pct=trade_data['pnl_pct'],
+                    entry_time=entry_time,
+                    exit_time=exit_time,
+                    exit_reason=trade_data.get('exit_reason', 'unknown'),
+                )
+                self.trades.append(trade)
+
+            print(f"[V2] Loaded state: ${self.cash:.2f} cash, {len(self.positions)} positions, {len(self.trades)} trades")
+
+        except Exception as e:
+            print(f"[V2] Warning: Could not load state: {e}")
 
     def _is_crypto(self, symbol: str) -> bool:
         """Check if symbol is cryptocurrency."""
@@ -504,7 +568,12 @@ class PaperTraderV2:
         shares = position_value / current_price
 
         # Determine direction from signal
-        direction = 'long' if 'LONG' in signal.direction else 'short'
+        if 'LONG' in signal.direction:
+            direction = 'long'
+        elif 'SHORT' in signal.direction:
+            direction = 'short'
+        else:
+            return False, f"Neutral signal ({signal.direction})", None
 
         # 8. Check signal direction against regime
         can_trade_direction, direction_reason = self.regime_detector.should_trade_now(direction, asset_type)
@@ -624,7 +693,8 @@ class PaperTraderV2:
                 position.highest_price = current_price
         else:
             # For shorts: track lowest price (profit when price falls)
-            if current_price < position.lowest_price:
+            # Handle case where lowest_price wasn't initialized properly
+            if position.lowest_price == 0.0 or current_price < position.lowest_price:
                 position.lowest_price = current_price
 
         # Calculate unrealized P&L
@@ -659,10 +729,12 @@ class PaperTraderV2:
             self.telegram.notify_breakeven(symbol)
 
         # Trailing stop at 2% profit
+        # Trail distance is 1.5% from peak/trough to ensure stop stays in profit
         if pnl_pct >= 2.0:
-            trail_distance = position.entry_price * 0.03  # 3% trail
             was_trailing = position.trailing_stop is not None
             if position.direction == 'long':
+                # For longs: trail below highest price reached
+                trail_distance = position.highest_price * 0.015  # 1.5% from peak
                 new_stop = position.highest_price - trail_distance
                 if new_stop > position.stop_loss:
                     position.stop_loss = new_stop
@@ -671,6 +743,7 @@ class PaperTraderV2:
                         self.telegram.notify_trailing(symbol, new_stop)
             else:
                 # For shorts: trail above lowest price reached
+                trail_distance = position.lowest_price * 0.015  # 1.5% from trough
                 new_stop = position.lowest_price + trail_distance
                 if new_stop < position.stop_loss:
                     position.stop_loss = new_stop
@@ -1030,8 +1103,14 @@ class PaperTraderV2:
         }
 
         try:
-            with open(state_file, 'w') as f:
+            # Write to temp file first, then atomic rename to prevent corruption
+            temp_file = state_file.with_suffix('.tmp')
+            with open(temp_file, 'w') as f:
                 json.dump(state_data, f, indent=2)
+            # Atomic rename (on Windows, need to remove target first)
+            if state_file.exists():
+                state_file.unlink()
+            temp_file.rename(state_file)
         except Exception as e:
             print(f"[Warning] Could not save state: {e}")
 
