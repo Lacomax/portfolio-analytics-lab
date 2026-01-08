@@ -121,7 +121,7 @@ def show_actionable(store: SignalStore, min_score: float = 40):
     print(f"\n{'='*80}")
     print(f"ACTIONABLE SIGNALS ({len(signals)} opportunities)")
     print(f"{'='*80}")
-    print("These are NEW signals with score >= {:.0f} and EXCELLENT/GOOD quality\n".format(min_score))
+    print(f"These are NEW signals with score >= {min_score:.0f} and EXCELLENT/GOOD quality\n")
 
     longs = [s for s in signals if 'LONG' in s['direction']]
     shorts = [s for s in signals if 'SHORT' in s['direction']]

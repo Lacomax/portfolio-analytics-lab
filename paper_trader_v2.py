@@ -53,6 +53,13 @@ from src.data.alternative_data import AlternativeData, SentimentLevel
 from src.monitoring.strategy_monitor import StrategyMonitor, PerformanceTracker, HealthStatus
 from src.execution.smart_execution import SmartExecution, OrderManager
 
+# Memory system for learning from trades
+try:
+    from src.memory import TradeMemoryManager, MarketConditions, TradeDecision, TradeOutcome
+    MEMORY_AVAILABLE = True
+except ImportError:
+    MEMORY_AVAILABLE = False
+
 # Telegram notifications
 try:
     import requests
@@ -131,6 +138,7 @@ class OpenPosition:
     lowest_price: float = float('inf')  # For shorts: track trough for trailing stop
     trailing_stop: float = None
     at_breakeven: bool = False
+    memory_trade_id: int = None  # For linking to memory system
 
 
 @dataclass
@@ -252,6 +260,15 @@ class PaperTraderV2:
         self.order_manager = OrderManager()
         self.telegram = TelegramNotifierV2()
         self.position_sizer = DynamicPositionSizer()
+
+        # Initialize memory system for learning from trades
+        self.memory = None
+        if MEMORY_AVAILABLE:
+            try:
+                self.memory = TradeMemoryManager(db_path="data/trade_memory_v2.db")
+                print(f"[V2] Memory system initialized")
+            except Exception as e:
+                print(f"[V2] Memory system not available: {e}")
 
         # Load validated symbols
         self.validated_symbols = self._load_validated_symbols()
@@ -558,6 +575,34 @@ class PaperTraderV2:
             shares=signal['shares']
         )
 
+        # Save decision to memory system for learning
+        if self.memory:
+            try:
+                action = "BUY" if signal['direction'] == 'long' else "SHORT"
+                conditions = MarketConditions(
+                    symbol=symbol,
+                    price=signal['entry_price'],
+                    rsi=signal.get('rsi', 50.0),
+                    volume_ratio=signal.get('volume_ratio', 1.0),
+                    market_sentiment=signal.get('sentiment', 'NEUTRAL')
+                )
+                decision = TradeDecision(
+                    symbol=symbol,
+                    action=action,
+                    reasoning=f"Score: {signal.get('score', 0)}, Quality: {signal.get('entry_quality', 'N/A')}",
+                    conditions=conditions,
+                    quantity=int(signal['shares']),
+                    price=signal['entry_price'],
+                    confidence_score=min(abs(signal.get('score', 0)) / 100, 1.0),
+                    strategy_used="UnifiedScorer_V2",
+                    portfolio_value=self.get_equity(),
+                    position_size_pct=(total_cost / self.initial_capital) * 100
+                )
+                trade_id = self.memory.store_trade_decision(decision)
+                position.memory_trade_id = trade_id  # Store for outcome tracking
+            except Exception as e:
+                print(f"[Memory] Could not save decision: {e}")
+
         return position
 
     def update_position(self, symbol: str, current_price: float) -> Optional[str]:
@@ -705,6 +750,21 @@ class PaperTraderV2:
         print(f"       P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%) - {emoji}")
 
         self.telegram.notify_exit(symbol, reason, pnl, pnl_pct)
+
+        # Record outcome to memory system for learning
+        if self.memory and position.memory_trade_id:
+            try:
+                outcome = TradeOutcome(
+                    trade_id=position.memory_trade_id,
+                    exit_price=exit_price,
+                    actual_pnl=pnl,
+                    actual_return_pct=pnl_pct,
+                    exit_reason=reason,
+                    success=pnl > 0
+                )
+                self.memory.update_trade_outcome(position.memory_trade_id, outcome)
+            except Exception as e:
+                print(f"[Memory] Could not record outcome: {e}")
 
         return trade
 
