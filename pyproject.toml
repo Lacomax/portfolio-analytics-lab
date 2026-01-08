@@ -11,50 +11,48 @@ authors = [
 keywords = ["trading", "bot", "algorithmic-trading", "mcp", "claude"]
 
 dependencies = [
+    # Core data processing
     "numpy>=1.21.0",
     "pandas>=1.3.0",
     "polars>=0.20.0",
-    "numba>=0.56.0",
-    "scikit-learn>=1.0.0",
     "scipy>=1.7.0",
+    # Machine learning
+    "scikit-learn>=1.0.0",
+    "scikit-optimize>=0.9.0",
+    # Visualization
     "matplotlib>=3.5.0",
     "seaborn>=0.11.0",
-    "pytest>=6.0.0",
-    "openpyxl>=3.0.0",
-    "psutil>=5.8.0",
-    "memory-profiler>=0.60.0",
-    "pytz>=2021.3",
-    "statsmodels>=0.13.0",
+    # Data provider
+    "yfinance>=0.2.28",
+    # Configuration
     "pyyaml>=6.0",
     "python-dotenv>=1.0.0",
+    "pytz>=2021.3",
+    # Interactive Brokers
     "ib-async>=1.0.2",
+    # Telegram
     "python-telegram-bot[async]>=20.7",
-    "tqdm>=4.65.0",
-    "loguru>=0.7.2",
-    "click>=8.1.0",
-    "colorama>=0.4.6",
-    "tvDatafeed>=2.1.0",
-    "yfinance>=0.2.28",
-    "scikit-optimize>=0.9.0",
+    # Async & HTTP
     "aiohttp>=3.8.5",
-    "nest-asyncio>=1.5.7",
+    "requests>=2.25.0",
+    # Logging
+    "loguru>=0.7.2",
+    # AI features
     "sentence-transformers>=2.2.0",
     "google-generativeai>=0.3.0",
     "anthropic>=0.18.0",
+    # News sources
     "feedparser>=6.0.0",
     "beautifulsoup4>=4.12.0",
-    "requests>=2.25.0",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "pytest>=6.0.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.0.0",
     "ruff>=0.1.0",
     "mypy>=1.0.0",
-    "pytest-cov>=4.0.0",
-    "pytest-asyncio>=0.21.0",
-    "ipykernel>=6.0.0",
-    "ipywidgets>=8.0.0",
-    "jupyter>=1.0.0",
 ]
 
 [build-system]
