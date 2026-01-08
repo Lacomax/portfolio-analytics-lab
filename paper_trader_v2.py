@@ -40,6 +40,7 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).parent))
 
 # Core imports
+import time
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -95,6 +96,10 @@ CRYPTO_COMMISSION_PCT = 0.0015  # 0.15%
 SLIPPAGE_PCT = 0.0005  # 0.05% slippage
 SPREAD_PCT = 0.0002    # 0.02% spread
 
+# Risk limits
+MAX_LEVERAGED_ETFS = 1  # Max 1 leveraged ETF position at a time (high risk)
+MAX_CORRELATED_CRYPTO = 2  # Max 2 highly correlated crypto positions
+
 # Inverse/Bear ETFs - only allow LONG in BEAR/SIDEWAYS regimes
 # These ETFs go UP when market goes DOWN
 INVERSE_ETFS = {
@@ -120,6 +125,126 @@ BULL_ETFS = {
     'FAS',   # Financial Bull 3x
     'YINN',  # China Bull 3x
 }
+
+# All leveraged ETFs (inverse + bull)
+LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
+
+
+# =============================================================================
+# Helper Functions
+# =============================================================================
+
+def validate_dataframe(df: pd.DataFrame, symbol: str) -> Optional[pd.DataFrame]:
+    """
+    Validate yfinance DataFrame for data quality issues.
+    Returns cleaned DataFrame or None if data is unusable.
+    """
+    if df is None or df.empty:
+        return None
+
+    # Check for required columns
+    required_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
+    if not all(col in df.columns for col in required_cols):
+        print(f"[Warning] {symbol}: Missing required columns")
+        return None
+
+    # Remove rows with NaN in critical columns
+    original_len = len(df)
+    df = df.dropna(subset=['Open', 'High', 'Low', 'Close'])
+    if len(df) < original_len * 0.9:  # More than 10% dropped
+        print(f"[Warning] {symbol}: Too many NaN values ({original_len - len(df)}/{original_len})")
+
+    if df.empty:
+        return None
+
+    # Check for outliers (price <= 0 or extreme jumps)
+    if (df['Close'] <= 0).any():
+        print(f"[Warning] {symbol}: Invalid prices <= 0")
+        df = df[df['Close'] > 0]
+
+    # Check for extreme price jumps (>50% in one bar)
+    if len(df) > 1:
+        returns = df['Close'].pct_change().abs()
+        extreme_jumps = (returns > 0.5).sum()
+        if extreme_jumps > 0:
+            print(f"[Warning] {symbol}: {extreme_jumps} extreme price jumps detected")
+
+    return df if not df.empty else None
+
+
+def retry_on_failure(max_attempts: int = 3, delay: float = 1.0):
+    """Decorator to retry function on failure."""
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            last_error = None
+            for attempt in range(max_attempts):
+                try:
+                    return func(*args, **kwargs)
+                except Exception as e:
+                    last_error = e
+                    if attempt < max_attempts - 1:
+                        time.sleep(delay)
+            print(f"[Warning] {func.__name__} failed after {max_attempts} attempts: {last_error}")
+            return None
+        return wrapper
+    return decorator
+
+
+def fetch_prices_batch(symbols: List[str], period: str = "1d") -> Dict[str, float]:
+    """
+    Fetch prices for multiple symbols in a single API call.
+    Much more efficient than individual calls.
+    """
+    if not symbols:
+        return {}
+
+    try:
+        # yfinance supports multiple symbols in one download
+        data = yf.download(symbols, period=period, progress=False, threads=True)
+
+        prices = {}
+        if len(symbols) == 1:
+            # Single symbol returns different structure
+            if not data.empty and 'Close' in data.columns:
+                prices[symbols[0]] = float(data['Close'].iloc[-1])
+        else:
+            # Multiple symbols
+            if not data.empty and 'Close' in data.columns:
+                for symbol in symbols:
+                    try:
+                        if symbol in data['Close'].columns:
+                            price = data['Close'][symbol].iloc[-1]
+                            if pd.notna(price) and price > 0:
+                                prices[symbol] = float(price)
+                    except (KeyError, IndexError):
+                        pass
+
+        return prices
+    except Exception as e:
+        print(f"[Warning] Batch price fetch failed: {e}")
+        return {}
+
+
+def calculate_atr(df: pd.DataFrame, period: int = 14) -> Optional[float]:
+    """Calculate Average True Range for volatility-based stops."""
+    if df is None or len(df) < period + 1:
+        return None
+
+    try:
+        high = df['High']
+        low = df['Low']
+        close = df['Close']
+
+        # True Range = max(high-low, abs(high-prev_close), abs(low-prev_close))
+        tr1 = high - low
+        tr2 = abs(high - close.shift(1))
+        tr3 = abs(low - close.shift(1))
+        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+
+        atr = tr.rolling(window=period).mean().iloc[-1]
+        return float(atr) if pd.notna(atr) else None
+    except Exception:
+        return None
 
 
 @dataclass
@@ -429,35 +554,50 @@ class PaperTraderV2:
             self.peak_equity = equity
 
     def _fetch_data(self, symbol: str, period: str = "5d", interval: str = "5m") -> Optional[pd.DataFrame]:
-        """Fetch OHLCV data for symbol."""
+        """Fetch OHLCV data for symbol with validation."""
         try:
             ticker = yf.Ticker(symbol)
             df = ticker.history(period=period, interval=interval)
-            if df.empty:
-                return None
+            # Validate data quality
+            df = validate_dataframe(df, symbol)
             return df
         except Exception as e:
             print(f"[Error] Fetching {symbol}: {e}")
             return None
 
-    def _get_current_price(self, symbol: str) -> Optional[float]:
-        """Get current price for symbol."""
-        try:
-            ticker = yf.Ticker(symbol)
-            data = ticker.history(period="1d")
-            if not data.empty:
-                return data['Close'].iloc[-1]
-        except Exception:
-            pass
+    def _get_current_price(self, symbol: str, max_retries: int = 3) -> Optional[float]:
+        """Get current price for symbol with retry logic."""
+        last_error = None
+        for attempt in range(max_retries):
+            try:
+                ticker = yf.Ticker(symbol)
+                data = ticker.history(period="1d")
+                if not data.empty:
+                    price = data['Close'].iloc[-1]
+                    if pd.notna(price) and price > 0:
+                        return float(price)
+            except Exception as e:
+                last_error = e
+                if attempt < max_retries - 1:
+                    time.sleep(0.5)
+        if last_error:
+            print(f"[Warning] Price fetch failed for {symbol}: {last_error}")
         return None
 
     def refresh_prices(self):
         """
-        Refresh current prices for all open positions.
+        Refresh current prices for all open positions using batch API call.
         Call this before get_status/get_equity/get_drawdown to avoid stale prices.
         """
+        if not self.positions:
+            return
+
+        # Use batch fetching for efficiency (1 API call instead of N)
+        symbols = list(self.positions.keys())
+        prices = fetch_prices_batch(symbols)
+
         for symbol, position in self.positions.items():
-            price = self._get_current_price(symbol)
+            price = prices.get(symbol)
             if price:
                 position.current_price = price
                 # Update unrealized P&L
@@ -490,7 +630,20 @@ class PaperTraderV2:
             if trend != 'BULL':
                 return False, f"Bull ETF {symbol} blocked in {trend} regime", None
 
-        # 2. Check calendar
+        # 2b. Check leveraged ETF count limit (max 1 at a time - high risk)
+        if symbol in LEVERAGED_ETFS:
+            leveraged_count = sum(1 for s in self.positions if s in LEVERAGED_ETFS)
+            if leveraged_count >= MAX_LEVERAGED_ETFS:
+                return False, f"Max leveraged ETFs ({MAX_LEVERAGED_ETFS}) reached", None
+
+        # 2c. Check crypto correlation (avoid too many correlated positions)
+        if asset_type == 'crypto':
+            crypto_positions = [s for s in self.positions if self._is_crypto(s)]
+            if len(crypto_positions) >= MAX_CORRELATED_CRYPTO:
+                # All major cryptos are highly correlated (~0.8)
+                return False, f"Max correlated crypto ({MAX_CORRELATED_CRYPTO}) reached", None
+
+        # 3. Check calendar
         window = self.calendar.is_safe_to_trade(symbol, asset_type)
         if not window.can_trade:
             return False, f"Calendar: {window.reason}", None
@@ -580,11 +733,32 @@ class PaperTraderV2:
         if not can_trade_direction:
             return False, f"Regime blocks {direction}: {direction_reason}", None
 
+        # 9. Calculate ATR-based stop (adaptive to volatility)
+        # Restore column names for ATR calculation
+        df_for_atr = df.copy()
+        df_for_atr.columns = df_for_atr.columns.str.capitalize()
+        atr = calculate_atr(df_for_atr, period=14)
+
+        # Use ATR-based stop if available, otherwise fall back to signal's stop
+        # ATR stop = 2x ATR from entry (adapts to current volatility)
+        if atr and atr > 0:
+            if direction == 'long':
+                atr_stop = current_price - (atr * 2.0)
+                # Use the tighter of signal stop or ATR stop, but not too tight
+                min_stop = current_price * 0.92  # At least 8% stop for protection
+                stop_loss = max(min(signal.stop_loss, atr_stop), min_stop)
+            else:
+                atr_stop = current_price + (atr * 2.0)
+                max_stop = current_price * 1.08  # At least 8% stop for protection
+                stop_loss = min(max(signal.stop_loss, atr_stop), max_stop)
+        else:
+            stop_loss = signal.stop_loss
+
         signal_data = {
             'symbol': symbol,
             'direction': direction,
             'entry_price': current_price,
-            'stop_loss': signal.stop_loss,
+            'stop_loss': stop_loss,
             'target': signal.target,
             'shares': shares,
             'position_value': position_value,
