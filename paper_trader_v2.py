@@ -300,7 +300,17 @@ class PaperTraderV2:
 
     def get_equity(self) -> float:
         """Calculate current equity."""
-        position_value = sum(p.shares * p.current_price for p in self.positions.values())
+        position_value = 0.0
+        for p in self.positions.values():
+            if p.direction == 'long':
+                # Long: position value = shares × current_price
+                position_value += p.shares * p.current_price
+            else:
+                # Short: position value = entry_value + unrealized_pnl
+                # = entry_value + (entry_price - current_price) × shares
+                entry_value = p.shares * p.entry_price
+                unrealized = (p.entry_price - p.current_price) * p.shares
+                position_value += entry_value + unrealized
         return self.cash + position_value
 
     def get_drawdown(self) -> float:
@@ -626,8 +636,14 @@ class PaperTraderV2:
             commission=total_commission
         )
 
-        # Return cash minus exit commission
-        self.cash += (position.shares * exit_price) - exit_commission
+        # Return cash based on position type
+        if position.direction == 'long':
+            # Long: sell shares, receive exit price minus commission
+            self.cash += (position.shares * exit_price) - exit_commission
+        else:
+            # Short: return margin (entry value) plus profit/loss minus commission
+            # Entry deducted entry_value, now return that plus/minus P&L
+            self.cash += (position.shares * position.entry_price) + gross_pnl - exit_commission
         self.total_commissions += exit_commission
 
         # Remove position

@@ -52,7 +52,15 @@ total_pnl = realized_pnl + unrealized_pnl
 equity = state['cash']
 for pos in positions:
     current = live_prices.get(pos.symbol, pos.current_price)
-    equity += pos.shares * current
+    if pos.direction == 'long':
+        # Long: position value = shares × current_price
+        equity += pos.shares * current
+    else:
+        # Short: position value = entry_value + unrealized_pnl
+        # = entry_value + (entry_price - current_price) × shares
+        entry_value = pos.shares * pos.entry_price
+        unrealized = (pos.entry_price - current) * pos.shares
+        equity += entry_value + unrealized
 
 pnl_pct = (total_pnl / state['initial_capital']) * 100 if state['initial_capital'] > 0 else 0
 
@@ -113,7 +121,14 @@ if v2_file.exists():
     v2_equity = v2['cash']
     for pos in v2_positions:
         current = live_prices.get(pos['symbol'], pos['current_price'])
-        v2_equity += pos['shares'] * current
+        if pos['direction'] == 'long':
+            # Long: position value = shares × current_price
+            v2_equity += pos['shares'] * current
+        else:
+            # Short: position value = entry_value + unrealized_pnl
+            entry_value = pos['shares'] * pos['entry_price']
+            unrealized = (pos['entry_price'] - current) * pos['shares']
+            v2_equity += entry_value + unrealized
 
     v2_realized = 0.0  # No closed trades yet
     v2_total_pnl = v2_realized + v2_unrealized
