@@ -205,12 +205,12 @@ tradebot/
 
 **V2** (`paper_trader_v2.py`) - FASE 1-6 improvements:
 - Commission: $0.005/share (min $1, max 0.5%)
-- Slippage: **Dynamic 0.02-0.15%** (ATR-based)
-- Spread: **Dynamic 0.02-0.20%** (liquidity-based)
+- Slippage: **Dynamic 0.01-1.00%** (volume + ATR-based)
+- Spread: **Dynamic 0.01-0.50%** (liquidity-based)
 - Breakeven at **1.85%** profit (covers real costs)
 - Trailing: **ATR-based** (1.5x stocks, 2.0x crypto, 2.5x leveraged)
 - Sector limits: Max 2 per sector
-- Kill switch: `data/STOP_TRADING` file
+- Kill switch: `STOP_TRADING` file (project root)
 - Metrics: By quality, category, sector
 
 ### 5. MCP Server (`src/mcp_server/`)

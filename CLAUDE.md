@@ -87,7 +87,7 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 ### Circuit Breakers
 - -5% daily loss = STOP ALL trading
 - 3 consecutive losses = PAUSE
-- **Kill Switch (V2)**: Create file `data/STOP_TRADING` to halt all trading
+- **Kill Switch (V2)**: Create file `STOP_TRADING` in project root to halt all trading
 
 ### Calendar Filters (V2 only)
 - **FOMC days**: No trading
@@ -108,9 +108,9 @@ python daemon_watchdog.py --stop-all        # Stop all daemons
 
 ### Commission Structure (V2 Realistic Costs)
 - **Base**: $0.005/share (min $1, max 0.5%)
-- **Spread**: Dynamic 0.02-0.20% (based on symbol liquidity)
-- **Slippage**: Dynamic 0.02-0.15% (based on ATR volatility)
-- **Total estimated**: 0.15-0.50% per round-trip trade
+- **Spread**: Dynamic 0.01-0.50% (based on symbol liquidity and type)
+- **Slippage**: Dynamic 0.01-1.00% (based on volume and ATR volatility)
+- **Total estimated**: 0.15-1.50% per round-trip trade (depends on liquidity)
 
 ## Validated Symbols
 
@@ -347,7 +347,7 @@ python validation/walk_forward_validate.py --all --save
 | Comportamiento | Explicación |
 |----------------|-------------|
 | "Sector limit reached" | Normal, máximo 2 posiciones por sector |
-| "Kill switch active" | Archivo `data/STOP_TRADING` existe |
+| "Kill switch active" | Archivo `STOP_TRADING` existe en project root |
 | "Regime filter: SIDEWAYS" | V2 reduce tamaño en mercado lateral |
 | "Calendar filter: FOMC" | V2 no tradea en días FOMC |
 | Pocas entradas en V2 | Normal, V2 solo acepta EXCELLENT/GOOD |
@@ -366,8 +366,8 @@ python validation/walk_forward_validate.py --all --save
 
 | Síntoma | Diagnóstico | Solución |
 |---------|-------------|----------|
-| Bot no entra trades | Kill switch activo | `rm data/STOP_TRADING` |
+| Bot no entra trades | Kill switch activo | `rm STOP_TRADING` |
 | Bot no entra trades | Regime SIDEWAYS | Esperar cambio de régimen |
-| Bot no entra trades | Ya tiene 6 posiciones | Esperar que cierren |
+| Bot no entra trades | Ya tiene 5 posiciones | Esperar que cierren |
 | "Error fetching data" | yfinance rate limit | Esperar 1 min, reintenta auto |
 | Telegram no responde | Daemon caído | `python telegram_daemon.py` |

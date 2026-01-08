@@ -146,7 +146,7 @@ BASE_SPREAD_PCT = 0.0002    # 0.02% base spread
 
 # Risk limits
 MAX_LEVERAGED_ETFS = 1  # Max 1 leveraged ETF position at a time (high risk)
-MAX_CORRELATED_CRYPTO = 2  # Max 2 highly correlated crypto positions
+MAX_CORRELATED_CRYPTO = 3  # Max 3 crypto positions
 MAX_QUANTUM_STOCKS = 2  # Max 2 quantum computing stocks (highly correlated)
 MAX_PER_SECTOR = 2  # Max 2 positions per sector
 
@@ -780,7 +780,7 @@ class PaperTraderV2:
     def __init__(
         self,
         initial_capital: float = 10000.0,
-        max_positions: int = 6,
+        max_positions: int = 5,
         max_risk_per_trade: float = 2.0,
         max_drawdown: float = 15.0,
     ):
