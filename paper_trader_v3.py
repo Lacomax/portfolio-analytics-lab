@@ -44,6 +44,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
+from src.utils.price_fetcher import get_price_fetcher, PriceFetcher
 
 # Configure logging
 logging.basicConfig(
@@ -373,8 +374,8 @@ class PaperTraderV3:
         self.last_scan_time = None
         self.current_regime = "UNKNOWN"
 
-        # Price cache: {symbol: (price, timestamp)}
-        self._price_cache: Dict[str, Tuple[float, datetime]] = {}
+        # Use shared thread-safe price fetcher
+        self._price_fetcher: PriceFetcher = get_price_fetcher(PRICE_CACHE_TTL)
 
         # Load previous state
         self._load_state()
@@ -673,27 +674,8 @@ class PaperTraderV3:
     # =========================================================================
 
     def _get_current_price(self, symbol: str) -> Optional[float]:
-        """Get current price for a symbol."""
-        # Check cache first
-        if symbol in self._price_cache:
-            cached_price, cached_time = self._price_cache[symbol]
-            if (datetime.now() - cached_time).total_seconds() < PRICE_CACHE_TTL:
-                return cached_price
-
-        try:
-            ticker = yf.Ticker(symbol)
-            hist = ticker.history(period='1d', interval='1m')
-            if not hist.empty:
-                price = float(hist['Close'].iloc[-1])
-                self._price_cache[symbol] = (price, datetime.now())
-                return price
-        except ConnectionError as e:
-            logger.warning(f"Network error fetching {symbol}: {e}")
-        except ValueError as e:
-            logger.warning(f"Invalid data for {symbol}: {e}")
-        except Exception as e:
-            logger.debug(f"Error fetching price for {symbol}: {type(e).__name__}: {e}")
-        return None
+        """Get current price for a symbol using shared thread-safe fetcher."""
+        return self._price_fetcher.get_price(symbol)
 
     def _fetch_data(self, symbol: str, period: str = '5d', interval: str = '5m') -> Optional[pd.DataFrame]:
         """Fetch OHLCV data for a symbol."""

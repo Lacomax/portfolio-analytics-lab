@@ -12,6 +12,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+# File locking for safe concurrent access
+try:
+    import filelock
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
+
 # Load .env using python-dotenv if available, fallback to manual parsing
 try:
     from dotenv import load_dotenv
@@ -90,12 +97,30 @@ def check_ib_gateway() -> Dict:
 
 
 async def async_read_json(file_path: Path) -> Optional[Dict]:
-    """Read JSON file asynchronously to avoid blocking event loop."""
+    """Read JSON file asynchronously with file locking to prevent race conditions."""
     def _read():
         if not file_path.exists():
             return None
-        with open(file_path, encoding='utf-8') as f:
-            return json.load(f)
+
+        # Use same lock file as paper_trader_v3.py
+        lock_file = file_path.with_suffix('.json.lock')
+
+        try:
+            if FILE_LOCK_AVAILABLE:
+                lock = filelock.FileLock(lock_file, timeout=5)
+                with lock:
+                    with open(file_path, encoding='utf-8') as f:
+                        return json.load(f)
+            else:
+                # Fallback without locking
+                with open(file_path, encoding='utf-8') as f:
+                    return json.load(f)
+        except filelock.Timeout if FILE_LOCK_AVAILABLE else Exception:
+            logger.warning(f"Could not acquire lock for {file_path}")
+            # Try reading anyway (better than failing completely)
+            with open(file_path, encoding='utf-8') as f:
+                return json.load(f)
+
     try:
         return await asyncio.to_thread(_read)
     except (json.JSONDecodeError, IOError) as e:
@@ -322,9 +347,12 @@ class TradingTelegramBot:
                     held_str = ""
                     entry_time = pos.get('entry_time')
                     if entry_time:
-                        entry_dt = datetime.fromisoformat(entry_time)
-                        hours = int((datetime.now() - entry_dt).total_seconds() // 3600)
-                        held_str = f"{hours}h"
+                        try:
+                            entry_dt = datetime.fromisoformat(entry_time.replace('Z', '+00:00'))
+                            hours = int((datetime.now() - entry_dt.replace(tzinfo=None)).total_seconds() // 3600)
+                            held_str = f"{hours}h"
+                        except (ValueError, AttributeError):
+                            held_str = "?"
 
                     quality = pos.get('signal_quality', '')[:3]
 

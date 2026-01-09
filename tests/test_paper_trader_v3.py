@@ -102,7 +102,7 @@ class TestCommissions:
     def test_crypto_commission(self):
         """Test crypto commission is 0.14% flat."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
-        trader._price_cache = {}
+        # Note: _price_fetcher is not needed for these tests
         
         # 000 crypto trade should be ~.80
         commission = trader._calculate_commission(1000, 2.0, "BTC-USD")
@@ -112,7 +112,7 @@ class TestCommissions:
     def test_stock_commission(self):
         """Test stock commission calculation."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
-        trader._price_cache = {}
+        # Note: _price_fetcher is not needed for these tests
         
         # 100 shares at 0 = 000
         commission = trader._calculate_commission(100, 20.0, "AAPL")
@@ -130,7 +130,7 @@ class TestPositionLimits:
         """Test that max positions limit is enforced."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
         trader.aggressive = Portfolio("aggressive", 10000)
-        trader._price_cache = {}
+        # Note: _price_fetcher is not needed for these tests
         
         # Fill portfolio to max
         for i in range(MAX_POSITIONS):
