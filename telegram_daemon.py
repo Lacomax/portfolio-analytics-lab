@@ -156,28 +156,49 @@ class TradingTelegramBot:
                     all_symbols.append(pos['symbol'])
             live_prices = fetch_live_prices(all_symbols)
 
-            # Recalculate P&L with live prices (correctly handling shorts)
-            def calc_portfolio_pnl(positions):
-                total_pnl = 0.0
+            # Calculate unrealized P&L with live prices (correctly handling shorts)
+            # Returns GROSS P&L (before commissions) for clarity in display
+            def calc_unrealized_pnl(positions):
+                gross_pnl = 0.0
+                total_commission = 0.0
                 for pos in positions:
                     current = live_prices.get(pos['symbol'], pos['current_price'])
                     entry = pos['entry_price']
                     shares = pos['shares']
                     commission = pos.get('entry_commission', 0)
+                    total_commission += commission
                     if pos['direction'] == 'long':
-                        gross_pnl = (current - entry) * shares
+                        gross_pnl += (current - entry) * shares
                     else:  # short
-                        gross_pnl = (entry - current) * shares
-                    total_pnl += gross_pnl - commission
-                return total_pnl
+                        gross_pnl += (entry - current) * shares
+                return gross_pnl, total_commission
 
-            agg_pnl = calc_portfolio_pnl(agg.get('position_details', []))
-            con_pnl = calc_portfolio_pnl(con.get('position_details', []))
-            crazy_pnl = calc_portfolio_pnl(crazy.get('position_details', []))
+            # Calculate realized P&L from trades history
+            def calc_realized_pnl(trades):
+                return sum(t.get('pnl', 0) for t in trades)
 
-            agg_equity = 10000 + agg_pnl
-            con_equity = 10000 + con_pnl
-            crazy_equity = 10000 + crazy_pnl
+            agg_unrealized, agg_open_comm = calc_unrealized_pnl(agg.get('position_details', []))
+            con_unrealized, con_open_comm = calc_unrealized_pnl(con.get('position_details', []))
+            crazy_unrealized, crazy_open_comm = calc_unrealized_pnl(crazy.get('position_details', []))
+
+            agg_realized = calc_realized_pnl(agg.get('trades_history', []))
+            con_realized = calc_realized_pnl(con.get('trades_history', []))
+            crazy_realized = calc_realized_pnl(crazy.get('trades_history', []))
+
+            # Total P&L = realized + unrealized (gross) - commissions
+            agg_total = agg_realized + agg_unrealized - agg_open_comm
+            con_total = con_realized + con_unrealized - con_open_comm
+            crazy_total = crazy_realized + crazy_unrealized - crazy_open_comm
+
+            # Cash from state
+            agg_cash = agg.get('cash', 10000)
+            con_cash = con.get('cash', 10000)
+            crazy_cash = crazy.get('cash', 10000)
+
+            # Equity
+            agg_equity = 10000 + agg_total
+            con_equity = 10000 + con_total
+            crazy_equity = 10000 + crazy_total
 
             # Format comparison
             msg = "<b>📊 V3 TRIPLE PORTFOLIO</b>\n\n"
@@ -185,7 +206,13 @@ class TradingTelegramBot:
             msg += f"{'Metric':<10} {'AGG':>8} {'CON':>8} {'CRAZY':>8}\n"
             msg += f"{'─'*36}\n"
             msg += f"{'Equity':<10} ${agg_equity:>6,.0f} ${con_equity:>6,.0f} ${crazy_equity:>6,.0f}\n"
-            msg += f"{'P&L':<10} ${agg_pnl:>+6,.0f} ${con_pnl:>+6,.0f} ${crazy_pnl:>+6,.0f}\n"
+            msg += f"{'Cash':<10} ${agg_cash:>6,.0f} ${con_cash:>6,.0f} ${crazy_cash:>6,.0f}\n"
+            msg += f"{'─'*36}\n"
+            msg += f"{'Realized':<10} ${agg_realized:>+6,.0f} ${con_realized:>+6,.0f} ${crazy_realized:>+6,.0f}\n"
+            msg += f"{'Unrealzd':<10} ${agg_unrealized:>+6,.0f} ${con_unrealized:>+6,.0f} ${crazy_unrealized:>+6,.0f}\n"
+            msg += f"{'Comms':<10} ${-agg_open_comm:>+6,.0f} ${-con_open_comm:>+6,.0f} ${-crazy_open_comm:>+6,.0f}\n"
+            msg += f"{'Total':<10} ${agg_total:>+6,.0f} ${con_total:>+6,.0f} ${crazy_total:>+6,.0f}\n"
+            msg += f"{'─'*36}\n"
             msg += f"{'Trades':<10} {agg.get('total_trades', 0):>8} {con.get('total_trades', 0):>8} {crazy.get('total_trades', 0):>8}\n"
             msg += f"{'Wins':<10} {agg.get('wins', 0):>8} {con.get('wins', 0):>8} {crazy.get('wins', 0):>8}\n"
             msg += f"{'Win %':<10} {agg.get('win_rate', 0):>7.0f}% {con.get('win_rate', 0):>7.0f}% {crazy.get('win_rate', 0):>7.0f}%\n"
@@ -193,7 +220,7 @@ class TradingTelegramBot:
             msg += "</pre>\n"
 
             # Winner
-            pnls = [('AGG', agg_pnl), ('CON', con_pnl), ('CRAZY', crazy_pnl)]
+            pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total)]
             pnls.sort(key=lambda x: x[1], reverse=True)
             if pnls[0][1] > pnls[1][1]:
                 msg += f"🏆 <b>{pnls[0][0]} leads!</b>\n"
@@ -431,28 +458,40 @@ class TradingTelegramBot:
             await update.message.reply_text(f"Error: {e}")
 
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get current market regime."""
+        """Get current market regime (global + sectors)."""
         try:
             import json
+            from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 
-            # Try to get from V3 state
-            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-            if v3_state_file.exists():
-                with open(v3_state_file) as f:
-                    state = json.load(f)
-                    regime = state.get('shared', {}).get('regime', 'N/A')
-                    msg = f"<b>🌍 Market Regime</b>\n\n{regime}"
-                    await update.message.reply_text(msg, parse_mode='HTML')
-                    return
+            detector = MarketRegimeDetector()
+            sector_detector = SectorRegimeDetector()
 
-            # Fallback to detector
-            if REGIME_AVAILABLE:
-                detector = MarketRegimeDetector()
-                regime = detector.detect()
-                regime_name = regime.regime if hasattr(regime, 'regime') else str(regime)
-                msg = f"<b>🌍 Market Regime</b>\n\n{regime_name}"
-            else:
-                msg = "<b>🌍 Market Regime</b>\n\nN/A"
+            # Global regime
+            global_state = detector.get_full_regime()
+            global_regime = global_state.trend_regime.value
+
+            # Key sector proxies
+            sector_proxies = [
+                ("SOXX", "Semiconductors"),
+                ("BTC-USD", "Crypto"),
+                ("XLF", "Financials"),
+                ("GDX", "Gold Miners"),
+            ]
+
+            msg = "<b>🌍 REGIME STATUS</b>\n\n"
+            msg += f"<b>Global (SPY):</b> {global_regime}\n"
+            msg += f"VIX: {global_state.vix_level:.1f}\n\n"
+
+            msg += "<b>Sectors:</b>\n"
+            for proxy, name in sector_proxies:
+                try:
+                    regime, _ = sector_detector.get_sector_regime(proxy)
+                    emoji = "🟢" if regime.value == "BULL" else "🔴" if regime.value == "BEAR" else "🟡"
+                    msg += f"{emoji} {name}: {regime.value}\n"
+                except Exception:
+                    msg += f"⚪ {name}: N/A\n"
+
+            msg += "\n<i>CON portfolio uses sector regime filter</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

@@ -31,7 +31,7 @@ import yfinance as yf
 
 # Local imports
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.regime.market_regime import MarketRegimeDetector
+from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.calendar.trading_calendar import TradingCalendar
 
 # Configure logging
@@ -63,7 +63,7 @@ CONSERVATIVE_MIN_SCORE = 40
 CRAZY_MIN_SCORE = 20  # Testing mode - enters on anything not POOR
 
 # Exit settings
-BREAKEVEN_PCT = 1.85  # Move stop to breakeven at this profit %
+BREAKEVEN_PCT = 0.75  # Move stop to breakeven at this profit % (covers ~0.30% round-trip costs)
 ATR_TRAIL_STOCK = 1.5
 ATR_TRAIL_CRYPTO = 2.0
 ATR_TRAIL_LEVERAGED = 2.5
@@ -291,6 +291,7 @@ class PaperTraderV3:
         # Shared components
         self.strategy = UnifiedSignalScorer()
         self.regime_detector = MarketRegimeDetector()
+        self.sector_regime = SectorRegimeDetector()
         self.calendar = TradingCalendar()
 
         # Load validated symbols
@@ -527,24 +528,22 @@ class PaperTraderV3:
         """Calculate realistic commission including spread and slippage."""
         value = shares * price
 
-        # Base commission: $0.005/share, min $1, max 0.5%
-        base = max(1.0, min(shares * 0.005, value * 0.005))
-
-        # Spread (varies by asset type)
         if symbol.endswith('-USD'):
-            spread_pct = 0.0008  # 0.08% for crypto
+            # Crypto: flat percentage (like Binance/IBKR crypto)
+            # 0.10% base + 0.02% spread + 0.02% slippage = 0.14% total
+            return max(0.50, value * 0.0014)  # min $0.50
         elif symbol in LEVERAGED_ETFS:
-            spread_pct = 0.0005  # 0.05% for leveraged ETFs
+            # Leveraged ETFs: IBKR rate + wider spread
+            base = max(1.0, min(shares * 0.005, value * 0.01))
+            spread = value * 0.0004  # 0.04%
+            slippage = value * 0.0003  # 0.03%
+            return base + spread + slippage
         else:
-            spread_pct = 0.0003  # 0.03% for stocks
-
-        # Slippage
-        slippage_pct = 0.0005  # 0.05%
-
-        spread_cost = value * spread_pct
-        slippage_cost = value * slippage_pct
-
-        return base + spread_cost + slippage_cost
+            # Stocks: IBKR rate ($0.005/share, min $1, max 1%)
+            base = max(1.0, min(shares * 0.005, value * 0.01))
+            spread = value * 0.0002  # 0.02%
+            slippage = value * 0.0002  # 0.02%
+            return base + spread + slippage
 
     # =========================================================================
     # SYMBOL CLASSIFICATION
@@ -678,7 +677,7 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < CONSERVATIVE_MIN_SCORE:
             return False, f"Score below {CONSERVATIVE_MIN_SCORE}"
 
-        # Regime filter
+        # Regime filter (global)
         trend = self.current_regime
         direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
@@ -688,6 +687,11 @@ class PaperTraderV3:
         elif symbol in BULL_ETFS:
             if trend != 'BULL' and direction == 'long':
                 return False, f"Bull ETF blocked in {trend}"
+
+        # Sector regime filter (CON only - key differentiator from AGG)
+        can_trade, size_mult, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+        if not can_trade:
+            return False, f"Sector: {sector_reason}"
 
         # Calendar filter
         if not self._is_crypto(symbol):

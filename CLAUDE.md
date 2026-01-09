@@ -52,11 +52,20 @@ All portfolios share:
 
 ### Exit Rules
 - **Stop Loss**: ATR-based (2x ATR)
-- **Breakeven**: Stop moves to entry at +1.85% profit
+- **Breakeven**: Stop moves to entry at +0.75% profit (covers round-trip costs)
 - **Trailing Stop**: ATR-based multipliers:
   - Stocks: 1.5x ATR
   - Crypto: 2.0x ATR
   - Leveraged ETFs: 2.5x ATR
+
+### Commission Structure (Realistic)
+| Asset Type | Commission | Example ($2000) |
+|------------|------------|-----------------|
+| **Crypto** | 0.14% flat | $2.80 |
+| **Stocks** | $0.005/share + 0.04% | ~$1.80 |
+| **Leveraged ETFs** | $0.005/share + 0.07% | ~$2.40 |
+
+Round-trip cost: ~0.28% crypto, ~0.20% stocks
 
 ### Circuit Breakers
 - **Kill Switch**: Create file `STOP_TRADING` in project root to halt all trading
@@ -70,6 +79,17 @@ All portfolios share:
 - **FOMC days**: No trading
 - **CPI/NFP days**: Wait until 10:00 AM ET
 - **Earnings**: No trades 3 days before/1 day after
+
+### Sector Regime (CONSERVATIVE only)
+- Each symbol mapped to sector proxy (IONQ→SOXX, BTC-USD→BTC, etc.)
+- Global (SPY) + Sector regime combined for entry decision
+- **Sector VETO**: If sector BEAR, no LONG even if SPY BULL
+- Decision table:
+  - BULL+BULL → LONG 100%
+  - BULL+BEAR → SKIP (sector diverges)
+  - BULL+SIDE → LONG 50%
+  - BEAR+BEAR → SHORT 100%
+  - SIDE+BULL → LONG 70%
 
 ## Validated Symbols (58 Total)
 
@@ -183,6 +203,9 @@ python daemon_watchdog.py --stop-all
 
 ## Recent Updates
 
+- **2026-01-09**: Fixed commission structure (crypto 0.14%, stocks ~0.10%), breakeven 0.75%
+- **2026-01-09**: Sector regime for CONSERVATIVE (`src/regime/sector_mapping.py`)
+- **2026-01-09**: `/regime` command shows global + sector regimes
 - **2026-01-09**: Removed V1/V2 completely (files, telegram, data)
 - **2026-01-09**: Telegram commands simplified (/status instead of /statusv3)
 - **2026-01-09**: V3 - Triple portfolio (AGG/CON/CRAZY)

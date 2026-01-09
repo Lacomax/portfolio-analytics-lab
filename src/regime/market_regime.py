@@ -281,6 +281,229 @@ class MarketRegimeDetector:
         return self.get_full_regime(asset_type).position_size_multiplier
 
 
+@dataclass
+class CombinedRegimeState:
+    """Combined global + sector regime state for a symbol."""
+    symbol: str
+    global_regime: TrendRegime
+    sector_regime: TrendRegime
+    sector_proxy: str
+    can_long: bool
+    can_short: bool
+    size_multiplier: float
+    reason: str
+
+
+class SectorRegimeDetector:
+    """
+    Detects regime per sector using sector-specific proxy ETFs.
+
+    Key insight: IONQ follows SOXX, not SPY. MSTR follows BTC, not SPY.
+    Using SPY regime for all symbols causes incorrect entries when
+    sector diverges from market.
+    """
+
+    def __init__(self):
+        self.cache = {}
+        self.cache_duration = timedelta(minutes=10)
+
+    def _get_proxy_data(self, proxy: str, days: int = 250) -> Optional[pd.DataFrame]:
+        """Fetch data for a sector proxy."""
+        try:
+            import yfinance as yf
+            ticker = yf.Ticker(proxy)
+            df = ticker.history(period=f"{days}d")
+            if df.empty:
+                return None
+            df.columns = df.columns.str.lower()
+            return df
+        except Exception as e:
+            logger.error(f"Error fetching {proxy} data: {e}")
+            return None
+
+    def get_sector_regime(self, proxy: str) -> Tuple[TrendRegime, Dict]:
+        """
+        Calculate regime for a sector proxy.
+        Uses same SMA logic as SPY but applied to the sector ETF.
+        """
+        # Check cache
+        cache_key = f"sector_{proxy}"
+        if cache_key in self.cache:
+            cached_time, cached_result = self.cache[cache_key]
+            if datetime.now() - cached_time < self.cache_duration:
+                return cached_result
+
+        df = self._get_proxy_data(proxy)
+
+        # For crypto (BTC-USD), use shorter SMAs since crypto is faster
+        if proxy == "BTC-USD":
+            if df is None or len(df) < 100:
+                result = (TrendRegime.SIDEWAYS, {"reason": "Insufficient BTC data"})
+                self.cache[cache_key] = (datetime.now(), result)
+                return result
+
+            df['sma50'] = df['close'].rolling(50).mean()
+            df['sma100'] = df['close'].rolling(100).mean()
+            current_price = df['close'].iloc[-1]
+            sma50 = df['sma50'].iloc[-1]
+            sma100 = df['sma100'].iloc[-1]
+
+            details = {
+                "proxy": proxy,
+                "price": round(current_price, 2),
+                "sma50": round(sma50, 2),
+                "sma100": round(sma100, 2),
+            }
+
+            if current_price > sma100 and sma50 > sma100:
+                details["reason"] = f"{proxy} BULL: price > SMA100, SMA50 > SMA100"
+                result = (TrendRegime.BULL, details)
+            elif current_price < sma100 and sma50 < sma100:
+                details["reason"] = f"{proxy} BEAR: price < SMA100, SMA50 < SMA100"
+                result = (TrendRegime.BEAR, details)
+            else:
+                details["reason"] = f"{proxy} SIDEWAYS: mixed signals"
+                result = (TrendRegime.SIDEWAYS, details)
+
+        else:
+            # Standard stocks/ETFs: use SMA50/SMA200
+            if df is None or len(df) < 200:
+                result = (TrendRegime.SIDEWAYS, {"reason": f"Insufficient {proxy} data"})
+                self.cache[cache_key] = (datetime.now(), result)
+                return result
+
+            df['sma50'] = df['close'].rolling(50).mean()
+            df['sma200'] = df['close'].rolling(200).mean()
+            current_price = df['close'].iloc[-1]
+            sma50 = df['sma50'].iloc[-1]
+            sma200 = df['sma200'].iloc[-1]
+
+            details = {
+                "proxy": proxy,
+                "price": round(current_price, 2),
+                "sma50": round(sma50, 2),
+                "sma200": round(sma200, 2),
+            }
+
+            if current_price > sma200 and sma50 > sma200:
+                details["reason"] = f"{proxy} BULL: price > SMA200, golden cross"
+                result = (TrendRegime.BULL, details)
+            elif current_price < sma200 and sma50 < sma200:
+                details["reason"] = f"{proxy} BEAR: price < SMA200, death cross"
+                result = (TrendRegime.BEAR, details)
+            else:
+                details["reason"] = f"{proxy} SIDEWAYS: mixed signals"
+                result = (TrendRegime.SIDEWAYS, details)
+
+        self.cache[cache_key] = (datetime.now(), result)
+        return result
+
+    def get_combined_regime(self, symbol: str) -> CombinedRegimeState:
+        """
+        Get combined global (SPY) + sector regime for a symbol.
+
+        Decision table (sector has VETO power):
+        ┌────────┬────────┬──────────┬───────────┬────────────┐
+        │ Global │ Sector │ Can LONG │ Can SHORT │ Size Mult  │
+        ├────────┼────────┼──────────┼───────────┼────────────┤
+        │ BULL   │ BULL   │ YES      │ NO        │ 100%       │
+        │ BULL   │ BEAR   │ NO       │ NO        │ 0% (skip)  │
+        │ BULL   │ SIDE   │ YES      │ NO        │ 50%        │
+        │ BEAR   │ BEAR   │ NO       │ YES       │ 100%       │
+        │ BEAR   │ BULL   │ YES      │ NO        │ 50%        │
+        │ BEAR   │ SIDE   │ NO       │ YES       │ 50%        │
+        │ SIDE   │ BULL   │ YES      │ NO        │ 70%        │
+        │ SIDE   │ BEAR   │ NO       │ YES       │ 70%        │
+        │ SIDE   │ SIDE   │ YES      │ YES       │ 50%        │
+        └────────┴────────┴──────────┴───────────┴────────────┘
+        """
+        from src.regime.sector_mapping import get_sector_proxy, is_crypto
+
+        # Get global regime (SPY)
+        global_detector = MarketRegimeDetector()
+        global_regime, global_details = global_detector.get_trend_regime()
+
+        # Get sector regime
+        proxy = get_sector_proxy(symbol)
+        sector_regime, sector_details = self.get_sector_regime(proxy)
+
+        # Decision logic
+        g = global_regime
+        s = sector_regime
+
+        # Default: no trading
+        can_long = False
+        can_short = False
+        size_mult = 0.0
+        reason_parts = []
+
+        # Apply decision table
+        if g == TrendRegime.BULL and s == TrendRegime.BULL:
+            can_long = True
+            size_mult = 1.0
+            reason_parts.append("BULL+BULL: full LONG")
+        elif g == TrendRegime.BULL and s == TrendRegime.BEAR:
+            size_mult = 0.0
+            reason_parts.append("BULL+BEAR: SKIP (sector diverges)")
+        elif g == TrendRegime.BULL and s == TrendRegime.SIDEWAYS:
+            can_long = True
+            size_mult = 0.5
+            reason_parts.append("BULL+SIDE: LONG 50%")
+        elif g == TrendRegime.BEAR and s == TrendRegime.BEAR:
+            can_short = True
+            size_mult = 1.0
+            reason_parts.append("BEAR+BEAR: full SHORT")
+        elif g == TrendRegime.BEAR and s == TrendRegime.BULL:
+            can_long = True
+            size_mult = 0.5
+            reason_parts.append("BEAR+BULL: sector strength, LONG 50%")
+        elif g == TrendRegime.BEAR and s == TrendRegime.SIDEWAYS:
+            can_short = True
+            size_mult = 0.5
+            reason_parts.append("BEAR+SIDE: SHORT 50%")
+        elif g == TrendRegime.SIDEWAYS and s == TrendRegime.BULL:
+            can_long = True
+            size_mult = 0.7
+            reason_parts.append("SIDE+BULL: LONG 70%")
+        elif g == TrendRegime.SIDEWAYS and s == TrendRegime.BEAR:
+            can_short = True
+            size_mult = 0.7
+            reason_parts.append("SIDE+BEAR: SHORT 70%")
+        elif g == TrendRegime.SIDEWAYS and s == TrendRegime.SIDEWAYS:
+            can_long = True
+            can_short = True
+            size_mult = 0.5
+            reason_parts.append("SIDE+SIDE: both directions 50%")
+
+        reason = f"Global={g.value}, Sector({proxy})={s.value} | " + ", ".join(reason_parts)
+
+        return CombinedRegimeState(
+            symbol=symbol,
+            global_regime=global_regime,
+            sector_regime=sector_regime,
+            sector_proxy=proxy,
+            can_long=can_long,
+            can_short=can_short,
+            size_multiplier=size_mult,
+            reason=reason
+        )
+
+    def should_trade_with_sector(self, symbol: str, direction: str) -> Tuple[bool, float, str]:
+        """
+        Check if trade is allowed considering sector regime.
+
+        Returns: (can_trade, size_multiplier, reason)
+        """
+        combined = self.get_combined_regime(symbol)
+
+        if direction.lower() == 'long' and not combined.can_long:
+            return False, 0.0, f"LONG blocked: {combined.reason}"
+        if direction.lower() == 'short' and not combined.can_short:
+            return False, 0.0, f"SHORT blocked: {combined.reason}"
+
+        return True, combined.size_multiplier, combined.reason
+
+
 def print_regime_status():
     """Print current market regime."""
     detector = MarketRegimeDetector()
