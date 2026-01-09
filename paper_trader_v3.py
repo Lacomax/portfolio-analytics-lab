@@ -192,9 +192,18 @@ class Portfolio:
         self.recently_closed: Dict[str, datetime] = {}
 
     def get_equity(self) -> float:
-        positions_value = sum(
-            p.shares * p.current_price for p in self.positions.values()
-        )
+        """Calculate total equity including position P&L."""
+        positions_value = 0.0
+        for p in self.positions.values():
+            if p.direction == 'long':
+                # Long: we own shares worth current_price
+                positions_value += p.shares * p.current_price
+            else:
+                # Short: we owe shares, but received entry_price proceeds
+                # Value = entry_proceeds - current_liability = (entry - current) * shares
+                # Since cash already had entry_price*shares deducted wrongly on entry,
+                # we need to add back the entry value and subtract current liability
+                positions_value += p.shares * (2 * p.entry_price - p.current_price)
         return self.cash + positions_value
 
     def get_drawdown(self) -> float:
