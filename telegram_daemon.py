@@ -12,6 +12,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+try:
+    import pytz
+    MUNICH_TZ = pytz.timezone('Europe/Berlin')
+    ET_TZ = pytz.timezone('US/Eastern')
+    PYTZ_AVAILABLE = True
+except ImportError:
+    MUNICH_TZ = ET_TZ = None
+    PYTZ_AVAILABLE = False
+
 # File locking for safe concurrent access
 try:
     import filelock
@@ -60,6 +69,7 @@ logger = logging.getLogger(__name__)
 
 # Shared utilities
 from src.utils.price_fetcher import fetch_live_prices
+from src.calendar.trading_calendar import TradingCalendar, MARKET_HOURS, FOMC_DATES
 
 # Optional regime detector
 try:
@@ -145,6 +155,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
         app.add_handler(CommandHandler("regime", self.cmd_regime))
+        app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         # Aliases for backward compatibility
         app.add_handler(CommandHandler("statusv3", self.cmd_status))
         app.add_handler(CommandHandler("positionsv3", self.cmd_positions))
@@ -162,6 +173,7 @@ class TradingTelegramBot:
             "/trades - Trade history\n"
             "/signals - Latest signals\n"
             "/regime - Market regime\n"
+            "/calendar - Market calendar status (CON)\n"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -542,6 +554,158 @@ class TradingTelegramBot:
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
             await update.message.reply_text("Error al obtener régimen. Inténtalo de nuevo.")
+
+    async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show market calendar status for CONSERVATIVE portfolio."""
+        try:
+            cal = TradingCalendar()
+
+            # Get current time in Munich and ET
+            if PYTZ_AVAILABLE and MUNICH_TZ and ET_TZ:
+                now_munich = datetime.now(MUNICH_TZ)
+                now_et = datetime.now(ET_TZ)
+            else:
+                now_munich = datetime.now()
+                now_et = datetime.now()
+
+            # Header with Munich time
+            msg = "<b>📅 CALENDAR STATUS (CON)</b>\n"
+            msg += "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            msg += f"🕐 {now_munich.strftime('%a %b %d, %H:%M')} Munich\n"
+            msg += f"   ({now_et.strftime('%H:%M')} ET)\n\n"
+
+            # Helper to convert market hours to Munich time
+            def get_hours_in_munich(market_code: str) -> str:
+                """Convert market hours to Munich timezone."""
+                if market_code == 'CRYPTO':
+                    return "24/7"
+                mh = MARKET_HOURS.get(market_code)
+                if not mh or not PYTZ_AVAILABLE:
+                    return ""
+
+                # Create datetime for open/close in market timezone
+                today = now_munich.date()
+                market_tz = mh.timezone
+
+                # Open time in market tz -> Munich
+                open_dt = datetime.combine(today, mh.open_time)
+                open_dt = market_tz.localize(open_dt)
+                open_munich = open_dt.astimezone(MUNICH_TZ)
+
+                # Close time in market tz -> Munich
+                close_dt = datetime.combine(today, mh.close_time)
+                close_dt = market_tz.localize(close_dt)
+                close_munich = close_dt.astimezone(MUNICH_TZ)
+
+                return f"{open_munich.strftime('%H:%M')}-{close_munich.strftime('%H:%M')}"
+
+            # Market status
+            msg += "<b>MARKETS</b> <i>(Munich time)</i>\n"
+
+            markets_info = [
+                ('Crypto', 'BTC-USD', 'CRYPTO'),
+                ('US Stocks', 'AAPL', 'US'),
+                ('Europe', 'BNP.PA', 'EU'),
+                ('UK', 'BA.L', 'UK'),
+                ('Asia/JP', '9984.T', 'JP'),
+            ]
+
+            scanning = []
+            skipping = []
+
+            for name, symbol, market_code in markets_info:
+                is_open = cal.is_market_open(symbol)
+
+                if is_open:
+                    emoji = "🟢"
+                    status_text = "OPEN"
+                    scanning.append(name)
+                else:
+                    # Check if in lunch break
+                    if market_code in ['JP', 'SG', 'HK'] and PYTZ_AVAILABLE:
+                        mh = MARKET_HOURS.get(market_code)
+                        if mh and mh.lunch_start and mh.lunch_end:
+                            local_now = datetime.now(mh.timezone)
+                            if mh.lunch_start <= local_now.time() < mh.lunch_end:
+                                emoji = "🟡"
+                                status_text = "LUNCH"
+                                skipping.append(f"{name} (lunch)")
+                                hours_munich = get_hours_in_munich(market_code)
+                                msg += f"├─ {emoji} {name:<10} {status_text} ({hours_munich})\n"
+                                continue
+
+                    emoji = "🔴"
+                    status_text = "CLOSED"
+                    skipping.append(name)
+
+                # Add hours info in Munich time
+                hours_munich = get_hours_in_munich(market_code)
+                if hours_munich and hours_munich != "24/7":
+                    msg += f"├─ {emoji} {name:<10} {status_text} ({hours_munich})\n"
+                else:
+                    msg += f"├─ {emoji} {name:<10} {status_text}\n"
+
+            msg += "\n"
+
+            # Economic events today
+            msg += "<b>EVENTS TODAY</b>\n"
+            events_today = []
+
+            if cal.is_fomc_day():
+                events_today.append("🔴 FOMC - NO TRADING")
+
+            if cal.is_cpi_day():
+                if now_et.hour < 10:
+                    events_today.append(f"⚠️ CPI 08:30 ET - WAIT until 10:00")
+                else:
+                    events_today.append("✅ CPI released")
+
+            if cal.is_nfp_day():
+                if now_et.hour < 10:
+                    events_today.append(f"⚠️ NFP 08:30 ET - WAIT until 10:00")
+                else:
+                    events_today.append("✅ NFP released")
+
+            # Check upcoming FOMC in next 7 days
+            upcoming_fomc = None
+            for fomc in FOMC_DATES:
+                days_until = (fomc.date() - now_munich.date()).days
+                if 0 < days_until <= 7:
+                    upcoming_fomc = (fomc, days_until)
+                    break
+
+            if upcoming_fomc:
+                events_today.append(f"📌 FOMC in {upcoming_fomc[1]} days ({upcoming_fomc[0].strftime('%b %d')})")
+
+            if not events_today:
+                events_today.append("✅ No restrictions")
+
+            for event in events_today:
+                msg += f"├─ {event}\n"
+
+            msg += "\n"
+
+            # CON Status
+            msg += "<b>CON STATUS</b>\n"
+
+            # Determine mode
+            if cal.is_fomc_day():
+                mode = "🔴 BLOCKED (FOMC)"
+            elif (cal.is_cpi_day() or cal.is_nfp_day()) and now_et.hour < 10:
+                mode = "🟡 RESTRICTED (macro wait)"
+            else:
+                mode = "🟢 NORMAL"
+
+            if scanning:
+                msg += f"├─ Scanning: {', '.join(scanning)}\n"
+            if skipping:
+                msg += f"├─ Skipping: {', '.join(skipping)}\n"
+            msg += f"└─ Mode: {mode}\n"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_calendar: {e}")
+            await update.message.reply_text("Error al obtener calendario. Inténtalo de nuevo.")
 
 
 def main():
