@@ -272,7 +272,8 @@ class TradingTelegramBot:
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
+            logger.exception(f"Error in cmd_status: {e}")
+            await update.message.reply_text("Error al obtener status. Inténtalo de nuevo.")
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 positions for all portfolios."""
@@ -369,7 +370,8 @@ class TradingTelegramBot:
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
+            logger.exception(f"Error in cmd_positions: {e}")
+            await update.message.reply_text("Error al obtener posiciones. Inténtalo de nuevo.")
 
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 trade history for all portfolios."""
@@ -430,7 +432,8 @@ class TradingTelegramBot:
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
+            logger.exception(f"Error in cmd_trades: {e}")
+            await update.message.reply_text("Error al obtener trades. Inténtalo de nuevo.")
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 real-time scanned signals."""
@@ -490,7 +493,8 @@ class TradingTelegramBot:
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
+            logger.exception(f"Error in cmd_signals: {e}")
+            await update.message.reply_text("Error al obtener señales. Inténtalo de nuevo.")
 
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Get current market regime (global + sectors)."""
@@ -528,14 +532,16 @@ class TradingTelegramBot:
                     regime, _ = sector_detector.get_sector_regime(proxy)
                     emoji = "🟢" if regime.value == "BULL" else "🔴" if regime.value == "BEAR" else "🟡"
                     msg += f"{emoji} {name}: {regime.value}\n"
-                except Exception:
+                except Exception as e:
+                    logger.debug(f"Error getting regime for {name}: {e}")
                     msg += f"⚪ {name}: N/A\n"
 
             msg += "\n<i>CON portfolio uses sector regime filter</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
-            await update.message.reply_text(f"Error: {e}")
+            logger.exception(f"Error in cmd_regime: {e}")
+            await update.message.reply_text("Error al obtener régimen. Inténtalo de nuevo.")
 
 
 def main():

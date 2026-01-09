@@ -9,21 +9,36 @@ Python trading bot with autonomous capabilities via Claude Code + MCP servers.
 
 ```bash
 # V3 PAPER TRADING (triple portfolio)
-python paper_trader_v3.py                   # Run V3 (auto mode)
-python paper_trader_v3.py --status          # Portfolio status
+python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan interval)
+python paper_trader_v3.py --status             # Portfolio status
+python paper_trader_v3.py --capital 20000      # Custom initial capital (default: $10,000)
+python paper_trader_v3.py --interval 60        # Custom scan interval in seconds (default: 300)
+python paper_trader_v3.py --reset              # Reset all 3 portfolios to initial state
 
 # TELEGRAM BOT
-python telegram_daemon.py                   # Start Telegram bot
-# Commands: /status, /positions, /trades, /signals, /regime
+python telegram_daemon.py                      # Start Telegram bot
+# Commands: /status, /positions, /trades, /signals, /regime, /help
 
 # DAEMON MANAGEMENT
-python daemon_watchdog.py                   # Auto-restart crashed daemons
-python daemon_watchdog.py --status          # Check daemon status
-python daemon_watchdog.py --stop-all        # Stop all daemons
+python daemon_watchdog.py                      # Auto-restart crashed daemons (monitoring loop)
+python daemon_watchdog.py --status             # Check daemon status
+python daemon_watchdog.py --start <name>       # Start specific daemon (paper_trader_v3, telegram_daemon)
+python daemon_watchdog.py --stop <name>        # Stop specific daemon
+python daemon_watchdog.py --stop-all           # Stop all daemons
 
 # ANALYSIS & VALIDATION
-python validation/walk_forward_validate.py --all    # Walk-forward validation
-python cli/scan.py simple                           # Quick signal scan
+python validation/walk_forward_validate.py AAPL        # Validate single symbol
+python validation/walk_forward_validate.py --all       # Validate all symbols
+python validation/walk_forward_validate.py --crypto    # Crypto only (4H)
+python validation/walk_forward_validate.py --stocks    # Stocks only (5m)
+python validation/walk_forward_validate.py --save      # Save results to JSON
+
+# SCANNING & ANALYSIS
+python cli/scan.py simple                      # Quick signal scan
+python cli/scan.py market                      # Full market scan
+python cli/scan.py gap                         # Gap scanner
+python cli/status.py --full                    # Full system status
+python cli/status.py --health --fix            # Health check with auto-fix
 ```
 
 ## V3 Triple Portfolio Architecture
@@ -123,6 +138,22 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 | `data/validated_watchlist.json` | Validated symbols |
 | `logs/paper_trader_v3.log` | V3 trading logs |
 
+### CLI Tools
+| Tool | Purpose |
+|------|---------|
+| `cli/scan.py` | Market scanning (simple, market, gap, movers, scalp) |
+| `cli/status.py` | System status (`--full`, `--health`, `--market`, `--fix`) |
+| `cli/trade.py` | Manual trading (check, enter, exit, positions) |
+| `cli/symbols.py` | Symbol discovery and watchlist management |
+
+### Analysis Tools
+| Tool | Purpose |
+|------|---------|
+| `analysis/performance.py` | Trade performance analysis |
+| `analysis/risk.py` | Risk calculations, position sizing, Monte Carlo |
+| `analysis/market.py` | Market conditions (VIX, breadth, volatility) |
+| `analysis/equity_curve.py` | Equity curve visualization |
+
 ## Telegram Commands
 
 | Command | Description |
@@ -131,7 +162,11 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 | `/positions` | Open positions for all 3 portfolios |
 | `/trades` | Trade history for all 3 portfolios |
 | `/signals` | Real-time signals with acceptance flags |
-| `/regime` | Current market regime |
+| `/regime` | Current market regime (global + sectors) |
+| `/help` | Show available commands |
+| `/start` | Initialize bot |
+
+**Aliases (backward compat):** `/statusv3`, `/positionsv3`, `/tradesv3`, `/signalsv3`
 
 ## Signal Scoring
 
@@ -209,6 +244,7 @@ python daemon_watchdog.py --stop-all
 
 ## Recent Updates
 
+- **2026-01-09**: Documentation: Added full CLI options, Telegram aliases, CLI/Analysis tools
 - **2026-01-09**: Code quality refactor (exception handling, type hints, DI, price cache)
 - **2026-01-09**: Added config.yaml + src/config.py for centralized configuration
 - **2026-01-09**: Fixed commission structure (crypto 0.14%, stocks ~0.10%), breakeven 0.75%
