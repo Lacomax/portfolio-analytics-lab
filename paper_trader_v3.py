@@ -346,6 +346,8 @@ class Portfolio:
                     'exit_time': t.exit_time.isoformat(),
                     'signal_quality': t.signal_quality,
                     'signal_score': t.signal_score,
+                    'entry_commission': t.entry_commission,
+                    'exit_commission': t.exit_commission,
                 }
                 for t in self.trades[-50:]  # Last 50 trades
             ]

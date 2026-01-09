@@ -224,37 +224,46 @@ class TradingTelegramBot:
                 expected_exit_fees = entry_fees
                 return gross_pnl, entry_fees, expected_exit_fees
 
-            # Calculate realized P&L and commissions from closed trades
+            # Calculate realized P&L and trade stats from closed trades
             def calc_closed_trades(trades):
                 realized_pnl = 0.0  # NET (already has fees subtracted)
-                closed_fees = 0.0   # entry + exit commissions
                 wins = []
                 losses = []
                 for t in trades:
                     pnl = t.get('pnl', 0)
                     realized_pnl += pnl
-                    closed_fees += t.get('entry_commission', 0) + t.get('exit_commission', 0)
                     if pnl > 0:
                         wins.append(pnl)
                     elif pnl < 0:
                         losses.append(pnl)
                 avg_win = sum(wins) / len(wins) if wins else 0
                 avg_loss = sum(losses) / len(losses) if losses else 0
-                return realized_pnl, closed_fees, avg_win, avg_loss
+                return realized_pnl, avg_win, avg_loss
 
             # Calculate for each portfolio
             agg_unrealized, agg_open_entry, agg_open_exit = calc_open_positions(agg.get('position_details', []))
             con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
             crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
 
-            agg_realized, agg_closed_fees, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
-            con_realized, con_closed_fees, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
-            crazy_realized, crazy_closed_fees, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
+            agg_realized, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
+            con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
+            crazy_realized, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
 
-            # Total fees (closed + open entry + expected open exit)
-            agg_total_fees = agg_closed_fees + agg_open_entry + agg_open_exit
-            con_total_fees = con_closed_fees + con_open_entry + con_open_exit
-            crazy_total_fees = crazy_closed_fees + crazy_open_entry + crazy_open_exit
+            # Use total_commissions from portfolio (source of truth)
+            # total_commissions = closed fees (entry+exit) + open entry fees
+            # So: closed_fees = total_commissions - open_entry_fees
+            agg_total_comm = agg.get('total_commissions', 0)
+            con_total_comm = con.get('total_commissions', 0)
+            crazy_total_comm = crazy.get('total_commissions', 0)
+
+            agg_closed_fees = max(0, agg_total_comm - agg_open_entry)
+            con_closed_fees = max(0, con_total_comm - con_open_entry)
+            crazy_closed_fees = max(0, crazy_total_comm - crazy_open_entry)
+
+            # Total fees = paid (total_commissions) + expected exit fees for open positions
+            agg_total_fees = agg_total_comm + agg_open_exit
+            con_total_fees = con_total_comm + con_open_exit
+            crazy_total_fees = crazy_total_comm + crazy_open_exit
 
             # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
             agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
