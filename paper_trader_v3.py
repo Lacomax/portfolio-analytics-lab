@@ -19,15 +19,25 @@ import argparse
 import json
 import logging
 import os
+import shutil
 import time
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
+# File locking for state file
+try:
+    import filelock
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
 
 # Local imports
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -120,6 +130,30 @@ SECTOR_CORRELATIONS = {
 }
 SECTOR_MOVE_THRESHOLD = 1.5
 
+# Epsilon for floating point comparisons
+FLOAT_EPSILON = 0.0001
+
+# =============================================================================
+# ENUMS
+# =============================================================================
+
+class SignalQuality(Enum):
+    """Signal quality levels for type-safe comparisons."""
+    EXCELLENT = "EXCELLENT"
+    GOOD = "GOOD"
+    FAIR = "FAIR"
+    POOR = "POOR"
+    UNKNOWN = ""
+
+    @classmethod
+    def from_string(cls, value: str) -> 'SignalQuality':
+        """Convert string to SignalQuality, defaulting to UNKNOWN."""
+        try:
+            return cls(value.upper() if value else "")
+        except ValueError:
+            return cls.UNKNOWN
+
+
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
@@ -138,18 +172,34 @@ class Position:
     atr: float = 0.0
     current_price: float = 0.0
     highest_price: float = 0.0
-    lowest_price: float = float('inf')
+    lowest_price: float = 0.0  # Will be set in __post_init__
     trailing_stop: Optional[float] = None
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
 
+    def __post_init__(self) -> None:
+        """Initialize derived fields after dataclass creation."""
+        # Set lowest_price to entry_price if not set (avoids float('inf') issues)
+        if self.lowest_price <= 0:
+            self.lowest_price = self.entry_price
+        # Set highest_price to entry_price if not set
+        if self.highest_price <= 0:
+            self.highest_price = self.entry_price
+        # Set current_price to entry_price if not set
+        if self.current_price <= 0:
+            self.current_price = self.entry_price
+
     def get_pnl(self, price: float) -> float:
+        """Calculate P&L for given price."""
         if self.direction == 'long':
             return (price - self.entry_price) * self.shares
         return (self.entry_price - price) * self.shares
 
     def get_pnl_pct(self, price: float) -> float:
+        """Calculate P&L percentage for given price."""
+        if self.entry_price <= 0:
+            return 0.0  # Avoid division by zero
         if self.direction == 'long':
             return ((price - self.entry_price) / self.entry_price) * 100
         return ((self.entry_price - price) / self.entry_price) * 100
@@ -428,6 +478,12 @@ class PaperTraderV3:
                     logger.warning(f"Skipping position with invalid direction: {p['direction']}")
                     continue
 
+                # Safe datetime parsing
+                entry_time = self._parse_datetime(p['entry_time'])
+                if entry_time is None:
+                    logger.warning(f"Skipping position with invalid entry_time: {p['symbol']}")
+                    continue
+
                 pos = Position(
                     symbol=str(p['symbol']),
                     direction=p['direction'],
@@ -435,7 +491,7 @@ class PaperTraderV3:
                     shares=float(p['shares']),
                     stop_loss=float(p.get('stop_loss', 0)),
                     target=float(p.get('target', 0)),
-                    entry_time=datetime.fromisoformat(p['entry_time']),
+                    entry_time=entry_time,
                     entry_commission=float(p.get('entry_commission', 0)),
                     current_price=float(p.get('current_price', p['entry_price'])),
                     signal_quality=str(p.get('signal_quality', '')),
@@ -448,26 +504,54 @@ class PaperTraderV3:
             except (ValueError, TypeError, KeyError) as e:
                 logger.warning(f"Error loading position: {e}")
 
-    def _load_trades(self, portfolio: Portfolio, trades_data: List[Dict]):
-        """Load trades into portfolio."""
+    def _parse_datetime(self, value: str) -> Optional[datetime]:
+        """Safely parse ISO datetime string, returning None on failure."""
+        if not value:
+            return None
+        try:
+            # Handle various ISO formats
+            return datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except (ValueError, AttributeError) as e:
+            logger.warning(f"Invalid datetime format '{value}': {e}")
+            return None
+
+    def _load_trades(self, portfolio: Portfolio, trades_data: List[Dict]) -> None:
+        """Load trades into portfolio with validation."""
+        if not isinstance(trades_data, list):
+            return
+
         for t in trades_data:
-            trade = Trade(
-                symbol=t['symbol'],
-                direction=t['direction'],
-                entry_price=t['entry_price'],
-                exit_price=t['exit_price'],
-                shares=t['shares'],
-                entry_time=datetime.fromisoformat(t['entry_time']),
-                exit_time=datetime.fromisoformat(t['exit_time']),
-                pnl=t['pnl'],
-                pnl_pct=t.get('pnl_pct', 0),
-                exit_reason=t['exit_reason'],
-                entry_commission=t.get('entry_commission', 0),
-                exit_commission=t.get('exit_commission', 0),
-                signal_quality=t.get('signal_quality', ''),
-                signal_score=t.get('signal_score', 0),
-            )
-            portfolio.trades.append(trade)
+            try:
+                # Validate required fields
+                if not isinstance(t, dict):
+                    continue
+
+                # Safe datetime parsing
+                entry_time = self._parse_datetime(t.get('entry_time', ''))
+                exit_time = self._parse_datetime(t.get('exit_time', ''))
+                if entry_time is None or exit_time is None:
+                    logger.warning(f"Skipping trade with invalid datetime: {t.get('symbol', 'unknown')}")
+                    continue
+
+                trade = Trade(
+                    symbol=t['symbol'],
+                    direction=t['direction'],
+                    entry_price=float(t['entry_price']),
+                    exit_price=float(t['exit_price']),
+                    shares=float(t['shares']),
+                    entry_time=entry_time,
+                    exit_time=exit_time,
+                    pnl=float(t['pnl']),
+                    pnl_pct=float(t.get('pnl_pct', 0)),
+                    exit_reason=str(t.get('exit_reason', '')),
+                    entry_commission=float(t.get('entry_commission', 0)),
+                    exit_commission=float(t.get('exit_commission', 0)),
+                    signal_quality=str(t.get('signal_quality', '')),
+                    signal_score=float(t.get('signal_score', 0)),
+                )
+                portfolio.trades.append(trade)
+            except (ValueError, TypeError, KeyError) as e:
+                logger.warning(f"Error loading trade: {e}")
 
     def save_state(self) -> bool:
         """Save state to JSON file with backup and file locking."""
@@ -480,21 +564,49 @@ class PaperTraderV3:
                 'last_scan': datetime.now().isoformat(),
             }
         }
+
+        def json_serializer(obj):
+            """Custom JSON serializer for numpy types and datetime."""
+            if isinstance(obj, (np.integer, np.int64, np.int32)):
+                return int(obj)
+            elif isinstance(obj, (np.floating, np.float64, np.float32)):
+                return float(obj)
+            elif isinstance(obj, np.ndarray):
+                return obj.tolist()
+            elif isinstance(obj, datetime):
+                return obj.isoformat()
+            return str(obj)
+
         try:
-            # Create backup of existing state
-            backup_file = STATE_FILE.with_suffix('.json.backup')
-            if STATE_FILE.exists():
-                import shutil
-                shutil.copy2(STATE_FILE, backup_file)
+            # Use file locking if available
+            lock_file = STATE_FILE.with_suffix('.json.lock')
+            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else None
 
-            # Write to temp file first, then rename (atomic on most systems)
-            temp_file = STATE_FILE.with_suffix('.json.tmp')
-            with open(temp_file, 'w') as f:
-                json.dump(state, f, indent=2, default=str)
+            with lock if lock else open(os.devnull, 'w'):  # Context manager fallback
+                # Create timestamped backup of existing state (keep last 3)
+                if STATE_FILE.exists():
+                    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    backup_file = STATE_FILE.parent / f"paper_trading_v3.{timestamp}.backup"
+                    shutil.copy2(STATE_FILE, backup_file)
 
-            # Atomic rename
-            temp_file.replace(STATE_FILE)
+                    # Clean old backups (keep last 3)
+                    backups = sorted(STATE_FILE.parent.glob("paper_trading_v3.*.backup"))
+                    for old_backup in backups[:-3]:
+                        try:
+                            old_backup.unlink()
+                        except OSError:
+                            pass
+
+                # Write to temp file first, then rename (atomic on most systems)
+                temp_file = STATE_FILE.with_suffix('.json.tmp')
+                with open(temp_file, 'w') as f:
+                    json.dump(state, f, indent=2, default=json_serializer)
+
+                # Atomic rename
+                temp_file.replace(STATE_FILE)
             return True
+        except filelock.Timeout if FILE_LOCK_AVAILABLE else Exception:
+            logger.error("Could not acquire file lock for state file")
         except PermissionError as e:
             logger.error(f"Permission denied saving state: {e}")
         except IOError as e:
@@ -537,7 +649,7 @@ class PaperTraderV3:
             with open(signals_file, 'w') as f:
                 json.dump(data, f, indent=2, default=str)
         except Exception as e:
-            logger.debug(f"Error saving signals: {e}")
+            logger.warning(f"Error saving signals: {e}")
 
     def _log_decision(self, decision_type: str, portfolio: str, symbol: str, **kwargs):
         """Log a trading decision to JSONL file for analysis."""
@@ -554,7 +666,7 @@ class PaperTraderV3:
             with open(DECISIONS_FILE, 'a') as f:
                 f.write(json.dumps(entry) + '\n')
         except Exception as e:
-            logger.debug(f"Error logging decision: {e}")
+            logger.warning(f"Error logging decision: {e}")
 
     # =========================================================================
     # PRICE AND DATA FETCHING
@@ -670,25 +782,44 @@ class PaperTraderV3:
     # =========================================================================
 
     def _is_us_market_open(self) -> bool:
+        """
+        Check if US market is open.
+
+        Returns False (fail-close) on error to avoid trading when unsure.
+        """
         try:
             import pytz
             et = pytz.timezone('US/Eastern')
             now_et = datetime.now(et)
-            if now_et.weekday() >= 5:
+            # weekday(): 0=Mon, 1=Tue, ..., 5=Sat, 6=Sun
+            if now_et.weekday() >= 5:  # Saturday or Sunday
                 return False
             time_decimal = now_et.hour + now_et.minute / 60
             return 9.5 <= time_decimal <= 16.0
-        except Exception:
-            return True
+        except ImportError:
+            logger.warning("pytz not installed - cannot check market hours")
+            return False  # Fail-close: don't trade if we can't verify
+        except Exception as e:
+            logger.error(f"Error checking market hours: {e}")
+            return False  # Fail-close: don't trade if we can't verify
 
     def _should_close_us_positions(self) -> bool:
+        """
+        Check if we're in the closing period (3:50 PM - 4:00 PM ET).
+
+        Returns False on error (safe default - don't force close).
+        """
         try:
             import pytz
             et = pytz.timezone('US/Eastern')
             now_et = datetime.now(et)
             time_decimal = now_et.hour + now_et.minute / 60
             return 15.833 <= time_decimal <= 16.0
-        except Exception:
+        except ImportError:
+            logger.warning("pytz not installed - cannot check closing time")
+            return False
+        except Exception as e:
+            logger.error(f"Error checking closing time: {e}")
             return False
 
     # =========================================================================
@@ -938,8 +1069,8 @@ class PaperTraderV3:
         else:
             atr_mult = ATR_TRAIL_STOCK
 
-        # Move to breakeven if profit > threshold
-        if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
+        # Move to breakeven if profit > threshold (with epsilon tolerance to avoid toggling)
+        if pnl_pct >= (BREAKEVEN_PCT - FLOAT_EPSILON) and not position.at_breakeven:
             if position.direction == 'long':
                 position.trailing_stop = max(position.trailing_stop or 0, position.entry_price)
             else:

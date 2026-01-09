@@ -79,25 +79,114 @@ class PathsConfig:
     kill_switch_file: Path
 
 
-class Config:
-    """Main configuration class with all settings."""
+class ConfigValidationError(Exception):
+    """Raised when configuration validation fails."""
+    pass
 
-    def __init__(self, config_path: Optional[Path] = None):
+
+class Config:
+    """
+    Main configuration class with all trading bot settings.
+
+    Loads settings from config.yaml with validation and type safety.
+    If config file is missing or invalid, raises ConfigValidationError
+    in strict mode, or logs a warning and uses defaults in lenient mode.
+
+    Usage:
+        config = Config()  # Load from default path
+        config = Config(Path("custom_config.yaml"))  # Custom path
+
+        # Access typed configuration
+        max_pos = config.positions.max_total
+        breakeven = config.exit.breakeven_pct
+    """
+
+    def __init__(self, config_path: Optional[Path] = None, strict: bool = False):
+        """
+        Initialize configuration.
+
+        Args:
+            config_path: Path to config.yaml file. Defaults to PROJECT_ROOT/config.yaml
+            strict: If True, raises ConfigValidationError on missing/invalid config.
+                   If False (default), uses defaults and logs warnings.
+        """
         self.config_path = config_path or CONFIG_FILE
         self._raw: Dict[str, Any] = {}
+        self._strict = strict
+        self._loaded = False
         self._load()
 
     def _load(self) -> None:
+        """Load and validate configuration from YAML file."""
         try:
-            with open(self.config_path, "r") as f:
-                self._raw = yaml.safe_load(f)
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                self._raw = yaml.safe_load(f) or {}
+
+            if not isinstance(self._raw, dict):
+                raise ConfigValidationError(f"Config must be a dict, got {type(self._raw)}")
+
+            self._validate()
+            self._loaded = True
             logger.info(f"Config loaded from {self.config_path}")
+
         except FileNotFoundError:
-            logger.warning(f"Config not found: {self.config_path}")
+            msg = f"Config file not found: {self.config_path}"
+            if self._strict:
+                raise ConfigValidationError(msg)
+            logger.warning(f"{msg} - using defaults")
             self._raw = {}
+
         except yaml.YAMLError as e:
-            logger.error(f"Config parse error: {e}")
+            msg = f"Config parse error: {e}"
+            if self._strict:
+                raise ConfigValidationError(msg)
+            logger.error(f"{msg} - using defaults")
             self._raw = {}
+
+        except ConfigValidationError:
+            raise
+
+        except Exception as e:
+            msg = f"Unexpected error loading config: {e}"
+            if self._strict:
+                raise ConfigValidationError(msg)
+            logger.error(f"{msg} - using defaults")
+            self._raw = {}
+
+    def _validate(self) -> None:
+        """Validate configuration values are within acceptable ranges."""
+        errors = []
+
+        # Validate positions
+        p = self._raw.get("positions", {})
+        if p:
+            if p.get("max_total", 5) < 1:
+                errors.append("positions.max_total must be >= 1")
+            if p.get("max_position_pct", 0.2) <= 0 or p.get("max_position_pct", 0.2) > 1:
+                errors.append("positions.max_position_pct must be between 0 and 1")
+
+        # Validate exit settings
+        e = self._raw.get("exit", {})
+        if e:
+            if e.get("breakeven_pct", 0.75) < 0:
+                errors.append("exit.breakeven_pct must be >= 0")
+
+        # Validate timing
+        t = self._raw.get("timing", {})
+        if t:
+            if t.get("scan_interval_seconds", 60) < 10:
+                errors.append("timing.scan_interval_seconds must be >= 10")
+
+        if errors:
+            error_msg = "Config validation errors:\n" + "\n".join(f"  - {e}" for e in errors)
+            if self._strict:
+                raise ConfigValidationError(error_msg)
+            logger.warning(error_msg)
+
+    @property
+    def is_loaded(self) -> bool:
+        """Returns True if config was successfully loaded from file."""
+        return self._loaded
 
     @property
     def positions(self) -> PositionConfig:

@@ -3,22 +3,40 @@
 Telegram Bot Daemon - V3 Triple Portfolio Commands
 """
 
+import asyncio
+import json
+import logging
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-# Load .env
-env_path = Path(__file__).parent / '.env'
-if env_path.exists():
-    with open(env_path) as f:
-        for line in f:
-            line = line.strip()
-            if '=' in line and not line.startswith('#'):
-                key, val = line.split('=', 1)
-                val = val.strip().strip('"').strip("'")
-                if key not in os.environ:
-                    os.environ[key] = val
+# Load .env using python-dotenv if available, fallback to manual parsing
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).parent / '.env')
+except ImportError:
+    # Fallback: manual .env parsing with better error handling
+    env_path = Path(__file__).parent / '.env'
+    if env_path.exists():
+        try:
+            with open(env_path, encoding='utf-8') as f:
+                for line_num, line in enumerate(f, 1):
+                    line = line.strip()
+                    if not line or line.startswith('#'):
+                        continue
+                    if '=' not in line:
+                        continue
+                    key, _, val = line.partition('=')
+                    key = key.strip()
+                    val = val.strip().strip('"').strip("'")
+                    # Validate key format (alphanumeric and underscore only)
+                    if key and key.replace('_', '').isalnum():
+                        if key not in os.environ:
+                            os.environ[key] = val
+        except (IOError, UnicodeDecodeError) as e:
+            print(f"Warning: Could not read .env file: {e}")
 
 try:
     from telegram import Update
@@ -29,6 +47,10 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 # Shared utilities
 from src.utils.price_fetcher import fetch_live_prices
 
@@ -38,6 +60,7 @@ try:
     REGIME_AVAILABLE = True
 except ImportError:
     REGIME_AVAILABLE = False
+    logger.warning("Regime detector not available")
 
 
 def check_ib_gateway() -> Dict:
@@ -64,6 +87,20 @@ def check_ib_gateway() -> Dict:
             return {'status': 'disconnected', 'host': host, 'port': port}
     except Exception as e:
         return {'status': 'error', 'reason': str(e)[:30]}
+
+
+async def async_read_json(file_path: Path) -> Optional[Dict]:
+    """Read JSON file asynchronously to avoid blocking event loop."""
+    def _read():
+        if not file_path.exists():
+            return None
+        with open(file_path, encoding='utf-8') as f:
+            return json.load(f)
+    try:
+        return await asyncio.to_thread(_read)
+    except (json.JSONDecodeError, IOError) as e:
+        logger.error(f"Error reading {file_path}: {e}")
+        return None
 
 
 class TradingTelegramBot:
@@ -109,15 +146,12 @@ class TradingTelegramBot:
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 triple portfolio status side-by-side."""
         try:
-            import json
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            state = await async_read_json(v3_state_file)
 
-            if not v3_state_file.exists():
+            if state is None:
                 await update.message.reply_text("V3 no ha iniciado aún. Ejecuta: python paper_trader_v3.py")
                 return
-
-            with open(v3_state_file) as f:
-                state = json.load(f)
 
             agg = state.get('aggressive', {})
             con = state.get('conservative', {})
@@ -218,16 +252,12 @@ class TradingTelegramBot:
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 positions for all portfolios."""
         try:
-            import json
-            from datetime import datetime
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            state = await async_read_json(v3_state_file)
 
-            if not v3_state_file.exists():
+            if state is None:
                 await update.message.reply_text("V3 no ha iniciado aún")
                 return
-
-            with open(v3_state_file) as f:
-                state = json.load(f)
 
             agg = state.get('aggressive', {})
             con = state.get('conservative', {})
@@ -255,11 +285,16 @@ class TradingTelegramBot:
                 for pos in positions:
                     symbol = pos['symbol']
                     direction = pos['direction'].upper()
-                    entry_price = pos['entry_price']
-                    current = live_prices.get(symbol, pos['current_price'])
-                    shares = pos['shares']
-                    stop_loss = pos['stop_loss']
-                    entry_commission = pos.get('entry_commission', 0)
+                    entry_price = float(pos.get('entry_price', 0))
+                    current = float(live_prices.get(symbol, pos.get('current_price', entry_price)))
+                    shares = float(pos.get('shares', 0))
+                    stop_loss = float(pos.get('stop_loss', 0))
+                    entry_commission = float(pos.get('entry_commission', 0))
+
+                    # Skip invalid positions (avoid division by zero)
+                    if entry_price <= 0:
+                        logger.warning(f"Skipping position {symbol} with invalid entry_price")
+                        continue
 
                     # Calculate P&L with live price
                     if direction == 'LONG':
@@ -272,8 +307,8 @@ class TradingTelegramBot:
                     pnl = gross_pnl - entry_commission
                     total_pnl += pnl
 
-                    # Status emoji
-                    stop_at_entry = abs(stop_loss - entry_price) / entry_price < 0.005
+                    # Status emoji (with division by zero protection)
+                    stop_at_entry = abs(stop_loss - entry_price) / entry_price < 0.005 if entry_price > 0 else False
                     if direction == 'LONG':
                         is_trailing = stop_loss > entry_price * 1.005
                     else:
@@ -311,15 +346,12 @@ class TradingTelegramBot:
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 trade history for all portfolios."""
         try:
-            import json
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            state = await async_read_json(v3_state_file)
 
-            if not v3_state_file.exists():
+            if state is None:
                 await update.message.reply_text("V3 no ha iniciado aún")
                 return
-
-            with open(v3_state_file) as f:
-                state = json.load(f)
 
             agg = state.get('aggressive', {})
             con = state.get('conservative', {})
@@ -375,17 +407,12 @@ class TradingTelegramBot:
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 real-time scanned signals."""
         try:
-            import json
-            from datetime import datetime
-
             signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+            data = await async_read_json(signals_file)
 
-            if not signals_file.exists():
+            if data is None:
                 await update.message.reply_text("V3 no ha escaneado aún. Espera al próximo ciclo.")
                 return
-
-            with open(signals_file) as f:
-                data = json.load(f)
 
             signals = data.get('signals', [])
             scan_time = data.get('timestamp', '')
@@ -440,8 +467,13 @@ class TradingTelegramBot:
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Get current market regime (global + sectors)."""
         try:
-            import json
-            from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
+            # Check if regime detector is available
+            if not REGIME_AVAILABLE:
+                await update.message.reply_text(
+                    "⚠️ Regime detector not available.\n"
+                    "Install required dependencies or check logs for import errors."
+                )
+                return
 
             detector = MarketRegimeDetector()
             sector_detector = SectorRegimeDetector()

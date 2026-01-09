@@ -2,9 +2,12 @@
 """
 Shared price fetching utility with caching.
 Used by both paper_trader_v3.py and telegram_daemon.py.
+
+Thread-safe implementation with TTL-based caching.
 """
 
 import logging
+import threading
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -21,36 +24,60 @@ except ImportError:
 
 class PriceFetcher:
     """
-    Centralized price fetching with caching.
-    
+    Centralized price fetching with thread-safe caching.
+
+    Features:
+        - TTL-based cache to reduce API calls
+        - Thread-safe cache access using locks
+        - Graceful error handling for network/data errors
+
     Usage:
         fetcher = PriceFetcher(cache_ttl_seconds=30)
         price = fetcher.get_price("AAPL")
         prices = fetcher.get_prices(["AAPL", "MSFT", "GOOGL"])
     """
-    
+
     def __init__(self, cache_ttl_seconds: int = 30):
+        """
+        Initialize PriceFetcher.
+
+        Args:
+            cache_ttl_seconds: Time-to-live for cached prices in seconds.
+                              Default is 30 seconds.
+        """
         self.cache_ttl = cache_ttl_seconds
         self._cache: Dict[str, Tuple[float, datetime]] = {}
+        self._lock = threading.RLock()  # Reentrant lock for nested calls
     
     def get_price(self, symbol: str) -> Optional[float]:
-        """Get current price for a single symbol."""
+        """
+        Get current price for a single symbol.
+
+        Args:
+            symbol: Stock/crypto symbol (e.g., "AAPL", "BTC-USD")
+
+        Returns:
+            Current price as float, or None if unavailable
+        """
         if not YF_AVAILABLE:
             return None
-        
-        # Check cache
-        if symbol in self._cache:
-            cached_price, cached_time = self._cache[symbol]
-            if (datetime.now() - cached_time).total_seconds() < self.cache_ttl:
-                return cached_price
-        
-        # Fetch from yfinance
+
+        # Check cache (thread-safe)
+        with self._lock:
+            if symbol in self._cache:
+                cached_price, cached_time = self._cache[symbol]
+                if (datetime.now() - cached_time).total_seconds() < self.cache_ttl:
+                    return cached_price
+
+        # Fetch from yfinance (outside lock to allow concurrent fetches)
         try:
             ticker = yf.Ticker(symbol)
             hist = ticker.history(period="1d", interval="1m")
             if not hist.empty:
                 price = float(hist["Close"].iloc[-1])
-                self._cache[symbol] = (price, datetime.now())
+                # Update cache (thread-safe)
+                with self._lock:
+                    self._cache[symbol] = (price, datetime.now())
                 return price
         except ConnectionError as e:
             logger.warning(f"Network error fetching {symbol}: {e}")
@@ -58,65 +85,111 @@ class PriceFetcher:
             logger.warning(f"Data error fetching {symbol}: {e}")
         except Exception as e:
             logger.debug(f"Error fetching {symbol}: {type(e).__name__}: {e}")
-        
+
         return None
-    
+
     def get_prices(self, symbols: List[str]) -> Dict[str, float]:
-        """Get current prices for multiple symbols."""
+        """
+        Get current prices for multiple symbols.
+
+        Args:
+            symbols: List of stock/crypto symbols
+
+        Returns:
+            Dict mapping symbols to prices (only includes successful fetches)
+        """
         if not YF_AVAILABLE or not symbols:
             return {}
-        
+
         prices: Dict[str, float] = {}
         symbols_to_fetch: List[str] = []
         now = datetime.now()
-        
-        # Check cache first
-        for symbol in symbols:
-            if symbol in self._cache:
-                cached_price, cached_time = self._cache[symbol]
-                if (now - cached_time).total_seconds() < self.cache_ttl:
-                    prices[symbol] = cached_price
-                    continue
-            symbols_to_fetch.append(symbol)
-        
+
+        # Check cache first (thread-safe)
+        with self._lock:
+            for symbol in symbols:
+                if symbol in self._cache:
+                    cached_price, cached_time = self._cache[symbol]
+                    if (now - cached_time).total_seconds() < self.cache_ttl:
+                        prices[symbol] = cached_price
+                        continue
+                symbols_to_fetch.append(symbol)
+
         # Fetch uncached symbols
         for symbol in symbols_to_fetch:
             price = self.get_price(symbol)
             if price is not None:
                 prices[symbol] = price
-        
+
         return prices
-    
+
     def clear_cache(self) -> None:
-        """Clear the price cache."""
-        self._cache.clear()
-    
+        """Clear the price cache (thread-safe)."""
+        with self._lock:
+            self._cache.clear()
+
     def get_cache_stats(self) -> Dict:
-        """Get cache statistics."""
-        return {
-            "size": len(self._cache),
-            "symbols": list(self._cache.keys()),
-            "ttl_seconds": self.cache_ttl
-        }
+        """
+        Get cache statistics.
+
+        Returns:
+            Dict with cache size, symbols, and TTL
+        """
+        with self._lock:
+            return {
+                "size": len(self._cache),
+                "symbols": list(self._cache.keys()),
+                "ttl_seconds": self.cache_ttl
+            }
 
 
-# Global instance for convenience
+# Global instance for convenience (thread-safe singleton)
 _default_fetcher: Optional[PriceFetcher] = None
+_fetcher_lock = threading.Lock()
 
 
 def get_price_fetcher(cache_ttl: int = 30) -> PriceFetcher:
-    """Get the global PriceFetcher instance."""
+    """
+    Get the global PriceFetcher instance (thread-safe singleton).
+
+    Args:
+        cache_ttl: Cache time-to-live in seconds (only used on first call)
+
+    Returns:
+        Global PriceFetcher instance
+    """
     global _default_fetcher
     if _default_fetcher is None:
-        _default_fetcher = PriceFetcher(cache_ttl)
+        with _fetcher_lock:
+            # Double-check locking pattern
+            if _default_fetcher is None:
+                _default_fetcher = PriceFetcher(cache_ttl)
     return _default_fetcher
 
 
 def fetch_live_prices(symbols: List[str], cache_ttl: int = 30) -> Dict[str, float]:
-    """Convenience function to fetch prices using global fetcher."""
+    """
+    Convenience function to fetch prices using global fetcher.
+
+    Args:
+        symbols: List of stock/crypto symbols
+        cache_ttl: Cache time-to-live (only used on first call)
+
+    Returns:
+        Dict mapping symbols to prices
+    """
     return get_price_fetcher(cache_ttl).get_prices(symbols)
 
 
 def fetch_live_price(symbol: str, cache_ttl: int = 30) -> Optional[float]:
-    """Convenience function to fetch single price using global fetcher."""
+    """
+    Convenience function to fetch single price using global fetcher.
+
+    Args:
+        symbol: Stock/crypto symbol
+        cache_ttl: Cache time-to-live (only used on first call)
+
+    Returns:
+        Current price or None
+    """
     return get_price_fetcher(cache_ttl).get_price(symbol)
