@@ -17,7 +17,7 @@ python paper_trader_v3.py --reset              # Reset all 3 portfolios to initi
 
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
-# Commands: /status, /positions, /trades, /signals, /regime, /help
+# Commands: /status, /positions, /trades, /signals, /regime, /calendar, /help
 
 # DAEMON MANAGEMENT
 python daemon_watchdog.py                      # Auto-restart crashed daemons (monitoring loop)
@@ -163,6 +163,7 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 | `/trades` | Trade history for all 3 portfolios |
 | `/signals` | Real-time signals with acceptance flags |
 | `/regime` | Current market regime (global + sectors) |
+| `/calendar` | Market hours & events for CON (Munich timezone) |
 | `/help` | Show available commands |
 | `/start` | Initialize bot |
 
@@ -244,6 +245,8 @@ python daemon_watchdog.py --stop-all
 
 ## Recent Updates
 
+- **2026-01-09**: `/calendar` command - market hours in Munich timezone, FOMC/CPI/NFP events
+- **2026-01-09**: V3 backtest engine (`backtests/backtest_v3_portfolios.py`)
 - **2026-01-09**: Documentation: Added full CLI options, Telegram aliases, CLI/Analysis tools
 - **2026-01-09**: Code quality refactor (exception handling, type hints, DI, price cache)
 - **2026-01-09**: Added config.yaml + src/config.py for centralized configuration
