@@ -5,8 +5,7 @@ Daemon Watchdog - Auto-restart for Trading Daemons
 Monitors and automatically restarts crashed daemons.
 
 Daemons monitored:
-- trader_daemon.py: Signal scanner (V1)
-- paper_trader_v2.py: Paper trading (V2)
+- paper_trader_v3.py: Paper trading (V3 - triple portfolio)
 - telegram_daemon.py: Telegram bot
 
 Usage:
@@ -37,25 +36,9 @@ logger = logging.getLogger(__name__)
 
 # Daemon configurations
 DAEMONS = {
-    'trader_daemon': {
-        'script': 'trader_daemon.py',
-        'args': ['--profile', 'all'],
-        'description': 'Signal Scanner (V1)',
-        'required': True,
-        'restart_delay': 10,  # seconds before restart
-        'max_restarts': 5,    # max restarts per hour
-    },
-    'paper_trader': {
-        'script': 'paper_trader.py',
-        'args': ['--auto'],
-        'description': 'Paper Trader (V1)',
-        'required': True,
-        'restart_delay': 10,
-        'max_restarts': 5,
-    },
-    'paper_trader_v2': {
-        'script': 'paper_trader_v2.py',
-        'description': 'Paper Trader (V2)',
+    'paper_trader_v3': {
+        'script': 'paper_trader_v3.py',
+        'description': 'Paper Trader V3 (AGG/CON/CRAZY)',
         'required': True,
         'restart_delay': 10,
         'max_restarts': 5,
@@ -75,8 +58,7 @@ CHECK_INTERVAL = 30
 # Heartbeat monitoring
 HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
 HEARTBEAT_FILES = {
-    'paper_trader_v2': Path(__file__).parent / 'data' / 'heartbeat_v2.json',
-    'trader_daemon': Path(__file__).parent / 'data' / 'heartbeat_trader.json',
+    'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
     'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
 }
 
