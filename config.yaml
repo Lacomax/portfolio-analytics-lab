@@ -1,615 +1,120 @@
-# ==============================================================================
-# INTRADAY TRADEBOT - CONFIGURACIÓN CENTRALIZADA
-# ==============================================================================
-# Versión: 2.0
-# Última actualización: 2025-01-17
-# ==============================================================================
+# Trading Bot Configuration
+# All constants in one place for easy tuning
 
-# ==============================================================================
-# MODO DE OPERACIÓN
-# ==============================================================================
-# Opciones: "backtest", "paper", "live", "notify_only"
-# - backtest: Solo backtesting histórico
-# - paper: Trading con paper account de Interactive Brokers
-# - live: Trading real con cuenta real (¡CUIDADO!)
-# - notify_only: Solo analiza y envía notificaciones, NO ejecuta trades
-mode: "backtest"
+# =============================================================================
+# POSITION LIMITS
+# =============================================================================
+positions:
+  max_total: 5              # Maximum positions per portfolio
+  max_stocks: 3             # Maximum stock positions
+  max_crypto: 3             # Maximum crypto positions
+  max_position_pct: 0.20    # Maximum % of equity per position (20%)
 
-# ==============================================================================
-# CAPITAL Y GESTIÓN DE RIESGO
-# ==============================================================================
-capital:
-  initial: 100000  # Capital inicial en EUR
-  risk_per_trade: 0.015  # Riesgo por trade (1.5% del capital)
-  max_portfolio_risk: 0.05  # Riesgo máximo total del portfolio (5%)
-  max_positions: 3  # Máximo número de posiciones simultáneas
+# =============================================================================
+# ENTRY THRESHOLDS (by portfolio type)
+# =============================================================================
+entry:
+  aggressive:
+    min_quality: "EXCELLENT"
+    min_score: 35
+  conservative:
+    min_quality: "GOOD"      # EXCELLENT or GOOD
+    min_score: 40
+  crazy:
+    min_quality: "FAIR"      # Anything except POOR
+    min_score: 20
 
-risk_management:
-  stop_loss_atr_multiplier: 2.0  # Stop loss = entry ± (2 * ATR)
-  take_profit_atr_multiplier: 3.0  # Take profit = entry ± (3 * ATR)
-  max_drawdown_percent: 10.0  # Parar trading si drawdown > 10%
-  daily_loss_limit: 5000  # Pérdida máxima diaria en EUR
-  trailing_stop: false  # Activar trailing stop
-  trailing_stop_atr_multiplier: 1.5  # Trailing stop distance
+# =============================================================================
+# EXIT SETTINGS
+# =============================================================================
+exit:
+  breakeven_pct: 0.75       # Move stop to breakeven at this profit %
+  trailing_stop:
+    stock: 1.5              # ATR multiplier for stocks
+    crypto: 2.0             # ATR multiplier for crypto
+    leveraged: 2.5          # ATR multiplier for leveraged ETFs
 
-# ==============================================================================
-# COSTOS Y SLIPPAGE
-# ==============================================================================
-costs:
-  commission: 2.0  # Comisión por contrato en EUR (roundtrip)
-  slippage: 0.0001  # Slippage (0.01%)
-  spread_points: 1.0  # Spread en puntos para DAX
-  point_value: 25  # Valor de 1 punto (25 EUR para FDAX)
+# =============================================================================
+# SECTOR LIMITS (CONSERVATIVE portfolio only)
+# =============================================================================
+sector_limits:
+  max_per_sector: 2         # Maximum positions per sector
+  max_quantum: 2            # Maximum quantum stocks (high correlation)
+  max_leveraged: 1          # Maximum leveraged ETFs
 
-# ==============================================================================
-# ESTRATEGIAS DE TRADING
-# ==============================================================================
-# Cada estrategia tiene:
-# - enabled: true/false para activar/desactivar
-# - weight: peso en el ensemble (suma total debe ser ~1.0)
-# - params: parámetros específicos de la estrategia
+# =============================================================================
+# TIMING
+# =============================================================================
+timing:
+  scan_interval_seconds: 60       # How often to scan for signals
+  cooldown_minutes: 30            # Cooldown after closing a position
+  price_cache_seconds: 30         # Cache duration for live prices
 
-strategies:
-  # ------------------------------------------------------------------------
-  # Bollinger Bands - Reversión en bandas extremas
-  # ------------------------------------------------------------------------
-  bollinger_bands:
-    enabled: true
-    weight: 0.15
-    params:
-      period: 20
-      std_dev: 2.0
-      threshold_lower: 0.1  # Comprar si posición en banda < 10%
-      threshold_upper: 0.9  # Vender si posición en banda > 90%
+# =============================================================================
+# COMMISSION STRUCTURE
+# =============================================================================
+commissions:
+  crypto:
+    rate_pct: 0.0014        # 0.14% flat
+    min_usd: 0.50           # Minimum $0.50
+  stocks:
+    per_share: 0.005        # $0.005 per share
+    min_usd: 1.00           # Minimum $1.00
+    max_pct: 0.01           # Maximum 1% of value
+    spread_pct: 0.0002      # 0.02% spread
+    slippage_pct: 0.0002    # 0.02% slippage
+  leveraged_etfs:
+    per_share: 0.005
+    min_usd: 1.00
+    max_pct: 0.01
+    spread_pct: 0.0004      # 0.04% spread (wider)
+    slippage_pct: 0.0003    # 0.03% slippage
 
-  # ------------------------------------------------------------------------
-  # Mean Reversion - RSI + Desviación de SMA
-  # ------------------------------------------------------------------------
-  mean_reversion:
-    enabled: true
-    weight: 0.15
-    params:
-      rsi_period: 14
-      rsi_oversold: 40
-      rsi_overbought: 60
-      sma_period: 20
-      deviation_threshold: 0.003  # 0.3%
+# =============================================================================
+# FILE PATHS (relative to project root)
+# =============================================================================
+paths:
+  data_dir: "data"
+  logs_dir: "logs"
+  state_file: "data/paper_trading_v3.json"
+  signals_file: "data/v3_signals.json"
+  decisions_file: "data/v3_decisions.jsonl"
+  heartbeat_file: "data/heartbeat_v3.json"
+  watchlist_file: "data/validated_watchlist.json"
+  kill_switch_file: "STOP_TRADING"
 
-  # ------------------------------------------------------------------------
-  # Momentum Breakout - Momentum + Volumen + MACD
-  # ------------------------------------------------------------------------
-  momentum:
-    enabled: true
-    weight: 0.15
-    params:
-      lookback: 20
-      threshold: 0.002  # 0.2%
-      volume_multiplier: 1.2  # Volumen debe ser 1.2x promedio
-
-  # ------------------------------------------------------------------------
-  # Gap Trading - Para mercados con gaps (deshabilitado por defecto)
-  # ------------------------------------------------------------------------
-  gap_trading:
-    enabled: false
-    weight: 0.05
-    params:
-      gap_threshold: 0.002  # 0.2%
-      fade_threshold: 0.005  # 0.5%
-
-  # ------------------------------------------------------------------------
-  # VWAP Reversion - Reversión a precio promedio ponderado
-  # ------------------------------------------------------------------------
-  vwap:
-    enabled: true
-    weight: 0.15
-    params:
-      deviation_threshold: 0.015  # 1.5%
-
-  # ------------------------------------------------------------------------
-  # SMA Crossover - Cruce de medias móviles (PROBADA: +36.4%)
-  # ------------------------------------------------------------------------
-  sma_crossover:
-    enabled: true
-    weight: 0.20
-    params:
-      fast_period: 15
-      slow_period: 60
-
-  # ------------------------------------------------------------------------
-  # SMI - Stochastic Momentum Index con pullback
-  # ------------------------------------------------------------------------
-  smi:
-    enabled: true
-    weight: 0.10
-    params:
-      k_period: 10
-      k_smoothing: 4
-      k_double_smoothing: 6
-      d_period: 24
-      d_type: "ema"
-      overbought: 57
-      oversold: -57
-      pullback_pips: 5
-
-  # ------------------------------------------------------------------------
-  # MACD Triple - MACD + RSI + Stochastic (OPTIMIZADO LINDA RASCHKE)
-  # ------------------------------------------------------------------------
-  macd_triple:
-    enabled: true  # LISTO PARA USAR - Parámetros optimizados
-    weight: 0.10
-    params:
-      macd_fast: 3           # Linda Raschke (was 12)
-      macd_slow: 10          # Linda Raschke (was 26)
-      macd_signal: 16        # Linda Raschke (was 9)
-      rsi_period: 14
-      rsi_long_threshold: 55
-      rsi_short_threshold: 45
-      stoch_period: 14
-      stoch_smooth_k: 3
-      stoch_smooth_d: 3
-      stoch_long_threshold: 20   # More conservative (was 40)
-      stoch_short_threshold: 80  # More conservative (was 60)
-      ema_filter_period: 50
-
-  # ------------------------------------------------------------------------
-  # Ichimoku Cloud - Sistema completo (NUEVA)
-  # ------------------------------------------------------------------------
-  ichimoku:
-    enabled: false  # Activar después de implementar
-    weight: 0.10
-    params:
-      tenkan: 9
-      kijun: 26
-      senkou_b: 52
-      chikou: 26
-
-  # ------------------------------------------------------------------------
-  # ADX Trend - Identificación de tendencias fuertes (NUEVA)
-  # ------------------------------------------------------------------------
-  adx_trend:
-    enabled: false  # Activar después de implementar
-    weight: 0.10
-    params:
-      adx_period: 14
-      adx_threshold: 25
-      di_period: 14
-
-  # ------------------------------------------------------------------------
-  # SuperTrend - Seguimiento de tendencia con ATR
-  # ------------------------------------------------------------------------
-  supertrend:
-    enabled: true  # LISTO PARA USAR
-    weight: 0.10
-    params:
-      atr_period: 10
-      atr_multiplier: 3.0
-      use_ema_filter: false
-      ema_period: 200
-
-  # ------------------------------------------------------------------------
-  # RSI + Bollinger Bands - PRIORITY 1 STRATEGY (Research 2024-2025)
-  # ------------------------------------------------------------------------
-  rsi_bollinger:
-    enabled: true  # NUEVA - Most reliable per 2025 study
-    weight: 0.20   # High weight - proven strategy
-    params:
-      rsi_period: 14
-      rsi_oversold: 30
-      rsi_overbought: 70
-      bb_period: 20
-      bb_std: 2.0
-      volume_threshold: 1.2
-      band_proximity: 0.005
-      use_volume_filter: true
-
-  # ------------------------------------------------------------------------
-  # Gap Trading - DAX-Specific Strategy
-  # ------------------------------------------------------------------------
-  gap_trading:
-    enabled: false  # NUEVA - Enable for session trading (requires daily data)
-    weight: 0.15
-    params:
-      min_gap_points: 50     # 50 pts = €1,250
-      max_gap_points: 200    # 200 pts = €5,000
-      confirmation_bars: 1
-      stop_offset_points: 30
-      point_value: 25.0
-      confirmation_timeframe_minutes: 5
-
-  # ------------------------------------------------------------------------
-  # Linda Raschke MACD - Industry Standard Intraday MACD
-  # ------------------------------------------------------------------------
-  linda_raschke_macd:
-    enabled: true  # NUEVA - 3-10-16 configuration
-    weight: 0.15
-    params:
-      macd_fast: 3
-      macd_slow: 10
-      macd_signal: 16
-      use_sma: true          # Linda Raschke uses SMA
-      use_trend_filter: true
-      trend_filter_period: 50
-      histogram_acceleration: true
-
-# ------------------------------------------------------------------------
-# Ensemble - Combinación de estrategias
-# ------------------------------------------------------------------------
-ensemble:
-  enabled: true
-  confidence_threshold: 0.25  # Confianza mínima para generar señal
-  ensemble_threshold: 0.15  # Threshold para señal combinada
-
-# ==============================================================================
-# OPTIMIZACIÓN DE PARÁMETROS
-# ==============================================================================
-optimization:
-  method: "hybrid"  # Opciones: "grid", "random", "genetic", "bayesian", "hybrid"
-
-  # Grid Search
-  grid:
-    max_combinations: 100
-
-  # Random Search
-  random:
-    n_iterations: 200
-
-  # Genetic Algorithm
-  genetic:
-    population_size: 50
-    generations: 20
-    mutation_rate: 0.2
-    crossover_rate: 0.8
-    elitism: true  # Preservar mejores individuos
-    elitism_count: 5  # Número de individuos elite
-    diversity_pressure: 0.1  # Presión para mantener diversidad
-
-  # Bayesian Optimization
-  bayesian:
-    n_iterations: 100
-    acquisition_function: "ei"  # ei, ucb, poi
-
-  # General
-  test_inversion: true  # Probar estrategia invertida automáticamente
-  save_results: true
-  output_dir: "results/optimizations"
-
-  # Espacio de parámetros
-  parameter_space:
-    # Bollinger Bands
-    bb_period: [10, 30, 5]  # [min, max, step]
-    bb_std: [1.5, 3.0, 0.5]
-    bb_threshold_lower: [0.1, 0.4, 0.1]
-    bb_threshold_upper: [0.6, 0.9, 0.1]
-
-    # RSI
-    rsi_period: [7, 21, 7]
-    rsi_oversold: [25, 45, 5]
-    rsi_overbought: [55, 75, 5]
-
-    # SMA
-    sma_fast: [5, 20, 5]
-    sma_slow: [30, 100, 10]
-
-    # Risk Management
-    stop_loss_atr: [1.5, 4.0, 0.5]
-    take_profit_atr: [2.0, 6.0, 1.0]
-
-    # Thresholds
-    confidence_threshold: [0.15, 0.5, 0.05]
-    ensemble_threshold: [0.1, 0.3, 0.05]
-
-# ==============================================================================
-# BACKTESTING
-# ==============================================================================
-backtest:
-  data_file: "OHLC_data.csv"  # Archivo de datos históricos
-  min_trades_required: 20  # Mínimo de trades para validar estrategia
-
-  # Walk-Forward Analysis
-  walk_forward:
-    enabled: true
-    train_ratio: 0.7  # 70% train, 30% test
-    rolling_window: false  # Si true, usa ventana deslizante
-    window_size: 5000  # Tamaño de ventana (solo si rolling_window=true)
-
-  # Monte Carlo Simulation
-  monte_carlo:
-    enabled: false
-    n_simulations: 1000
-    confidence_level: 0.95
-
-  # Visualización
-  visualization:
-    create_dashboard: true
-    save_plots: true
-    show_plots: false  # Mostrar plots interactivos (solo en local)
-
-# ==============================================================================
-# INTERACTIVE BROKERS
-# ==============================================================================
-ibkr:
-  enabled: false  # Activar solo cuando esté listo para paper/live trading
-
-  connection:
-    host: "127.0.0.1"
-    port: 7497  # 7497 = paper TWS, 7496 = live TWS, 4002 = IB Gateway paper, 4001 = IB Gateway live
-    client_id: 1
-    timeout: 30  # Segundos
-    auto_reconnect: true
-    max_reconnect_attempts: 5
-
-  account:
-    paper_trading: true  # true = paper, false = LIVE (¡CUIDADO!)
-    account_id: ""  # Dejar vacío para usar cuenta por defecto
-
-  orders:
-    order_type: "MARKET"  # MARKET, LIMIT, STOP, STOP_LIMIT
-    time_in_force: "DAY"  # DAY, GTC, IOC, FOK
-    use_adaptive_algo: false  # Usar algoritmo adaptivo de IB
-    outside_rth: false  # Permitir órdenes fuera de horario regular
-
-  data:
-    symbols: ["DAX"]  # Lista de símbolos a operar
-    bar_size: "1 min"  # 1 min, 5 mins, 15 mins, 1 hour
-    historical_duration: "1 D"  # 1 D, 1 W, 1 M
-    use_rth: true  # Usar solo horario regular de trading
-
-# ==============================================================================
-# TELEGRAM NOTIFICATIONS
-# ==============================================================================
-telegram:
-  enabled: false  # Activar cuando tengas bot token
-
-  bot:
-    token: "YOUR_BOT_TOKEN_HERE"  # Obtener de @BotFather
-    chat_id: "YOUR_CHAT_ID_HERE"  # Tu Telegram user ID
-
-  notifications:
-    signals: true  # Notificar cuando se detecta señal de entrada/salida
-    trades: true  # Notificar cuando se ejecuta trade
-    daily_report: true  # Enviar reporte diario
-    errors: true  # Notificar errores
-    warnings: true  # Notificar advertencias
-
-  reports:
-    daily_time: "18:00"  # Hora para reporte diario (formato 24h)
-    weekly_report: true  # Enviar reporte semanal
-    weekly_day: "Sunday"  # Día para reporte semanal
-    weekly_time: "20:00"
-
-  # Comandos interactivos
-  commands:
-    - "/status"  # Estado del bot
-    - "/pnl"  # PnL actual
-    - "/positions"  # Posiciones abiertas
-    - "/start"  # Iniciar trading
-    - "/stop"  # Detener trading
-    - "/config"  # Ver configuración
-    - "/help"  # Ayuda
-
-# ==============================================================================
-# TRADING MODE
-# ==============================================================================
-trading:
-  # Modo automático vs manual
-  auto_execute: false  # true = ejecutar automáticamente, false = solo avisar
-  confirmation_required: true  # Requiere confirmación antes de ejecutar (solo si auto_execute=false)
-
-  # Horario de trading (opcional)
-  trading_hours:
-    enabled: false  # Activar restricción de horario
-    start: "09:00"  # Hora inicio (formato 24h)
-    end: "17:30"  # Hora fin
-    timezone: "Europe/Berlin"  # Zona horaria
-
-  # Días de trading
-  trading_days:
-    enabled: false
-    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-
-  # Pausas
-  avoid_news: false  # Pausar trading durante noticias importantes
-  avoid_first_minutes: 5  # Evitar primeros X minutos después de apertura
-  avoid_last_minutes: 5  # Evitar últimos X minutos antes de cierre
-
-# ==============================================================================
-# MACHINE LEARNING (Opcional)
-# ==============================================================================
-machine_learning:
-  enabled: false  # Requiere scikit-learn
-  model_type: "random_forest"  # random_forest, gradient_boosting, neural_network
-  confidence_threshold: 0.6
-  retrain_frequency: "weekly"  # daily, weekly, monthly
-  feature_selection: true
-
-# ==============================================================================
-# REGIME DETECTION (Opcional)
-# ==============================================================================
-regime_detection:
-  enabled: false
-  method: "hmm"  # hmm (Hidden Markov Model), clustering
-  regimes:
-    - trending_up
-    - trending_down
-    - ranging
-    - high_volatility
-
-  # Ajustar estrategias por régimen
-  regime_strategy_weights:
-    trending_up:
-      momentum: 0.4
-      sma_crossover: 0.3
-      mean_reversion: 0.1
-
-    trending_down:
-      momentum: 0.4
-      sma_crossover: 0.3
-      mean_reversion: 0.1
-
-    ranging:
-      mean_reversion: 0.3
-      bollinger_bands: 0.3
-      vwap: 0.2
-
-# ==============================================================================
-# LOGGING Y DEBUGGING
-# ==============================================================================
+# =============================================================================
+# LOGGING
+# =============================================================================
 logging:
-  level: "INFO"  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  level: "INFO"
+  file: "logs/paper_trader_v3.log"
+  format: "%(asctime)s [%(levelname)s] %(message)s"
 
-  # Archivos de log
-  files:
-    main: "logs/tradebot.log"
-    trades: "logs/trades.log"
-    errors: "logs/errors.log"
-    optimization: "logs/optimization.log"
+# =============================================================================
+# LEVERAGED ETFs (for special handling)
+# =============================================================================
+leveraged_etfs:
+  - SOXL
+  - SOXS
+  - LABD
+  - LABU
+  - TZA
+  - TQQQ
+  - SQQQ
+  - UVXY
+  - BOIL
+  - JDST
+  - DUST
 
-  # Formato
-  format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
-  date_format: "%Y-%m-%d %H:%M:%S"
-
-  # Rotación de logs
-  rotation:
-    enabled: true
-    max_size_mb: 10
-    backup_count: 5
-
-  # Output
-  console: true
-  file: true
-  telegram: false  # Enviar logs críticos por Telegram
-
-# ==============================================================================
-# PERFORMANCE Y OPTIMIZACIÓN
-# ==============================================================================
-performance:
-  # Multi-threading
-  use_multiprocessing: true
-  max_workers: 4  # Número de workers para optimización paralela
-
-  # Caching
-  cache_indicators: true
-  cache_dir: "data/cache"
-
-  # Data
-  preload_data: true
-  chunk_size: 10000  # Para datasets grandes
-
-# ==============================================================================
-# ALERTAS Y MONITOREO
-# ==============================================================================
-alerts:
-  # Alertas de sistema
-  max_drawdown_alert: 8.0  # Alertar si drawdown > 8%
-  daily_loss_alert: 3000  # Alertar si pérdida diaria > 3000 EUR
-  connection_loss_alert: true
-
-  # Notificaciones de rendimiento
-  sharpe_threshold: 1.0  # Alertar si Sharpe < 1.0
-  win_rate_threshold: 0.45  # Alertar si win rate < 45%
-
-# ==============================================================================
-# DATA SOURCES
-# ==============================================================================
-data_sources:
-  # Fuente primaria
-  primary: "csv"  # csv, ibkr, tradingview, yahoo
-
-  # CSV
-  csv:
-    file_path: "OHLC_data.csv"
-    date_column: "time"
-    format: "mixed"  # Formato de fecha
-
-  # TradingView (requiere tvDatafeed)
-  tradingview:
-    enabled: false
-    symbols: ["DAX"]
-    interval: "1"  # 1 min
-
-  # Yahoo Finance (requiere yfinance)
-  yahoo:
-    enabled: false
-    symbols: ["^GDAXI"]
-    interval: "1m"
-
-# ==============================================================================
-# ADVANCED FEATURES
-# ==============================================================================
-advanced:
-  # Position sizing avanzado
-  position_sizing:
-    method: "fixed"  # fixed, kelly, anti_martingale, martingale
-    kelly_fraction: 0.25  # Para Kelly Criterion
-
-  # Multi-timeframe analysis
-  multi_timeframe:
-    enabled: false
-    timeframes: ["1min", "5min", "15min", "1hour"]
-
-  # Order flow
-  order_flow:
-    enabled: false  # Requiere datos de order flow
-
-  # Market microstructure
-  microstructure:
-    enabled: false
-    track_bid_ask: false
-    track_volume_profile: false
-
-# ==============================================================================
-# TESTING Y DEBUGGING
-# ==============================================================================
-testing:
-  # Modo debug
-  debug_mode: false
-  verbose: true
-
-  # Testing
-  run_tests: false
-  test_data_path: "data/test/"
-
-  # Simulación
-  simulate_latency: false
-  latency_ms: 50
-
-# ==============================================================================
-# EXPORT Y REPORTING
-# ==============================================================================
-export:
-  # Formatos de export
-  formats: ["csv", "json", "html"]
-
-  # Directorios
-  results_dir: "results/"
-  reports_dir: "results/reports/"
-
-  # Auto-export
-  auto_export_trades: true
-  auto_export_metrics: true
-  auto_export_equity_curve: true
-
-  # Reports
-  generate_pdf_report: false  # Requiere reportlab
-  include_charts: true
-
-# ==============================================================================
-# SECURITY
-# ==============================================================================
-security:
-  # Encriptación
-  encrypt_api_keys: false
-  encryption_key_file: ".secrets/encryption.key"
-
-  # Rate limiting
-  rate_limit:
-    enabled: true
-    max_requests_per_minute: 60
-
-  # Validation
-  validate_config: true
-  strict_mode: true  # Fallar si hay parámetros inválidos
-
-# ==============================================================================
-# FIN DE CONFIGURACIÓN
-# ==============================================================================
+# =============================================================================
+# MARKET HOURS (US Eastern Time)
+# =============================================================================
+market_hours:
+  us_open: "09:30"
+  us_close: "16:00"
+  avoid_opening_minutes: 30     # Avoid first 30 min
+  avoid_closing_minutes: 15     # Avoid last 15 min
+  avoid_lunch_start: "12:00"
+  avoid_lunch_end: "13:00"
+  friday_early_close: "14:00"   # Close early on Fridays

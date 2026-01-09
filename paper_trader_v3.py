@@ -282,14 +282,19 @@ class Portfolio:
 class PaperTraderV3:
     """Dual portfolio paper trader for strategy comparison."""
 
-    def __init__(self, initial_capital: float = 10000.0):
+    def __init__(
+        self,
+        initial_capital: float = 10000.0,
+        strategy: Optional['UnifiedSignalScorer'] = None,
+        notifier: Optional['TelegramNotifier'] = None
+    ):
         # Three portfolios
         self.aggressive = Portfolio("aggressive", initial_capital)
         self.conservative = Portfolio("conservative", initial_capital)
         self.crazy = Portfolio("crazy", initial_capital)  # Testing mode
 
-        # Shared components
-        self.strategy = UnifiedSignalScorer()
+        # Shared components (dependency injection for testability)
+        self.strategy = strategy or UnifiedSignalScorer()
         self.regime_detector = MarketRegimeDetector()
         self.sector_regime = SectorRegimeDetector()
         self.calendar = TradingCalendar()
@@ -297,12 +302,15 @@ class PaperTraderV3:
         # Load validated symbols
         self.validated_symbols = self._load_validated_symbols()
 
-        # Telegram notifier
-        self.telegram = TelegramNotifier()
+        # Telegram notifier (injectable for testing)
+        self.telegram = notifier or TelegramNotifier()
 
         # State
         self.last_scan_time = None
         self.current_regime = "UNKNOWN"
+
+        # Price cache: {symbol: (price, timestamp)}
+        self._price_cache: Dict[str, Tuple[float, datetime]] = {}
 
         # Load previous state
         self._load_state()
@@ -483,13 +491,25 @@ class PaperTraderV3:
 
     def _get_current_price(self, symbol: str) -> Optional[float]:
         """Get current price for a symbol."""
+        # Check cache first
+        if symbol in self._price_cache:
+            cached_price, cached_time = self._price_cache[symbol]
+            if (datetime.now() - cached_time).total_seconds() < 30:  # 30s cache
+                return cached_price
+
         try:
             ticker = yf.Ticker(symbol)
             hist = ticker.history(period='1d', interval='1m')
             if not hist.empty:
-                return float(hist['Close'].iloc[-1])
-        except Exception:
-            pass
+                price = float(hist['Close'].iloc[-1])
+                self._price_cache[symbol] = (price, datetime.now())
+                return price
+        except ConnectionError as e:
+            logger.warning(f"Network error fetching {symbol}: {e}")
+        except ValueError as e:
+            logger.warning(f"Invalid data for {symbol}: {e}")
+        except Exception as e:
+            logger.debug(f"Error fetching price for {symbol}: {type(e).__name__}: {e}")
         return None
 
     def _fetch_data(self, symbol: str, period: str = '5d', interval: str = '5m') -> Optional[pd.DataFrame]:
@@ -503,9 +523,13 @@ class PaperTraderV3:
                 df.columns = df.columns.droplevel(1)
             df.columns = [c.lower() for c in df.columns]
             return df
+        except ConnectionError as e:
+            logger.warning(f"Network error fetching {symbol}: {e}")
+        except ValueError as e:
+            logger.warning(f"Invalid data for {symbol}: {e}")
         except Exception as e:
-            logger.debug(f"Error fetching {symbol}: {e}")
-            return None
+            logger.debug(f"Error fetching {symbol}: {type(e).__name__}: {e}")
+        return None
 
     def _calculate_atr(self, df: pd.DataFrame, period: int = 14) -> float:
         """Calculate ATR."""
@@ -600,13 +624,12 @@ class PaperTraderV3:
     # ENTRY CRITERIA
     # =========================================================================
 
-    def _can_enter_aggressive(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
+    def _check_base_entry_criteria(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
         """
-        AGGRESSIVE entry criteria:
-        - EXCELLENT quality only
-        - Score > 35
-        - Basic position limits
-        - No regime/calendar/sector filters
+        Common entry checks for ALL portfolios:
+        - No existing position
+        - Cooldown check
+        - Position limits (total, crypto, stock)
         """
         symbol = signal['symbol']
 
@@ -630,57 +653,47 @@ class PaperTraderV3:
         if self._is_us_stock(symbol) and counts['stock'] >= MAX_STOCK_POSITIONS:
             return False, "Max stock positions"
 
-        # Quality and score
+        return True, "OK"
+
+    def _can_enter_aggressive(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
+        """AGGRESSIVE: EXCELLENT only, score > 35, no filters."""
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
+
+        # Quality: EXCELLENT only
         if signal.get('entry_quality') != 'EXCELLENT':
             return False, "Not EXCELLENT quality"
+
+        # Score threshold
         if abs(signal.get('score', 0)) < AGGRESSIVE_MIN_SCORE:
             return False, f"Score below {AGGRESSIVE_MIN_SCORE}"
 
         return True, "OK"
 
     def _can_enter_conservative(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
-        """
-        CONSERVATIVE entry criteria:
-        - EXCELLENT or GOOD quality
-        - Score > 40
-        - Position limits
-        - Regime filter
-        - Calendar filter
-        - Sector limits
-        - Leveraged ETF limits
-        """
+        """CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters."""
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
+
         symbol = signal['symbol']
 
-        # Already have position
-        if symbol in portfolio.positions:
-            return False, "Already have position"
-
-        # Cooldown check
-        if symbol in portfolio.recently_closed:
-            cooldown_end = portfolio.recently_closed[symbol] + timedelta(minutes=REOPEN_COOLDOWN_MINUTES)
-            if datetime.now() < cooldown_end:
-                return False, "Cooldown active"
-
-        # Position limits
-        if len(portfolio.positions) >= MAX_POSITIONS:
-            return False, "Max positions reached"
-
-        counts = portfolio.count_by_type()
-        if self._is_crypto(symbol) and counts['crypto'] >= MAX_CRYPTO_POSITIONS:
-            return False, "Max crypto positions"
-        if self._is_us_stock(symbol) and counts['stock'] >= MAX_STOCK_POSITIONS:
-            return False, "Max stock positions"
-
-        # Quality and score
+        # Quality: EXCELLENT or GOOD
         if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
             return False, "Not EXCELLENT/GOOD quality"
+
+        # Score threshold
         if abs(signal.get('score', 0)) < CONSERVATIVE_MIN_SCORE:
             return False, f"Score below {CONSERVATIVE_MIN_SCORE}"
 
-        # Regime filter (global)
-        trend = self.current_regime
+        # Direction
         direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
+        # Regime filter for leveraged ETFs
+        trend = self.current_regime
         if symbol in INVERSE_ETFS:
             if trend == 'BULL' and direction == 'long':
                 return False, "Inverse ETF blocked in BULL"
@@ -688,18 +701,18 @@ class PaperTraderV3:
             if trend != 'BULL' and direction == 'long':
                 return False, f"Bull ETF blocked in {trend}"
 
-        # Sector regime filter (CON only - key differentiator from AGG)
-        can_trade, size_mult, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+        # Sector regime filter
+        can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
         if not can_trade:
             return False, f"Sector: {sector_reason}"
 
-        # Calendar filter
+        # Calendar filter (stocks only)
         if not self._is_crypto(symbol):
             window = self.calendar.is_safe_to_trade(symbol)
             if not window.can_trade:
                 return False, f"Calendar: {window.reason}"
 
-        # Sector limits
+        # Sector concentration limits
         sector = SECTOR_MAP.get(symbol)
         if sector:
             sector_counts = portfolio.get_sector_counts()
@@ -721,39 +734,17 @@ class PaperTraderV3:
         return True, "OK"
 
     def _can_enter_crazy(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
-        """
-        CRAZY entry criteria (testing mode):
-        - Not POOR quality
-        - Score >= 20
-        - Basic position limits only
-        """
-        symbol = signal['symbol']
-
-        # Already have position
-        if symbol in portfolio.positions:
-            return False, "Already have position"
-
-        # Cooldown check
-        if symbol in portfolio.recently_closed:
-            cooldown_end = portfolio.recently_closed[symbol] + timedelta(minutes=REOPEN_COOLDOWN_MINUTES)
-            if datetime.now() < cooldown_end:
-                return False, "Cooldown active"
-
-        # Position limits
-        if len(portfolio.positions) >= MAX_POSITIONS:
-            return False, "Max positions reached"
-
-        counts = portfolio.count_by_type()
-        if self._is_crypto(symbol) and counts['crypto'] >= MAX_CRYPTO_POSITIONS:
-            return False, "Max crypto positions"
-        if self._is_us_stock(symbol) and counts['stock'] >= MAX_STOCK_POSITIONS:
-            return False, "Max stock positions"
+        """CRAZY: Not POOR, score >= 20, basic limits only (testing mode)."""
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
 
         # Quality: anything except POOR
         if signal.get('entry_quality') == 'POOR':
             return False, "POOR quality"
 
-        # Score: at least 20
+        # Score threshold
         if abs(signal.get('score', 0)) < CRAZY_MIN_SCORE:
             return False, f"Score below {CRAZY_MIN_SCORE}"
 
@@ -946,6 +937,11 @@ class PaperTraderV3:
                     if signal is None:
                         continue
 
+                    # Validate price before division
+                    if signal.price is None or signal.price <= 0:
+                        logger.warning(f"Invalid price for {symbol}: {signal.price}")
+                        continue
+
                     # Calculate position size
                     equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.crazy.get_equity())
                     max_position = equity * (MAX_POSITION_PCT / 100)
@@ -967,8 +963,12 @@ class PaperTraderV3:
                         'timeframe': timeframe,
                     })
 
+                except (ConnectionError, TimeoutError) as e:
+                    logger.warning(f"Network error scanning {symbol}: {e}")
+                except (ValueError, KeyError, IndexError) as e:
+                    logger.warning(f"Data error scanning {symbol}: {e}")
                 except Exception as e:
-                    logger.debug(f"Error scanning {symbol}: {e}")
+                    logger.error(f"Unexpected error scanning {symbol}: {type(e).__name__}: {e}")
 
         return signals
 
@@ -1117,8 +1117,14 @@ class PaperTraderV3:
                     if hist.empty:
                         continue
 
-                    open_price = hist['Open'].iloc[0]
-                    current_price = hist['Close'].iloc[-1]
+                    open_price = float(hist['Open'].iloc[0])
+                    current_price = float(hist['Close'].iloc[-1])
+
+                    # Validate prices before division
+                    if open_price <= 0:
+                        logger.warning(f"Invalid open price for {underlying}: {open_price}")
+                        continue
+
                     change_pct = ((current_price - open_price) / open_price) * 100
 
                     # Check if sector moving against us
@@ -1141,8 +1147,12 @@ class PaperTraderV3:
                                     reason=f"SECTOR_MOVE:{underlying}", sector_change_pct=change_pct,
                                     pnl=trade.pnl, pnl_pct=trade.pnl_pct)
 
-                except Exception:
-                    continue
+                except (ConnectionError, TimeoutError) as e:
+                    logger.warning(f"Network error checking sector {underlying}: {e}")
+                except (ValueError, KeyError, IndexError) as e:
+                    logger.debug(f"Data error checking sector {underlying}: {e}")
+                except Exception as e:
+                    logger.error(f"Unexpected error checking sector {underlying}: {type(e).__name__}: {e}")
 
     # =========================================================================
     # STATUS
