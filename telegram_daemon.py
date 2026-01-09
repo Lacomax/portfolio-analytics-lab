@@ -5,9 +5,8 @@ Telegram Bot Daemon - V3 Triple Portfolio Commands
 
 import os
 import sys
-from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 # Load .env
 env_path = Path(__file__).parent / '.env'
@@ -28,17 +27,14 @@ except ImportError:
     print("ERROR: pip install python-telegram-bot")
     sys.exit(1)
 
-try:
-    import yfinance as yf
-    YF_AVAILABLE = True
-except ImportError:
-    YF_AVAILABLE = False
-
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Shared utilities
+from src.utils.price_fetcher import fetch_live_prices
 
 # Optional regime detector
 try:
-    from src.regime.market_regime import MarketRegimeDetector
+    from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
     REGIME_AVAILABLE = True
 except ImportError:
     REGIME_AVAILABLE = False
@@ -68,51 +64,6 @@ def check_ib_gateway() -> Dict:
             return {'status': 'disconnected', 'host': host, 'port': port}
     except Exception as e:
         return {'status': 'error', 'reason': str(e)[:30]}
-
-
-# Price cache: {symbol: (price, timestamp)}
-_price_cache: Dict[str, Tuple[float, datetime]] = {}
-_CACHE_TTL_SECONDS = 30
-
-
-def fetch_live_prices(symbols: List[str]) -> Dict[str, float]:
-    """
-    Fetch live prices for symbols using yfinance.
-    Uses caching to avoid redundant API calls.
-    """
-    if not YF_AVAILABLE or not symbols:
-        return {}
-
-    prices: Dict[str, float] = {}
-    symbols_to_fetch: List[str] = []
-
-    # Check cache first
-    now = datetime.now()
-    for symbol in symbols:
-        if symbol in _price_cache:
-            cached_price, cached_time = _price_cache[symbol]
-            if (now - cached_time).total_seconds() < _CACHE_TTL_SECONDS:
-                prices[symbol] = cached_price
-                continue
-        symbols_to_fetch.append(symbol)
-
-    # Fetch uncached symbols
-    for symbol in symbols_to_fetch:
-        try:
-            ticker = yf.Ticker(symbol)
-            data = ticker.history(period='1d', interval='1m')
-            if not data.empty:
-                price = float(data['Close'].iloc[-1])
-                prices[symbol] = price
-                _price_cache[symbol] = (price, now)
-        except ConnectionError as e:
-            print(f"Network error fetching {symbol}: {e}")
-        except (ValueError, KeyError, IndexError) as e:
-            print(f"Data error fetching {symbol}: {e}")
-        except Exception as e:
-            print(f"Error fetching {symbol}: {type(e).__name__}")
-
-    return prices
 
 
 class TradingTelegramBot:

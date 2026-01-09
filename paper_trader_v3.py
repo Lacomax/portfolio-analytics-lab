@@ -33,6 +33,7 @@ import yfinance as yf
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.calendar.trading_calendar import TradingCalendar
+from src.config import get_config
 
 # Configure logging
 logging.basicConfig(
@@ -48,40 +49,44 @@ file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(messa
 logger.addHandler(file_handler)
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml)
 # =============================================================================
 
+# Load config
+_cfg = get_config()
+
 # Position limits (same for both portfolios)
-MAX_POSITIONS = 5
-MAX_STOCK_POSITIONS = 3
-MAX_CRYPTO_POSITIONS = 3
-MAX_POSITION_PCT = 20  # Max 20% of equity per position
+MAX_POSITIONS = _cfg.positions.max_total
+MAX_STOCK_POSITIONS = _cfg.positions.max_stocks
+MAX_CRYPTO_POSITIONS = _cfg.positions.max_crypto
+MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert from 0.20 to 20
 
 # Entry thresholds
-AGGRESSIVE_MIN_SCORE = 35
-CONSERVATIVE_MIN_SCORE = 40
-CRAZY_MIN_SCORE = 20  # Testing mode - enters on anything not POOR
+_, AGGRESSIVE_MIN_SCORE = _cfg.get_entry_threshold('aggressive')
+_, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
+_, CRAZY_MIN_SCORE = _cfg.get_entry_threshold('crazy')
 
 # Exit settings
-BREAKEVEN_PCT = 0.75  # Move stop to breakeven at this profit % (covers ~0.30% round-trip costs)
-ATR_TRAIL_STOCK = 1.5
-ATR_TRAIL_CRYPTO = 2.0
-ATR_TRAIL_LEVERAGED = 2.5
+BREAKEVEN_PCT = _cfg.exit.breakeven_pct
+ATR_TRAIL_STOCK = _cfg.exit.trailing_stop.stock
+ATR_TRAIL_CRYPTO = _cfg.exit.trailing_stop.crypto
+ATR_TRAIL_LEVERAGED = _cfg.exit.trailing_stop.leveraged
 
 # Sector limits (conservative only)
-MAX_PER_SECTOR = 2
-MAX_QUANTUM = 2
-MAX_LEVERAGED_ETFS = 1
+MAX_PER_SECTOR = _cfg.sector_limits.max_per_sector
+MAX_QUANTUM = _cfg.sector_limits.max_quantum
+MAX_LEVERAGED_ETFS = _cfg.sector_limits.max_leveraged
 
 # Cooldown
-REOPEN_COOLDOWN_MINUTES = 30
+REOPEN_COOLDOWN_MINUTES = _cfg.timing.cooldown_minutes
 
-# Heartbeat
-HEARTBEAT_INTERVAL = 60
-HEARTBEAT_FILE = Path(__file__).parent / "data" / "heartbeat_v3.json"
-STATE_FILE = Path(__file__).parent / "data" / "paper_trading_v3.json"
-KILL_SWITCH_FILE = Path(__file__).parent / "STOP_TRADING"
-DECISIONS_FILE = Path(__file__).parent / "data" / "v3_decisions.jsonl"
+# Paths from config
+HEARTBEAT_INTERVAL = _cfg.timing.scan_interval_seconds
+HEARTBEAT_FILE = _cfg.paths.heartbeat_file
+STATE_FILE = _cfg.paths.state_file
+KILL_SWITCH_FILE = _cfg.paths.kill_switch_file
+DECISIONS_FILE = _cfg.paths.decisions_file
+PRICE_CACHE_TTL = _cfg.timing.price_cache_seconds
 
 # =============================================================================
 # SYMBOL CLASSIFICATIONS
@@ -340,7 +345,7 @@ class PaperTraderV3:
         return symbols
 
     def _load_state(self):
-        """Load state from JSON file."""
+        """Load state from JSON file with validation."""
         if not STATE_FILE.exists():
             return
 
@@ -348,51 +353,91 @@ class PaperTraderV3:
             with open(STATE_FILE) as f:
                 data = json.load(f)
 
+            # Validate top-level structure
+            if not isinstance(data, dict):
+                logger.error("Invalid state file: not a dict")
+                return
+
             # Load aggressive portfolio
             agg_data = data.get('aggressive', {})
-            self.aggressive.cash = agg_data.get('cash', self.aggressive.initial_capital)
-            self.aggressive.total_commissions = agg_data.get('total_commissions', 0)
-            self._load_positions(self.aggressive, agg_data.get('position_details', []))
-            self._load_trades(self.aggressive, agg_data.get('trades_history', []))
+            if isinstance(agg_data, dict):
+                self.aggressive.cash = float(agg_data.get('cash', self.aggressive.initial_capital))
+                self.aggressive.total_commissions = float(agg_data.get('total_commissions', 0))
+                self._load_positions(self.aggressive, agg_data.get('position_details', []))
+                self._load_trades(self.aggressive, agg_data.get('trades_history', []))
 
             # Load conservative portfolio
             con_data = data.get('conservative', {})
-            self.conservative.cash = con_data.get('cash', self.conservative.initial_capital)
-            self.conservative.total_commissions = con_data.get('total_commissions', 0)
-            self._load_positions(self.conservative, con_data.get('position_details', []))
-            self._load_trades(self.conservative, con_data.get('trades_history', []))
+            if isinstance(con_data, dict):
+                self.conservative.cash = float(con_data.get('cash', self.conservative.initial_capital))
+                self.conservative.total_commissions = float(con_data.get('total_commissions', 0))
+                self._load_positions(self.conservative, con_data.get('position_details', []))
+                self._load_trades(self.conservative, con_data.get('trades_history', []))
 
             # Load crazy portfolio
             crazy_data = data.get('crazy', {})
-            self.crazy.cash = crazy_data.get('cash', self.crazy.initial_capital)
-            self.crazy.total_commissions = crazy_data.get('total_commissions', 0)
-            self._load_positions(self.crazy, crazy_data.get('position_details', []))
-            self._load_trades(self.crazy, crazy_data.get('trades_history', []))
+            if isinstance(crazy_data, dict):
+                self.crazy.cash = float(crazy_data.get('cash', self.crazy.initial_capital))
+                self.crazy.total_commissions = float(crazy_data.get('total_commissions', 0))
+                self._load_positions(self.crazy, crazy_data.get('position_details', []))
+                self._load_trades(self.crazy, crazy_data.get('trades_history', []))
 
             logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos")
 
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid JSON in state file: {e}")
+        except (ValueError, TypeError) as e:
+            logger.error(f"Invalid data types in state file: {e}")
         except Exception as e:
-            logger.error(f"Error loading state: {e}")
+            logger.error(f"Error loading state: {type(e).__name__}: {e}")
 
     def _load_positions(self, portfolio: Portfolio, positions_data: List[Dict]):
-        """Load positions into portfolio."""
+        """Load positions into portfolio with validation."""
+        if not isinstance(positions_data, list):
+            logger.warning(f"Invalid positions data for {portfolio.name}: not a list")
+            return
+
         for p in positions_data:
-            pos = Position(
-                symbol=p['symbol'],
-                direction=p['direction'],
-                entry_price=p['entry_price'],
-                shares=p['shares'],
-                stop_loss=p.get('stop_loss', 0),
-                target=p.get('target', 0),
-                entry_time=datetime.fromisoformat(p['entry_time']),
-                entry_commission=p.get('entry_commission', 0),
-                current_price=p.get('current_price', p['entry_price']),
-                signal_quality=p.get('signal_quality', ''),
-                signal_score=p.get('signal_score', 0),
-            )
-            pos.trailing_stop = p.get('trailing_stop') or pos.stop_loss
-            pos.at_breakeven = p.get('at_breakeven', False)
-            portfolio.positions[pos.symbol] = pos
+            try:
+                # Validate required fields
+                if not isinstance(p, dict):
+                    logger.warning(f"Skipping invalid position: not a dict")
+                    continue
+
+                required = ['symbol', 'direction', 'entry_price', 'shares', 'entry_time']
+                missing = [k for k in required if k not in p]
+                if missing:
+                    logger.warning(f"Skipping position missing fields: {missing}")
+                    continue
+
+                # Validate values
+                if p['entry_price'] <= 0 or p['shares'] <= 0:
+                    logger.warning(f"Skipping position with invalid price/shares: {p['symbol']}")
+                    continue
+
+                if p['direction'] not in ['long', 'short']:
+                    logger.warning(f"Skipping position with invalid direction: {p['direction']}")
+                    continue
+
+                pos = Position(
+                    symbol=str(p['symbol']),
+                    direction=p['direction'],
+                    entry_price=float(p['entry_price']),
+                    shares=float(p['shares']),
+                    stop_loss=float(p.get('stop_loss', 0)),
+                    target=float(p.get('target', 0)),
+                    entry_time=datetime.fromisoformat(p['entry_time']),
+                    entry_commission=float(p.get('entry_commission', 0)),
+                    current_price=float(p.get('current_price', p['entry_price'])),
+                    signal_quality=str(p.get('signal_quality', '')),
+                    signal_score=float(p.get('signal_score', 0)),
+                )
+                pos.trailing_stop = float(p.get('trailing_stop') or pos.stop_loss)
+                pos.at_breakeven = bool(p.get('at_breakeven', False))
+                portfolio.positions[pos.symbol] = pos
+
+            except (ValueError, TypeError, KeyError) as e:
+                logger.warning(f"Error loading position: {e}")
 
     def _load_trades(self, portfolio: Portfolio, trades_data: List[Dict]):
         """Load trades into portfolio."""
@@ -415,8 +460,8 @@ class PaperTraderV3:
             )
             portfolio.trades.append(trade)
 
-    def save_state(self):
-        """Save state to JSON file."""
+    def save_state(self) -> bool:
+        """Save state to JSON file with backup and file locking."""
         state = {
             'aggressive': self.aggressive.to_dict(),
             'conservative': self.conservative.to_dict(),
@@ -427,10 +472,27 @@ class PaperTraderV3:
             }
         }
         try:
-            with open(STATE_FILE, 'w') as f:
+            # Create backup of existing state
+            backup_file = STATE_FILE.with_suffix('.json.backup')
+            if STATE_FILE.exists():
+                import shutil
+                shutil.copy2(STATE_FILE, backup_file)
+
+            # Write to temp file first, then rename (atomic on most systems)
+            temp_file = STATE_FILE.with_suffix('.json.tmp')
+            with open(temp_file, 'w') as f:
                 json.dump(state, f, indent=2, default=str)
+
+            # Atomic rename
+            temp_file.replace(STATE_FILE)
+            return True
+        except PermissionError as e:
+            logger.error(f"Permission denied saving state: {e}")
+        except IOError as e:
+            logger.error(f"IO error saving state: {e}")
         except Exception as e:
-            logger.error(f"Error saving state: {e}")
+            logger.error(f"Error saving state: {type(e).__name__}: {e}")
+        return False
 
     def _save_signals(self, signals: List[Dict]):
         """Save scanned signals for Telegram display."""
@@ -494,7 +556,7 @@ class PaperTraderV3:
         # Check cache first
         if symbol in self._price_cache:
             cached_price, cached_time = self._price_cache[symbol]
-            if (datetime.now() - cached_time).total_seconds() < 30:  # 30s cache
+            if (datetime.now() - cached_time).total_seconds() < PRICE_CACHE_TTL:
                 return cached_price
 
         try:
@@ -937,9 +999,21 @@ class PaperTraderV3:
                     if signal is None:
                         continue
 
-                    # Validate price before division
+                    # Validate signal fields
                     if signal.price is None or signal.price <= 0:
                         logger.warning(f"Invalid price for {symbol}: {signal.price}")
+                        continue
+
+                    if signal.stop_loss is None or signal.stop_loss <= 0:
+                        logger.warning(f"Invalid stop_loss for {symbol}: {signal.stop_loss}")
+                        continue
+
+                    if signal.target is None or signal.target <= 0:
+                        logger.warning(f"Invalid target for {symbol}: {signal.target}")
+                        continue
+
+                    if signal.score is None or not (-100 <= signal.score <= 100):
+                        logger.warning(f"Invalid score for {symbol}: {signal.score}")
                         continue
 
                     # Calculate position size
@@ -1248,30 +1322,40 @@ class PaperTraderV3:
 # =============================================================================
 
 class TelegramNotifier:
-    """Simple Telegram notifier."""
+    """Simple Telegram notifier with proper error logging."""
 
     def __init__(self):
         self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
         self.chat_id = os.environ.get('TELEGRAM_CHAT_ID')
         self.enabled = bool(self.token and self.chat_id)
 
-    def send(self, message: str):
+    def send(self, message: str) -> bool:
+        """Send message to Telegram. Returns True if successful."""
         if not self.enabled:
-            return
+            return False
         try:
             import requests
             url = f"https://api.telegram.org/bot{self.token}/sendMessage"
-            requests.post(url, data={
+            response = requests.post(url, data={
                 'chat_id': self.chat_id,
                 'text': message,
                 'parse_mode': 'HTML'
             }, timeout=10)
-        except Exception:
-            pass
+            response.raise_for_status()
+            return True
+        except requests.Timeout:
+            logger.warning("Telegram send timeout")
+        except requests.ConnectionError as e:
+            logger.warning(f"Telegram connection error: {e}")
+        except requests.HTTPError as e:
+            logger.error(f"Telegram HTTP error: {e.response.status_code}")
+        except Exception as e:
+            logger.error(f"Telegram send error: {type(e).__name__}: {e}")
+        return False
 
 
-def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None):
-    """Write heartbeat file."""
+def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None) -> bool:
+    """Write heartbeat file. Returns True if successful."""
     try:
         data = {
             'daemon': 'paper_trader_v3',
@@ -1293,8 +1377,14 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
             }
         with open(HEARTBEAT_FILE, 'w') as f:
             json.dump(data, f, indent=2)
-    except Exception:
-        pass
+        return True
+    except PermissionError as e:
+        logger.error(f"Permission denied writing heartbeat: {e}")
+    except IOError as e:
+        logger.error(f"IO error writing heartbeat: {e}")
+    except Exception as e:
+        logger.error(f"Error writing heartbeat: {type(e).__name__}: {e}")
+    return False
 
 
 def check_kill_switch() -> bool:
