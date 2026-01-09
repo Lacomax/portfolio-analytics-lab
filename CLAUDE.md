@@ -107,6 +107,12 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 | `telegram_daemon.py` | Telegram bot (V3 commands) |
 | `daemon_watchdog.py` | Auto-restart daemons |
 
+### Configuration
+| File | Purpose |
+|------|---------|
+| `config.yaml` | All constants (positions, commissions, timing) |
+| `src/config.py` | Config loader with typed dataclasses |
+
 ### Data Files
 | File | Purpose |
 |------|---------|
@@ -203,6 +209,8 @@ python daemon_watchdog.py --stop-all
 
 ## Recent Updates
 
+- **2026-01-09**: Code quality refactor (exception handling, type hints, DI, price cache)
+- **2026-01-09**: Added config.yaml + src/config.py for centralized configuration
 - **2026-01-09**: Fixed commission structure (crypto 0.14%, stocks ~0.10%), breakeven 0.75%
 - **2026-01-09**: Sector regime for CONSERVATIVE (`src/regime/sector_mapping.py`)
 - **2026-01-09**: `/regime` command shows global + sector regimes
