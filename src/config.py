@@ -265,6 +265,22 @@ class Config:
             slippage_pct=c.get("slippage_pct", 0.0)
         )
 
+    @property
+    def logging_decisions_max_size_mb(self) -> int:
+        return self._raw.get("logging", {}).get("decisions_max_size_mb", 10)
+
+    @property
+    def logging_decisions_backups(self) -> int:
+        return self._raw.get("logging", {}).get("decisions_backups", 3)
+
+    @property
+    def default_initial_capital(self) -> float:
+        return self._raw.get("defaults", {}).get("initial_capital", 10000.0)
+
+    @property
+    def sector_move_threshold(self) -> float:
+        return self._raw.get("defaults", {}).get("sector_move_threshold", 1.5)
+
 
 _config: Optional[Config] = None
 

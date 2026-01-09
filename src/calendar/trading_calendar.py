@@ -357,6 +357,57 @@ class TradingCalendar:
 
         return False, "OK"
 
+    def should_close_for_eod(self, symbol: str, minutes_before_close: int = 15) -> Tuple[bool, str]:
+        """
+        Check if position should be closed due to end-of-day (EOD).
+
+        Returns True when within `minutes_before_close` of market close.
+        Does NOT trigger during lunch break - only at actual market close.
+
+        Args:
+            symbol: Stock symbol to check
+            minutes_before_close: Minutes before close to trigger (default 15)
+
+        Returns:
+            (should_close, reason)
+        """
+        market = get_market_for_symbol(symbol)
+
+        # Crypto never closes
+        if market == 'CRYPTO':
+            return False, "Crypto markets 24/7"
+
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+        tz = market_hours.timezone
+
+        # Get current time in market timezone
+        if PYTZ_AVAILABLE and tz:
+            now = datetime.now(tz)
+        else:
+            now = datetime.now()
+
+        # Weekend - no need to close
+        if now.weekday() >= 5:
+            return False, "Weekend"
+
+        t = now.time()
+        close_time = market_hours.close_time
+
+        # Calculate EOD window start
+        close_minutes = close_time.hour * 60 + close_time.minute
+        eod_start_minutes = close_minutes - minutes_before_close
+        eod_start = time(eod_start_minutes // 60, eod_start_minutes % 60)
+
+        # Check if we're in the EOD window (last N minutes before close)
+        if eod_start <= t < close_time:
+            return True, f"EOD close ({market} closes at {close_time.strftime('%H:%M')})"
+
+        # Also close if market already closed (position somehow still open)
+        if t >= close_time:
+            return True, f"Market closed ({market})"
+
+        return False, "Market open"
+
     def get_market_status(self, symbol: str) -> Dict:
         """
         Get detailed market status for a symbol.

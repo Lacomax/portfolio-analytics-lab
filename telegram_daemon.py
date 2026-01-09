@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -207,39 +207,59 @@ class TradingTelegramBot:
                     all_symbols.append(pos['symbol'])
             live_prices = fetch_live_prices(all_symbols)
 
-            # Calculate unrealized P&L with live prices (correctly handling shorts)
-            # Returns GROSS P&L (before commissions) for clarity in display
-            def calc_unrealized_pnl(positions):
+            # Calculate unrealized P&L and commissions from open positions
+            def calc_open_positions(positions):
                 gross_pnl = 0.0
-                total_commission = 0.0
+                entry_fees = 0.0
                 for pos in positions:
                     current = live_prices.get(pos['symbol'], pos['current_price'])
                     entry = pos['entry_price']
                     shares = pos['shares']
-                    commission = pos.get('entry_commission', 0)
-                    total_commission += commission
+                    entry_fees += pos.get('entry_commission', 0)
                     if pos['direction'] == 'long':
                         gross_pnl += (current - entry) * shares
                     else:  # short
                         gross_pnl += (entry - current) * shares
-                return gross_pnl, total_commission
+                # Expected exit fees ≈ entry fees (same calculation)
+                expected_exit_fees = entry_fees
+                return gross_pnl, entry_fees, expected_exit_fees
 
-            # Calculate realized P&L from trades history
-            def calc_realized_pnl(trades):
-                return sum(t.get('pnl', 0) for t in trades)
+            # Calculate realized P&L and commissions from closed trades
+            def calc_closed_trades(trades):
+                realized_pnl = 0.0  # NET (already has fees subtracted)
+                closed_fees = 0.0   # entry + exit commissions
+                wins = []
+                losses = []
+                for t in trades:
+                    pnl = t.get('pnl', 0)
+                    realized_pnl += pnl
+                    closed_fees += t.get('entry_commission', 0) + t.get('exit_commission', 0)
+                    if pnl > 0:
+                        wins.append(pnl)
+                    elif pnl < 0:
+                        losses.append(pnl)
+                avg_win = sum(wins) / len(wins) if wins else 0
+                avg_loss = sum(losses) / len(losses) if losses else 0
+                return realized_pnl, closed_fees, avg_win, avg_loss
 
-            agg_unrealized, agg_open_comm = calc_unrealized_pnl(agg.get('position_details', []))
-            con_unrealized, con_open_comm = calc_unrealized_pnl(con.get('position_details', []))
-            crazy_unrealized, crazy_open_comm = calc_unrealized_pnl(crazy.get('position_details', []))
+            # Calculate for each portfolio
+            agg_unrealized, agg_open_entry, agg_open_exit = calc_open_positions(agg.get('position_details', []))
+            con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
+            crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
 
-            agg_realized = calc_realized_pnl(agg.get('trades_history', []))
-            con_realized = calc_realized_pnl(con.get('trades_history', []))
-            crazy_realized = calc_realized_pnl(crazy.get('trades_history', []))
+            agg_realized, agg_closed_fees, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
+            con_realized, con_closed_fees, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
+            crazy_realized, crazy_closed_fees, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
 
-            # Total P&L = realized + unrealized (gross) - commissions
-            agg_total = agg_realized + agg_unrealized - agg_open_comm
-            con_total = con_realized + con_unrealized - con_open_comm
-            crazy_total = crazy_realized + crazy_unrealized - crazy_open_comm
+            # Total fees (closed + open entry + expected open exit)
+            agg_total_fees = agg_closed_fees + agg_open_entry + agg_open_exit
+            con_total_fees = con_closed_fees + con_open_entry + con_open_exit
+            crazy_total_fees = crazy_closed_fees + crazy_open_entry + crazy_open_exit
+
+            # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
+            agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
+            con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
+            crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
 
             # Cash from state
             agg_cash = agg.get('cash', 10000)
@@ -251,36 +271,53 @@ class TradingTelegramBot:
             con_equity = 10000 + con_total
             crazy_equity = 10000 + crazy_total
 
+            # Win/Loss strings
+            agg_wl = f"{agg.get('wins', 0)}/{agg.get('losses', 0)}"
+            con_wl = f"{con.get('wins', 0)}/{con.get('losses', 0)}"
+            crazy_wl = f"{crazy.get('wins', 0)}/{crazy.get('losses', 0)}"
+
+            # Helper for consistent money formatting (always 7 chars: $+1,234 or $  -123)
+            def fmt_money(val):
+                return f"${val:>+6,.0f}"
+
             # Format comparison
             msg = "<b>📊 V3 TRIPLE PORTFOLIO</b>\n\n"
             msg += "<pre>"
-            msg += f"{'Metric':<10} {'AGG':>8} {'CON':>8} {'CRAZY':>8}\n"
-            msg += f"{'─'*36}\n"
-            msg += f"{'Equity':<10} ${agg_equity:>6,.0f} ${con_equity:>6,.0f} ${crazy_equity:>6,.0f}\n"
-            msg += f"{'Cash':<10} ${agg_cash:>6,.0f} ${con_cash:>6,.0f} ${crazy_cash:>6,.0f}\n"
-            msg += f"{'─'*36}\n"
-            msg += f"{'Realized':<10} ${agg_realized:>+6,.0f} ${con_realized:>+6,.0f} ${crazy_realized:>+6,.0f}\n"
-            msg += f"{'Unrealzd':<10} ${agg_unrealized:>+6,.0f} ${con_unrealized:>+6,.0f} ${crazy_unrealized:>+6,.0f}\n"
-            msg += f"{'Comms':<10} ${-agg_open_comm:>+6,.0f} ${-con_open_comm:>+6,.0f} ${-crazy_open_comm:>+6,.0f}\n"
-            msg += f"{'Total':<10} ${agg_total:>+6,.0f} ${con_total:>+6,.0f} ${crazy_total:>+6,.0f}\n"
-            msg += f"{'─'*36}\n"
-            msg += f"{'Trades':<10} {agg.get('total_trades', 0):>8} {con.get('total_trades', 0):>8} {crazy.get('total_trades', 0):>8}\n"
-            msg += f"{'Wins':<10} {agg.get('wins', 0):>8} {con.get('wins', 0):>8} {crazy.get('wins', 0):>8}\n"
-            msg += f"{'Win %':<10} {agg.get('win_rate', 0):>7.0f}% {con.get('win_rate', 0):>7.0f}% {crazy.get('win_rate', 0):>7.0f}%\n"
-            msg += f"{'Pos':<10} {agg.get('open_positions', 0):>8} {con.get('open_positions', 0):>8} {crazy.get('open_positions', 0):>8}\n"
-            msg += "</pre>\n"
+            msg += f"{'':10}{'AGG':>9}{'CON':>9}{'CRAZY':>9}\n"
+            msg += f"{'━'*37}\n"
+            msg += f"{'Equity':<10}{fmt_money(agg_equity):>9}{fmt_money(con_equity):>9}{fmt_money(crazy_equity):>9}\n"
+            msg += f"{'Cash':<10}{fmt_money(agg_cash):>9}{fmt_money(con_cash):>9}{fmt_money(crazy_cash):>9}\n"
+            msg += f"\n"
+            msg += f"{'Realized':<10}{fmt_money(agg_realized):>9}{fmt_money(con_realized):>9}{fmt_money(crazy_realized):>9}\n"
+            msg += f"{'Unrealized':<10}{fmt_money(agg_unrealized):>9}{fmt_money(con_unrealized):>9}{fmt_money(crazy_unrealized):>9}\n"
+            msg += f"{'Total':<10}{fmt_money(agg_total):>9}{fmt_money(con_total):>9}{fmt_money(crazy_total):>9}\n"
+            msg += f"\n"
+            msg += f"{'ClosedFee':<10}{fmt_money(-agg_closed_fees):>9}{fmt_money(-con_closed_fees):>9}{fmt_money(-crazy_closed_fees):>9}\n"
+            msg += f"{'OpenFee':<10}{fmt_money(-agg_open_entry):>9}{fmt_money(-con_open_entry):>9}{fmt_money(-crazy_open_entry):>9}\n"
+            msg += f"{'~ExitFee':<10}{fmt_money(-agg_open_exit):>9}{fmt_money(-con_open_exit):>9}{fmt_money(-crazy_open_exit):>9}\n"
+            msg += f"{'TotalFees':<10}{fmt_money(-agg_total_fees):>9}{fmt_money(-con_total_fees):>9}{fmt_money(-crazy_total_fees):>9}\n"
+            msg += f"\n"
+            msg += f"{'Positions':<10}{agg.get('open_positions', 0):>9}{con.get('open_positions', 0):>9}{crazy.get('open_positions', 0):>9}\n"
+            msg += f"{'Trades':<10}{agg.get('total_trades', 0):>9}{con.get('total_trades', 0):>9}{crazy.get('total_trades', 0):>9}\n"
+            msg += f"{'Win/Loss':<10}{agg_wl:>9}{con_wl:>9}{crazy_wl:>9}\n"
+            msg += f"{'Win Rate':<10}{agg.get('win_rate', 0):>8.0f}%{con.get('win_rate', 0):>8.0f}%{crazy.get('win_rate', 0):>8.0f}%\n"
+            msg += f"{'Avg Win':<10}{fmt_money(agg_avg_win):>9}{fmt_money(con_avg_win):>9}{fmt_money(crazy_avg_win):>9}\n"
+            msg += f"{'Avg Loss':<10}{fmt_money(agg_avg_loss):>9}{fmt_money(con_avg_loss):>9}{fmt_money(crazy_avg_loss):>9}\n"
+            msg += "</pre>"
 
             # Winner
             pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total)]
             pnls.sort(key=lambda x: x[1], reverse=True)
-            if pnls[0][1] > pnls[1][1]:
-                msg += f"🏆 <b>{pnls[0][0]} leads!</b>\n"
+            winner = pnls[0]
+            if winner[1] > pnls[1][1]:
+                msg += f"🏆 {winner[0]}: ${winner[1]:+,.0f}"
             else:
-                msg += "🤝 <b>Tied!</b>\n"
+                msg += "🤝 Tied!"
 
-            # Regime
-            regime = shared.get('regime', 'N/A')
-            msg += f"\n🌍 Regime: {regime}"
+            # Regime - SPY and Crypto
+            spy_regime = shared.get('regime', 'N/A')
+            crypto_regime = shared.get('crypto_regime', spy_regime)
+            msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -315,9 +352,12 @@ class TradingTelegramBot:
 
             def format_positions(positions: list, portfolio_name: str) -> str:
                 if not positions:
-                    return f"<b>{portfolio_name}</b>: -\n"
+                    return f"<b>{portfolio_name}</b>: -\n\n"
 
-                msg = f"<b>{portfolio_name} ({len(positions)})</b>\n"
+                # First pass: calculate all P&Ls and categorize
+                winning = []
+                losing = []
+                breakeven = []
                 total_pnl = 0.0
 
                 for pos in positions:
@@ -326,38 +366,27 @@ class TradingTelegramBot:
                     entry_price = float(pos.get('entry_price', 0))
                     current = float(live_prices.get(symbol, pos.get('current_price', entry_price)))
                     shares = float(pos.get('shares', 0))
-                    stop_loss = float(pos.get('stop_loss', 0))
                     entry_commission = float(pos.get('entry_commission', 0))
 
-                    # Skip invalid positions (avoid division by zero)
+                    # Skip invalid positions
                     if entry_price <= 0:
-                        logger.warning(f"Skipping position {symbol} with invalid entry_price")
                         continue
 
-                    # Calculate P&L with live price
+                    # Calculate P&L (both net, after commission for consistency)
                     if direction == 'LONG':
                         gross_pnl = (current - entry_price) * shares
-                        pnl_pct = ((current - entry_price) / entry_price) * 100
                     else:
                         gross_pnl = (entry_price - current) * shares
-                        pnl_pct = ((entry_price - current) / entry_price) * 100
 
                     pnl = gross_pnl - entry_commission
                     total_pnl += pnl
 
-                    # Status emoji (with division by zero protection)
-                    stop_at_entry = abs(stop_loss - entry_price) / entry_price < 0.005 if entry_price > 0 else False
-                    if direction == 'LONG':
-                        is_trailing = stop_loss > entry_price * 1.005
-                    else:
-                        is_trailing = stop_loss < entry_price * 0.995
+                    # Calculate NET percentage (including commission impact)
+                    position_value = entry_price * shares
+                    pnl_pct = (pnl / position_value) * 100 if position_value > 0 else 0
 
-                    status = "🔒" if is_trailing else ("✅" if stop_at_entry else "")
-                    emoji = "🟢" if pnl >= 0 else "🔴"
-                    dir_char = "L" if direction == 'LONG' else "S"
-
-                    # Time held (compact)
-                    held_str = ""
+                    # Time held
+                    held_str = "0h"
                     entry_time = pos.get('entry_time')
                     if entry_time:
                         try:
@@ -367,12 +396,54 @@ class TradingTelegramBot:
                         except (ValueError, AttributeError):
                             held_str = "?"
 
-                    quality = pos.get('signal_quality', '')[:3]
+                    dir_str = "LONG" if direction == 'LONG' else "SHORT"
+                    pos_data = {
+                        'symbol': symbol,
+                        'direction': dir_str,
+                        'pnl': pnl,
+                        'pnl_pct': pnl_pct,
+                        'held': held_str
+                    }
 
-                    # Compact 1-line format per position
-                    msg += f"{emoji}{symbol} {dir_char} ${pnl:+.0f} ({pnl_pct:+.1f}%) {status}{quality} {held_str}\n"
+                    # Categorize by actual P&L (including commissions)
+                    if pnl > 1:  # More than $1 profit
+                        winning.append(pos_data)
+                    elif pnl < -1:  # More than $1 loss
+                        losing.append(pos_data)
+                    else:  # Within ±$1
+                        breakeven.append(pos_data)
 
-                msg += f"<b>Σ ${total_pnl:+,.0f}</b>\n\n"
+                # Format header with total
+                pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
+                msg = f"<b>{portfolio_name} ({len(positions)})</b> {pnl_emoji}${total_pnl:+,.0f}\n"
+
+                def format_pos_line(p: dict) -> str:
+                    sym = p['symbol'].ljust(10)
+                    dir_s = p['direction'].ljust(5)
+                    pnl_s = f"${p['pnl']:+.0f}".rjust(5)
+                    pct_s = f"({p['pnl_pct']:+.1f}%)".rjust(8)
+                    return f"  {sym} {dir_s} {pnl_s} {pct_s}  {p['held']}\n"
+
+                # Output by category
+                if winning:
+                    msg += "🟢 <i>Ganando:</i>\n<pre>"
+                    for p in winning:
+                        msg += format_pos_line(p)
+                    msg += "</pre>"
+
+                if losing:
+                    msg += "🔴 <i>Perdiendo:</i>\n<pre>"
+                    for p in losing:
+                        msg += format_pos_line(p)
+                    msg += "</pre>"
+
+                if breakeven:
+                    msg += "⚪ <i>Breakeven:</i>\n<pre>"
+                    for p in breakeven:
+                        msg += format_pos_line(p)
+                    msg += "</pre>"
+
+                msg += "\n"
                 return msg
 
             msg = "<b>📦 POSICIONES</b>\n\n"
@@ -407,39 +478,71 @@ class TradingTelegramBot:
                 await update.message.reply_text("No hay trades en historial")
                 return
 
-            def format_summary(portfolio_data: dict, name: str) -> str:
+            def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
                 total = portfolio_data.get('total_trades', 0)
                 wins = portfolio_data.get('wins', 0)
                 losses = portfolio_data.get('losses', 0)
                 wr = portfolio_data.get('win_rate', 0)
-                pnl = portfolio_data.get('total_pnl', 0)
+                # Calculate realized P&L from closed trades only
+                realized_pnl = sum(t.get('pnl', 0) for t in trades)
 
-                emoji = "🟢" if pnl >= 0 else "🔴"
-                return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | {emoji}${pnl:+,.0f}\n"
+                emoji = "🟢" if realized_pnl >= 0 else "🔴"
+                return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | {emoji}${realized_pnl:+,.0f}\n"
 
             def format_trades(trades: list, max_trades: int = 8) -> str:
                 if not trades:
                     return "  No trades yet\n"
 
-                msg = ""
+                # Simplify exit reasons
+                def short_exit(reason: str) -> str:
+                    reason = reason.upper()
+                    if 'TRAILING' in reason:
+                        return 'TRAIL'
+                    elif 'STOP_LOSS' in reason:
+                        return 'STOP'
+                    elif 'BREAKEVEN' in reason:
+                        return 'BE'
+                    elif 'EOD' in reason or 'MARKET_CLOSE' in reason or 'US_MARKET' in reason:
+                        return 'EOD'
+                    elif 'TARGET' in reason:
+                        return 'TARGET'
+                    else:
+                        return reason[:6]
+
+                msg = "<pre>"
                 for trade in trades[-max_trades:]:
                     pnl = trade.get('pnl', 0)
                     pnl_pct = trade.get('pnl_pct', 0)
-                    direction = trade['direction'].upper()[:1]  # L or S
-                    exit_reason = trade.get('exit_reason', '')[:10]
+                    direction = "L" if trade['direction'].lower() == 'long' else "S"
+                    exit_reason = short_exit(trade.get('exit_reason', ''))
+
+                    # Format exit time
+                    exit_time = trade.get('exit_time', '')
+                    time_str = ""
+                    if exit_time:
+                        try:
+                            et = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
+                            time_str = et.strftime("%d/%m %H:%M")
+                        except:
+                            time_str = ""
 
                     emoji = "🟢" if pnl >= 0 else "🔴"
-                    msg += f"  {emoji} {trade['symbol']} ({direction}) ${pnl:+.0f} ({pnl_pct:+.1f}%) {exit_reason}\n"
+                    symbol = trade['symbol'].ljust(10)
+                    pnl_str = f"${pnl:+.0f}".rjust(5)
+                    pct_str = f"{pnl_pct:+.1f}%".rjust(6)
+
+                    msg += f"{emoji}{symbol} {direction} {pnl_str} {pct_str} {exit_reason:<6} {time_str}\n"
+                msg += "</pre>"
                 return msg
 
             msg = "<b>📜 TRADES</b>\n\n"
-            msg += format_summary(agg, "AGG")
+            msg += format_summary(agg, "AGG", agg_trades)
             msg += format_trades(agg_trades)
             msg += "\n"
-            msg += format_summary(con, "CON")
+            msg += format_summary(con, "CON", con_trades)
             msg += format_trades(con_trades)
             msg += "\n"
-            msg += format_summary(crazy, "CRAZY")
+            msg += format_summary(crazy, "CRAZY", crazy_trades)
             msg += format_trades(crazy_trades)
 
             await update.message.reply_text(msg, parse_mode='HTML')
@@ -448,7 +551,7 @@ class TradingTelegramBot:
             await update.message.reply_text("Error al obtener trades. Inténtalo de nuevo.")
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 real-time scanned signals."""
+        """Show V3 real-time scanned signals grouped by market."""
         try:
             signals_file = Path(__file__).parent / "data" / "v3_signals.json"
             data = await async_read_json(signals_file)
@@ -470,38 +573,70 @@ class TradingTelegramBot:
             except Exception:
                 pass
 
+            def get_market(symbol: str) -> str:
+                """Classify symbol by market."""
+                if symbol.endswith('-USD'):
+                    return 'crypto'
+                elif any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW']):
+                    return 'europe'
+                elif any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS']):
+                    return 'asia'
+                else:
+                    return 'us'
+
+            def format_signal(s: dict) -> str:
+                """Format a single signal with aligned columns."""
+                score = s.get('score', 0)
+                agg_ok = s.get('agg_ok', False)
+                con_ok = s.get('con_ok', False)
+                crazy_ok = s.get('crazy_ok', False)
+
+                # Signal type based on score
+                if score >= 40:
+                    signal_type = "STRONG_LONG"
+                elif score >= 15:
+                    signal_type = "LONG"
+                elif score <= -40:
+                    signal_type = "STRONG_SHORT"
+                elif score <= -15:
+                    signal_type = "SHORT"
+                else:
+                    signal_type = "NEUTRAL"
+
+                # Aligned columns: symbol(10) signal(12) score(4) flags
+                symbol = s['symbol'].ljust(10)
+                sig = signal_type.ljust(12)
+                scr = f"{score:+.0f}".rjust(4)
+                flags = f"{'✅' if agg_ok else '❌'}A {'✅' if con_ok else '❌'}C {'✅' if crazy_ok else '❌'}Z"
+
+                return f"  {symbol} {sig} {scr}  {flags}\n"
+
             msg = "<b>📡 SEÑALES REAL-TIME</b>\n\n"
-            msg += f"<b>Último scan:</b>{age_str}\n"
-            msg += f"<b>Regime:</b> {regime}\n\n"
-            msg += "<b>Filtros:</b>\n"
-            msg += "AGG: EXCELLENT, score>35\n"
-            msg += "CON: EXCELLENT/GOOD, score>40\n"
-            msg += "CRAZY: !POOR, score>=20\n\n"
+            msg += f"<b>Scan:</b>{age_str} | <b>Regime:</b> {regime}\n\n"
 
             if not signals:
                 msg += "<i>No hay señales que cumplan criterios</i>"
             else:
-                for s in signals[:8]:
-                    score = s.get('score', 0)
-                    quality = s.get('entry_quality', 'N/A')
-                    direction = s.get('direction', 'long').upper()
-                    price = s.get('entry_price', 0)
-                    agg_ok = s.get('agg_ok', False)
-                    con_ok = s.get('con_ok', False)
-                    crazy_ok = s.get('crazy_ok', False)
+                # Group signals by market
+                markets = {'us': [], 'crypto': [], 'europe': [], 'asia': []}
+                for s in signals:
+                    market = get_market(s['symbol'])
+                    markets[market].append(s)
 
-                    # Accept flags
-                    flags = []
-                    flags.append("✅A" if agg_ok else "❌A")
-                    flags.append("✅C" if con_ok else "❌C")
-                    flags.append("✅Z" if crazy_ok else "❌Z")
-                    accept_str = " ".join(flags)
+                market_headers = {
+                    'us': '🇺🇸 US',
+                    'crypto': '₿ CRYPTO',
+                    'europe': '🇪🇺 EUROPA',
+                    'asia': '🌏 ASIA'
+                }
 
-                    quality_emoji = "⭐" if quality == 'EXCELLENT' else "✅" if quality == 'GOOD' else "⚪"
-
-                    msg += f"{quality_emoji} <b>{s['symbol']}</b>: {direction} ({score:+.0f})\n"
-                    msg += f"   ${price:.2f} | {quality}\n"
-                    msg += f"   {accept_str}\n\n"
+                for market_key in ['us', 'crypto', 'europe', 'asia']:
+                    market_signals = markets[market_key]
+                    if market_signals:
+                        msg += f"<b>{market_headers[market_key]}</b>\n<pre>"
+                        for s in market_signals[:4]:  # Max 4 per market
+                            msg += format_signal(s)
+                        msg += "</pre>\n"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -526,29 +661,48 @@ class TradingTelegramBot:
             global_state = detector.get_full_regime()
             global_regime = global_state.trend_regime.value
 
-            # Key sector proxies
-            sector_proxies = [
-                ("SOXX", "Semiconductors"),
-                ("BTC-USD", "Crypto"),
-                ("XLF", "Financials"),
-                ("GDX", "Gold Miners"),
-            ]
+            def get_emoji(regime_val: str) -> str:
+                if regime_val == "BULL":
+                    return "🟢"
+                elif regime_val == "BEAR":
+                    return "🔴"
+                else:
+                    return "🟡"
 
             msg = "<b>🌍 REGIME STATUS</b>\n\n"
-            msg += f"<b>Global (SPY):</b> {global_regime}\n"
-            msg += f"VIX: {global_state.vix_level:.1f}\n\n"
+            msg += f"<b>Global (SPY):</b> {global_regime}    VIX: {global_state.vix_level:.1f}\n\n"
 
-            msg += "<b>Sectors:</b>\n"
+            # Crypto (treated independently)
+            msg += "<b>Crypto:</b>\n<pre>"
+            try:
+                crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
+                emoji = get_emoji(crypto_regime.value)
+                msg += f"  {'BTC-USD':<16} {crypto_regime.value:<6} {emoji}\n"
+            except Exception as e:
+                logger.debug(f"Error getting crypto regime: {e}")
+                msg += f"  {'BTC-USD':<16} {'N/A':<6} ⚪\n"
+            msg += "</pre>\n"
+
+            # Sector proxies (separate from crypto)
+            sector_proxies = [
+                ("SOXX", "Semiconductors"),
+                ("XLF", "Financials"),
+                ("GDX", "Gold Miners"),
+                ("XBI", "Biotech"),
+            ]
+
+            msg += "<b>Sectors:</b>\n<pre>"
             for proxy, name in sector_proxies:
                 try:
                     regime, _ = sector_detector.get_sector_regime(proxy)
-                    emoji = "🟢" if regime.value == "BULL" else "🔴" if regime.value == "BEAR" else "🟡"
-                    msg += f"{emoji} {name}: {regime.value}\n"
+                    emoji = get_emoji(regime.value)
+                    msg += f"  {name:<16} {regime.value:<6} {emoji}\n"
                 except Exception as e:
                     logger.debug(f"Error getting regime for {name}: {e}")
-                    msg += f"⚪ {name}: N/A\n"
+                    msg += f"  {name:<16} {'N/A':<6} ⚪\n"
+            msg += "</pre>\n"
 
-            msg += "\n<i>CON portfolio uses sector regime filter</i>"
+            msg += "<i>CON usa filtro de régimen sectorial</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -568,40 +722,65 @@ class TradingTelegramBot:
                 now_munich = datetime.now()
                 now_et = datetime.now()
 
-            # Header with Munich time
-            msg = "<b>📅 CALENDAR STATUS (CON)</b>\n"
-            msg += "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            msg += f"🕐 {now_munich.strftime('%a %b %d, %H:%M')} Munich\n"
-            msg += f"   ({now_et.strftime('%H:%M')} ET)\n\n"
-
-            # Helper to convert market hours to Munich time
-            def get_hours_in_munich(market_code: str) -> str:
-                """Convert market hours to Munich timezone."""
+            # Helper to get next open time in Munich and countdown
+            def get_next_open(market_code: str) -> tuple:
+                """Returns (open_time_munich_str, countdown_str, day_str) for next market open."""
                 if market_code == 'CRYPTO':
-                    return "24/7"
+                    return ("24/7", "", "")
                 mh = MARKET_HOURS.get(market_code)
                 if not mh or not PYTZ_AVAILABLE:
-                    return ""
+                    return ("", "", "")
 
-                # Create datetime for open/close in market timezone
-                today = now_munich.date()
                 market_tz = mh.timezone
+                local_now = datetime.now(market_tz)
+                today = local_now.date()
 
-                # Open time in market tz -> Munich
+                # Open time today in market tz
                 open_dt = datetime.combine(today, mh.open_time)
                 open_dt = market_tz.localize(open_dt)
+
+                # If market already opened today, next open is tomorrow
+                if local_now.time() >= mh.open_time:
+                    open_dt = open_dt + timedelta(days=1)
+
+                # Skip weekends (Sat=5, Sun=6)
+                while open_dt.weekday() >= 5:
+                    open_dt = open_dt + timedelta(days=1)
+
+                # Convert to Munich
                 open_munich = open_dt.astimezone(MUNICH_TZ)
 
-                # Close time in market tz -> Munich
-                close_dt = datetime.combine(today, mh.close_time)
-                close_dt = market_tz.localize(close_dt)
-                close_munich = close_dt.astimezone(MUNICH_TZ)
+                # Calculate countdown
+                delta = open_dt - local_now
+                total_mins = int(delta.total_seconds() // 60)
+                hours = total_mins // 60
+                mins = total_mins % 60
 
-                return f"{open_munich.strftime('%H:%M')}-{close_munich.strftime('%H:%M')}"
+                # Day indicator
+                days_until = (open_dt.date() - local_now.date()).days
+                if days_until == 0:
+                    day_str = ""
+                elif days_until == 1:
+                    day_str = "mañana"
+                else:
+                    day_str = open_dt.strftime("%a")
 
-            # Market status
-            msg += "<b>MARKETS</b> <i>(Munich time)</i>\n"
+                if hours >= 24:
+                    days = hours // 24
+                    hours = hours % 24
+                    countdown = f"en {days}d {hours}h"
+                elif hours > 0:
+                    countdown = f"en {hours}h {mins:02d}m"
+                else:
+                    countdown = f"en {mins}m"
 
+                return (open_munich.strftime("%H:%M"), countdown, day_str)
+
+            # Header
+            msg = "<b>📅 CALENDAR (CON)</b>\n\n"
+            msg += f"🕐 {now_munich.strftime('%a %b %d, %H:%M')} Munich\n\n"
+
+            # Markets info
             markets_info = [
                 ('Crypto', 'BTC-USD', 'CRYPTO'),
                 ('US Stocks', 'AAPL', 'US'),
@@ -610,97 +789,75 @@ class TradingTelegramBot:
                 ('Asia/JP', '9984.T', 'JP'),
             ]
 
-            scanning = []
-            skipping = []
+            open_markets = []
+            closed_markets = []
 
             for name, symbol, market_code in markets_info:
                 is_open = cal.is_market_open(symbol)
-
                 if is_open:
-                    emoji = "🟢"
-                    status_text = "OPEN"
-                    scanning.append(name)
+                    open_markets.append(name)
                 else:
-                    # Check if in lunch break
-                    if market_code in ['JP', 'SG', 'HK'] and PYTZ_AVAILABLE:
-                        mh = MARKET_HOURS.get(market_code)
-                        if mh and mh.lunch_start and mh.lunch_end:
-                            local_now = datetime.now(mh.timezone)
-                            if mh.lunch_start <= local_now.time() < mh.lunch_end:
-                                emoji = "🟡"
-                                status_text = "LUNCH"
-                                skipping.append(f"{name} (lunch)")
-                                hours_munich = get_hours_in_munich(market_code)
-                                msg += f"├─ {emoji} {name:<10} {status_text} ({hours_munich})\n"
-                                continue
+                    open_time, countdown, day_str = get_next_open(market_code)
+                    closed_markets.append((name, open_time, countdown, day_str))
 
-                    emoji = "🔴"
-                    status_text = "CLOSED"
-                    skipping.append(name)
-
-                # Add hours info in Munich time
-                hours_munich = get_hours_in_munich(market_code)
-                if hours_munich and hours_munich != "24/7":
-                    msg += f"├─ {emoji} {name:<10} {status_text} ({hours_munich})\n"
-                else:
-                    msg += f"├─ {emoji} {name:<10} {status_text}\n"
-
+            # Open markets
+            msg += "<b>AHORA ABIERTO</b>\n"
+            if open_markets:
+                for market in open_markets:
+                    msg += f"  🟢 {market}\n"
+            else:
+                msg += "  <i>Ninguno</i>\n"
             msg += "\n"
 
-            # Economic events today
-            msg += "<b>EVENTS TODAY</b>\n"
-            events_today = []
+            # Next opens
+            if closed_markets:
+                msg += "<b>PRÓXIMAS APERTURAS</b>\n<pre>"
+                for name, open_time, countdown, day_str in closed_markets:
+                    day_info = f" {day_str}" if day_str else ""
+                    msg += f"  {name:<10} → {open_time}{day_info} ({countdown})\n"
+                msg += "</pre>\n"
+
+            # Events
+            msg += "<b>EVENTOS</b>\n"
+            events = []
 
             if cal.is_fomc_day():
-                events_today.append("🔴 FOMC - NO TRADING")
+                events.append("🔴 FOMC - NO TRADING")
 
             if cal.is_cpi_day():
                 if now_et.hour < 10:
-                    events_today.append(f"⚠️ CPI 08:30 ET - WAIT until 10:00")
+                    events.append("⚠️ CPI 08:30 ET - esperar 10:00")
                 else:
-                    events_today.append("✅ CPI released")
+                    events.append("✅ CPI publicado")
 
             if cal.is_nfp_day():
                 if now_et.hour < 10:
-                    events_today.append(f"⚠️ NFP 08:30 ET - WAIT until 10:00")
+                    events.append("⚠️ NFP 08:30 ET - esperar 10:00")
                 else:
-                    events_today.append("✅ NFP released")
+                    events.append("✅ NFP publicado")
 
-            # Check upcoming FOMC in next 7 days
-            upcoming_fomc = None
+            # Upcoming FOMC
             for fomc in FOMC_DATES:
                 days_until = (fomc.date() - now_munich.date()).days
                 if 0 < days_until <= 7:
-                    upcoming_fomc = (fomc, days_until)
+                    events.append(f"📌 FOMC en {days_until} días ({fomc.strftime('%b %d')})")
                     break
 
-            if upcoming_fomc:
-                events_today.append(f"📌 FOMC in {upcoming_fomc[1]} days ({upcoming_fomc[0].strftime('%b %d')})")
+            if not events:
+                events.append("✅ Sin restricciones hoy")
 
-            if not events_today:
-                events_today.append("✅ No restrictions")
+            for event in events:
+                msg += f"  {event}\n"
 
-            for event in events_today:
-                msg += f"├─ {event}\n"
-
-            msg += "\n"
-
-            # CON Status
-            msg += "<b>CON STATUS</b>\n"
-
-            # Determine mode
+            # Mode
             if cal.is_fomc_day():
-                mode = "🔴 BLOCKED (FOMC)"
+                mode = "🔴 BLOCKED"
             elif (cal.is_cpi_day() or cal.is_nfp_day()) and now_et.hour < 10:
-                mode = "🟡 RESTRICTED (macro wait)"
+                mode = "🟡 RESTRICTED"
             else:
                 mode = "🟢 NORMAL"
 
-            if scanning:
-                msg += f"├─ Scanning: {', '.join(scanning)}\n"
-            if skipping:
-                msg += f"├─ Skipping: {', '.join(skipping)}\n"
-            msg += f"└─ Mode: {mode}\n"
+            msg += f"\nMode: {mode}"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

@@ -400,7 +400,10 @@ class SectorRegimeDetector:
 
     def get_combined_regime(self, symbol: str) -> CombinedRegimeState:
         """
-        Get combined global (SPY) + sector regime for a symbol.
+        Get combined global + sector regime for a symbol.
+
+        For STOCKS: Global = SPY, Sector = sector ETF
+        For CRYPTO: Global = BTC, Sector = BTC (crypto is independent of SPY)
 
         Decision table (sector has VETO power):
         ┌────────┬────────┬──────────┬───────────┬────────────┐
@@ -419,13 +422,19 @@ class SectorRegimeDetector:
         """
         from src.regime.sector_mapping import get_sector_proxy, is_crypto
 
-        # Get global regime (SPY)
-        global_detector = MarketRegimeDetector()
-        global_regime, global_details = global_detector.get_trend_regime()
-
-        # Get sector regime
-        proxy = get_sector_proxy(symbol)
-        sector_regime, sector_details = self.get_sector_regime(proxy)
+        # For crypto: use BTC as global (crypto is independent of SPY)
+        # For stocks: use SPY as global
+        if is_crypto(symbol):
+            # Crypto uses BTC-USD as both global and sector
+            proxy = 'BTC-USD'
+            global_regime, _ = self.get_sector_regime('BTC-USD')
+            sector_regime = global_regime  # Same as global for crypto
+        else:
+            # Stocks use SPY as global, sector ETF as sector
+            global_detector = MarketRegimeDetector()
+            global_regime, _ = global_detector.get_trend_regime()
+            proxy = get_sector_proxy(symbol)
+            sector_regime, _ = self.get_sector_regime(proxy)
 
         # Decision logic
         g = global_regime

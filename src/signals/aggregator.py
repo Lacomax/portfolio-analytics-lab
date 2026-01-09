@@ -20,8 +20,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-class SignalType(Enum):
-    """Trading signal types"""
+class SignalLevel(Enum):
+    """Numeric signal strength levels for aggregation calculations (-2 to +2)"""
     STRONG_SELL = -2
     SELL = -1
     NEUTRAL = 0

@@ -90,6 +90,15 @@ logging:
   level: "INFO"
   file: "logs/paper_trader_v3.log"
   format: "%(asctime)s [%(levelname)s] %(message)s"
+  decisions_max_size_mb: 10   # Rotate decisions.jsonl when it exceeds this size
+  decisions_backups: 3        # Number of backup files to keep
+
+# =============================================================================
+# DEFAULTS
+# =============================================================================
+defaults:
+  initial_capital: 10000      # Default starting capital per portfolio
+  sector_move_threshold: 1.5  # Threshold for sector move detection
 
 # =============================================================================
 # LEVERAGED ETFs (for special handling)

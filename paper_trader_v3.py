@@ -669,9 +669,43 @@ class PaperTraderV3:
         except Exception as e:
             logger.warning(f"Error saving signals: {e}")
 
+    def _rotate_decisions_file(self):
+        """Rotate decisions file if it exceeds size limit (from config)."""
+        try:
+            decisions_path = Path(DECISIONS_FILE)
+            if not decisions_path.exists():
+                return
+
+            # Check file size (from config, default 10MB)
+            max_size_mb = _cfg.logging_decisions_max_size_mb
+            max_size = max_size_mb * 1024 * 1024
+            if decisions_path.stat().st_size < max_size:
+                return
+
+            # Rotate: keep last N backups (from config)
+            num_backups = _cfg.logging_decisions_backups
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            backup_path = decisions_path.with_suffix(f'.{timestamp}.backup')
+            decisions_path.rename(backup_path)
+            logger.info(f"Rotated decisions file to {backup_path}")
+
+            # Clean old backups (keep last N)
+            backups = sorted(decisions_path.parent.glob("v3_decisions.*.backup"))
+            for old_backup in backups[:-num_backups]:
+                try:
+                    old_backup.unlink()
+                    logger.debug(f"Removed old backup: {old_backup}")
+                except OSError:
+                    pass
+        except Exception as e:
+            logger.warning(f"Error rotating decisions file: {e}")
+
     def _log_decision(self, decision_type: str, portfolio: str, symbol: str, **kwargs):
         """Log a trading decision to JSONL file for analysis."""
         try:
+            # Rotate if needed (check every write - file check is fast)
+            self._rotate_decisions_file()
+
             entry = {
                 'timestamp': datetime.now().isoformat(),
                 'type': decision_type,  # SIGNAL, SKIP, ENTER, EXIT

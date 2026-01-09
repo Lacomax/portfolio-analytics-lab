@@ -445,10 +445,10 @@ class SignalGenerator:
 
         macd_line = fast_ema - slow_ema
 
-        # Calculate signal line (EMA of MACD)
-        # Simplified: use recent MACD values
+        # Calculate signal line (EMA of MACD values)
+        # Build historical MACD values for signal line calculation
         macd_values = []
-        for i in range(signal_period):
+        for i in range(signal_period - 1, -1, -1):  # Oldest to newest order
             if len(prices) >= slow + i:
                 fe = self._ema(prices[:-i] if i > 0 else prices, fast)
                 se = self._ema(prices[:-i] if i > 0 else prices, slow)
@@ -458,7 +458,9 @@ class SignalGenerator:
         if len(macd_values) < signal_period:
             signal_line = macd_line
         else:
-            signal_line = np.mean(macd_values)
+            # Use EMA of MACD values (not simple mean)
+            signal_ema = self._ema(macd_values, signal_period)
+            signal_line = signal_ema if signal_ema is not None else macd_line
 
         histogram = macd_line - signal_line
 

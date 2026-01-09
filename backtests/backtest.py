@@ -165,6 +165,25 @@ def run_signal_backtest(symbol: str, days: int = 60, score_threshold: int = 25,
     gross_loss = abs(sum(t['pnl_pct'] for t in trades if t['pnl_pct'] < 0))
     profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
 
+    # Max drawdown from cumulative equity curve
+    returns = [t['pnl_pct'] / 100 for t in trades]  # Convert to decimal
+    equity_curve = [1.0]
+    for r in returns:
+        equity_curve.append(equity_curve[-1] * (1 + r))
+    equity_arr = np.array(equity_curve)
+    peak = np.maximum.accumulate(equity_arr)
+    drawdowns = (peak - equity_arr) / peak
+    max_dd = float(np.max(drawdowns) * 100)  # Convert to percentage
+
+    # Proper Sharpe ratio: (mean return - risk_free) / std × √annualization
+    # Assume ~20 trades/month average, risk-free ~0.04/year
+    returns_arr = np.array(returns)
+    if len(returns_arr) > 1 and np.std(returns_arr) > 0:
+        # Annualize assuming ~250 trading days, avg trade duration ~5 days = ~50 trades/year
+        sharpe = (np.mean(returns_arr) - 0.04/50) / np.std(returns_arr) * np.sqrt(50)
+    else:
+        sharpe = 0.0
+
     result = BacktestResult(
         symbol=symbol,
         mode='signals',
@@ -176,8 +195,8 @@ def run_signal_backtest(symbol: str, days: int = 60, score_threshold: int = 25,
         total_return=total_return,
         buy_hold_return=buy_hold,
         alpha=total_return - buy_hold,
-        max_drawdown=0,  # Simplified
-        sharpe_ratio=total_return / (np.std([t['pnl_pct'] for t in trades]) + 0.01),
+        max_drawdown=max_dd,
+        sharpe_ratio=sharpe,
         profit_factor=profit_factor
     )
 
@@ -396,6 +415,28 @@ def run_quick_backtest(symbol: str = 'SPY', days: int = 30,
     total_return = sum(t['pnl'] for t in trades)
     buy_hold = (df['Close'].iloc[-1] - df['Close'].iloc[35]) / df['Close'].iloc[35] * 100
 
+    # Max drawdown from cumulative equity curve
+    returns = [t['pnl'] / 100 for t in trades]
+    equity_curve = [1.0]
+    for r in returns:
+        equity_curve.append(equity_curve[-1] * (1 + r))
+    equity_arr = np.array(equity_curve)
+    peak = np.maximum.accumulate(equity_arr)
+    drawdowns = (peak - equity_arr) / peak
+    max_dd = float(np.max(drawdowns) * 100)
+
+    # Proper Sharpe ratio
+    returns_arr = np.array(returns)
+    if len(returns_arr) > 1 and np.std(returns_arr) > 0:
+        sharpe = (np.mean(returns_arr) - 0.04/50) / np.std(returns_arr) * np.sqrt(50)
+    else:
+        sharpe = 0.0
+
+    # Profit factor
+    gross_profit = sum(t['pnl'] for t in trades if t['pnl'] > 0)
+    gross_loss = abs(sum(t['pnl'] for t in trades if t['pnl'] < 0))
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
+
     result = BacktestResult(
         symbol=symbol,
         mode='quick',
@@ -407,9 +448,9 @@ def run_quick_backtest(symbol: str = 'SPY', days: int = 30,
         total_return=total_return,
         buy_hold_return=buy_hold,
         alpha=total_return - buy_hold,
-        max_drawdown=0,
-        sharpe_ratio=total_return / (np.std([t['pnl'] for t in trades]) + 0.01),
-        profit_factor=0
+        max_drawdown=max_dd,
+        sharpe_ratio=sharpe,
+        profit_factor=profit_factor
     )
 
     if as_json:
