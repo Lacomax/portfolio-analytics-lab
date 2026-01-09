@@ -298,7 +298,7 @@ class Portfolio:
     def to_dict(self) -> Dict:
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital
-        wins = sum(1 for t in self.trades if t.pnl > 0)
+        wins = sum(1 for t in self.trades if t.pnl >= 0)  # Breakeven counts as win
 
         return {
             'name': self.name,
