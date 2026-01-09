@@ -593,9 +593,12 @@ class PaperTraderV3:
         try:
             # Use file locking if available
             lock_file = STATE_FILE.with_suffix('.json.lock')
-            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else None
 
-            with lock if lock else open(os.devnull, 'w'):  # Context manager fallback
+            # Use contextlib.nullcontext as fallback when filelock unavailable
+            from contextlib import nullcontext
+            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+
+            with lock:
                 # Create timestamped backup of existing state (keep last 3)
                 if STATE_FILE.exists():
                     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -618,14 +621,16 @@ class PaperTraderV3:
                 # Atomic rename
                 temp_file.replace(STATE_FILE)
             return True
-        except filelock.Timeout if FILE_LOCK_AVAILABLE else Exception:
-            logger.error("Could not acquire file lock for state file")
         except PermissionError as e:
             logger.error(f"Permission denied saving state: {e}")
         except IOError as e:
             logger.error(f"IO error saving state: {e}")
         except Exception as e:
-            logger.error(f"Error saving state: {type(e).__name__}: {e}")
+            # Handle filelock.Timeout specifically if available
+            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                logger.error("Could not acquire file lock for state file")
+            else:
+                logger.error(f"Error saving state: {type(e).__name__}: {e}")
         return False
 
     def _save_signals(self, signals: List[Dict]):
@@ -826,8 +831,14 @@ class PaperTraderV3:
         - No existing position
         - Cooldown check
         - Position limits (total, crypto, stock)
+        - EOD check (no entries near market close)
         """
         symbol = signal['symbol']
+
+        # EOD check - don't enter if market is about to close (avoid overnight positions)
+        should_close_eod, eod_reason = self.calendar.should_close_for_eod(symbol, minutes_before_close=30)
+        if should_close_eod:
+            return False, f"EOD: {eod_reason}"
 
         # Already have position
         if symbol in portfolio.positions:
@@ -1053,9 +1064,15 @@ class PaperTraderV3:
 
         return trade
 
-    def _update_position(self, position: Position, price: float) -> Tuple[Optional[str], Optional[float]]:
+    def _update_position(self, position: Position, price: float, use_calendar: bool = False) -> Tuple[Optional[str], Optional[float]]:
         """Update position with new price. Returns (exit_reason, exit_price) if should close."""
         position.current_price = price
+
+        # Check for EOD close (avoid overnight positions for non-crypto) - CONSERVATIVE only
+        if use_calendar:
+            should_close_eod, eod_reason = self.calendar.should_close_for_eod(position.symbol, minutes_before_close=15)
+            if should_close_eod:
+                return (f"EOD_CLOSE ({eod_reason})", price)
 
         # Track high/low
         if price > position.highest_price:
@@ -1294,13 +1311,15 @@ class PaperTraderV3:
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
         for portfolio in [self.aggressive, self.conservative, self.crazy]:
+            # Only CONSERVATIVE uses calendar-based exits (EOD_CLOSE)
+            use_calendar = (portfolio.name == "conservative")
             for symbol in list(portfolio.positions.keys()):
                 price = self._get_current_price(symbol)
                 if price is None:
                     continue
 
                 position = portfolio.positions[symbol]
-                exit_reason, exit_price = self._update_position(position, price)
+                exit_reason, exit_price = self._update_position(position, price, use_calendar=use_calendar)
 
                 if exit_reason:
                     trade = self._exit_position(portfolio, symbol, exit_reason, exit_price)
@@ -1315,17 +1334,18 @@ class PaperTraderV3:
                             duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self):
-        """Close US stock positions before market close."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
-            for symbol in list(portfolio.positions.keys()):
-                if self._is_us_stock(symbol):
-                    trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
-                    if trade:
-                        tag = self._get_portfolio_tag(portfolio)
-                        logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
-                        self._log_decision('EXIT', tag, symbol,
-                            reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
-                            entry_price=trade.entry_price, exit_price=trade.exit_price)
+        """Close US stock positions before market close - CONSERVATIVE only."""
+        # Only CONSERVATIVE uses calendar-based exits
+        portfolio = self.conservative
+        for symbol in list(portfolio.positions.keys()):
+            if self._is_us_stock(symbol):
+                trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
+                if trade:
+                    tag = self._get_portfolio_tag(portfolio)
+                    logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
+                    self._log_decision('EXIT', tag, symbol,
+                        reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price)
 
     def _check_sector_movements(self):
         """Check for sector movements and exit early if needed."""

@@ -417,7 +417,7 @@ class TradingTelegramBot:
                 emoji = "🟢" if pnl >= 0 else "🔴"
                 return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | {emoji}${pnl:+,.0f}\n"
 
-            def format_trades(trades: list, max_trades: int = 3) -> str:
+            def format_trades(trades: list, max_trades: int = 8) -> str:
                 if not trades:
                     return "  No trades yet\n"
 
