@@ -989,13 +989,23 @@ class PaperTraderV3:
 
         return position
 
-    def _exit_position(self, portfolio: Portfolio, symbol: str, reason: str) -> Optional[Trade]:
-        """Exit a position from a portfolio."""
+    def _exit_position(self, portfolio: Portfolio, symbol: str, reason: str,
+                        exit_price_override: Optional[float] = None) -> Optional[Trade]:
+        """Exit a position from a portfolio.
+
+        Args:
+            portfolio: The portfolio containing the position
+            symbol: Symbol to exit
+            reason: Exit reason (STOP_LOSS, TRAILING_STOP, TARGET, etc.)
+            exit_price_override: If provided, use this price instead of current_price
+                                (used for stop/target exits to ensure execution at limit price)
+        """
         if symbol not in portfolio.positions:
             return None
 
         position = portfolio.positions[symbol]
-        exit_price = position.current_price
+        # Use override price for stop/target exits, otherwise use current market price
+        exit_price = exit_price_override if exit_price_override is not None else position.current_price
         exit_time = datetime.now()
 
         # Calculate commission
@@ -1043,8 +1053,8 @@ class PaperTraderV3:
 
         return trade
 
-    def _update_position(self, position: Position, price: float) -> Optional[str]:
-        """Update position with new price. Returns exit reason if should close."""
+    def _update_position(self, position: Position, price: float) -> Tuple[Optional[str], Optional[float]]:
+        """Update position with new price. Returns (exit_reason, exit_price) if should close."""
         position.current_price = price
 
         # Track high/low
@@ -1064,11 +1074,19 @@ class PaperTraderV3:
             atr_mult = ATR_TRAIL_STOCK
 
         # Move to breakeven if profit > threshold (with epsilon tolerance to avoid toggling)
+        # Breakeven price covers entry + estimated exit commissions
         if pnl_pct >= (BREAKEVEN_PCT - FLOAT_EPSILON) and not position.at_breakeven:
+            # Calculate true breakeven price that covers round-trip commissions
+            exit_commission_estimate = position.entry_commission  # Approximate
+            total_commissions = position.entry_commission + exit_commission_estimate
+            commission_per_share = total_commissions / position.shares if position.shares > 0 else 0
+
             if position.direction == 'long':
-                position.trailing_stop = max(position.trailing_stop or 0, position.entry_price)
+                breakeven_price = position.entry_price + commission_per_share
+                position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
             else:
-                position.trailing_stop = min(position.trailing_stop or float('inf'), position.entry_price)
+                breakeven_price = position.entry_price - commission_per_share
+                position.trailing_stop = min(position.trailing_stop or float('inf'), breakeven_price)
             position.at_breakeven = True
 
         # ATR-based trailing stop
@@ -1083,24 +1101,26 @@ class PaperTraderV3:
                 if position.trailing_stop is None or new_trail < position.trailing_stop:
                     position.trailing_stop = new_trail
 
-        # Check stop loss
+        # Check stop loss - use stop price as exit price for realistic execution
         stop = position.trailing_stop or position.stop_loss
         if position.direction == 'long':
             if price <= stop:
-                return "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
+                reason = "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
+                return (reason, stop)
         else:
             if price >= stop:
-                return "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
+                reason = "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
+                return (reason, stop)
 
-        # Check target
+        # Check target - use target price as exit price
         if position.direction == 'long':
             if price >= position.target:
-                return "TARGET"
+                return ("TARGET", position.target)
         else:
             if price <= position.target:
-                return "TARGET"
+                return ("TARGET", position.target)
 
-        return None
+        return (None, None)
 
     # =========================================================================
     # SCANNING
@@ -1280,10 +1300,10 @@ class PaperTraderV3:
                     continue
 
                 position = portfolio.positions[symbol]
-                exit_reason = self._update_position(position, price)
+                exit_reason, exit_price = self._update_position(position, price)
 
                 if exit_reason:
-                    trade = self._exit_position(portfolio, symbol, exit_reason)
+                    trade = self._exit_position(portfolio, symbol, exit_reason, exit_price)
                     if trade:
                         tag = self._get_portfolio_tag(portfolio)
                         emoji = "WIN" if trade.pnl > 0 else "LOSS"
