@@ -16,15 +16,19 @@ This allows fair comparison of entry strategies.
 """
 
 import argparse
+import atexit
 import json
 import logging
 import os
 import shutil
+import signal
+import sys
 import time
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -46,7 +50,10 @@ from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
 from src.utils.price_fetcher import get_price_fetcher, PriceFetcher
 
-# Configure logging
+# Ensure logs directory exists
+Path('logs').mkdir(exist_ok=True)
+
+# Configure logging with rotation (max 5MB per file, keep 3 backups)
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(message)s',
@@ -54,8 +61,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Also log to file
-file_handler = logging.FileHandler('logs/paper_trader_v3.log')
+# Rotating file handler (5MB max, 3 backups)
+file_handler = RotatingFileHandler(
+    'logs/paper_trader_v3.log',
+    maxBytes=5*1024*1024,  # 5MB
+    backupCount=3,
+    encoding='utf-8'
+)
 file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
 logger.addHandler(file_handler)
 
@@ -1382,7 +1394,29 @@ class PaperTraderV3:
     # =========================================================================
 
     def run(self, interval: int = 300):
-        """Main trading loop."""
+        """Main trading loop with graceful shutdown handling."""
+        # Shutdown flag for graceful termination
+        self._shutdown_requested = False
+
+        def handle_shutdown(signum, frame):
+            """Handle SIGTERM/SIGINT for graceful shutdown."""
+            sig_name = signal.Signals(signum).name
+            logger.info(f"Received {sig_name}, initiating graceful shutdown...")
+            self._shutdown_requested = True
+
+        # Register signal handlers
+        signal.signal(signal.SIGTERM, handle_shutdown)
+        signal.signal(signal.SIGINT, handle_shutdown)
+
+        # Register atexit handler for extra safety
+        def cleanup():
+            if hasattr(self, '_cleanup_done') and self._cleanup_done:
+                return
+            logger.info("Atexit cleanup running...")
+            self.save_state()
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy)
+        atexit.register(cleanup)
+
         logger.info("=" * 50)
         logger.info("PAPER TRADER V3 STARTING")
         logger.info("=" * 50)
@@ -1396,10 +1430,11 @@ class PaperTraderV3:
         write_heartbeat("starting", self.aggressive, self.conservative, self.crazy)
 
         last_heartbeat = time.time()
+        last_cleanup = time.time()
         cycle_count = 0
 
         try:
-            while True:
+            while not self._shutdown_requested:
                 cycle_count += 1
 
                 # Kill switch check
@@ -1422,21 +1457,50 @@ class PaperTraderV3:
                     write_heartbeat("running", self.aggressive, self.conservative, self.crazy)
                     last_heartbeat = time.time()
 
+                # Periodic cleanup (every hour)
+                if time.time() - last_cleanup >= 3600:
+                    self._cleanup_old_data()
+                    last_cleanup = time.time()
+
                 # Hourly log
                 if cycle_count % 12 == 0:
                     agg_eq = self.aggressive.get_equity()
                     con_eq = self.conservative.get_equity()
                     logger.info(f"Hourly: AGG=${agg_eq:,.2f} CON=${con_eq:,.2f}")
 
-                time.sleep(interval)
+                # Sleep in small increments to respond faster to shutdown
+                for _ in range(interval):
+                    if self._shutdown_requested:
+                        break
+                    time.sleep(1)
 
         except KeyboardInterrupt:
-            logger.info("Shutdown requested")
+            logger.info("KeyboardInterrupt received")
 
         finally:
+            logger.info("Performing graceful shutdown...")
+            self._cleanup_done = True
             self.save_state()
             write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
+            logger.info("Shutdown complete")
+
+    def _cleanup_old_data(self) -> None:
+        """Clean up old data to prevent memory leaks."""
+        now = datetime.now()
+        cleanup_threshold = timedelta(hours=24)
+
+        # Clean up recently_closed entries older than 24 hours
+        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+            old_entries = [
+                symbol for symbol, close_time in portfolio.recently_closed.items()
+                if now - close_time > cleanup_threshold
+            ]
+            for symbol in old_entries:
+                del portfolio.recently_closed[symbol]
+
+        if old_entries:
+            logger.info(f"Cleaned up {len(old_entries)} old recently_closed entries")
 
 
 # =============================================================================
