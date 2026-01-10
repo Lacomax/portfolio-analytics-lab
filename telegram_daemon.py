@@ -364,9 +364,10 @@ class TradingTelegramBot:
                     return f"<b>{portfolio_name}</b>: -\n\n"
 
                 # First pass: calculate all P&Ls and categorize
-                winning = []
-                losing = []
-                breakeven = []
+                secured = []     # trailing stop guarantees profit
+                protected = []   # at_breakeven=True (stop at entry price)
+                winning = []     # pnl > 0 but not yet protected
+                losing = []      # pnl < 0
                 total_pnl = 0.0
 
                 for pos in positions:
@@ -376,6 +377,8 @@ class TradingTelegramBot:
                     current = float(live_prices.get(symbol, pos.get('current_price', entry_price)))
                     shares = float(pos.get('shares', 0))
                     entry_commission = float(pos.get('entry_commission', 0))
+                    at_breakeven = pos.get('at_breakeven', False)
+                    trailing_stop = pos.get('trailing_stop')
 
                     # Skip invalid positions
                     if entry_price <= 0:
@@ -411,16 +414,33 @@ class TradingTelegramBot:
                         'direction': dir_str,
                         'pnl': pnl,
                         'pnl_pct': pnl_pct,
-                        'held': held_str
+                        'held': held_str,
+                        'locked_profit': None  # Will be set for secured positions
                     }
 
-                    # Categorize by actual P&L (including commissions)
-                    if pnl > 1:  # More than $1 profit
+                    # Categorize: Secured > Protected > Winning > Losing
+                    # Check if trailing stop guarantees profit
+                    is_secured = False
+                    if trailing_stop and at_breakeven:
+                        if direction == 'LONG' and trailing_stop > entry_price:
+                            is_secured = True
+                            # Guaranteed profit if stopped = (trail - entry) * shares - commission
+                            locked = (trailing_stop - entry_price) * shares - entry_commission
+                            pos_data['locked_profit'] = locked
+                        elif direction == 'SHORT' and trailing_stop < entry_price:
+                            is_secured = True
+                            # Guaranteed profit if stopped = (entry - trail) * shares - commission
+                            locked = (entry_price - trailing_stop) * shares - entry_commission
+                            pos_data['locked_profit'] = locked
+
+                    if is_secured:
+                        secured.append(pos_data)   # Guaranteed profit if stopped
+                    elif at_breakeven:
+                        protected.append(pos_data)  # Stop at entry = "free ride"
+                    elif pnl > 0:
                         winning.append(pos_data)
-                    elif pnl < -1:  # More than $1 loss
+                    else:
                         losing.append(pos_data)
-                    else:  # Within ±$1
-                        breakeven.append(pos_data)
 
                 # Format header with total
                 pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
@@ -431,9 +451,25 @@ class TradingTelegramBot:
                     dir_s = p['direction'].ljust(5)
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
                     pct_s = f"({p['pnl_pct']:+.1f}%)".rjust(8)
-                    return f"  {sym} {dir_s} {pnl_s} {pct_s}  {p['held']}\n"
+                    line = f"  {sym} {dir_s} {pnl_s} {pct_s}  {p['held']}"
+                    # Add locked profit for secured positions
+                    if p.get('locked_profit') is not None:
+                        line += f"  [min ${p['locked_profit']:+.0f}]"
+                    return line + "\n"
 
-                # Output by category
+                # Output by category (best to worst)
+                if secured:
+                    msg += "💰 <i>Asegurado (profit garantizado):</i>\n<pre>"
+                    for p in secured:
+                        msg += format_pos_line(p)
+                    msg += "</pre>"
+
+                if protected:
+                    msg += "🛡️ <i>Protegido (stop@entry):</i>\n<pre>"
+                    for p in protected:
+                        msg += format_pos_line(p)
+                    msg += "</pre>"
+
                 if winning:
                     msg += "🟢 <i>Ganando:</i>\n<pre>"
                     for p in winning:
@@ -443,12 +479,6 @@ class TradingTelegramBot:
                 if losing:
                     msg += "🔴 <i>Perdiendo:</i>\n<pre>"
                     for p in losing:
-                        msg += format_pos_line(p)
-                    msg += "</pre>"
-
-                if breakeven:
-                    msg += "⚪ <i>Breakeven:</i>\n<pre>"
-                    for p in breakeven:
                         msg += format_pos_line(p)
                     msg += "</pre>"
 
