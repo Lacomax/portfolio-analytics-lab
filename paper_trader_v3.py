@@ -706,6 +706,8 @@ class PaperTraderV3:
                 agg_ok = bool(quality == 'EXCELLENT' and abs(score) > AGGRESSIVE_MIN_SCORE)
                 con_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CONSERVATIVE_MIN_SCORE)
                 crazy_ok = bool(quality != 'POOR' and abs(score) >= CRAZY_MIN_SCORE)
+                # SMART uses CONSERVATIVE thresholds (plus A2/A3 which require DataFrame)
+                smart_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > SMART_MIN_SCORE)
 
                 enriched.append({
                     'symbol': s['symbol'],
@@ -716,6 +718,7 @@ class PaperTraderV3:
                     'agg_ok': agg_ok,
                     'con_ok': con_ok,
                     'crazy_ok': crazy_ok,
+                    'smart_ok': smart_ok,
                 })
 
             data = {
