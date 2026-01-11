@@ -469,6 +469,7 @@ class PaperTraderV3:
                 self.aggressive.total_commissions = float(agg_data.get('total_commissions', 0))
                 self._load_positions(self.aggressive, agg_data.get('position_details', []))
                 self._load_trades(self.aggressive, agg_data.get('trades_history', []))
+                self._load_cooling_period(self.aggressive, agg_data)
 
             # Load conservative portfolio
             con_data = data.get('conservative', {})
@@ -477,6 +478,7 @@ class PaperTraderV3:
                 self.conservative.total_commissions = float(con_data.get('total_commissions', 0))
                 self._load_positions(self.conservative, con_data.get('position_details', []))
                 self._load_trades(self.conservative, con_data.get('trades_history', []))
+                self._load_cooling_period(self.conservative, con_data)
 
             # Load crazy portfolio
             crazy_data = data.get('crazy', {})
@@ -485,6 +487,7 @@ class PaperTraderV3:
                 self.crazy.total_commissions = float(crazy_data.get('total_commissions', 0))
                 self._load_positions(self.crazy, crazy_data.get('position_details', []))
                 self._load_trades(self.crazy, crazy_data.get('trades_history', []))
+                self._load_cooling_period(self.crazy, crazy_data)
 
             # Load smart portfolio
             smart_data = data.get('smart', {})
@@ -493,6 +496,7 @@ class PaperTraderV3:
                 self.smart.total_commissions = float(smart_data.get('total_commissions', 0))
                 self._load_positions(self.smart, smart_data.get('position_details', []))
                 self._load_trades(self.smart, smart_data.get('trades_history', []))
+                self._load_cooling_period(self.smart, smart_data)
 
             logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos")
 
@@ -1166,15 +1170,29 @@ class PaperTraderV3:
 
     def _can_enter_smart(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
         """
-        SMART: Advanced entry with A2 momentum and A3 volume filters.
-        Uses conservative thresholds (EXCELLENT/GOOD, score > 40) plus:
+        SMART: CONSERVATIVE base + A2 momentum + A3 volume filters.
+
+        CONSERVATIVE filters (defensive):
+        - Regime filter for leveraged ETFs
+        - Sector regime filter
+        - Calendar filter (stocks only)
+        - Sector concentration limits
+        - Quantum stocks exclusion
+        - Leveraged ETF limits
+
+        SMART additions (A1-A5):
         - A2: Momentum confirmation (3 consecutive bars in same direction)
         - A3: Volume filter (current volume > 1.5x 20-bar average)
+        - A5: Dynamic position sizing (applied in _enter_position)
+        - A1: Partial profit taking (applied in position management)
+        - A4: Time-based exit (applied in exit logic)
         """
         # Base checks (position limits, cooldown)
         can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
         if not can_enter:
             return False, reason
+
+        symbol = signal['symbol']
 
         # Quality: EXCELLENT or GOOD (same as conservative)
         if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
@@ -1183,6 +1201,50 @@ class PaperTraderV3:
         # Score threshold (same as conservative)
         if abs(signal.get('score', 0)) < SMART_MIN_SCORE:
             return False, f"Score below {SMART_MIN_SCORE}"
+
+        # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
+        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+
+        # ===== CONSERVATIVE FILTERS (Defensive) =====
+
+        # Regime filter for leveraged ETFs
+        trend = self.current_regime
+        if symbol in INVERSE_ETFS:
+            if trend == 'BULL' and direction == 'long':
+                return False, "Inverse ETF blocked in BULL"
+        elif symbol in BULL_ETFS:
+            if trend != 'BULL' and direction == 'long':
+                return False, f"Bull ETF blocked in {trend}"
+
+        # Sector regime filter
+        can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+        if not can_trade:
+            return False, f"Sector: {sector_reason}"
+
+        # Calendar filter (stocks only)
+        if not self._is_crypto(symbol):
+            window = self.calendar.is_safe_to_trade(symbol)
+            if not window.can_trade:
+                return False, f"Calendar: {window.reason}"
+
+        # Sector concentration limits
+        sector = SECTOR_MAP.get(symbol)
+        if sector:
+            sector_counts = portfolio.get_sector_counts()
+            if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
+                return False, f"Max {sector} positions"
+
+        # Quantum stocks excluded (backtest shows 49% WR with quantum vs 64% without)
+        if symbol in QUANTUM_SYMBOLS:
+            return False, "Quantum excluded from SMART"
+
+        # Leveraged ETF limit
+        if symbol in LEVERAGED_ETFS:
+            lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
+            if lev_count >= MAX_LEVERAGED_ETFS:
+                return False, "Max leveraged ETF positions"
+
+        # ===== SMART ADDITIONS (A2, A3) =====
 
         # A2: Momentum confirmation - need DataFrame
         if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
@@ -1794,7 +1856,8 @@ class PaperTraderV3:
                 continue
 
             # Standard position update (stop loss, trailing, target)
-            exit_reason, exit_price = self._update_position(position, price, use_calendar=False)
+            # SMART uses calendar-based exits like CONSERVATIVE
+            exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
             if exit_reason:
                 trade = self._exit_position(self.smart, symbol, exit_reason, exit_price)
                 if trade:
@@ -1809,21 +1872,21 @@ class PaperTraderV3:
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self):
-        """Close US stock positions before market close - CONSERVATIVE only."""
-        # Only CONSERVATIVE uses calendar-based exits
-        portfolio = self.conservative
-        for symbol in list(portfolio.positions.keys()):
-            if self._is_us_stock(symbol):
-                trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
-                if trade:
-                    # B2: Update cooling period based on trade result
-                    self._update_cooling_period(portfolio, trade)
-                    tag = self._get_portfolio_tag(portfolio)
-                    logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
-                    add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price)
-                    self._log_decision('EXIT', tag, symbol,
-                        reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
-                        entry_price=trade.entry_price, exit_price=trade.exit_price)
+        """Close US stock positions before market close - CONSERVATIVE and SMART."""
+        # CONSERVATIVE and SMART use calendar-based exits
+        for portfolio in [self.conservative, self.smart]:
+            for symbol in list(portfolio.positions.keys()):
+                if self._is_us_stock(symbol):
+                    trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
+                    if trade:
+                        # B2: Update cooling period based on trade result
+                        self._update_cooling_period(portfolio, trade)
+                        tag = self._get_portfolio_tag(portfolio)
+                        logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
+                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price)
+                        self._log_decision('EXIT', tag, symbol,
+                            reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                            entry_price=trade.entry_price, exit_price=trade.exit_price)
 
     def _check_sector_movements(self):
         """Check for sector movements and exit early if needed."""
@@ -1890,12 +1953,12 @@ class PaperTraderV3:
     def print_status(self):
         """Print status of all portfolios."""
         print("\n" + "=" * 70)
-        print("PAPER TRADER V3 - TRIPLE PORTFOLIO STATUS")
+        print("PAPER TRADER V3 - QUAD PORTFOLIO STATUS")
         print("=" * 70)
 
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
             data = portfolio.to_dict()
-            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "crazy": "CRAZY"}.get(portfolio.name, portfolio.name.upper())
+            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "crazy": "CRAZY", "smart": "SMART"}.get(portfolio.name, portfolio.name.upper())
 
             print(f"\n[{name}]")
             print(f"  Equity: ${data['equity']:,.2f}")
@@ -1935,7 +1998,7 @@ class PaperTraderV3:
                 return
             logger.info("Atexit cleanup running...")
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart)
         atexit.register(cleanup)
 
         logger.info("=" * 50)
@@ -1945,10 +2008,10 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nTriple portfolio: AGGRESSIVE vs CONSERVATIVE vs CRAZY")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nQuad portfolio: AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART")
 
         # Initial heartbeat
-        write_heartbeat("starting", self.aggressive, self.conservative, self.crazy)
+        write_heartbeat("starting", self.aggressive, self.conservative, self.crazy, self.smart)
 
         last_heartbeat = time.time()
         last_cleanup = time.time()
@@ -1966,7 +2029,7 @@ class PaperTraderV3:
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
-                    write_heartbeat("paused", self.aggressive, self.conservative, self.crazy)
+                    write_heartbeat("paused", self.aggressive, self.conservative, self.crazy, self.smart)
                     time.sleep(30)
                     continue
 
@@ -1998,7 +2061,7 @@ class PaperTraderV3:
 
                 # Heartbeat
                 if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
-                    write_heartbeat("running", self.aggressive, self.conservative, self.crazy)
+                    write_heartbeat("running", self.aggressive, self.conservative, self.crazy, self.smart)
                     last_heartbeat = time.time()
 
                 # Periodic cleanup (every hour)
@@ -2025,7 +2088,7 @@ class PaperTraderV3:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
             logger.info("Shutdown complete")
 
@@ -2035,7 +2098,7 @@ class PaperTraderV3:
         cleanup_threshold = timedelta(hours=24)
 
         # Clean up recently_closed entries older than 24 hours
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
                 if now - close_time > cleanup_threshold
@@ -2084,7 +2147,7 @@ class TelegramNotifier:
         return False
 
 
-def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None) -> bool:
+def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None, smart: Portfolio = None) -> bool:
     """Write heartbeat file. Returns True if successful."""
     try:
         data = {
@@ -2104,6 +2167,11 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
             data['crazy'] = {
                 'positions': len(crazy.positions),
                 'equity': crazy.get_equity(),
+            }
+        if smart:
+            data['smart'] = {
+                'positions': len(smart.positions),
+                'equity': smart.get_equity(),
             }
         with open(HEARTBEAT_FILE, 'w') as f:
             json.dump(data, f, indent=2)
