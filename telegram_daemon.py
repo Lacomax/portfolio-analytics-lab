@@ -543,57 +543,62 @@ class TradingTelegramBot:
             'SMRT': calc_portfolio_stats(smart),
         }
 
-        # Helper for money formatting
-        def fmt(val):
-            if abs(val) >= 1000:
-                return f"${val:>+6,.0f}"
-            return f"${val:>+6.0f}"
+        # Helper for money formatting with proper spacing
+        def fmt_equity(val):
+            """Format equity/cash (always positive, with thousands separator)."""
+            return f"${val:>7,.0f}"
 
-        def fmt_small(val):
-            return f"${val:>+5.0f}"
+        def fmt_pnl(val):
+            """Format P&L values (with sign and thousands separator)."""
+            return f"${val:>+7,.0f}"
 
-        # Build message
+        def fmt_wl(wins, losses):
+            """Format win/loss as W/L."""
+            return f"{wins:>3}/{losses:<3}"
+
+        # Build message - wider columns (8 chars each)
         msg = "📊 <b>V3 QUAD PORTFOLIO</b>\n\n<pre>"
-        msg += f"{'':10}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}\n"
-        msg += "━" * 38 + "\n"
+        msg += f"{'':10}{'AGG':>8} {'CON':>8} {'CRZY':>8} {'SMRT':>8}\n"
+        msg += "━" * 46 + "\n"
 
         # Main stats
-        msg += f"{'Equity':<10}{fmt_small(stats['AGG']['equity'])}{fmt_small(stats['CON']['equity'])}{fmt_small(stats['CRZY']['equity'])}{fmt_small(stats['SMRT']['equity'])}\n"
-        msg += f"{'Cash':<10}{fmt_small(stats['AGG']['cash'])}{fmt_small(stats['CON']['cash'])}{fmt_small(stats['CRZY']['cash'])}{fmt_small(stats['SMRT']['cash'])}\n"
+        msg += f"{'Equity':<10}{fmt_equity(stats['AGG']['equity'])} {fmt_equity(stats['CON']['equity'])} {fmt_equity(stats['CRZY']['equity'])} {fmt_equity(stats['SMRT']['equity'])}\n"
+        msg += f"{'Cash':<10}{fmt_equity(stats['AGG']['cash'])} {fmt_equity(stats['CON']['cash'])} {fmt_equity(stats['CRZY']['cash'])} {fmt_equity(stats['SMRT']['cash'])}\n"
         msg += "\n"
-        msg += f"{'Realized':<10}{fmt_small(stats['AGG']['realized'])}{fmt_small(stats['CON']['realized'])}{fmt_small(stats['CRZY']['realized'])}{fmt_small(stats['SMRT']['realized'])}\n"
-        msg += f"{'Unrealized':<10}{fmt_small(stats['AGG']['unrealized'])}{fmt_small(stats['CON']['unrealized'])}{fmt_small(stats['CRZY']['unrealized'])}{fmt_small(stats['SMRT']['unrealized'])}\n"
-        msg += f"{'Total':<10}{fmt_small(stats['AGG']['total'])}{fmt_small(stats['CON']['total'])}{fmt_small(stats['CRZY']['total'])}{fmt_small(stats['SMRT']['total'])}\n"
+        msg += f"{'Realized':<10}{fmt_pnl(stats['AGG']['realized'])} {fmt_pnl(stats['CON']['realized'])} {fmt_pnl(stats['CRZY']['realized'])} {fmt_pnl(stats['SMRT']['realized'])}\n"
+        msg += f"{'Unrealized':<10}{fmt_pnl(stats['AGG']['unrealized'])} {fmt_pnl(stats['CON']['unrealized'])} {fmt_pnl(stats['CRZY']['unrealized'])} {fmt_pnl(stats['SMRT']['unrealized'])}\n"
+        msg += f"{'Total':<10}{fmt_pnl(stats['AGG']['total'])} {fmt_pnl(stats['CON']['total'])} {fmt_pnl(stats['CRZY']['total'])} {fmt_pnl(stats['SMRT']['total'])}\n"
         msg += "\n"
-        msg += f"{'ClosedFee':<10}{fmt_small(-stats['AGG']['closed_fees'])}{fmt_small(-stats['CON']['closed_fees'])}{fmt_small(-stats['CRZY']['closed_fees'])}{fmt_small(-stats['SMRT']['closed_fees'])}\n"
-        msg += f"{'OpenFee':<10}{fmt_small(-stats['AGG']['open_entry_fees'])}{fmt_small(-stats['CON']['open_entry_fees'])}{fmt_small(-stats['CRZY']['open_entry_fees'])}{fmt_small(-stats['SMRT']['open_entry_fees'])}\n"
-        msg += f"{'~ExitFee':<10}{fmt_small(-stats['AGG']['open_exit_fees'])}{fmt_small(-stats['CON']['open_exit_fees'])}{fmt_small(-stats['CRZY']['open_exit_fees'])}{fmt_small(-stats['SMRT']['open_exit_fees'])}\n"
-        msg += f"{'TotalFees':<10}{fmt_small(-stats['AGG']['total_fees'])}{fmt_small(-stats['CON']['total_fees'])}{fmt_small(-stats['CRZY']['total_fees'])}{fmt_small(-stats['SMRT']['total_fees'])}\n"
+        msg += f"{'ClosedFee':<10}{fmt_pnl(-stats['AGG']['closed_fees'])} {fmt_pnl(-stats['CON']['closed_fees'])} {fmt_pnl(-stats['CRZY']['closed_fees'])} {fmt_pnl(-stats['SMRT']['closed_fees'])}\n"
+        msg += f"{'OpenFee':<10}{fmt_pnl(-stats['AGG']['open_entry_fees'])} {fmt_pnl(-stats['CON']['open_entry_fees'])} {fmt_pnl(-stats['CRZY']['open_entry_fees'])} {fmt_pnl(-stats['SMRT']['open_entry_fees'])}\n"
+        msg += f"{'~ExitFee':<10}{fmt_pnl(-stats['AGG']['open_exit_fees'])} {fmt_pnl(-stats['CON']['open_exit_fees'])} {fmt_pnl(-stats['CRZY']['open_exit_fees'])} {fmt_pnl(-stats['SMRT']['open_exit_fees'])}\n"
+        msg += f"{'TotalFees':<10}{fmt_pnl(-stats['AGG']['total_fees'])} {fmt_pnl(-stats['CON']['total_fees'])} {fmt_pnl(-stats['CRZY']['total_fees'])} {fmt_pnl(-stats['SMRT']['total_fees'])}\n"
         msg += "\n"
-        msg += f"{'Positions':<10}{stats['AGG']['positions']:>7}{stats['CON']['positions']:>7}{stats['CRZY']['positions']:>7}{stats['SMRT']['positions']:>7}\n"
-        msg += f"{'Trades':<10}{stats['AGG']['trades']:>7}{stats['CON']['trades']:>7}{stats['CRZY']['trades']:>7}{stats['SMRT']['trades']:>7}\n"
-        msg += f"{'Win/Loss':<10}{stats['AGG']['wins']}/{stats['AGG']['losses']:>5}{stats['CON']['wins']}/{stats['CON']['losses']:>5}{stats['CRZY']['wins']}/{stats['CRZY']['losses']:>5}{stats['SMRT']['wins']}/{stats['SMRT']['losses']:>5}\n"
-        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}%{stats['CON']['win_rate']:>6.0f}%{stats['CRZY']['win_rate']:>6.0f}%{stats['SMRT']['win_rate']:>6.0f}%\n"
-        msg += f"{'Avg Win':<10}{fmt_small(stats['AGG']['avg_win'])}{fmt_small(stats['CON']['avg_win'])}{fmt_small(stats['CRZY']['avg_win'])}{fmt_small(stats['SMRT']['avg_win'])}\n"
-        msg += f"{'Avg Loss':<10}{fmt_small(stats['AGG']['avg_loss'])}{fmt_small(stats['CON']['avg_loss'])}{fmt_small(stats['CRZY']['avg_loss'])}{fmt_small(stats['SMRT']['avg_loss'])}\n"
+        msg += f"{'Positions':<10}{stats['AGG']['positions']:>8} {stats['CON']['positions']:>8} {stats['CRZY']['positions']:>8} {stats['SMRT']['positions']:>8}\n"
+        msg += f"{'Trades':<10}{stats['AGG']['trades']:>8} {stats['CON']['trades']:>8} {stats['CRZY']['trades']:>8} {stats['SMRT']['trades']:>8}\n"
+        msg += f"{'Win/Loss':<10}{fmt_wl(stats['AGG']['wins'], stats['AGG']['losses']):>8} {fmt_wl(stats['CON']['wins'], stats['CON']['losses']):>8} {fmt_wl(stats['CRZY']['wins'], stats['CRZY']['losses']):>8} {fmt_wl(stats['SMRT']['wins'], stats['SMRT']['losses']):>8}\n"
+        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>7.0f}% {stats['CON']['win_rate']:>7.0f}% {stats['CRZY']['win_rate']:>7.0f}% {stats['SMRT']['win_rate']:>7.0f}%\n"
+        msg += f"{'Avg Win':<10}{fmt_pnl(stats['AGG']['avg_win'])} {fmt_pnl(stats['CON']['avg_win'])} {fmt_pnl(stats['CRZY']['avg_win'])} {fmt_pnl(stats['SMRT']['avg_win'])}\n"
+        msg += f"{'Avg Loss':<10}{fmt_pnl(stats['AGG']['avg_loss'])} {fmt_pnl(stats['CON']['avg_loss'])} {fmt_pnl(stats['CRZY']['avg_loss'])} {fmt_pnl(stats['SMRT']['avg_loss'])}\n"
 
         # Open positions table (if any)
         if all_positions:
             msg += "\n"
-            msg += f"{'':10}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}\n"
-            msg += "━" * 38 + "\n"
+            msg += f"{'':10}{'AGG':>8} {'CON':>8} {'CRZY':>8} {'SMRT':>8}\n"
+            msg += "━" * 46 + "\n"
             for symbol in sorted(all_positions.keys()):
                 pos_data = all_positions[symbol]
-                row = f"{symbol:<10}"
+                sym_short = symbol[:9].ljust(10)
+                row = f"{sym_short}"
                 for pname in ['AGG', 'CON', 'CRZY', 'SMRT']:
                     if pname in pos_data:
                         pos = pos_data[pname]
                         price = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
                         pnl = calc_position_pnl(pos, price)
-                        row += f"{pnl:>+7.0f}"
+                        row += f"{pnl:>+8.0f} "
                     else:
-                        row += f"{'-':>7}"
-                msg += row + "\n"
+                        row += f"{'-':>8} "
+                msg += row.rstrip() + "\n"
 
         msg += "</pre>\n"
 
