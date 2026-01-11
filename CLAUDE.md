@@ -3,21 +3,21 @@
 ## Project Overview
 
 Python trading bot with autonomous capabilities via Claude Code + MCP servers.
-**Paper Trading V3**: Triple portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs CRAZY).
+**Paper Trading V3**: Quad portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART).
 
 ## Quick Commands
 
 ```bash
-# V3 PAPER TRADING (triple portfolio)
+# V3 PAPER TRADING (quad portfolio: AGG/CON/CRAZY/SMART)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan interval)
 python paper_trader_v3.py --status             # Portfolio status
 python paper_trader_v3.py --capital 20000      # Custom initial capital (default: $10,000)
 python paper_trader_v3.py --interval 60        # Custom scan interval in seconds (default: 300)
-python paper_trader_v3.py --reset              # Reset all 3 portfolios to initial state
+python paper_trader_v3.py --reset              # Reset all 4 portfolios to initial state
 
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
-# Commands: /status, /positions, /trades, /signals, /regime, /calendar, /help
+# Commands: /status, /positions, /trades, /signals, /regime, /sectors, /analytics, /help
 
 # DAEMON MANAGEMENT
 python daemon_watchdog.py                      # Auto-restart crashed daemons (monitoring loop)
@@ -41,21 +41,37 @@ python cli/status.py --full                    # Full system status
 python cli/status.py --health --fix            # Health check with auto-fix
 ```
 
-## V3 Triple Portfolio Architecture
+## V3 Quad Portfolio Architecture
 
-V3 runs **three portfolios** simultaneously with different entry criteria:
+V3 runs **four portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic position limits, Europe +1 slot |
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + **No Quantum** + Europe +1 |
-| **CRAZY** | Not POOR | >= 20 | Basic position limits, Europe +1 slot (testing) |
+| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic + Correlation (B1) |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
+| **CRAZY** | Not POOR | >= 20 | Basic + Correlation (testing mode) |
+| **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
 
 All portfolios share:
 - Same $10,000 initial capital
 - Same fee calculations (commission + spread + slippage)
 - Same ATR-based trailing stops
 - Same position management
+- B1 Correlation filter (no entry if correlation > 0.70 with existing position)
+- B2 Cooling period (3 consecutive losses = 2h pause)
+- Cash availability check (prevents silent failures)
+
+### SMART Portfolio Features (A1-A5)
+
+| Feature | Description | Config |
+|---------|-------------|--------|
+| **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 1.5%` |
+| **A2** | Momentum confirmation - N consecutive bars | `momentum_bars: 3` |
+| **A3** | Volume filter - Volume > Nx average | `volume_multiplier: 1.3` |
+| **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 48` |
+| **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
+
+SMART includes ALL Conservative defensive filters plus these enhancements.
 
 ## Trading Rules (CRITICAL)
 
@@ -191,16 +207,25 @@ python backtests/backtest_parametric.py --all      # Run all tests
 
 | Command | Description |
 |---------|-------------|
-| `/status` | Triple portfolio comparison (AGG vs CON vs CRAZY) |
-| `/positions` | Open positions for all 3 portfolios |
-| `/trades` | Trade history for all 3 portfolios |
-| `/signals` | Real-time signals with acceptance flags |
-| `/regime` | Current market regime (global + sectors) |
+| `/status` | Quad portfolio comparison (AGG vs CON vs CRAZY vs SMART) with positions |
+| `/positions` | Open positions for all 4 portfolios |
+| `/trades` | Trade history for all 4 portfolios |
+| `/signals` | Real-time signals with acceptance flags (A/C/Z/S or -) |
+| `/regime` | Current market regime (SPY + BTC) |
+| `/sectors` | Sector momentum ranking (D1) |
+| `/analytics` | Trade analytics and performance stats (E1-E3) |
 | `/calendar` | Market hours & events for CON (Munich timezone) |
 | `/help` | Show available commands |
 | `/start` | Initialize bot |
 
-**Aliases (backward compat):** `/statusv3`, `/positionsv3`, `/tradesv3`, `/signalsv3`
+### Signal Flags in `/signals`
+- `A` = Suitable for AGGRESSIVE
+- `C` = Suitable for CONSERVATIVE
+- `Z` = Suitable for CRAZY
+- `S` = Suitable for SMART
+- `-` = Not suitable (quality/score threshold not met)
+
+**Note**: Flags show theoretical suitability. Actual entry depends on: cash, correlation, cooling period.
 
 ## Signal Scoring
 
@@ -336,6 +361,13 @@ Parametric backtests validated the following optimizations:
 
 ## Recent Updates
 
+- **2026-01-11**: **SMART portfolio** - New advanced strategy with A1-A5 features (partial exits, momentum, volume, time exit, dynamic sizing)
+- **2026-01-11**: **Risk Management B1-B3** - Correlation filter (0.70 threshold), cooling period (3 losses = 2h pause), dynamic stops
+- **2026-01-11**: **Analytics E1-E3** - Win rate tracking, drawdown alerts (2%/5%/10%), portfolio comparison
+- **2026-01-11**: **Telegram UX overhaul** - Redesigned /status with 4-column table, removed buttons, added /sectors and /analytics
+- **2026-01-11**: **Bug fixes** - Cash check prevents silent failures, FET-USD sector mapping, /regime duplicate fix
+- **2026-01-11**: **Signal flags** - Changed from "YA NC" to "A - Z S" format (letter=suitable, dash=not)
+- **2026-01-11**: Removed /compare command (redundant with /status)
 - **2026-01-11**: Fixed crypto regime - now uses BTC as global instead of SPY (independent markets)
 - **2026-01-11**: Parametric backtest engine (`backtests/backtest_parametric.py`)
 - **2026-01-11**: Quantum stocks excluded from CONSERVATIVE (backtest: 49% vs 64% WR)
