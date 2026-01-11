@@ -1037,6 +1037,7 @@ class PaperTraderV3:
         - Position limits (total, crypto, stock)
         - EOD check (no entries near market close)
         - Correlation filter (B1)
+        - Cash availability check
         """
         symbol = signal['symbol']
 
@@ -1075,6 +1076,15 @@ class PaperTraderV3:
         can_trade, reason = self._check_correlation(symbol, portfolio)
         if not can_trade:
             return False, reason
+
+        # Cash check - ensure we have enough to enter position
+        entry_price = signal.get('entry_price', 0)
+        shares = signal.get('shares', 0)
+        if entry_price > 0 and shares > 0:
+            estimated_commission = self._calculate_commission(shares, entry_price, symbol)
+            total_cost = (shares * entry_price) + estimated_commission
+            if total_cost > portfolio.cash:
+                return False, f"Insufficient cash (${portfolio.cash:.0f}/${total_cost:.0f})"
 
         return True, "OK"
 
