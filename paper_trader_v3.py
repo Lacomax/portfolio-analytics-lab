@@ -46,9 +46,12 @@ except ImportError:
 # Local imports
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
+from src.regime.sector_ranking import get_sector_ranker
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
 from src.utils.price_fetcher import get_price_fetcher, PriceFetcher
+from src.utils.notification_queue import add_entry_notification, add_exit_notification
+from src.utils.automation import get_adaptive_atr_multiplier, ConfigWatcher
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -88,6 +91,13 @@ MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert from 0.20 to
 _, AGGRESSIVE_MIN_SCORE = _cfg.get_entry_threshold('aggressive')
 _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, CRAZY_MIN_SCORE = _cfg.get_entry_threshold('crazy')
+_, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
+
+# SMART portfolio settings (A1-A5)
+SMART_PARTIAL_EXIT_PCT = _cfg._raw.get('smart', {}).get('partial_exit_pct', 1.5)
+SMART_MOMENTUM_BARS = _cfg._raw.get('smart', {}).get('momentum_bars', 3)
+SMART_VOLUME_MULTIPLIER = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.5)
+SMART_MAX_HOLD_HOURS = _cfg._raw.get('smart', {}).get('max_hold_hours', 48)
 
 # Exit settings
 BREAKEVEN_PCT = _cfg.exit.breakeven_pct
@@ -198,6 +208,10 @@ class Position:
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
+    # SMART portfolio specific fields (A1, A3)
+    partial_exit_done: bool = False  # A1: Track if 50% taken
+    entry_volume_ratio: float = 1.0  # A3: Volume at entry vs average
+    original_shares: float = 0.0     # Track original size for partial exits
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -261,6 +275,9 @@ class Portfolio:
         self.peak_equity = initial_capital
         self.total_commissions = 0.0
         self.recently_closed: Dict[str, datetime] = {}
+        # Cooling period after consecutive losses (B2 risk management)
+        self.consecutive_losses: int = 0
+        self.cooling_until: Optional[datetime] = None
 
     def get_equity(self) -> float:
         """Calculate total equity including position P&L."""
@@ -321,6 +338,9 @@ class Portfolio:
             'max_drawdown': self.get_drawdown(),
             'total_commissions': self.total_commissions,
             'open_positions': len(self.positions),
+            # B2: Cooling period state
+            'consecutive_losses': self.consecutive_losses,
+            'cooling_until': self.cooling_until.isoformat() if self.cooling_until else None,
             'position_details': [
                 {
                     'symbol': p.symbol,
@@ -376,10 +396,11 @@ class PaperTraderV3:
         strategy: Optional['UnifiedSignalScorer'] = None,
         notifier: Optional['TelegramNotifier'] = None
     ):
-        # Three portfolios
+        # Four portfolios
         self.aggressive = Portfolio("aggressive", initial_capital)
         self.conservative = Portfolio("conservative", initial_capital)
         self.crazy = Portfolio("crazy", initial_capital)  # Testing mode
+        self.smart = Portfolio("smart", initial_capital)  # Advanced trading (A1-A5)
 
         # Shared components (dependency injection for testability)
         self.strategy = strategy or UnifiedSignalScorer()
@@ -465,7 +486,15 @@ class PaperTraderV3:
                 self._load_positions(self.crazy, crazy_data.get('position_details', []))
                 self._load_trades(self.crazy, crazy_data.get('trades_history', []))
 
-            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos")
+            # Load smart portfolio
+            smart_data = data.get('smart', {})
+            if isinstance(smart_data, dict):
+                self.smart.cash = float(smart_data.get('cash', self.smart.initial_capital))
+                self.smart.total_commissions = float(smart_data.get('total_commissions', 0))
+                self._load_positions(self.smart, smart_data.get('position_details', []))
+                self._load_trades(self.smart, smart_data.get('trades_history', []))
+
+            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos")
 
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in state file: {e}")
@@ -577,12 +606,27 @@ class PaperTraderV3:
             except (ValueError, TypeError, KeyError) as e:
                 logger.warning(f"Error loading trade: {e}")
 
+    def _load_cooling_period(self, portfolio: Portfolio, portfolio_data: Dict) -> None:
+        """Load B2 cooling period state from saved data."""
+        try:
+            portfolio.consecutive_losses = int(portfolio_data.get('consecutive_losses', 0))
+            cooling_str = portfolio_data.get('cooling_until')
+            if cooling_str:
+                portfolio.cooling_until = self._parse_datetime(cooling_str)
+            else:
+                portfolio.cooling_until = None
+        except (ValueError, TypeError) as e:
+            logger.warning(f"Error loading cooling period for {portfolio.name}: {e}")
+            portfolio.consecutive_losses = 0
+            portfolio.cooling_until = None
+
     def save_state(self) -> bool:
         """Save state to JSON file with backup and file locking."""
         state = {
             'aggressive': self.aggressive.to_dict(),
             'conservative': self.conservative.to_dict(),
             'crazy': self.crazy.to_dict(),
+            'smart': self.smart.to_dict(),
             'shared': {
                 'regime': self.current_regime,
                 'last_scan': datetime.now().isoformat(),
@@ -822,6 +866,113 @@ class PaperTraderV3:
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
 
     # =========================================================================
+    # RISK MANAGEMENT (B1, B2, B3)
+    # =========================================================================
+
+    def _check_correlation(self, symbol: str, portfolio: Portfolio) -> Tuple[bool, str]:
+        """
+        B1: Correlation Filter.
+        Check if new symbol has high correlation (>0.7) with any existing position.
+        Returns (True, "OK") if OK to trade, (False, reason) if should skip.
+        """
+        if not portfolio.positions:
+            return True, "OK"
+
+        try:
+            # Get 20 days of price data for the new symbol
+            new_data = yf.download(symbol, period='1mo', progress=False)['Close']
+            if len(new_data) < 20:
+                return True, "OK"  # Not enough data, allow trade
+
+            for existing_symbol in portfolio.positions:
+                try:
+                    existing_data = yf.download(existing_symbol, period='1mo', progress=False)['Close']
+                    if len(existing_data) < 20:
+                        continue
+
+                    # Align and calculate correlation
+                    combined = pd.concat([new_data, existing_data], axis=1).dropna()
+                    if len(combined) < 10:
+                        continue
+
+                    corr = combined.iloc[:, 0].corr(combined.iloc[:, 1])
+                    if abs(corr) > 0.7:
+                        logger.info(f"SKIP {symbol}: High correlation ({corr:.2f}) with {existing_symbol}")
+                        return False, f"High correlation ({corr:.2f}) with {existing_symbol}"
+
+                except Exception as e:
+                    logger.debug(f"Error checking correlation with {existing_symbol}: {e}")
+                    continue
+
+            return True, "OK"
+
+        except Exception as e:
+            logger.debug(f"Error checking correlation for {symbol}: {e}")
+            return True, "OK"  # On error, allow trade
+
+    def _check_cooling_period(self, portfolio: Portfolio) -> Tuple[bool, str]:
+        """
+        B2: Cooling Period Check.
+        Return (True, "OK") if OK to trade (not in cooling period).
+        Return (False, reason) if portfolio is in cooling period.
+        """
+        if portfolio.cooling_until and datetime.now() < portfolio.cooling_until:
+            remaining = (portfolio.cooling_until - datetime.now()).total_seconds() / 60
+            reason = f"Cooling period ({remaining:.0f}min remaining)"
+            logger.info(f"Portfolio {portfolio.name} in cooling period until {portfolio.cooling_until}")
+            return False, reason
+        return True, "OK"
+
+    def _update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
+        """
+        B2: Update cooling period based on trade result.
+        After 3 consecutive losses, pause trading for 2 hours.
+        Reset counter on any win.
+        """
+        if trade.pnl < 0:
+            portfolio.consecutive_losses += 1
+            if portfolio.consecutive_losses >= 3:
+                portfolio.cooling_until = datetime.now() + timedelta(hours=2)
+                logger.warning(f"[{portfolio.name.upper()}] 3 consecutive losses - cooling until {portfolio.cooling_until}")
+        else:
+            # Reset on win (including breakeven)
+            if portfolio.consecutive_losses > 0:
+                logger.info(f"[{portfolio.name.upper()}] Win resets consecutive losses (was {portfolio.consecutive_losses})")
+            portfolio.consecutive_losses = 0
+            portfolio.cooling_until = None
+
+    def _get_vix_adjustment(self) -> float:
+        """
+        B3: VIX-Based Position Sizing.
+        Return position size multiplier based on VIX level.
+        - VIX > 30: reduce to 25%
+        - VIX > 25: reduce to 50%
+        - Otherwise: 100%
+        """
+        try:
+            vix_data = yf.download('^VIX', period='1d', progress=False)
+            if vix_data.empty:
+                return 1.0
+
+            # Handle MultiIndex columns
+            if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
+                vix = float(vix_data['Close'].iloc[-1].iloc[0])
+            else:
+                vix = float(vix_data['Close'].iloc[-1])
+
+            if vix > 30:
+                logger.info(f"VIX={vix:.1f} - Reducing position to 25%")
+                return 0.25
+            elif vix > 25:
+                logger.info(f"VIX={vix:.1f} - Reducing position to 50%")
+                return 0.50
+            return 1.0
+
+        except Exception as e:
+            logger.debug(f"Error fetching VIX: {e}")
+            return 1.0  # On error, use full position size
+
+    # =========================================================================
     # MARKET HOURS
     # =========================================================================
 
@@ -873,12 +1024,19 @@ class PaperTraderV3:
     def _check_base_entry_criteria(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
         """
         Common entry checks for ALL portfolios:
+        - Cooling period (B2)
         - No existing position
         - Cooldown check
         - Position limits (total, crypto, stock)
         - EOD check (no entries near market close)
+        - Correlation filter (B1)
         """
         symbol = signal['symbol']
+
+        # B2: Cooling period check (after 3 consecutive losses)
+        can_trade, reason = self._check_cooling_period(portfolio)
+        if not can_trade:
+            return False, reason
 
         # EOD check - don't enter if market is about to close (avoid overnight positions)
         should_close_eod, eod_reason = self.calendar.should_close_for_eod(symbol, minutes_before_close=30)
@@ -905,6 +1063,11 @@ class PaperTraderV3:
             return False, "Max crypto positions"
         if self._is_us_stock(symbol) and counts['stock'] >= MAX_STOCK_POSITIONS:
             return False, "Max stock positions"
+
+        # B1: Correlation filter (check correlation with existing positions)
+        can_trade, reason = self._check_correlation(symbol, portfolio)
+        if not can_trade:
+            return False, reason
 
         return True, "OK"
 
@@ -1001,16 +1164,91 @@ class PaperTraderV3:
 
         return True, "OK"
 
+    def _can_enter_smart(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
+        """
+        SMART: Advanced entry with A2 momentum and A3 volume filters.
+        Uses conservative thresholds (EXCELLENT/GOOD, score > 40) plus:
+        - A2: Momentum confirmation (3 consecutive bars in same direction)
+        - A3: Volume filter (current volume > 1.5x 20-bar average)
+        """
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
+
+        # Quality: EXCELLENT or GOOD (same as conservative)
+        if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
+            return False, "Not EXCELLENT/GOOD quality"
+
+        # Score threshold (same as conservative)
+        if abs(signal.get('score', 0)) < SMART_MIN_SCORE:
+            return False, f"Score below {SMART_MIN_SCORE}"
+
+        # A2: Momentum confirmation - need DataFrame
+        if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
+            direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+            closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+
+            if direction == 'long':
+                # All bars should close higher than previous
+                momentum_ok = all(closes[i] > closes[i-1] for i in range(1, len(closes)))
+            else:
+                # All bars should close lower than previous
+                momentum_ok = all(closes[i] < closes[i-1] for i in range(1, len(closes)))
+
+            if not momentum_ok:
+                return False, f"No {SMART_MOMENTUM_BARS}-bar momentum"
+
+        # A3: Volume filter - need DataFrame
+        if df is not None and len(df) >= 21:
+            avg_volume = df['volume'].iloc[-21:-1].mean()
+            current_volume = df['volume'].iloc[-1]
+            volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
+
+            if volume_ratio < SMART_VOLUME_MULTIPLIER:
+                return False, f"Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+
+            # Store volume ratio for position tracking
+            signal['volume_ratio'] = volume_ratio
+
+        return True, "OK"
+
+    def _calculate_smart_position_size(self, signal: Dict, base_size: float) -> float:
+        """
+        A5: Dynamic position sizing based on signal score.
+        Higher scores get larger positions.
+        - Score >= 80: 100% of base size
+        - Score >= 60: 75% of base size
+        - Score >= 40: 50% of base size
+        - Score < 40: 25% of base size
+        """
+        score = abs(signal.get('score', 0))
+
+        if score >= 80:
+            multiplier = 1.0
+        elif score >= 60:
+            multiplier = 0.75
+        elif score >= 40:
+            multiplier = 0.5
+        else:
+            multiplier = 0.25
+
+        return base_size * multiplier
+
     # =========================================================================
     # POSITION MANAGEMENT
     # =========================================================================
 
-    def _enter_position(self, portfolio: Portfolio, signal: Dict) -> Optional[Position]:
+    def _enter_position(self, portfolio: Portfolio, signal: Dict, use_smart_sizing: bool = False) -> Optional[Position]:
         """Enter a position in a portfolio."""
         symbol = signal['symbol']
         entry_price = signal['entry_price']
         shares = signal['shares']
         direction = 'long' if signal['score'] >= 0 else 'short'
+
+        # A5: Dynamic position sizing for SMART portfolio
+        if use_smart_sizing:
+            shares = self._calculate_smart_position_size(signal, shares)
 
         # Calculate commission
         commission = self._calculate_commission(shares, entry_price, symbol)
@@ -1035,6 +1273,10 @@ class PaperTraderV3:
             lowest_price=entry_price,
             signal_quality=signal.get('entry_quality', ''),
             signal_score=signal.get('score', 0),
+            # SMART-specific fields
+            partial_exit_done=False,
+            entry_volume_ratio=signal.get('volume_ratio', 1.0),
+            original_shares=shares,
         )
 
         # Deduct from cash
@@ -1043,6 +1285,72 @@ class PaperTraderV3:
         portfolio.positions[symbol] = position
 
         return position
+
+    def _partial_exit_position(self, portfolio: Portfolio, symbol: str, shares_to_close: float, reason: str) -> Optional[Trade]:
+        """
+        A1: Execute partial exit for SMART portfolio.
+        Closes part of the position and returns a trade record for the closed portion.
+        """
+        if symbol not in portfolio.positions:
+            return None
+
+        position = portfolio.positions[symbol]
+        if shares_to_close >= position.shares:
+            return self._exit_position(portfolio, symbol, reason)
+
+        exit_price = position.current_price
+        exit_time = datetime.now()
+
+        # Calculate commission for partial exit
+        exit_commission = self._calculate_commission(shares_to_close, exit_price, symbol)
+
+        # Calculate P&L for closed portion
+        if position.direction == 'long':
+            gross_pnl = (exit_price - position.entry_price) * shares_to_close
+            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+        else:
+            gross_pnl = (position.entry_price - exit_price) * shares_to_close
+            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+
+        # Pro-rate entry commission based on shares closed
+        original = position.original_shares if position.original_shares > 0 else position.shares
+        entry_commission_portion = position.entry_commission * (shares_to_close / original)
+        pnl = gross_pnl - entry_commission_portion - exit_commission
+
+        # Create trade record for partial exit
+        trade = Trade(
+            symbol=symbol,
+            direction=position.direction,
+            entry_price=position.entry_price,
+            exit_price=exit_price,
+            shares=shares_to_close,
+            entry_time=position.entry_time,
+            exit_time=exit_time,
+            pnl=pnl,
+            pnl_pct=pnl_pct,
+            exit_reason=reason,
+            entry_commission=entry_commission_portion,
+            exit_commission=exit_commission,
+            signal_quality=position.signal_quality,
+            signal_score=position.signal_score,
+        )
+
+        # Return cash for closed portion
+        if position.direction == 'long':
+            portfolio.cash += (shares_to_close * exit_price) - exit_commission
+        else:
+            portfolio.cash += (shares_to_close * position.entry_price) + gross_pnl - exit_commission
+
+        portfolio.total_commissions += exit_commission
+        portfolio.trades.append(trade)
+
+        # Update position with remaining shares
+        position.shares -= shares_to_close
+        position.entry_commission -= entry_commission_portion
+
+        logger.info(f"[SMART] PARTIAL EXIT {symbol}: closed {shares_to_close:.2f} shares, {position.shares:.2f} remaining")
+
+        return trade
 
     def _exit_position(self, portfolio: Portfolio, symbol: str, reason: str,
                         exit_price_override: Optional[float] = None) -> Optional[Trade]:
@@ -1128,11 +1436,14 @@ class PaperTraderV3:
 
         # Determine ATR multiplier for trailing
         if position.symbol in LEVERAGED_ETFS:
-            atr_mult = ATR_TRAIL_LEVERAGED
+            base_mult = ATR_TRAIL_LEVERAGED
         elif self._is_crypto(position.symbol):
-            atr_mult = ATR_TRAIL_CRYPTO
+            base_mult = ATR_TRAIL_CRYPTO
         else:
-            atr_mult = ATR_TRAIL_STOCK
+            base_mult = ATR_TRAIL_STOCK
+
+        # F1: Apply adaptive ATR multiplier based on recent volatility
+        atr_mult = get_adaptive_atr_multiplier(position.symbol, base_mult)
 
         # Move to breakeven if profit > threshold (with epsilon tolerance to avoid toggling)
         # Breakeven price covers entry + estimated exit commissions
@@ -1183,6 +1494,41 @@ class PaperTraderV3:
 
         return (None, None)
 
+    def _check_smart_exits(self, symbol: str, position: Position, current_price: float) -> Optional[str]:
+        """
+        Check SMART-specific exit conditions (A1, A4).
+        Returns exit reason if should close, None otherwise.
+        Handles partial exits internally.
+        """
+        # A1: Partial Profit Taking at +1.5%
+        if not position.partial_exit_done:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
+                # Close 50% of position
+                shares_to_close = position.shares / 2
+                if shares_to_close > 0.01:  # Minimum shares threshold
+                    trade = self._partial_exit_position(self.smart, symbol, shares_to_close, "PARTIAL_PROFIT")
+                    if trade:
+                        position.partial_exit_done = True
+                        # Move stop to breakeven for remaining shares
+                        position.stop_loss = position.entry_price
+                        position.trailing_stop = position.entry_price
+                        position.at_breakeven = True
+                        self.telegram.send(f"[V3-SMART] PARTIAL EXIT {symbol} +{pnl_pct:.1f}% - 50% closed, stop at breakeven")
+                        self._log_decision('PARTIAL_EXIT', 'SMART', symbol,
+                            pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                            shares_closed=shares_to_close, shares_remaining=position.shares)
+
+        # A4: Time-Based Exit after max hold hours
+        hold_time = datetime.now() - position.entry_time
+        hold_hours = hold_time.total_seconds() / 3600
+        if hold_hours > SMART_MAX_HOLD_HOURS:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct < 1.0:  # Not profitable enough to hold longer
+                return "TIME_EXIT"
+
+        return None
+
     # =========================================================================
     # SCANNING
     # =========================================================================
@@ -1190,6 +1536,9 @@ class PaperTraderV3:
     def scan_for_signals(self) -> List[Dict]:
         """Scan all validated symbols for signals."""
         signals = []
+
+        # B3: Get VIX adjustment for position sizing (fetch once per scan cycle)
+        vix_adjustment = self._get_vix_adjustment()
 
         # Group by timeframe
         by_timeframe = {}
@@ -1237,6 +1586,8 @@ class PaperTraderV3:
                         continue
                     equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.crazy.get_equity())
                     max_position = equity * (MAX_POSITION_PCT / 100)
+                    # B3: Apply VIX adjustment to position size
+                    max_position *= vix_adjustment
                     shares = max_position / signal.price
 
                     # Calculate ATR
@@ -1253,6 +1604,7 @@ class PaperTraderV3:
                         'shares': shares,
                         'atr': atr,
                         'timeframe': timeframe,
+                        'vix_adjustment': vix_adjustment,  # Include for logging/debugging
                     })
 
                 except (ConnectionError, TimeoutError) as e:
@@ -1287,6 +1639,12 @@ class PaperTraderV3:
         # Scan for new signals
         signals = self.scan_for_signals()
 
+        # D1: Prioritize signals by sector momentum (hot sectors first)
+        if signals:
+            sector_ranker = get_sector_ranker()
+            signals = sector_ranker.prioritize_signals(signals)
+            logger.debug(f"Signals prioritized by sector momentum: {[s['symbol'] for s in signals[:5]]}")
+
         # Save scanned signals for Telegram display
         self._save_signals(signals)
 
@@ -1309,6 +1667,7 @@ class PaperTraderV3:
                 if pos:
                     logger.info(f"[AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    add_entry_notification('AGGRESSIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'AGG', symbol,
                         score=score, quality=quality, direction=direction,
                         price=pos.entry_price, shares=pos.shares,
@@ -1324,6 +1683,7 @@ class PaperTraderV3:
                 if pos:
                     logger.info(f"[CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    add_entry_notification('CONSERVATIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CON', symbol,
                         score=score, quality=quality, direction=direction,
                         price=pos.entry_price, shares=pos.shares,
@@ -1339,6 +1699,7 @@ class PaperTraderV3:
                 if pos:
                     logger.info(f"[CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    add_entry_notification('CRAZY', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CRAZY', symbol,
                         score=score, quality=quality, direction=direction,
                         price=pos.entry_price, shares=pos.shares,
@@ -1347,13 +1708,38 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'CRAZY', symbol,
                     score=score, quality=quality, reason=reason_crazy)
 
+            # Try SMART entry (advanced A1-A5 features)
+            # SMART needs DataFrame for momentum/volume checks - fetch if not cached
+            df = signal.get('df')  # May have been stored during scanning
+            if df is None:
+                timeframe = signal.get('timeframe', '5m')
+                period = "60d" if timeframe == '4h' else "5d"
+                df = self._fetch_data(symbol, period=period, interval=timeframe)
+
+            can_smart, reason_smart = self._can_enter_smart(signal, self.smart, df)
+            if can_smart:
+                # A5: Use dynamic position sizing for SMART
+                pos = self._enter_position(self.smart, signal, use_smart_sizing=True)
+                if pos:
+                    logger.info(f"[SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (score={score})")
+                    self.telegram.send(f"[V3-SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    add_entry_notification('SMART', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
+                    self._log_decision('ENTER', 'SMART', symbol,
+                        score=score, quality=quality, direction=direction,
+                        price=pos.entry_price, shares=pos.shares,
+                        stop_loss=pos.stop_loss, target=pos.target,
+                        volume_ratio=signal.get('volume_ratio', 1.0))
+            else:
+                self._log_decision('SKIP', 'SMART', symbol,
+                    score=score, quality=quality, reason=reason_smart)
+
         # Save state
         self.save_state()
         self.last_scan_time = datetime.now()
 
     def _get_portfolio_tag(self, portfolio: Portfolio) -> str:
         """Get short tag for portfolio name."""
-        return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY"}.get(portfolio.name, portfolio.name.upper())
+        return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY", "smart": "SMART"}.get(portfolio.name, portfolio.name.upper())
 
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
@@ -1371,14 +1757,56 @@ class PaperTraderV3:
                 if exit_reason:
                     trade = self._exit_position(portfolio, symbol, exit_reason, exit_price)
                     if trade:
+                        # B2: Update cooling period based on trade result
+                        self._update_cooling_period(portfolio, trade)
                         tag = self._get_portfolio_tag(portfolio)
                         emoji = "WIN" if trade.pnl > 0 else "LOSS"
                         logger.info(f"[{tag}] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                         self.telegram.send(f"[V3-{tag}] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
+                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price)
                         self._log_decision('EXIT', tag, symbol,
                             reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price,
                             duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+
+        # Update SMART portfolio with A1/A4 special exit logic
+        for symbol in list(self.smart.positions.keys()):
+            price = self._get_current_price(symbol)
+            if price is None:
+                continue
+
+            position = self.smart.positions[symbol]
+
+            # First check SMART-specific exits (A1: partial profit, A4: time exit)
+            smart_exit = self._check_smart_exits(symbol, position, price)
+            if smart_exit:
+                trade = self._exit_position(self.smart, symbol, smart_exit)
+                if trade:
+                    self._update_cooling_period(self.smart, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[SMART] EXIT {symbol} - {smart_exit} - ${trade.pnl:+.2f} ({emoji})")
+                    self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({smart_exit})")
+                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, smart_exit, trade.entry_price, trade.exit_price)
+                    self._log_decision('EXIT', 'SMART', symbol,
+                        reason=smart_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+                continue
+
+            # Standard position update (stop loss, trailing, target)
+            exit_reason, exit_price = self._update_position(position, price, use_calendar=False)
+            if exit_reason:
+                trade = self._exit_position(self.smart, symbol, exit_reason, exit_price)
+                if trade:
+                    self._update_cooling_period(self.smart, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[SMART] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                    self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
+                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price)
+                    self._log_decision('EXIT', 'SMART', symbol,
+                        reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self):
         """Close US stock positions before market close - CONSERVATIVE only."""
@@ -1388,15 +1816,18 @@ class PaperTraderV3:
             if self._is_us_stock(symbol):
                 trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
                 if trade:
+                    # B2: Update cooling period based on trade result
+                    self._update_cooling_period(portfolio, trade)
                     tag = self._get_portfolio_tag(portfolio)
                     logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
+                    add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price)
                     self._log_decision('EXIT', tag, symbol,
                         reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                         entry_price=trade.entry_price, exit_price=trade.exit_price)
 
     def _check_sector_movements(self):
         """Check for sector movements and exit early if needed."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
                     continue
@@ -1436,8 +1867,11 @@ class PaperTraderV3:
                         if pnl_pct < 2.0:
                             trade = self._exit_position(portfolio, symbol, f"SECTOR_MOVE:{underlying}")
                             if trade:
+                                # B2: Update cooling period based on trade result
+                                self._update_cooling_period(portfolio, trade)
                                 tag = self._get_portfolio_tag(portfolio)
                                 logger.warning(f"[{tag}] SECTOR EXIT {symbol} - {underlying} {change_pct:+.1f}%")
+                                add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, f"SECTOR_MOVE:{underlying}", trade.entry_price, trade.exit_price)
                                 self._log_decision('EXIT', tag, symbol,
                                     reason=f"SECTOR_MOVE:{underlying}", sector_change_pct=change_pct,
                                     pnl=trade.pnl, pnl_pct=trade.pnl_pct)
@@ -1518,7 +1952,12 @@ class PaperTraderV3:
 
         last_heartbeat = time.time()
         last_cleanup = time.time()
+        last_config_check = time.time()
         cycle_count = 0
+
+        # F2: Initialize config watcher for hot-reload
+        config_watcher = ConfigWatcher()
+        CONFIG_CHECK_INTERVAL = 300  # Check every 5 minutes
 
         try:
             while not self._shutdown_requested:
@@ -1530,6 +1969,24 @@ class PaperTraderV3:
                     write_heartbeat("paused", self.aggressive, self.conservative, self.crazy)
                     time.sleep(30)
                     continue
+
+                # F2: Check for config changes every 5 minutes
+                if time.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
+                    if config_watcher.check_and_reload():
+                        logger.info("Config reloaded - new settings active")
+                        # Update module-level config references
+                        global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
+                        global MAX_POSITION_PCT, BREAKEVEN_PCT, ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO, ATR_TRAIL_LEVERAGED
+                        _cfg = get_config(reload=True)
+                        MAX_POSITIONS = _cfg.positions.max_total
+                        MAX_STOCK_POSITIONS = _cfg.positions.max_stocks
+                        MAX_CRYPTO_POSITIONS = _cfg.positions.max_crypto
+                        MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100
+                        BREAKEVEN_PCT = _cfg.exit.breakeven_pct
+                        ATR_TRAIL_STOCK = _cfg.exit.trailing_stop.stock
+                        ATR_TRAIL_CRYPTO = _cfg.exit.trailing_stop.crypto
+                        ATR_TRAIL_LEVERAGED = _cfg.exit.trailing_stop.leveraged
+                    last_config_check = time.time()
 
                 # Run cycle
                 try:

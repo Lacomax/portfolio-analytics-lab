@@ -285,14 +285,29 @@ class Config:
 _config: Optional[Config] = None
 
 
-def get_config() -> Config:
+def get_config(reload: bool = False) -> Config:
+    """
+    Get the global configuration instance.
+
+    Args:
+        reload: If True, forces reload from disk even if already loaded.
+                Useful for hot-reload functionality.
+
+    Returns:
+        Config instance with settings from config.yaml
+    """
     global _config
-    if _config is None:
+    if _config is None or reload:
         _config = Config()
+        if reload:
+            logger.info("Configuration reloaded from config.yaml")
     return _config
 
 
 def reload_config() -> Config:
-    global _config
-    _config = Config()
-    return _config
+    """
+    Force reload configuration from disk.
+
+    Deprecated: Use get_config(reload=True) instead.
+    """
+    return get_config(reload=True)

@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""
+Telegram Notification Queue - Shared between paper_trader_v3 and telegram_daemon.
+
+This module provides a file-based queue for proactive notifications.
+paper_trader_v3 writes notifications, telegram_daemon reads and sends them.
+"""
+
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+# File locking for safe concurrent access
+try:
+    import filelock
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
+
+# Notification file path
+NOTIFICATION_FILE = Path(__file__).parent.parent.parent / "data" / "telegram_notifications.json"
+
+
+def _get_lock():
+    """Get file lock for notification file."""
+    if FILE_LOCK_AVAILABLE:
+        lock_file = NOTIFICATION_FILE.with_suffix('.json.lock')
+        return filelock.FileLock(lock_file, timeout=5)
+    else:
+        from contextlib import nullcontext
+        return nullcontext()
+
+
+def add_notification(notification: Dict) -> bool:
+    """
+    Add a notification to the queue.
+
+    Args:
+        notification: Dict with keys like:
+            - type: "ENTRY" or "EXIT"
+            - portfolio: "AGGRESSIVE", "CONSERVATIVE", or "CRAZY"
+            - symbol: Stock/crypto symbol
+            - price: Entry/exit price
+            - shares: Number of shares
+            - pnl: P&L (for EXIT only)
+            - pnl_pct: P&L percentage (for EXIT only)
+            - reason: Exit reason (for EXIT only)
+            - stop_loss: Stop loss price (for ENTRY only)
+
+    Returns:
+        True if notification was added successfully.
+    """
+    try:
+        # Ensure timestamp
+        if 'timestamp' not in notification:
+            notification['timestamp'] = datetime.now().isoformat()
+
+        with _get_lock():
+            # Read existing notifications
+            data = {"pending": [], "sent": []}
+            if NOTIFICATION_FILE.exists():
+                try:
+                    with open(NOTIFICATION_FILE, encoding='utf-8') as f:
+                        data = json.load(f)
+                except (json.JSONDecodeError, OSError):
+                    data = {"pending": [], "sent": []}
+
+            # Ensure structure
+            if 'pending' not in data:
+                data['pending'] = []
+
+            # Add notification
+            data['pending'].append(notification)
+
+            # Keep only last 100 sent notifications (for history)
+            if 'sent' in data:
+                data['sent'] = data['sent'][-100:]
+
+            # Write back
+            NOTIFICATION_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(NOTIFICATION_FILE, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, default=str)
+
+        return True
+
+    except Exception as e:
+        if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+            logger.warning("Could not acquire lock for notification file")
+        else:
+            logger.error(f"Error adding notification: {e}")
+        return False
+
+
+def get_pending_notifications() -> List[Dict]:
+    """
+    Get all pending notifications and clear them from the queue.
+
+    Returns:
+        List of notification dicts.
+    """
+    try:
+        with _get_lock():
+            if not NOTIFICATION_FILE.exists():
+                return []
+
+            with open(NOTIFICATION_FILE, encoding='utf-8') as f:
+                data = json.load(f)
+
+            pending = data.get('pending', [])
+            if not pending:
+                return []
+
+            # Move pending to sent and clear pending
+            if 'sent' not in data:
+                data['sent'] = []
+            data['sent'].extend(pending)
+            data['pending'] = []
+
+            # Keep only last 100 sent
+            data['sent'] = data['sent'][-100:]
+
+            with open(NOTIFICATION_FILE, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, default=str)
+
+            return pending
+
+    except Exception as e:
+        if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+            logger.warning("Could not acquire lock for notification file")
+        else:
+            logger.error(f"Error getting notifications: {e}")
+        return []
+
+
+def add_entry_notification(
+    portfolio: str,
+    symbol: str,
+    price: float,
+    shares: float,
+    direction: str,
+    stop_loss: float
+) -> bool:
+    """Helper to add an entry notification."""
+    return add_notification({
+        'type': 'ENTRY',
+        'portfolio': portfolio.upper(),
+        'symbol': symbol,
+        'price': price,
+        'shares': shares,
+        'direction': direction,
+        'stop_loss': stop_loss,
+    })
+
+
+def add_exit_notification(
+    portfolio: str,
+    symbol: str,
+    pnl: float,
+    pnl_pct: float,
+    reason: str,
+    entry_price: float,
+    exit_price: float
+) -> bool:
+    """Helper to add an exit notification."""
+    return add_notification({
+        'type': 'EXIT',
+        'portfolio': portfolio.upper(),
+        'symbol': symbol,
+        'pnl': pnl,
+        'pnl_pct': pnl_pct,
+        'reason': reason,
+        'entry_price': entry_price,
+        'exit_price': exit_price,
+    })
+
+
+def format_notification_message(notif: Dict) -> str:
+    """
+    Format a notification for Telegram display.
+
+    Args:
+        notif: Notification dict with type, portfolio, symbol, etc.
+
+    Returns:
+        Formatted HTML message for Telegram.
+    """
+    notif_type = notif.get('type', '')
+    portfolio = notif.get('portfolio', 'UNKNOWN')
+    symbol = notif.get('symbol', 'UNKNOWN')
+
+    if notif_type == 'ENTRY':
+        price = notif.get('price', 0)
+        shares = notif.get('shares', 0)
+        direction = notif.get('direction', 'long').upper()
+        stop_loss = notif.get('stop_loss', 0)
+
+        # Use different emoji for long vs short
+        emoji = "LONG" if direction == 'LONG' else "SHORT"
+        action = "Compre" if direction == 'LONG' else "Vendi (short)"
+
+        return (
+            f"<b>ENTRY</b> | {portfolio}\n"
+            f"{action} <b>{symbol}</b> a ${price:.2f}\n"
+            f"{shares:.0f} shares | Stop: ${stop_loss:.2f}"
+        )
+
+    elif notif_type == 'EXIT':
+        pnl = notif.get('pnl', 0)
+        pnl_pct = notif.get('pnl_pct', 0)
+        reason = notif.get('reason', 'UNKNOWN')
+
+        # Emoji based on P&L
+        emoji = "" if pnl > 0 else ""
+
+        # Translate reason to friendly text
+        reason_map = {
+            'TRAILING_STOP': 'Trailing Stop',
+            'STOP_LOSS': 'Stop Loss',
+            'TARGET': 'Target alcanzado',
+            'US_MARKET_CLOSE': 'Cierre de mercado',
+            'EOD_CLOSE': 'Cierre EOD',
+        }
+
+        # Handle composite reasons like "SECTOR_MOVE:GLD"
+        if reason.startswith('SECTOR_MOVE:'):
+            sector = reason.split(':')[1] if ':' in reason else 'sector'
+            friendly_reason = f"Movimiento {sector}"
+        else:
+            friendly_reason = reason_map.get(reason, reason)
+
+        # Win/loss emoji
+        result_emoji = "" if pnl > 0 else ""
+
+        return (
+            f"{emoji} <b>EXIT</b> | {portfolio}\n"
+            f"Vendi <b>{symbol}</b> {'+' if pnl >= 0 else ''}{pnl:.2f} ({pnl_pct:+.1f}%)\n"
+            f"Razon: {friendly_reason} {result_emoji}"
+        )
+
+    else:
+        return f"[{notif_type}] {portfolio}: {symbol}"
+
+
+def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
+    """
+    Get data for daily summary from state file.
+
+    Returns:
+        Dict with summary data for each portfolio, or None if state unavailable.
+    """
+    try:
+        if not state_file.exists():
+            return None
+
+        with open(state_file, 'r', encoding='utf-8') as f:
+            state = json.load(f)
+
+        summary = {}
+
+        for portfolio_key in ['aggressive', 'conservative', 'crazy']:
+            portfolio_data = state.get(portfolio_key, {})
+            trades = portfolio_data.get('trades_history', [])
+
+            # Calculate today's trades
+            today = datetime.now().date()
+            today_trades = []
+            for t in trades:
+                try:
+                    exit_time_str = t.get('exit_time', '')
+                    if exit_time_str:
+                        exit_time = datetime.fromisoformat(exit_time_str.replace('Z', '+00:00'))
+                        if exit_time.date() == today:
+                            today_trades.append(t)
+                except (ValueError, AttributeError):
+                    continue
+
+            # Calculate stats
+            today_pnl = sum(t.get('pnl', 0) for t in today_trades)
+            wins = sum(1 for t in today_trades if t.get('pnl', 0) > 0)
+            losses = sum(1 for t in today_trades if t.get('pnl', 0) < 0)
+
+            # Get equity and calculate percentage
+            equity = portfolio_data.get('equity', 10000)
+            initial = 10000  # Assuming initial capital
+            pnl_pct = ((equity - initial) / initial) * 100 if initial > 0 else 0
+
+            summary[portfolio_key] = {
+                'name': portfolio_key.upper()[:3] if portfolio_key != 'crazy' else 'CRAZY',
+                'today_pnl': today_pnl,
+                'today_pnl_pct': (today_pnl / initial) * 100 if initial > 0 else 0,
+                'wins': wins,
+                'losses': losses,
+                'equity': equity,
+                'total_pnl_pct': pnl_pct,
+            }
+
+        return summary
+
+    except Exception as e:
+        logger.error(f"Error getting daily summary data: {e}")
+        return None
+
+
+def format_daily_summary(summary: Dict) -> str:
+    """
+    Format daily summary for Telegram.
+
+    Args:
+        summary: Dict from get_daily_summary_data()
+
+    Returns:
+        Formatted HTML message.
+    """
+    msg = "<b>RESUMEN DEL DIA</b>\n\n"
+
+    portfolios = ['aggressive', 'conservative', 'crazy']
+    names = {'aggressive': 'AGGRESSIVE', 'conservative': 'CONSERVATIVE', 'crazy': 'CRAZY'}
+
+    leader = None
+    leader_pnl = float('-inf')
+
+    for pf_key in portfolios:
+        pf = summary.get(pf_key, {})
+        today_pnl = pf.get('today_pnl', 0)
+        today_pnl_pct = pf.get('today_pnl_pct', 0)
+        wins = pf.get('wins', 0)
+        losses = pf.get('losses', 0)
+
+        # Track leader
+        if today_pnl > leader_pnl:
+            leader_pnl = today_pnl
+            leader = names[pf_key]
+
+        # Format line
+        emoji = "" if today_pnl >= 0 else ""
+        msg += f"<b>{names[pf_key]}</b>: {'+' if today_pnl >= 0 else ''}${today_pnl:.2f} ({today_pnl_pct:+.2f}%)\n"
+        msg += f"  {wins} wins | {losses} losses\n\n"
+
+    # Add leader
+    if leader:
+        msg += f"Lider: {leader}"
+
+    return msg

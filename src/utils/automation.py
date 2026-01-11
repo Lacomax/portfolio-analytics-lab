@@ -1,0 +1,147 @@
+"""
+Automation Features Module (F1, F2)
+
+F1: Adaptive ATR Multiplier - Adjusts trailing stop based on recent volatility
+F2: Config Hot-Reload - Watches config.yaml for changes and reloads without restart
+"""
+
+import hashlib
+import logging
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+import yfinance as yf
+
+logger = logging.getLogger(__name__)
+
+
+# =============================================================================
+# F1: ADAPTIVE ATR MULTIPLIER
+# =============================================================================
+
+def get_adaptive_atr_multiplier(symbol: str, base_multiplier: float) -> float:
+    """
+    Adjust ATR multiplier based on recent volatility (F1 feature).
+
+    Compares recent volatility (last 5 days) to historical volatility (last 20 days).
+    - If recent volatility is significantly higher, widen the stop to avoid premature exits.
+    - If recent volatility is lower, tighten the stop to lock in more profits.
+
+    Args:
+        symbol: The trading symbol
+        base_multiplier: The base ATR multiplier from config
+
+    Returns:
+        Adjusted ATR multiplier
+    """
+    try:
+        # Get recent volatility data
+        data = yf.download(symbol, period='1mo', progress=False)
+        if data.empty or len(data) < 20:
+            return base_multiplier
+
+        # Handle MultiIndex columns if present
+        if hasattr(data.columns, 'nlevels') and data.columns.nlevels > 1:
+            data.columns = data.columns.droplevel(1)
+
+        # Calculate recent vs historical volatility
+        pct_change = data['Close'].pct_change().dropna()
+        if len(pct_change) < 20:
+            return base_multiplier
+
+        recent_vol = pct_change.iloc[-5:].std()
+        hist_vol = pct_change.iloc[-20:].std()
+
+        if hist_vol == 0 or pd.isna(hist_vol) or pd.isna(recent_vol):
+            return base_multiplier
+
+        vol_ratio = recent_vol / hist_vol
+
+        # If recent volatility is higher, widen the stop
+        if vol_ratio > 1.5:
+            adjusted = base_multiplier * 1.3
+            logger.info(f"{symbol}: High vol ({vol_ratio:.2f}x) - widening stop to {adjusted:.2f}x ATR")
+            return adjusted
+        elif vol_ratio < 0.7:
+            adjusted = base_multiplier * 0.85
+            logger.info(f"{symbol}: Low vol ({vol_ratio:.2f}x) - tightening stop to {adjusted:.2f}x ATR")
+            return adjusted
+
+        return base_multiplier
+
+    except Exception as e:
+        logger.debug(f"Error calculating adaptive ATR for {symbol}: {e}")
+        return base_multiplier
+
+
+# =============================================================================
+# F2: CONFIG HOT-RELOAD
+# =============================================================================
+
+class ConfigWatcher:
+    """
+    Watch config.yaml for changes and reload without restart (F2 feature).
+
+    Usage:
+        watcher = ConfigWatcher()
+
+        # In main loop (check every ~5 minutes):
+        if watcher.check_and_reload():
+            # Config was reloaded, update local references if needed
+            pass
+    """
+
+    def __init__(self, config_path: str = 'config.yaml'):
+        self.config_path = Path(config_path)
+        self._last_hash = self._get_hash()
+        logger.info(f"ConfigWatcher initialized for {self.config_path}")
+
+    def _get_hash(self) -> str:
+        """Calculate MD5 hash of config file."""
+        if self.config_path.exists():
+            try:
+                return hashlib.md5(self.config_path.read_bytes()).hexdigest()
+            except Exception as e:
+                logger.debug(f"Error hashing config file: {e}")
+        return ""
+
+    def check_and_reload(self) -> bool:
+        """
+        Check if config changed and reload.
+
+        Returns:
+            True if config was reloaded, False otherwise
+        """
+        current_hash = self._get_hash()
+        if current_hash and current_hash != self._last_hash:
+            self._last_hash = current_hash
+            self._reload_config()
+            return True
+        return False
+
+    def _reload_config(self) -> None:
+        """Reload configuration from disk."""
+        try:
+            from src.config import get_config
+
+            # Force reload
+            cfg = get_config(reload=True)
+            logger.info("Configuration reloaded from config.yaml")
+
+            # Log key values for verification
+            logger.info(f"  - max_positions: {cfg.positions.max_total}")
+            logger.info(f"  - breakeven_pct: {cfg.exit.breakeven_pct}")
+            logger.info(f"  - trailing_stop.stock: {cfg.exit.trailing_stop.stock}")
+
+        except Exception as e:
+            logger.error(f"Failed to reload config: {e}")
+
+
+# =============================================================================
+# HELPER FUNCTIONS
+# =============================================================================
+
+def create_config_watcher(config_path: str = 'config.yaml') -> ConfigWatcher:
+    """Factory function to create a ConfigWatcher instance."""
+    return ConfigWatcher(config_path)

@@ -47,9 +47,9 @@ V3 runs **three portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic position limits |
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits |
-| **CRAZY** | Not POOR | >= 20 | Basic position limits (testing) |
+| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic position limits, Europe +1 slot |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + **No Quantum** + Europe +1 |
+| **CRAZY** | Not POOR | >= 20 | Basic position limits, Europe +1 slot (testing) |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -72,6 +72,14 @@ All portfolios share:
   - Stocks: 1.5x ATR
   - Crypto: 2.0x ATR
   - Leveraged ETFs: 2.5x ATR
+- **Target (Max TP)**: ~3x ATR from entry (fixed at entry time)
+
+### Exit Flow (All Portfolios)
+
+1. **Initial**: Stop at 2x ATR, target at 3x ATR
+2. **Breakeven**: At +0.75% profit, stop moves to entry + fees
+3. **Trailing**: After breakeven, stop follows price at 1.5-2.5x ATR
+4. **Exit**: Whichever hits first - trailing stop or target
 
 ### Commission Structure (Realistic)
 | Asset Type | Commission | Example ($2000) |
@@ -86,9 +94,14 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 - **Kill Switch**: Create file `STOP_TRADING` in project root to halt all trading
 
 ### Sector Limits (CONSERVATIVE only)
-- **Max 2 per sector** (quantum, miners, etc.)
-- **Max 2 quantum stocks** (IONQ, RGTI, QBTS, ARQQ, QUBT)
+- **Max 2 per sector** (miners, biotech, etc.)
+- **Quantum stocks EXCLUDED** (IONQ, RGTI, QBTS, ARQQ, QUBT) - backtest showed 49% WR with quantum vs 64% without
 - **Max 1 leveraged ETF**
+
+### European Priority (ALL portfolios)
+- **European symbols get +1 position slot** (max 6 vs 5 normal)
+- Backtest showed Europe: 70% WR, 1.5% max drawdown, 8.6+ profit factor
+- European symbols: BA.L, RIO.L, TEF.MC, ENEL.MI, etc. (14 total)
 
 ### Calendar Filters (CONSERVATIVE only)
 - **FOMC days**: No trading
@@ -96,15 +109,20 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 - **Earnings**: No trades 3 days before/1 day after
 
 ### Sector Regime (CONSERVATIVE only)
-- Each symbol mapped to sector proxy (IONQ→SOXX, BTC-USD→BTC, etc.)
-- Global (SPY) + Sector regime combined for entry decision
-- **Sector VETO**: If sector BEAR, no LONG even if SPY BULL
-- Decision table:
-  - BULL+BULL → LONG 100%
-  - BULL+BEAR → SKIP (sector diverges)
-  - BULL+SIDE → LONG 50%
-  - BEAR+BEAR → SHORT 100%
-  - SIDE+BULL → LONG 70%
+- **Stocks**: Global=SPY, Sector=ETF proxy (IONQ→SOXX, HOOD→XLF)
+- **Crypto**: Global=BTC, Sector=BTC (independent of SPY - different markets\!)
+- **Sector VETO**: If sector BEAR, no LONG even if global BULL
+
+| Global | Sector | LONG | SHORT | Size |
+|--------|--------|------|-------|------|
+| BULL | BULL | ✓ | ✗ | 100% |
+| BULL | BEAR | ✗ | ✗ | SKIP |
+| BULL | SIDE | ✓ | ✗ | 50% |
+| BEAR | BEAR | ✗ | ✓ | 100% |
+| BEAR | SIDE | ✗ | ✓ | 50% |
+| SIDE | BULL | ✓ | ✗ | 70% |
+| SIDE | BEAR | ✗ | ✓ | 70% |
+| SIDE | SIDE | ✓ | ✓ | 50% |
 
 ## Validated Symbols (58 Total)
 
@@ -153,6 +171,21 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 | `analysis/risk.py` | Risk calculations, position sizing, Monte Carlo |
 | `analysis/market.py` | Market conditions (VIX, breadth, volatility) |
 | `analysis/equity_curve.py` | Equity curve visualization |
+
+### Backtest Tools
+| Tool | Purpose |
+|------|---------|
+| `backtests/backtest_v3_portfolios.py` | V3 triple portfolio backtest (crypto) |
+| `backtests/backtest_parametric.py` | Parametric backtests with different configs |
+
+```bash
+# Run parametric backtests
+python backtests/backtest_parametric.py --test A   # Score threshold (35 vs 40)
+python backtests/backtest_parametric.py --test B   # Trailing stop (1.5x vs 2.0x ATR)
+python backtests/backtest_parametric.py --test C   # Quantum impact (with vs without)
+python backtests/backtest_parametric.py --test D   # Region comparison (US/Crypto/Europe)
+python backtests/backtest_parametric.py --all      # Run all tests
+```
 
 ## Telegram Commands
 
@@ -274,8 +307,39 @@ Start-Process python -ArgumentList 'telegram_daemon.py' -WindowStyle Hidden
 python daemon_watchdog.py --stop-all
 ```
 
+## Backtest Results (2026-01-11)
+
+Parametric backtests validated the following optimizations:
+
+### Test A: Score Threshold (AGG 35 vs 40)
+- **Result**: No significant difference (EMPATE)
+- **Recommendation**: Keep score 35 for AGG
+
+### Test B: Trailing Stop (1.5x vs 2.0x ATR)
+- **Result**: 1.5x ATR wins (+$356 vs +$179)
+- **Recommendation**: Keep 1.5x ATR for stocks
+
+### Test C: Quantum Stocks Impact
+| Metric | With Quantum | Without Quantum |
+|--------|--------------|-----------------|
+| CON Win Rate | 49% | **64%** |
+| CON P&L | +$825 | **+$1,168** |
+- **Recommendation**: Exclude quantum from CONSERVATIVE (implemented)
+
+### Test D: Region Comparison
+| Region | Win Rate | Max Drawdown | Profit Factor |
+|--------|----------|--------------|---------------|
+| US | 49-62% | 10.3-10.5% | 1.5-3.1 |
+| Crypto | 53-54% | 11.5-16.2% | 1.04-1.05 |
+| **Europe** | **68-72%** | **1.5-1.6%** | **8.6-549** |
+- **Recommendation**: Prioritize Europe with +1 position slot (implemented)
+
 ## Recent Updates
 
+- **2026-01-11**: Fixed crypto regime - now uses BTC as global instead of SPY (independent markets)
+- **2026-01-11**: Parametric backtest engine (`backtests/backtest_parametric.py`)
+- **2026-01-11**: Quantum stocks excluded from CONSERVATIVE (backtest: 49% vs 64% WR)
+- **2026-01-11**: European symbols get +1 position slot (backtest: 70% WR, 1.5% DD)
 - **2026-01-10**: Major codebase cleanup: deleted 15+ obsolete files, archived 9 unused modules
 - **2026-01-10**: Fixed bugs: live_fetcher cache TTL, drawdown recovery calculation
 - **2026-01-10**: Documented VIX thresholds and commission assumptions in config.yaml

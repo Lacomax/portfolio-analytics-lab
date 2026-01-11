@@ -10,7 +10,7 @@ import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 try:
     import pytz
@@ -51,12 +51,17 @@ except ImportError:
                     if key and key.replace('_', '').isalnum():
                         if key not in os.environ:
                             os.environ[key] = val
-        except (IOError, UnicodeDecodeError) as e:
+        except (OSError, UnicodeDecodeError) as e:
             print(f"Warning: Could not read .env file: {e}")
 
 try:
-    from telegram import Update
-    from telegram.ext import Application, CommandHandler, ContextTypes
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+    from telegram.ext import (
+        Application,
+        CallbackQueryHandler,
+        CommandHandler,
+        ContextTypes,
+    )
 except ImportError:
     print("ERROR: pip install python-telegram-bot")
     sys.exit(1)
@@ -68,8 +73,14 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Shared utilities
+from src.calendar.trading_calendar import FOMC_DATES, MARKET_HOURS, TradingCalendar
 from src.utils.price_fetcher import fetch_live_prices
-from src.calendar.trading_calendar import TradingCalendar, MARKET_HOURS, FOMC_DATES
+from src.utils.notification_queue import (
+    get_pending_notifications,
+    format_notification_message,
+    get_daily_summary_data,
+    format_daily_summary,
+)
 
 # Optional regime detector
 try:
@@ -78,6 +89,23 @@ try:
 except ImportError:
     REGIME_AVAILABLE = False
     logger.warning("Regime detector not available")
+
+# Trade analytics
+try:
+    from src.analytics.trade_analytics import TradeAnalytics
+    ANALYTICS_AVAILABLE = True
+except ImportError:
+    ANALYTICS_AVAILABLE = False
+    logger.warning("Trade analytics not available")
+
+# Signal scorer for /analyze command (C5)
+try:
+    from src.market_data.live_fetcher import LiveMarketFetcher
+    from src.signals.unified_scorer import UnifiedSignalScorer
+    SCORER_AVAILABLE = True
+except ImportError:
+    SCORER_AVAILABLE = False
+    logger.warning("Signal scorer not available")
 
 
 def check_ib_gateway() -> Dict:
@@ -118,9 +146,8 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
         try:
             if FILE_LOCK_AVAILABLE:
                 lock = filelock.FileLock(lock_file, timeout=5)
-                with lock:
-                    with open(file_path, encoding='utf-8') as f:
-                        return json.load(f)
+                with lock, open(file_path, encoding='utf-8') as f:
+                    return json.load(f)
             else:
                 # Fallback without locking
                 with open(file_path, encoding='utf-8') as f:
@@ -135,7 +162,7 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
 
     try:
         return await asyncio.to_thread(_read)
-    except (json.JSONDecodeError, IOError) as e:
+    except (OSError, json.JSONDecodeError) as e:
         logger.error(f"Error reading {file_path}: {e}")
         return None
 
@@ -158,182 +185,646 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("signals", self.cmd_signals))
         app.add_handler(CommandHandler("regime", self.cmd_regime))
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
+        app.add_handler(CommandHandler("analyze", self.cmd_analyze))  # C5
+        # Analytics commands (E1, E3)
+        app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+        app.add_handler(CommandHandler("compare", self.cmd_compare))
         # Aliases for backward compatibility
         app.add_handler(CommandHandler("statusv3", self.cmd_status))
         app.add_handler(CommandHandler("positionsv3", self.cmd_positions))
         app.add_handler(CommandHandler("tradesv3", self.cmd_trades))
         app.add_handler(CommandHandler("signalsv3", self.cmd_signals))
+        # Callback handler for inline keyboards (C6)
+        app.add_handler(CallbackQueryHandler(self.button_callback))
+
+        # Schedule drawdown alert job (E2) - runs every 15 minutes
+        job_queue = app.job_queue
+        if job_queue:
+            job_queue.run_repeating(
+                self.check_drawdown_alerts,
+                interval=900,  # 15 minutes
+                first=60,  # First check after 1 minute
+                name='drawdown_alerts'
+            )
+            logger.info("Drawdown alert job scheduled (every 15 minutes)")
+
+            # C1: Proactive notifications - check every 30 seconds
+            job_queue.run_repeating(
+                self.check_notifications,
+                interval=30,  # 30 seconds
+                first=10,  # First check after 10 seconds
+                name='notifications'
+            )
+            logger.info("Notification checker scheduled (every 30 seconds)")
+
+            # C1: Daily summary at 18:00 Munich time
+            if PYTZ_AVAILABLE and MUNICH_TZ:
+                import datetime as dt
+                daily_time = dt.time(hour=18, minute=0, tzinfo=MUNICH_TZ)
+                job_queue.run_daily(
+                    self.send_daily_summary,
+                    time=daily_time,
+                    name='daily_summary'
+                )
+                logger.info("Daily summary scheduled for 18:00 Munich time")
+
         print("Telegram bot polling...")
         app.run_polling(drop_pending_updates=True)
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         msg = (
-            "<b>🤖 Trading Bot V3</b>\n\n"
-            "<b>📊 Commands:</b>\n"
+            "<b>Trading Bot V3</b>\n\n"
+            "<b>Commands:</b>\n"
             "/status - Portfolio status (AGG/CON/CRAZY)\n"
             "/positions - Open positions\n"
             "/trades - Trade history\n"
             "/signals - Latest signals\n"
             "/regime - Market regime\n"
             "/calendar - Market calendar status (CON)\n"
+            "/analyze SYMBOL - Analyze any symbol\n"
+            "/analytics - Trade performance analytics\n"
+            "/compare - Portfolio comparison\n"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
     async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         await self.cmd_start(update, context)
 
+    async def cmd_analyze(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Analyze a symbol: /analyze AAPL (C5)"""
+        if not context.args:
+            await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
+            return
+
+        if not SCORER_AVAILABLE:
+            await update.message.reply_text("El analizador de senales no esta disponible.")
+            return
+
+        symbol = context.args[0].upper()
+        await update.message.reply_text(f"Analizando {symbol}...")
+
+        try:
+            # Determine timeframe based on symbol type
+            is_crypto = symbol.endswith('-USD')
+            is_europe = any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW'])
+            is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS'])
+
+            if is_crypto or is_europe or is_asia:
+                interval = '4h'
+                days = 45
+            else:
+                interval = '5m'
+                days = 5
+
+            # Fetch data and generate signal
+            fetcher = LiveMarketFetcher()
+            df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
+
+            if df.empty or len(df) < 100:
+                await update.message.reply_text(f"No hay suficientes datos para {symbol}")
+                return
+
+            scorer = UnifiedSignalScorer()
+            signal = scorer.generate_signal(df, symbol)
+
+            if not signal or signal.price == 0:
+                await update.message.reply_text(f"No se pudo analizar {symbol}")
+                return
+
+            # Calculate percentages
+            target_pct = ((signal.target / signal.price) - 1) * 100
+            stop_pct = ((signal.stop_loss / signal.price) - 1) * 100
+
+            # Extract component scores
+            trend_score = signal.components.get('trend', 0)
+            momentum_score = signal.components.get('momentum', 0)
+            volume_score = signal.components.get('volume', 0)
+            volatility_score = signal.components.get('volatility', 0)
+
+            # Determine trend direction from recommendation
+            macd_bullish = momentum_score > 0
+            trend_dir = "Alcista" if trend_score > 0 else "Bajista" if trend_score < 0 else "Neutral"
+
+            msg = f"""<b>Analisis: {symbol}</b>
+
+<b>Senal:</b> {signal.direction}
+<b>Score:</b> {signal.score:+.0f}/100
+<b>Calidad:</b> {signal.entry_quality}
+<b>Confianza:</b> {signal.confidence*100:.0f}%
+
+<b>Precio:</b> ${signal.price:.2f}
+<b>Target:</b> ${signal.target:.2f} ({target_pct:+.1f}%)
+<b>Stop:</b> ${signal.stop_loss:.2f} ({stop_pct:+.1f}%)
+<b>R:R:</b> {signal.risk_reward:.1f}x
+
+<b>Componentes:</b>
+<pre>
+  Trend:      {trend_score:+5.0f}  {trend_dir}
+  Momentum:   {momentum_score:+5.0f}  {'MACD+' if macd_bullish else 'MACD-'}
+  Volume:     {volume_score:+5.0f}
+  Volatility: {volatility_score:+5.0f}  {signal.volatility_regime}
+</pre>
+
+<b>Timeframe:</b> {interval.upper()}
+<b>Recomendacion:</b> {signal.recommendation[:80]}"""
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_analyze: {e}")
+            await update.message.reply_text(f"Error: {str(e)[:100]}")
+
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 triple portfolio status side-by-side."""
+        """Show V3 triple portfolio status with interactive buttons (C6)."""
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aún. Ejecuta: python paper_trader_v3.py")
+                await update.message.reply_text("V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py")
                 return
 
-            agg = state.get('aggressive', {})
-            con = state.get('conservative', {})
-            crazy = state.get('crazy', {})
-            shared = state.get('shared', {})
+            # Generate quick summary
+            msg = await self._format_status_summary(state)
 
-            # Fetch live prices for all positions
-            all_symbols = []
-            for pos in agg.get('position_details', []):
-                all_symbols.append(pos['symbol'])
-            for pos in con.get('position_details', []):
-                if pos['symbol'] not in all_symbols:
-                    all_symbols.append(pos['symbol'])
-            for pos in crazy.get('position_details', []):
-                if pos['symbol'] not in all_symbols:
-                    all_symbols.append(pos['symbol'])
-            live_prices = fetch_live_prices(all_symbols)
+            # Create inline keyboard (C6)
+            keyboard = [
+                [
+                    InlineKeyboardButton("Aggressive", callback_data="portfolio_aggressive"),
+                    InlineKeyboardButton("Conservative", callback_data="portfolio_conservative"),
+                ],
+                [
+                    InlineKeyboardButton("Crazy", callback_data="portfolio_crazy"),
+                    InlineKeyboardButton("Todas", callback_data="portfolio_all"),
+                ],
+                [
+                    InlineKeyboardButton("Posiciones", callback_data="positions"),
+                    InlineKeyboardButton("Trades", callback_data="trades"),
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
 
-            # Calculate unrealized P&L and commissions from open positions
-            def calc_open_positions(positions):
-                gross_pnl = 0.0
-                entry_fees = 0.0
-                for pos in positions:
-                    current = live_prices.get(pos['symbol'], pos['current_price'])
-                    entry = pos['entry_price']
-                    shares = pos['shares']
-                    entry_fees += pos.get('entry_commission', 0)
-                    if pos['direction'] == 'long':
-                        gross_pnl += (current - entry) * shares
-                    else:  # short
-                        gross_pnl += (entry - current) * shares
-                # Expected exit fees ≈ entry fees (same calculation)
-                expected_exit_fees = entry_fees
-                return gross_pnl, entry_fees, expected_exit_fees
-
-            # Calculate realized P&L and trade stats from closed trades
-            def calc_closed_trades(trades):
-                realized_pnl = 0.0  # NET (already has fees subtracted)
-                wins = []
-                losses = []
-                for t in trades:
-                    pnl = t.get('pnl', 0)
-                    realized_pnl += pnl
-                    if pnl > 0:
-                        wins.append(pnl)
-                    elif pnl < 0:
-                        losses.append(pnl)
-                avg_win = sum(wins) / len(wins) if wins else 0
-                avg_loss = sum(losses) / len(losses) if losses else 0
-                return realized_pnl, avg_win, avg_loss
-
-            # Calculate for each portfolio
-            agg_unrealized, agg_open_entry, agg_open_exit = calc_open_positions(agg.get('position_details', []))
-            con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
-            crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
-
-            agg_realized, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
-            con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
-            crazy_realized, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
-
-            # Use total_commissions from portfolio (source of truth)
-            # total_commissions = closed fees (entry+exit) + open entry fees
-            # So: closed_fees = total_commissions - open_entry_fees
-            agg_total_comm = agg.get('total_commissions', 0)
-            con_total_comm = con.get('total_commissions', 0)
-            crazy_total_comm = crazy.get('total_commissions', 0)
-
-            agg_closed_fees = max(0, agg_total_comm - agg_open_entry)
-            con_closed_fees = max(0, con_total_comm - con_open_entry)
-            crazy_closed_fees = max(0, crazy_total_comm - crazy_open_entry)
-
-            # Total fees = paid (total_commissions) + expected exit fees for open positions
-            agg_total_fees = agg_total_comm + agg_open_exit
-            con_total_fees = con_total_comm + con_open_exit
-            crazy_total_fees = crazy_total_comm + crazy_open_exit
-
-            # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
-            agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
-            con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
-            crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
-
-            # Cash from state
-            agg_cash = agg.get('cash', 10000)
-            con_cash = con.get('cash', 10000)
-            crazy_cash = crazy.get('cash', 10000)
-
-            # Equity
-            agg_equity = 10000 + agg_total
-            con_equity = 10000 + con_total
-            crazy_equity = 10000 + crazy_total
-
-            # Win/Loss strings
-            agg_wl = f"{agg.get('wins', 0)}/{agg.get('losses', 0)}"
-            con_wl = f"{con.get('wins', 0)}/{con.get('losses', 0)}"
-            crazy_wl = f"{crazy.get('wins', 0)}/{crazy.get('losses', 0)}"
-
-            # Helper for consistent money formatting (always 7 chars: $+1,234 or $  -123)
-            def fmt_money(val):
-                return f"${val:>+6,.0f}"
-
-            # Format comparison
-            msg = "<b>📊 V3 TRIPLE PORTFOLIO</b>\n\n"
-            msg += "<pre>"
-            msg += f"{'':10}{'AGG':>9}{'CON':>9}{'CRAZY':>9}\n"
-            msg += f"{'━'*37}\n"
-            msg += f"{'Equity':<10}{fmt_money(agg_equity):>9}{fmt_money(con_equity):>9}{fmt_money(crazy_equity):>9}\n"
-            msg += f"{'Cash':<10}{fmt_money(agg_cash):>9}{fmt_money(con_cash):>9}{fmt_money(crazy_cash):>9}\n"
-            msg += f"\n"
-            msg += f"{'Realized':<10}{fmt_money(agg_realized):>9}{fmt_money(con_realized):>9}{fmt_money(crazy_realized):>9}\n"
-            msg += f"{'Unrealized':<10}{fmt_money(agg_unrealized):>9}{fmt_money(con_unrealized):>9}{fmt_money(crazy_unrealized):>9}\n"
-            msg += f"{'Total':<10}{fmt_money(agg_total):>9}{fmt_money(con_total):>9}{fmt_money(crazy_total):>9}\n"
-            msg += f"\n"
-            msg += f"{'ClosedFee':<10}{fmt_money(-agg_closed_fees):>9}{fmt_money(-con_closed_fees):>9}{fmt_money(-crazy_closed_fees):>9}\n"
-            msg += f"{'OpenFee':<10}{fmt_money(-agg_open_entry):>9}{fmt_money(-con_open_entry):>9}{fmt_money(-crazy_open_entry):>9}\n"
-            msg += f"{'~ExitFee':<10}{fmt_money(-agg_open_exit):>9}{fmt_money(-con_open_exit):>9}{fmt_money(-crazy_open_exit):>9}\n"
-            msg += f"{'TotalFees':<10}{fmt_money(-agg_total_fees):>9}{fmt_money(-con_total_fees):>9}{fmt_money(-crazy_total_fees):>9}\n"
-            msg += f"\n"
-            msg += f"{'Positions':<10}{agg.get('open_positions', 0):>9}{con.get('open_positions', 0):>9}{crazy.get('open_positions', 0):>9}\n"
-            msg += f"{'Trades':<10}{agg.get('total_trades', 0):>9}{con.get('total_trades', 0):>9}{crazy.get('total_trades', 0):>9}\n"
-            msg += f"{'Win/Loss':<10}{agg_wl:>9}{con_wl:>9}{crazy_wl:>9}\n"
-            msg += f"{'Win Rate':<10}{agg.get('win_rate', 0):>8.0f}%{con.get('win_rate', 0):>8.0f}%{crazy.get('win_rate', 0):>8.0f}%\n"
-            msg += f"{'Avg Win':<10}{fmt_money(agg_avg_win):>9}{fmt_money(con_avg_win):>9}{fmt_money(crazy_avg_win):>9}\n"
-            msg += f"{'Avg Loss':<10}{fmt_money(agg_avg_loss):>9}{fmt_money(con_avg_loss):>9}{fmt_money(crazy_avg_loss):>9}\n"
-            msg += "</pre>"
-
-            # Winner
-            pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total)]
-            pnls.sort(key=lambda x: x[1], reverse=True)
-            winner = pnls[0]
-            if winner[1] > pnls[1][1]:
-                msg += f"🏆 {winner[0]}: ${winner[1]:+,.0f}"
-            else:
-                msg += "🤝 Tied!"
-
-            # Regime - SPY and Crypto
-            spy_regime = shared.get('regime', 'N/A')
-            crypto_regime = shared.get('crypto_regime', spy_regime)
-            msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
-
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, reply_markup=reply_markup, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_status: {e}")
-            await update.message.reply_text("Error al obtener status. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener status. Intentalo de nuevo.")
+
+    async def _format_status_summary(self, state: Dict) -> str:
+        """Format a quick status summary for the main status command."""
+        agg = state.get('aggressive', {})
+        con = state.get('conservative', {})
+        crazy = state.get('crazy', {})
+        shared = state.get('shared', {})
+
+        # Fetch live prices for all positions
+        all_symbols = []
+        for pos in agg.get('position_details', []):
+            all_symbols.append(pos['symbol'])
+        for pos in con.get('position_details', []):
+            if pos['symbol'] not in all_symbols:
+                all_symbols.append(pos['symbol'])
+        for pos in crazy.get('position_details', []):
+            if pos['symbol'] not in all_symbols:
+                all_symbols.append(pos['symbol'])
+        live_prices = fetch_live_prices(all_symbols)
+
+        # Calculate unrealized P&L and commissions from open positions
+        def calc_open_positions(positions):
+            gross_pnl = 0.0
+            entry_fees = 0.0
+            for pos in positions:
+                current = live_prices.get(pos['symbol'], pos['current_price'])
+                entry = pos['entry_price']
+                shares = pos['shares']
+                entry_fees += pos.get('entry_commission', 0)
+                if pos['direction'] == 'long':
+                    gross_pnl += (current - entry) * shares
+                else:  # short
+                    gross_pnl += (entry - current) * shares
+            # Expected exit fees ~ entry fees (same calculation)
+            expected_exit_fees = entry_fees
+            return gross_pnl, entry_fees, expected_exit_fees
+
+        # Calculate realized P&L from closed trades
+        def calc_closed_trades(trades):
+            realized_pnl = 0.0  # NET (already has fees subtracted)
+            for t in trades:
+                pnl = t.get('pnl', 0)
+                realized_pnl += pnl
+            return realized_pnl
+
+        # Calculate for each portfolio
+        agg_unrealized, agg_open_entry, agg_open_exit = calc_open_positions(agg.get('position_details', []))
+        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
+        crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
+
+        agg_realized = calc_closed_trades(agg.get('trades_history', []))
+        con_realized = calc_closed_trades(con.get('trades_history', []))
+        crazy_realized = calc_closed_trades(crazy.get('trades_history', []))
+
+        # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
+        agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
+        con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
+        crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
+
+        # Equity
+        agg_equity = 10000 + agg_total
+        con_equity = 10000 + con_total
+        crazy_equity = 10000 + crazy_total
+
+        # Helper for consistent money formatting
+        def fmt_money(val):
+            return f"${val:>+6,.0f}"
+
+        # Format comparison
+        msg = "<b>V3 TRIPLE PORTFOLIO</b>\n\n"
+        msg += "<pre>"
+        msg += f"{'':10}{'AGG':>9}{'CON':>9}{'CRAZY':>9}\n"
+        msg += f"{'='*37}\n"
+        msg += f"{'Equity':<10}{fmt_money(agg_equity):>9}{fmt_money(con_equity):>9}{fmt_money(crazy_equity):>9}\n"
+        msg += f"{'P&L':<10}{fmt_money(agg_total):>9}{fmt_money(con_total):>9}{fmt_money(crazy_total):>9}\n"
+        msg += f"{'Positions':<10}{agg.get('open_positions', 0):>9}{con.get('open_positions', 0):>9}{crazy.get('open_positions', 0):>9}\n"
+        msg += f"{'Win Rate':<10}{agg.get('win_rate', 0):>8.0f}%{con.get('win_rate', 0):>8.0f}%{crazy.get('win_rate', 0):>8.0f}%\n"
+        msg += "</pre>"
+
+        # Winner
+        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total)]
+        pnls.sort(key=lambda x: x[1], reverse=True)
+        winner = pnls[0]
+        if winner[1] > pnls[1][1]:
+            msg += f"\nLider: {winner[0]}: ${winner[1]:+,.0f}"
+        else:
+            msg += "\nEmpate!"
+
+        # Regime - SPY and Crypto
+        spy_regime = shared.get('regime', 'N/A')
+        crypto_regime = shared.get('crypto_regime', spy_regime)
+        msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
+
+        msg += "\n\n<i>Selecciona una opcion:</i>"
+
+        return msg
+
+    async def _format_portfolio_detail(self, portfolio_name: str) -> str:
+        """Format detailed view of a single portfolio."""
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        state = await async_read_json(v3_state_file)
+
+        if state is None:
+            return "V3 no ha iniciado aun"
+
+        portfolio = state.get(portfolio_name.lower(), {})
+        if not portfolio:
+            return f"Portfolio {portfolio_name} no encontrado"
+
+        positions = portfolio.get('position_details', [])
+        trades = portfolio.get('trades_history', [])
+
+        # Fetch live prices
+        all_symbols = [p['symbol'] for p in positions]
+        live_prices = fetch_live_prices(all_symbols)
+
+        # Calculate P&L
+        def calc_pnl(positions_list):
+            gross_pnl = 0.0
+            entry_fees = 0.0
+            for pos in positions_list:
+                current = live_prices.get(pos['symbol'], pos['current_price'])
+                entry = pos['entry_price']
+                shares = pos['shares']
+                entry_fees += pos.get('entry_commission', 0)
+                if pos['direction'] == 'long':
+                    gross_pnl += (current - entry) * shares
+                else:
+                    gross_pnl += (entry - current) * shares
+            return gross_pnl, entry_fees
+
+        unrealized, open_entry = calc_pnl(positions)
+        realized = sum(t.get('pnl', 0) for t in trades)
+        total_pnl = realized + unrealized - open_entry * 2  # entry + expected exit
+
+        equity = 10000 + total_pnl
+        cash = portfolio.get('cash', 10000)
+
+        # Win/Loss
+        wins = portfolio.get('wins', 0)
+        losses = portfolio.get('losses', 0)
+        win_rate = portfolio.get('win_rate', 0)
+
+        # Calculate averages
+        winning_trades = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) > 0]
+        losing_trades = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
+        avg_win = sum(winning_trades) / len(winning_trades) if winning_trades else 0
+        avg_loss = sum(losing_trades) / len(losing_trades) if losing_trades else 0
+
+        name_display = portfolio_name.upper()
+        emoji = "A" if portfolio_name == 'aggressive' else "C" if portfolio_name == 'conservative' else "Z"
+
+        msg = f"<b>{emoji} {name_display}</b>\n\n"
+        msg += "<pre>"
+        msg += f"Equity:     ${equity:>8,.0f}\n"
+        msg += f"Cash:       ${cash:>8,.0f}\n"
+        msg += f"Realized:   ${realized:>+8,.0f}\n"
+        msg += f"Unrealized: ${unrealized:>+8,.0f}\n"
+        msg += f"Total P&L:  ${total_pnl:>+8,.0f}\n"
+        msg += "\n"
+        msg += f"Positions:  {len(positions):>8}\n"
+        msg += f"Trades:     {portfolio.get('total_trades', 0):>8}\n"
+        msg += f"Win/Loss:   {wins}/{losses:>6}\n"
+        msg += f"Win Rate:   {win_rate:>7.0f}%\n"
+        msg += f"Avg Win:    ${avg_win:>+8,.0f}\n"
+        msg += f"Avg Loss:   ${avg_loss:>+8,.0f}\n"
+        msg += "</pre>"
+
+        # Show positions if any
+        if positions:
+            msg += "\n<b>Posiciones:</b>\n<pre>"
+            for pos in positions[:5]:
+                symbol = pos['symbol'][:8].ljust(8)
+                current = live_prices.get(pos['symbol'], pos['current_price'])
+                entry = pos['entry_price']
+                direction = pos['direction']
+                shares = pos['shares']
+                if direction == 'long':
+                    pnl = (current - entry) * shares
+                else:
+                    pnl = (entry - current) * shares
+                msg += f"  {symbol} ${pnl:>+6.0f}\n"
+            msg += "</pre>"
+
+        return msg
+
+    async def _format_all_portfolios(self) -> str:
+        """Format the full comparison view (original status format)."""
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        state = await async_read_json(v3_state_file)
+
+        if state is None:
+            return "V3 no ha iniciado aun"
+
+        agg = state.get('aggressive', {})
+        con = state.get('conservative', {})
+        crazy = state.get('crazy', {})
+        shared = state.get('shared', {})
+
+        # Fetch live prices for all positions
+        all_symbols = []
+        for pos in agg.get('position_details', []):
+            all_symbols.append(pos['symbol'])
+        for pos in con.get('position_details', []):
+            if pos['symbol'] not in all_symbols:
+                all_symbols.append(pos['symbol'])
+        for pos in crazy.get('position_details', []):
+            if pos['symbol'] not in all_symbols:
+                all_symbols.append(pos['symbol'])
+        live_prices = fetch_live_prices(all_symbols)
+
+        # Calculate unrealized P&L and commissions from open positions
+        def calc_open_positions(positions):
+            gross_pnl = 0.0
+            entry_fees = 0.0
+            for pos in positions:
+                current = live_prices.get(pos['symbol'], pos['current_price'])
+                entry = pos['entry_price']
+                shares = pos['shares']
+                entry_fees += pos.get('entry_commission', 0)
+                if pos['direction'] == 'long':
+                    gross_pnl += (current - entry) * shares
+                else:  # short
+                    gross_pnl += (entry - current) * shares
+            # Expected exit fees ~ entry fees (same calculation)
+            expected_exit_fees = entry_fees
+            return gross_pnl, entry_fees, expected_exit_fees
+
+        # Calculate realized P&L and trade stats from closed trades
+        def calc_closed_trades(trades):
+            realized_pnl = 0.0  # NET (already has fees subtracted)
+            wins = []
+            losses = []
+            for t in trades:
+                pnl = t.get('pnl', 0)
+                realized_pnl += pnl
+                if pnl > 0:
+                    wins.append(pnl)
+                elif pnl < 0:
+                    losses.append(pnl)
+            avg_win = sum(wins) / len(wins) if wins else 0
+            avg_loss = sum(losses) / len(losses) if losses else 0
+            return realized_pnl, avg_win, avg_loss
+
+        # Calculate for each portfolio
+        agg_unrealized, agg_open_entry, agg_open_exit = calc_open_positions(agg.get('position_details', []))
+        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
+        crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
+
+        agg_realized, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
+        con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
+        crazy_realized, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
+
+        # Use total_commissions from portfolio (source of truth)
+        agg_total_comm = agg.get('total_commissions', 0)
+        con_total_comm = con.get('total_commissions', 0)
+        crazy_total_comm = crazy.get('total_commissions', 0)
+
+        agg_closed_fees = max(0, agg_total_comm - agg_open_entry)
+        con_closed_fees = max(0, con_total_comm - con_open_entry)
+        crazy_closed_fees = max(0, crazy_total_comm - crazy_open_entry)
+
+        # Total fees = paid (total_commissions) + expected exit fees for open positions
+        agg_total_fees = agg_total_comm + agg_open_exit
+        con_total_fees = con_total_comm + con_open_exit
+        crazy_total_fees = crazy_total_comm + crazy_open_exit
+
+        # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
+        agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
+        con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
+        crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
+
+        # Cash from state
+        agg_cash = agg.get('cash', 10000)
+        con_cash = con.get('cash', 10000)
+        crazy_cash = crazy.get('cash', 10000)
+
+        # Equity
+        agg_equity = 10000 + agg_total
+        con_equity = 10000 + con_total
+        crazy_equity = 10000 + crazy_total
+
+        # Win/Loss strings
+        agg_wl = f"{agg.get('wins', 0)}/{agg.get('losses', 0)}"
+        con_wl = f"{con.get('wins', 0)}/{con.get('losses', 0)}"
+        crazy_wl = f"{crazy.get('wins', 0)}/{crazy.get('losses', 0)}"
+
+        # Helper for consistent money formatting
+        def fmt_money(val):
+            return f"${val:>+6,.0f}"
+
+        # Format comparison
+        msg = "<b>V3 TRIPLE PORTFOLIO</b>\n\n"
+        msg += "<pre>"
+        msg += f"{'':10}{'AGG':>9}{'CON':>9}{'CRAZY':>9}\n"
+        msg += f"{'='*37}\n"
+        msg += f"{'Equity':<10}{fmt_money(agg_equity):>9}{fmt_money(con_equity):>9}{fmt_money(crazy_equity):>9}\n"
+        msg += f"{'Cash':<10}{fmt_money(agg_cash):>9}{fmt_money(con_cash):>9}{fmt_money(crazy_cash):>9}\n"
+        msg += "\n"
+        msg += f"{'Realized':<10}{fmt_money(agg_realized):>9}{fmt_money(con_realized):>9}{fmt_money(crazy_realized):>9}\n"
+        msg += f"{'Unrealized':<10}{fmt_money(agg_unrealized):>9}{fmt_money(con_unrealized):>9}{fmt_money(crazy_unrealized):>9}\n"
+        msg += f"{'Total':<10}{fmt_money(agg_total):>9}{fmt_money(con_total):>9}{fmt_money(crazy_total):>9}\n"
+        msg += "\n"
+        msg += f"{'ClosedFee':<10}{fmt_money(-agg_closed_fees):>9}{fmt_money(-con_closed_fees):>9}{fmt_money(-crazy_closed_fees):>9}\n"
+        msg += f"{'OpenFee':<10}{fmt_money(-agg_open_entry):>9}{fmt_money(-con_open_entry):>9}{fmt_money(-crazy_open_entry):>9}\n"
+        msg += f"{'~ExitFee':<10}{fmt_money(-agg_open_exit):>9}{fmt_money(-con_open_exit):>9}{fmt_money(-crazy_open_exit):>9}\n"
+        msg += f"{'TotalFees':<10}{fmt_money(-agg_total_fees):>9}{fmt_money(-con_total_fees):>9}{fmt_money(-crazy_total_fees):>9}\n"
+        msg += "\n"
+        msg += f"{'Positions':<10}{agg.get('open_positions', 0):>9}{con.get('open_positions', 0):>9}{crazy.get('open_positions', 0):>9}\n"
+        msg += f"{'Trades':<10}{agg.get('total_trades', 0):>9}{con.get('total_trades', 0):>9}{crazy.get('total_trades', 0):>9}\n"
+        msg += f"{'Win/Loss':<10}{agg_wl:>9}{con_wl:>9}{crazy_wl:>9}\n"
+        msg += f"{'Win Rate':<10}{agg.get('win_rate', 0):>8.0f}%{con.get('win_rate', 0):>8.0f}%{crazy.get('win_rate', 0):>8.0f}%\n"
+        msg += f"{'Avg Win':<10}{fmt_money(agg_avg_win):>9}{fmt_money(con_avg_win):>9}{fmt_money(crazy_avg_win):>9}\n"
+        msg += f"{'Avg Loss':<10}{fmt_money(agg_avg_loss):>9}{fmt_money(con_avg_loss):>9}{fmt_money(crazy_avg_loss):>9}\n"
+        msg += "</pre>"
+
+        # Winner
+        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total)]
+        pnls.sort(key=lambda x: x[1], reverse=True)
+        winner = pnls[0]
+        if winner[1] > pnls[1][1]:
+            msg += f"Lider: {winner[0]}: ${winner[1]:+,.0f}"
+        else:
+            msg += "Empate!"
+
+        # Regime - SPY and Crypto
+        spy_regime = shared.get('regime', 'N/A')
+        crypto_regime = shared.get('crypto_regime', spy_regime)
+        msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
+
+        return msg
+
+    async def _format_positions_summary(self) -> str:
+        """Format positions summary for callback."""
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        state = await async_read_json(v3_state_file)
+
+        if state is None:
+            return "V3 no ha iniciado aun"
+
+        agg = state.get('aggressive', {})
+        con = state.get('conservative', {})
+        crazy = state.get('crazy', {})
+
+        agg_positions = agg.get('position_details', [])
+        con_positions = con.get('position_details', [])
+        crazy_positions = crazy.get('position_details', [])
+
+        if not agg_positions and not con_positions and not crazy_positions:
+            return "No hay posiciones abiertas"
+
+        # Fetch live prices
+        all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions]
+        live_prices = fetch_live_prices(list(set(all_symbols)))
+
+        def format_positions(positions: list, portfolio_name: str) -> str:
+            if not positions:
+                return f"<b>{portfolio_name}</b>: -\n"
+
+            total_pnl = 0.0
+            msg = ""
+            for pos in positions[:3]:  # Max 3 per portfolio
+                symbol = pos['symbol']
+                current = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
+                entry = pos['entry_price']
+                shares = pos['shares']
+                if pos['direction'] == 'long':
+                    pnl = (current - entry) * shares
+                else:
+                    pnl = (entry - current) * shares
+                total_pnl += pnl
+                msg += f"  {symbol[:8]:<8} ${pnl:>+6.0f}\n"
+
+            return f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n<pre>{msg}</pre>"
+
+        msg = "<b>POSICIONES</b>\n\n"
+        msg += format_positions(agg_positions, "AGG")
+        msg += format_positions(con_positions, "CON")
+        msg += format_positions(crazy_positions, "CRAZY")
+
+        return msg
+
+    async def _format_trades_summary(self) -> str:
+        """Format trades summary for callback."""
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        state = await async_read_json(v3_state_file)
+
+        if state is None:
+            return "V3 no ha iniciado aun"
+
+        agg = state.get('aggressive', {})
+        con = state.get('conservative', {})
+        crazy = state.get('crazy', {})
+
+        agg_trades = agg.get('trades_history', [])
+        con_trades = con.get('trades_history', [])
+        crazy_trades = crazy.get('trades_history', [])
+
+        if not agg_trades and not con_trades and not crazy_trades:
+            return "No hay trades en historial"
+
+        def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
+            total = portfolio_data.get('total_trades', 0)
+            wins = portfolio_data.get('wins', 0)
+            losses = portfolio_data.get('losses', 0)
+            wr = portfolio_data.get('win_rate', 0)
+            realized_pnl = sum(t.get('pnl', 0) for t in trades)
+            return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
+
+        def format_trades(trades: list, max_trades: int = 4) -> str:
+            if not trades:
+                return "  No trades yet\n"
+
+            msg = "<pre>"
+            for trade in trades[-max_trades:]:
+                pnl = trade.get('pnl', 0)
+                symbol = trade['symbol'][:8].ljust(8)
+                msg += f"  {symbol} ${pnl:>+5.0f}\n"
+            msg += "</pre>"
+            return msg
+
+        msg = "<b>TRADES</b>\n\n"
+        msg += format_summary(agg, "AGG", agg_trades)
+        msg += format_trades(agg_trades)
+        msg += format_summary(con, "CON", con_trades)
+        msg += format_trades(con_trades)
+        msg += format_summary(crazy, "CRAZY", crazy_trades)
+        msg += format_trades(crazy_trades)
+
+        return msg
+
+    async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Handle inline keyboard button clicks (C6)."""
+        query = update.callback_query
+        await query.answer()
+
+        data = query.data
+
+        try:
+            if data == "portfolio_aggressive":
+                msg = await self._format_portfolio_detail("aggressive")
+            elif data == "portfolio_conservative":
+                msg = await self._format_portfolio_detail("conservative")
+            elif data == "portfolio_crazy":
+                msg = await self._format_portfolio_detail("crazy")
+            elif data == "portfolio_all":
+                msg = await self._format_all_portfolios()
+            elif data == "positions":
+                msg = await self._format_positions_summary()
+            elif data == "trades":
+                msg = await self._format_trades_summary()
+            else:
+                msg = "Accion desconocida"
+
+            await query.edit_message_text(text=msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in button_callback: {e}")
+            await query.edit_message_text(text="Error al procesar la solicitud.")
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 positions for all portfolios."""
@@ -342,7 +833,7 @@ class TradingTelegramBot:
             state = await async_read_json(v3_state_file)
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aún")
+                await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
             agg = state.get('aggressive', {})
@@ -436,9 +927,7 @@ class TradingTelegramBot:
                     # Check if trailing stop guarantees profit
                     is_secured = False
                     if trailing_stop and at_breakeven:
-                        if direction == 'LONG' and trailing_stop > entry_price:
-                            is_secured = True
-                        elif direction == 'SHORT' and trailing_stop < entry_price:
+                        if direction == 'LONG' and trailing_stop > entry_price or direction == 'SHORT' and trailing_stop < entry_price:
                             is_secured = True
 
                     if is_secured:
@@ -451,8 +940,7 @@ class TradingTelegramBot:
                         losing.append(pos_data)
 
                 # Format header with total
-                pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
-                msg = f"<b>{portfolio_name} ({len(positions)})</b> {pnl_emoji}${total_pnl:+,.0f}\n"
+                msg = f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
 
                 def format_pos_line(p: dict, category: str = '') -> str:
                     sym = p['symbol'].ljust(10)
@@ -473,25 +961,25 @@ class TradingTelegramBot:
 
                 # Output by category (best to worst)
                 if secured:
-                    msg += "💰 <i>Asegurado (profit garantizado):</i>\n<pre>"
+                    msg += "<i>Asegurado (profit garantizado):</i>\n<pre>"
                     for p in secured:
                         msg += format_pos_line(p, 'secured')
                     msg += "</pre>"
 
                 if protected:
-                    msg += "🛡️ <i>Protegido (stop@entry):</i>\n<pre>"
+                    msg += "<i>Protegido (stop@entry):</i>\n<pre>"
                     for p in protected:
                         msg += format_pos_line(p, 'protected')
                     msg += "</pre>"
 
                 if winning:
-                    msg += "🟢 <i>Ganando:</i>\n<pre>"
+                    msg += "<i>Ganando:</i>\n<pre>"
                     for p in winning:
                         msg += format_pos_line(p, 'winning')
                     msg += "</pre>"
 
                 if losing:
-                    msg += "🔴 <i>Perdiendo:</i>\n<pre>"
+                    msg += "<i>Perdiendo:</i>\n<pre>"
                     for p in losing:
                         msg += format_pos_line(p, 'losing')
                     msg += "</pre>"
@@ -499,7 +987,7 @@ class TradingTelegramBot:
                 msg += "\n"
                 return msg
 
-            msg = "<b>📦 POSICIONES</b>\n\n"
+            msg = "<b>POSICIONES</b>\n\n"
             msg += format_positions(agg_positions, "AGGRESSIVE")
             msg += format_positions(con_positions, "CONSERVATIVE")
             msg += format_positions(crazy_positions, "CRAZY")
@@ -507,7 +995,7 @@ class TradingTelegramBot:
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_positions: {e}")
-            await update.message.reply_text("Error al obtener posiciones. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener posiciones. Intentalo de nuevo.")
 
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 trade history for all portfolios."""
@@ -516,7 +1004,7 @@ class TradingTelegramBot:
             state = await async_read_json(v3_state_file)
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aún")
+                await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
             agg = state.get('aggressive', {})
@@ -539,8 +1027,7 @@ class TradingTelegramBot:
                 # Calculate realized P&L from closed trades only
                 realized_pnl = sum(t.get('pnl', 0) for t in trades)
 
-                emoji = "🟢" if realized_pnl >= 0 else "🔴"
-                return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | {emoji}${realized_pnl:+,.0f}\n"
+                return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
 
             def format_trades(trades: list, max_trades: int = 8) -> str:
                 if not trades:
@@ -579,16 +1066,15 @@ class TradingTelegramBot:
                         except (ValueError, TypeError):
                             time_str = ""
 
-                    emoji = "🟢" if pnl >= 0 else "🔴"
                     symbol = trade['symbol'].ljust(10)
                     pnl_str = f"${pnl:+.0f}".rjust(5)
                     pct_str = f"{pnl_pct:+.1f}%".rjust(6)
 
-                    msg += f"{emoji}{symbol} {direction} {pnl_str} {pct_str} {exit_reason:<6} {time_str}\n"
+                    msg += f"{symbol} {direction} {pnl_str} {pct_str} {exit_reason:<6} {time_str}\n"
                 msg += "</pre>"
                 return msg
 
-            msg = "<b>📜 TRADES</b>\n\n"
+            msg = "<b>TRADES</b>\n\n"
             msg += format_summary(agg, "AGG", agg_trades)
             msg += format_trades(agg_trades)
             msg += "\n"
@@ -601,7 +1087,7 @@ class TradingTelegramBot:
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_trades: {e}")
-            await update.message.reply_text("Error al obtener trades. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener trades. Intentalo de nuevo.")
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 real-time scanned signals grouped by market."""
@@ -610,7 +1096,7 @@ class TradingTelegramBot:
             data = await async_read_json(signals_file)
 
             if data is None:
-                await update.message.reply_text("V3 no ha escaneado aún. Espera al próximo ciclo.")
+                await update.message.reply_text("V3 no ha escaneado aun. Espera al proximo ciclo.")
                 return
 
             signals = data.get('signals', [])
@@ -660,15 +1146,15 @@ class TradingTelegramBot:
                 symbol = s['symbol'].ljust(10)
                 sig = signal_type.ljust(12)
                 scr = f"{score:+.0f}".rjust(4)
-                flags = f"{'✅' if agg_ok else '❌'}A {'✅' if con_ok else '❌'}C {'✅' if crazy_ok else '❌'}Z"
+                flags = f"{'Y' if agg_ok else 'N'}A {'Y' if con_ok else 'N'}C {'Y' if crazy_ok else 'N'}Z"
 
                 return f"  {symbol} {sig} {scr}  {flags}\n"
 
-            msg = "<b>📡 SEÑALES REAL-TIME</b>\n\n"
+            msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>Regime:</b> {regime}\n\n"
 
             if not signals:
-                msg += "<i>No hay señales que cumplan criterios</i>"
+                msg += "<i>No hay senales que cumplan criterios</i>"
             else:
                 # Group signals by market
                 markets = {'us': [], 'crypto': [], 'europe': [], 'asia': []}
@@ -677,10 +1163,10 @@ class TradingTelegramBot:
                     markets[market].append(s)
 
                 market_headers = {
-                    'us': '🇺🇸 US',
-                    'crypto': '₿ CRYPTO',
-                    'europe': '🇪🇺 EUROPA',
-                    'asia': '🌏 ASIA'
+                    'us': 'US',
+                    'crypto': 'CRYPTO',
+                    'europe': 'EUROPA',
+                    'asia': 'ASIA'
                 }
 
                 for market_key in ['us', 'crypto', 'europe', 'asia']:
@@ -694,7 +1180,7 @@ class TradingTelegramBot:
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_signals: {e}")
-            await update.message.reply_text("Error al obtener señales. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener senales. Intentalo de nuevo.")
 
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Get current market regime (global + sectors)."""
@@ -702,7 +1188,7 @@ class TradingTelegramBot:
             # Check if regime detector is available
             if not REGIME_AVAILABLE:
                 await update.message.reply_text(
-                    "⚠️ Regime detector not available.\n"
+                    "Regime detector not available.\n"
                     "Install required dependencies or check logs for import errors."
                 )
                 return
@@ -716,13 +1202,13 @@ class TradingTelegramBot:
 
             def get_emoji(regime_val: str) -> str:
                 if regime_val == "BULL":
-                    return "🟢"
+                    return "BULL"
                 elif regime_val == "BEAR":
-                    return "🔴"
+                    return "BEAR"
                 else:
-                    return "🟡"
+                    return "SIDE"
 
-            msg = "<b>🌍 REGIME STATUS</b>\n\n"
+            msg = "<b>REGIME STATUS</b>\n\n"
             msg += f"<b>Global (SPY):</b> {global_regime}    VIX: {global_state.vix_level:.1f}\n\n"
 
             # Crypto (treated independently)
@@ -733,7 +1219,7 @@ class TradingTelegramBot:
                 msg += f"  {'BTC-USD':<16} {crypto_regime.value:<6} {emoji}\n"
             except Exception as e:
                 logger.debug(f"Error getting crypto regime: {e}")
-                msg += f"  {'BTC-USD':<16} {'N/A':<6} ⚪\n"
+                msg += f"  {'BTC-USD':<16} {'N/A':<6}\n"
             msg += "</pre>\n"
 
             # Sector proxies (separate from crypto)
@@ -752,15 +1238,15 @@ class TradingTelegramBot:
                     msg += f"  {name:<16} {regime.value:<6} {emoji}\n"
                 except Exception as e:
                     logger.debug(f"Error getting regime for {name}: {e}")
-                    msg += f"  {name:<16} {'N/A':<6} ⚪\n"
+                    msg += f"  {name:<16} {'N/A':<6}\n"
             msg += "</pre>\n"
 
-            msg += "<i>CON usa filtro de régimen sectorial</i>"
+            msg += "<i>CON usa filtro de regimen sectorial</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
-            await update.message.reply_text("Error al obtener régimen. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener regimen. Intentalo de nuevo.")
 
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show market calendar status for CONSERVATIVE portfolio."""
@@ -814,7 +1300,7 @@ class TradingTelegramBot:
                 if days_until == 0:
                     day_str = ""
                 elif days_until == 1:
-                    day_str = "mañana"
+                    day_str = "manana"
                 else:
                     day_str = open_dt.strftime("%a")
 
@@ -830,8 +1316,8 @@ class TradingTelegramBot:
                 return (open_munich.strftime("%H:%M"), countdown, day_str)
 
             # Header
-            msg = "<b>📅 CALENDAR (CON)</b>\n\n"
-            msg += f"🕐 {now_munich.strftime('%a %b %d, %H:%M')} Munich\n\n"
+            msg = "<b>CALENDAR (CON)</b>\n\n"
+            msg += f"{now_munich.strftime('%a %b %d, %H:%M')} Munich\n\n"
 
             # Markets info
             markets_info = [
@@ -857,17 +1343,17 @@ class TradingTelegramBot:
             msg += "<b>AHORA ABIERTO</b>\n"
             if open_markets:
                 for market in open_markets:
-                    msg += f"  🟢 {market}\n"
+                    msg += f"  [OPEN] {market}\n"
             else:
                 msg += "  <i>Ninguno</i>\n"
             msg += "\n"
 
             # Next opens
             if closed_markets:
-                msg += "<b>PRÓXIMAS APERTURAS</b>\n<pre>"
+                msg += "<b>PROXIMAS APERTURAS</b>\n<pre>"
                 for name, open_time, countdown, day_str in closed_markets:
                     day_info = f" {day_str}" if day_str else ""
-                    msg += f"  {name:<10} → {open_time}{day_info} ({countdown})\n"
+                    msg += f"  {name:<10} -> {open_time}{day_info} ({countdown})\n"
                 msg += "</pre>\n"
 
             # Events
@@ -875,47 +1361,186 @@ class TradingTelegramBot:
             events = []
 
             if cal.is_fomc_day():
-                events.append("🔴 FOMC - NO TRADING")
+                events.append("[FOMC] NO TRADING")
 
             if cal.is_cpi_day():
                 if now_et.hour < 10:
-                    events.append("⚠️ CPI 08:30 ET - esperar 10:00")
+                    events.append("[CPI] 08:30 ET - esperar 10:00")
                 else:
-                    events.append("✅ CPI publicado")
+                    events.append("[OK] CPI publicado")
 
             if cal.is_nfp_day():
                 if now_et.hour < 10:
-                    events.append("⚠️ NFP 08:30 ET - esperar 10:00")
+                    events.append("[NFP] 08:30 ET - esperar 10:00")
                 else:
-                    events.append("✅ NFP publicado")
+                    events.append("[OK] NFP publicado")
 
             # Upcoming FOMC
             for fomc in FOMC_DATES:
                 days_until = (fomc.date() - now_munich.date()).days
                 if 0 < days_until <= 7:
-                    events.append(f"📌 FOMC en {days_until} días ({fomc.strftime('%b %d')})")
+                    events.append(f"[FOMC] en {days_until} dias ({fomc.strftime('%b %d')})")
                     break
 
             if not events:
-                events.append("✅ Sin restricciones hoy")
+                events.append("[OK] Sin restricciones hoy")
 
             for event in events:
                 msg += f"  {event}\n"
 
             # Mode
             if cal.is_fomc_day():
-                mode = "🔴 BLOCKED"
+                mode = "[BLOCKED]"
             elif (cal.is_cpi_day() or cal.is_nfp_day()) and now_et.hour < 10:
-                mode = "🟡 RESTRICTED"
+                mode = "[RESTRICTED]"
             else:
-                mode = "🟢 NORMAL"
+                mode = "[NORMAL]"
 
             msg += f"\nMode: {mode}"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_calendar: {e}")
-            await update.message.reply_text("Error al obtener calendario. Inténtalo de nuevo.")
+            await update.message.reply_text("Error al obtener calendario. Intentalo de nuevo.")
+
+    async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show trade analytics: /analytics (E1)"""
+        try:
+            if not ANALYTICS_AVAILABLE:
+                await update.message.reply_text(
+                    "Trade analytics not available. Check import errors in logs."
+                )
+                return
+
+            analytics = TradeAnalytics(
+                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+            )
+            msg = analytics.format_analytics_report()
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_analytics: {e}")
+            await update.message.reply_text("Error al obtener analytics. Intentalo de nuevo.")
+
+    async def cmd_compare(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Compare portfolios: /compare (E3)"""
+        try:
+            if not ANALYTICS_AVAILABLE:
+                await update.message.reply_text(
+                    "Trade analytics not available. Check import errors in logs."
+                )
+                return
+
+            analytics = TradeAnalytics(
+                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+            )
+            msg = analytics.format_comparison_report()
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_compare: {e}")
+            await update.message.reply_text("Error al comparar portfolios. Intentalo de nuevo.")
+
+    async def check_drawdown_alerts(self, context: ContextTypes.DEFAULT_TYPE):
+        """Check for drawdown and alert if exceeded thresholds (E2).
+
+        Runs as a scheduled job every 15 minutes.
+        Alerts at 2%, 5%, and 10% drawdown thresholds.
+        """
+        try:
+            if not ANALYTICS_AVAILABLE:
+                return
+
+            analytics = TradeAnalytics(
+                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+            )
+            drawdown_status = analytics.get_drawdown_status()
+
+            thresholds = [2, 5, 10]  # Alert at 2%, 5%, 10% drawdown
+
+            for portfolio_name, status in drawdown_status.items():
+                drawdown_pct = status['drawdown_pct']
+
+                for threshold in thresholds:
+                    if drawdown_pct >= threshold:
+                        # Check if already alerted for this threshold today
+                        alert_key = f"drawdown_{portfolio_name}_{threshold}"
+                        today = datetime.now().strftime('%Y-%m-%d')
+                        last_alert = context.bot_data.get(alert_key)
+
+                        if last_alert != today:
+                            # Send alert
+                            equity = status['equity']
+                            emoji = "WARNING" if threshold < 10 else "CRITICAL"
+                            msg = (
+                                f"<b>{emoji} DRAWDOWN ALERT</b>\n\n"
+                                f"<b>{portfolio_name.upper()}</b>\n"
+                                f"Drawdown: -{drawdown_pct:.1f}%\n"
+                                f"Equity: ${equity:,.0f}\n"
+                                f"Threshold: {threshold}%\n"
+                            )
+
+                            if threshold >= 10:
+                                msg += "\n<i>Consider reducing position sizes or pausing trading.</i>"
+
+                            await context.bot.send_message(
+                                chat_id=self.chat_id,
+                                text=msg,
+                                parse_mode='HTML'
+                            )
+                            context.bot_data[alert_key] = today
+                            logger.warning(
+                                f"Drawdown alert sent: {portfolio_name} at {drawdown_pct:.1f}%"
+                            )
+                        break  # Only alert for highest exceeded threshold
+
+        except Exception as e:
+            logger.exception(f"Error in check_drawdown_alerts: {e}")
+
+    async def check_notifications(self, context: ContextTypes.DEFAULT_TYPE):
+        """Check for pending notifications and send them (C1).
+
+        Runs as a scheduled job every 30 seconds.
+        Reads from notification queue and sends formatted messages.
+        """
+        try:
+            pending = get_pending_notifications()
+            if not pending:
+                return
+
+            for notif in pending:
+                msg = format_notification_message(notif)
+                await context.bot.send_message(
+                    chat_id=self.chat_id,
+                    text=msg,
+                    parse_mode='HTML'
+                )
+                logger.info(f"Sent notification: {notif.get('type')} {notif.get('symbol')}")
+
+        except Exception as e:
+            logger.exception(f"Error in check_notifications: {e}")
+
+    async def send_daily_summary(self, context: ContextTypes.DEFAULT_TYPE):
+        """Send daily summary at 18:00 Munich time (C1).
+
+        Shows today's P&L, wins/losses for each portfolio.
+        """
+        try:
+            state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            summary = get_daily_summary_data(state_file)
+
+            if not summary:
+                logger.warning("Could not get daily summary data")
+                return
+
+            msg = format_daily_summary(summary)
+            await context.bot.send_message(
+                chat_id=self.chat_id,
+                text=msg,
+                parse_mode='HTML'
+            )
+            logger.info("Sent daily summary")
+
+        except Exception as e:
+            logger.exception(f"Error in send_daily_summary: {e}")
 
 
 def main():

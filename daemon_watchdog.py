@@ -305,6 +305,91 @@ class DaemonWatchdog:
                 if age > 120:  # Log if heartbeat is getting old
                     logger.debug(f"{name}: heartbeat {age:.0f}s old, status={status}")
 
+    def send_telegram_alert(self, message: str) -> bool:
+        """
+        Send alert via Telegram (F3 feature).
+
+        Args:
+            message: HTML-formatted alert message
+
+        Returns:
+            True if sent successfully, False otherwise
+        """
+        token = os.environ.get('TELEGRAM_BOT_TOKEN')
+        chat_id = os.environ.get('TELEGRAM_CHAT_ID')
+
+        if not token or not chat_id:
+            logger.debug("Telegram credentials not configured")
+            return False
+
+        try:
+            import requests
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            response = requests.post(url, json={
+                'chat_id': chat_id,
+                'text': message,
+                'parse_mode': 'HTML'
+            }, timeout=10)
+            response.raise_for_status()
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to send Telegram alert: {e}")
+            return False
+
+    def check_daemon_health(self) -> bool:
+        """
+        Check if daemons are healthy and alert if not (F3 feature).
+
+        Returns:
+            True if all daemons are healthy, False if issues found
+        """
+        issues = []
+
+        # Check heartbeat age for each daemon
+        for name in HEARTBEAT_FILES:
+            heartbeat_file = HEARTBEAT_FILES[name]
+            if not heartbeat_file.exists():
+                issues.append(f"{name}: heartbeat file missing")
+                continue
+
+            try:
+                with open(heartbeat_file, 'r') as f:
+                    data = json.load(f)
+
+                ts = datetime.fromisoformat(data.get('timestamp', ''))
+                age_minutes = (datetime.now() - ts).total_seconds() / 60
+
+                if age_minutes > 10:
+                    issues.append(f"{name} no responde (ultimo heartbeat: {age_minutes:.0f} min)")
+
+                # Check status
+                status = data.get('status', 'unknown')
+                if status == 'stopped':
+                    issues.append(f"{name} esta detenido")
+                elif status == 'paused':
+                    issues.append(f"{name} esta pausado (kill switch?)")
+
+            except json.JSONDecodeError:
+                issues.append(f"{name}: heartbeat file corrupto")
+            except Exception as e:
+                issues.append(f"{name}: error leyendo heartbeat - {e}")
+
+        # Check if processes are running
+        for name, config in DAEMONS.items():
+            if not self._is_process_running(name) and config['required']:
+                issues.append(f"{name}: proceso no esta corriendo")
+
+        if issues:
+            alert = "<b>ALERTA SISTEMA</b>\n\n"
+            for issue in issues:
+                alert += f"- {issue}\n"
+            alert += f"\nTimestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            self.send_telegram_alert(alert)
+            logger.warning(f"Health check found {len(issues)} issues")
+            return False
+
+        return True
+
     def get_status(self) -> Dict[str, dict]:
         """Get status of all daemons including heartbeat info."""
         status = {}
@@ -368,23 +453,39 @@ class DaemonWatchdog:
         print("\n" + "=" * 60)
 
     def run(self):
-        """Main watchdog loop."""
+        """Main watchdog loop with health checks (F3)."""
         logger.info("=" * 50)
         logger.info("DAEMON WATCHDOG STARTED")
         logger.info("=" * 50)
         logger.info(f"Monitoring {len(DAEMONS)} daemons")
         logger.info(f"Check interval: {CHECK_INTERVAL}s")
+        logger.info(f"Health check interval: 300s (5 min)")
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 50)
 
         # Initial start
         self.start_all()
 
+        # F3: Health check interval (every 5 minutes = 300 seconds)
+        HEALTH_CHECK_INTERVAL = 300
+        last_health_check = time.time()
+        check_count = 0
+
         # Monitoring loop
         while self.running:
             try:
                 time.sleep(CHECK_INTERVAL)
+                check_count += 1
                 self.check_and_restart()
+
+                # F3: Run health check every 5 minutes
+                if time.time() - last_health_check >= HEALTH_CHECK_INTERVAL:
+                    logger.info(f"Running health check #{check_count}...")
+                    healthy = self.check_daemon_health()
+                    if healthy:
+                        logger.info("Health check passed - all daemons healthy")
+                    last_health_check = time.time()
+
             except KeyboardInterrupt:
                 break
 

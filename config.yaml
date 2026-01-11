@@ -23,6 +23,18 @@ entry:
   crazy:
     min_quality: "FAIR"      # Anything except POOR
     min_score: 20
+  smart:
+    min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
+    min_score: 40
+
+# =============================================================================
+# SMART PORTFOLIO SETTINGS (Advanced Trading Features)
+# =============================================================================
+smart:
+  partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5%
+  momentum_bars: 3            # A2: Require N confirming bars
+  volume_multiplier: 1.5      # A3: Volume > N x average
+  max_hold_hours: 48          # A4: Exit after N hours if no target
 
 # =============================================================================
 # EXIT SETTINGS
