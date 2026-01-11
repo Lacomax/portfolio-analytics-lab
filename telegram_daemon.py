@@ -334,7 +334,7 @@ class TradingTelegramBot:
             await update.message.reply_text(f"Error: {str(e)[:100]}")
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 triple portfolio status with interactive buttons (C6)."""
+        """Show V3 quad portfolio status with full stats and navigation buttons."""
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -343,25 +343,20 @@ class TradingTelegramBot:
                 await update.message.reply_text("V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py")
                 return
 
-            # Generate quick summary
-            msg = await self._format_status_summary(state)
+            # Generate full status
+            msg = await self._format_full_status(state)
 
-            # Create inline keyboard (C6)
+            # Navigation buttons
             keyboard = [
                 [
-                    InlineKeyboardButton("Aggressive", callback_data="portfolio_aggressive"),
-                    InlineKeyboardButton("Conservative", callback_data="portfolio_conservative"),
-                ],
-                [
-                    InlineKeyboardButton("Crazy", callback_data="portfolio_crazy"),
-                    InlineKeyboardButton("Smart", callback_data="portfolio_smart"),
-                ],
-                [
-                    InlineKeyboardButton("Todas", callback_data="portfolio_all"),
-                ],
-                [
-                    InlineKeyboardButton("Posiciones", callback_data="positions"),
+                    InlineKeyboardButton("Signals", callback_data="nav_signals"),
                     InlineKeyboardButton("Trades", callback_data="trades"),
+                    InlineKeyboardButton("Regime", callback_data="nav_regime"),
+                ],
+                [
+                    InlineKeyboardButton("Compare", callback_data="nav_compare"),
+                    InlineKeyboardButton("Sectors", callback_data="nav_sectors"),
+                    InlineKeyboardButton("Analytics", callback_data="nav_analytics"),
                 ]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
@@ -474,6 +469,249 @@ class TradingTelegramBot:
         msg += "\n\n<i>Selecciona una opcion:</i>"
 
         return msg
+
+    async def _format_full_status(self, state: Dict) -> str:
+        """Format full status with all stats and open positions table."""
+        agg = state.get('aggressive', {})
+        con = state.get('conservative', {})
+        crazy = state.get('crazy', {})
+        smart = state.get('smart', {})
+        shared = state.get('shared', {})
+
+        # Collect all symbols from all portfolios
+        all_positions = {}  # symbol -> {portfolio: position}
+        for pname, pdata in [('AGG', agg), ('CON', con), ('CRZY', crazy), ('SMRT', smart)]:
+            for pos in pdata.get('position_details', []):
+                symbol = pos['symbol']
+                if symbol not in all_positions:
+                    all_positions[symbol] = {}
+                all_positions[symbol][pname] = pos
+
+        # Fetch live prices
+        all_symbols = list(all_positions.keys())
+        live_prices = fetch_live_prices(all_symbols) if all_symbols else {}
+
+        # Calculate unrealized P&L for each position
+        def calc_position_pnl(pos, live_price):
+            entry = pos['entry_price']
+            shares = pos['shares']
+            if pos['direction'] == 'long':
+                return (live_price - entry) * shares
+            else:
+                return (entry - live_price) * shares
+
+        # Calculate portfolio stats
+        def calc_portfolio_stats(pdata):
+            positions = pdata.get('position_details', [])
+            trades = pdata.get('trades_history', [])
+
+            # Unrealized P&L and fees from open positions
+            unrealized = 0.0
+            open_entry_fees = 0.0
+            for pos in positions:
+                price = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
+                unrealized += calc_position_pnl(pos, price)
+                open_entry_fees += pos.get('entry_commission', 0)
+            open_exit_fees = open_entry_fees  # Estimate exit fees same as entry
+
+            # Realized P&L from closed trades (already net of fees)
+            realized = sum(t.get('pnl', 0) for t in trades)
+
+            # Closed fees = total_commissions - open_entry_fees
+            total_comm = pdata.get('total_commissions', 0)
+            closed_fees = max(0, total_comm - open_entry_fees)
+
+            # Total P&L
+            total_pnl = realized + unrealized - open_entry_fees - open_exit_fees
+
+            # Win/Loss stats
+            wins = sum(1 for t in trades if t.get('pnl', 0) >= 0)
+            losses = len(trades) - wins
+            win_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) >= 0]
+            loss_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
+            avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
+            avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
+
+            return {
+                'equity': 10000 + total_pnl,
+                'cash': pdata.get('cash', 10000),
+                'realized': realized,
+                'unrealized': unrealized,
+                'total': total_pnl,
+                'closed_fees': closed_fees,
+                'open_entry_fees': open_entry_fees,
+                'open_exit_fees': open_exit_fees,
+                'total_fees': total_comm + open_exit_fees,
+                'positions': pdata.get('open_positions', 0),
+                'trades': len(trades),
+                'wins': wins,
+                'losses': losses,
+                'win_rate': (wins / len(trades) * 100) if trades else 0,
+                'avg_win': avg_win,
+                'avg_loss': avg_loss,
+            }
+
+        stats = {
+            'AGG': calc_portfolio_stats(agg),
+            'CON': calc_portfolio_stats(con),
+            'CRZY': calc_portfolio_stats(crazy),
+            'SMRT': calc_portfolio_stats(smart),
+        }
+
+        # Helper for money formatting
+        def fmt(val):
+            if abs(val) >= 1000:
+                return f"${val:>+6,.0f}"
+            return f"${val:>+6.0f}"
+
+        def fmt_small(val):
+            return f"${val:>+5.0f}"
+
+        # Build message
+        msg = "📊 <b>V3 QUAD PORTFOLIO</b>\n\n<pre>"
+        msg += f"{'':10}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}\n"
+        msg += "━" * 38 + "\n"
+
+        # Main stats
+        msg += f"{'Equity':<10}{fmt_small(stats['AGG']['equity'])}{fmt_small(stats['CON']['equity'])}{fmt_small(stats['CRZY']['equity'])}{fmt_small(stats['SMRT']['equity'])}\n"
+        msg += f"{'Cash':<10}{fmt_small(stats['AGG']['cash'])}{fmt_small(stats['CON']['cash'])}{fmt_small(stats['CRZY']['cash'])}{fmt_small(stats['SMRT']['cash'])}\n"
+        msg += "\n"
+        msg += f"{'Realized':<10}{fmt_small(stats['AGG']['realized'])}{fmt_small(stats['CON']['realized'])}{fmt_small(stats['CRZY']['realized'])}{fmt_small(stats['SMRT']['realized'])}\n"
+        msg += f"{'Unrealized':<10}{fmt_small(stats['AGG']['unrealized'])}{fmt_small(stats['CON']['unrealized'])}{fmt_small(stats['CRZY']['unrealized'])}{fmt_small(stats['SMRT']['unrealized'])}\n"
+        msg += f"{'Total':<10}{fmt_small(stats['AGG']['total'])}{fmt_small(stats['CON']['total'])}{fmt_small(stats['CRZY']['total'])}{fmt_small(stats['SMRT']['total'])}\n"
+        msg += "\n"
+        msg += f"{'ClosedFee':<10}{fmt_small(-stats['AGG']['closed_fees'])}{fmt_small(-stats['CON']['closed_fees'])}{fmt_small(-stats['CRZY']['closed_fees'])}{fmt_small(-stats['SMRT']['closed_fees'])}\n"
+        msg += f"{'OpenFee':<10}{fmt_small(-stats['AGG']['open_entry_fees'])}{fmt_small(-stats['CON']['open_entry_fees'])}{fmt_small(-stats['CRZY']['open_entry_fees'])}{fmt_small(-stats['SMRT']['open_entry_fees'])}\n"
+        msg += f"{'~ExitFee':<10}{fmt_small(-stats['AGG']['open_exit_fees'])}{fmt_small(-stats['CON']['open_exit_fees'])}{fmt_small(-stats['CRZY']['open_exit_fees'])}{fmt_small(-stats['SMRT']['open_exit_fees'])}\n"
+        msg += f"{'TotalFees':<10}{fmt_small(-stats['AGG']['total_fees'])}{fmt_small(-stats['CON']['total_fees'])}{fmt_small(-stats['CRZY']['total_fees'])}{fmt_small(-stats['SMRT']['total_fees'])}\n"
+        msg += "\n"
+        msg += f"{'Positions':<10}{stats['AGG']['positions']:>7}{stats['CON']['positions']:>7}{stats['CRZY']['positions']:>7}{stats['SMRT']['positions']:>7}\n"
+        msg += f"{'Trades':<10}{stats['AGG']['trades']:>7}{stats['CON']['trades']:>7}{stats['CRZY']['trades']:>7}{stats['SMRT']['trades']:>7}\n"
+        msg += f"{'Win/Loss':<10}{stats['AGG']['wins']}/{stats['AGG']['losses']:>5}{stats['CON']['wins']}/{stats['CON']['losses']:>5}{stats['CRZY']['wins']}/{stats['CRZY']['losses']:>5}{stats['SMRT']['wins']}/{stats['SMRT']['losses']:>5}\n"
+        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}%{stats['CON']['win_rate']:>6.0f}%{stats['CRZY']['win_rate']:>6.0f}%{stats['SMRT']['win_rate']:>6.0f}%\n"
+        msg += f"{'Avg Win':<10}{fmt_small(stats['AGG']['avg_win'])}{fmt_small(stats['CON']['avg_win'])}{fmt_small(stats['CRZY']['avg_win'])}{fmt_small(stats['SMRT']['avg_win'])}\n"
+        msg += f"{'Avg Loss':<10}{fmt_small(stats['AGG']['avg_loss'])}{fmt_small(stats['CON']['avg_loss'])}{fmt_small(stats['CRZY']['avg_loss'])}{fmt_small(stats['SMRT']['avg_loss'])}\n"
+
+        # Open positions table (if any)
+        if all_positions:
+            msg += "\n"
+            msg += f"{'':10}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}\n"
+            msg += "━" * 38 + "\n"
+            for symbol in sorted(all_positions.keys()):
+                pos_data = all_positions[symbol]
+                row = f"{symbol:<10}"
+                for pname in ['AGG', 'CON', 'CRZY', 'SMRT']:
+                    if pname in pos_data:
+                        pos = pos_data[pname]
+                        price = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
+                        pnl = calc_position_pnl(pos, price)
+                        row += f"{pnl:>+7.0f}"
+                    else:
+                        row += f"{'-':>7}"
+                msg += row + "\n"
+
+        msg += "</pre>\n"
+
+        # Leader and regime
+        totals = [(name, stats[name]['total']) for name in ['AGG', 'CON', 'CRZY', 'SMRT']]
+        totals.sort(key=lambda x: x[1], reverse=True)
+        winner = totals[0]
+        if winner[1] > totals[1][1]:
+            leader_str = f"🏆 {winner[0]}: ${winner[1]:+,.0f}"
+        else:
+            leader_str = "🏆 TIED"
+
+        spy_regime = shared.get('regime', 'N/A')
+        crypto_regime = shared.get('crypto_regime', spy_regime)
+        msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}"
+
+        return msg
+
+    async def _format_signals_nav(self) -> str:
+        """Format signals for navigation callback (reuses cmd_signals logic)."""
+        signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+        data = await async_read_json(signals_file)
+
+        if data is None:
+            return "V3 no ha escaneado aun. Espera al proximo ciclo."
+
+        signals = data.get('signals', [])
+        regime = data.get('regime', 'N/A')
+
+        if not signals:
+            return f"<b>SIGNALS</b>\n\nNo hay señales | Regime: {regime}"
+
+        # Simple format for callback (shorter than full cmd_signals)
+        msg = f"<b>SIGNALS</b> (Regime: {regime})\n\n<pre>"
+        for s in signals[:10]:  # Max 10
+            symbol = s['symbol'][:8].ljust(8)
+            score = s.get('score', 0)
+            quality = s.get('entry_quality', '')[:3]
+            msg += f"{symbol} {score:>+5.0f} {quality}\n"
+        msg += "</pre>"
+        return msg
+
+    async def _format_regime_nav(self) -> str:
+        """Format regime for navigation callback."""
+        if not REGIME_AVAILABLE:
+            return "Regime detector not available"
+
+        try:
+            detector = RegimeDetector()
+            regime, details = detector.detect_regime()
+
+            msg = f"<b>MARKET REGIME</b>\n\n"
+            msg += f"Global (SPY): <b>{regime}</b>\n"
+            msg += f"VIX: {details.get('vix', 'N/A')}\n"
+            msg += f"Trend: {details.get('trend', 'N/A')}\n"
+            msg += f"Breadth: {details.get('breadth', 'N/A')}"
+            return msg
+        except Exception as e:
+            return f"Error: {str(e)[:50]}"
+
+    async def _format_compare_nav(self) -> str:
+        """Format portfolio comparison for navigation callback."""
+        if not ANALYTICS_AVAILABLE:
+            return "Trade analytics not available"
+
+        try:
+            analytics = TradeAnalytics(
+                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+            )
+            return analytics.format_comparison_report()
+        except Exception as e:
+            return f"Error: {str(e)[:50]}"
+
+    async def _format_sectors_nav(self) -> str:
+        """Format sector ranking for navigation callback."""
+        try:
+            from src.regime.sector_ranking import get_sector_ranker
+            ranker = get_sector_ranker()
+            ranking = ranker.get_sector_ranking()
+
+            msg = "<b>SECTOR MOMENTUM</b>\n\n<pre>"
+            msg += f"{'Rank':<5}{'Sector':<18}{'Score':>8}\n"
+            msg += "─" * 31 + "\n"
+            for i, (sector, score) in enumerate(ranking[:10], 1):
+                trend = "↑" if score > 1 else ("↓" if score < -1 else "→")
+                msg += f"{i:<5}{sector:<18}{score:>+7.1f}%{trend}\n"
+            msg += "</pre>"
+            return msg
+        except Exception as e:
+            return f"Error: {str(e)[:50]}"
+
+    async def _format_analytics_nav(self) -> str:
+        """Format trade analytics for navigation callback."""
+        if not ANALYTICS_AVAILABLE:
+            return "Trade analytics not available"
+
+        try:
+            analytics = TradeAnalytics(
+                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+            )
+            return analytics.format_summary_report()
+        except Exception as e:
+            return f"Error: {str(e)[:50]}"
 
     async def _format_portfolio_detail(self, portfolio_name: str) -> str:
         """Format detailed view of a single portfolio."""
@@ -842,6 +1080,17 @@ class TradingTelegramBot:
                 msg = await self._format_positions_summary()
             elif data == "trades":
                 msg = await self._format_trades_summary()
+            # Navigation buttons from new status view
+            elif data == "nav_signals":
+                msg = await self._format_signals_nav()
+            elif data == "nav_regime":
+                msg = await self._format_regime_nav()
+            elif data == "nav_compare":
+                msg = await self._format_compare_nav()
+            elif data == "nav_sectors":
+                msg = await self._format_sectors_nav()
+            elif data == "nav_analytics":
+                msg = await self._format_analytics_nav()
             else:
                 msg = "Accion desconocida"
 
