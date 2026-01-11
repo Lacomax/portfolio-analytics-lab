@@ -186,9 +186,8 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("regime", self.cmd_regime))
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))  # C5
-        # Analytics commands (E1, E3)
+        # Analytics commands (E1)
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
-        app.add_handler(CommandHandler("compare", self.cmd_compare))
         # Aliases for backward compatibility
         app.add_handler(CommandHandler("statusv3", self.cmd_status))
         app.add_handler(CommandHandler("positionsv3", self.cmd_positions))
@@ -243,7 +242,7 @@ class TradingTelegramBot:
             "/calendar - Market calendar status (CON)\n"
             "/analyze SYMBOL - Analyze any symbol\n"
             "/analytics - Trade performance analytics\n"
-            "/compare - Portfolio comparison\n"
+            "/sectors - Sector momentum ranking\n"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -616,7 +615,7 @@ class TradingTelegramBot:
         msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}"
 
         # Available commands
-        msg += "\n\n<code>/signals /trades /regime /compare /sectors /analytics</code>"
+        msg += "\n\n<code>/signals /trades /regime /sectors /analytics</code>"
 
         return msg
 
@@ -659,19 +658,6 @@ class TradingTelegramBot:
             msg += f"Trend: {details.get('trend', 'N/A')}\n"
             msg += f"Breadth: {details.get('breadth', 'N/A')}"
             return msg
-        except Exception as e:
-            return f"Error: {str(e)[:50]}"
-
-    async def _format_compare_nav(self) -> str:
-        """Format portfolio comparison for navigation callback."""
-        if not ANALYTICS_AVAILABLE:
-            return "Trade analytics not available"
-
-        try:
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
-            )
-            return analytics.format_comparison_report()
         except Exception as e:
             return f"Error: {str(e)[:50]}"
 
@@ -1078,8 +1064,6 @@ class TradingTelegramBot:
                 msg = await self._format_signals_nav()
             elif data == "nav_regime":
                 msg = await self._format_regime_nav()
-            elif data == "nav_compare":
-                msg = await self._format_compare_nav()
             elif data == "nav_sectors":
                 msg = await self._format_sectors_nav()
             elif data == "nav_analytics":
@@ -1439,7 +1423,8 @@ class TradingTelegramBot:
                 symbol = s['symbol'].ljust(10)
                 sig = signal_type.ljust(12)
                 scr = f"{score:+.0f}".rjust(4)
-                flags = f"{'Y' if agg_ok else 'N'}A {'Y' if con_ok else 'N'}C {'Y' if crazy_ok else 'N'}Z {'Y' if smart_ok else 'N'}S"
+                # Use letter if OK, dash if not
+                flags = f"{'A' if agg_ok else '-'} {'C' if con_ok else '-'} {'Z' if crazy_ok else '-'} {'S' if smart_ok else '-'}"
 
                 return f"  {symbol} {sig} {scr}  {flags}\n"
 
@@ -1497,14 +1482,6 @@ class TradingTelegramBot:
             global_state = detector.get_full_regime()
             global_regime = global_state.trend_regime.value
 
-            def get_emoji(regime_val: str) -> str:
-                if regime_val == "BULL":
-                    return "BULL"
-                elif regime_val == "BEAR":
-                    return "BEAR"
-                else:
-                    return "SIDE"
-
             msg = "<b>REGIME STATUS</b>\n\n"
             msg += f"<b>Global (SPY):</b> {global_regime}    VIX: {global_state.vix_level:.1f}\n\n"
 
@@ -1512,11 +1489,10 @@ class TradingTelegramBot:
             msg += "<b>Crypto:</b>\n<pre>"
             try:
                 crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
-                emoji = get_emoji(crypto_regime.value)
-                msg += f"  {'BTC-USD':<16} {crypto_regime.value:<6} {emoji}\n"
+                msg += f"  {'BTC-USD':<16} {crypto_regime.value}\n"
             except Exception as e:
                 logger.debug(f"Error getting crypto regime: {e}")
-                msg += f"  {'BTC-USD':<16} {'N/A':<6}\n"
+                msg += f"  {'BTC-USD':<16} N/A\n"
             msg += "</pre>\n"
 
             # Sector proxies (separate from crypto)
@@ -1531,14 +1507,13 @@ class TradingTelegramBot:
             for proxy, name in sector_proxies:
                 try:
                     regime, _ = sector_detector.get_sector_regime(proxy)
-                    emoji = get_emoji(regime.value)
-                    msg += f"  {name:<16} {regime.value:<6} {emoji}\n"
+                    msg += f"  {name:<16} {regime.value}\n"
                 except Exception as e:
                     logger.debug(f"Error getting regime for {name}: {e}")
-                    msg += f"  {name:<16} {'N/A':<6}\n"
+                    msg += f"  {name:<16} N/A\n"
             msg += "</pre>\n"
 
-            msg += "<i>CON usa filtro de regimen sectorial</i>"
+            msg += "<i>CON/SMART usan filtro de regimen sectorial</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -1717,24 +1692,6 @@ class TradingTelegramBot:
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text("Error al obtener analytics. Intentalo de nuevo.")
-
-    async def cmd_compare(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Compare portfolios: /compare (E3)"""
-        try:
-            if not ANALYTICS_AVAILABLE:
-                await update.message.reply_text(
-                    "Trade analytics not available. Check import errors in logs."
-                )
-                return
-
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
-            )
-            msg = analytics.format_comparison_report()
-            await update.message.reply_text(msg, parse_mode='HTML')
-        except Exception as e:
-            logger.exception(f"Error in cmd_compare: {e}")
-            await update.message.reply_text("Error al comparar portfolios. Intentalo de nuevo.")
 
     async def check_drawdown_alerts(self, context: ContextTypes.DEFAULT_TYPE):
         """Check for drawdown and alert if exceeded thresholds (E2).

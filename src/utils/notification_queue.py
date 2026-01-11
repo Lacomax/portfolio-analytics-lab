@@ -256,7 +256,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
         if not state_file.exists():
             return None
 
-        with open(state_file, 'r', encoding='utf-8') as f:
+        with open(state_file, encoding='utf-8') as f:
             state = json.load(f)
 
         summary = {}
@@ -335,9 +335,9 @@ def format_daily_summary(summary: Dict) -> str:
             leader_pnl = today_pnl
             leader = names[pf_key]
 
-        # Format line
-        emoji = "" if today_pnl >= 0 else ""
-        msg += f"<b>{names[pf_key]}</b>: {'+' if today_pnl >= 0 else ''}${today_pnl:.2f} ({today_pnl_pct:+.2f}%)\n"
+        # Format line with emoji
+        pnl_emoji = "" if today_pnl >= 0 else ""
+        msg += f"{pnl_emoji} <b>{names[pf_key]}</b>: {'+' if today_pnl >= 0 else ''}${today_pnl:.2f} ({today_pnl_pct:+.2f}%)\n"
         msg += f"  {wins} wins | {losses} losses\n\n"
 
     # Add leader
