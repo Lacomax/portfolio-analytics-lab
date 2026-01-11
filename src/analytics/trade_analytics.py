@@ -266,7 +266,7 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         portfolios = {}
-        for name in ['aggressive', 'conservative', 'crazy']:
+        for name in ['aggressive', 'conservative', 'crazy', 'smart']:
             p = data.get(name, {})
             trades = p.get('trades_history', [])
             wins = sum(1 for t in trades if float(t.get('pnl', 0)) >= 0)
@@ -302,7 +302,7 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         result = {}
-        for name in ['aggressive', 'conservative', 'crazy']:
+        for name in ['aggressive', 'conservative', 'crazy', 'smart']:
             p = data.get(name, {})
             equity = float(p.get('equity', initial_capital))
             drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
@@ -447,6 +447,7 @@ class TradeAnalytics:
         agg = portfolios.get('aggressive', {})
         con = portfolios.get('conservative', {})
         crazy = portfolios.get('crazy', {})
+        smart = portfolios.get('smart', {})
 
         # Win rate comparison
         if con.get('win_rate', 0) > agg.get('win_rate', 0):
@@ -457,8 +458,17 @@ class TradeAnalytics:
             diff = agg['win_rate'] - crazy['win_rate']
             insights.append(f"  - Quality filters save {diff:.0f}% win rate vs CRAZY")
 
+        # SMART vs CONSERVATIVE comparison
+        if smart.get('win_rate', 0) > con.get('win_rate', 0):
+            diff = smart['win_rate'] - con['win_rate']
+            insights.append(f"  - SMART A2/A3 filters improve win rate by {diff:.0f}%")
+        elif con.get('win_rate', 0) > smart.get('win_rate', 0) and smart.get('trades', 0) > 0:
+            insights.append("  - SMART filters may be too strict")
+
         # P&L comparison
-        if con.get('pnl', 0) > agg.get('pnl', 0):
+        if smart.get('pnl', 0) > con.get('pnl', 0):
+            insights.append("  - SMART outperforming CONSERVATIVE")
+        elif con.get('pnl', 0) > agg.get('pnl', 0):
             insights.append("  - CONSERVATIVE outperforming AGGRESSIVE")
         elif agg.get('pnl', 0) > con.get('pnl', 0):
             insights.append("  - AGGRESSIVE taking more risk, higher potential")
@@ -468,7 +478,8 @@ class TradeAnalytics:
             insights.append("  - CRAZY losing more than winning - criteria too lax")
 
         # Drawdown
-        max_dd = max(agg.get('max_drawdown', 0), con.get('max_drawdown', 0), crazy.get('max_drawdown', 0))
+        max_dd = max(agg.get('max_drawdown', 0), con.get('max_drawdown', 0),
+                     crazy.get('max_drawdown', 0), smart.get('max_drawdown', 0))
         if max_dd > 5:
             insights.append(f"  - Max drawdown {max_dd:.1f}% - consider risk reduction")
 
