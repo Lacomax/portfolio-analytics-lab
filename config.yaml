@@ -33,7 +33,7 @@ entry:
 smart:
   partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5%
   momentum_bars: 3            # A2: Require N confirming bars
-  volume_multiplier: 1.5      # A3: Volume > N x average
+  volume_multiplier: 1.3      # A3: Volume > N x average (reduced from 1.5)
   max_hold_hours: 48          # A4: Exit after N hours if no target
 
 # =============================================================================
