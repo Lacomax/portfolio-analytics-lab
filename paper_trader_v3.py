@@ -119,6 +119,7 @@ INVERSE_ETFS = {'TZA', 'SOXS', 'LABD', 'SPXS', 'SDOW', 'TECS', 'FAZ', 'ERY', 'YA
 BULL_ETFS = {'LABU', 'SOXL', 'TQQQ', 'SPXL', 'UDOW', 'TECL', 'FAS', 'YINN'}
 LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
 
+# Quantum symbols - excluded from CONSERVATIVE (backtest: 49% WR with vs 64% without)
 QUANTUM_SYMBOLS = {'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT'}
 
 SECTOR_MAP = {
@@ -1230,7 +1231,10 @@ class PaperTraderV3:
                         logger.warning(f"Invalid score for {symbol}: {signal.score}")
                         continue
 
-                    # Calculate position size
+                    # Calculate position size (guard against invalid price)
+                    if signal.price <= 0:
+                        logger.warning(f"Invalid price for {symbol}: {signal.price}")
+                        continue
                     equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.crazy.get_equity())
                     max_position = equity * (MAX_POSITION_PCT / 100)
                     shares = max_position / signal.price

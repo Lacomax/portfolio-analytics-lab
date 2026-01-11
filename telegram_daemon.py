@@ -576,7 +576,7 @@ class TradingTelegramBot:
                         try:
                             et = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
                             time_str = et.strftime("%d/%m %H:%M")
-                        except:
+                        except (ValueError, TypeError):
                             time_str = ""
 
                     emoji = "🟢" if pnl >= 0 else "🔴"
