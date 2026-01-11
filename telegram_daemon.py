@@ -334,7 +334,7 @@ class TradingTelegramBot:
             await update.message.reply_text(f"Error: {str(e)[:100]}")
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 quad portfolio status with full stats and navigation buttons."""
+        """Show V3 quad portfolio status with full stats."""
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -346,22 +346,7 @@ class TradingTelegramBot:
             # Generate full status
             msg = await self._format_full_status(state)
 
-            # Navigation buttons
-            keyboard = [
-                [
-                    InlineKeyboardButton("Signals", callback_data="nav_signals"),
-                    InlineKeyboardButton("Trades", callback_data="trades"),
-                    InlineKeyboardButton("Regime", callback_data="nav_regime"),
-                ],
-                [
-                    InlineKeyboardButton("Compare", callback_data="nav_compare"),
-                    InlineKeyboardButton("Sectors", callback_data="nav_sectors"),
-                    InlineKeyboardButton("Analytics", callback_data="nav_analytics"),
-                ]
-            ]
-            reply_markup = InlineKeyboardMarkup(keyboard)
-
-            await update.message.reply_text(msg, reply_markup=reply_markup, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_status: {e}")
             await update.message.reply_text("Error al obtener status. Intentalo de nuevo.")
@@ -624,6 +609,9 @@ class TradingTelegramBot:
         spy_regime = shared.get('regime', 'N/A')
         crypto_regime = shared.get('crypto_regime', spy_regime)
         msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}"
+
+        # Available commands
+        msg += "\n\n<code>/signals /trades /regime /compare /sectors /analytics</code>"
 
         return msg
 
