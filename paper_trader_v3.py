@@ -1621,14 +1621,17 @@ class PaperTraderV3:
             by_timeframe.setdefault(tf, []).append(symbol)
 
         for timeframe, symbols in by_timeframe.items():
-            # Check market hours for non-crypto
-            if timeframe != '4h':  # Non-crypto
-                if not self._is_us_market_open():
-                    continue
-
-            period = "60d" if timeframe == '4h' else "5d"
+            # Set data period based on timeframe
+            period = "60d" if timeframe in ['4h', '1h'] else "5d"
 
             for symbol in symbols:
+                # Check market hours per symbol
+                # - Crypto (4h): Always scan (24/7)
+                # - US stocks (5m): Check US market hours
+                # - Asia/Europe (1h/4h): Check their specific market hours
+                if not self._is_crypto(symbol):
+                    if not self.calendar.is_market_open(symbol):
+                        continue  # Skip symbols with closed markets
                 try:
                     df = self._fetch_data(symbol, period=period, interval=timeframe)
                     if df is None or len(df) < 50:
