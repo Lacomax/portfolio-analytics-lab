@@ -86,7 +86,7 @@ class LiveMarketFetcher:
         # Check cache
         if cache_key in self._data_cache:
             cached_time, cached_data = self._data_cache[cache_key]
-            if (datetime.now() - cached_time).seconds < self.cache_seconds:
+            if (datetime.now() - cached_time).total_seconds() < self.cache_seconds:
                 return cached_data.copy()
 
         try:
@@ -161,7 +161,7 @@ class LiveMarketFetcher:
         # Check cache
         if symbol in self._quote_cache:
             cached_time, cached_quote = self._quote_cache[symbol]
-            if (datetime.now() - cached_time).seconds < self.cache_seconds:
+            if (datetime.now() - cached_time).total_seconds() < self.cache_seconds:
                 return cached_quote
 
         try:

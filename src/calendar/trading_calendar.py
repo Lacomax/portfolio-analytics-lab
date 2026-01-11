@@ -344,14 +344,19 @@ class TradingCalendar:
             if market_hours.lunch_start <= t < market_hours.lunch_end:
                 return True, f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')})"
 
-        # Last 15 min
-        close_start = time(close_time.hour, close_time.minute - 15) if close_time.minute >= 15 else time(close_time.hour - 1, close_time.minute + 45)
+        # Last 15 min (handle hour underflow)
+        if close_time.minute >= 15:
+            close_start = time(close_time.hour, close_time.minute - 15)
+        else:
+            close_start_hour = (close_time.hour - 1) % 24  # Handle underflow
+            close_start = time(close_start_hour, close_time.minute + 45)
         if close_start <= t < close_time:
             return True, f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')})"
 
         # Friday afternoon (last 2 hours) - weekend risk
         if weekday == 4:
-            friday_cutoff = time(close_time.hour - 2, close_time.minute)
+            friday_cutoff_hour = (close_time.hour - 2) % 24  # Handle underflow
+            friday_cutoff = time(friday_cutoff_hour, close_time.minute)
             if t >= friday_cutoff:
                 return True, "Friday afternoon - weekend risk"
 
@@ -515,9 +520,9 @@ class TradingCalendar:
                 open_time = market_hours.open_time
                 close_time = market_hours.close_time
 
-                # After opening volatility (handle minute overflow)
+                # After opening volatility (handle minute and hour overflow)
                 open_end_min = open_time.minute + 30
-                open_end_hour = open_time.hour + (open_end_min // 60)
+                open_end_hour = (open_time.hour + (open_end_min // 60)) % 24  # Handle hour overflow
                 open_end_min = open_end_min % 60
                 if open_time <= t < time(open_end_hour, open_end_min):
                     next_safe = now_local.replace(hour=open_end_hour, minute=open_end_min, second=0)

@@ -1,0 +1,650 @@
+{
+  "metadata": {
+    "created": "2026-01-08",
+    "purpose": "Crypto symbols for validation",
+    "data_source": "yfinance",
+    "interval": "4H",
+    "note": "24/7 trading - considerar F&G + Funding Rate que ya tienes"
+  },
+
+  "already_validated": {
+    "description": "Símbolos YA validados en tu proyecto",
+    "symbols": [
+      "BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD",
+      "XRP-USD", "ADA-USD", "AVAX-USD", "LINK-USD",
+      "DOT-USD", "MATIC-USD", "ATOM-USD", "UNI-USD",
+      "LTC-USD", "BCH-USD", "NEAR-USD", "FTM-USD"
+    ],
+    "count": 16
+  },
+
+  "layer_1": {
+    "description": "Blockchains principales (competidores de ETH)",
+    "candidates": [
+      {
+        "symbol": "BTC-USD",
+        "name": "Bitcoin",
+        "validated": true,
+        "notes": "Rey, domina el mercado"
+      },
+      {
+        "symbol": "ETH-USD",
+        "name": "Ethereum",
+        "validated": true,
+        "notes": "Smart contracts líder"
+      },
+      {
+        "symbol": "SOL-USD",
+        "name": "Solana",
+        "validated": true,
+        "notes": "Alta velocidad, volátil"
+      },
+      {
+        "symbol": "ADA-USD",
+        "name": "Cardano",
+        "validated": true,
+        "notes": "Peer-reviewed"
+      },
+      {
+        "symbol": "AVAX-USD",
+        "name": "Avalanche",
+        "validated": true,
+        "notes": "Subnets"
+      },
+      {
+        "symbol": "DOT-USD",
+        "name": "Polkadot",
+        "validated": true,
+        "notes": "Parachains"
+      },
+      {
+        "symbol": "ATOM-USD",
+        "name": "Cosmos",
+        "validated": true,
+        "notes": "IBC interoperability"
+      },
+      {
+        "symbol": "NEAR-USD",
+        "name": "NEAR Protocol",
+        "validated": true,
+        "notes": "Sharding"
+      },
+      {
+        "symbol": "FTM-USD",
+        "name": "Fantom",
+        "validated": true,
+        "notes": "DAG-based"
+      },
+      {
+        "symbol": "SUI-USD",
+        "name": "Sui",
+        "validated": false,
+        "notes": "Move language, nuevo"
+      },
+      {
+        "symbol": "APT-USD",
+        "name": "Aptos",
+        "validated": false,
+        "notes": "Ex-Meta, Move language"
+      },
+      {
+        "symbol": "SEI-USD",
+        "name": "Sei",
+        "validated": false,
+        "notes": "Trading-focused L1"
+      },
+      {
+        "symbol": "INJ-USD",
+        "name": "Injective",
+        "validated": false,
+        "notes": "DeFi-focused L1"
+      },
+      {
+        "symbol": "TIA-USD",
+        "name": "Celestia",
+        "validated": false,
+        "notes": "Modular blockchain, DA layer"
+      },
+      {
+        "symbol": "ALGO-USD",
+        "name": "Algorand",
+        "validated": false,
+        "notes": "Pure PoS"
+      },
+      {
+        "symbol": "HBAR-USD",
+        "name": "Hedera",
+        "validated": false,
+        "notes": "Hashgraph, enterprise"
+      },
+      {
+        "symbol": "ICP-USD",
+        "name": "Internet Computer",
+        "validated": false,
+        "notes": "Web3 compute"
+      },
+      {
+        "symbol": "XLM-USD",
+        "name": "Stellar",
+        "validated": false,
+        "notes": "Payments, stablecoins"
+      },
+      {
+        "symbol": "EOS-USD",
+        "name": "EOS",
+        "validated": false,
+        "notes": "DPoS, menos relevante"
+      },
+      {
+        "symbol": "XTZ-USD",
+        "name": "Tezos",
+        "validated": false,
+        "notes": "Self-amending"
+      }
+    ]
+  },
+
+  "layer_2": {
+    "description": "Scaling solutions para ETH",
+    "candidates": [
+      {
+        "symbol": "MATIC-USD",
+        "name": "Polygon",
+        "validated": true,
+        "notes": "L2 más usado"
+      },
+      {
+        "symbol": "OP-USD",
+        "name": "Optimism",
+        "validated": false,
+        "notes": "Optimistic rollup"
+      },
+      {
+        "symbol": "ARB-USD",
+        "name": "Arbitrum",
+        "validated": false,
+        "notes": "Optimistic rollup, más TVL"
+      },
+      {
+        "symbol": "IMX-USD",
+        "name": "Immutable X",
+        "validated": false,
+        "notes": "Gaming L2"
+      },
+      {
+        "symbol": "LRC-USD",
+        "name": "Loopring",
+        "validated": false,
+        "notes": "ZK rollup"
+      },
+      {
+        "symbol": "STRK-USD",
+        "name": "Starknet",
+        "validated": false,
+        "notes": "ZK rollup, nuevo"
+      },
+      {
+        "symbol": "METIS-USD",
+        "name": "Metis",
+        "validated": false,
+        "notes": "Optimistic rollup"
+      }
+    ]
+  },
+
+  "defi": {
+    "description": "DeFi tokens - exchanges, lending, derivatives",
+    "candidates": [
+      {
+        "symbol": "UNI-USD",
+        "name": "Uniswap",
+        "validated": true,
+        "notes": "DEX líder"
+      },
+      {
+        "symbol": "LINK-USD",
+        "name": "Chainlink",
+        "validated": true,
+        "notes": "Oracles, muy importante"
+      },
+      {
+        "symbol": "AAVE-USD",
+        "name": "Aave",
+        "validated": false,
+        "notes": "Lending protocol"
+      },
+      {
+        "symbol": "MKR-USD",
+        "name": "Maker",
+        "validated": false,
+        "notes": "DAI stablecoin"
+      },
+      {
+        "symbol": "CRV-USD",
+        "name": "Curve",
+        "validated": false,
+        "notes": "Stablecoin DEX"
+      },
+      {
+        "symbol": "SNX-USD",
+        "name": "Synthetix",
+        "validated": false,
+        "notes": "Synthetic assets"
+      },
+      {
+        "symbol": "COMP-USD",
+        "name": "Compound",
+        "validated": false,
+        "notes": "Lending"
+      },
+      {
+        "symbol": "SUSHI-USD",
+        "name": "SushiSwap",
+        "validated": false,
+        "notes": "DEX"
+      },
+      {
+        "symbol": "1INCH-USD",
+        "name": "1inch",
+        "validated": false,
+        "notes": "DEX aggregator"
+      },
+      {
+        "symbol": "LDO-USD",
+        "name": "Lido DAO",
+        "validated": false,
+        "notes": "Liquid staking ETH"
+      },
+      {
+        "symbol": "RPL-USD",
+        "name": "Rocket Pool",
+        "validated": false,
+        "notes": "Decentralized staking"
+      },
+      {
+        "symbol": "GMX-USD",
+        "name": "GMX",
+        "validated": false,
+        "notes": "Perp DEX"
+      },
+      {
+        "symbol": "DYDX-USD",
+        "name": "dYdX",
+        "validated": false,
+        "notes": "Perp DEX"
+      },
+      {
+        "symbol": "JUP-USD",
+        "name": "Jupiter",
+        "validated": false,
+        "notes": "Solana DEX aggregator"
+      },
+      {
+        "symbol": "RAY-USD",
+        "name": "Raydium",
+        "validated": false,
+        "notes": "Solana AMM"
+      },
+      {
+        "symbol": "PENDLE-USD",
+        "name": "Pendle",
+        "validated": false,
+        "notes": "Yield trading"
+      }
+    ]
+  },
+
+  "ai_crypto": {
+    "description": "AI + Crypto narrativa - MUY volátiles",
+    "warning": "Altísima correlación entre ellos",
+    "candidates": [
+      {
+        "symbol": "FET-USD",
+        "name": "Fetch.ai",
+        "validated": false,
+        "notes": "AI agents"
+      },
+      {
+        "symbol": "AGIX-USD",
+        "name": "SingularityNET",
+        "validated": false,
+        "notes": "AI marketplace"
+      },
+      {
+        "symbol": "OCEAN-USD",
+        "name": "Ocean Protocol",
+        "validated": false,
+        "notes": "Data marketplace"
+      },
+      {
+        "symbol": "RNDR-USD",
+        "name": "Render",
+        "validated": false,
+        "notes": "GPU rendering"
+      },
+      {
+        "symbol": "TAO-USD",
+        "name": "Bittensor",
+        "validated": false,
+        "notes": "Decentralized AI"
+      },
+      {
+        "symbol": "ARKM-USD",
+        "name": "Arkham",
+        "validated": false,
+        "notes": "Blockchain intelligence"
+      },
+      {
+        "symbol": "WLD-USD",
+        "name": "Worldcoin",
+        "validated": false,
+        "notes": "Identity + AI (Sam Altman)"
+      },
+      {
+        "symbol": "AKT-USD",
+        "name": "Akash",
+        "validated": false,
+        "notes": "Decentralized cloud"
+      }
+    ],
+    "sector_limit": 2
+  },
+
+  "meme_coins": {
+    "description": "Meme coins - EXTREMA volatilidad",
+    "warning": "Pump & dump frecuente, solo con F&G favorable",
+    "candidates": [
+      {
+        "symbol": "DOGE-USD",
+        "name": "Dogecoin",
+        "validated": true,
+        "notes": "OG meme, Elon"
+      },
+      {
+        "symbol": "SHIB-USD",
+        "name": "Shiba Inu",
+        "validated": false,
+        "notes": "Doge killer"
+      },
+      {
+        "symbol": "PEPE-USD",
+        "name": "Pepe",
+        "validated": false,
+        "notes": "2023 meme king"
+      },
+      {
+        "symbol": "FLOKI-USD",
+        "name": "Floki",
+        "validated": false,
+        "notes": "Viking dog"
+      },
+      {
+        "symbol": "BONK-USD",
+        "name": "Bonk",
+        "validated": false,
+        "notes": "Solana meme"
+      },
+      {
+        "symbol": "WIF-USD",
+        "name": "Dogwifhat",
+        "validated": false,
+        "notes": "Solana meme 2024"
+      },
+      {
+        "symbol": "MEME-USD",
+        "name": "Memecoin",
+        "validated": false,
+        "notes": "9GAG meme"
+      }
+    ],
+    "sector_limit": 1,
+    "correlation_warning": "ALL pump/dump together"
+  },
+
+  "gaming_metaverse": {
+    "description": "Gaming y Metaverse tokens",
+    "candidates": [
+      {
+        "symbol": "AXS-USD",
+        "name": "Axie Infinity",
+        "validated": false,
+        "notes": "Play-to-earn OG"
+      },
+      {
+        "symbol": "SAND-USD",
+        "name": "The Sandbox",
+        "validated": false,
+        "notes": "Metaverse"
+      },
+      {
+        "symbol": "MANA-USD",
+        "name": "Decentraland",
+        "validated": false,
+        "notes": "Metaverse OG"
+      },
+      {
+        "symbol": "GALA-USD",
+        "name": "Gala Games",
+        "validated": false,
+        "notes": "Gaming platform"
+      },
+      {
+        "symbol": "ENJ-USD",
+        "name": "Enjin",
+        "validated": false,
+        "notes": "Gaming NFTs"
+      },
+      {
+        "symbol": "ILV-USD",
+        "name": "Illuvium",
+        "validated": false,
+        "notes": "AAA game"
+      },
+      {
+        "symbol": "RONIN-USD",
+        "name": "Ronin",
+        "validated": false,
+        "notes": "Axie sidechain"
+      },
+      {
+        "symbol": "PRIME-USD",
+        "name": "Echelon Prime",
+        "validated": false,
+        "notes": "Gaming ecosystem"
+      }
+    ],
+    "sector_limit": 2
+  },
+
+  "exchange_tokens": {
+    "description": "Tokens de exchanges centralizados",
+    "candidates": [
+      {
+        "symbol": "BNB-USD",
+        "name": "Binance Coin",
+        "validated": false,
+        "notes": "Largest CEX, muy líquido"
+      },
+      {
+        "symbol": "OKB-USD",
+        "name": "OKX Token",
+        "validated": false,
+        "notes": "OKX exchange"
+      },
+      {
+        "symbol": "LEO-USD",
+        "name": "UNUS SED LEO",
+        "validated": false,
+        "notes": "Bitfinex"
+      },
+      {
+        "symbol": "CRO-USD",
+        "name": "Cronos",
+        "validated": false,
+        "notes": "Crypto.com"
+      },
+      {
+        "symbol": "GT-USD",
+        "name": "Gate Token",
+        "validated": false,
+        "notes": "Gate.io"
+      }
+    ]
+  },
+
+  "privacy_coins": {
+    "description": "Privacy-focused - regulación pendiente",
+    "warning": "Riesgo regulatorio, delisting posible",
+    "candidates": [
+      {
+        "symbol": "XMR-USD",
+        "name": "Monero",
+        "validated": false,
+        "notes": "Privacy king, delistings"
+      },
+      {
+        "symbol": "ZEC-USD",
+        "name": "Zcash",
+        "validated": false,
+        "notes": "Optional privacy"
+      },
+      {
+        "symbol": "DASH-USD",
+        "name": "Dash",
+        "validated": false,
+        "notes": "PrivateSend"
+      }
+    ],
+    "recommendation": "Evitar - riesgo de delisting súbito"
+  },
+
+  "old_school": {
+    "description": "Cryptos antiguas pero con volumen",
+    "candidates": [
+      {
+        "symbol": "LTC-USD",
+        "name": "Litecoin",
+        "validated": true,
+        "notes": "Digital silver"
+      },
+      {
+        "symbol": "BCH-USD",
+        "name": "Bitcoin Cash",
+        "validated": true,
+        "notes": "BTC fork"
+      },
+      {
+        "symbol": "XRP-USD",
+        "name": "Ripple",
+        "validated": true,
+        "notes": "Banking, SEC case"
+      },
+      {
+        "symbol": "ETC-USD",
+        "name": "Ethereum Classic",
+        "validated": false,
+        "notes": "ETH fork, menos relevante"
+      },
+      {
+        "symbol": "TRX-USD",
+        "name": "TRON",
+        "validated": false,
+        "notes": "Justin Sun, stablecoins"
+      }
+    ]
+  },
+
+  "stablecoins_related": {
+    "description": "NO para trading directo, pero útil para funding rate",
+    "symbols": ["USDT", "USDC", "DAI", "FRAX", "LUSD"],
+    "note": "Monitorear depeg events como señal de pánico"
+  },
+
+  "recommended_validation_batches": {
+    "batch_1_high_priority": {
+      "description": "Alta liquidez, narrativa fuerte 2024-2025",
+      "symbols": [
+        "SUI-USD", "APT-USD", "SEI-USD", "INJ-USD",
+        "OP-USD", "ARB-USD", "TIA-USD"
+      ],
+      "command": "python validation/walk_forward_validate.py SUI-USD APT-USD SEI-USD INJ-USD OP-USD ARB-USD TIA-USD --interval 4h --save"
+    },
+    "batch_2_defi": {
+      "description": "DeFi blue chips",
+      "symbols": [
+        "AAVE-USD", "MKR-USD", "LDO-USD", "GMX-USD",
+        "DYDX-USD", "JUP-USD", "PENDLE-USD"
+      ],
+      "command": "python validation/walk_forward_validate.py AAVE-USD MKR-USD LDO-USD GMX-USD DYDX-USD JUP-USD PENDLE-USD --interval 4h --save"
+    },
+    "batch_3_ai": {
+      "description": "AI narrative - muy correlacionados",
+      "symbols": [
+        "FET-USD", "RNDR-USD", "TAO-USD", "WLD-USD", "AGIX-USD"
+      ],
+      "command": "python validation/walk_forward_validate.py FET-USD RNDR-USD TAO-USD WLD-USD AGIX-USD --interval 4h --save"
+    },
+    "batch_4_meme": {
+      "description": "Meme coins - solo si F&G neutral/greed",
+      "symbols": [
+        "SHIB-USD", "PEPE-USD", "BONK-USD", "WIF-USD"
+      ],
+      "command": "python validation/walk_forward_validate.py SHIB-USD PEPE-USD BONK-USD WIF-USD --interval 4h --save"
+    },
+    "batch_5_gaming": {
+      "description": "Gaming/Metaverse",
+      "symbols": [
+        "AXS-USD", "GALA-USD", "IMX-USD", "RONIN-USD"
+      ],
+      "command": "python validation/walk_forward_validate.py AXS-USD GALA-USD IMX-USD RONIN-USD --interval 4h --save"
+    },
+    "batch_6_bnb": {
+      "description": "BNB solo (muy líquido)",
+      "symbols": ["BNB-USD"],
+      "command": "python validation/walk_forward_validate.py BNB-USD --interval 4h --save"
+    }
+  },
+
+  "sector_limits": {
+    "l1_alts": {"max": 4, "reason": "Todos compiten, alta correlación"},
+    "l2": {"max": 2, "reason": "Siguen ETH"},
+    "defi": {"max": 3, "reason": "Siguen TVL general"},
+    "ai": {"max": 2, "reason": "EXTREMA correlación"},
+    "meme": {"max": 1, "reason": "Pump/dump juntos"},
+    "gaming": {"max": 2, "reason": "Narrativa específica"}
+  },
+
+  "correlation_matrix": {
+    "note": "Correlaciones aproximadas para diversificación",
+    "btc_dominance": {
+      "high_correlation": ["ETH-USD", "LTC-USD", "BCH-USD"],
+      "medium_correlation": ["SOL-USD", "AVAX-USD", "DOT-USD"],
+      "low_correlation": ["DOGE-USD (Elon tweets)", "meme coins"]
+    },
+    "eth_correlation": {
+      "very_high": ["MATIC-USD", "OP-USD", "ARB-USD", "LDO-USD"],
+      "high": ["UNI-USD", "AAVE-USD", "LINK-USD"],
+      "medium": ["SOL-USD", "AVAX-USD"]
+    },
+    "narrative_clusters": {
+      "ai": ["FET-USD", "RNDR-USD", "TAO-USD", "AGIX-USD", "WLD-USD"],
+      "meme": ["DOGE-USD", "SHIB-USD", "PEPE-USD", "BONK-USD", "WIF-USD"],
+      "gaming": ["AXS-USD", "SAND-USD", "GALA-USD", "IMX-USD"],
+      "solana_eco": ["SOL-USD", "JUP-USD", "RAY-USD", "BONK-USD", "WIF-USD"]
+    }
+  },
+
+  "timing_considerations": {
+    "best_volatility": "Weekends often lower volume, weekdays better",
+    "news_events": "BTC halving, ETH upgrades, FOMC = high vol",
+    "asian_hours": "00:00-08:00 CET often lower liquidity",
+    "us_hours": "14:00-22:00 CET highest volume"
+  },
+
+  "summary": {
+    "ya_validados": 16,
+    "nuevos_candidatos": 60,
+    "total_potencial": 76,
+    "recomendacion": "Empezar con batch_1 (L1 nuevos + L2) por liquidez y relevancia"
+  }
+}

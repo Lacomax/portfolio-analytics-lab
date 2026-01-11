@@ -317,10 +317,9 @@ class SignalAggregator:
         agreeing = [s for s in signals if np.sign(s.signal) == direction]
         agreement = len(agreeing) / len(signals) if signals else 0
 
-        # Average confidence weighted by contribution
+        # Average confidence of agreeing signals (capped at 1.0)
         if agreeing:
-            conf_weights = [self.strategy_weights.get(s.strategy_name, 1.0) * s.confidence for s in agreeing]
-            avg_confidence = np.mean(conf_weights)
+            avg_confidence = min(np.mean([s.confidence for s in agreeing]), 1.0)
         else:
             avg_confidence = 0
 

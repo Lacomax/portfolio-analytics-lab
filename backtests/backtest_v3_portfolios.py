@@ -294,11 +294,11 @@ class V3Backtester:
         if price < position.lowest_price:
             position.lowest_price = price
 
-        # Calculate P&L %
+        # Calculate P&L % (guard against division by zero)
         if position.direction == 'long':
-            pnl_pct = ((price - position.entry_price) / position.entry_price) * 100
+            pnl_pct = ((price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
         else:
-            pnl_pct = ((position.entry_price - price) / position.entry_price) * 100
+            pnl_pct = ((position.entry_price - price) / position.entry_price) * 100 if position.entry_price > 0 else 0
 
         # Move to breakeven?
         if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
@@ -361,13 +361,13 @@ class V3Backtester:
             COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
         )
 
-        # P&L
+        # P&L (guard against division by zero for malformed data)
         if position.direction == 'long':
             gross_pnl = (exit_price - position.entry_price) * position.shares
-            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100
+            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
         else:
             gross_pnl = (position.entry_price - exit_price) * position.shares
-            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100
+            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
 
         net_pnl = gross_pnl - position.entry_commission - exit_commission
 

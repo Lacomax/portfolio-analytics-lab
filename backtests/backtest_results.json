@@ -1,0 +1,145 @@
+[
+  {
+    "test": "D",
+    "results": [
+      {
+        "config": "D1_US_Only",
+        "description": "US stocks only",
+        "AGGRESSIVE": {
+          "equity": 10933.751076347022,
+          "pnl": 933.7510763470211,
+          "pnl_pct": 9.337510763470211,
+          "trades": 78,
+          "wins": 38,
+          "losses": 40,
+          "win_rate": 48.717948717948715,
+          "profit_factor": 1.6546377254433935,
+          "max_drawdown": 10.489233895685835,
+          "avg_win": 62.108267031071385,
+          "avg_loss": -35.659076770842276,
+          "commissions": 322.0417180434053
+        },
+        "CONSERVATIVE": {
+          "equity": 10825.140964951588,
+          "pnl": 825.1409649515884,
+          "pnl_pct": 8.251409649515884,
+          "trades": 75,
+          "wins": 37,
+          "losses": 38,
+          "win_rate": 49.333333333333336,
+          "profit_factor": 1.5409741402822277,
+          "max_drawdown": 10.489233895685835,
+          "avg_win": 63.52508720030484,
+          "avg_loss": -40.13913845946552,
+          "commissions": 307.113692915708
+        },
+        "CRAZY": {
+          "equity": 12623.55202731378,
+          "pnl": 2623.552027313781,
+          "pnl_pct": 26.23552027313781,
+          "trades": 76,
+          "wins": 47,
+          "losses": 29,
+          "win_rate": 61.8421052631579,
+          "profit_factor": 3.1207136030868416,
+          "max_drawdown": 10.252856173732914,
+          "avg_win": 82.14170534968751,
+          "avg_loss": -42.658900831777,
+          "commissions": 337.21246963842697
+        }
+      },
+      {
+        "config": "D2_Crypto_Only",
+        "description": "Crypto only",
+        "AGGRESSIVE": {
+          "equity": 10128.364095868548,
+          "pnl": 128.36409586854842,
+          "pnl_pct": 1.2836409586854842,
+          "trades": 104,
+          "wins": 55,
+          "losses": 49,
+          "win_rate": 52.88461538461539,
+          "profit_factor": 1.0495109950545252,
+          "max_drawdown": 11.490006433970555,
+          "avg_win": 49.47276856416567,
+          "avg_loss": -52.9109831665421,
+          "commissions": 594.3365865788292
+        },
+        "CONSERVATIVE": {
+          "equity": 10126.51561270424,
+          "pnl": 126.51561270423964,
+          "pnl_pct": 1.2651561270423965,
+          "trades": 107,
+          "wins": 57,
+          "losses": 50,
+          "win_rate": 53.271028037383175,
+          "profit_factor": 1.046129043628239,
+          "max_drawdown": 12.26710188461796,
+          "avg_win": 50.33615940723049,
+          "avg_loss": -54.85290947015799,
+          "commissions": 620.1249641694473
+        },
+        "CRAZY": {
+          "equity": 10105.156176425518,
+          "pnl": 105.15617642551902,
+          "pnl_pct": 1.0515617642551902,
+          "trades": 96,
+          "wins": 52,
+          "losses": 44,
+          "win_rate": 54.166666666666664,
+          "profit_factor": 1.041258851001386,
+          "max_drawdown": 16.19827250499971,
+          "avg_win": 51.03557585594217,
+          "avg_loss": -57.92485836553351,
+          "commissions": 553.8610247340279
+        }
+      },
+      {
+        "config": "D3_Europe_Only",
+        "description": "European stocks only",
+        "AGGRESSIVE": {
+          "equity": 10950.526965569203,
+          "pnl": 950.5269655692023,
+          "pnl_pct": 9.505269655692022,
+          "trades": 32,
+          "wins": 22,
+          "losses": 10,
+          "win_rate": 68.75,
+          "profit_factor": 8.649239643488027,
+          "max_drawdown": 1.645921302538058,
+          "avg_win": 48.854145795003866,
+          "avg_loss": -12.426424192088264,
+          "commissions": 132.99693291566913
+        },
+        "CONSERVATIVE": {
+          "equity": 10962.599246757993,
+          "pnl": 962.5992467579928,
+          "pnl_pct": 9.625992467579927,
+          "trades": 32,
+          "wins": 23,
+          "losses": 9,
+          "win_rate": 71.875,
+          "profit_factor": 9.166494843430794,
+          "max_drawdown": 1.645921302538058,
+          "avg_win": 46.97700096747907,
+          "avg_loss": -13.096863943780631,
+          "commissions": 133.00901728122346
+        },
+        "CRAZY": {
+          "equity": 11020.776689156388,
+          "pnl": 1020.7766891563884,
+          "pnl_pct": 10.207766891563884,
+          "trades": 31,
+          "wins": 21,
+          "losses": 10,
+          "win_rate": 67.74193548387096,
+          "profit_factor": 549.4563028426674,
+          "max_drawdown": 1.5105824999810826,
+          "avg_win": 48.69704145676725,
+          "avg_loss": -0.18611814357236278,
+          "commissions": 128.48587368344724
+        }
+      }
+    ]
+  }
+]

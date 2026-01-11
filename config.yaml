@@ -117,6 +117,36 @@ leveraged_etfs:
   - DUST
 
 # =============================================================================
+# MARKET REGIME THRESHOLDS
+# =============================================================================
+# VIX thresholds for market fear levels
+# These affect trading decisions and position sizing
+vix_thresholds:
+  low: 15           # Below this: Complacent market, normal trading
+  moderate: 20      # 15-20: Mild volatility, normal trading
+  elevated: 25      # 20-25: Elevated volatility, reduced sizing
+  high: 30          # Above 30: HIGH FEAR - halt new positions
+  panic: 35         # Above 35: PANIC - exit mode only
+
+# Market regime determination uses:
+# - Price vs moving averages (SMA20, SMA50, SMA200)
+# - VIX levels
+# - Recent price momentum
+# Regimes: BULL, BEAR, SIDEWAYS
+
+# =============================================================================
+# SIGNAL SCORING THRESHOLDS
+# =============================================================================
+# Score range: -100 to +100
+# Negative = bearish, Positive = bullish
+signal_thresholds:
+  strong_long: 40       # Score >= 40: STRONG_LONG signal
+  long: 15              # Score 15-39: LONG signal
+  neutral_low: -14      # Score -14 to +14: NEUTRAL
+  short: -39            # Score -15 to -39: SHORT signal
+  strong_short: -40     # Score <= -40: STRONG_SHORT signal
+
+# =============================================================================
 # MARKET HOURS (US Eastern Time)
 # =============================================================================
 market_hours:

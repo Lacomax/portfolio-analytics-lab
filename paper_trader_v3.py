@@ -128,7 +128,14 @@ SECTOR_MAP = {
     'SOXS': 'semiconductors', 'SOXL': 'semiconductors',
 }
 
-EUROPEAN_SYMBOLS = {'ASML.AS', 'SAP.DE', 'MC.PA', 'SHEL.L', 'BA.L', 'RIO.L', 'ITX.MC', 'NESN.SW'}
+# European symbols - validated, high win rate (prioritized for extra position slot)
+EUROPEAN_SYMBOLS = {
+    'HSBA.L', 'BA.L', 'RIO.L', 'BARC.L', 'RR.L', 'LLOY.L',  # UK
+    'RWE.DE',                                                 # Germany
+    'SAN.MC', 'TEF.MC', 'BBVA.MC', 'IBE.MC',                  # Spain
+    'BNP.PA',                                                 # France
+    'ENEL.MI', 'UCG.MI'                                       # Italy
+}
 ASIAN_SYMBOLS = {'9988.HK', '0700.HK', 'BABA', 'JD', 'PDD', 'BIDU'}
 EMERGING_SYMBOLS = {'VALE'}
 
@@ -887,8 +894,9 @@ class PaperTraderV3:
             if datetime.now() < cooldown_end:
                 return False, "Cooldown active"
 
-        # Position limits
-        if len(portfolio.positions) >= MAX_POSITIONS:
+        # Position limits (European symbols get +1 slot as priority)
+        max_pos = MAX_POSITIONS + 1 if self._is_european(symbol) else MAX_POSITIONS
+        if len(portfolio.positions) >= max_pos:
             return False, "Max positions reached"
 
         counts = portfolio.count_by_type()
@@ -933,8 +941,8 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < CONSERVATIVE_MIN_SCORE:
             return False, f"Score below {CONSERVATIVE_MIN_SCORE}"
 
-        # Direction
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
+        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
 
         # Regime filter for leveraged ETFs
         trend = self.current_regime
@@ -963,11 +971,9 @@ class PaperTraderV3:
             if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
                 return False, f"Max {sector} positions"
 
-        # Quantum limit
+        # Quantum stocks excluded from CONSERVATIVE (backtest shows 49% WR with quantum vs 64% without)
         if symbol in QUANTUM_SYMBOLS:
-            quantum_count = sum(1 for s in portfolio.positions if s in QUANTUM_SYMBOLS)
-            if quantum_count >= MAX_QUANTUM:
-                return False, "Max quantum positions"
+            return False, "Quantum excluded from CON"
 
         # Leveraged ETF limit
         if symbol in LEVERAGED_ETFS:
@@ -1003,7 +1009,7 @@ class PaperTraderV3:
         symbol = signal['symbol']
         entry_price = signal['entry_price']
         shares = signal['shares']
-        direction = 'long' if signal['score'] > 0 else 'short'
+        direction = 'long' if signal['score'] >= 0 else 'short'
 
         # Calculate commission
         commission = self._calculate_commission(shares, entry_price, symbol)
@@ -1062,10 +1068,10 @@ class PaperTraderV3:
         # Calculate P&L
         if position.direction == 'long':
             gross_pnl = (exit_price - position.entry_price) * position.shares
-            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100
+            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
         else:
             gross_pnl = (position.entry_price - exit_price) * position.shares
-            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100
+            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
 
         pnl = gross_pnl - position.entry_commission - exit_commission
 

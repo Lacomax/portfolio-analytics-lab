@@ -164,7 +164,7 @@ class TelegramNotifier:
         direction = "BUY" if 'LONG' in signal.get('direction', '') else "SELL"
         msg = (
             f"<b>{direction} SIGNAL: {signal['symbol']}</b>\n\n"
-            f"Score: {signal['score']:.0f}/100\n"
+            f"Score: {signal['score']:+.0f} (-100 to +100)\n"
             f"Quality: {signal['entry_quality']}\n"
             f"Entry: ${signal['price']:.2f}\n"
             f"Stop: ${signal['stop_loss']:.2f}\n"

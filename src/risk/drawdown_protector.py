@@ -142,20 +142,18 @@ class DrawdownProtector:
 
         # Update high water mark
         if portfolio_value > self.high_water_mark:
+            old_hwm = self.high_water_mark
             self.high_water_mark = portfolio_value
-            # Check for recovery from halt
+            # Check for recovery from halt - reaching new high means full recovery
             if self.current_state == TradingState.HALTED:
-                recovery_pct = (portfolio_value - (self.high_water_mark * (1 - self.drawdown_at_halt / 100))) / \
-                               (self.high_water_mark * self.drawdown_at_halt / 100) * 100
-                if recovery_pct >= self.recovery_threshold * 100:
-                    self._transition_state(TradingState.NORMAL)
-                    return self._create_alert(
-                        AlertLevel.INFO,
-                        f"Portfolio recovered to new high of ${portfolio_value:.2f}",
-                        0.0,
-                        0.0,
-                        "Resume normal trading"
-                    )
+                self._transition_state(TradingState.NORMAL)
+                return self._create_alert(
+                    AlertLevel.INFO,
+                    f"Portfolio recovered to new high of ${portfolio_value:.2f} (was ${old_hwm:.2f})",
+                    0.0,
+                    0.0,
+                    "Resume normal trading"
+                )
 
         drawdown = self.current_drawdown
 

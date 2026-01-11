@@ -2,8 +2,7 @@
   "mcpServers": {
     "trading": {
       "command": "python",
-      "args": ["-m", "src.mcp_server.server"],
-      "cwd": "/home/user/tradebot"
+      "args": ["src/mcp_server/server_v3.py"]
     }
   }
 }

@@ -64,7 +64,7 @@ SECTOR_CONFIG = {
     "crypto_layer1": {
         "proxy": "BTC-USD",
         "symbols": ["BTC-USD", "ETH-USD", "SOL-USD", "ADA-USD", "AVAX-USD",
-                   "DOT-USD", "ATOM-USD", "NEAR-USD"],
+                   "DOT-USD", "ATOM-USD", "NEAR-USD", "BNB-USD"],
         "description": "Layer 1 blockchains"
     },
     "crypto_gaming": {

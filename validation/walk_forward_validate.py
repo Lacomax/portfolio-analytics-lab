@@ -24,11 +24,57 @@ import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.backtest.backtest_engine_v2 import (
-    WalkForwardValidator,
-    WalkForwardResult,
-    print_walk_forward_result
-)
+# NOTE: WalkForwardValidator was removed from codebase
+# These are stub implementations until the module is recreated
+from dataclasses import dataclass
+from typing import Callable, List
+
+@dataclass
+class WindowResult:
+    """Stub for individual window result in walk-forward validation."""
+    train_win_rate: float = 0.0
+    test_win_rate: float = 0.0
+    degradation_pct: float = 0.0
+    train_trades: int = 0
+    test_trades: int = 0
+
+@dataclass
+class WalkForwardResult:
+    """Stub for walk-forward validation result."""
+    symbol: str = ""
+    oos_win_rate: float = 0.0
+    oos_profit_factor: float = 0.0
+    oos_total_trades: int = 0
+    overfitting_score: float = 0.0
+    passed: bool = False
+    windows: List[WindowResult] = None
+
+    def __post_init__(self):
+        if self.windows is None:
+            self.windows = []
+
+class WalkForwardValidator:
+    """Stub for walk-forward validator."""
+    def __init__(self, train_months=3, test_months=1, step_months=1,
+                 min_train_trades=20, min_test_trades=10):
+        self.train_months = train_months
+        self.test_months = test_months
+        self.step_months = step_months
+        self.min_train_trades = min_train_trades
+        self.min_test_trades = min_test_trades
+
+    def validate(self, df: pd.DataFrame, signal_generator: Callable, symbol: str) -> WalkForwardResult:
+        """Run walk-forward validation (stub - returns empty result)."""
+        print(f"[WARNING] WalkForwardValidator is a stub implementation")
+        return WalkForwardResult(symbol=symbol)
+
+def print_walk_forward_result(result: WalkForwardResult):
+    """Print walk-forward result (stub)."""
+    print(f"  Symbol: {result.symbol}")
+    print(f"  OOS Win Rate: {result.oos_win_rate:.1f}%")
+    print(f"  OOS Profit Factor: {result.oos_profit_factor:.2f}")
+    print(f"  Passed: {result.passed}")
+
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 

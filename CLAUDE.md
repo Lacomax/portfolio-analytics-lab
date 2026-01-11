@@ -180,6 +180,37 @@ Round-trip cost: ~0.28% crypto, ~0.20% stocks
 
 **Entry Quality**: EXCELLENT > GOOD > FAIR > POOR
 
+## Key Assumptions & Thresholds
+
+All configurable values are in `config.yaml`. Key assumptions:
+
+### VIX (Market Fear) Thresholds
+| VIX Level | Regime | Action |
+|-----------|--------|--------|
+| < 15 | COMPLACENT | Normal trading, full position sizes |
+| 15-20 | MILD | Normal trading |
+| 20-25 | ELEVATED | Reduced position sizes |
+| 25-30 | HIGH | Conservative only, 50% size |
+| > 30 | PANIC | No new positions, exits only |
+
+### Commission Assumptions
+Based on typical retail broker rates:
+- **Crypto**: Coinbase Pro tier (~0.14% taker fee)
+- **Stocks**: IBKR Pro tier ($0.005/share + regulatory fees)
+- **Slippage**: 0.02% stocks, 0.03% leveraged ETFs (wider spreads)
+
+### Market Regime Detection
+Uses multiple indicators:
+- SMA crossovers (20/50/200)
+- Price position vs SMAs
+- VIX levels
+- 20-day price momentum
+
+### Position Sizing
+- 20% max per position
+- Adjusted by volatility regime
+- Further reduced in elevated VIX
+
 ## Decisions Log
 
 V3 logs all trading decisions to `data/v3_decisions.jsonl`:
@@ -245,6 +276,10 @@ python daemon_watchdog.py --stop-all
 
 ## Recent Updates
 
+- **2026-01-10**: Major codebase cleanup: deleted 15+ obsolete files, archived 9 unused modules
+- **2026-01-10**: Fixed bugs: live_fetcher cache TTL, drawdown recovery calculation
+- **2026-01-10**: Documented VIX thresholds and commission assumptions in config.yaml
+- **2026-01-10**: Standardized signal scoring display (-100 to +100 range)
 - **2026-01-09**: `/calendar` command - market hours in Munich timezone, FOMC/CPI/NFP events
 - **2026-01-09**: V3 backtest engine (`backtests/backtest_v3_portfolios.py`)
 - **2026-01-09**: Documentation: Added full CLI options, Telegram aliases, CLI/Analysis tools

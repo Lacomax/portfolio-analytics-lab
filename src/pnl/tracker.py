@@ -355,8 +355,14 @@ class PnLTracker:
         else:
             position.shares -= close_shares
 
-        # Adjust cash
-        proceeds = close_shares * price - commission
+        # Adjust cash (different handling for LONG vs SHORT)
+        if position.direction == "long":
+            # LONG close: sell shares at exit price
+            proceeds = close_shares * price - commission
+        else:
+            # SHORT close: return margin (entry value) + gross P&L - commission
+            gross_pnl = (position.entry_price - price) * close_shares
+            proceeds = close_shares * position.entry_price + gross_pnl - commission
         self.current_cash += proceeds
 
         # Update daily tracking

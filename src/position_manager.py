@@ -290,11 +290,13 @@ class PositionManager:
         if self.daily_loss_limit_hit:
             return True
 
-        # Calculate total portfolio value (would need actual value)
-        # For now, use a reference value
-        portfolio_value = 100000  # This should come from actual portfolio
+        # Calculate total portfolio value
+        # Use config default if actual portfolio value not available
+        from src.config import get_config
+        config = get_config()
+        portfolio_value = config.defaults.initial_capital if config.defaults.initial_capital > 0 else 10000
 
-        daily_loss_pct = abs(self.daily_pnl) / portfolio_value if self.daily_pnl < 0 else 0
+        daily_loss_pct = abs(self.daily_pnl) / portfolio_value if self.daily_pnl < 0 and portfolio_value > 0 else 0
 
         if daily_loss_pct >= self.config.daily_loss_limit_pct:
             self.daily_loss_limit_hit = True

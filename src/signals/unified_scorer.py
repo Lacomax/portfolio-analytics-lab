@@ -117,8 +117,9 @@ class UnifiedSignalScorer:
         delta = df['close'].diff()
         gain = (delta.where(delta > 0, 0)).rolling(window=self.rsi_period).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(window=self.rsi_period).mean()
-        rs = gain / loss
+        rs = gain / loss.replace(0, np.nan)  # Avoid division by zero
         df['rsi'] = 100 - (100 / (1 + rs))
+        df['rsi'] = df['rsi'].fillna(50)  # Default to neutral RSI when undefined
 
         # MACD
         ema12 = df['close'].ewm(span=12, adjust=False).mean()
@@ -159,10 +160,13 @@ class UnifiedSignalScorer:
         df['plus_di'] = plus_di
         df['minus_di'] = minus_di
 
-        # Rate of Change
-        df['roc_5'] = (df['close'] / df['close'].shift(5) - 1) * 100
-        df['roc_10'] = (df['close'] / df['close'].shift(10) - 1) * 100
-        df['roc_20'] = (df['close'] / df['close'].shift(20) - 1) * 100
+        # Rate of Change (protect against division by zero for shifted values)
+        shifted_5 = df['close'].shift(5).replace(0, np.nan)
+        shifted_10 = df['close'].shift(10).replace(0, np.nan)
+        shifted_20 = df['close'].shift(20).replace(0, np.nan)
+        df['roc_5'] = ((df['close'] / shifted_5) - 1) * 100
+        df['roc_10'] = ((df['close'] / shifted_10) - 1) * 100
+        df['roc_20'] = ((df['close'] / shifted_20) - 1) * 100
 
         # Volume indicators
         df['volume_sma'] = df['volume'].rolling(window=20).mean()
@@ -662,7 +666,7 @@ class UnifiedSignalScorer:
 
         details = f"RSI: {rsi:.0f}, EMA: {ema}"
 
-        return f"{action}. {details}. Score: {score:.0f}/100"
+        return f"{action}. {details}. Score: {score:+.0f}"
 
     def _calculate_volatility_regime(
         self,

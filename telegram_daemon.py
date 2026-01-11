@@ -125,8 +125,10 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
                 # Fallback without locking
                 with open(file_path, encoding='utf-8') as f:
                     return json.load(f)
-        except filelock.Timeout if FILE_LOCK_AVAILABLE else Exception:
-            logger.warning(f"Could not acquire lock for {file_path}")
+        except Exception as lock_err:
+            # Handle lock timeout or other errors
+            if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):
+                logger.warning(f"Could not acquire lock for {file_path}")
             # Try reading anyway (better than failing completely)
             with open(file_path, encoding='utf-8') as f:
                 return json.load(f)
@@ -379,10 +381,14 @@ class TradingTelegramBot:
                     entry_commission = float(pos.get('entry_commission', 0))
                     at_breakeven = pos.get('at_breakeven', False)
                     trailing_stop = pos.get('trailing_stop')
+                    stop_loss = pos.get('stop_loss')
 
                     # Skip invalid positions
                     if entry_price <= 0:
                         continue
+
+                    # Effective stop price (trailing if exists, else stop_loss)
+                    effective_stop = trailing_stop if trailing_stop else stop_loss
 
                     # Calculate P&L (both net, after commission for consistency)
                     if direction == 'LONG':
@@ -392,6 +398,14 @@ class TradingTelegramBot:
 
                     pnl = gross_pnl - entry_commission
                     total_pnl += pnl
+
+                    # Calculate P&L if stopped out
+                    pnl_at_stop = None
+                    if effective_stop and effective_stop > 0:
+                        if direction == 'LONG':
+                            pnl_at_stop = (effective_stop - entry_price) * shares - entry_commission
+                        else:
+                            pnl_at_stop = (entry_price - effective_stop) * shares - entry_commission
 
                     # Calculate NET percentage (including commission impact)
                     position_value = entry_price * shares
@@ -415,7 +429,7 @@ class TradingTelegramBot:
                         'pnl': pnl,
                         'pnl_pct': pnl_pct,
                         'held': held_str,
-                        'locked_profit': None  # Will be set for secured positions
+                        'pnl_at_stop': pnl_at_stop  # P&L if stop triggers
                     }
 
                     # Categorize: Secured > Protected > Winning > Losing
@@ -424,14 +438,8 @@ class TradingTelegramBot:
                     if trailing_stop and at_breakeven:
                         if direction == 'LONG' and trailing_stop > entry_price:
                             is_secured = True
-                            # Guaranteed profit if stopped = (trail - entry) * shares - commission
-                            locked = (trailing_stop - entry_price) * shares - entry_commission
-                            pos_data['locked_profit'] = locked
                         elif direction == 'SHORT' and trailing_stop < entry_price:
                             is_secured = True
-                            # Guaranteed profit if stopped = (entry - trail) * shares - commission
-                            locked = (entry_price - trailing_stop) * shares - entry_commission
-                            pos_data['locked_profit'] = locked
 
                     if is_secured:
                         secured.append(pos_data)   # Guaranteed profit if stopped
@@ -446,40 +454,46 @@ class TradingTelegramBot:
                 pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
                 msg = f"<b>{portfolio_name} ({len(positions)})</b> {pnl_emoji}${total_pnl:+,.0f}\n"
 
-                def format_pos_line(p: dict) -> str:
+                def format_pos_line(p: dict, category: str = '') -> str:
                     sym = p['symbol'].ljust(10)
                     dir_s = p['direction'].ljust(5)
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
                     pct_s = f"({p['pnl_pct']:+.1f}%)".rjust(8)
                     line = f"  {sym} {dir_s} {pnl_s} {pct_s}  {p['held']}"
-                    # Add locked profit for secured positions
-                    if p.get('locked_profit') is not None:
-                        line += f"  [min ${p['locked_profit']:+.0f}]"
+                    # Show P&L at stop with appropriate label
+                    pnl_at_stop = p.get('pnl_at_stop')
+                    if pnl_at_stop is not None:
+                        if category == 'secured':
+                            line += f"  [min ${pnl_at_stop:+.0f}]"
+                        elif category == 'protected':
+                            line += f"  [stop ${pnl_at_stop:+.0f}]"
+                        else:
+                            line += f"  [stop ${pnl_at_stop:+.0f}]"
                     return line + "\n"
 
                 # Output by category (best to worst)
                 if secured:
                     msg += "💰 <i>Asegurado (profit garantizado):</i>\n<pre>"
                     for p in secured:
-                        msg += format_pos_line(p)
+                        msg += format_pos_line(p, 'secured')
                     msg += "</pre>"
 
                 if protected:
                     msg += "🛡️ <i>Protegido (stop@entry):</i>\n<pre>"
                     for p in protected:
-                        msg += format_pos_line(p)
+                        msg += format_pos_line(p, 'protected')
                     msg += "</pre>"
 
                 if winning:
                     msg += "🟢 <i>Ganando:</i>\n<pre>"
                     for p in winning:
-                        msg += format_pos_line(p)
+                        msg += format_pos_line(p, 'winning')
                     msg += "</pre>"
 
                 if losing:
                     msg += "🔴 <i>Perdiendo:</i>\n<pre>"
                     for p in losing:
-                        msg += format_pos_line(p)
+                        msg += format_pos_line(p, 'losing')
                     msg += "</pre>"
 
                 msg += "\n"

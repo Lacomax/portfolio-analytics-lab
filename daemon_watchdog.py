@@ -59,7 +59,7 @@ CHECK_INTERVAL = 30
 HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
-    'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
+    # telegram_daemon doesn't need heartbeat monitoring - it's stateless polling
 }
 
 # Kill switch file

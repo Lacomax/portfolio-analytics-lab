@@ -333,7 +333,7 @@ class WhatIfSimulator:
             elif choice == len(self.SCENARIOS) + 2:
                 # Custom scenario
                 try:
-                    min_score = int(input("Minimum score (0-100): ") or "45")
+                    min_score = int(input("Minimum score for LONGs (-100 to +100): ") or "45")
                     quality = input("Quality filter (EXCELLENT,GOOD,FAIR): ") or "EXCELLENT,GOOD"
                     quality_list = [q.strip() for q in quality.split(',')]
 

@@ -14,50 +14,49 @@ import argparse
 
 TOOLS = {
     "Signal Generation": [
-        ("cli/scan.py", "Scan for trading signals", "python cli/scan.py SPY AAPL --min-score 40"),
+        ("cli/scan.py", "Scan for trading signals", "python cli/scan.py simple"),
+        ("cli/scan.py market", "Strategy-based market scan", "python cli/scan.py market --strategy alpha"),
         ("cli/trader.py daemon", "24/7 signal scanner ($0 cost)", "python cli/trader.py daemon --profile crypto"),
-        ("review_signals.py", "Review signal history", "python review_signals.py --actionable"),
-        ("monitor_market.py", "Live market monitoring", "python monitor_market.py SPY TSLA"),
     ],
     "Trade Execution": [
         ("cli/trade.py", "Unified trade operations", "python cli/trade.py check AAPL long"),
         ("cli/trade.py enter", "Enter trades with validation", "python cli/trade.py enter AAPL long 100"),
         ("cli/trade.py exit", "Exit positions", "python cli/trade.py exit AAPL"),
-        ("paper_trader.py", "Paper trading system", "python paper_trader.py --auto"),
+        ("paper_trader_v3.py", "V3 Paper trading (triple portfolio)", "python paper_trader_v3.py --status"),
         ("paper_trader_ib.py", "Paper trading with IB Gateway", "python paper_trader_ib.py --auto"),
     ],
     "Portfolio & Status": [
-        ("cli/status.py", "System status overview", "python cli/status.py"),
+        ("cli/status.py", "System status overview", "python cli/status.py --full"),
+        ("cli/status.py --health", "Health check with auto-fix", "python cli/status.py --health --fix"),
         ("cli/portfolio.py", "Portfolio management", "python cli/portfolio.py --positions"),
-        ("cli/portfolio.py snapshot", "Save portfolio state", "python cli/portfolio.py snapshot --save"),
         ("cli/portfolio.py equity", "Equity curve", "python cli/portfolio.py equity"),
     ],
     "Analysis & Reports": [
         ("cli/report.py", "Performance reports", "python cli/report.py --daily"),
-        ("cli/report.py analyze", "Analyze trade patterns", "python cli/report.py analyze --winners"),
         ("cli/symbols.py", "Symbol statistics", "python cli/symbols.py AAPL --stats"),
         ("cli/sector_heatmap.py", "Sector performance heatmap", "python cli/sector_heatmap.py"),
+        ("analysis/equity_curve.py", "Equity curve visualization", "python analysis/equity_curve.py"),
     ],
     "Risk Management": [
-        ("cli/trade.py check", "Pre-trade risk check", "python cli/trade.py check AAPL long --entry 150 --stop 145"),
+        ("cli/trade.py check", "Pre-trade risk check", "python cli/trade.py check AAPL long"),
         ("cli/portfolio.py risk", "Portfolio risk analysis", "python cli/portfolio.py risk"),
         ("cli/alert_monitor.py", "Risk alert monitoring", "python cli/alert_monitor.py --check"),
     ],
-    "Optimization & Backtesting": [
-        ("optimization/run.py", "Parameter optimization", "python optimization/run.py --quick"),
+    "Backtesting & Validation": [
         ("backtests/backtest.py", "Strategy backtesting", "python backtests/backtest.py --symbol SPY"),
+        ("validation/walk_forward_validate.py", "Walk-forward validation", "python validation/walk_forward_validate.py AAPL"),
         ("cli/whatif.py", "What-if scenarios", "python cli/whatif.py --compare"),
     ],
     "Daemon & Automation": [
-        ("cli/trader.py daemon", "Signal scanner daemon", "python cli/trader.py daemon --profile 24_7"),
-        ("cli/trader.py run", "Auto-trader with paper", "python cli/trader.py run --auto"),
+        ("daemon_watchdog.py", "Auto-restart daemons", "python daemon_watchdog.py"),
+        ("daemon_watchdog.py --status", "Check daemon status", "python daemon_watchdog.py --status"),
+        ("paper_trader_v3.py", "V3 paper trader daemon", "python paper_trader_v3.py"),
         ("telegram_daemon.py", "Telegram bot daemon", "python telegram_daemon.py"),
         ("cli/morning_routine.py", "Daily startup routine", "python cli/morning_routine.py"),
     ],
     "Utilities": [
         ("cli/symbols.py", "Symbol management", "python cli/symbols.py --list validated"),
         ("cli/symbols.py discover", "Discover new symbols", "python cli/symbols.py discover --sector tech"),
-        ("cli/trading_toolkit.py", "Detailed tool reference", "python cli/trading_toolkit.py"),
     ],
 }
 

@@ -22,10 +22,11 @@ logger = logging.getLogger(__name__)
 
 
 class OrderType(Enum):
-    MARKET = "MARKET"
-    LIMIT = "LIMIT"
-    STOP = "STOP"
-    STOP_LIMIT = "STOP_LIMIT"
+    """Order type - consistent lowercase values with analyzer.py"""
+    MARKET = "market"
+    LIMIT = "limit"
+    STOP = "stop"
+    STOP_LIMIT = "stop_limit"
 
 
 class ExecutionPhase(Enum):

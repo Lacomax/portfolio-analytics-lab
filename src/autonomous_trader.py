@@ -30,8 +30,13 @@ except ImportError:
     ANTHROPIC_AVAILABLE = False
     logging.warning("anthropic not installed. Install with: pip install anthropic")
 
-from src.mcp_server import TradingMCPServer, RiskLimits
-from src.memory import TradeMemoryManager
+# NOTE: These imports are disabled - modules were archived
+# To use autonomous_trader, restore src/memory from archive/unused_modules/
+# from src.mcp_server import TradingMCPServer, RiskLimits
+# from src.memory import TradeMemoryManager
+TradingMCPServer = None  # Placeholder
+RiskLimits = None  # Placeholder
+TradeMemoryManager = None  # Placeholder
 
 logger = logging.getLogger(__name__)
 
