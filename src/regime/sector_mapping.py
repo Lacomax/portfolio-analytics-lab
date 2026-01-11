@@ -74,8 +74,8 @@ SECTOR_CONFIG = {
     },
     "crypto_defi": {
         "proxy": "BTC-USD",
-        "symbols": ["AAVE-USD", "LINK-USD"],
-        "description": "DeFi tokens"
+        "symbols": ["AAVE-USD", "LINK-USD", "FET-USD"],
+        "description": "DeFi/AI tokens"
     },
     "crypto_meme": {
         "proxy": "BTC-USD",
