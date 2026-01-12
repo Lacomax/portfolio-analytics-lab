@@ -647,7 +647,7 @@ class TradingTelegramBot:
         stats = {
             'AGG': calc_portfolio_stats(agg),
             'CON': calc_portfolio_stats(con),
-            'CRZY': calc_portfolio_stats(hybrid),
+            'HYB': calc_portfolio_stats(hybrid),
             'SMRT': calc_portfolio_stats(smart),
             'CRVR': calc_portfolio_stats(carver),
         }
@@ -667,7 +667,7 @@ class TradingTelegramBot:
 
         # Build message - wider columns (7 chars each for 5 portfolios)
         msg = "<b>V3 PENTA PORTFOLIO</b>\n\n<pre>"
-        msg += f"{'':10}{'AGG':>7} {'CON':>7} {'CRZY':>7} {'SMRT':>7} {'CRVR':>7}\n"
+        msg += f"{'':10}{'AGG':>7} {'CON':>7} {'HYB':>7} {'SMRT':>7} {'CRVR':>7}\n"
         msg += "=" * 52 + "\n"
 
         # Helper for narrower formatting (5 portfolios)
@@ -677,25 +677,25 @@ class TradingTelegramBot:
             return f"${val:>+6,.0f}"
 
         # Main stats
-        msg += f"{'Equity':<10}{fmt_eq5(stats['AGG']['equity'])} {fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['CRZY']['equity'])} {fmt_eq5(stats['SMRT']['equity'])} {fmt_eq5(stats['CRVR']['equity'])}\n"
-        msg += f"{'Cash':<10}{fmt_eq5(stats['AGG']['cash'])} {fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['CRZY']['cash'])} {fmt_eq5(stats['SMRT']['cash'])} {fmt_eq5(stats['CRVR']['cash'])}\n"
+        msg += f"{'Equity':<10}{fmt_eq5(stats['AGG']['equity'])} {fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['HYB']['equity'])} {fmt_eq5(stats['SMRT']['equity'])} {fmt_eq5(stats['CRVR']['equity'])}\n"
+        msg += f"{'Cash':<10}{fmt_eq5(stats['AGG']['cash'])} {fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['HYB']['cash'])} {fmt_eq5(stats['SMRT']['cash'])} {fmt_eq5(stats['CRVR']['cash'])}\n"
         msg += "\n"
-        msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['CRZY']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
-        msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['CRZY']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
+        msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['HYB']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
+        msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
         # All broker fees (shown as negative)
         def fmt_fees(val):
             return f"${-val:>+6,.0f}"  # Show as negative
-        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['fees'])} {fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['CRZY']['fees'])} {fmt_fees(stats['SMRT']['fees'])} {fmt_fees(stats['CRVR']['fees'])}\n"
-        msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['CRZY']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
+        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['fees'])} {fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMRT']['fees'])} {fmt_fees(stats['CRVR']['fees'])}\n"
+        msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
-        msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['CRZY']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
-        msg += f"{'Trades':<10}{stats['AGG']['trades']:>7} {stats['CON']['trades']:>7} {stats['CRZY']['trades']:>7} {stats['SMRT']['trades']:>7} {stats['CRVR']['trades']:>7}\n"
-        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}% {stats['CON']['win_rate']:>6.0f}% {stats['CRZY']['win_rate']:>6.0f}% {stats['SMRT']['win_rate']:>6.0f}% {stats['CRVR']['win_rate']:>6.0f}%\n"
+        msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['HYB']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
+        msg += f"{'Trades':<10}{stats['AGG']['trades']:>7} {stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMRT']['trades']:>7} {stats['CRVR']['trades']:>7}\n"
+        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}% {stats['CON']['win_rate']:>6.0f}% {stats['HYB']['win_rate']:>6.0f}% {stats['SMRT']['win_rate']:>6.0f}% {stats['CRVR']['win_rate']:>6.0f}%\n"
 
         # Open positions table (if any)
         if all_positions:
             msg += "\n"
-            msg += f"{'':10}{'AGG':>7} {'CON':>7} {'CRZY':>7} {'SMRT':>7} {'CRVR':>7}\n"
+            msg += f"{'':10}{'AGG':>7} {'CON':>7} {'HYB':>7} {'SMRT':>7} {'CRVR':>7}\n"
             msg += "=" * 52 + "\n"
 
             # Sort by market: Europe, US, Crypto, Asia
@@ -713,7 +713,7 @@ class TradingTelegramBot:
                 pos_data = all_positions[symbol]
                 sym_short = symbol[:9].ljust(10)
                 row = f"{sym_short}"
-                for pname in ['AGG', 'CON', 'CRZY', 'SMRT', 'CRVR']:
+                for pname in ['AGG', 'CON', 'HYB', 'SMRT', 'CRVR']:
                     if pname in pos_data:
                         pos = pos_data[pname]
                         price = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
@@ -726,7 +726,7 @@ class TradingTelegramBot:
         msg += "</pre>\n"
 
         # Leader and regime
-        totals = [(name, stats[name]['total']) for name in ['AGG', 'CON', 'CRZY', 'SMRT', 'CRVR']]
+        totals = [(name, stats[name]['total']) for name in ['AGG', 'CON', 'HYB', 'SMRT', 'CRVR']]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
         if winner[1] > totals[1][1]:
@@ -1010,7 +1010,7 @@ class TradingTelegramBot:
         # Format comparison (5 portfolios - penta)
         msg = "<b>V3 PENTA PORTFOLIO</b>\n\n"
         msg += "<pre>"
-        msg += f"{'':7}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}{'CRVR':>7}\n"
+        msg += f"{'':7}{'AGG':>7}{'CON':>7}{'HYB':>7}{'SMRT':>7}{'CRVR':>7}\n"
         msg += f"{'='*42}\n"
         msg += f"{'Equity':<7}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
         msg += f"{'Cash':<7}{fmt_money(agg_cash):>7}{fmt_money(con_cash):>7}{fmt_money(hybrid_cash):>7}{fmt_money(smart_cash):>7}{fmt_money(carver_cash):>7}\n"
