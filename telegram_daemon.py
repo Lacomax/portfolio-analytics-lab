@@ -241,6 +241,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
         app.add_handler(CommandHandler("regime", self.cmd_regime))
+        app.add_handler(CommandHandler("sectors", self.cmd_sectors))
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))  # C5
         # Analytics commands (E1)
@@ -1670,6 +1671,17 @@ class TradingTelegramBot:
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
             await update.message.reply_text(self._format_error("obtener regimen"))
+
+    async def cmd_sectors(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show sector momentum ranking."""
+        if not self._has_message(update):
+            return
+        try:
+            msg = await self._format_sectors_nav()
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_sectors: {e}")
+            await update.message.reply_text(self._format_error("obtener sectores"))
 
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show market calendar status for CONSERVATIVE portfolio."""
