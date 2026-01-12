@@ -87,6 +87,40 @@ risk:
   emergency_drawdown_pct: 10.0    # B5: Create STOP_TRADING if DD exceeds 10%
 
 # =============================================================================
+# CRYPTO EVALUATION SETTINGS
+# =============================================================================
+crypto:
+  # B1: Higher correlation threshold for crypto (all cryptos correlate highly)
+  correlation_threshold: 0.90     # 0.90 for crypto vs crypto (default 0.70 for others)
+
+  # Priority order for crypto evaluation (majors first, memecoins last)
+  # This ensures BTC/ETH are the "base" position rather than memecoins
+  priority:
+    - BTC-USD      # Tier 1: Major
+    - ETH-USD      # Tier 1: Major
+    - SOL-USD      # Tier 2: Alt L1
+    - AVAX-USD     # Tier 2: Alt L1
+    - DOT-USD      # Tier 2: Alt L1
+    - NEAR-USD     # Tier 2: Alt L1
+    - ATOM-USD     # Tier 2: Alt L1
+    - LINK-USD     # Tier 3: DeFi/Utility
+    - UNI-USD      # Tier 3: DeFi/Utility
+    - AAVE-USD     # Tier 3: DeFi/Utility
+    - LTC-USD      # Tier 3: Legacy
+    - BCH-USD      # Tier 3: Legacy
+    - XRP-USD      # Tier 3: Legacy
+    - ADA-USD      # Tier 3: Legacy
+    - MATIC-USD    # Tier 3: L2
+    - FET-USD      # Tier 4: AI/Emerging
+    - RENDER-USD   # Tier 4: AI/Emerging
+    - MANA-USD     # Tier 4: Metaverse
+    - SAND-USD     # Tier 4: Metaverse
+    - ETC-USD      # Tier 5: Others
+    - BNB-USD      # Tier 5: Exchange
+    - DOGE-USD     # Tier 6: Memecoins (last)
+    - SHIB-USD     # Tier 6: Memecoins (last)
+
+# =============================================================================
 # TIMING
 # =============================================================================
 timing:

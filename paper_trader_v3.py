@@ -1024,6 +1024,35 @@ class PaperTraderV3:
     def _get_timeframe(self, symbol: str) -> str:
         return self.validated_symbols.get(symbol, '4h' if self._is_crypto(symbol) else '5m')
 
+    def _sort_symbols_by_priority(self, symbols: List[str], crypto_priority: List[str]) -> List[str]:
+        """
+        Sort symbols for scanning: crypto by priority order, others alphabetically.
+        This ensures BTC/ETH are evaluated before memecoins like DOGE/SHIB.
+
+        Args:
+            symbols: List of symbols to sort
+            crypto_priority: Priority order for crypto (from config.yaml)
+
+        Returns:
+            Sorted list with prioritized cryptos first
+        """
+        if not crypto_priority:
+            return sorted(symbols)
+
+        def sort_key(symbol: str) -> tuple:
+            if self._is_crypto(symbol):
+                # Crypto: use priority index (lower = higher priority)
+                try:
+                    priority_idx = crypto_priority.index(symbol)
+                except ValueError:
+                    priority_idx = 999  # Not in priority list, evaluate last
+                return (0, priority_idx, symbol)  # 0 = crypto first
+            else:
+                # Non-crypto: alphabetically after cryptos
+                return (1, 0, symbol)
+
+        return sorted(symbols, key=sort_key)
+
     # =========================================================================
     # RISK MANAGEMENT (B1, B2, B3)
     # =========================================================================
@@ -1031,17 +1060,26 @@ class PaperTraderV3:
     def _check_correlation(self, symbol: str, portfolio: Portfolio) -> Tuple[bool, str]:
         """
         B1: Correlation Filter.
-        Check if new symbol has high correlation (>0.7) with any existing position.
+        Check if new symbol has high correlation with any existing position.
+        Uses dynamic threshold:
+        - Crypto vs Crypto: 0.90 (from config, default 0.90)
+        - Other assets: 0.70
         Returns (True, "OK") if OK to trade, (False, reason) if should skip.
         """
         if not portfolio.positions:
             return True, "OK"
+
+        # Get correlation thresholds
+        default_threshold = 0.70
+        crypto_threshold = self.config.get('crypto', {}).get('correlation_threshold', 0.90)
 
         try:
             # Get 20 days of price data for the new symbol
             new_data = yf.download(symbol, period='1mo', progress=False)['Close']
             if len(new_data) < 20:
                 return True, "OK"  # Not enough data, allow trade
+
+            new_is_crypto = self._is_crypto(symbol)
 
             for existing_symbol in portfolio.positions:
                 try:
@@ -1055,8 +1093,16 @@ class PaperTraderV3:
                         continue
 
                     corr = combined.iloc[:, 0].corr(combined.iloc[:, 1])
-                    if abs(corr) > 0.7:
-                        logger.info(f"SKIP {symbol}: High correlation ({corr:.2f}) with {existing_symbol}")
+
+                    # Use dynamic threshold: higher for crypto vs crypto
+                    existing_is_crypto = self._is_crypto(existing_symbol)
+                    if new_is_crypto and existing_is_crypto:
+                        threshold = crypto_threshold
+                    else:
+                        threshold = default_threshold
+
+                    if abs(corr) > threshold:
+                        logger.info(f"SKIP {symbol}: High correlation ({corr:.2f}) with {existing_symbol} (threshold: {threshold})")
                         return False, f"High correlation ({corr:.2f}) with {existing_symbol}"
 
                 except Exception as e:
@@ -2023,12 +2069,17 @@ class PaperTraderV3:
         # B3: Get VIX adjustment for position sizing (fetch once per scan cycle)
         vix_adjustment = self._get_vix_adjustment()
 
+        # Get crypto priority order from config (majors first, memecoins last)
+        crypto_priority = self.config.get('crypto', {}).get('priority', [])
+
         # Group by timeframe
         by_timeframe = {}
         for symbol, tf in self.validated_symbols.items():
             by_timeframe.setdefault(tf, []).append(symbol)
 
         for timeframe, symbols in by_timeframe.items():
+            # Sort symbols: prioritize cryptos by config order, then alphabetically
+            symbols = self._sort_symbols_by_priority(symbols, crypto_priority)
             # Set data period based on timeframe
             period = "60d" if timeframe in ['4h', '1h'] else "5d"
 
