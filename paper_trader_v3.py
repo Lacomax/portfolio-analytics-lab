@@ -2250,8 +2250,8 @@ class PaperTraderV3:
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
         for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
-            # Only CONSERVATIVE uses calendar-based exits (EOD_CLOSE)
-            use_calendar = (portfolio.name == "conservative")
+            # CON, SMART and CARVER use calendar-based exits (EOD_CLOSE)
+            use_calendar = (portfolio.name in ["conservative", "smart", "carver"])
             for symbol in list(portfolio.positions.keys()):
                 price = self._get_current_price(symbol)
                 if price is None:

@@ -53,6 +53,9 @@ class TradingSignal:
     # Efficiency Ratio (Kaufman) - trend quality
     efficiency_ratio: float = 0.0  # 0-1, higher = stronger trend
     er_regime: str = "MIXED"  # CHOPPY, MIXED, TRENDING, STRONG_TREND
+    # KAMA (Kaufman Adaptive Moving Average) - adaptive trend following
+    kama: float = 0.0  # Current KAMA value
+    kama_slope: float = 0.0  # KAMA slope (% change over 5 bars)
 
     def to_dict(self) -> Dict:
         return {
@@ -71,7 +74,9 @@ class TradingSignal:
             "volatility_pct": round(self.volatility_pct, 2),
             "position_size_mult": round(self.position_size_mult, 2),
             "efficiency_ratio": round(self.efficiency_ratio, 3),
-            "er_regime": self.er_regime
+            "er_regime": self.er_regime,
+            "kama": round(self.kama, 4),
+            "kama_slope": round(self.kama_slope, 4)
         }
 
 
@@ -199,34 +204,92 @@ class UnifiedSignalScorer:
             labels=['CHOPPY', 'MIXED', 'TRENDING', 'STRONG_TREND']
         )
 
+        # KAMA (Kaufman Adaptive Moving Average)
+        # Adapts smoothing based on Efficiency Ratio:
+        # - High ER (trending): acts like fast EMA (2-period)
+        # - Low ER (choppy): acts like slow SMA (30-period)
+        df['kama'] = self._calculate_kama(df['close'], df['efficiency_ratio'])
+
+        # KAMA slope (% change over 5 bars) - indicates trend direction/strength
+        kama_prev = df['kama'].shift(5)
+        df['kama_slope'] = ((df['kama'] - kama_prev) / kama_prev.replace(0, np.nan)) * 100
+        df['kama_slope'] = df['kama_slope'].fillna(0)
+
         return df
+
+    def _calculate_kama(
+        self,
+        close: pd.Series,
+        efficiency_ratio: pd.Series,
+        fast_period: int = 2,
+        slow_period: int = 30
+    ) -> pd.Series:
+        """
+        Calculate Kaufman Adaptive Moving Average (KAMA).
+
+        KAMA adapts its smoothing constant based on the Efficiency Ratio:
+        - In trending markets (high ER): KAMA moves fast like a 2-period EMA
+        - In choppy markets (low ER): KAMA moves slow like a 30-period SMA
+
+        Args:
+            close: Close prices
+            efficiency_ratio: Pre-calculated ER values (0-1)
+            fast_period: Fast EMA equivalent period (default: 2)
+            slow_period: Slow EMA equivalent period (default: 30)
+
+        Returns:
+            KAMA series
+        """
+        # Smoothing constants
+        fast_sc = 2 / (fast_period + 1)  # ~0.667
+        slow_sc = 2 / (slow_period + 1)  # ~0.065
+
+        # Calculate adaptive smoothing constant
+        # SC = (ER * (fast_sc - slow_sc) + slow_sc)^2
+        # Squaring amplifies the difference between trending and choppy markets
+        sc = (efficiency_ratio * (fast_sc - slow_sc) + slow_sc) ** 2
+
+        # Initialize KAMA with first close value
+        kama = close.copy()
+        kama = kama.astype(float)
+
+        # Calculate KAMA iteratively
+        # KAMA[i] = KAMA[i-1] + SC[i] * (Close[i] - KAMA[i-1])
+        for i in range(1, len(close)):
+            if not np.isnan(sc.iloc[i]):
+                kama.iloc[i] = kama.iloc[i-1] + sc.iloc[i] * (close.iloc[i] - kama.iloc[i-1])
+            else:
+                kama.iloc[i] = kama.iloc[i-1]
+
+        return kama
 
     def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict]:
         """
         Score trend strength (-100 to +100)
 
         Bullish when:
-        - Price above EMAs
+        - Price above EMAs and KAMA
         - EMAs aligned (fast > slow > trend)
         - ADX high with +DI > -DI
+        - KAMA slope positive (adaptive trend confirmation)
         """
         row = df.iloc[-1]
         details = {}
 
         score = 0
 
-        # EMA alignment (40% of trend score)
+        # EMA alignment (30% of trend score) - reduced from 40% to make room for KAMA
         if row['close'] > row['ema_fast'] > row['ema_slow'] > row['ema_trend']:
-            ema_score = 40
+            ema_score = 30
             details['ema_alignment'] = 'bullish_aligned'
         elif row['close'] < row['ema_fast'] < row['ema_slow'] < row['ema_trend']:
-            ema_score = -40
+            ema_score = -30
             details['ema_alignment'] = 'bearish_aligned'
         elif row['close'] > row['ema_trend']:
-            ema_score = 15
+            ema_score = 12
             details['ema_alignment'] = 'above_trend'
         elif row['close'] < row['ema_trend']:
-            ema_score = -15
+            ema_score = -12
             details['ema_alignment'] = 'below_trend'
         else:
             ema_score = 0
@@ -234,22 +297,44 @@ class UnifiedSignalScorer:
 
         score += ema_score
 
-        # ADX strength (30% of trend score)
+        # KAMA position and slope (25% of trend score) - NEW adaptive trend
+        # KAMA is smarter than EMA: fast in trends, slow in chop
+        kama = row['kama'] if not np.isnan(row.get('kama', np.nan)) else row['ema_trend']
+        kama_slope = row['kama_slope'] if not np.isnan(row.get('kama_slope', np.nan)) else 0
+
+        # Price position relative to KAMA
+        kama_position = (row['close'] - kama) / kama * 100 if kama > 0 else 0
+
+        # KAMA contribution: position (15 pts max) + slope (10 pts max)
+        # Position: above/below KAMA
+        kama_pos_score = np.clip(kama_position * 5, -15, 15)
+
+        # Slope: KAMA direction (positive slope = uptrend)
+        kama_slope_score = np.clip(kama_slope * 5, -10, 10)
+
+        kama_score = kama_pos_score + kama_slope_score
+        score += kama_score
+
+        details['kama'] = round(kama, 4)
+        details['kama_slope'] = round(kama_slope, 4)
+        details['kama_position_pct'] = round(kama_position, 2)
+
+        # ADX strength (25% of trend score) - reduced from 30%
         adx = row['adx'] if not np.isnan(row['adx']) else 20
         di_diff = row['plus_di'] - row['minus_di'] if not np.isnan(row['plus_di']) else 0
 
         if adx > 25:  # Strong trend
-            adx_score = 30 * np.sign(di_diff) * min(adx / 50, 1)
+            adx_score = 25 * np.sign(di_diff) * min(adx / 50, 1)
         else:
-            adx_score = 10 * np.sign(di_diff) if adx > 15 else 0
+            adx_score = 8 * np.sign(di_diff) if adx > 15 else 0
 
         score += adx_score
         details['adx'] = round(adx, 1)
         details['di_diff'] = round(di_diff, 1)
 
-        # Price distance from EMA (30% of trend score)
+        # Price distance from EMA (20% of trend score) - reduced from 30%
         ema_dist = (row['close'] - row['ema_trend']) / row['ema_trend'] * 100
-        dist_score = np.clip(ema_dist * 10, -30, 30)
+        dist_score = np.clip(ema_dist * 8, -20, 20)
         score += dist_score
         details['ema_distance_pct'] = round(ema_dist, 2)
 
@@ -642,6 +727,10 @@ class UnifiedSignalScorer:
         if pd.isna(er_regime_val):
             er_regime_val = 'MIXED'
 
+        # Get KAMA values for adaptive trend following
+        kama_value = row['kama'] if not np.isnan(row.get('kama', np.nan)) else price
+        kama_slope_value = row['kama_slope'] if not np.isnan(row.get('kama_slope', np.nan)) else 0.0
+
         return TradingSignal(
             symbol=symbol,
             score=composite_score,
@@ -655,7 +744,8 @@ class UnifiedSignalScorer:
                 'volatility': volatility_score,
                 'volume': volume_score,
                 'reversion': reversion_score,
-                'efficiency_ratio': er_value * 100  # Scale to 0-100 for consistency
+                'efficiency_ratio': er_value * 100,  # Scale to 0-100 for consistency
+                'kama_contribution': trend_details.get('kama_position_pct', 0) * 5  # KAMA's contribution to score
             },
             price=price,
             stop_loss=stop_loss,
@@ -666,7 +756,9 @@ class UnifiedSignalScorer:
             volatility_pct=atr_pct,
             position_size_mult=position_size_mult,
             efficiency_ratio=er_value,
-            er_regime=str(er_regime_val)
+            er_regime=str(er_regime_val),
+            kama=kama_value,
+            kama_slope=kama_slope_value
         )
 
     def _generate_recommendation(
