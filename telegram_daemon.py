@@ -1780,8 +1780,21 @@ class TradingTelegramBot:
                     if safe_window.can_trade:
                         open_markets.append(name)
                     else:
-                        # In volatility filter - show when trading starts
-                        volatility_markets.append((name, safe_window.reason))
+                        # In volatility filter - get next trading time
+                        next_open, countdown, day_str = get_next_open(market_code)
+                        # Add 30 min for opening volatility
+                        if market_code != 'CRYPTO' and next_open:
+                            try:
+                                h, m = map(int, next_open.split(':'))
+                                m += 30
+                                if m >= 60:
+                                    h += 1
+                                    m -= 60
+                                next_open = f"{h:02d}:{m:02d}"
+                            except (ValueError, TypeError):
+                                pass
+                        day_info = f" {day_str}" if day_str else ""
+                        volatility_markets.append((name, safe_window.reason, next_open, countdown, day_info))
                 else:
                     open_time, countdown, day_str = get_next_open(market_code)
                     # Add 30 min for opening volatility filter (except crypto)
@@ -1809,8 +1822,9 @@ class TradingTelegramBot:
             # Markets with active filters (opening volatility, lunch break, closing volatility)
             if volatility_markets:
                 msg += "<b>FILTROS ACTIVOS</b>\n"
-                for name, reason in volatility_markets:
+                for name, reason, next_open, countdown, day_info in volatility_markets:
                     msg += f"  [WAIT] {name} - {reason}\n"
+                    msg += f"         -> {next_open}{day_info} ({countdown})\n"
                 msg += "\n"
 
             # Next opens (showing trading time, not market open)

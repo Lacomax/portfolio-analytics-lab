@@ -14,6 +14,7 @@ Tools:
 5. analyze_symbol(symbol) - Full analysis of a symbol
 6. get_trade_history() - Recent trades from all portfolios
 7. check_entry(symbol, direction) - Pre-trade check for a symbol
+8. reset_portfolios() - Reset all portfolios to $10,000
 """
 
 import json
@@ -339,6 +340,70 @@ def get_trade_history(limit: int = 20) -> dict:
     }
 
 
+def reset_portfolios() -> dict:
+    """Reset all portfolios to initial state ($10,000 each)."""
+    import subprocess
+    import time
+
+    try:
+        # 1. Reset portfolios (deletes state file)
+        result = subprocess.run(
+            ["python", str(PROJECT_ROOT / "paper_trader_v3.py"), "--reset"],
+            capture_output=True,
+            text=True,
+            cwd=str(PROJECT_ROOT)
+        )
+
+        if result.returncode != 0:
+            return {"error": f"Reset failed: {result.stderr}"}
+
+        # 2. Restart the daemon
+        result = subprocess.run(
+            ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", "paper_trader_v3"],
+            capture_output=True,
+            text=True,
+            cwd=str(PROJECT_ROOT)
+        )
+
+        if result.returncode != 0:
+            return {"error": f"Restart failed: {result.stderr}"}
+
+        # 3. Wait for daemon to initialize
+        time.sleep(3)
+
+        # 4. Verify reset
+        state = read_json_file(STATE_FILE)
+        if state:
+            portfolios_status = {}
+            for pf in ALL_PORTFOLIOS:
+                p = state.get(pf, {})
+                portfolios_status[pf] = {
+                    "equity": p.get("equity", 10000),
+                    "positions": len(p.get("positions", {})),
+                    "trades": len(p.get("trades_history", []))
+                }
+            return {
+                "status": "success",
+                "message": "All portfolios reset to $10,000",
+                "portfolios": portfolios_status
+            }
+        else:
+            # State file may not exist yet, check heartbeat
+            heartbeat_file = DATA_DIR / "heartbeat_v3.json"
+            heartbeat = read_json_file(heartbeat_file)
+            if heartbeat:
+                return {
+                    "status": "success",
+                    "message": "Portfolios reset, daemon starting",
+                    "heartbeat": heartbeat
+                }
+
+        return {"status": "success", "message": "Portfolios reset to $10,000"}
+
+    except Exception as e:
+        return {"error": f"Reset error: {str(e)}"}
+
+
 def check_entry(symbol: str, direction: str = "long") -> dict:
     """Pre-trade check for a symbol (like paper_trader_v3 does)."""
     try:
@@ -487,6 +552,11 @@ if MCP_AVAILABLE:
                     },
                     "required": ["symbol"]
                 }
+            ),
+            Tool(
+                name="reset_portfolios",
+                description="Reset all 5 portfolios to initial state ($10,000 each). Clears all positions and trade history.",
+                inputSchema={"type": "object", "properties": {}, "required": []}
             )
         ]
 
@@ -511,6 +581,8 @@ if MCP_AVAILABLE:
                     arguments.get("symbol", ""),
                     arguments.get("direction", "long")
                 )
+            elif name == "reset_portfolios":
+                result = reset_portfolios()
             else:
                 result = {"error": f"Unknown tool: {name}"}
 
