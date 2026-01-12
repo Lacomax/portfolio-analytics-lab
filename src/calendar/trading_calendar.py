@@ -24,6 +24,16 @@ from typing import Tuple, Optional, List, Dict
 from dataclasses import dataclass
 import logging
 
+# Load config for volatility windows
+try:
+    from src.config import load_config
+    _cfg = load_config()
+    OPENING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_opening_minutes
+    CLOSING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_closing_minutes
+except Exception:
+    OPENING_VOLATILITY_MINUTES = 30
+    CLOSING_VOLATILITY_MINUTES = 30
+
 try:
     import pytz
     ET = pytz.timezone('US/Eastern')
@@ -331,8 +341,8 @@ class TradingCalendar:
         open_time = market_hours.open_time
         close_time = market_hours.close_time
 
-        # Opening 30 min (handle minute overflow)
-        open_end_min = open_time.minute + 30
+        # Opening volatility (configurable, default 30 min)
+        open_end_min = open_time.minute + OPENING_VOLATILITY_MINUTES
         open_end_hour = open_time.hour + (open_end_min // 60)
         open_end_min = open_end_min % 60
         open_end = time(open_end_hour, open_end_min)
@@ -344,12 +354,12 @@ class TradingCalendar:
             if market_hours.lunch_start <= t < market_hours.lunch_end:
                 return True, f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')})"
 
-        # Last 15 min (handle hour underflow)
-        if close_time.minute >= 15:
-            close_start = time(close_time.hour, close_time.minute - 15)
+        # Closing volatility (configurable, default 30 min)
+        if close_time.minute >= CLOSING_VOLATILITY_MINUTES:
+            close_start = time(close_time.hour, close_time.minute - CLOSING_VOLATILITY_MINUTES)
         else:
             close_start_hour = (close_time.hour - 1) % 24  # Handle underflow
-            close_start = time(close_start_hour, close_time.minute + 45)
+            close_start = time(close_start_hour, close_time.minute + (60 - CLOSING_VOLATILITY_MINUTES))
         if close_start <= t < close_time:
             return True, f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')})"
 
@@ -362,7 +372,7 @@ class TradingCalendar:
 
         return False, "OK"
 
-    def should_close_for_eod(self, symbol: str, minutes_before_close: int = 15) -> Tuple[bool, str]:
+    def should_close_for_eod(self, symbol: str, minutes_before_close: int = None) -> Tuple[bool, str]:
         """
         Check if position should be closed due to end-of-day (EOD).
 
@@ -371,11 +381,14 @@ class TradingCalendar:
 
         Args:
             symbol: Stock symbol to check
-            minutes_before_close: Minutes before close to trigger (default 15)
+            minutes_before_close: Minutes before close to trigger (default from config)
 
         Returns:
             (should_close, reason)
         """
+        if minutes_before_close is None:
+            minutes_before_close = CLOSING_VOLATILITY_MINUTES
+
         market = get_market_for_symbol(symbol)
 
         # Crypto never closes

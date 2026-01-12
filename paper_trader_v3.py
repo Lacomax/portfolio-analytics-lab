@@ -2249,7 +2249,7 @@ class PaperTraderV3:
         # Check kill switch - if paused, skip new entries but still manage positions
         if check_kill_switch():
             logger.info("Kill switch active (STOP_TRADING file exists) - skipping new entries")
-            self._save_state()
+            self.save_state()
             return
 
         # Scan for new signals
@@ -2431,8 +2431,8 @@ class PaperTraderV3:
         """Update all positions in all portfolios."""
         # BUG FIX: Exclude self.smart from first loop - it has dedicated processing below
         for portfolio in [self.aggressive, self.conservative, self.crazy, self.carver]:
-            # CON and CARVER use calendar-based exits (EOD_CLOSE)
-            use_calendar = (portfolio.name in ["conservative", "carver"])
+            # ALL portfolios use calendar-based exits (EOD_CLOSE)
+            use_calendar = True
             for symbol in list(portfolio.positions.keys()):
                 price = self._get_current_price(symbol)
                 if price is None:
@@ -2450,7 +2450,7 @@ class PaperTraderV3:
                         emoji = "WIN" if trade.pnl > 0 else "LOSS"
                         logger.info(f"[{tag}] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                         self.telegram.send(f"[V3-{tag}] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
-                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price)
+                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
                             reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price,
@@ -2477,7 +2477,7 @@ class PaperTraderV3:
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[SMART] EXIT {symbol} - {smart_exit} - ${trade.pnl:+.2f} ({emoji})")
                     self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({smart_exit})")
-                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, smart_exit, trade.entry_price, trade.exit_price)
+                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, smart_exit, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
                         reason=smart_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                         entry_price=trade.entry_price, exit_price=trade.exit_price,
@@ -2494,7 +2494,7 @@ class PaperTraderV3:
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[SMART] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                     self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
-                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price)
+                    add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
                         reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                         entry_price=trade.entry_price, exit_price=trade.exit_price,
@@ -2512,7 +2512,7 @@ class PaperTraderV3:
                         self._update_cooling_period(portfolio, trade)
                         tag = self._get_portfolio_tag(portfolio)
                         logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
-                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price)
+                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
                             reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price)
@@ -2563,7 +2563,7 @@ class PaperTraderV3:
                                 self._update_cooling_period(portfolio, trade)
                                 tag = self._get_portfolio_tag(portfolio)
                                 logger.warning(f"[{tag}] SECTOR EXIT {symbol} - {underlying} {change_pct:+.1f}%")
-                                add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, f"SECTOR_MOVE:{underlying}", trade.entry_price, trade.exit_price)
+                                add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, f"SECTOR_MOVE:{underlying}", trade.entry_price, trade.exit_price, trade.direction)
                                 self._log_decision('EXIT', tag, symbol,
                                     reason=f"SECTOR_MOVE:{underlying}", sector_change_pct=change_pct,
                                     pnl=trade.pnl, pnl_pct=trade.pnl_pct)

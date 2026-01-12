@@ -163,7 +163,8 @@ def add_exit_notification(
     pnl_pct: float,
     reason: str,
     entry_price: float,
-    exit_price: float
+    exit_price: float,
+    direction: str = 'long'
 ) -> bool:
     """Helper to add an exit notification."""
     return add_notification({
@@ -175,6 +176,7 @@ def add_exit_notification(
         'reason': reason,
         'entry_price': entry_price,
         'exit_price': exit_price,
+        'direction': direction,
     })
 
 
@@ -207,43 +209,62 @@ def format_notification_message(notif: Dict) -> str:
             else:
                 return f"${p:.2f}"
 
+        # Smart shares formatting (for crypto can be < 1)
+        def fmt_shares(s):
+            if s >= 1000000:
+                return f"{s/1000000:.1f}M"
+            elif s >= 1000:
+                return f"{s/1000:.1f}K"
+            elif s >= 1:
+                return f"{s:.0f}"
+            elif s >= 0.01:
+                return f"{s:.2f}"
+            else:
+                return f"{s:.6f}"
+
         return (
             f"<b>ENTRY {direction}</b> | {portfolio}\n"
             f"<b>{symbol}</b> a {fmt_price(price)}\n"
-            f"{shares:.0f} shares | Stop: {fmt_price(stop_loss)}"
+            f"{fmt_shares(shares)} shares | Stop: {fmt_price(stop_loss)}"
         )
 
     elif notif_type == 'EXIT':
         pnl = notif.get('pnl', 0)
         pnl_pct = notif.get('pnl_pct', 0)
         reason = notif.get('reason', 'UNKNOWN')
-
-        # Emoji based on P&L
-        emoji = "" if pnl > 0 else ""
+        direction = notif.get('direction', 'long').upper()
 
         # Translate reason to friendly text
         reason_map = {
             'TRAILING_STOP': 'Trailing Stop',
             'STOP_LOSS': 'Stop Loss',
-            'TARGET': 'Target alcanzado',
-            'US_MARKET_CLOSE': 'Cierre de mercado',
+            'TARGET': 'Target',
+            'US_MARKET_CLOSE': 'Cierre mercado',
             'EOD_CLOSE': 'Cierre EOD',
+            'TIME_EXIT': 'Time exit',
+            'PARTIAL_PROFIT': 'Parcial',
         }
 
         # Handle composite reasons like "SECTOR_MOVE:GLD"
         if reason.startswith('SECTOR_MOVE:'):
             sector = reason.split(':')[1] if ':' in reason else 'sector'
-            friendly_reason = f"Movimiento {sector}"
+            friendly_reason = f"Mov. {sector}"
         else:
             friendly_reason = reason_map.get(reason, reason)
 
-        # Win/loss emoji
-        result_emoji = "" if pnl > 0 else ""
+        # Smart P&L formatting for small amounts
+        def fmt_pnl(p):
+            if abs(p) < 0.01:
+                return f"{p:+.6f}"
+            elif abs(p) < 1:
+                return f"{p:+.4f}"
+            else:
+                return f"{p:+.2f}"
 
         return (
-            f"{emoji} <b>EXIT</b> | {portfolio}\n"
-            f"Vendi <b>{symbol}</b> {'+' if pnl >= 0 else ''}{pnl:.2f} ({pnl_pct:+.1f}%)\n"
-            f"Razon: {friendly_reason} {result_emoji}"
+            f"<b>EXIT {direction}</b> | {portfolio}\n"
+            f"<b>{symbol}</b> ${fmt_pnl(pnl)} ({pnl_pct:+.1f}%)\n"
+            f"{friendly_reason}"
         )
 
     else:
@@ -266,8 +287,14 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
 
         summary = {}
 
-        for portfolio_key in ['aggressive', 'conservative', 'crazy']:
+        # All 5 portfolios
+        all_portfolios = ['aggressive', 'conservative', 'crazy', 'smart', 'carver']
+
+        for portfolio_key in all_portfolios:
             portfolio_data = state.get(portfolio_key, {})
+            if not portfolio_data:
+                continue  # Skip if portfolio doesn't exist in state
+
             trades = portfolio_data.get('trades_history', [])
 
             # Calculate today's trades
@@ -285,7 +312,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
 
             # Calculate stats
             today_pnl = sum(t.get('pnl', 0) for t in today_trades)
-            wins = sum(1 for t in today_trades if t.get('pnl', 0) > 0)
+            wins = sum(1 for t in today_trades if t.get('pnl', 0) >= 0)  # Breakeven = win
             losses = sum(1 for t in today_trades if t.get('pnl', 0) < 0)
 
             # Get equity and calculate percentage
@@ -294,7 +321,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
             pnl_pct = ((equity - initial) / initial) * 100 if initial > 0 else 0
 
             summary[portfolio_key] = {
-                'name': portfolio_key.upper()[:3] if portfolio_key != 'crazy' else 'CRAZY',
+                'name': portfolio_key.upper(),
                 'today_pnl': today_pnl,
                 'today_pnl_pct': (today_pnl / initial) * 100 if initial > 0 else 0,
                 'wins': wins,
@@ -312,7 +339,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
 
 def format_daily_summary(summary: Dict) -> str:
     """
-    Format daily summary for Telegram.
+    Format daily summary for Telegram in tabular format.
 
     Args:
         summary: Dict from get_daily_summary_data()
@@ -321,15 +348,28 @@ def format_daily_summary(summary: Dict) -> str:
         Formatted HTML message.
     """
     msg = "<b>RESUMEN DEL DIA</b>\n\n"
+    msg += "<pre>"
+    msg += "Portfolio    P&L Hoy    W/L\n"
+    msg += "─" * 30 + "\n"
 
-    portfolios = ['aggressive', 'conservative', 'crazy']
-    names = {'aggressive': 'AGGRESSIVE', 'conservative': 'CONSERVATIVE', 'crazy': 'CRAZY'}
+    # All 5 portfolios with short names
+    portfolios = ['aggressive', 'conservative', 'crazy', 'smart', 'carver']
+    short_names = {
+        'aggressive': 'AGG',
+        'conservative': 'CON',
+        'crazy': 'CRAZY',
+        'smart': 'SMART',
+        'carver': 'CARVER'
+    }
 
     leader = None
     leader_pnl = float('-inf')
 
     for pf_key in portfolios:
         pf = summary.get(pf_key, {})
+        if not pf:
+            continue  # Skip if portfolio not in summary
+
         today_pnl = pf.get('today_pnl', 0)
         today_pnl_pct = pf.get('today_pnl_pct', 0)
         wins = pf.get('wins', 0)
@@ -338,15 +378,20 @@ def format_daily_summary(summary: Dict) -> str:
         # Track leader
         if today_pnl > leader_pnl:
             leader_pnl = today_pnl
-            leader = names[pf_key]
+            leader = short_names[pf_key]
 
-        # Format line with emoji
-        pnl_emoji = "" if today_pnl >= 0 else ""
-        msg += f"{pnl_emoji} <b>{names[pf_key]}</b>: {'+' if today_pnl >= 0 else ''}${today_pnl:.2f} ({today_pnl_pct:+.2f}%)\n"
-        msg += f"  {wins} wins | {losses} losses\n\n"
+        # Format P&L with sign
+        pnl_str = f"{today_pnl:+.2f}"
 
-    # Add leader
+        # Tabular row
+        name = short_names[pf_key]
+        msg += f"{name:10} ${pnl_str:>8}  {wins}W/{losses}L\n"
+
+    msg += "</pre>\n"
+
+    # Add leader with medal emoji
     if leader:
-        msg += f"Lider: {leader}"
+        emoji = "🏆" if leader_pnl > 0 else "📊"
+        msg += f"\n{emoji} Lider: <b>{leader}</b> ({leader_pnl:+.2f})"
 
     return msg

@@ -20,9 +20,9 @@ entry:
   conservative:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
-  crazy:
-    min_quality: "FAIR"      # Anything except POOR
-    min_score: 20
+  hybrid:
+    min_quality: "GOOD"      # EXCELLENT or GOOD (uses CARVER for stocks, SMART for crypto)
+    min_score: 40
   smart:
     min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
     min_score: 40
@@ -35,7 +35,7 @@ entry:
 # =============================================================================
 smart:
   partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5%
-  momentum_bars: 3            # A2: Require N confirming bars
+  momentum_bars: 2            # A2: Require N confirming bars (reduced from 3)
   volume_multiplier: 1.3      # A3: Volume > N x average (reduced from 1.5)
   max_hold_hours: 48          # A4: Exit after N hours if no target
 
@@ -239,8 +239,8 @@ signal_thresholds:
 market_hours:
   us_open: "09:30"
   us_close: "16:00"
-  avoid_opening_minutes: 30     # Avoid first 30 min
-  avoid_closing_minutes: 15     # Avoid last 15 min
+  avoid_opening_minutes: 30     # Avoid first 30 min (opening volatility)
+  avoid_closing_minutes: 30     # Avoid last 30 min (closing volatility)
   avoid_lunch_start: "12:00"
   avoid_lunch_end: "13:00"
   friday_early_close: "14:00"   # Close early on Fridays

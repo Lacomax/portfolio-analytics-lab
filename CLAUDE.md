@@ -60,6 +60,7 @@ All portfolios share:
 - Same fee calculations (commission + spread + slippage)
 - Same ATR-based trailing stops
 - Same position management
+- **Calendar-based exits (EOD_CLOSE)** - All portfolios close positions before market close
 - B1 Correlation filter (no entry if correlation > 0.70 with existing position)
 - B1b Crypto correlation uses 0.90 threshold (cryptos are highly correlated)
 - B2 Cooling period (3 consecutive losses = 2h pause)
@@ -85,7 +86,7 @@ This prevents memecoins from blocking entry of majors due to correlation.
 | Feature | Description | Config |
 |---------|-------------|--------|
 | **A1** | Partial exits - Take 50% profit at threshold | `partial_exit_pct: 1.5%` |
-| **A2** | Momentum confirmation - N consecutive bars | `momentum_bars: 3` |
+| **A2** | Momentum confirmation - N consecutive bars | `momentum_bars: 2` |
 | **A3** | Volume filter - Volume > Nx average | `volume_multiplier: 1.3` |
 | **A4** | Time-based exit - Exit after N hours | `max_hold_hours: 48` |
 | **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
@@ -145,6 +146,33 @@ CARVER requires minimum 20 trades before using Kelly sizing (uses 2% default bef
 | **Leveraged ETFs** | $0.005/share + 0.07% | ~$2.40 |
 
 Round-trip cost: ~0.28% crypto, ~0.20% stocks
+
+### P&L Calculation (IMPORTANT)
+
+The `/status` command shows P&L breakdown. Here's how each value is calculated:
+
+| Field | Formula | Description |
+|-------|---------|-------------|
+| **Realized** | Σ (exit_price - entry_price) × shares | GROSS P&L from closed trades (price diff only, no fees) |
+| **Unrealized** | Σ (current_price - entry_price) × shares | GROSS P&L from open positions (price diff only, no fees) |
+| **Fees** | entry_fees + exit_fees + estimated_exit_fees | ALL broker fees (closed + open + pending) |
+| **Total** | Realized + Unrealized - Fees | NET P&L after all costs |
+
+**Key points:**
+- `Realized` and `Unrealized` are **GROSS** (pure price difference × shares)
+- `Fees` includes: closed trade fees (entry+exit) + open position entry fees + estimated exit fees
+- `Unrealized` matches the sum of individual position P&Ls shown in the positions table
+- `Equity` = Initial Capital ($10,000) + Total P&L
+
+**Example:**
+```
+Realized  $   +50   ← closed trades made $50 gross
+Unrealzd  $   -20   ← open positions down $20 gross
+Fees      $   -15   ← paid $15 in broker fees
+─────────────────────
+Total     $   +15   ← net: 50 + (-20) - 15 = +15
+Equity    $10,015   ← 10000 + 15
+```
 
 ### Circuit Breakers
 - **Kill Switch**: Create file `STOP_TRADING` in project root to halt all trading
@@ -402,6 +430,16 @@ Parametric backtests validated the following optimizations:
 
 ## Recent Updates
 
+- **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
+- **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/CRAZY/SMART/CARVER
+- **2026-01-12**: **Shares formatting fixed** - Now handles decimals for crypto (0.02 BTC instead of "0 shares")
+- **2026-01-12**: **SMART momentum_bars reduced** - From 3 to 2 bars (was blocking too many EU stocks)
+- **2026-01-12**: **P&L calculation fixed** - Realized/Unrealized now show GROSS (price diff only), Fees shows all broker costs, Total = R + U - Fees
+- **2026-01-12**: **Volatility windows configurable** - Opening/closing volatility (30min) now in config.yaml
+- **2026-01-12**: **`/close` command fixed** - Regex handler for symbols with dots (ENEL.MI), close request processing added to paper_trader_v3
+- **2026-01-12**: **`/positions` shows shares** - Compact format: x119.2M, x25.9K, x215, x0.94
+- **2026-01-12**: **Kill switch now works** - `/pause` and `/resume` properly check STOP_TRADING file
+- **2026-01-12**: **EXIT notifications fixed** - Smart P&L formatting for small amounts, proper $ sign
 - **2026-01-12**: **CARVER portfolio** - 5th portfolio using Rob Carver's volatility targeting, ATR-based sizing, Half-Kelly criterion, regime transition multipliers
 - **2026-01-12**: **Crypto priority evaluation** - BTC/ETH evaluated first, memecoins last; 0.90 correlation threshold for crypto-crypto
 - **2026-01-12**: **Comprehensive bug fixes** - 18 CRITICAL, 29 HIGH, 11 MEDIUM, 8 LOW issues fixed across 12 files

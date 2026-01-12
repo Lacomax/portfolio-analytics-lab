@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Telegram Bot Daemon - V3 Penta Portfolio Commands (AGG, CON, CRAZY, SMART, CARVER)
+Telegram Bot Daemon - V3 Penta Portfolio Commands (AGG, CON, HYBRID, SMART, CARVER)
 """
 
 import asyncio
@@ -459,7 +459,7 @@ class TradingTelegramBot:
         """Format a quick status summary for the main status command."""
         agg = state.get('aggressive', {})
         con = state.get('conservative', {})
-        crazy = state.get('crazy', {})
+        hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
         shared = state.get('shared', {})
@@ -561,7 +561,7 @@ class TradingTelegramBot:
         """Format full status with all stats and open positions table."""
         agg = state.get('aggressive', {})
         con = state.get('conservative', {})
-        crazy = state.get('crazy', {})
+        hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
         shared = state.get('shared', {})
@@ -593,24 +593,32 @@ class TradingTelegramBot:
             positions = pdata.get('position_details', [])
             trades = pdata.get('trades_history', [])
 
-            # Unrealized P&L and fees from open positions
-            unrealized = 0.0
+            # Realized P&L GROSS = price diff only (add back the fees that were deducted)
+            realized_gross = 0.0
+            closed_fees = 0.0
+            for t in trades:
+                net_pnl = t.get('pnl', 0)
+                entry_comm = t.get('entry_commission', 0)
+                exit_comm = t.get('exit_commission', 0)
+                realized_gross += net_pnl + entry_comm + exit_comm  # Add back fees to get gross
+                closed_fees += entry_comm + exit_comm
+
+            # Unrealized P&L GROSS = price diff only
+            unrealized_gross = 0.0
             open_entry_fees = 0.0
             for pos in positions:
                 price = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                unrealized += calc_position_pnl(pos, price)
+                unrealized_gross += calc_position_pnl(pos, price)  # Pure price diff
                 open_entry_fees += pos.get('entry_commission', 0)
-            open_exit_fees = open_entry_fees  # Estimate exit fees same as entry
 
-            # Realized P&L from closed trades (already net of fees)
-            realized = sum(t.get('pnl', 0) for t in trades)
+            # Estimated exit fees (same as entry)
+            open_exit_fees = open_entry_fees
 
-            # Closed fees = total_commissions - open_entry_fees
-            total_comm = pdata.get('total_commissions', 0)
-            closed_fees = max(0, total_comm - open_entry_fees)
+            # Total fees = closed fees + open entry fees + estimated exit fees
+            total_fees = closed_fees + open_entry_fees + open_exit_fees
 
-            # Total P&L
-            total_pnl = realized + unrealized - open_entry_fees - open_exit_fees
+            # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
+            total_pnl = realized_gross + unrealized_gross - total_fees
 
             # Win/Loss stats
             wins = sum(1 for t in trades if t.get('pnl', 0) >= 0)
@@ -623,13 +631,10 @@ class TradingTelegramBot:
             return {
                 'equity': 10000 + total_pnl,
                 'cash': pdata.get('cash', 10000),
-                'realized': realized,
-                'unrealized': unrealized,
+                'realized': realized_gross,
+                'unrealized': unrealized_gross,
+                'fees': total_fees,
                 'total': total_pnl,
-                'closed_fees': closed_fees,
-                'open_entry_fees': open_entry_fees,
-                'open_exit_fees': open_exit_fees,
-                'total_fees': total_comm + open_exit_fees,
                 'positions': pdata.get('open_positions', 0),
                 'trades': len(trades),
                 'wins': wins,
@@ -677,10 +682,10 @@ class TradingTelegramBot:
         msg += "\n"
         msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['CRZY']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
         msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['CRZY']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
-        # Fees line (negative since they reduce P&L)
+        # All broker fees (shown as negative)
         def fmt_fees(val):
             return f"${-val:>+6,.0f}"  # Show as negative
-        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['total_fees'])} {fmt_fees(stats['CON']['total_fees'])} {fmt_fees(stats['CRZY']['total_fees'])} {fmt_fees(stats['SMRT']['total_fees'])} {fmt_fees(stats['CRVR']['total_fees'])}\n"
+        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['fees'])} {fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['CRZY']['fees'])} {fmt_fees(stats['SMRT']['fees'])} {fmt_fees(stats['CRVR']['fees'])}\n"
         msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['CRZY']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
         msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['CRZY']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
@@ -908,7 +913,7 @@ class TradingTelegramBot:
 
         agg = state.get('aggressive', {})
         con = state.get('conservative', {})
-        crazy = state.get('crazy', {})
+        hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
         shared = state.get('shared', {})
@@ -1043,7 +1048,7 @@ class TradingTelegramBot:
 
         agg = state.get('aggressive', {})
         con = state.get('conservative', {})
-        crazy = state.get('crazy', {})
+        hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
 
@@ -1099,7 +1104,7 @@ class TradingTelegramBot:
 
         agg = state.get('aggressive', {})
         con = state.get('conservative', {})
-        crazy = state.get('crazy', {})
+        hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
 
@@ -1204,7 +1209,7 @@ class TradingTelegramBot:
 
             agg = state.get('aggressive', {})
             con = state.get('conservative', {})
-            crazy = state.get('crazy', {})
+            hybrid = state.get('hybrid', {})
             smart = state.get('smart', {})
             carver = state.get('carver', {})
 
@@ -1290,6 +1295,8 @@ class TradingTelegramBot:
                     pos_data = {
                         'symbol': symbol,
                         'direction': dir_str,
+                        'shares': shares,
+                        'entry_price': entry_price,
                         'pnl': pnl,
                         'pnl_pct': pnl_pct,
                         'held': held_str,
@@ -1318,9 +1325,19 @@ class TradingTelegramBot:
                 def format_pos_line(p: dict, category: str = '') -> str:
                     sym = p['symbol'].ljust(10)
                     dir_s = p['direction'].ljust(5)
+                    # Format shares (compact for large numbers)
+                    shares = p.get('shares', 0)
+                    if shares >= 1000000:
+                        shares_s = f"{shares/1000000:.1f}M"
+                    elif shares >= 1000:
+                        shares_s = f"{shares/1000:.1f}K"
+                    elif shares >= 1:
+                        shares_s = f"{shares:.0f}"
+                    else:
+                        shares_s = f"{shares:.2f}"
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
                     pct_s = f"({p['pnl_pct']:+.1f}%)".rjust(8)
-                    line = f"  {sym} {dir_s} {pnl_s} {pct_s}  {p['held']}"
+                    line = f"  {sym} {dir_s} x{shares_s} {pnl_s} {pct_s}  {p['held']}"
                     # Show P&L at stop with appropriate label
                     pnl_at_stop = p.get('pnl_at_stop')
                     if pnl_at_stop is not None:
@@ -1386,7 +1403,7 @@ class TradingTelegramBot:
 
             agg = state.get('aggressive', {})
             con = state.get('conservative', {})
-            crazy = state.get('crazy', {})
+            hybrid = state.get('hybrid', {})
             smart = state.get('smart', {})
             carver = state.get('carver', {})
 
