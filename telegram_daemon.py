@@ -581,6 +581,10 @@ class TradingTelegramBot:
         msg += "\n"
         msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['CRZY']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
         msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['CRZY']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
+        # Fees line (negative since they reduce P&L)
+        def fmt_fees(val):
+            return f"${val:>6,.0f}"
+        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['total_fees'])} {fmt_fees(stats['CON']['total_fees'])} {fmt_fees(stats['CRZY']['total_fees'])} {fmt_fees(stats['SMRT']['total_fees'])} {fmt_fees(stats['CRVR']['total_fees'])}\n"
         msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['CRZY']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
         msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['CRZY']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
