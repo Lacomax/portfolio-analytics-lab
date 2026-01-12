@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 DAEMONS = {
     'paper_trader_v3': {
         'script': 'paper_trader_v3.py',
-        'description': 'Paper Trader V3 (AGG/CON/CRAZY)',
+        'description': 'Paper Trader V3 (AGG/CON/CRAZY/SMART/CARVER)',
         'required': True,
         'restart_delay': 10,
         'max_restarts': 5,
