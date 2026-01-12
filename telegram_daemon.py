@@ -583,7 +583,7 @@ class TradingTelegramBot:
         msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['CRZY']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
         # Fees line (negative since they reduce P&L)
         def fmt_fees(val):
-            return f"${val:>6,.0f}"
+            return f"${-val:>+6,.0f}"  # Show as negative
         msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['total_fees'])} {fmt_fees(stats['CON']['total_fees'])} {fmt_fees(stats['CRZY']['total_fees'])} {fmt_fees(stats['SMRT']['total_fees'])} {fmt_fees(stats['CRVR']['total_fees'])}\n"
         msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['CRZY']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
