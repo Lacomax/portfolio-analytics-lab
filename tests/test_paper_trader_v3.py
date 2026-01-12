@@ -130,8 +130,11 @@ class TestPositionLimits:
         """Test that max positions limit is enforced."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
         trader.aggressive = Portfolio("aggressive", 10000)
-        # Note: _price_fetcher is not needed for these tests
-        
+
+        # Add required attributes for _check_base_entry_criteria
+        trader.calendar = Mock()
+        trader.calendar.should_close_for_eod = Mock(return_value=(False, None))
+
         # Fill portfolio to max
         for i in range(MAX_POSITIONS):
             trader.aggressive.positions[f"SYM{i}"] = Position(
@@ -139,12 +142,12 @@ class TestPositionLimits:
                 shares=10, stop_loss=90, target=110, entry_time=datetime.now(),
                 entry_commission=1.5
             )
-        
+
         # Try to add another
         signal = {"symbol": "NEW", "entry_quality": "EXCELLENT", "score": 50}
         can_enter, reason = trader._check_base_entry_criteria(signal, trader.aggressive)
-        
-        assert can_enter == False
+
+        assert not can_enter
         assert "Max positions" in reason
 
 
