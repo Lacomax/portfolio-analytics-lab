@@ -58,6 +58,13 @@ class TimingConfig:
 
 
 @dataclass
+class RiskConfig:
+    """B4 & B5: Circuit breaker risk limits."""
+    daily_loss_limit_pct: float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
+    emergency_drawdown_pct: float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
+
+
+@dataclass
 class CommissionRates:
     rate_pct: Optional[float] = None
     per_share: Optional[float] = None
@@ -227,6 +234,15 @@ class Config:
             scan_interval_seconds=t.get("scan_interval_seconds", 60),
             cooldown_minutes=t.get("cooldown_minutes", 30),
             price_cache_seconds=t.get("price_cache_seconds", 30)
+        )
+
+    @property
+    def risk(self) -> RiskConfig:
+        """B4 & B5: Circuit breaker risk limits."""
+        r = self._raw.get("risk", {})
+        return RiskConfig(
+            daily_loss_limit_pct=r.get("daily_loss_limit_pct", -3.0),
+            emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0)
         )
 
     @property

@@ -121,6 +121,10 @@ KILL_SWITCH_FILE = _cfg.paths.kill_switch_file
 DECISIONS_FILE = _cfg.paths.decisions_file
 PRICE_CACHE_TTL = _cfg.timing.price_cache_seconds
 
+# B4 & B5: Circuit breaker risk limits
+DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct  # -3.0% default
+EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct  # 10.0% default
+
 # =============================================================================
 # SYMBOL CLASSIFICATIONS
 # =============================================================================
@@ -278,6 +282,9 @@ class Portfolio:
         # Cooling period after consecutive losses (B2 risk management)
         self.consecutive_losses: int = 0
         self.cooling_until: Optional[datetime] = None
+        # B4: Daily loss limit tracking
+        self.day_start_equity: float = initial_capital
+        self.day_start_date: str = datetime.now().strftime('%Y-%m-%d')
 
     def get_equity(self) -> float:
         """Calculate total equity including position P&L."""
@@ -341,6 +348,9 @@ class Portfolio:
             # B2: Cooling period state
             'consecutive_losses': self.consecutive_losses,
             'cooling_until': self.cooling_until.isoformat() if self.cooling_until else None,
+            # B4: Daily loss limit tracking
+            'day_start_equity': self.day_start_equity,
+            'day_start_date': self.day_start_date,
             'position_details': [
                 {
                     'symbol': p.symbol,
@@ -470,6 +480,7 @@ class PaperTraderV3:
                 self._load_positions(self.aggressive, agg_data.get('position_details', []))
                 self._load_trades(self.aggressive, agg_data.get('trades_history', []))
                 self._load_cooling_period(self.aggressive, agg_data)
+                self._load_daily_loss_state(self.aggressive, agg_data)
 
             # Load conservative portfolio
             con_data = data.get('conservative', {})
@@ -479,6 +490,7 @@ class PaperTraderV3:
                 self._load_positions(self.conservative, con_data.get('position_details', []))
                 self._load_trades(self.conservative, con_data.get('trades_history', []))
                 self._load_cooling_period(self.conservative, con_data)
+                self._load_daily_loss_state(self.conservative, con_data)
 
             # Load crazy portfolio
             crazy_data = data.get('crazy', {})
@@ -488,6 +500,7 @@ class PaperTraderV3:
                 self._load_positions(self.crazy, crazy_data.get('position_details', []))
                 self._load_trades(self.crazy, crazy_data.get('trades_history', []))
                 self._load_cooling_period(self.crazy, crazy_data)
+                self._load_daily_loss_state(self.crazy, crazy_data)
 
             # Load smart portfolio
             smart_data = data.get('smart', {})
@@ -497,6 +510,7 @@ class PaperTraderV3:
                 self._load_positions(self.smart, smart_data.get('position_details', []))
                 self._load_trades(self.smart, smart_data.get('trades_history', []))
                 self._load_cooling_period(self.smart, smart_data)
+                self._load_daily_loss_state(self.smart, smart_data)
 
             logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos")
 
@@ -623,6 +637,82 @@ class PaperTraderV3:
             logger.warning(f"Error loading cooling period for {portfolio.name}: {e}")
             portfolio.consecutive_losses = 0
             portfolio.cooling_until = None
+
+    def _load_daily_loss_state(self, portfolio: Portfolio, portfolio_data: Dict) -> None:
+        """Load B4 daily loss limit state from saved data."""
+        try:
+            today = datetime.now().strftime('%Y-%m-%d')
+            saved_date = portfolio_data.get('day_start_date', '')
+
+            if saved_date == today:
+                # Same day - restore saved day_start_equity
+                portfolio.day_start_equity = float(portfolio_data.get('day_start_equity', portfolio.get_equity()))
+                portfolio.day_start_date = saved_date
+            else:
+                # New day - reset day_start_equity to current equity
+                portfolio.day_start_equity = portfolio.get_equity()
+                portfolio.day_start_date = today
+                logger.info(f"[{portfolio.name}] New day - reset day_start_equity to ${portfolio.day_start_equity:.2f}")
+        except (ValueError, TypeError) as e:
+            logger.warning(f"Error loading daily loss state for {portfolio.name}: {e}")
+            portfolio.day_start_equity = portfolio.get_equity()
+            portfolio.day_start_date = datetime.now().strftime('%Y-%m-%d')
+
+    def _check_daily_loss_limit(self, portfolio: Portfolio) -> Tuple[bool, str]:
+        """B4: Check if portfolio has exceeded daily loss limit.
+
+        Returns:
+            Tuple[bool, str]: (can_trade, reason)
+        """
+        today = datetime.now().strftime('%Y-%m-%d')
+
+        # Check if it's a new day - reset tracking
+        if portfolio.day_start_date != today:
+            portfolio.day_start_equity = portfolio.get_equity()
+            portfolio.day_start_date = today
+            logger.info(f"[{portfolio.name}] New day - reset day_start_equity to ${portfolio.day_start_equity:.2f}")
+
+        current_equity = portfolio.get_equity()
+        if portfolio.day_start_equity > 0:
+            daily_pnl_pct = ((current_equity - portfolio.day_start_equity) / portfolio.day_start_equity) * 100
+        else:
+            daily_pnl_pct = 0.0
+
+        if daily_pnl_pct < DAILY_LOSS_LIMIT_PCT:
+            return False, f"Daily loss limit ({daily_pnl_pct:.1f}% < {DAILY_LOSS_LIMIT_PCT}%)"
+        return True, "OK"
+
+    def _check_emergency_halt(self) -> bool:
+        """B5: Check if any portfolio has exceeded emergency drawdown threshold.
+
+        Creates STOP_TRADING file and sends Telegram alert if triggered.
+
+        Returns:
+            bool: True if emergency halt was triggered
+        """
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
+            dd = portfolio.get_drawdown()
+            if dd > EMERGENCY_DRAWDOWN_PCT:
+                # Create kill switch file
+                halt_msg = (
+                    f"EMERGENCY HALT: {portfolio.name} drawdown {dd:.1f}%\n"
+                    f"Threshold: {EMERGENCY_DRAWDOWN_PCT}%\n"
+                    f"Time: {datetime.now()}\n"
+                    f"Manual review required before resuming."
+                )
+                KILL_SWITCH_FILE.write_text(halt_msg)
+
+                # Send Telegram alert
+                self.telegram.send(
+                    f"🚨 <b>EMERGENCY HALT</b>\n\n"
+                    f"Portfolio: {portfolio.name.upper()}\n"
+                    f"Drawdown: {dd:.1f}% (limit: {EMERGENCY_DRAWDOWN_PCT}%)\n\n"
+                    f"Trading STOPPED. Delete STOP_TRADING to resume."
+                )
+
+                logger.critical(f"EMERGENCY HALT: {portfolio.name} drawdown {dd:.1f}% exceeds {EMERGENCY_DRAWDOWN_PCT}%")
+                return True
+        return False
 
     def save_state(self) -> bool:
         """Save state to JSON file with backup and file locking."""
@@ -1043,6 +1133,11 @@ class PaperTraderV3:
 
         # B2: Cooling period check (after 3 consecutive losses)
         can_trade, reason = self._check_cooling_period(portfolio)
+        if not can_trade:
+            return False, reason
+
+        # B4: Daily loss limit check
+        can_trade, reason = self._check_daily_loss_limit(portfolio)
         if not can_trade:
             return False, reason
 
@@ -2049,6 +2144,13 @@ class PaperTraderV3:
                     time.sleep(30)
                     continue
 
+                # B5: Emergency drawdown halt check
+                if self._check_emergency_halt():
+                    logger.warning("Emergency halt triggered - waiting for manual intervention")
+                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.crazy, self.smart)
+                    time.sleep(60)
+                    continue
+
                 # F2: Check for config changes every 5 minutes
                 if time.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
                     if config_watcher.check_and_reload():
@@ -2056,6 +2158,7 @@ class PaperTraderV3:
                         # Update module-level config references
                         global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
                         global MAX_POSITION_PCT, BREAKEVEN_PCT, ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO, ATR_TRAIL_LEVERAGED
+                        global DAILY_LOSS_LIMIT_PCT, EMERGENCY_DRAWDOWN_PCT
                         _cfg = get_config(reload=True)
                         MAX_POSITIONS = _cfg.positions.max_total
                         MAX_STOCK_POSITIONS = _cfg.positions.max_stocks
@@ -2065,6 +2168,9 @@ class PaperTraderV3:
                         ATR_TRAIL_STOCK = _cfg.exit.trailing_stop.stock
                         ATR_TRAIL_CRYPTO = _cfg.exit.trailing_stop.crypto
                         ATR_TRAIL_LEVERAGED = _cfg.exit.trailing_stop.leveraged
+                        # B4 & B5: Risk limits
+                        DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct
+                        EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct
                     last_config_check = time.time()
 
                 # Run cycle

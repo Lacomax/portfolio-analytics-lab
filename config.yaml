@@ -55,6 +55,13 @@ sector_limits:
   max_leveraged: 1          # Maximum leveraged ETFs
 
 # =============================================================================
+# RISK MANAGEMENT - CIRCUIT BREAKERS (B4, B5)
+# =============================================================================
+risk:
+  daily_loss_limit_pct: -3.0      # B4: Halt trading if daily loss exceeds -3%
+  emergency_drawdown_pct: 10.0    # B5: Create STOP_TRADING if DD exceeds 10%
+
+# =============================================================================
 # TIMING
 # =============================================================================
 timing:
