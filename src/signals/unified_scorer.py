@@ -50,6 +50,9 @@ class TradingSignal:
     volatility_regime: str = "NORMAL"  # LOW, NORMAL, HIGH, EXTREME
     volatility_pct: float = 0.0  # Current volatility as percentage
     position_size_mult: float = 1.0  # Multiplier for position size (0.5-1.2)
+    # Efficiency Ratio (Kaufman) - trend quality
+    efficiency_ratio: float = 0.0  # 0-1, higher = stronger trend
+    er_regime: str = "MIXED"  # CHOPPY, MIXED, TRENDING, STRONG_TREND
 
     def to_dict(self) -> Dict:
         return {
@@ -66,7 +69,9 @@ class TradingSignal:
             "components": {k: round(v, 1) for k, v in self.components.items()},
             "volatility_regime": self.volatility_regime,
             "volatility_pct": round(self.volatility_pct, 2),
-            "position_size_mult": round(self.position_size_mult, 2)
+            "position_size_mult": round(self.position_size_mult, 2),
+            "efficiency_ratio": round(self.efficiency_ratio, 3),
+            "er_regime": self.er_regime
         }
 
 
@@ -175,6 +180,24 @@ class UnifiedSignalScorer:
         # OBV
         df['obv'] = (np.sign(df['close'].diff()) * df['volume']).cumsum()
         df['obv_ema'] = df['obv'].ewm(span=20, adjust=False).mean()
+
+        # Efficiency Ratio (Kaufman)
+        # ER = |Price Change| / Sum(|Daily Changes|)
+        # High ER (>0.3) = strong trend, use momentum strategies
+        # Low ER (<0.2) = choppy market, use mean reversion or skip
+        er_period = 10
+        price_change = np.abs(df['close'] - df['close'].shift(er_period))
+        volatility_sum = df['close'].diff().abs().rolling(window=er_period).sum()
+        df['efficiency_ratio'] = price_change / volatility_sum.replace(0, np.nan)
+        df['efficiency_ratio'] = df['efficiency_ratio'].fillna(0)
+
+        # ER trend classification
+        # 0.0-0.2 = CHOPPY, 0.2-0.3 = MIXED, 0.3-0.5 = TRENDING, >0.5 = STRONG_TREND
+        df['er_regime'] = pd.cut(
+            df['efficiency_ratio'],
+            bins=[-np.inf, 0.2, 0.3, 0.5, np.inf],
+            labels=['CHOPPY', 'MIXED', 'TRENDING', 'STRONG_TREND']
+        )
 
         return df
 
@@ -613,6 +636,12 @@ class UnifiedSignalScorer:
         atr_pct = (atr / price) * 100 if price > 0 else 0  # ATR as % of price
         volatility_regime, position_size_mult = self._calculate_volatility_regime(atr_percentile, atr_pct)
 
+        # Get Efficiency Ratio (Kaufman) for trend quality
+        er_value = row['efficiency_ratio'] if not np.isnan(row.get('efficiency_ratio', np.nan)) else 0.0
+        er_regime_val = row.get('er_regime', 'MIXED')
+        if pd.isna(er_regime_val):
+            er_regime_val = 'MIXED'
+
         return TradingSignal(
             symbol=symbol,
             score=composite_score,
@@ -625,7 +654,8 @@ class UnifiedSignalScorer:
                 'momentum': momentum_score,
                 'volatility': volatility_score,
                 'volume': volume_score,
-                'reversion': reversion_score
+                'reversion': reversion_score,
+                'efficiency_ratio': er_value * 100  # Scale to 0-100 for consistency
             },
             price=price,
             stop_loss=stop_loss,
@@ -634,7 +664,9 @@ class UnifiedSignalScorer:
             timestamp=datetime.now(),
             volatility_regime=volatility_regime,
             volatility_pct=atr_pct,
-            position_size_mult=position_size_mult
+            position_size_mult=position_size_mult,
+            efficiency_ratio=er_value,
+            er_regime=str(er_regime_val)
         )
 
     def _generate_recommendation(

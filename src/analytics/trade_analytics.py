@@ -2,20 +2,25 @@
 Trade Analytics - Learn from historical trades.
 
 Provides insights into trading performance patterns including:
-- Win rate by symbol
-- Win rate by hour of entry
-- Win rate by exit reason
-- Portfolio comparison
+- Win rate by symbol, hour, exit reason, direction, quality
+- Portfolio comparison with risk-adjusted metrics
+- Sharpe Ratio and Sortino Ratio calculations
 """
 
 import json
 import logging
+import math
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
+
+# Risk-free rate (annualized, e.g., 5% for US T-bills)
+RISK_FREE_RATE = 0.05
 
 
 class TradeAnalytics:
@@ -25,7 +30,7 @@ class TradeAnalytics:
         self.state_file = Path(state_file)
 
     def load_trades(self) -> Dict[str, List[dict]]:
-        """Load trades from all portfolios."""
+        """Load trades from all portfolios (PENTA: AGG/CON/CRAZY/SMART/CARVER)."""
         if not self.state_file.exists():
             return {}
 
@@ -40,6 +45,8 @@ class TradeAnalytics:
             'aggressive': data.get('aggressive', {}).get('trades_history', []),
             'conservative': data.get('conservative', {}).get('trades_history', []),
             'crazy': data.get('crazy', {}).get('trades_history', []),
+            'smart': data.get('smart', {}).get('trades_history', []),
+            'carver': data.get('carver', {}).get('trades_history', []),
         }
 
     def load_portfolio_data(self) -> Dict[str, dict]:
@@ -257,16 +264,21 @@ class TradeAnalytics:
         return result
 
     def get_portfolio_comparison(self) -> Dict[str, dict]:
-        """Compare portfolios performance.
+        """Compare portfolios performance (PENTA: AGG/CON/CRAZY/SMART/CARVER).
 
         Returns:
-            Dict mapping portfolio name to comprehensive stats.
+            Dict mapping portfolio name to comprehensive stats including
+            risk-adjusted metrics (Sharpe, Sortino).
         """
         data = self.load_portfolio_data()
         initial_capital = 10000.0
 
+        # Get risk-adjusted metrics
+        sharpe_ratios = self.calculate_sharpe_ratio()
+        sortino_ratios = self.calculate_sortino_ratio()
+
         portfolios = {}
-        for name in ['aggressive', 'conservative', 'crazy', 'smart']:
+        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
             p = data.get(name, {})
             trades = p.get('trades_history', [])
             wins = sum(1 for t in trades if float(t.get('pnl', 0)) >= 0)
@@ -275,6 +287,11 @@ class TradeAnalytics:
             equity = float(p.get('equity', initial_capital))
             total_pnl = equity - initial_capital
             drawdown = float(p.get('max_drawdown', 0))
+
+            # Profit Factor
+            gross_profit = sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) > 0)
+            gross_loss = abs(sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) < 0))
+            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 0.0
 
             portfolios[name] = {
                 'equity': equity,
@@ -288,12 +305,15 @@ class TradeAnalytics:
                 'max_drawdown': drawdown,
                 'open_positions': p.get('open_positions', 0),
                 'total_commissions': float(p.get('total_commissions', 0)),
+                'sharpe': sharpe_ratios.get(name, 0.0),
+                'sortino': sortino_ratios.get(name, 0.0),
+                'profit_factor': profit_factor,
             }
 
         return portfolios
 
     def get_drawdown_status(self) -> Dict[str, dict]:
-        """Get current drawdown status for each portfolio.
+        """Get current drawdown status for each portfolio (PENTA).
 
         Returns:
             Dict mapping portfolio name to drawdown info.
@@ -302,7 +322,7 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         result = {}
-        for name in ['aggressive', 'conservative', 'crazy', 'smart']:
+        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
             p = data.get(name, {})
             equity = float(p.get('equity', initial_capital))
             drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
@@ -315,6 +335,198 @@ class TradeAnalytics:
             }
 
         return result
+
+    def _calculate_trade_returns(self, trades: List[dict]) -> List[float]:
+        """Calculate percentage returns for each trade.
+
+        Args:
+            trades: List of trade dictionaries with pnl and entry info.
+
+        Returns:
+            List of percentage returns per trade.
+        """
+        returns = []
+        for trade in trades:
+            entry_price = float(trade.get('entry_price', 0))
+            pnl = float(trade.get('pnl', 0))
+            shares = float(trade.get('shares', 1)) or 1
+
+            if entry_price > 0 and shares > 0:
+                position_value = entry_price * shares
+                ret_pct = (pnl / position_value) * 100
+                returns.append(ret_pct)
+
+        return returns
+
+    def calculate_sharpe_ratio(
+        self,
+        portfolio: Optional[str] = None,
+        risk_free_rate: float = RISK_FREE_RATE,
+        annualize: bool = True
+    ) -> Dict[str, float]:
+        """Calculate Sharpe Ratio for portfolios.
+
+        Sharpe Ratio = (Mean Return - Risk Free Rate) / Std Dev of Returns
+
+        Args:
+            portfolio: Optional portfolio name. If None, calculates for all.
+            risk_free_rate: Annual risk-free rate (default 5%).
+            annualize: If True, annualize the ratio (assumes ~252 trading days).
+
+        Returns:
+            Dict mapping portfolio name to Sharpe ratio.
+        """
+        trades = self.load_trades()
+        portfolios = [portfolio] if portfolio else list(trades.keys())
+        results = {}
+
+        # Convert annual risk-free to per-trade (approximate)
+        # Assuming ~100 trades per year on average
+        rf_per_trade = risk_free_rate / 100 if not annualize else 0
+
+        for p in portfolios:
+            trade_list = trades.get(p, [])
+            if len(trade_list) < 2:
+                results[p] = 0.0
+                continue
+
+            returns = self._calculate_trade_returns(trade_list)
+            if len(returns) < 2:
+                results[p] = 0.0
+                continue
+
+            mean_return = np.mean(returns)
+            std_return = np.std(returns, ddof=1)  # Sample std dev
+
+            if std_return == 0:
+                results[p] = 0.0
+                continue
+
+            # Basic Sharpe (per trade)
+            sharpe = (mean_return - rf_per_trade) / std_return
+
+            # Annualize: multiply by sqrt(trades_per_year)
+            # Estimate trades per year from data
+            if annualize and len(trade_list) >= 2:
+                # Rough annualization factor
+                sharpe *= math.sqrt(min(len(trade_list), 252))
+
+            results[p] = round(sharpe, 3)
+
+        return results
+
+    def calculate_sortino_ratio(
+        self,
+        portfolio: Optional[str] = None,
+        risk_free_rate: float = RISK_FREE_RATE,
+        annualize: bool = True
+    ) -> Dict[str, float]:
+        """Calculate Sortino Ratio for portfolios.
+
+        Sortino Ratio = (Mean Return - Risk Free Rate) / Downside Std Dev
+        Only penalizes negative returns (downside risk).
+
+        Args:
+            portfolio: Optional portfolio name. If None, calculates for all.
+            risk_free_rate: Annual risk-free rate (default 5%).
+            annualize: If True, annualize the ratio.
+
+        Returns:
+            Dict mapping portfolio name to Sortino ratio.
+        """
+        trades = self.load_trades()
+        portfolios = [portfolio] if portfolio else list(trades.keys())
+        results = {}
+
+        rf_per_trade = risk_free_rate / 100 if not annualize else 0
+
+        for p in portfolios:
+            trade_list = trades.get(p, [])
+            if len(trade_list) < 2:
+                results[p] = 0.0
+                continue
+
+            returns = self._calculate_trade_returns(trade_list)
+            if len(returns) < 2:
+                results[p] = 0.0
+                continue
+
+            mean_return = np.mean(returns)
+
+            # Calculate downside deviation (only negative returns)
+            negative_returns = [r for r in returns if r < 0]
+            if len(negative_returns) < 1:
+                # No losses = infinite Sortino, cap at high value
+                results[p] = 10.0
+                continue
+
+            downside_std = np.std(negative_returns, ddof=1) if len(negative_returns) > 1 else abs(negative_returns[0])
+
+            if downside_std == 0:
+                results[p] = 10.0
+                continue
+
+            # Sortino (per trade)
+            sortino = (mean_return - rf_per_trade) / downside_std
+
+            # Annualize
+            if annualize:
+                sortino *= math.sqrt(min(len(trade_list), 252))
+
+            results[p] = round(sortino, 3)
+
+        return results
+
+    def get_risk_adjusted_metrics(self) -> Dict[str, Dict[str, float]]:
+        """Get comprehensive risk-adjusted metrics for all portfolios.
+
+        Returns:
+            Dict mapping portfolio to metrics (sharpe, sortino, calmar, etc.)
+        """
+        data = self.load_portfolio_data()
+        trades = self.load_trades()
+        sharpe = self.calculate_sharpe_ratio()
+        sortino = self.calculate_sortino_ratio()
+
+        results = {}
+        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
+            p = data.get(name, {})
+            trade_list = trades.get(name, [])
+
+            # Calculate returns
+            returns = self._calculate_trade_returns(trade_list)
+
+            # Basic stats
+            total_pnl = sum(float(t.get('pnl', 0)) for t in trade_list)
+            max_dd = float(p.get('max_drawdown', 0))
+
+            # Calmar Ratio = Annual Return / Max Drawdown
+            calmar = 0.0
+            if max_dd > 0 and len(trade_list) > 0:
+                avg_return_per_trade = np.mean(returns) if returns else 0
+                # Rough annualized return (assuming 100 trades/year)
+                annual_return = avg_return_per_trade * min(100, len(trade_list))
+                calmar = round(annual_return / max_dd, 3)
+
+            # Profit Factor = Gross Profit / Gross Loss
+            gross_profit = sum(float(t.get('pnl', 0)) for t in trade_list if float(t.get('pnl', 0)) > 0)
+            gross_loss = abs(sum(float(t.get('pnl', 0)) for t in trade_list if float(t.get('pnl', 0)) < 0))
+            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 10.0
+
+            # Expectancy per trade
+            expectancy = round(total_pnl / len(trade_list), 2) if trade_list else 0.0
+
+            results[name] = {
+                'sharpe': sharpe.get(name, 0.0),
+                'sortino': sortino.get(name, 0.0),
+                'calmar': calmar,
+                'profit_factor': profit_factor,
+                'expectancy': expectancy,
+                'total_trades': len(trade_list),
+                'max_drawdown': max_dd,
+            }
+
+        return results
 
     def format_analytics_report(self) -> str:
         """Format a complete analytics report for Telegram.
@@ -411,7 +623,7 @@ class TradeAnalytics:
         return msg
 
     def format_comparison_report(self) -> str:
-        """Format portfolio comparison report for Telegram.
+        """Format portfolio comparison report for Telegram (PENTA).
 
         Returns:
             HTML-formatted string for Telegram message.
@@ -419,25 +631,37 @@ class TradeAnalytics:
         portfolios = self.get_portfolio_comparison()
 
         if not portfolios:
-            return "<b>PORTFOLIO COMPARISON</b>\n\n<i>No data available</i>"
+            return "<b>PENTA PORTFOLIO COMPARISON</b>\n\n<i>No data available</i>"
 
-        # Find leader
+        # Find leader by equity
         leader = max(portfolios.items(), key=lambda x: x[1]['equity'])[0]
+        # Find best Sharpe
+        best_sharpe = max(portfolios.items(), key=lambda x: x[1].get('sharpe', 0))[0]
 
-        msg = "<b>PORTFOLIO COMPARISON</b>\n\n"
+        msg = "<b>PENTA PORTFOLIO COMPARISON</b>\n\n"
 
         for name, stats in portfolios.items():
-            emoji = "LEADER" if name == leader else "      "
+            badges = []
+            if name == leader:
+                badges.append("💰")
+            if name == best_sharpe and stats.get('sharpe', 0) > 0:
+                badges.append("📊")
+            badge_str = " ".join(badges) if badges else ""
             name_upper = name.upper()
 
-            msg += f"<b>{name_upper}</b> {emoji}\n"
+            msg += f"<b>{name_upper}</b> {badge_str}\n"
             msg += "<pre>"
             msg += f"   Equity:    ${stats['equity']:>8,.0f} ({stats['pnl']:+,.0f})\n"
             msg += f"   Win Rate:  {stats['win_rate']:>7.0f}% ({stats['wins']}W/{stats['losses']}L)\n"
             msg += f"   Avg P&L:   ${stats['avg_pnl']:>+7.2f}\n"
             msg += f"   Drawdown:  {stats['max_drawdown']:>7.2f}%\n"
-            msg += f"   Positions: {stats['open_positions']:>8}\n"
-            msg += f"   Fees:      ${stats['total_commissions']:>8.2f}\n"
+            # Risk-adjusted metrics
+            sharpe = stats.get('sharpe', 0)
+            sortino = stats.get('sortino', 0)
+            pf = stats.get('profit_factor', 0)
+            msg += f"   Sharpe:    {sharpe:>8.2f}\n"
+            msg += f"   Sortino:   {sortino:>8.2f}\n"
+            msg += f"   PF:        {pf:>8.2f}\n"
             msg += "</pre>\n"
 
         # Generate insights
@@ -448,38 +672,51 @@ class TradeAnalytics:
         con = portfolios.get('conservative', {})
         crazy = portfolios.get('crazy', {})
         smart = portfolios.get('smart', {})
+        carver = portfolios.get('carver', {})
 
         # Win rate comparison
         if con.get('win_rate', 0) > agg.get('win_rate', 0):
             diff = con['win_rate'] - agg['win_rate']
-            insights.append(f"  - CONSERVATIVE filters improve win rate by {diff:.0f}%")
+            insights.append(f"  - CON filters improve win rate by {diff:.0f}%")
 
         if agg.get('win_rate', 0) > crazy.get('win_rate', 0):
             diff = agg['win_rate'] - crazy['win_rate']
-            insights.append(f"  - Quality filters save {diff:.0f}% win rate vs CRAZY")
+            insights.append(f"  - Quality filters save {diff:.0f}% vs CRAZY")
 
         # SMART vs CONSERVATIVE comparison
         if smart.get('win_rate', 0) > con.get('win_rate', 0):
             diff = smart['win_rate'] - con['win_rate']
-            insights.append(f"  - SMART A2/A3 filters improve win rate by {diff:.0f}%")
-        elif con.get('win_rate', 0) > smart.get('win_rate', 0) and smart.get('trades', 0) > 0:
-            insights.append("  - SMART filters may be too strict")
+            insights.append(f"  - SMART filters improve win rate by {diff:.0f}%")
+
+        # CARVER analysis (volatility-adjusted sizing)
+        if carver.get('trades', 0) > 0:
+            if carver.get('sharpe', 0) > con.get('sharpe', 0):
+                insights.append("  - CARVER vol-sizing improving Sharpe")
+            if carver.get('max_drawdown', 0) < con.get('max_drawdown', 0):
+                insights.append("  - CARVER ATR sizing reducing drawdown")
+
+        # Best Sharpe insight
+        sharpe_values = [(n, p.get('sharpe', 0)) for n, p in portfolios.items() if p.get('trades', 0) >= 5]
+        if sharpe_values:
+            best_name, best_val = max(sharpe_values, key=lambda x: x[1])
+            if best_val > 0.5:
+                insights.append(f"  - {best_name.upper()} has best Sharpe ({best_val:.2f})")
 
         # P&L comparison
-        if smart.get('pnl', 0) > con.get('pnl', 0):
+        if carver.get('pnl', 0) > con.get('pnl', 0):
+            insights.append("  - CARVER outperforming CONSERVATIVE")
+        elif smart.get('pnl', 0) > con.get('pnl', 0):
             insights.append("  - SMART outperforming CONSERVATIVE")
         elif con.get('pnl', 0) > agg.get('pnl', 0):
             insights.append("  - CONSERVATIVE outperforming AGGRESSIVE")
-        elif agg.get('pnl', 0) > con.get('pnl', 0):
-            insights.append("  - AGGRESSIVE taking more risk, higher potential")
 
         # Crazy analysis
         if crazy.get('losses', 0) > crazy.get('wins', 0):
-            insights.append("  - CRAZY losing more than winning - criteria too lax")
+            insights.append("  - CRAZY losing more than winning")
 
         # Drawdown
-        max_dd = max(agg.get('max_drawdown', 0), con.get('max_drawdown', 0),
-                     crazy.get('max_drawdown', 0), smart.get('max_drawdown', 0))
+        all_dd = [p.get('max_drawdown', 0) for p in portfolios.values()]
+        max_dd = max(all_dd) if all_dd else 0
         if max_dd > 5:
             insights.append(f"  - Max drawdown {max_dd:.1f}% - consider risk reduction")
 

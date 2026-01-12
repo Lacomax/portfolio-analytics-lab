@@ -188,6 +188,10 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))  # C5
         # Analytics commands (E1)
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+        # Trading control commands
+        app.add_handler(CommandHandler("close", self.cmd_close))    # Manual close position
+        app.add_handler(CommandHandler("pause", self.cmd_pause))    # Pause trading
+        app.add_handler(CommandHandler("resume", self.cmd_resume))  # Resume trading
         # Aliases for backward compatibility
         app.add_handler(CommandHandler("statusv3", self.cmd_status))
         app.add_handler(CommandHandler("positionsv3", self.cmd_positions))
@@ -232,17 +236,22 @@ class TradingTelegramBot:
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         msg = (
-            "<b>Trading Bot V3</b>\n\n"
-            "<b>Commands:</b>\n"
+            "<b>Trading Bot V3 - PENTA</b>\n\n"
+            "<b>📊 Status:</b>\n"
             "/status - Portfolio status (AGG/CON/CRAZY/SMART/CARVER)\n"
             "/positions - Open positions\n"
             "/trades - Trade history\n"
             "/signals - Latest signals\n"
             "/regime - Market regime\n"
-            "/calendar - Market calendar status (CON)\n"
+            "/calendar - Market calendar status\n\n"
+            "<b>📈 Analysis:</b>\n"
             "/analyze SYMBOL - Analyze any symbol\n"
             "/analytics - Trade performance analytics\n"
-            "/sectors - Sector momentum ranking\n"
+            "/sectors - Sector momentum ranking\n\n"
+            "<b>⚙️ Control:</b>\n"
+            "/close SYMBOL [PORT] - Manual close\n"
+            "/pause - Pause all trading\n"
+            "/resume - Resume trading\n"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -1620,13 +1629,16 @@ class TradingTelegramBot:
             msg = "<b>CALENDAR (CON)</b>\n\n"
             msg += f"{now_munich.strftime('%a %b %d, %H:%M')} Munich\n\n"
 
-            # Markets info
+            # Markets info (ordered by current relevance - Asia first if it's their trading hours)
             markets_info = [
                 ('Crypto', 'BTC-USD', 'CRYPTO'),
-                ('US Stocks', 'AAPL', 'US'),
+                ('US', 'AAPL', 'US'),
                 ('Europe', 'BNP.PA', 'EU'),
                 ('UK', 'BA.L', 'UK'),
-                ('Asia/JP', '9984.T', 'JP'),
+                ('Japan', '9984.T', 'JP'),
+                ('Singapore', 'D05.SI', 'SG'),
+                ('Hong Kong', '3690.HK', 'HK'),
+                ('India', 'TCS.NS', 'IN'),
             ]
 
             open_markets = []
@@ -1721,6 +1733,166 @@ class TradingTelegramBot:
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text("Error al obtener analytics. Intentalo de nuevo.")
+
+    async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Manual close position: /close SYMBOL [PORTFOLIO]
+
+        Examples:
+            /close AAPL           - Close AAPL from all portfolios
+            /close AAPL AGG       - Close AAPL from AGGRESSIVE only
+            /close AAPL CON       - Close AAPL from CONSERVATIVE only
+        """
+        try:
+            args = context.args
+            if not args:
+                await update.message.reply_text(
+                    "<b>Usage:</b>\n"
+                    "<code>/close SYMBOL [PORTFOLIO]</code>\n\n"
+                    "<b>Examples:</b>\n"
+                    "<code>/close AAPL</code> - Close from all\n"
+                    "<code>/close AAPL AGG</code> - Close from AGGRESSIVE\n"
+                    "<code>/close AAPL CON</code> - CONSERVATIVE\n"
+                    "<code>/close AAPL CRAZY</code> - CRAZY\n"
+                    "<code>/close AAPL SMART</code> - SMART\n"
+                    "<code>/close AAPL CARVER</code> - CARVER",
+                    parse_mode='HTML'
+                )
+                return
+
+            symbol = args[0].upper()
+            portfolio_filter = args[1].upper() if len(args) > 1 else None
+
+            # Map abbreviations
+            portfolio_map = {
+                'AGG': 'aggressive', 'AGGRESSIVE': 'aggressive',
+                'CON': 'conservative', 'CONSERVATIVE': 'conservative',
+                'CRAZY': 'crazy',
+                'SMART': 'smart',
+                'CARVER': 'carver', 'V': 'carver',
+            }
+
+            # Load state
+            state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            if not state_file.exists():
+                await update.message.reply_text("No state file found.")
+                return
+
+            with open(state_file, 'r', encoding='utf-8') as f:
+                state = json.load(f)
+
+            closed = []
+            portfolios_to_check = ['aggressive', 'conservative', 'crazy', 'smart', 'carver']
+
+            if portfolio_filter:
+                target_portfolio = portfolio_map.get(portfolio_filter)
+                if not target_portfolio:
+                    await update.message.reply_text(f"Unknown portfolio: {portfolio_filter}")
+                    return
+                portfolios_to_check = [target_portfolio]
+
+            for pname in portfolios_to_check:
+                pdata = state.get(pname, {})
+                positions = pdata.get('positions', {})
+                if symbol in positions:
+                    # Mark for close by adding to a notification queue or writing a close request
+                    pos = positions[symbol]
+                    closed.append({
+                        'portfolio': pname.upper(),
+                        'symbol': symbol,
+                        'direction': pos.get('direction', 'long'),
+                        'shares': pos.get('shares', 0),
+                        'entry_price': pos.get('entry_price', 0),
+                    })
+
+            if not closed:
+                await update.message.reply_text(f"No position found for {symbol}.")
+                return
+
+            # Write close request file for paper_trader to process
+            close_request_file = Path(__file__).parent / "data" / "close_requests.json"
+            requests = []
+            if close_request_file.exists():
+                try:
+                    with open(close_request_file, 'r', encoding='utf-8') as f:
+                        requests = json.load(f)
+                except json.JSONDecodeError:
+                    requests = []
+
+            for c in closed:
+                requests.append({
+                    'symbol': c['symbol'],
+                    'portfolio': c['portfolio'].lower(),
+                    'requested_at': datetime.now().isoformat(),
+                    'reason': 'MANUAL_TELEGRAM',
+                })
+
+            with open(close_request_file, 'w', encoding='utf-8') as f:
+                json.dump(requests, f, indent=2)
+
+            msg = f"<b>Close request queued</b>\n\n"
+            for c in closed:
+                msg += f"📤 {c['portfolio']}: {c['symbol']} {c['direction'].upper()}\n"
+                msg += f"   {c['shares']:.2f} shares @ ${c['entry_price']:.2f}\n"
+            msg += "\n<i>Will be processed in next scan cycle.</i>"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+
+        except Exception as e:
+            logger.exception(f"Error in cmd_close: {e}")
+            await update.message.reply_text(f"Error: {e}")
+
+    async def cmd_pause(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Pause trading: /pause
+
+        Creates STOP_TRADING file to halt all new entries.
+        Existing positions will still be managed (stops, exits).
+        """
+        try:
+            stop_file = Path(__file__).parent / "STOP_TRADING"
+            stop_file.write_text(
+                f"PAUSED via Telegram\n"
+                f"Time: {datetime.now().isoformat()}\n"
+                f"User: Manual pause\n"
+            )
+            await update.message.reply_text(
+                "⏸️ <b>Trading PAUSED</b>\n\n"
+                "• No new entries will be taken\n"
+                "• Existing positions still managed\n"
+                "• Use /resume to restart\n\n"
+                "<i>STOP_TRADING file created</i>",
+                parse_mode='HTML'
+            )
+            logger.info("Trading paused via Telegram command")
+        except Exception as e:
+            logger.exception(f"Error in cmd_pause: {e}")
+            await update.message.reply_text(f"Error pausing: {e}")
+
+    async def cmd_resume(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Resume trading: /resume
+
+        Removes STOP_TRADING file to allow new entries.
+        """
+        try:
+            stop_file = Path(__file__).parent / "STOP_TRADING"
+            if stop_file.exists():
+                stop_file.unlink()
+                await update.message.reply_text(
+                    "▶️ <b>Trading RESUMED</b>\n\n"
+                    "• New entries are now allowed\n"
+                    "• Normal trading operations restored\n\n"
+                    "<i>STOP_TRADING file removed</i>",
+                    parse_mode='HTML'
+                )
+                logger.info("Trading resumed via Telegram command")
+            else:
+                await update.message.reply_text(
+                    "ℹ️ Trading was not paused.\n"
+                    "No STOP_TRADING file found.",
+                    parse_mode='HTML'
+                )
+        except Exception as e:
+            logger.exception(f"Error in cmd_resume: {e}")
+            await update.message.reply_text(f"Error resuming: {e}")
 
     async def check_drawdown_alerts(self, context: ContextTypes.DEFAULT_TYPE):
         """Check for drawdown and alert if exceeded thresholds (E2).

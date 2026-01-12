@@ -232,6 +232,9 @@ class Position:
     partial_exit_done: bool = False  # A1: Track if 50% taken
     entry_volume_ratio: float = 1.0  # A3: Volume at entry vs average
     original_shares: float = 0.0     # Track original size for partial exits
+    # MAE/MFE tracking (Ralph Vince - Mathematics of Money Management)
+    mae: float = 0.0  # Maximum Adverse Excursion (% against trade, negative for losses)
+    mfe: float = 0.0  # Maximum Favorable Excursion (% in favor, positive for gains)
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -244,6 +247,31 @@ class Position:
         # Set current_price to entry_price if not set
         if self.current_price <= 0:
             self.current_price = self.entry_price
+
+    def update_mae_mfe(self, current_price: float) -> None:
+        """Update MAE/MFE based on current price movement.
+
+        MAE: Maximum Adverse Excursion - worst drawdown during trade (negative %)
+        MFE: Maximum Favorable Excursion - best unrealized P&L during trade (positive %)
+
+        These metrics help analyze:
+        - Stop placement: If MAE is often hit before recovery → stops too tight
+        - Target placement: If MFE >> actual exit → targets too conservative
+        - Trade management: MFE - actual exit = left on table
+        """
+        if self.entry_price <= 0:
+            return
+
+        if self.direction == 'long':
+            # For long: MFE = max gain (highest price), MAE = max loss (lowest price)
+            current_pct = (current_price - self.entry_price) / self.entry_price * 100
+            self.mfe = max(self.mfe, current_pct)
+            self.mae = min(self.mae, current_pct)
+        else:
+            # For short: MFE = max gain (price drop), MAE = max loss (price rise)
+            current_pct = (self.entry_price - current_price) / self.entry_price * 100
+            self.mfe = max(self.mfe, current_pct)
+            self.mae = min(self.mae, current_pct)
 
     def get_pnl(self, price: float) -> float:
         """Calculate P&L for given price."""
@@ -277,6 +305,9 @@ class Trade:
     exit_commission: float
     signal_quality: str = ""
     signal_score: float = 0.0
+    # MAE/MFE tracking (Ralph Vince)
+    mae: float = 0.0  # Maximum Adverse Excursion during trade (%)
+    mfe: float = 0.0  # Maximum Favorable Excursion during trade (%)
 
 
 # =============================================================================
@@ -1849,6 +1880,8 @@ class PaperTraderV3:
             exit_commission=exit_commission,
             signal_quality=position.signal_quality,
             signal_score=position.signal_score,
+            mae=position.mae,
+            mfe=position.mfe,
         )
 
         # Return cash
@@ -1875,11 +1908,12 @@ class PaperTraderV3:
             if should_close_eod:
                 return (f"EOD_CLOSE ({eod_reason})", price)
 
-        # Track high/low
+        # Track high/low and MAE/MFE
         if price > position.highest_price:
             position.highest_price = price
         if price < position.lowest_price:
             position.lowest_price = price
+        position.update_mae_mfe(price)
 
         pnl_pct = position.get_pnl_pct(price)
 
