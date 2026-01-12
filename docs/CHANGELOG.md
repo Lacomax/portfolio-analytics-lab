@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-01-12 - CARVER Portfolio & Comprehensive Bug Fixes
+
+### Added
+- **CARVER Portfolio**: 5th portfolio using Rob Carver's systematic trading methodology
+  - ATR-based volatility targeting (risk 1% per trade)
+  - Half-Kelly criterion for position sizing (capped at 10%)
+  - Regime transition multipliers (reduces size in late bull/bear, choppy markets)
+  - Lower max position (15% vs 20% for other portfolios)
+- **Crypto Priority Evaluation**: BTC/ETH evaluated first, memecoins last
+  - Dynamic correlation threshold: 0.90 for crypto-vs-crypto (vs 0.70 for others)
+  - Prevents memecoins from blocking majors due to high correlation
+- **Indicator Caching**: UnifiedScorer caches calculations (~30% performance boost)
+- **Rate Limiting**: Telegram bot has 2s cooldown between commands
+- **Configurable Constants**: Magic numbers moved to config.yaml
+  - `constants.trading_days_per_year: 252`
+  - `timing.kill_switch_sleep_seconds: 30`
+  - `timing.emergency_halt_sleep_seconds: 60`
+- **DataFrame Validation**: UnifiedScorer validates OHLCV columns and DatetimeIndex
+- **Configurable Score Weights**: Trend vs range weights can be customized
+
+### Fixed
+- **CRITICAL** (18 bugs):
+  - `paper_trader_v3.py`: `self.config` AttributeError → use `_cfg._raw`
+  - `paper_trader_v3.py`: Signal variable shadowing in loops
+  - `unified_scorer.py`: 4 division-by-zero bugs (ADX, BB position, BB width, volume)
+  - `unified_scorer.py`: OBV NaN propagation
+  - `telegram_daemon.py`: `/close` command broken (used dict instead of list)
+  - `telegram_daemon.py`: Undefined `RegimeDetector` → `MarketRegimeDetector`
+  - `server_v3.py`: Missing SMART and CARVER portfolios
+- **HIGH** (29 bugs):
+  - `trade_analytics.py`: Sharpe ratio annualization (√252, not √trades)
+  - `trade_analytics.py`: Sortino ratio (proper semi-deviation calculation)
+  - `trade_analytics.py`: Profit factor (returns 999.99 for all-winners)
+  - `risk.py`, `analytics.py`: VaR sign convention, short position returns
+  - `daemon_watchdog.py`: Replaced deprecated `wmic` with PowerShell
+  - `sector_mapping.py`: Added missing crypto symbols
+  - `config.py`: Exception traceback preservation
+- **MEDIUM** (11 issues):
+  - Capital validation (must be positive)
+  - Standardized error message formatting in Telegram
+  - File operation timeouts
+  - Added indicator period constants
+- **LOW** (8 issues):
+  - Removed unused imports across all files
+  - Sorted import blocks (stdlib, third-party, local)
+  - Replaced `IOError` with `OSError` (Python 3)
+  - Fixed f-strings without placeholders
+
+### Changed
+- **5 Portfolios**: AGG/CON/CRAZY/SMART/CARVER (was 4)
+- **Signal Flags**: Now A/C/Z/S/K (added K for CARVER)
+- **MCP Server**: All tools now show all 5 portfolios
+- **Daemon Watchdog**: Description shows all 5 portfolios
+- **Logging**: Noisy cycle logs changed from INFO to DEBUG
+
 ## [2.59.0] - 2026-01-08 - V2 FASE 1-6 & Documentation Consolidation
 
 ### Added (V2 Paper Trader)

@@ -3,17 +3,17 @@
 ## Project Overview
 
 Python trading bot with autonomous capabilities via Claude Code + MCP servers.
-**Paper Trading V3**: Quad portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART).
+**Paper Trading V3**: 5 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART vs CARVER).
 
 ## Quick Commands
 
 ```bash
-# V3 PAPER TRADING (quad portfolio: AGG/CON/CRAZY/SMART)
+# V3 PAPER TRADING (5 portfolios: AGG/CON/CRAZY/SMART/CARVER)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan interval)
 python paper_trader_v3.py --status             # Portfolio status
 python paper_trader_v3.py --capital 20000      # Custom initial capital (default: $10,000)
 python paper_trader_v3.py --interval 60        # Custom scan interval in seconds (default: 300)
-python paper_trader_v3.py --reset              # Reset all 4 portfolios to initial state
+python paper_trader_v3.py --reset              # Reset all 5 portfolios to initial state
 
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
@@ -25,6 +25,8 @@ python daemon_watchdog.py --status             # Check daemon status
 python daemon_watchdog.py --start <name>       # Start specific daemon (paper_trader_v3, telegram_daemon)
 python daemon_watchdog.py --stop <name>        # Stop specific daemon
 python daemon_watchdog.py --stop-all           # Stop all daemons
+python daemon_watchdog.py --restart <name>     # Restart specific daemon
+python daemon_watchdog.py --restart-all        # Restart all daemons (preferred after code changes)
 
 # ANALYSIS & VALIDATION
 python validation/walk_forward_validate.py AAPL        # Validate single symbol
@@ -41,9 +43,9 @@ python cli/status.py --full                    # Full system status
 python cli/status.py --health --fix            # Health check with auto-fix
 ```
 
-## V3 Quad Portfolio Architecture
+## V3 Five Portfolio Architecture
 
-V3 runs **four portfolios** simultaneously with different entry criteria:
+V3 runs **five portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
@@ -51,6 +53,7 @@ V3 runs **four portfolios** simultaneously with different entry criteria:
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
 | **CRAZY** | Not POOR | >= 20 | Basic + Correlation (testing mode) |
 | **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -58,8 +61,24 @@ All portfolios share:
 - Same ATR-based trailing stops
 - Same position management
 - B1 Correlation filter (no entry if correlation > 0.70 with existing position)
+- B1b Crypto correlation uses 0.90 threshold (cryptos are highly correlated)
 - B2 Cooling period (3 consecutive losses = 2h pause)
 - Cash availability check (prevents silent failures)
+
+### Crypto Priority Evaluation
+
+All cryptos correlate highly (>0.85), so evaluation order matters. Configured in `config.yaml`:
+
+| Tier | Cryptos | Rationale |
+|------|---------|-----------|
+| 1 | BTC-USD, ETH-USD | Majors - evaluated first, become "base" position |
+| 2 | SOL, AVAX, DOT, NEAR, ATOM | Alt L1s |
+| 3 | LINK, UNI, AAVE, LTC, BCH, XRP, ADA, MATIC | DeFi/Utility/Legacy |
+| 4 | FET, RENDER, AXS, MANA, SAND | AI/Emerging/Metaverse |
+| 5 | ETC, BNB | Others |
+| 6 | DOGE, SHIB | Memecoins - evaluated last |
+
+This prevents memecoins from blocking entry of majors due to correlation.
 
 ### SMART Portfolio Features (A1-A5)
 
@@ -72,6 +91,27 @@ All portfolios share:
 | **A5** | Dynamic sizing - Larger positions on strong signals | Score-based |
 
 SMART includes ALL Conservative defensive filters plus these enhancements.
+
+### CARVER Portfolio Features (Volatility Targeting)
+
+Named after Rob Carver's systematic trading approach. Uses volatility-adjusted position sizing.
+
+| Feature | Description | Config |
+|---------|-------------|--------|
+| **ATR Risk** | Risk 1% of equity per trade | `atr_risk_pct: 1.0` |
+| **ATR Stop** | Stop at 2x ATR distance | `atr_multiplier: 2.0` |
+| **Max Position** | Max 15% of equity (lower than 20%) | `max_position_pct: 0.15` |
+| **Half-Kelly** | Kelly criterion with 0.5x multiplier | `kelly_max_fraction: 0.10` |
+| **Regime Transitions** | Adjust size based on market phase | See multipliers below |
+
+**Regime Transition Multipliers:**
+- Bull Early/Established: 100% size
+- Bull Late: 50% size (potential reversal)
+- Bear Early: 100% size (for shorts)
+- Bear Late: 50% size
+- Sideways: 70% size (choppy markets)
+
+CARVER requires minimum 20 trades before using Kelly sizing (uses 2% default before).
 
 ## Trading Rules (CRITICAL)
 
@@ -207,10 +247,10 @@ python backtests/backtest_parametric.py --all      # Run all tests
 
 | Command | Description |
 |---------|-------------|
-| `/status` | Quad portfolio comparison (AGG vs CON vs CRAZY vs SMART) with positions |
-| `/positions` | Open positions for all 4 portfolios |
-| `/trades` | Trade history for all 4 portfolios |
-| `/signals` | Real-time signals with acceptance flags (A/C/Z/S or -) |
+| `/status` | 5 portfolio comparison (AGG vs CON vs CRAZY vs SMART vs CARVER) with positions |
+| `/positions` | Open positions for all 5 portfolios |
+| `/trades` | Trade history for all 5 portfolios |
+| `/signals` | Real-time signals with acceptance flags (A/C/Z/S/K or -) |
 | `/regime` | Current market regime (SPY + BTC) |
 | `/sectors` | Sector momentum ranking (D1) |
 | `/analytics` | Trade analytics and performance stats (E1-E3) |
@@ -223,6 +263,7 @@ python backtests/backtest_parametric.py --all      # Run all tests
 - `C` = Suitable for CONSERVATIVE
 - `Z` = Suitable for CRAZY
 - `S` = Suitable for SMART
+- `K` = Suitable for CARVER
 - `-` = Not suitable (quality/score threshold not met)
 
 **Note**: Flags show theoretical suitability. Actual entry depends on: cash, correlation, cooling period.
@@ -361,6 +402,16 @@ Parametric backtests validated the following optimizations:
 
 ## Recent Updates
 
+- **2026-01-12**: **CARVER portfolio** - 5th portfolio using Rob Carver's volatility targeting, ATR-based sizing, Half-Kelly criterion, regime transition multipliers
+- **2026-01-12**: **Crypto priority evaluation** - BTC/ETH evaluated first, memecoins last; 0.90 correlation threshold for crypto-crypto
+- **2026-01-12**: **Comprehensive bug fixes** - 18 CRITICAL, 29 HIGH, 11 MEDIUM, 8 LOW issues fixed across 12 files
+- **2026-01-12**: **Sharpe/Sortino formulas fixed** - Proper annualization (√252), correct semi-deviation for Sortino
+- **2026-01-12**: **MCP server updated** - Now includes all 5 portfolios (was missing SMART/CARVER)
+- **2026-01-12**: **Telegram /close fixed** - Command was completely broken (wrong data structure)
+- **2026-01-12**: **Indicator caching** - UnifiedScorer now caches calculations for ~30% performance boost
+- **2026-01-12**: **Rate limiting** - Telegram bot now has 2s cooldown between commands
+- **2026-01-12**: **Configurable constants** - Magic numbers moved to config.yaml (trading_days, sleep times)
+- **2026-01-12**: **Code quality** - Removed unused imports, sorted imports, IOError→OSError, f-string fixes
 - **2026-01-11**: **SMART portfolio** - New advanced strategy with A1-A5 features (partial exits, momentum, volume, time exit, dynamic sizing)
 - **2026-01-11**: **Risk Management B1-B3** - Correlation filter (0.70 threshold), cooling period (3 losses = 2h pause), dynamic stops
 - **2026-01-11**: **Analytics E1-E3** - Win rate tracking, drawdown alerts (2%/5%/10%), portfolio comparison
