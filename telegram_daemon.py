@@ -532,7 +532,7 @@ class TradingTelegramBot:
         msg = "<b>V3 PENTA PORTFOLIO</b>\n\n"
         msg += "<pre>"
         msg += f"{'':6}{'AGG':>7}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}\n"
-        msg += f"{'='*40}\n"
+        msg += f"{'='*39}\n"
         msg += f"{'Eq':<6}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
         msg += f"{'PnL':<6}{fmt_money(agg_total):>7}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}\n"
         msg += f"{'Pos':<6}{agg.get('open_positions', 0):>7}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}\n"
@@ -668,7 +668,7 @@ class TradingTelegramBot:
         # Build message - wider columns (7 chars each for 5 portfolios)
         msg = "<b>V3 PENTA PORTFOLIO</b>\n\n<pre>"
         msg += f"{'':10}{'AGG':>7} {'CON':>7} {'HYB':>7} {'SMRT':>7} {'CRVR':>7}\n"
-        msg += "=" * 52 + "\n"
+        msg += "=" * 51 + "\n"
 
         # Helper for narrower formatting (5 portfolios)
         def fmt_eq5(val):
@@ -696,7 +696,7 @@ class TradingTelegramBot:
         if all_positions:
             msg += "\n"
             msg += f"{'':10}{'AGG':>7} {'CON':>7} {'HYB':>7} {'SMRT':>7} {'CRVR':>7}\n"
-            msg += "=" * 52 + "\n"
+            msg += "=" * 51 + "\n"
 
             # Sort by market: Europe, US, Crypto, Asia
             def market_sort_key(sym):
@@ -1011,7 +1011,7 @@ class TradingTelegramBot:
         msg = "<b>V3 PENTA PORTFOLIO</b>\n\n"
         msg += "<pre>"
         msg += f"{'':7}{'AGG':>7}{'CON':>7}{'HYB':>7}{'SMRT':>7}{'CRVR':>7}\n"
-        msg += f"{'='*40}\n"
+        msg += f"{'='*39}\n"
         msg += f"{'Equity':<7}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
         msg += f"{'Cash':<7}{fmt_money(agg_cash):>7}{fmt_money(con_cash):>7}{fmt_money(hybrid_cash):>7}{fmt_money(smart_cash):>7}{fmt_money(carver_cash):>7}\n"
         msg += f"{'Realzd':<7}{fmt_money(agg_realized):>7}{fmt_money(con_realized):>7}{fmt_money(hybrid_realized):>7}{fmt_money(smart_realized):>7}{fmt_money(carver_realized):>7}\n"
