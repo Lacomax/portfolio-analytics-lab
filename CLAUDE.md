@@ -35,6 +35,13 @@ python validation/walk_forward_validate.py --crypto    # Crypto only (4H)
 python validation/walk_forward_validate.py --stocks    # Stocks only (5m)
 python validation/walk_forward_validate.py --save      # Save results to JSON
 
+# WEEKLY SYMBOL VALIDATION (scheduled or manual)
+python scripts/weekly_symbol_validator.py              # Validate new symbols from all watchlists
+python scripts/weekly_symbol_validator.py --revalidate-all  # Re-validate all symbols
+python scripts/weekly_symbol_validator.py --market crypto   # Only crypto symbols
+python scripts/weekly_symbol_validator.py --dry-run    # Preview without updating files
+python scripts/weekly_symbol_validator.py --notify     # Send Telegram report
+
 # SCANNING & ANALYSIS
 python cli/scan.py simple                      # Quick signal scan
 python cli/scan.py market                      # Full market scan
