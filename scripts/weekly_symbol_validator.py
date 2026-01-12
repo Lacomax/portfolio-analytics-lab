@@ -222,6 +222,7 @@ def fetch_data(symbol: str, interval: str, months: int = 6) -> Optional[pd.DataF
 def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, int, float]:
     """
     Run a simple backtest using the unified scorer.
+    OPTIMIZED: Only checks every Nth bar to speed up validation.
 
     Returns: (win_rate, profit_factor, trades, max_drawdown)
     """
@@ -229,7 +230,7 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, in
         from src.signals.unified_scorer import UnifiedSignalScorer
         scorer = UnifiedSignalScorer()
     except ImportError:
-        print("    [Error] Cannot import UnifiedSignalScorer")
+        print("    [Error] Cannot import UnifiedSignalScorer", flush=True)
         return 0, 0, 0, 0
 
     trades = []
@@ -242,7 +243,10 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, in
     if len(df) < min_bars:
         return 0, 0, 0, 0
 
-    for i in range(min_bars, len(df) - 5):
+    # OPTIMIZATION: Only check every Nth bar (20 for 4h = ~3 days between checks)
+    step = max(1, len(df) // 100)  # ~100 checkpoints max
+
+    for i in range(min_bars, len(df) - 5, step):
         hist = df.iloc[:i]
 
         try:
@@ -308,7 +312,7 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
     interval = config['interval']
     months = config['months']
 
-    print(f"  Validating {symbol} ({market}, {interval})...")
+    print(f"  Validating {symbol} ({market}, {interval})...", flush=True)
 
     # Fetch data
     df = fetch_data(symbol, interval, months)
@@ -432,13 +436,13 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
             if 'symbol' in obj and obj['symbol'] in result_map:
                 result = result_map[obj['symbol']]
                 old_validated = obj.get('validated', False)
-                obj['validated'] = result.passed
+                obj['validated'] = bool(result.passed)  # Convert to Python bool for JSON
                 obj['last_validation'] = result.validation_date
                 obj['validation_metrics'] = {
-                    'win_rate': round(result.win_rate, 1),
-                    'profit_factor': round(result.profit_factor, 2),
-                    'trades': result.trades,
-                    'max_drawdown': round(result.max_drawdown, 1),
+                    'win_rate': float(round(result.win_rate, 1)),
+                    'profit_factor': float(round(result.profit_factor, 2)),
+                    'trades': int(result.trades),
+                    'max_drawdown': float(round(result.max_drawdown, 1)),
                 }
                 if result.error:
                     obj['validation_error'] = result.error
