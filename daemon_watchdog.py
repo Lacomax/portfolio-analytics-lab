@@ -12,6 +12,8 @@ Usage:
     python daemon_watchdog.py              # Run watchdog
     python daemon_watchdog.py --status     # Check daemon status
     python daemon_watchdog.py --stop-all   # Stop all daemons
+    python daemon_watchdog.py --restart <name>  # Restart specific daemon
+    python daemon_watchdog.py --restart-all     # Restart all daemons
 """
 
 import subprocess
@@ -534,8 +536,10 @@ def main():
     parser = argparse.ArgumentParser(description="Daemon Watchdog - Auto-restart for Trading Daemons")
     parser.add_argument('--status', action='store_true', help='Check daemon status')
     parser.add_argument('--stop-all', action='store_true', help='Stop all daemons')
+    parser.add_argument('--restart-all', action='store_true', help='Restart all daemons')
     parser.add_argument('--start', type=str, help='Start specific daemon')
     parser.add_argument('--stop', type=str, help='Stop specific daemon')
+    parser.add_argument('--restart', type=str, help='Restart specific daemon')
 
     args = parser.parse_args()
 
@@ -597,6 +601,43 @@ def main():
         watchdog = DaemonWatchdog()
         watchdog._kill_existing_instances(DAEMONS[args.stop]['script'])
         print(f"Stopped {args.stop}")
+        return
+
+    if args.restart:
+        # Restart a specific daemon
+        if args.restart not in DAEMONS:
+            print(f"Unknown daemon: {args.restart}")
+            print(f"Available: {', '.join(DAEMONS.keys())}")
+            return
+        watchdog = DaemonWatchdog()
+        config = DAEMONS[args.restart]
+        print(f"Restarting {args.restart}...")
+        watchdog._kill_existing_instances(config['script'])
+        time.sleep(config['restart_delay'])
+        watchdog.start_daemon(args.restart)
+        print(f"Restarted {args.restart}")
+        return
+
+    if args.restart_all:
+        # Restart all daemons
+        print("\nRestarting all daemons...")
+        watchdog = DaemonWatchdog()
+
+        # Stop all first
+        for name, config in DAEMONS.items():
+            watchdog._kill_existing_instances(config['script'])
+            print(f"Stopped: {name}")
+
+        # Wait a moment
+        time.sleep(3)
+
+        # Start all
+        for name, config in DAEMONS.items():
+            time.sleep(config['restart_delay'])
+            watchdog.start_daemon(name)
+            print(f"Started: {name}")
+
+        print("\nAll daemons restarted")
         return
 
     # Run watchdog monitoring loop (default behavior)
