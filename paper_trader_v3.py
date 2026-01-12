@@ -92,12 +92,28 @@ _, AGGRESSIVE_MIN_SCORE = _cfg.get_entry_threshold('aggressive')
 _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, CRAZY_MIN_SCORE = _cfg.get_entry_threshold('crazy')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
+_, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
 
 # SMART portfolio settings (A1-A5)
 SMART_PARTIAL_EXIT_PCT = _cfg._raw.get('smart', {}).get('partial_exit_pct', 1.5)
 SMART_MOMENTUM_BARS = _cfg._raw.get('smart', {}).get('momentum_bars', 3)
 SMART_VOLUME_MULTIPLIER = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.5)
 SMART_MAX_HOLD_HOURS = _cfg._raw.get('smart', {}).get('max_hold_hours', 48)
+
+# CARVER portfolio settings (Volatility Targeting + Kelly + Transitions)
+_carver_cfg = _cfg._raw.get('carver', {})
+CARVER_ATR_RISK_PCT = _carver_cfg.get('atr_risk_pct', 1.0)
+CARVER_ATR_MULTIPLIER = _carver_cfg.get('atr_multiplier', 2.0)
+CARVER_MAX_POSITION_PCT = _carver_cfg.get('max_position_pct', 0.15) * 100  # Convert to %
+CARVER_KELLY_MIN_TRADES = _carver_cfg.get('kelly_min_trades', 20)
+CARVER_KELLY_DEFAULT = _carver_cfg.get('kelly_default_fraction', 0.02)
+CARVER_KELLY_MAX = _carver_cfg.get('kelly_max_fraction', 0.10)
+CARVER_BULL_EARLY_MULT = _carver_cfg.get('bull_early_multiplier', 1.0)
+CARVER_BULL_ESTABLISHED_MULT = _carver_cfg.get('bull_established_multiplier', 1.0)
+CARVER_BULL_LATE_MULT = _carver_cfg.get('bull_late_multiplier', 0.5)
+CARVER_BEAR_EARLY_MULT = _carver_cfg.get('bear_early_multiplier', 1.0)
+CARVER_BEAR_LATE_MULT = _carver_cfg.get('bear_late_multiplier', 0.5)
+CARVER_SIDEWAYS_MULT = _carver_cfg.get('sideways_multiplier', 0.7)
 
 # Exit settings
 BREAKEVEN_PCT = _cfg.exit.breakeven_pct
@@ -406,11 +422,12 @@ class PaperTraderV3:
         strategy: Optional['UnifiedSignalScorer'] = None,
         notifier: Optional['TelegramNotifier'] = None
     ):
-        # Four portfolios
+        # Five portfolios
         self.aggressive = Portfolio("aggressive", initial_capital)
         self.conservative = Portfolio("conservative", initial_capital)
         self.crazy = Portfolio("crazy", initial_capital)  # Testing mode
         self.smart = Portfolio("smart", initial_capital)  # Advanced trading (A1-A5)
+        self.carver = Portfolio("carver", initial_capital)  # Volatility targeting + Kelly + Transitions
 
         # Shared components (dependency injection for testability)
         self.strategy = strategy or UnifiedSignalScorer()
@@ -512,7 +529,17 @@ class PaperTraderV3:
                 self._load_cooling_period(self.smart, smart_data)
                 self._load_daily_loss_state(self.smart, smart_data)
 
-            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos")
+            # Load carver portfolio
+            carver_data = data.get('carver', {})
+            if isinstance(carver_data, dict):
+                self.carver.cash = float(carver_data.get('cash', self.carver.initial_capital))
+                self.carver.total_commissions = float(carver_data.get('total_commissions', 0))
+                self._load_positions(self.carver, carver_data.get('position_details', []))
+                self._load_trades(self.carver, carver_data.get('trades_history', []))
+                self._load_cooling_period(self.carver, carver_data)
+                self._load_daily_loss_state(self.carver, carver_data)
+
+            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos")
 
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in state file: {e}")
@@ -690,7 +717,7 @@ class PaperTraderV3:
         Returns:
             bool: True if emergency halt was triggered
         """
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             dd = portfolio.get_drawdown()
             if dd > EMERGENCY_DRAWDOWN_PCT:
                 # Create kill switch file
@@ -721,6 +748,7 @@ class PaperTraderV3:
             'conservative': self.conservative.to_dict(),
             'crazy': self.crazy.to_dict(),
             'smart': self.smart.to_dict(),
+            'carver': self.carver.to_dict(),
             'shared': {
                 'regime': self.current_regime,
                 'last_scan': datetime.now().isoformat(),
@@ -798,6 +826,8 @@ class PaperTraderV3:
                 crazy_ok = bool(quality != 'POOR' and abs(score) >= CRAZY_MIN_SCORE)
                 # SMART uses CONSERVATIVE thresholds (plus A2/A3 which require DataFrame)
                 smart_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > SMART_MIN_SCORE)
+                # CARVER uses same quality/score thresholds as CONSERVATIVE
+                carver_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CARVER_MIN_SCORE)
 
                 enriched.append({
                     'symbol': s['symbol'],
@@ -809,6 +839,7 @@ class PaperTraderV3:
                     'con_ok': con_ok,
                     'crazy_ok': crazy_ok,
                     'smart_ok': smart_ok,
+                    'carver_ok': carver_ok,
                 })
 
             data = {
@@ -1405,11 +1436,247 @@ class PaperTraderV3:
 
         return base_size * multiplier
 
+    def _can_enter_carver(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
+        """
+        CARVER: Advanced volatility-targeted sizing with Kelly and transition states.
+
+        Entry criteria same as CONSERVATIVE, but position sizing uses:
+        - ATR-based volatility targeting (Carver)
+        - Half-Kelly criterion based on trade history
+        - Transition state multipliers (reduce size in BULL_LATE, etc.)
+        """
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
+
+        symbol = signal['symbol']
+
+        # Quality: EXCELLENT or GOOD (same as conservative)
+        if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
+            return False, "Not EXCELLENT/GOOD quality"
+
+        # Score threshold
+        if abs(signal.get('score', 0)) < CARVER_MIN_SCORE:
+            return False, f"Score below {CARVER_MIN_SCORE}"
+
+        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+
+        # ===== CONSERVATIVE FILTERS (Defensive) =====
+
+        # Regime filter for leveraged ETFs
+        trend = self.current_regime
+        if symbol in INVERSE_ETFS:
+            if trend == 'BULL' and direction == 'long':
+                return False, "Inverse ETF blocked in BULL"
+        elif symbol in BULL_ETFS:
+            if trend != 'BULL' and direction == 'long':
+                return False, f"Bull ETF blocked in {trend}"
+
+        # Sector regime filter
+        can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+        if not can_trade:
+            return False, f"Sector: {sector_reason}"
+
+        # Calendar filter (stocks only)
+        if not self._is_crypto(symbol):
+            window = self.calendar.is_safe_to_trade(symbol)
+            if not window.can_trade:
+                return False, f"Calendar: {window.reason}"
+
+        # Sector concentration limits
+        sector = SECTOR_MAP.get(symbol)
+        if sector:
+            sector_counts = portfolio.get_sector_counts()
+            if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
+                return False, f"Max {sector} positions"
+
+        # Quantum stocks excluded
+        if symbol in QUANTUM_SYMBOLS:
+            return False, "Quantum excluded from CARVER"
+
+        # Leveraged ETF limit
+        if symbol in LEVERAGED_ETFS:
+            lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
+            if lev_count >= MAX_LEVERAGED_ETFS:
+                return False, "Max leveraged ETF positions"
+
+        return True, "OK"
+
+    def _calculate_carver_position_size(
+        self,
+        portfolio: Portfolio,
+        entry_price: float,
+        atr: float,
+        df: Optional[pd.DataFrame] = None
+    ) -> float:
+        """
+        Calculate position size using Carver volatility targeting + Kelly + Transition states.
+
+        Formula: shares = (risk_amount * kelly_fraction * transition_mult) / (ATR * atr_multiplier)
+        """
+        equity = portfolio.get_equity()
+
+        # Step 1: Calculate Kelly fraction from trade history
+        kelly_fraction = self._calculate_kelly_fraction(portfolio.trades)
+
+        # Step 2: Get transition state multiplier
+        transition_mult = self._get_transition_multiplier(df)
+
+        # Step 3: ATR-based position sizing
+        risk_amount = equity * (CARVER_ATR_RISK_PCT / 100)  # 1% risk per trade
+        stop_distance = atr * CARVER_ATR_MULTIPLIER  # 2x ATR stop
+
+        if stop_distance <= 0:
+            logger.warning(f"Invalid stop distance: {stop_distance}")
+            return 0
+
+        # Base shares from ATR risk
+        base_shares = risk_amount / stop_distance
+
+        # Apply Kelly fraction
+        adjusted_shares = base_shares * (kelly_fraction / CARVER_KELLY_DEFAULT)
+
+        # Apply transition multiplier
+        final_shares = adjusted_shares * transition_mult
+
+        # Cap at max position size
+        max_value = equity * (CARVER_MAX_POSITION_PCT / 100)
+        max_shares = max_value / entry_price if entry_price > 0 else 0
+
+        result = min(final_shares, max_shares)
+
+        logger.debug(
+            f"CARVER sizing: base={base_shares:.2f}, kelly={kelly_fraction:.3f}, "
+            f"trans_mult={transition_mult:.2f}, final={result:.2f}"
+        )
+
+        return result
+
+    def _calculate_kelly_fraction(self, trades: List[Trade]) -> float:
+        """
+        Calculate Half-Kelly fraction from trade history.
+
+        Kelly formula: f* = (p*b - q) / b
+        where p=win_rate, q=1-p, b=avg_win/avg_loss
+
+        Returns Half-Kelly for safety.
+        """
+        if len(trades) < CARVER_KELLY_MIN_TRADES:
+            return CARVER_KELLY_DEFAULT  # Default 2% if not enough data
+
+        wins = [t for t in trades if t.pnl > 0]
+        losses = [t for t in trades if t.pnl <= 0]
+
+        if not wins or not losses:
+            return CARVER_KELLY_DEFAULT
+
+        win_rate = len(wins) / len(trades)
+        avg_win = sum(t.pnl for t in wins) / len(wins)
+        avg_loss = abs(sum(t.pnl for t in losses) / len(losses))
+
+        if avg_loss <= 0:
+            return CARVER_KELLY_DEFAULT
+
+        # Kelly formula: f* = (p*b - q) / b
+        b = avg_win / avg_loss
+        q = 1 - win_rate
+        kelly = (win_rate * b - q) / b
+
+        # Use HALF-Kelly for safety
+        half_kelly = kelly / 2
+
+        # Clamp to min/max
+        result = max(CARVER_KELLY_DEFAULT, min(CARVER_KELLY_MAX, half_kelly))
+
+        logger.debug(f"Kelly calc: WR={win_rate:.2f}, b={b:.2f}, full={kelly:.3f}, half={half_kelly:.3f}, used={result:.3f}")
+
+        return result
+
+    def _get_regime_transition_state(self, df: Optional[pd.DataFrame] = None) -> str:
+        """
+        Detect detailed regime transition state.
+
+        States:
+        - BULL_EARLY: Just crossed above SMA, momentum strong
+        - BULL_ESTABLISHED: Trend mature, stable
+        - BULL_LATE: RSI divergence or extended, possible reversal
+        - SIDEWAYS: No clear trend
+        - BEAR_EARLY, BEAR_ESTABLISHED, BEAR_LATE: Similar for bearish
+        """
+        base_regime = self.current_regime  # BULL, BEAR, SIDEWAYS
+
+        if base_regime == 'SIDEWAYS':
+            return 'SIDEWAYS'
+
+        if df is None or len(df) < 50:
+            return f"{base_regime}_ESTABLISHED"
+
+        try:
+            close = df['close'].iloc[-1]
+            sma20 = df['close'].rolling(20).mean().iloc[-1]
+            sma50 = df['close'].rolling(50).mean().iloc[-1]
+
+            # Calculate RSI
+            delta = df['close'].diff()
+            gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
+            loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+            rs = gain / loss
+            rsi = 100 - (100 / (1 + rs))
+            current_rsi = rsi.iloc[-1]
+
+            # Days since SMA cross
+            sma_cross = (df['close'] > df['close'].rolling(50).mean()).astype(int).diff()
+            cross_indices = sma_cross[sma_cross != 0].index
+            if len(cross_indices) > 0:
+                days_since_cross = len(df) - df.index.get_loc(cross_indices[-1])
+            else:
+                days_since_cross = 50  # No recent cross
+
+            if base_regime == 'BULL':
+                if days_since_cross < 5:
+                    return 'BULL_EARLY'
+                elif current_rsi > 70 or (close > sma20 * 1.05):
+                    return 'BULL_LATE'
+                else:
+                    return 'BULL_ESTABLISHED'
+            else:  # BEAR
+                if days_since_cross < 5:
+                    return 'BEAR_EARLY'
+                elif current_rsi < 30 or (close < sma20 * 0.95):
+                    return 'BEAR_LATE'
+                else:
+                    return 'BEAR_ESTABLISHED'
+
+        except Exception as e:
+            logger.debug(f"Transition state calc error: {e}")
+            return f"{base_regime}_ESTABLISHED"
+
+    def _get_transition_multiplier(self, df: Optional[pd.DataFrame] = None) -> float:
+        """
+        Get position size multiplier based on regime transition state.
+        """
+        state = self._get_regime_transition_state(df)
+
+        multipliers = {
+            'BULL_EARLY': CARVER_BULL_EARLY_MULT,
+            'BULL_ESTABLISHED': CARVER_BULL_ESTABLISHED_MULT,
+            'BULL_LATE': CARVER_BULL_LATE_MULT,
+            'BEAR_EARLY': CARVER_BEAR_EARLY_MULT,
+            'BEAR_ESTABLISHED': CARVER_BULL_ESTABLISHED_MULT,  # Same as bull established
+            'BEAR_LATE': CARVER_BEAR_LATE_MULT,
+            'SIDEWAYS': CARVER_SIDEWAYS_MULT,
+        }
+
+        mult = multipliers.get(state, 1.0)
+        logger.debug(f"Transition state: {state}, multiplier: {mult}")
+        return mult
+
     # =========================================================================
     # POSITION MANAGEMENT
     # =========================================================================
 
-    def _enter_position(self, portfolio: Portfolio, signal: Dict, use_smart_sizing: bool = False) -> Optional[Position]:
+    def _enter_position(self, portfolio: Portfolio, signal: Dict, use_smart_sizing: bool = False, use_carver_sizing: bool = False, df: Optional[pd.DataFrame] = None) -> Optional[Position]:
         """Enter a position in a portfolio."""
         symbol = signal['symbol']
         entry_price = signal['entry_price']
@@ -1419,6 +1686,18 @@ class PaperTraderV3:
         # A5: Dynamic position sizing for SMART portfolio
         if use_smart_sizing:
             shares = self._calculate_smart_position_size(signal, shares)
+
+        # CARVER: ATR-based volatility targeting + Kelly + Transition states
+        if use_carver_sizing and signal.get('atr', 0) > 0:
+            shares = self._calculate_carver_position_size(
+                portfolio,
+                entry_price,
+                signal['atr'],
+                df
+            )
+            if shares <= 0:
+                logger.warning(f"CARVER sizing returned 0 shares for {symbol}")
+                return None
 
         # Calculate commission
         commission = self._calculate_commission(shares, entry_price, symbol)
@@ -1906,6 +2185,26 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'SMART', symbol,
                     score=score, quality=quality, reason=reason_smart)
 
+            # Try CARVER entry (volatility targeting + Kelly + transitions)
+            can_carver, reason_carver = self._can_enter_carver(signal, self.carver, df)
+            if can_carver:
+                # Use CARVER sizing: ATR-based + Kelly + Transition multipliers
+                pos = self._enter_position(self.carver, signal, use_carver_sizing=True, df=df)
+                if pos:
+                    trans_state = self._get_regime_transition_state(df)
+                    kelly = self._calculate_kelly_fraction(self.carver.trades)
+                    logger.info(f"[CARVER] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f}, state={trans_state})")
+                    self.telegram.send(f"[V3-CARVER] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f})")
+                    add_entry_notification('CARVER', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
+                    self._log_decision('ENTER', 'CARVER', symbol,
+                        score=score, quality=quality, direction=direction,
+                        price=pos.entry_price, shares=pos.shares,
+                        stop_loss=pos.stop_loss, target=pos.target,
+                        kelly_fraction=kelly, transition_state=trans_state)
+            else:
+                self._log_decision('SKIP', 'CARVER', symbol,
+                    score=score, quality=quality, reason=reason_carver)
+
         # Save state
         self.save_state()
         self.last_scan_time = datetime.now()
@@ -1916,7 +2215,7 @@ class PaperTraderV3:
 
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             # Only CONSERVATIVE uses calendar-based exits (EOD_CLOSE)
             use_calendar = (portfolio.name == "conservative")
             for symbol in list(portfolio.positions.keys()):
@@ -2001,7 +2300,7 @@ class PaperTraderV3:
 
     def _check_sector_movements(self):
         """Check for sector movements and exit early if needed."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
                     continue
@@ -2067,9 +2366,9 @@ class PaperTraderV3:
         print("PAPER TRADER V3 - QUAD PORTFOLIO STATUS")
         print("=" * 70)
 
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             data = portfolio.to_dict()
-            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "crazy": "CRAZY", "smart": "SMART"}.get(portfolio.name, portfolio.name.upper())
+            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "crazy": "CRAZY", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
             print(f"\n[{name}]")
             print(f"  Equity: ${data['equity']:,.2f}")
@@ -2109,7 +2408,7 @@ class PaperTraderV3:
                 return
             logger.info("Atexit cleanup running...")
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
         atexit.register(cleanup)
 
         logger.info("=" * 50)
@@ -2122,7 +2421,7 @@ class PaperTraderV3:
         self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nQuad portfolio: AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART")
 
         # Initial heartbeat
-        write_heartbeat("starting", self.aggressive, self.conservative, self.crazy, self.smart)
+        write_heartbeat("starting", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
 
         last_heartbeat = time.time()
         last_cleanup = time.time()
@@ -2140,14 +2439,14 @@ class PaperTraderV3:
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
-                    write_heartbeat("paused", self.aggressive, self.conservative, self.crazy, self.smart)
+                    write_heartbeat("paused", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
                     time.sleep(30)
                     continue
 
                 # B5: Emergency drawdown halt check
                 if self._check_emergency_halt():
                     logger.warning("Emergency halt triggered - waiting for manual intervention")
-                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.crazy, self.smart)
+                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
                     time.sleep(60)
                     continue
 
@@ -2183,7 +2482,7 @@ class PaperTraderV3:
 
                 # Heartbeat
                 if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
-                    write_heartbeat("running", self.aggressive, self.conservative, self.crazy, self.smart)
+                    write_heartbeat("running", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
                     last_heartbeat = time.time()
 
                 # Periodic cleanup (every hour)
@@ -2210,7 +2509,7 @@ class PaperTraderV3:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
             logger.info("Shutdown complete")
 
@@ -2220,7 +2519,7 @@ class PaperTraderV3:
         cleanup_threshold = timedelta(hours=24)
 
         # Clean up recently_closed entries older than 24 hours
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart]:
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
                 if now - close_time > cleanup_threshold
@@ -2269,7 +2568,7 @@ class TelegramNotifier:
         return False
 
 
-def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None, smart: Portfolio = None) -> bool:
+def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None) -> bool:
     """Write heartbeat file. Returns True if successful."""
     try:
         data = {
@@ -2294,6 +2593,11 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
             data['smart'] = {
                 'positions': len(smart.positions),
                 'equity': smart.get_equity(),
+            }
+        if carver:
+            data['carver'] = {
+                'positions': len(carver.positions),
+                'equity': carver.get_equity(),
             }
         with open(HEARTBEAT_FILE, 'w') as f:
             json.dump(data, f, indent=2)

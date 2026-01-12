@@ -26,6 +26,9 @@ entry:
   smart:
     min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
     min_score: 40
+  carver:
+    min_quality: "GOOD"      # EXCELLENT or GOOD
+    min_score: 40
 
 # =============================================================================
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
@@ -35,6 +38,28 @@ smart:
   momentum_bars: 3            # A2: Require N confirming bars
   volume_multiplier: 1.3      # A3: Volume > N x average (reduced from 1.5)
   max_hold_hours: 48          # A4: Exit after N hours if no target
+
+# =============================================================================
+# CARVER PORTFOLIO SETTINGS (Volatility Targeting + Kelly + Transitions)
+# =============================================================================
+carver:
+  # ATR-based position sizing (Carver volatility targeting)
+  atr_risk_pct: 1.0           # Risk 1% of equity per trade
+  atr_multiplier: 2.0         # Stop at 2x ATR distance
+  max_position_pct: 0.15      # Max 15% of equity per position (lower than default 20%)
+
+  # Half-Kelly criterion
+  kelly_min_trades: 20        # Minimum trades before using Kelly (use default before)
+  kelly_default_fraction: 0.02  # Default 2% if not enough trades
+  kelly_max_fraction: 0.10    # Cap Kelly at 10% max
+
+  # Transition state adjustments
+  bull_early_multiplier: 1.0  # Full size in early bull
+  bull_established_multiplier: 1.0  # Full size in established bull
+  bull_late_multiplier: 0.5   # 50% size in late bull (potential reversal)
+  bear_early_multiplier: 1.0  # Full size in early bear (for shorts)
+  bear_late_multiplier: 0.5   # 50% size in late bear
+  sideways_multiplier: 0.7    # 70% size in sideways (choppy)
 
 # =============================================================================
 # EXIT SETTINGS

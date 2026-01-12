@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Telegram Bot Daemon - V3 Quad Portfolio Commands (AGG, CON, CRAZY, SMART)
+Telegram Bot Daemon - V3 Penta Portfolio Commands (AGG, CON, CRAZY, SMART, CARVER)
 """
 
 import asyncio
@@ -234,7 +234,7 @@ class TradingTelegramBot:
         msg = (
             "<b>Trading Bot V3</b>\n\n"
             "<b>Commands:</b>\n"
-            "/status - Portfolio status (AGG/CON/CRAZY/SMART)\n"
+            "/status - Portfolio status (AGG/CON/CRAZY/SMART/CARVER)\n"
             "/positions - Open positions\n"
             "/trades - Trade history\n"
             "/signals - Latest signals\n"
@@ -356,21 +356,15 @@ class TradingTelegramBot:
         con = state.get('conservative', {})
         crazy = state.get('crazy', {})
         smart = state.get('smart', {})
+        carver = state.get('carver', {})
         shared = state.get('shared', {})
 
         # Fetch live prices for all positions
         all_symbols = []
-        for pos in agg.get('position_details', []):
-            all_symbols.append(pos['symbol'])
-        for pos in con.get('position_details', []):
-            if pos['symbol'] not in all_symbols:
-                all_symbols.append(pos['symbol'])
-        for pos in crazy.get('position_details', []):
-            if pos['symbol'] not in all_symbols:
-                all_symbols.append(pos['symbol'])
-        for pos in smart.get('position_details', []):
-            if pos['symbol'] not in all_symbols:
-                all_symbols.append(pos['symbol'])
+        for portfolio in [agg, con, crazy, smart, carver]:
+            for pos in portfolio.get('position_details', []):
+                if pos['symbol'] not in all_symbols:
+                    all_symbols.append(pos['symbol'])
         live_prices = fetch_live_prices(all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
@@ -403,41 +397,45 @@ class TradingTelegramBot:
         con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
         crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
         smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
+        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
 
         agg_realized = calc_closed_trades(agg.get('trades_history', []))
         con_realized = calc_closed_trades(con.get('trades_history', []))
         crazy_realized = calc_closed_trades(crazy.get('trades_history', []))
         smart_realized = calc_closed_trades(smart.get('trades_history', []))
+        carver_realized = calc_closed_trades(carver.get('trades_history', []))
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
         crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
+        carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
 
         # Equity
         agg_equity = 10000 + agg_total
         con_equity = 10000 + con_total
         crazy_equity = 10000 + crazy_total
         smart_equity = 10000 + smart_total
+        carver_equity = 10000 + carver_total
 
         # Helper for consistent money formatting
         def fmt_money(val):
             return f"${val:>+5,.0f}"
 
-        # Format comparison
-        msg = "<b>V3 QUAD PORTFOLIO</b>\n\n"
+        # Format comparison (5 portfolios - use compact format)
+        msg = "<b>V3 PENTA PORTFOLIO</b>\n\n"
         msg += "<pre>"
-        msg += f"{'':8}{'AGG':>8}{'CON':>8}{'CRZY':>8}{'SMRT':>8}\n"
-        msg += f"{'='*40}\n"
-        msg += f"{'Equity':<8}{fmt_money(agg_equity):>8}{fmt_money(con_equity):>8}{fmt_money(crazy_equity):>8}{fmt_money(smart_equity):>8}\n"
-        msg += f"{'P&L':<8}{fmt_money(agg_total):>8}{fmt_money(con_total):>8}{fmt_money(crazy_total):>8}{fmt_money(smart_total):>8}\n"
-        msg += f"{'Pos':<8}{agg.get('open_positions', 0):>8}{con.get('open_positions', 0):>8}{crazy.get('open_positions', 0):>8}{smart.get('open_positions', 0):>8}\n"
-        msg += f"{'WinRt':<8}{agg.get('win_rate', 0):>7.0f}%{con.get('win_rate', 0):>7.0f}%{crazy.get('win_rate', 0):>7.0f}%{smart.get('win_rate', 0):>7.0f}%\n"
+        msg += f"{'':6}{'AGG':>7}{'CON':>7}{'CRZ':>7}{'SMT':>7}{'CVR':>7}\n"
+        msg += f"{'='*41}\n"
+        msg += f"{'Eq':<6}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(crazy_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
+        msg += f"{'PnL':<6}{fmt_money(agg_total):>7}{fmt_money(con_total):>7}{fmt_money(crazy_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}\n"
+        msg += f"{'Pos':<6}{agg.get('open_positions', 0):>7}{con.get('open_positions', 0):>7}{crazy.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}\n"
+        msg += f"{'WR':<6}{agg.get('win_rate', 0):>6.0f}%{con.get('win_rate', 0):>6.0f}%{crazy.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
-        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total), ('SMART', smart_total)]
+        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total), ('SMART', smart_total), ('CARVER', carver_total)]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -460,11 +458,12 @@ class TradingTelegramBot:
         con = state.get('conservative', {})
         crazy = state.get('crazy', {})
         smart = state.get('smart', {})
+        carver = state.get('carver', {})
         shared = state.get('shared', {})
 
         # Collect all symbols from all portfolios
         all_positions = {}  # symbol -> {portfolio: position}
-        for pname, pdata in [('AGG', agg), ('CON', con), ('CRZY', crazy), ('SMRT', smart)]:
+        for pname, pdata in [('AGG', agg), ('CON', con), ('CRZY', crazy), ('SMRT', smart), ('CRVR', carver)]:
             for pos in pdata.get('position_details', []):
                 symbol = pos['symbol']
                 if symbol not in all_positions:
@@ -540,6 +539,7 @@ class TradingTelegramBot:
             'CON': calc_portfolio_stats(con),
             'CRZY': calc_portfolio_stats(crazy),
             'SMRT': calc_portfolio_stats(smart),
+            'CRVR': calc_portfolio_stats(carver),
         }
 
         # Helper for money formatting with proper spacing
@@ -555,54 +555,52 @@ class TradingTelegramBot:
             """Format win/loss as W/L."""
             return f"{wins:>3}/{losses:<3}"
 
-        # Build message - wider columns (8 chars each)
-        msg = "📊 <b>V3 QUAD PORTFOLIO</b>\n\n<pre>"
-        msg += f"{'':10}{'AGG':>8} {'CON':>8} {'CRZY':>8} {'SMRT':>8}\n"
-        msg += "━" * 46 + "\n"
+        # Build message - wider columns (7 chars each for 5 portfolios)
+        msg = "<b>V3 PENTA PORTFOLIO</b>\n\n<pre>"
+        msg += f"{'':10}{'AGG':>7} {'CON':>7} {'CRZY':>7} {'SMRT':>7} {'CRVR':>7}\n"
+        msg += "=" * 52 + "\n"
+
+        # Helper for narrower formatting (5 portfolios)
+        def fmt_eq5(val):
+            return f"${val:>6,.0f}"
+        def fmt_pnl5(val):
+            return f"${val:>+6,.0f}"
 
         # Main stats
-        msg += f"{'Equity':<10}{fmt_equity(stats['AGG']['equity'])} {fmt_equity(stats['CON']['equity'])} {fmt_equity(stats['CRZY']['equity'])} {fmt_equity(stats['SMRT']['equity'])}\n"
-        msg += f"{'Cash':<10}{fmt_equity(stats['AGG']['cash'])} {fmt_equity(stats['CON']['cash'])} {fmt_equity(stats['CRZY']['cash'])} {fmt_equity(stats['SMRT']['cash'])}\n"
+        msg += f"{'Equity':<10}{fmt_eq5(stats['AGG']['equity'])} {fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['CRZY']['equity'])} {fmt_eq5(stats['SMRT']['equity'])} {fmt_eq5(stats['CRVR']['equity'])}\n"
+        msg += f"{'Cash':<10}{fmt_eq5(stats['AGG']['cash'])} {fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['CRZY']['cash'])} {fmt_eq5(stats['SMRT']['cash'])} {fmt_eq5(stats['CRVR']['cash'])}\n"
         msg += "\n"
-        msg += f"{'Realized':<10}{fmt_pnl(stats['AGG']['realized'])} {fmt_pnl(stats['CON']['realized'])} {fmt_pnl(stats['CRZY']['realized'])} {fmt_pnl(stats['SMRT']['realized'])}\n"
-        msg += f"{'Unrealized':<10}{fmt_pnl(stats['AGG']['unrealized'])} {fmt_pnl(stats['CON']['unrealized'])} {fmt_pnl(stats['CRZY']['unrealized'])} {fmt_pnl(stats['SMRT']['unrealized'])}\n"
-        msg += f"{'Total':<10}{fmt_pnl(stats['AGG']['total'])} {fmt_pnl(stats['CON']['total'])} {fmt_pnl(stats['CRZY']['total'])} {fmt_pnl(stats['SMRT']['total'])}\n"
+        msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['CRZY']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
+        msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['CRZY']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
+        msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['CRZY']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
-        msg += f"{'ClosedFee':<10}{fmt_pnl(-stats['AGG']['closed_fees'])} {fmt_pnl(-stats['CON']['closed_fees'])} {fmt_pnl(-stats['CRZY']['closed_fees'])} {fmt_pnl(-stats['SMRT']['closed_fees'])}\n"
-        msg += f"{'OpenFee':<10}{fmt_pnl(-stats['AGG']['open_entry_fees'])} {fmt_pnl(-stats['CON']['open_entry_fees'])} {fmt_pnl(-stats['CRZY']['open_entry_fees'])} {fmt_pnl(-stats['SMRT']['open_entry_fees'])}\n"
-        msg += f"{'~ExitFee':<10}{fmt_pnl(-stats['AGG']['open_exit_fees'])} {fmt_pnl(-stats['CON']['open_exit_fees'])} {fmt_pnl(-stats['CRZY']['open_exit_fees'])} {fmt_pnl(-stats['SMRT']['open_exit_fees'])}\n"
-        msg += f"{'TotalFees':<10}{fmt_pnl(-stats['AGG']['total_fees'])} {fmt_pnl(-stats['CON']['total_fees'])} {fmt_pnl(-stats['CRZY']['total_fees'])} {fmt_pnl(-stats['SMRT']['total_fees'])}\n"
-        msg += "\n"
-        msg += f"{'Positions':<10}{stats['AGG']['positions']:>8} {stats['CON']['positions']:>8} {stats['CRZY']['positions']:>8} {stats['SMRT']['positions']:>8}\n"
-        msg += f"{'Trades':<10}{stats['AGG']['trades']:>8} {stats['CON']['trades']:>8} {stats['CRZY']['trades']:>8} {stats['SMRT']['trades']:>8}\n"
-        msg += f"{'Win/Loss':<10}{fmt_wl(stats['AGG']['wins'], stats['AGG']['losses']):>8} {fmt_wl(stats['CON']['wins'], stats['CON']['losses']):>8} {fmt_wl(stats['CRZY']['wins'], stats['CRZY']['losses']):>8} {fmt_wl(stats['SMRT']['wins'], stats['SMRT']['losses']):>8}\n"
-        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>7.0f}% {stats['CON']['win_rate']:>7.0f}% {stats['CRZY']['win_rate']:>7.0f}% {stats['SMRT']['win_rate']:>7.0f}%\n"
-        msg += f"{'Avg Win':<10}{fmt_pnl(stats['AGG']['avg_win'])} {fmt_pnl(stats['CON']['avg_win'])} {fmt_pnl(stats['CRZY']['avg_win'])} {fmt_pnl(stats['SMRT']['avg_win'])}\n"
-        msg += f"{'Avg Loss':<10}{fmt_pnl(stats['AGG']['avg_loss'])} {fmt_pnl(stats['CON']['avg_loss'])} {fmt_pnl(stats['CRZY']['avg_loss'])} {fmt_pnl(stats['SMRT']['avg_loss'])}\n"
+        msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['CRZY']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
+        msg += f"{'Trades':<10}{stats['AGG']['trades']:>7} {stats['CON']['trades']:>7} {stats['CRZY']['trades']:>7} {stats['SMRT']['trades']:>7} {stats['CRVR']['trades']:>7}\n"
+        msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}% {stats['CON']['win_rate']:>6.0f}% {stats['CRZY']['win_rate']:>6.0f}% {stats['SMRT']['win_rate']:>6.0f}% {stats['CRVR']['win_rate']:>6.0f}%\n"
 
         # Open positions table (if any)
         if all_positions:
             msg += "\n"
-            msg += f"{'':10}{'AGG':>8} {'CON':>8} {'CRZY':>8} {'SMRT':>8}\n"
-            msg += "━" * 46 + "\n"
+            msg += f"{'':10}{'AGG':>7} {'CON':>7} {'CRZY':>7} {'SMRT':>7} {'CRVR':>7}\n"
+            msg += "=" * 52 + "\n"
             for symbol in sorted(all_positions.keys()):
                 pos_data = all_positions[symbol]
                 sym_short = symbol[:9].ljust(10)
                 row = f"{sym_short}"
-                for pname in ['AGG', 'CON', 'CRZY', 'SMRT']:
+                for pname in ['AGG', 'CON', 'CRZY', 'SMRT', 'CRVR']:
                     if pname in pos_data:
                         pos = pos_data[pname]
                         price = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
                         pnl = calc_position_pnl(pos, price)
-                        row += f"{pnl:>+8.0f} "
+                        row += f"{pnl:>+7.0f} "
                     else:
-                        row += f"{'-':>8} "
+                        row += f"{'-':>7} "
                 msg += row.rstrip() + "\n"
 
         msg += "</pre>\n"
 
         # Leader and regime
-        totals = [(name, stats[name]['total']) for name in ['AGG', 'CON', 'CRZY', 'SMRT']]
+        totals = [(name, stats[name]['total']) for name in ['AGG', 'CON', 'CRZY', 'SMRT', 'CRVR']]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
         if winner[1] > totals[1][1]:
@@ -745,7 +743,7 @@ class TradingTelegramBot:
         avg_loss = sum(losing_trades) / len(losing_trades) if losing_trades else 0
 
         name_display = portfolio_name.upper()
-        emoji_map = {'aggressive': 'A', 'conservative': 'C', 'crazy': 'Z', 'smart': 'S'}
+        emoji_map = {'aggressive': 'A', 'conservative': 'C', 'crazy': 'Z', 'smart': 'S', 'carver': 'V'}
         emoji = emoji_map.get(portfolio_name, 'X')
 
         msg = f"<b>{emoji} {name_display}</b>\n\n"
@@ -794,6 +792,7 @@ class TradingTelegramBot:
         con = state.get('conservative', {})
         crazy = state.get('crazy', {})
         smart = state.get('smart', {})
+        carver = state.get('carver', {})
         shared = state.get('shared', {})
 
         # Fetch live prices for all positions
@@ -807,6 +806,9 @@ class TradingTelegramBot:
             if pos['symbol'] not in all_symbols:
                 all_symbols.append(pos['symbol'])
         for pos in smart.get('position_details', []):
+            if pos['symbol'] not in all_symbols:
+                all_symbols.append(pos['symbol'])
+        for pos in carver.get('position_details', []):
             if pos['symbol'] not in all_symbols:
                 all_symbols.append(pos['symbol'])
         live_prices = fetch_live_prices(all_symbols)
@@ -849,74 +851,83 @@ class TradingTelegramBot:
         con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
         crazy_unrealized, crazy_open_entry, crazy_open_exit = calc_open_positions(crazy.get('position_details', []))
         smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
+        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
 
         agg_realized, agg_avg_win, agg_avg_loss = calc_closed_trades(agg.get('trades_history', []))
         con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
         crazy_realized, crazy_avg_win, crazy_avg_loss = calc_closed_trades(crazy.get('trades_history', []))
         smart_realized, smart_avg_win, smart_avg_loss = calc_closed_trades(smart.get('trades_history', []))
+        carver_realized, carver_avg_win, carver_avg_loss = calc_closed_trades(carver.get('trades_history', []))
 
         # Use total_commissions from portfolio (source of truth)
         agg_total_comm = agg.get('total_commissions', 0)
         con_total_comm = con.get('total_commissions', 0)
         crazy_total_comm = crazy.get('total_commissions', 0)
         smart_total_comm = smart.get('total_commissions', 0)
+        carver_total_comm = carver.get('total_commissions', 0)
 
         agg_closed_fees = max(0, agg_total_comm - agg_open_entry)
         con_closed_fees = max(0, con_total_comm - con_open_entry)
         crazy_closed_fees = max(0, crazy_total_comm - crazy_open_entry)
         smart_closed_fees = max(0, smart_total_comm - smart_open_entry)
+        carver_closed_fees = max(0, carver_total_comm - carver_open_entry)
 
         # Total fees = paid (total_commissions) + expected exit fees for open positions
         agg_total_fees = agg_total_comm + agg_open_exit
         con_total_fees = con_total_comm + con_open_exit
         crazy_total_fees = crazy_total_comm + crazy_open_exit
         smart_total_fees = smart_total_comm + smart_open_exit
+        carver_total_fees = carver_total_comm + carver_open_exit
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         agg_total = agg_realized + agg_unrealized - agg_open_entry - agg_open_exit
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
         crazy_total = crazy_realized + crazy_unrealized - crazy_open_entry - crazy_open_exit
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
+        carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
 
         # Cash from state
         agg_cash = agg.get('cash', 10000)
         con_cash = con.get('cash', 10000)
         crazy_cash = crazy.get('cash', 10000)
         smart_cash = smart.get('cash', 10000)
+        carver_cash = carver.get('cash', 10000)
 
         # Equity
         agg_equity = 10000 + agg_total
         con_equity = 10000 + con_total
         crazy_equity = 10000 + crazy_total
         smart_equity = 10000 + smart_total
+        carver_equity = 10000 + carver_total
 
         # Win/Loss strings
         agg_wl = f"{agg.get('wins', 0)}/{agg.get('losses', 0)}"
         con_wl = f"{con.get('wins', 0)}/{con.get('losses', 0)}"
         crazy_wl = f"{crazy.get('wins', 0)}/{crazy.get('losses', 0)}"
         smart_wl = f"{smart.get('wins', 0)}/{smart.get('losses', 0)}"
+        carver_wl = f"{carver.get('wins', 0)}/{carver.get('losses', 0)}"
 
-        # Helper for consistent money formatting
+        # Helper for consistent money formatting (narrower for 5 portfolios)
         def fmt_money(val):
             return f"${val:>+5,.0f}"
 
-        # Format comparison (4 portfolios, need narrower columns)
-        msg = "<b>V3 QUAD PORTFOLIO</b>\n\n"
+        # Format comparison (5 portfolios - penta)
+        msg = "<b>V3 PENTA PORTFOLIO</b>\n\n"
         msg += "<pre>"
-        msg += f"{'':8}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}\n"
-        msg += f"{'='*36}\n"
-        msg += f"{'Equity':<8}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(crazy_equity):>7}{fmt_money(smart_equity):>7}\n"
-        msg += f"{'Cash':<8}{fmt_money(agg_cash):>7}{fmt_money(con_cash):>7}{fmt_money(crazy_cash):>7}{fmt_money(smart_cash):>7}\n"
-        msg += f"{'Realzd':<8}{fmt_money(agg_realized):>7}{fmt_money(con_realized):>7}{fmt_money(crazy_realized):>7}{fmt_money(smart_realized):>7}\n"
-        msg += f"{'Unreal':<8}{fmt_money(agg_unrealized):>7}{fmt_money(con_unrealized):>7}{fmt_money(crazy_unrealized):>7}{fmt_money(smart_unrealized):>7}\n"
-        msg += f"{'Total':<8}{fmt_money(agg_total):>7}{fmt_money(con_total):>7}{fmt_money(crazy_total):>7}{fmt_money(smart_total):>7}\n"
-        msg += f"{'Pos':<8}{agg.get('open_positions', 0):>7}{con.get('open_positions', 0):>7}{crazy.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}\n"
-        msg += f"{'Trades':<8}{agg.get('total_trades', 0):>7}{con.get('total_trades', 0):>7}{crazy.get('total_trades', 0):>7}{smart.get('total_trades', 0):>7}\n"
-        msg += f"{'WinRt':<8}{agg.get('win_rate', 0):>6.0f}%{con.get('win_rate', 0):>6.0f}%{crazy.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%\n"
+        msg += f"{'':7}{'AGG':>7}{'CON':>7}{'CRZY':>7}{'SMRT':>7}{'CRVR':>7}\n"
+        msg += f"{'='*42}\n"
+        msg += f"{'Equity':<7}{fmt_money(agg_equity):>7}{fmt_money(con_equity):>7}{fmt_money(crazy_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
+        msg += f"{'Cash':<7}{fmt_money(agg_cash):>7}{fmt_money(con_cash):>7}{fmt_money(crazy_cash):>7}{fmt_money(smart_cash):>7}{fmt_money(carver_cash):>7}\n"
+        msg += f"{'Realzd':<7}{fmt_money(agg_realized):>7}{fmt_money(con_realized):>7}{fmt_money(crazy_realized):>7}{fmt_money(smart_realized):>7}{fmt_money(carver_realized):>7}\n"
+        msg += f"{'Unreal':<7}{fmt_money(agg_unrealized):>7}{fmt_money(con_unrealized):>7}{fmt_money(crazy_unrealized):>7}{fmt_money(smart_unrealized):>7}{fmt_money(carver_unrealized):>7}\n"
+        msg += f"{'Total':<7}{fmt_money(agg_total):>7}{fmt_money(con_total):>7}{fmt_money(crazy_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}\n"
+        msg += f"{'Pos':<7}{agg.get('open_positions', 0):>7}{con.get('open_positions', 0):>7}{crazy.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}\n"
+        msg += f"{'Trades':<7}{agg.get('total_trades', 0):>7}{con.get('total_trades', 0):>7}{crazy.get('total_trades', 0):>7}{smart.get('total_trades', 0):>7}{carver.get('total_trades', 0):>7}\n"
+        msg += f"{'WinRt':<7}{agg.get('win_rate', 0):>6.0f}%{con.get('win_rate', 0):>6.0f}%{crazy.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
-        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total), ('SMART', smart_total)]
+        pnls = [('AGG', agg_total), ('CON', con_total), ('CRAZY', crazy_total), ('SMART', smart_total), ('CARVER', carver_total)]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -943,17 +954,19 @@ class TradingTelegramBot:
         con = state.get('conservative', {})
         crazy = state.get('crazy', {})
         smart = state.get('smart', {})
+        carver = state.get('carver', {})
 
         agg_positions = agg.get('position_details', [])
         con_positions = con.get('position_details', [])
         crazy_positions = crazy.get('position_details', [])
         smart_positions = smart.get('position_details', [])
+        carver_positions = carver.get('position_details', [])
 
-        if not agg_positions and not con_positions and not crazy_positions and not smart_positions:
+        if not agg_positions and not con_positions and not crazy_positions and not smart_positions and not carver_positions:
             return "No hay posiciones abiertas"
 
         # Fetch live prices
-        all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions]
+        all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions + carver_positions]
         live_prices = fetch_live_prices(list(set(all_symbols)))
 
         def format_positions(positions: list, portfolio_name: str) -> str:
@@ -981,6 +994,7 @@ class TradingTelegramBot:
         msg += format_positions(con_positions, "CON")
         msg += format_positions(crazy_positions, "CRAZY")
         msg += format_positions(smart_positions, "SMART")
+        msg += format_positions(carver_positions, "CARVER")
 
         return msg
 
@@ -996,13 +1010,15 @@ class TradingTelegramBot:
         con = state.get('conservative', {})
         crazy = state.get('crazy', {})
         smart = state.get('smart', {})
+        carver = state.get('carver', {})
 
         agg_trades = agg.get('trades_history', [])
         con_trades = con.get('trades_history', [])
         crazy_trades = crazy.get('trades_history', [])
         smart_trades = smart.get('trades_history', [])
+        carver_trades = carver.get('trades_history', [])
 
-        if not agg_trades and not con_trades and not crazy_trades and not smart_trades:
+        if not agg_trades and not con_trades and not crazy_trades and not smart_trades and not carver_trades:
             return "No hay trades en historial"
 
         def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
@@ -1034,6 +1050,8 @@ class TradingTelegramBot:
         msg += format_trades(crazy_trades)
         msg += format_summary(smart, "SMART", smart_trades)
         msg += format_trades(smart_trades)
+        msg += format_summary(carver, "CARVER", carver_trades)
+        msg += format_trades(carver_trades)
 
         return msg
 
@@ -1053,6 +1071,8 @@ class TradingTelegramBot:
                 msg = await self._format_portfolio_detail("crazy")
             elif data == "portfolio_smart":
                 msg = await self._format_portfolio_detail("smart")
+            elif data == "portfolio_carver":
+                msg = await self._format_portfolio_detail("carver")
             elif data == "portfolio_all":
                 msg = await self._format_all_portfolios()
             elif data == "positions":
@@ -1090,18 +1110,20 @@ class TradingTelegramBot:
             con = state.get('conservative', {})
             crazy = state.get('crazy', {})
             smart = state.get('smart', {})
+            carver = state.get('carver', {})
 
             agg_positions = agg.get('position_details', [])
             con_positions = con.get('position_details', [])
             crazy_positions = crazy.get('position_details', [])
             smart_positions = smart.get('position_details', [])
+            carver_positions = carver.get('position_details', [])
 
-            if not agg_positions and not con_positions and not crazy_positions and not smart_positions:
+            if not agg_positions and not con_positions and not crazy_positions and not smart_positions and not carver_positions:
                 await update.message.reply_text("No hay posiciones abiertas")
                 return
 
             # Fetch live prices
-            all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions]
+            all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions + carver_positions]
             live_prices = fetch_live_prices(list(set(all_symbols)))
 
             def format_positions(positions: list, portfolio_name: str) -> str:
@@ -1244,6 +1266,7 @@ class TradingTelegramBot:
             msg += format_positions(con_positions, "CONSERVATIVE")
             msg += format_positions(crazy_positions, "CRAZY")
             msg += format_positions(smart_positions, "SMART")
+            msg += format_positions(carver_positions, "CARVER")
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -1264,13 +1287,15 @@ class TradingTelegramBot:
             con = state.get('conservative', {})
             crazy = state.get('crazy', {})
             smart = state.get('smart', {})
+            carver = state.get('carver', {})
 
             agg_trades = agg.get('trades_history', [])
             con_trades = con.get('trades_history', [])
             crazy_trades = crazy.get('trades_history', [])
             smart_trades = smart.get('trades_history', [])
+            carver_trades = carver.get('trades_history', [])
 
-            if not agg_trades and not con_trades and not crazy_trades and not smart_trades:
+            if not agg_trades and not con_trades and not crazy_trades and not smart_trades and not carver_trades:
                 await update.message.reply_text("No hay trades en historial")
                 return
 
@@ -1341,6 +1366,9 @@ class TradingTelegramBot:
             msg += "\n"
             msg += format_summary(smart, "SMART", smart_trades)
             msg += format_trades(smart_trades)
+            msg += "\n"
+            msg += format_summary(carver, "CARVER", carver_trades)
+            msg += format_trades(carver_trades)
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -1406,6 +1434,7 @@ class TradingTelegramBot:
                 con_ok = s.get('con_ok', False)
                 crazy_ok = s.get('crazy_ok', False)
                 smart_ok = s.get('smart_ok', False)
+                carver_ok = s.get('carver_ok', False)
 
                 # Signal type based on score
                 if score >= 40:
@@ -1424,7 +1453,7 @@ class TradingTelegramBot:
                 sig = signal_type.ljust(12)
                 scr = f"{score:+.0f}".rjust(4)
                 # Use letter if OK, dash if not
-                flags = f"{'A' if agg_ok else '-'} {'C' if con_ok else '-'} {'Z' if crazy_ok else '-'} {'S' if smart_ok else '-'}"
+                flags = f"{'A' if agg_ok else '-'} {'C' if con_ok else '-'} {'Z' if crazy_ok else '-'} {'S' if smart_ok else '-'} {'V' if carver_ok else '-'}"
 
                 return f"  {symbol} {sig} {scr}  {flags}\n"
 
