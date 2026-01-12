@@ -15,6 +15,13 @@ Tools:
 6. get_trade_history() - Recent trades from all portfolios
 7. check_entry(symbol, direction) - Pre-trade check for a symbol
 8. reset_portfolios() - Reset all portfolios to $10,000
+9. restart_daemons(daemon) - Restart daemons after code changes
+10. get_daemon_status() - Check if daemons are running
+11. pause_trading() - Activate kill switch
+12. resume_trading() - Deactivate kill switch
+13. close_position(symbol, portfolio) - Queue position for closing
+14. get_daily_analysis() - Today's performance analysis
+15. get_skip_reasons(limit) - Why signals were rejected
 """
 
 import json
@@ -404,6 +411,284 @@ def reset_portfolios() -> dict:
         return {"error": f"Reset error: {str(e)}"}
 
 
+def restart_daemons(daemon: str = "all") -> dict:
+    """Restart trading daemons."""
+    import subprocess
+
+    try:
+        if daemon == "all":
+            cmd = ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart-all"]
+        else:
+            cmd = ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", daemon]
+
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(PROJECT_ROOT), timeout=120)
+
+        if result.returncode != 0:
+            return {"error": f"Restart failed: {result.stderr}"}
+
+        return {
+            "status": "success",
+            "message": f"Restarted: {daemon}",
+            "output": result.stdout
+        }
+    except subprocess.TimeoutExpired:
+        return {"error": "Restart timed out (120s)"}
+    except Exception as e:
+        return {"error": f"Restart error: {str(e)}"}
+
+
+def get_daemon_status() -> dict:
+    """Get status of all trading daemons."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--status"],
+            capture_output=True, text=True, cwd=str(PROJECT_ROOT), timeout=30
+        )
+
+        # Also check heartbeat
+        heartbeat_file = DATA_DIR / "heartbeat_v3.json"
+        heartbeat = read_json_file(heartbeat_file)
+
+        return {
+            "status_output": result.stdout,
+            "heartbeat": heartbeat,
+            "daemons": {
+                "paper_trader_v3": "running" if heartbeat else "unknown",
+                "telegram_daemon": "check status_output"
+            }
+        }
+    except Exception as e:
+        return {"error": f"Status error: {str(e)}"}
+
+
+def pause_trading() -> dict:
+    """Activate kill switch - stops all new entries."""
+    try:
+        kill_switch_file = PROJECT_ROOT / "STOP_TRADING"
+        kill_switch_file.touch()
+        return {
+            "status": "success",
+            "message": "Kill switch activated - no new entries will be made",
+            "file": str(kill_switch_file)
+        }
+    except Exception as e:
+        return {"error": f"Pause error: {str(e)}"}
+
+
+def resume_trading() -> dict:
+    """Deactivate kill switch - resume normal trading."""
+    try:
+        kill_switch_file = PROJECT_ROOT / "STOP_TRADING"
+        if kill_switch_file.exists():
+            kill_switch_file.unlink()
+            return {
+                "status": "success",
+                "message": "Kill switch deactivated - trading resumed"
+            }
+        else:
+            return {
+                "status": "success",
+                "message": "Kill switch was not active"
+            }
+    except Exception as e:
+        return {"error": f"Resume error: {str(e)}"}
+
+
+def close_position(symbol: str, portfolio: str = "all") -> dict:
+    """Queue a position for closing."""
+    try:
+        close_file = DATA_DIR / "close_requests.json"
+
+        # Read existing requests
+        requests = []
+        if close_file.exists():
+            try:
+                with open(close_file, encoding='utf-8') as f:
+                    requests = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                requests = []
+
+        # Add new request
+        request = {
+            "symbol": symbol.upper(),
+            "portfolio": portfolio.upper() if portfolio != "all" else "ALL",
+            "timestamp": datetime.now().isoformat()
+        }
+        requests.append(request)
+
+        # Write back
+        with open(close_file, 'w', encoding='utf-8') as f:
+            json.dump(requests, f, indent=2)
+
+        return {
+            "status": "queued",
+            "message": f"Close request queued for {symbol} in {portfolio}",
+            "request": request
+        }
+    except Exception as e:
+        return {"error": f"Close error: {str(e)}"}
+
+
+def get_daily_analysis() -> dict:
+    """Get analysis of today's trading performance."""
+    from collections import defaultdict
+
+    state = read_json_file(STATE_FILE)
+    if not state:
+        return {"error": "State file not found"}
+
+    today = datetime.now().date()
+
+    # Collect today's trades
+    by_portfolio = {}
+    by_asset_type = defaultdict(lambda: {"trades": 0, "wins": 0, "pnl": 0.0})
+    by_direction = defaultdict(lambda: {"trades": 0, "wins": 0, "pnl": 0.0})
+    by_exit_reason = defaultdict(lambda: {"trades": 0, "wins": 0, "pnl": 0.0})
+
+    def classify_symbol(sym):
+        if "-USD" in sym:
+            return "CRYPTO"
+        elif sym.endswith(".L"):
+            return "UK"
+        elif any(sym.endswith(x) for x in [".MC", ".PA", ".MI", ".DE"]):
+            return "EUROPE"
+        elif any(sym.endswith(x) for x in [".T", ".HK", ".SI"]):
+            return "ASIA"
+        else:
+            return "US"
+
+    for pf_name in ALL_PORTFOLIOS:
+        pf_data = state.get(pf_name, {})
+        trades = pf_data.get("trades_history", [])
+
+        today_trades = []
+        for t in trades:
+            exit_time = t.get("exit_time", "")
+            if exit_time:
+                try:
+                    dt = datetime.fromisoformat(exit_time.replace("Z", "+00:00"))
+                    if dt.date() == today:
+                        today_trades.append(t)
+                except (ValueError, TypeError):
+                    continue
+
+        wins = sum(1 for t in today_trades if t.get("pnl", 0) >= 0)
+        losses = len(today_trades) - wins
+        total_pnl = sum(t.get("pnl", 0) for t in today_trades)
+        wr = (wins / len(today_trades) * 100) if today_trades else 0
+
+        by_portfolio[pf_name] = {
+            "trades": len(today_trades),
+            "wins": wins,
+            "losses": losses,
+            "win_rate": round(wr, 1),
+            "pnl": round(total_pnl, 2)
+        }
+
+        # Aggregate by asset type, direction, exit reason
+        for t in today_trades:
+            pnl = t.get("pnl", 0)
+            is_win = pnl >= 0
+
+            asset = classify_symbol(t.get("symbol", ""))
+            by_asset_type[asset]["trades"] += 1
+            by_asset_type[asset]["pnl"] += pnl
+            if is_win:
+                by_asset_type[asset]["wins"] += 1
+
+            direction = t.get("direction", "long")
+            by_direction[direction]["trades"] += 1
+            by_direction[direction]["pnl"] += pnl
+            if is_win:
+                by_direction[direction]["wins"] += 1
+
+            reason = t.get("exit_reason", "UNKNOWN")
+            if "EOD" in reason:
+                reason = "EOD_CLOSE"
+            by_exit_reason[reason]["trades"] += 1
+            by_exit_reason[reason]["pnl"] += pnl
+            if is_win:
+                by_exit_reason[reason]["wins"] += 1
+
+    # Calculate win rates
+    for data in by_asset_type.values():
+        data["win_rate"] = round((data["wins"] / data["trades"] * 100) if data["trades"] else 0, 1)
+        data["pnl"] = round(data["pnl"], 2)
+
+    for data in by_direction.values():
+        data["win_rate"] = round((data["wins"] / data["trades"] * 100) if data["trades"] else 0, 1)
+        data["pnl"] = round(data["pnl"], 2)
+
+    for data in by_exit_reason.values():
+        data["win_rate"] = round((data["wins"] / data["trades"] * 100) if data["trades"] else 0, 1)
+        data["pnl"] = round(data["pnl"], 2)
+
+    # Find best/worst
+    best_portfolio = max(by_portfolio.keys(), key=lambda k: by_portfolio[k]["pnl"]) if by_portfolio else None
+    worst_portfolio = min(by_portfolio.keys(), key=lambda k: by_portfolio[k]["pnl"]) if by_portfolio else None
+
+    return {
+        "date": str(today),
+        "by_portfolio": by_portfolio,
+        "by_asset_type": dict(by_asset_type),
+        "by_direction": dict(by_direction),
+        "by_exit_reason": dict(by_exit_reason),
+        "summary": {
+            "best_portfolio": best_portfolio,
+            "worst_portfolio": worst_portfolio,
+            "total_trades": sum(p["trades"] for p in by_portfolio.values())
+        }
+    }
+
+
+def get_skip_reasons(limit: int = 50) -> dict:
+    """Get recent skip reasons from decisions log."""
+    from collections import defaultdict
+
+    decisions_file = DATA_DIR / "v3_decisions.jsonl"
+
+    if not decisions_file.exists():
+        return {"error": "Decisions file not found"}
+
+    try:
+        today = datetime.now().date()
+        skips = []
+        reason_counts = defaultdict(int)
+
+        with open(decisions_file, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                    if d.get("type") == "SKIP":
+                        ts = d.get("timestamp", "")
+                        if ts.startswith(str(today)):
+                            reason = d.get("reason", "UNKNOWN")
+                            reason_counts[reason] += 1
+                            skips.append({
+                                "portfolio": d.get("portfolio"),
+                                "symbol": d.get("symbol"),
+                                "score": round(d.get("score", 0), 1),
+                                "quality": d.get("quality"),
+                                "reason": reason
+                            })
+                except json.JSONDecodeError:
+                    continue
+
+        # Sort by frequency
+        sorted_reasons = sorted(reason_counts.items(), key=lambda x: -x[1])
+
+        return {
+            "date": str(today),
+            "total_skips": len(skips),
+            "reason_counts": dict(sorted_reasons[:20]),
+            "recent_skips": skips[-limit:] if skips else []
+        }
+    except Exception as e:
+        return {"error": f"Error reading decisions: {str(e)}"}
+
+
 def check_entry(symbol: str, direction: str = "long") -> dict:
     """Pre-trade check for a symbol (like paper_trader_v3 does)."""
     try:
@@ -557,6 +842,60 @@ if MCP_AVAILABLE:
                 name="reset_portfolios",
                 description="Reset all 5 portfolios to initial state ($10,000 each). Clears all positions and trade history.",
                 inputSchema={"type": "object", "properties": {}, "required": []}
+            ),
+            Tool(
+                name="restart_daemons",
+                description="Restart trading daemons. Use after code changes.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "daemon": {"type": "string", "description": "Daemon to restart: 'all', 'paper_trader_v3', or 'telegram_daemon'"}
+                    },
+                    "required": []
+                }
+            ),
+            Tool(
+                name="get_daemon_status",
+                description="Get status of all trading daemons (running/stopped).",
+                inputSchema={"type": "object", "properties": {}, "required": []}
+            ),
+            Tool(
+                name="pause_trading",
+                description="Activate kill switch - stops all new entries. Existing positions continue to be managed.",
+                inputSchema={"type": "object", "properties": {}, "required": []}
+            ),
+            Tool(
+                name="resume_trading",
+                description="Deactivate kill switch - resume normal trading.",
+                inputSchema={"type": "object", "properties": {}, "required": []}
+            ),
+            Tool(
+                name="close_position",
+                description="Queue a position for closing at next cycle.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "symbol": {"type": "string", "description": "Symbol to close (e.g., BTC-USD, AAPL)"},
+                        "portfolio": {"type": "string", "description": "Portfolio name or 'all' (default: all)"}
+                    },
+                    "required": ["symbol"]
+                }
+            ),
+            Tool(
+                name="get_daily_analysis",
+                description="Get analysis of today's trading: performance by portfolio, asset type, direction, and exit reason.",
+                inputSchema={"type": "object", "properties": {}, "required": []}
+            ),
+            Tool(
+                name="get_skip_reasons",
+                description="Get today's skip reasons - why signals were rejected.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "Max skips to return (default 50)"}
+                    },
+                    "required": []
+                }
             )
         ]
 
@@ -583,6 +922,23 @@ if MCP_AVAILABLE:
                 )
             elif name == "reset_portfolios":
                 result = reset_portfolios()
+            elif name == "restart_daemons":
+                result = restart_daemons(arguments.get("daemon", "all"))
+            elif name == "get_daemon_status":
+                result = get_daemon_status()
+            elif name == "pause_trading":
+                result = pause_trading()
+            elif name == "resume_trading":
+                result = resume_trading()
+            elif name == "close_position":
+                result = close_position(
+                    arguments.get("symbol", ""),
+                    arguments.get("portfolio", "all")
+                )
+            elif name == "get_daily_analysis":
+                result = get_daily_analysis()
+            elif name == "get_skip_reasons":
+                result = get_skip_reasons(arguments.get("limit", 50))
             else:
                 result = {"error": f"Unknown tool: {name}"}
 
