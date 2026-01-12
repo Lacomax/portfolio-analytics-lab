@@ -7,7 +7,7 @@ Lightweight MCP server that integrates directly with paper_trader_v3.py.
 Only includes tools that are actually useful for trading operations.
 
 Tools:
-1. get_portfolio_status() - Get V3 portfolio status (all 3 portfolios)
+1. get_portfolio_status() - Get V3 portfolio status (all 5 portfolios)
 2. get_positions() - Get current positions with P&L
 3. get_signals() - Get latest scanned signals
 4. get_market_regime() - Get current market regime
@@ -21,7 +21,7 @@ import logging
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 # MCP SDK imports
 try:
@@ -41,7 +41,6 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.calendar.trading_calendar import TradingCalendar
-from src.config import get_config
 from src.utils.price_fetcher import get_price_fetcher
 
 # Configure logging
@@ -60,9 +59,13 @@ def read_json_file(path: Path) -> Optional[dict]:
         if path.exists():
             with open(path, encoding='utf-8') as f:
                 return json.load(f)
-    except Exception as e:
+    except (json.JSONDecodeError, OSError) as e:
         logger.error(f"Error reading {path}: {e}")
     return None
+
+
+# All portfolio names - keep in sync with paper_trader_v3.py
+ALL_PORTFOLIOS = ["aggressive", "conservative", "crazy", "smart", "carver"]
 
 
 def get_portfolio_status() -> dict:
@@ -76,7 +79,7 @@ def get_portfolio_status() -> dict:
         "portfolios": {}
     }
 
-    for portfolio_name in ["aggressive", "conservative", "crazy"]:
+    for portfolio_name in ALL_PORTFOLIOS:
         p = state.get(portfolio_name, {})
 
         # Use pre-calculated values from state (already updated by paper_trader_v3)
@@ -111,7 +114,7 @@ def get_positions() -> dict:
 
     result = {"timestamp": datetime.now().isoformat(), "positions": {}}
 
-    for portfolio_name in ["aggressive", "conservative", "crazy"]:
+    for portfolio_name in ALL_PORTFOLIOS:
         p = state.get(portfolio_name, {})
         positions = p.get("position_details", [])  # Correct key name
 
@@ -158,7 +161,13 @@ def get_signals() -> dict:
             "price": s.get("price"),
             "atr": s.get("atr"),
             "stop_loss": s.get("stop_loss"),
-            "target": s.get("target")
+            "target": s.get("target"),
+            # Portfolio acceptance flags
+            "agg_ok": s.get("agg_ok", False),
+            "con_ok": s.get("con_ok", False),
+            "crazy_ok": s.get("crazy_ok", False),
+            "smart_ok": s.get("smart_ok", False),
+            "carver_ok": s.get("carver_ok", False)
         })
 
     return {
@@ -211,13 +220,24 @@ def get_market_regime() -> dict:
 
 def analyze_symbol(symbol: str) -> dict:
     """Full analysis of a symbol."""
+    # Input validation
+    if not symbol or not isinstance(symbol, str):
+        return {"error": "Invalid symbol: must be a non-empty string"}
+
+    symbol = symbol.strip().upper()
+    if not symbol:
+        return {"error": "Invalid symbol: must be a non-empty string"}
+
     try:
         scorer = UnifiedSignalScorer()
         price_fetcher = get_price_fetcher()
         calendar = TradingCalendar()
 
+        # Use correct interval based on asset type (crypto uses 4h, stocks use 5m)
+        interval = "4h" if symbol.endswith("-USD") else "5m"
+
         # Get signal
-        signal = scorer.get_unified_signal(symbol, interval="5m")
+        signal = scorer.get_unified_signal(symbol, interval=interval)
         if not signal:
             return {"error": f"Could not analyze {symbol}"}
 
@@ -274,12 +294,20 @@ def get_trade_history(limit: int = 20) -> dict:
         return {"error": "V3 state not found"}
 
     all_trades = []
-    for portfolio_name in ["aggressive", "conservative", "crazy"]:
+    # Portfolio name abbreviations
+    abbrev_map = {
+        "aggressive": "AGG",
+        "conservative": "CON",
+        "crazy": "CRA",
+        "smart": "SMT",
+        "carver": "CAR"
+    }
+    for portfolio_name in ALL_PORTFOLIOS:
         p = state.get(portfolio_name, {})
         trades = p.get("trades_history", [])  # Correct key name
         for t in trades:
             trade_copy = dict(t)  # Make a copy to avoid modifying original
-            trade_copy["portfolio"] = portfolio_name[:3].upper()  # AGG, CON, CRA
+            trade_copy["portfolio"] = abbrev_map.get(portfolio_name, portfolio_name[:3].upper())
             all_trades.append(trade_copy)
 
     # Sort by exit_time descending
@@ -313,7 +341,6 @@ def check_entry(symbol: str, direction: str = "long") -> dict:
         state = read_json_file(STATE_FILE)
         scorer = UnifiedSignalScorer()
         calendar = TradingCalendar()
-        config = get_config()
 
         result = {
             "symbol": symbol,
@@ -324,7 +351,7 @@ def check_entry(symbol: str, direction: str = "long") -> dict:
         }
 
         # 1. Check if already in position
-        for portfolio_name in ["aggressive", "conservative", "crazy"]:
+        for portfolio_name in ALL_PORTFOLIOS:
             p = state.get(portfolio_name, {}) if state else {}
             positions = p.get("position_details", [])
             if any(pos.get("symbol") == symbol for pos in positions):
@@ -398,12 +425,12 @@ if MCP_AVAILABLE:
         return [
             Tool(
                 name="get_portfolio_status",
-                description="Get V3 portfolio status for all 3 portfolios (Aggressive, Conservative, Crazy). Shows equity, P&L, win rate.",
+                description="Get V3 portfolio status for all 5 portfolios (Aggressive, Conservative, Crazy, Smart, Carver). Shows equity, P&L, win rate.",
                 inputSchema={"type": "object", "properties": {}, "required": []}
             ),
             Tool(
                 name="get_positions",
-                description="Get all current open positions with live P&L, stop loss, and target prices.",
+                description="Get all current open positions from all 5 portfolios with live P&L, stop loss, and target prices.",
                 inputSchema={"type": "object", "properties": {}, "required": []}
             ),
             Tool(

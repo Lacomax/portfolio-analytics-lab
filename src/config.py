@@ -4,11 +4,12 @@ Configuration loader for Trading Bot.
 Loads settings from config.yaml with type hints and validation.
 """
 
-from pathlib import Path
-from typing import Dict, List, Any, Optional
-from dataclasses import dataclass
-import yaml
 import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,13 @@ class TimingConfig:
     scan_interval_seconds: int
     cooldown_minutes: int
     price_cache_seconds: int
+    kill_switch_sleep_seconds: int
+    emergency_halt_sleep_seconds: int
+
+
+@dataclass
+class ConstantsConfig:
+    trading_days_per_year: int
 
 
 @dataclass
@@ -126,7 +134,7 @@ class Config:
     def _load(self) -> None:
         """Load and validate configuration from YAML file."""
         try:
-            with open(self.config_path, "r", encoding="utf-8") as f:
+            with open(self.config_path, encoding="utf-8") as f:
                 self._raw = yaml.safe_load(f) or {}
 
             if not isinstance(self._raw, dict):
@@ -136,17 +144,17 @@ class Config:
             self._loaded = True
             logger.info(f"Config loaded from {self.config_path}")
 
-        except FileNotFoundError:
+        except FileNotFoundError as e:
             msg = f"Config file not found: {self.config_path}"
             if self._strict:
-                raise ConfigValidationError(msg)
+                raise ConfigValidationError(msg) from e
             logger.warning(f"{msg} - using defaults")
             self._raw = {}
 
         except yaml.YAMLError as e:
             msg = f"Config parse error: {e}"
             if self._strict:
-                raise ConfigValidationError(msg)
+                raise ConfigValidationError(msg) from e
             logger.error(f"{msg} - using defaults")
             self._raw = {}
 
@@ -156,7 +164,7 @@ class Config:
         except Exception as e:
             msg = f"Unexpected error loading config: {e}"
             if self._strict:
-                raise ConfigValidationError(msg)
+                raise ConfigValidationError(msg) from e
             logger.error(f"{msg} - using defaults")
             self._raw = {}
 
@@ -233,7 +241,16 @@ class Config:
         return TimingConfig(
             scan_interval_seconds=t.get("scan_interval_seconds", 60),
             cooldown_minutes=t.get("cooldown_minutes", 30),
-            price_cache_seconds=t.get("price_cache_seconds", 30)
+            price_cache_seconds=t.get("price_cache_seconds", 30),
+            kill_switch_sleep_seconds=t.get("kill_switch_sleep_seconds", 30),
+            emergency_halt_sleep_seconds=t.get("emergency_halt_sleep_seconds", 60)
+        )
+
+    @property
+    def constants(self) -> ConstantsConfig:
+        c = self._raw.get("constants", {})
+        return ConstantsConfig(
+            trading_days_per_year=c.get("trading_days_per_year", 252)
         )
 
     @property
@@ -262,7 +279,7 @@ class Config:
     @property
     def leveraged_etfs(self) -> List[str]:
         return self._raw.get("leveraged_etfs", [
-            "SOXL", "SOXS", "LABD", "LABU", "TZA", 
+            "SOXL", "SOXS", "LABD", "LABU", "TZA",
             "TQQQ", "SQQQ", "UVXY", "BOIL", "JDST", "DUST"
         ])
 

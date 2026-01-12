@@ -9,7 +9,7 @@ Solution: Map each symbol to its sector proxy and check BOTH global (SPY)
 and sector regime before entering trades.
 """
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
 
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
@@ -64,17 +64,18 @@ SECTOR_CONFIG = {
     "crypto_layer1": {
         "proxy": "BTC-USD",
         "symbols": ["BTC-USD", "ETH-USD", "SOL-USD", "ADA-USD", "AVAX-USD",
-                   "DOT-USD", "ATOM-USD", "NEAR-USD", "BNB-USD"],
+                   "DOT-USD", "ATOM-USD", "NEAR-USD", "BNB-USD", "XRP-USD",
+                   "BCH-USD", "MATIC-USD"],
         "description": "Layer 1 blockchains"
     },
     "crypto_gaming": {
         "proxy": "BTC-USD",
-        "symbols": ["AXS-USD", "SAND-USD", "MANA-USD"],
+        "symbols": ["AXS-USD", "SAND-USD", "MANA-USD", "RENDER-USD"],
         "description": "Gaming/metaverse tokens"
     },
     "crypto_defi": {
         "proxy": "BTC-USD",
-        "symbols": ["AAVE-USD", "LINK-USD", "FET-USD"],
+        "symbols": ["AAVE-USD", "LINK-USD", "FET-USD", "UNI-USD"],
         "description": "DeFi/AI tokens"
     },
     "crypto_meme": {

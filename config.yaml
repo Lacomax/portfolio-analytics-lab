@@ -113,6 +113,7 @@ crypto:
     - MATIC-USD    # Tier 3: L2
     - FET-USD      # Tier 4: AI/Emerging
     - RENDER-USD   # Tier 4: AI/Emerging
+    - AXS-USD      # Tier 4: Metaverse/Gaming
     - MANA-USD     # Tier 4: Metaverse
     - SAND-USD     # Tier 4: Metaverse
     - ETC-USD      # Tier 5: Others
@@ -127,6 +128,14 @@ timing:
   scan_interval_seconds: 60       # How often to scan for signals
   cooldown_minutes: 30            # Cooldown after closing a position
   price_cache_seconds: 30         # Cache duration for live prices
+  kill_switch_sleep_seconds: 30   # Sleep duration when kill switch active
+  emergency_halt_sleep_seconds: 60  # Sleep duration during emergency halt
+
+# =============================================================================
+# TRADING CONSTANTS
+# =============================================================================
+constants:
+  trading_days_per_year: 252      # Standard trading days for annualization
 
 # =============================================================================
 # COMMISSION STRUCTURE

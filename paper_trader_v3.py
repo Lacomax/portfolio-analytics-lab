@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
-Paper Trader V3 - Dual Portfolio Comparison
+Paper Trader V3 - Multi-Portfolio Comparison
 
-Runs TWO portfolios simultaneously with different entry strategies:
+Runs FIVE portfolios simultaneously with different entry strategies:
 - AGGRESSIVE: EXCELLENT signals only, score > 35, minimal filters
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters
+- CRAZY: Not POOR signals, score >= 20, basic position limits (testing)
+- SMART: Momentum-based entries with partial exits (A1-A5 features)
+- CARVER: Trend-following with position sizing rules
 
-Both portfolios use identical:
+All portfolios use identical:
 - Fee calculations (commission + spread + slippage)
 - Trailing stop logic (ATR-based)
 - Market close handling
@@ -24,8 +27,7 @@ import shutil
 import signal
 import sys
 import time
-import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from logging.handlers import RotatingFileHandler
@@ -44,14 +46,14 @@ except ImportError:
     FILE_LOCK_AVAILABLE = False
 
 # Local imports
-from src.signals.unified_scorer import UnifiedSignalScorer
-from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
-from src.regime.sector_ranking import get_sector_ranker
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
-from src.utils.price_fetcher import get_price_fetcher, PriceFetcher
+from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
+from src.regime.sector_ranking import get_sector_ranker
+from src.signals.unified_scorer import UnifiedSignalScorer
+from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.notification_queue import add_entry_notification, add_exit_notification
-from src.utils.automation import get_adaptive_atr_multiplier, ConfigWatcher
+from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -128,6 +130,13 @@ MAX_LEVERAGED_ETFS = _cfg.sector_limits.max_leveraged
 
 # Cooldown
 REOPEN_COOLDOWN_MINUTES = _cfg.timing.cooldown_minutes
+
+# Sleep durations (from config)
+KILL_SWITCH_SLEEP_SECONDS = _cfg.timing.kill_switch_sleep_seconds
+EMERGENCY_HALT_SLEEP_SECONDS = _cfg.timing.emergency_halt_sleep_seconds
+
+# Trading constants
+TRADING_DAYS_PER_YEAR = _cfg.constants.trading_days_per_year
 
 # Paths from config
 HEARTBEAT_INTERVAL = _cfg.timing.scan_interval_seconds
@@ -318,6 +327,9 @@ class Portfolio:
     """Manages a single portfolio with positions and trades."""
 
     def __init__(self, name: str, initial_capital: float = 10000.0):
+        # M5: Validate capital is positive
+        if initial_capital <= 0:
+            raise ValueError(f"Initial capital must be positive, got {initial_capital}")
         self.name = name
         self.initial_capital = initial_capital
         self.cash = initial_capital
@@ -589,7 +601,7 @@ class PaperTraderV3:
             try:
                 # Validate required fields
                 if not isinstance(p, dict):
-                    logger.warning(f"Skipping invalid position: not a dict")
+                    logger.warning("Skipping invalid position: not a dict")
                     continue
 
                 required = ['symbol', 'direction', 'entry_price', 'shares', 'entry_time']
@@ -831,7 +843,7 @@ class PaperTraderV3:
             return True
         except PermissionError as e:
             logger.error(f"Permission denied saving state: {e}")
-        except IOError as e:
+        except OSError as e:
             logger.error(f"IO error saving state: {e}")
         except Exception as e:
             # Handle filelock.Timeout specifically if available
@@ -972,7 +984,10 @@ class PaperTraderV3:
         tr2 = abs(high - close.shift())
         tr3 = abs(low - close.shift())
         tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
-        return float(tr.rolling(period).mean().iloc[-1])
+        atr_value = tr.rolling(period).mean().iloc[-1]
+        if pd.isna(atr_value):
+            return 0.0
+        return float(atr_value)
 
     # =========================================================================
     # COMMISSION CALCULATION
@@ -1071,7 +1086,7 @@ class PaperTraderV3:
 
         # Get correlation thresholds
         default_threshold = 0.70
-        crypto_threshold = self.config.get('crypto', {}).get('correlation_threshold', 0.90)
+        crypto_threshold = _cfg._raw.get('crypto', {}).get('correlation_threshold', 0.90)
 
         try:
             # Get 20 days of price data for the new symbol
@@ -1692,12 +1707,10 @@ class PaperTraderV3:
         try:
             close = df['close'].iloc[-1]
             sma20 = df['close'].rolling(20).mean().iloc[-1]
-            sma50 = df['close'].rolling(50).mean().iloc[-1]
-
             # Calculate RSI
             delta = df['close'].diff()
             gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-            loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+            loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean().replace(0, np.nan)
             rs = gain / loss
             rsi = 100 - (100 / (1 + rs))
             current_rsi = rsi.iloc[-1]
@@ -2070,7 +2083,7 @@ class PaperTraderV3:
         vix_adjustment = self._get_vix_adjustment()
 
         # Get crypto priority order from config (majors first, memecoins last)
-        crypto_priority = self.config.get('crypto', {}).get('priority', [])
+        crypto_priority = _cfg._raw.get('crypto', {}).get('priority', [])
 
         # Group by timeframe
         by_timeframe = {}
@@ -2185,22 +2198,22 @@ class PaperTraderV3:
         # Save scanned signals for Telegram display
         self._save_signals(signals)
 
-        # Process signals for both portfolios
-        for signal in signals:
-            symbol = signal['symbol']
-            score = signal.get('score', 0)
-            quality = signal.get('entry_quality', '')
-            direction = signal.get('direction', 'long')
+        # Process signals for all portfolios
+        for sig in signals:
+            symbol = sig['symbol']
+            score = sig.get('score', 0)
+            quality = sig.get('entry_quality', '')
+            direction = sig.get('direction', 'long')
 
             # Log the signal
             self._log_decision('SIGNAL', 'BOTH', symbol,
                 score=score, quality=quality, direction=direction,
-                price=signal.get('entry_price', 0))
+                price=sig.get('entry_price', 0))
 
             # Try aggressive entry
-            can_agg, reason_agg = self._can_enter_aggressive(signal, self.aggressive)
+            can_agg, reason_agg = self._can_enter_aggressive(sig, self.aggressive)
             if can_agg:
-                pos = self._enter_position(self.aggressive, signal)
+                pos = self._enter_position(self.aggressive, sig)
                 if pos:
                     logger.info(f"[AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
@@ -2214,9 +2227,9 @@ class PaperTraderV3:
                     score=score, quality=quality, reason=reason_agg)
 
             # Try conservative entry
-            can_con, reason_con = self._can_enter_conservative(signal, self.conservative)
+            can_con, reason_con = self._can_enter_conservative(sig, self.conservative)
             if can_con:
-                pos = self._enter_position(self.conservative, signal)
+                pos = self._enter_position(self.conservative, sig)
                 if pos:
                     logger.info(f"[CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
@@ -2230,9 +2243,9 @@ class PaperTraderV3:
                     score=score, quality=quality, reason=reason_con)
 
             # Try crazy entry (testing mode)
-            can_crazy, reason_crazy = self._can_enter_crazy(signal, self.crazy)
+            can_crazy, reason_crazy = self._can_enter_crazy(sig, self.crazy)
             if can_crazy:
-                pos = self._enter_position(self.crazy, signal)
+                pos = self._enter_position(self.crazy, sig)
                 if pos:
                     logger.info(f"[CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     self.telegram.send(f"[V3-CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
@@ -2247,16 +2260,16 @@ class PaperTraderV3:
 
             # Try SMART entry (advanced A1-A5 features)
             # SMART needs DataFrame for momentum/volume checks - fetch if not cached
-            df = signal.get('df')  # May have been stored during scanning
+            df = sig.get('df')  # May have been stored during scanning
             if df is None:
-                timeframe = signal.get('timeframe', '5m')
+                timeframe = sig.get('timeframe', '5m')
                 period = "60d" if timeframe == '4h' else "5d"
                 df = self._fetch_data(symbol, period=period, interval=timeframe)
 
-            can_smart, reason_smart = self._can_enter_smart(signal, self.smart, df)
+            can_smart, reason_smart = self._can_enter_smart(sig, self.smart, df)
             if can_smart:
                 # A5: Use dynamic position sizing for SMART
-                pos = self._enter_position(self.smart, signal, use_smart_sizing=True)
+                pos = self._enter_position(self.smart, sig, use_smart_sizing=True)
                 if pos:
                     logger.info(f"[SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (score={score})")
                     self.telegram.send(f"[V3-SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
@@ -2265,16 +2278,16 @@ class PaperTraderV3:
                         score=score, quality=quality, direction=direction,
                         price=pos.entry_price, shares=pos.shares,
                         stop_loss=pos.stop_loss, target=pos.target,
-                        volume_ratio=signal.get('volume_ratio', 1.0))
+                        volume_ratio=sig.get('volume_ratio', 1.0))
             else:
                 self._log_decision('SKIP', 'SMART', symbol,
                     score=score, quality=quality, reason=reason_smart)
 
             # Try CARVER entry (volatility targeting + Kelly + transitions)
-            can_carver, reason_carver = self._can_enter_carver(signal, self.carver, df)
+            can_carver, reason_carver = self._can_enter_carver(sig, self.carver, df)
             if can_carver:
                 # Use CARVER sizing: ATR-based + Kelly + Transition multipliers
-                pos = self._enter_position(self.carver, signal, use_carver_sizing=True, df=df)
+                pos = self._enter_position(self.carver, sig, use_carver_sizing=True, df=df)
                 if pos:
                     trans_state = self._get_regime_transition_state(df)
                     kelly = self._calculate_kelly_fraction(self.carver.trades)
@@ -2296,7 +2309,7 @@ class PaperTraderV3:
 
     def _get_portfolio_tag(self, portfolio: Portfolio) -> str:
         """Get short tag for portfolio name."""
-        return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY", "smart": "SMART"}.get(portfolio.name, portfolio.name.upper())
+        return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
@@ -2525,14 +2538,14 @@ class PaperTraderV3:
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
                     write_heartbeat("paused", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
-                    time.sleep(30)
+                    time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
 
                 # B5: Emergency drawdown halt check
                 if self._check_emergency_halt():
                     logger.warning("Emergency halt triggered - waiting for manual intervention")
                     write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
-                    time.sleep(60)
+                    time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
                     continue
 
                 # F2: Check for config changes every 5 minutes
@@ -2559,9 +2572,9 @@ class PaperTraderV3:
 
                 # Run cycle
                 try:
-                    logger.info(f"Starting cycle {cycle_count}...")
+                    logger.debug(f"Starting cycle {cycle_count}...")
                     self.run_cycle()
-                    logger.info(f"Cycle {cycle_count} completed")
+                    logger.debug(f"Cycle {cycle_count} completed")
                 except Exception as e:
                     logger.error(f"Cycle error: {e}", exc_info=True)
 
@@ -2689,7 +2702,7 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
         return True
     except PermissionError as e:
         logger.error(f"Permission denied writing heartbeat: {e}")
-    except IOError as e:
+    except OSError as e:
         logger.error(f"IO error writing heartbeat: {e}")
     except Exception as e:
         logger.error(f"Error writing heartbeat: {type(e).__name__}: {e}")
@@ -2712,6 +2725,11 @@ def main():
     parser.add_argument('--reset', action='store_true', help='Reset both portfolios')
 
     args = parser.parse_args()
+
+    # M5: Validate capital is positive
+    if args.capital <= 0:
+        print(f"Error: Initial capital must be positive, got {args.capital}")
+        sys.exit(1)
 
     if args.reset:
         if STATE_FILE.exists():

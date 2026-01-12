@@ -291,7 +291,7 @@ class TradeAnalytics:
             # Profit Factor
             gross_profit = sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) > 0)
             gross_loss = abs(sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) < 0))
-            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 0.0
+            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 999.99
 
             portfolios[name] = {
                 'equity': equity,
@@ -380,9 +380,9 @@ class TradeAnalytics:
         portfolios = [portfolio] if portfolio else list(trades.keys())
         results = {}
 
-        # Convert annual risk-free to per-trade (approximate)
-        # Assuming ~100 trades per year on average
-        rf_per_trade = risk_free_rate / 100 if not annualize else 0
+        # Convert annual risk-free rate to per-trade equivalent
+        # Assuming daily-equivalent trades (~252 trading days per year)
+        rf_per_trade = (risk_free_rate / 100) / 252
 
         for p in portfolios:
             trade_list = trades.get(p, [])
@@ -405,11 +405,10 @@ class TradeAnalytics:
             # Basic Sharpe (per trade)
             sharpe = (mean_return - rf_per_trade) / std_return
 
-            # Annualize: multiply by sqrt(trades_per_year)
-            # Estimate trades per year from data
-            if annualize and len(trade_list) >= 2:
-                # Rough annualization factor
-                sharpe *= math.sqrt(min(len(trade_list), 252))
+            # Annualize: multiply by sqrt(trading_days_per_year)
+            # Standard annualization factor assuming daily-equivalent trades
+            if annualize:
+                sharpe *= math.sqrt(252)
 
             results[p] = round(sharpe, 3)
 
@@ -438,7 +437,9 @@ class TradeAnalytics:
         portfolios = [portfolio] if portfolio else list(trades.keys())
         results = {}
 
-        rf_per_trade = risk_free_rate / 100 if not annualize else 0
+        # Convert annual risk-free rate to per-trade equivalent
+        # Assuming daily-equivalent trades (~252 trading days per year)
+        rf_per_trade = (risk_free_rate / 100) / 252
 
         for p in portfolios:
             trade_list = trades.get(p, [])
@@ -453,25 +454,25 @@ class TradeAnalytics:
 
             mean_return = np.mean(returns)
 
-            # Calculate downside deviation (only negative returns)
-            negative_returns = [r for r in returns if r < 0]
-            if len(negative_returns) < 1:
-                # No losses = infinite Sortino, cap at high value
+            # Calculate downside deviation properly (semi-deviation below target)
+            # Downside deviation = sqrt(mean of squared negative deviations from target)
+            target = rf_per_trade  # Target return is risk-free rate
+            downside_deviations = [(min(r - target, 0)) ** 2 for r in returns]
+            sum_downside = sum(downside_deviations)
+
+            if sum_downside == 0:
+                # No downside = excellent Sortino, cap at high value
                 results[p] = 10.0
                 continue
 
-            downside_std = np.std(negative_returns, ddof=1) if len(negative_returns) > 1 else abs(negative_returns[0])
-
-            if downside_std == 0:
-                results[p] = 10.0
-                continue
+            downside_std = math.sqrt(sum_downside / len(downside_deviations))
 
             # Sortino (per trade)
             sortino = (mean_return - rf_per_trade) / downside_std
 
-            # Annualize
+            # Annualize: multiply by sqrt(trading_days_per_year)
             if annualize:
-                sortino *= math.sqrt(min(len(trade_list), 252))
+                sortino *= math.sqrt(252)
 
             results[p] = round(sortino, 3)
 

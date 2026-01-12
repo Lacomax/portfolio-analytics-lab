@@ -196,17 +196,22 @@ def calculate_trade_returns(trades: List[Dict]) -> List[float]:
     for trade in trades:
         entry = trade.get('entry_price', 0) or 0
         exit_price = trade.get('exit_price', 0)
+        direction = trade.get('direction', 'long')
 
         if not exit_price:
             pnl = trade.get('pnl', 0) or 0
             shares = trade.get('shares', 1) or 1
             if entry > 0:
-                exit_price = entry + (pnl / shares)
+                # For shorts, profit means price went DOWN, so exit = entry - (pnl/shares)
+                # For longs, profit means price went UP, so exit = entry + (pnl/shares)
+                if direction == 'short':
+                    exit_price = entry - (pnl / shares)
+                else:
+                    exit_price = entry + (pnl / shares)
             else:
                 continue
 
         if entry > 0:
-            direction = trade.get('direction', 'long')
             if direction == 'long':
                 ret = (exit_price - entry) / entry * 100
             else:

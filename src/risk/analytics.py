@@ -213,11 +213,17 @@ class RiskAnalyzer:
         excess_return = annualized_return - self.risk_free_rate
         sharpe = excess_return / annualized_vol if annualized_vol > 0 else 0
 
-        # Sortino Ratio (only downside volatility)
-        downside_returns = returns[returns < 0]
-        downside_std = np.std(downside_returns) if len(downside_returns) > 1 else daily_std
-        annualized_downside = downside_std * np.sqrt(252)
-        sortino = excess_return / annualized_downside if annualized_downside > 0 else 0
+        # Sortino Ratio (proper downside semi-deviation)
+        # Downside deviation = sqrt(mean of squared negative deviations from target)
+        target = self.daily_rf  # Target return is daily risk-free rate
+        downside_deviations = np.array([(min(r - target, 0)) ** 2 for r in returns])
+        sum_downside = np.sum(downside_deviations)
+        if sum_downside > 0:
+            downside_std = np.sqrt(sum_downside / len(downside_deviations))
+            annualized_downside = downside_std * np.sqrt(252)
+            sortino = excess_return / annualized_downside if annualized_downside > 0 else 0
+        else:
+            sortino = 10.0  # No downside = excellent Sortino, cap at high value
 
         # Maximum Drawdown
         max_dd, dd_duration = self._calculate_max_drawdown(returns)
@@ -287,10 +293,16 @@ class RiskAnalyzer:
         excess = annualized_return - self.risk_free_rate
         sharpe = excess / annualized_vol if annualized_vol > 0 else 0
 
-        # Sortino
-        downside = returns[returns < 0]
-        downside_std = np.std(downside) if len(downside) > 1 else daily_std
-        sortino = excess / (downside_std * np.sqrt(252)) if downside_std > 0 else 0
+        # Sortino (proper downside semi-deviation)
+        # Downside deviation = sqrt(mean of squared negative deviations from target)
+        target = self.daily_rf  # Target return is daily risk-free rate
+        downside_deviations = np.array([(min(r - target, 0)) ** 2 for r in returns])
+        sum_downside = np.sum(downside_deviations)
+        if sum_downside > 0:
+            downside_std = np.sqrt(sum_downside / len(downside_deviations))
+            sortino = excess / (downside_std * np.sqrt(252)) if downside_std > 0 else 0
+        else:
+            sortino = 10.0  # No downside = excellent Sortino, cap at high value
 
         # Drawdown
         max_dd, dd_duration = self._calculate_max_drawdown(returns)

@@ -482,7 +482,10 @@ class RiskDashboard:
         return abs(current_dd), abs(max_dd), duration
 
     def _calculate_var(self) -> Tuple[float, float, float]:
-        """Calculate VaR and Expected Shortfall."""
+        """Calculate VaR and Expected Shortfall.
+
+        VaR represents potential loss - negative values indicate expected loss.
+        """
         portfolio_value = self._get_portfolio_value()
 
         if len(self._portfolio_returns) < 20:
@@ -490,19 +493,19 @@ class RiskDashboard:
 
         returns = np.array(self._portfolio_returns)
 
-        # Parametric VaR
+        # Parametric VaR - no abs() so VaR correctly represents potential loss
         mu = np.mean(returns)
         sigma = np.std(returns)
 
-        var_95 = abs(portfolio_value * (mu - 1.645 * sigma))
-        var_99 = abs(portfolio_value * (mu - 2.326 * sigma))
+        var_95 = portfolio_value * (mu - 1.645 * sigma)
+        var_99 = portfolio_value * (mu - 2.326 * sigma)
 
         # Expected Shortfall (average of tail losses)
         sorted_returns = np.sort(returns)
         tail_size = int(len(returns) * 0.05)
         if tail_size > 0:
             tail_returns = sorted_returns[:tail_size]
-            es = abs(portfolio_value * np.mean(tail_returns))
+            es = portfolio_value * np.mean(tail_returns)
         else:
             es = var_95
 
@@ -579,18 +582,22 @@ class RiskDashboard:
         return float(np.mean(excess) / np.std(excess) * np.sqrt(252))
 
     def _calculate_sortino(self) -> float:
-        """Calculate Sortino ratio."""
+        """Calculate Sortino ratio using proper downside semi-deviation."""
         if len(self._portfolio_returns) < 20:
             return 0.0
 
         returns = np.array(self._portfolio_returns)
         excess = returns - self._config.risk_free_rate / 252
 
-        negative_returns = returns[returns < 0]
-        if len(negative_returns) == 0 or np.std(negative_returns) == 0:
+        # Proper downside semi-deviation: sqrt of mean of squared below-target returns
+        target = 0
+        downside = np.minimum(excess - target, 0) ** 2
+        if np.sum(downside) == 0:
+            return 10.0  # No downside deviation means excellent performance
+        downside_std = np.sqrt(np.mean(downside))
+        if downside_std == 0:
             return 0.0
 
-        downside_std = np.std(negative_returns)
         return float(np.mean(excess) / downside_std * np.sqrt(252))
 
     def _calculate_calmar(self) -> float:

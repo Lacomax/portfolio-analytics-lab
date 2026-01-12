@@ -16,17 +16,17 @@ Usage:
     python daemon_watchdog.py --restart-all     # Restart all daemons
 """
 
-import subprocess
-import time
-import os
-import sys
-import signal
 import argparse
-import logging
 import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional, List
+from typing import Dict, List, Optional
 
 # Configure logging
 logging.basicConfig(
@@ -258,7 +258,7 @@ class DaemonWatchdog:
             return None
 
         try:
-            with open(heartbeat_file, 'r') as f:
+            with open(heartbeat_file) as f:
                 data = json.load(f)
 
             last_beat = datetime.fromisoformat(data['timestamp'])
@@ -355,7 +355,7 @@ class DaemonWatchdog:
                 continue
 
             try:
-                with open(heartbeat_file, 'r') as f:
+                with open(heartbeat_file) as f:
                     data = json.load(f)
 
                 ts = datetime.fromisoformat(data.get('timestamp', ''))
@@ -447,7 +447,7 @@ class DaemonWatchdog:
                 hb_status = hb.get('status', 'unknown')
                 print(f"     Heartbeat: {age:.0f}s ago ({hb_status})")
             elif name in HEARTBEAT_FILES:
-                print(f"     Heartbeat: MISSING")
+                print("     Heartbeat: MISSING")
 
             if restarts > 0:
                 print(f"     Restarts (last hour): {restarts}")
@@ -461,7 +461,7 @@ class DaemonWatchdog:
         logger.info("=" * 50)
         logger.info(f"Monitoring {len(DAEMONS)} daemons")
         logger.info(f"Check interval: {CHECK_INTERVAL}s")
-        logger.info(f"Health check interval: 300s (5 min)")
+        logger.info("Health check interval: 300s (5 min)")
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 50)
 
@@ -567,9 +567,11 @@ def main():
         if platform.system() == 'Windows':
             for name, config in DAEMONS.items():
                 script = config['script']
+                # Use PowerShell instead of deprecated wmic
                 subprocess.run(
-                    f'wmic process where "commandline like \'%{script}%\'" call terminate',
-                    shell=True,
+                    ['powershell', '-Command',
+                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
+                     "ForEach-Object { $_.Terminate() }"],
                     capture_output=True
                 )
                 print(f"Stopped: {name}")
