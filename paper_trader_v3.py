@@ -5,7 +5,7 @@ Paper Trader V3 - Multi-Portfolio Comparison
 Runs FIVE portfolios simultaneously with different entry strategies:
 - AGGRESSIVE: EXCELLENT signals only, score > 35, minimal filters
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters
-- CRAZY: Not POOR signals, score >= 20, basic position limits (testing)
+- HYBRID: CARVER rules for stocks, SMART rules for crypto
 - SMART: Momentum-based entries with partial exits (A1-A5 features)
 - CARVER: Trend-following with position sizing rules
 
@@ -92,7 +92,7 @@ MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert from 0.20 to
 # Entry thresholds
 _, AGGRESSIVE_MIN_SCORE = _cfg.get_entry_threshold('aggressive')
 _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
-_, CRAZY_MIN_SCORE = _cfg.get_entry_threshold('crazy')
+_, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
 _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
 
@@ -473,7 +473,7 @@ class PaperTraderV3:
         # Five portfolios
         self.aggressive = Portfolio("aggressive", initial_capital)
         self.conservative = Portfolio("conservative", initial_capital)
-        self.crazy = Portfolio("crazy", initial_capital)  # Testing mode
+        self.hybrid = Portfolio("hybrid", initial_capital)  # CARVER for stocks, SMART for crypto
         self.smart = Portfolio("smart", initial_capital)  # Advanced trading (A1-A5)
         self.carver = Portfolio("carver", initial_capital)  # Volatility targeting + Kelly + Transitions
 
@@ -559,16 +559,16 @@ class PaperTraderV3:
                 self._load_daily_loss_state(self.conservative, con_data)
                 self._load_recently_closed(self.conservative, con_data)
 
-            # Load crazy portfolio
-            crazy_data = data.get('crazy', {})
-            if isinstance(crazy_data, dict):
-                self.crazy.cash = float(crazy_data.get('cash', self.crazy.initial_capital))
-                self.crazy.total_commissions = float(crazy_data.get('total_commissions', 0))
-                self._load_positions(self.crazy, crazy_data.get('position_details', []))
-                self._load_trades(self.crazy, crazy_data.get('trades_history', []))
-                self._load_cooling_period(self.crazy, crazy_data)
-                self._load_daily_loss_state(self.crazy, crazy_data)
-                self._load_recently_closed(self.crazy, crazy_data)
+            # Load hybrid portfolio
+            hybrid_data = data.get('hybrid', {})
+            if isinstance(hybrid_data, dict):
+                self.hybrid.cash = float(hybrid_data.get('cash', self.hybrid.initial_capital))
+                self.hybrid.total_commissions = float(hybrid_data.get('total_commissions', 0))
+                self._load_positions(self.hybrid, hybrid_data.get('position_details', []))
+                self._load_trades(self.hybrid, hybrid_data.get('trades_history', []))
+                self._load_cooling_period(self.hybrid, hybrid_data)
+                self._load_daily_loss_state(self.hybrid, hybrid_data)
+                self._load_recently_closed(self.hybrid, hybrid_data)
 
             # Load smart portfolio
             smart_data = data.get('smart', {})
@@ -592,7 +592,7 @@ class PaperTraderV3:
                 self._load_daily_loss_state(self.carver, carver_data)
                 self._load_recently_closed(self.carver, carver_data)
 
-            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos")
+            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, HYBRID {len(self.hybrid.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos")
 
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in state file: {e}")
@@ -782,7 +782,7 @@ class PaperTraderV3:
         Returns:
             bool: True if emergency halt was triggered
         """
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             dd = portfolio.get_drawdown()
             if dd > EMERGENCY_DRAWDOWN_PCT:
                 # Create kill switch file
@@ -811,7 +811,7 @@ class PaperTraderV3:
         state = {
             'aggressive': self.aggressive.to_dict(),
             'conservative': self.conservative.to_dict(),
-            'crazy': self.crazy.to_dict(),
+            'hybrid': self.hybrid.to_dict(),
             'smart': self.smart.to_dict(),
             'carver': self.carver.to_dict(),
             'shared': {
@@ -888,7 +888,8 @@ class PaperTraderV3:
                 # Check entry criteria (explicit bool() to avoid numpy bool issues)
                 agg_ok = bool(quality == 'EXCELLENT' and abs(score) > AGGRESSIVE_MIN_SCORE)
                 con_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CONSERVATIVE_MIN_SCORE)
-                crazy_ok = bool(quality != 'POOR' and abs(score) >= CRAZY_MIN_SCORE)
+                # HYBRID uses CARVER for stocks, SMART for crypto (same quality/score thresholds)
+                hybrid_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > HYBRID_MIN_SCORE)
                 # SMART uses CONSERVATIVE thresholds (plus A2/A3 which require DataFrame)
                 smart_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > SMART_MIN_SCORE)
                 # CARVER uses same quality/score thresholds as CONSERVATIVE
@@ -902,7 +903,7 @@ class PaperTraderV3:
                     'entry_price': float(s.get('entry_price', 0)),
                     'agg_ok': agg_ok,
                     'con_ok': con_ok,
-                    'crazy_ok': crazy_ok,
+                    'hybrid_ok': hybrid_ok,
                     'smart_ok': smart_ok,
                     'carver_ok': carver_ok,
                 })
@@ -1425,20 +1426,106 @@ class PaperTraderV3:
 
         return True, "OK"
 
-    def _can_enter_crazy(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
-        """CRAZY: Not POOR, score >= 20, basic limits only (testing mode)."""
+    def _can_enter_hybrid(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
+        """
+        HYBRID: CARVER rules for stocks, SMART rules for crypto.
+
+        For STOCKS (symbols NOT ending in -USD):
+        - Use CARVER criteria (quality + regime + calendar + sector filters)
+        - ATR-based position sizing applied in _enter_position
+
+        For CRYPTO (symbols ending in -USD):
+        - Use SMART criteria (quality + momentum + volume filters)
+        - Partial exit at +1.5% (A1) and time-based exit after 48h (A4)
+        """
         # Base checks (position limits, cooldown)
         can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
         if not can_enter:
             return False, reason
 
-        # Quality: anything except POOR
-        if signal.get('entry_quality') == 'POOR':
-            return False, "POOR quality"
+        symbol = signal['symbol']
+        is_crypto = symbol.endswith('-USD')
+
+        # Quality: EXCELLENT or GOOD for both crypto and stocks
+        if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
+            return False, "HYBRID: Not EXCELLENT/GOOD quality"
 
         # Score threshold
-        if abs(signal.get('score', 0)) < CRAZY_MIN_SCORE:
-            return False, f"Score below {CRAZY_MIN_SCORE}"
+        if abs(signal.get('score', 0)) < HYBRID_MIN_SCORE:
+            return False, f"HYBRID: Score below {HYBRID_MIN_SCORE}"
+
+        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+
+        if is_crypto:
+            # ===== SMART CRITERIA FOR CRYPTO =====
+
+            # Sector regime filter
+            can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+            if not can_trade:
+                return False, f"HYBRID: Sector: {sector_reason}"
+
+            # A2: Momentum confirmation - need DataFrame
+            if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
+                closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+
+                if direction == 'long':
+                    momentum_ok = all(closes[i] > closes[i-1] for i in range(1, len(closes)))
+                else:
+                    momentum_ok = all(closes[i] < closes[i-1] for i in range(1, len(closes)))
+
+                if not momentum_ok:
+                    return False, f"HYBRID: No {SMART_MOMENTUM_BARS}-bar momentum (crypto)"
+
+            # A3: Volume filter - need DataFrame
+            if df is not None and len(df) >= 21:
+                avg_volume = df['volume'].iloc[-21:-1].mean()
+                current_volume = df['volume'].iloc[-1]
+                volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
+
+                if volume_ratio < SMART_VOLUME_MULTIPLIER:
+                    return False, f"HYBRID: Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+
+                # Store volume ratio for position tracking
+                signal['volume_ratio'] = volume_ratio
+
+        else:
+            # ===== CARVER CRITERIA FOR STOCKS =====
+
+            # Regime filter for leveraged ETFs
+            trend = self.current_regime
+            if symbol in INVERSE_ETFS:
+                if trend == 'BULL' and direction == 'long':
+                    return False, "HYBRID: Inverse ETF blocked in BULL"
+            elif symbol in BULL_ETFS:
+                if trend != 'BULL' and direction == 'long':
+                    return False, f"HYBRID: Bull ETF blocked in {trend}"
+
+            # Sector regime filter
+            can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+            if not can_trade:
+                return False, f"HYBRID: Sector: {sector_reason}"
+
+            # Calendar filter (stocks only)
+            window = self.calendar.is_safe_to_trade(symbol)
+            if not window.can_trade:
+                return False, f"HYBRID: Calendar: {window.reason}"
+
+            # Sector concentration limits
+            sector = SECTOR_MAP.get(symbol)
+            if sector:
+                sector_counts = portfolio.get_sector_counts()
+                if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
+                    return False, f"HYBRID: Max {sector} positions"
+
+            # Quantum stocks excluded
+            if symbol in QUANTUM_SYMBOLS:
+                return False, "HYBRID: Quantum excluded"
+
+            # Leveraged ETF limit
+            if symbol in LEVERAGED_ETFS:
+                lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
+                if lev_count >= MAX_LEVERAGED_ETFS:
+                    return False, "HYBRID: Max leveraged ETF positions"
 
         return True, "OK"
 
@@ -2128,6 +2215,49 @@ class PaperTraderV3:
 
         return None
 
+    def _check_hybrid_exits(self, symbol: str, position: Position, current_price: float) -> Optional[str]:
+        """
+        Check HYBRID-specific exit conditions for CRYPTO positions.
+        Uses SMART exit logic (A1: partial profit, A4: time-based) for crypto.
+        Stock positions use standard CARVER trailing stops (no special exits).
+
+        Returns exit reason if should close, None otherwise.
+        Handles partial exits internally.
+        """
+        # Only apply SMART exits to crypto positions in HYBRID
+        is_crypto = symbol.endswith('-USD')
+        if not is_crypto:
+            return None  # Stocks use standard CARVER trailing stops
+
+        # A1: Partial Profit Taking at +1.5%
+        if not position.partial_exit_done:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
+                # Close 50% of position
+                shares_to_close = position.shares / 2
+                if shares_to_close > 0.01:  # Minimum shares threshold
+                    trade = self._partial_exit_position(self.hybrid, symbol, shares_to_close, "PARTIAL_PROFIT")
+                    if trade:
+                        position.partial_exit_done = True
+                        # Move stop to breakeven for remaining shares
+                        position.stop_loss = position.entry_price
+                        position.trailing_stop = position.entry_price
+                        position.at_breakeven = True
+                        self.telegram.send(f"[V3-HYBRID] PARTIAL EXIT {symbol} +{pnl_pct:.1f}% - 50% closed, stop at breakeven")
+                        self._log_decision('PARTIAL_EXIT', 'HYBRID', symbol,
+                            pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                            shares_closed=shares_to_close, shares_remaining=position.shares)
+
+        # A4: Time-Based Exit after max hold hours (crypto only)
+        hold_time = datetime.now() - position.entry_time
+        hold_hours = hold_time.total_seconds() / 3600
+        if hold_hours > SMART_MAX_HOLD_HOURS:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct < 1.0:  # Not profitable enough to hold longer
+                return "TIME_EXIT"
+
+        return None
+
     # =========================================================================
     # SCANNING
     # =========================================================================
@@ -2191,7 +2321,7 @@ class PaperTraderV3:
                     if signal.price <= 0:
                         logger.warning(f"Invalid price for {symbol}: {signal.price}")
                         continue
-                    equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.crazy.get_equity())
+                    equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.hybrid.get_equity())
                     max_position = equity * (MAX_POSITION_PCT / 100)
                     # B3: Apply VIX adjustment to position size
                     max_position *= vix_adjustment
@@ -2308,29 +2438,35 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'CON', symbol,
                     score=score, quality=quality, reason=reason_con)
 
-            # Try crazy entry (testing mode)
-            can_crazy, reason_crazy = self._can_enter_crazy(sig, self.crazy)
-            if can_crazy:
-                pos = self._enter_position(self.crazy, sig)
-                if pos:
-                    logger.info(f"[CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
-                    self.telegram.send(f"[V3-CRAZY] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
-                    add_entry_notification('CRAZY', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
-                    self._log_decision('ENTER', 'CRAZY', symbol,
-                        score=score, quality=quality, direction=direction,
-                        price=pos.entry_price, shares=pos.shares,
-                        stop_loss=pos.stop_loss, target=pos.target)
-            else:
-                self._log_decision('SKIP', 'CRAZY', symbol,
-                    score=score, quality=quality, reason=reason_crazy)
-
-            # Try SMART entry (advanced A1-A5 features)
-            # SMART needs DataFrame for momentum/volume checks - fetch if not cached
+            # Fetch DataFrame for HYBRID, SMART, and CARVER (they all need it)
             df = sig.get('df')  # May have been stored during scanning
             if df is None:
                 timeframe = sig.get('timeframe', '5m')
                 period = "60d" if timeframe == '4h' else "5d"
                 df = self._fetch_data(symbol, period=period, interval=timeframe)
+
+            # Try HYBRID entry (CARVER for stocks, SMART for crypto)
+            is_crypto = symbol.endswith('-USD')
+            can_hybrid, reason_hybrid = self._can_enter_hybrid(sig, self.hybrid, df)
+            if can_hybrid:
+                # Use CARVER sizing for stocks (ATR-based), SMART sizing for crypto
+                if is_crypto:
+                    pos = self._enter_position(self.hybrid, sig, use_smart_sizing=True)
+                else:
+                    pos = self._enter_position(self.hybrid, sig, use_carver_sizing=True, df=df)
+                if pos:
+                    sizing_type = "SMART" if is_crypto else "CARVER"
+                    logger.info(f"[HYBRID] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} ({sizing_type})")
+                    self.telegram.send(f"[V3-HYBRID] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    add_entry_notification('HYBRID', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
+                    self._log_decision('ENTER', 'HYBRID', symbol,
+                        score=score, quality=quality, direction=direction,
+                        price=pos.entry_price, shares=pos.shares,
+                        stop_loss=pos.stop_loss, target=pos.target,
+                        sizing_type=sizing_type)
+            else:
+                self._log_decision('SKIP', 'HYBRID', symbol,
+                    score=score, quality=quality, reason=reason_hybrid)
 
             can_smart, reason_smart = self._can_enter_smart(sig, self.smart, df)
             if can_smart:
@@ -2375,7 +2511,7 @@ class PaperTraderV3:
 
     def _get_portfolio_tag(self, portfolio: Portfolio) -> str:
         """Get short tag for portfolio name."""
-        return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
+        return {"aggressive": "AGG", "conservative": "CON", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
     def _process_close_requests(self):
         """Process manual close requests from Telegram."""
@@ -2392,7 +2528,7 @@ class PaperTraderV3:
             portfolio_map = {
                 'aggressive': self.aggressive,
                 'conservative': self.conservative,
-                'crazy': self.crazy,
+                'hybrid': self.hybrid,
                 'smart': self.smart,
                 'carver': self.carver,
             }
@@ -2429,8 +2565,8 @@ class PaperTraderV3:
 
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
-        # BUG FIX: Exclude self.smart from first loop - it has dedicated processing below
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.carver]:
+        # BUG FIX: Exclude self.smart and self.hybrid from first loop - they have dedicated processing below
+        for portfolio in [self.aggressive, self.conservative, self.carver]:
             # ALL portfolios use calendar-based exits (EOD_CLOSE)
             use_calendar = True
             for symbol in list(portfolio.positions.keys()):
@@ -2455,6 +2591,49 @@ class PaperTraderV3:
                             reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price,
                             duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+
+        # Update HYBRID portfolio with special exit logic (SMART exits for crypto only)
+        for symbol in list(self.hybrid.positions.keys()):
+            if symbol not in self.hybrid.positions:
+                continue
+
+            price = self._get_current_price(symbol)
+            if price is None:
+                continue
+
+            position = self.hybrid.positions[symbol]
+
+            # Check HYBRID-specific exits (A1/A4 for crypto positions only)
+            hybrid_exit = self._check_hybrid_exits(symbol, position, price)
+            if hybrid_exit:
+                trade = self._exit_position(self.hybrid, symbol, hybrid_exit)
+                if trade:
+                    self._update_cooling_period(self.hybrid, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[HYBRID] EXIT {symbol} - {hybrid_exit} - ${trade.pnl:+.2f} ({emoji})")
+                    self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({hybrid_exit})")
+                    add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, hybrid_exit, trade.entry_price, trade.exit_price, trade.direction)
+                    self._log_decision('EXIT', 'HYBRID', symbol,
+                        reason=hybrid_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+                continue
+
+            # Standard position update (stop loss, trailing, target)
+            # HYBRID uses calendar-based exits
+            exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
+            if exit_reason:
+                trade = self._exit_position(self.hybrid, symbol, exit_reason, exit_price)
+                if trade:
+                    self._update_cooling_period(self.hybrid, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[HYBRID] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                    self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
+                    add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
+                    self._log_decision('EXIT', 'HYBRID', symbol,
+                        reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
         # Update SMART portfolio with A1/A4 special exit logic
         for symbol in list(self.smart.positions.keys()):
@@ -2519,7 +2698,7 @@ class PaperTraderV3:
 
     def _check_sector_movements(self):
         """Check for sector movements and exit early if needed."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
                     continue
@@ -2585,9 +2764,9 @@ class PaperTraderV3:
         print("PAPER TRADER V3 - QUAD PORTFOLIO STATUS")
         print("=" * 70)
 
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             data = portfolio.to_dict()
-            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "crazy": "CRAZY", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
+            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
             print(f"\n[{name}]")
             print(f"  Equity: ${data['equity']:,.2f}")
@@ -2627,7 +2806,7 @@ class PaperTraderV3:
                 return
             logger.info("Atexit cleanup running...")
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
         atexit.register(cleanup)
 
         logger.info("=" * 50)
@@ -2637,10 +2816,10 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nQuad portfolio: AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nQuad portfolio: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART")
 
         # Initial heartbeat
-        write_heartbeat("starting", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+        write_heartbeat("starting", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
 
         last_heartbeat = time.time()
         last_cleanup = time.time()
@@ -2658,14 +2837,14 @@ class PaperTraderV3:
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
-                    write_heartbeat("paused", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+                    write_heartbeat("paused", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
 
                 # B5: Emergency drawdown halt check
                 if self._check_emergency_halt():
                     logger.warning("Emergency halt triggered - waiting for manual intervention")
-                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
                     time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
                     continue
 
@@ -2701,7 +2880,7 @@ class PaperTraderV3:
 
                 # Heartbeat
                 if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
-                    write_heartbeat("running", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+                    write_heartbeat("running", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
                     last_heartbeat = time.time()
 
                 # Periodic cleanup (every hour)
@@ -2728,7 +2907,7 @@ class PaperTraderV3:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.crazy, self.smart, self.carver)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
             logger.info("Shutdown complete")
 
@@ -2741,7 +2920,7 @@ class PaperTraderV3:
         total_cleaned = 0
 
         # Clean up recently_closed entries older than 24 hours
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
                 if now - close_time > cleanup_threshold
@@ -2791,7 +2970,7 @@ class TelegramNotifier:
         return False
 
 
-def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, crazy: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None) -> bool:
+def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, hybrid: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None) -> bool:
     """Write heartbeat file. Returns True if successful."""
     try:
         data = {
@@ -2807,10 +2986,10 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
                 'equity': conservative.get_equity(),
             }
         }
-        if crazy:
-            data['crazy'] = {
-                'positions': len(crazy.positions),
-                'equity': crazy.get_equity(),
+        if hybrid:
+            data['hybrid'] = {
+                'positions': len(hybrid.positions),
+                'equity': hybrid.get_equity(),
             }
         if smart:
             data['smart'] = {

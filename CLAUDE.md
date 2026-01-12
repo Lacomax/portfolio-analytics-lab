@@ -3,12 +3,12 @@
 ## Project Overview
 
 Python trading bot with autonomous capabilities via Claude Code + MCP servers.
-**Paper Trading V3**: 5 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs CRAZY vs SMART vs CARVER).
+**Paper Trading V3**: 5 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER).
 
 ## Quick Commands
 
 ```bash
-# V3 PAPER TRADING (5 portfolios: AGG/CON/CRAZY/SMART/CARVER)
+# V3 PAPER TRADING (5 portfolios: AGG/CON/HYBRID/SMART/CARVER)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan interval)
 python paper_trader_v3.py --status             # Portfolio status
 python paper_trader_v3.py --capital 20000      # Custom initial capital (default: $10,000)
@@ -51,7 +51,7 @@ V3 runs **five portfolios** simultaneously with different entry criteria:
 |-----------|---------|-------|---------|
 | **AGGRESSIVE** | EXCELLENT only | > 35 | Basic + Correlation (B1) |
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
-| **CRAZY** | Not POOR | >= 20 | Basic + Correlation (testing mode) |
+| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
 
@@ -275,10 +275,10 @@ python backtests/backtest_parametric.py --all      # Run all tests
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 5 portfolio comparison (AGG vs CON vs CRAZY vs SMART vs CARVER) with positions |
+| `/status` | 5 portfolio comparison (AGG vs CON vs HYBRID vs SMART vs CARVER) with positions |
 | `/positions` | Open positions for all 5 portfolios |
 | `/trades` | Trade history for all 5 portfolios |
-| `/signals` | Real-time signals with acceptance flags (A/C/Z/S/K or -) |
+| `/signals` | Real-time signals with acceptance flags (A/C/H/S/K or -) |
 | `/regime` | Current market regime (SPY + BTC) |
 | `/sectors` | Sector momentum ranking (D1) |
 | `/analytics` | Trade analytics and performance stats (E1-E3) |
@@ -289,7 +289,7 @@ python backtests/backtest_parametric.py --all      # Run all tests
 ### Signal Flags in `/signals`
 - `A` = Suitable for AGGRESSIVE
 - `C` = Suitable for CONSERVATIVE
-- `Z` = Suitable for CRAZY
+- `H` = Suitable for HYBRID
 - `S` = Suitable for SMART
 - `K` = Suitable for CARVER
 - `-` = Not suitable (quality/score threshold not met)
@@ -431,7 +431,7 @@ Parametric backtests validated the following optimizations:
 ## Recent Updates
 
 - **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
-- **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/CRAZY/SMART/CARVER
+- **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/HYBRID/SMART/CARVER
 - **2026-01-12**: **Shares formatting fixed** - Now handles decimals for crypto (0.02 BTC instead of "0 shares")
 - **2026-01-12**: **SMART momentum_bars reduced** - From 3 to 2 bars (was blocking too many EU stocks)
 - **2026-01-12**: **P&L calculation fixed** - Realized/Unrealized now show GROSS (price diff only), Fees shows all broker costs, Total = R + U - Fees
@@ -475,7 +475,7 @@ Parametric backtests validated the following optimizations:
 - **2026-01-09**: `/regime` command shows global + sector regimes
 - **2026-01-09**: Removed V1/V2 completely (files, telegram, data)
 - **2026-01-09**: Telegram commands simplified (/status instead of /statusv3)
-- **2026-01-09**: V3 - Triple portfolio (AGG/CON/CRAZY)
+- **2026-01-09**: V3 - Triple portfolio (AGG/CON/HYBRID)
 - **2026-01-09**: Added decisions log (`v3_decisions.jsonl`)
 - **2026-01-09**: Fixed signal.price attribute bug
 - **2026-01-09**: Fixed TradingCalendar API (is_safe_to_trade)

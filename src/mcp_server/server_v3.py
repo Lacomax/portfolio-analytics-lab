@@ -65,7 +65,7 @@ def read_json_file(path: Path) -> Optional[dict]:
 
 
 # All portfolio names - keep in sync with paper_trader_v3.py
-ALL_PORTFOLIOS = ["aggressive", "conservative", "crazy", "smart", "carver"]
+ALL_PORTFOLIOS = ["aggressive", "conservative", "hybrid", "smart", "carver"]
 
 
 def get_portfolio_status() -> dict:
@@ -165,7 +165,7 @@ def get_signals() -> dict:
             # Portfolio acceptance flags
             "agg_ok": s.get("agg_ok", False),
             "con_ok": s.get("con_ok", False),
-            "crazy_ok": s.get("crazy_ok", False),
+            "hybrid_ok": s.get("hybrid_ok", False),
             "smart_ok": s.get("smart_ok", False),
             "carver_ok": s.get("carver_ok", False)
         })
@@ -302,7 +302,7 @@ def get_trade_history(limit: int = 20) -> dict:
     abbrev_map = {
         "aggressive": "AGG",
         "conservative": "CON",
-        "crazy": "CRA",
+        "hybrid": "HYB",
         "smart": "SMT",
         "carver": "CAR"
     }
@@ -436,7 +436,7 @@ if MCP_AVAILABLE:
         return [
             Tool(
                 name="get_portfolio_status",
-                description="Get V3 portfolio status for all 5 portfolios (Aggressive, Conservative, Crazy, Smart, Carver). Shows equity, P&L, win rate.",
+                description="Get V3 portfolio status for all 5 portfolios (Aggressive, Conservative, Hybrid, Smart, Carver). Shows equity, P&L, win rate.",
                 inputSchema={"type": "object", "properties": {}, "required": []}
             ),
             Tool(
