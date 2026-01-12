@@ -2,7 +2,7 @@
 """
 V3 Five Portfolio Backtest
 ===========================
-Simulates the five V3 portfolios (AGGRESSIVE, CONSERVATIVE, CRAZY, SMART, CARVER)
+Simulates the five V3 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
 with their specific entry criteria on historical data.
 
 Usage:
@@ -41,7 +41,7 @@ MAX_POSITION_PCT = 0.20
 ENTRY_THRESHOLDS = {
     'AGGRESSIVE': {'min_quality': ['EXCELLENT'], 'min_score': 35},
     'CONSERVATIVE': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'CRAZY': {'min_quality': ['EXCELLENT', 'GOOD', 'FAIR'], 'min_score': 20},
+    'HYBRID': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
     'SMART': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
     'CARVER': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40}
 }
@@ -141,7 +141,7 @@ class V3Backtester:
         # Five portfolios
         self.aggressive = Portfolio(name='AGGRESSIVE')
         self.conservative = Portfolio(name='CONSERVATIVE')
-        self.crazy = Portfolio(name='CRAZY')
+        self.hybrid = Portfolio(name='HYBRID')
         self.smart = Portfolio(name='SMART')
         self.carver = Portfolio(name='CARVER')
 
@@ -263,20 +263,25 @@ class V3Backtester:
         equity = portfolio.cash + sum(p.shares * p.entry_price for p in portfolio.positions.values())
 
         # CARVER uses ATR-based position sizing with lower max position
-        if portfolio.name == 'CARVER':
+        # HYBRID uses CARVER sizing for stocks, standard sizing for crypto
+        is_crypto = '-USD' in signal['symbol']
+        use_carver_sizing = (portfolio.name == 'CARVER') or (portfolio.name == 'HYBRID' and not is_crypto)
+
+        if use_carver_sizing:
             # Risk 1% of equity per trade, calculate shares based on ATR distance to stop
             risk_amount = equity * CARVER_ATR_RISK_PCT
             stop_distance = abs(signal['price'] - signal['stop_loss'])
             if stop_distance > 0:
                 shares_by_risk = risk_amount / stop_distance
                 position_value = shares_by_risk * signal['price']
-                # Cap at CARVER max position
+                # Cap at CARVER max position (15%)
                 max_value = equity * CARVER_MAX_POSITION_PCT
                 if position_value > max_value:
                     position_value = max_value
             else:
                 position_value = equity * CARVER_MAX_POSITION_PCT
         else:
+            # Standard sizing: 20% max position
             position_value = equity * MAX_POSITION_PCT
 
         if position_value > portfolio.cash:
@@ -384,8 +389,15 @@ class V3Backtester:
         Check SMART-specific exit conditions.
         Returns (exit_reason, exit_price, partial_exit_occurred).
         partial_exit_occurred=True means we did a 50% partial exit.
+
+        HYBRID portfolio uses SMART exits for crypto symbols only.
         """
-        if portfolio.name != 'SMART':
+        # SMART portfolio: apply to all symbols
+        # HYBRID portfolio: apply SMART rules only to crypto
+        is_crypto = '-USD' in position.symbol
+        apply_smart = (portfolio.name == 'SMART') or (portfolio.name == 'HYBRID' and is_crypto)
+
+        if not apply_smart:
             return (None, None, False)
 
         # A4: Time-based exit after 48 hours
@@ -532,7 +544,7 @@ class V3Backtester:
                     self.current_prices[symbol] = float(df.loc[timestamp, 'Close'])
 
             # Process each portfolio
-            for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+            for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
                 # Update existing positions
                 for symbol in list(portfolio.positions.keys()):
                     if symbol not in self.current_prices:
@@ -585,7 +597,7 @@ class V3Backtester:
                 print(f"  Processed {bar_count}/{len(timestamps)} bars...")
 
         # Close remaining positions at end
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol in self.current_prices:
                     self._exit_position(
@@ -601,7 +613,7 @@ class V3Backtester:
         """Calculate final results."""
         results = {}
 
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             trades = portfolio.trades
             wins = [t for t in trades if t.pnl >= 0]
             losses = [t for t in trades if t.pnl < 0]
@@ -658,7 +670,7 @@ class V3Backtester:
         print(f"Initial Capital: ${INITIAL_CAPITAL:,.2f} per portfolio")
         print("=" * 70)
 
-        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY', 'SMART', 'CARVER']:
+        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
             r = results.get(name, {})
             print(f"\n[{name}]")
             print(f"  Final Equity:  ${r.get('equity', 0):,.2f}")
@@ -678,7 +690,7 @@ class V3Backtester:
         print(f"{'Portfolio':<15} {'P&L':>12} {'Win Rate':>10} {'PF':>8} {'MaxDD':>8}")
         print("-" * 70)
 
-        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY', 'SMART', 'CARVER']:
+        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
             r = results.get(name, {})
             pnl = f"${r.get('pnl', 0):+,.0f}"
             wr = f"{r.get('win_rate', 0):.1f}%"
