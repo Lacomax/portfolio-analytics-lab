@@ -198,14 +198,19 @@ def format_notification_message(notif: Dict) -> str:
         direction = notif.get('direction', 'long').upper()
         stop_loss = notif.get('stop_loss', 0)
 
-        # Use different emoji for long vs short
-        emoji = "LONG" if direction == 'LONG' else "SHORT"
-        action = "Compre" if direction == 'LONG' else "Vendi (short)"
+        # Smart price formatting for small prices (crypto like SHIB)
+        def fmt_price(p):
+            if p < 0.01:
+                return f"${p:.8f}"
+            elif p < 1:
+                return f"${p:.4f}"
+            else:
+                return f"${p:.2f}"
 
         return (
-            f"<b>ENTRY</b> | {portfolio}\n"
-            f"{action} <b>{symbol}</b> a ${price:.2f}\n"
-            f"{shares:.0f} shares | Stop: ${stop_loss:.2f}"
+            f"<b>ENTRY {direction}</b> | {portfolio}\n"
+            f"<b>{symbol}</b> a {fmt_price(price)}\n"
+            f"{shares:.0f} shares | Stop: {fmt_price(stop_loss)}"
         )
 
     elif notif_type == 'EXIT':

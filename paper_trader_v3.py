@@ -448,7 +448,12 @@ class Portfolio:
                     'exit_commission': t.exit_commission,
                 }
                 for t in self.trades[-50:]  # Last 50 trades
-            ]
+            ],
+            # BUG FIX: Persist recently_closed for cooldown tracking
+            'recently_closed': {
+                symbol: close_time.isoformat()
+                for symbol, close_time in self.recently_closed.items()
+            }
         }
 
 
@@ -541,6 +546,7 @@ class PaperTraderV3:
                 self._load_trades(self.aggressive, agg_data.get('trades_history', []))
                 self._load_cooling_period(self.aggressive, agg_data)
                 self._load_daily_loss_state(self.aggressive, agg_data)
+                self._load_recently_closed(self.aggressive, agg_data)
 
             # Load conservative portfolio
             con_data = data.get('conservative', {})
@@ -551,6 +557,7 @@ class PaperTraderV3:
                 self._load_trades(self.conservative, con_data.get('trades_history', []))
                 self._load_cooling_period(self.conservative, con_data)
                 self._load_daily_loss_state(self.conservative, con_data)
+                self._load_recently_closed(self.conservative, con_data)
 
             # Load crazy portfolio
             crazy_data = data.get('crazy', {})
@@ -561,6 +568,7 @@ class PaperTraderV3:
                 self._load_trades(self.crazy, crazy_data.get('trades_history', []))
                 self._load_cooling_period(self.crazy, crazy_data)
                 self._load_daily_loss_state(self.crazy, crazy_data)
+                self._load_recently_closed(self.crazy, crazy_data)
 
             # Load smart portfolio
             smart_data = data.get('smart', {})
@@ -571,6 +579,7 @@ class PaperTraderV3:
                 self._load_trades(self.smart, smart_data.get('trades_history', []))
                 self._load_cooling_period(self.smart, smart_data)
                 self._load_daily_loss_state(self.smart, smart_data)
+                self._load_recently_closed(self.smart, smart_data)
 
             # Load carver portfolio
             carver_data = data.get('carver', {})
@@ -581,6 +590,7 @@ class PaperTraderV3:
                 self._load_trades(self.carver, carver_data.get('trades_history', []))
                 self._load_cooling_period(self.carver, carver_data)
                 self._load_daily_loss_state(self.carver, carver_data)
+                self._load_recently_closed(self.carver, carver_data)
 
             logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, CRAZY {len(self.crazy.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos")
 
@@ -727,6 +737,18 @@ class PaperTraderV3:
             logger.warning(f"Error loading daily loss state for {portfolio.name}: {e}")
             portfolio.day_start_equity = portfolio.get_equity()
             portfolio.day_start_date = datetime.now().strftime('%Y-%m-%d')
+
+    def _load_recently_closed(self, portfolio: Portfolio, portfolio_data: Dict) -> None:
+        """BUG FIX: Load recently_closed state from saved data for cooldown tracking."""
+        try:
+            recently_closed_data = portfolio_data.get('recently_closed', {})
+            if isinstance(recently_closed_data, dict):
+                for symbol, close_time_str in recently_closed_data.items():
+                    parsed_time = self._parse_datetime(close_time_str)
+                    if parsed_time:
+                        portfolio.recently_closed[symbol] = parsed_time
+        except (ValueError, TypeError) as e:
+            logger.warning(f"Error loading recently_closed for {portfolio.name}: {e}")
 
     def _check_daily_loss_limit(self, portfolio: Portfolio) -> Tuple[bool, str]:
         """B4: Check if portfolio has exceeded daily loss limit.
@@ -994,24 +1016,41 @@ class PaperTraderV3:
     # =========================================================================
 
     def _calculate_commission(self, shares: float, price: float, symbol: str) -> float:
-        """Calculate realistic commission including spread and slippage."""
+        """Calculate realistic commission including spread and slippage.
+
+        BUG FIX: Uses config values from _cfg.get_commission_config() instead of hardcoded values.
+        """
         value = shares * price
 
         if symbol.endswith('-USD'):
             # Crypto: flat percentage (like Binance/IBKR crypto)
-            # 0.10% base + 0.02% spread + 0.02% slippage = 0.14% total
-            return max(0.50, value * 0.0014)  # min $0.50
+            crypto_cfg = _cfg.get_commission_config('crypto')
+            rate_pct = crypto_cfg.rate_pct or 0.0014  # Default 0.14%
+            min_usd = crypto_cfg.min_usd or 0.50
+            return max(min_usd, value * rate_pct)
         elif symbol in LEVERAGED_ETFS:
             # Leveraged ETFs: IBKR rate + wider spread
-            base = max(1.0, min(shares * 0.005, value * 0.01))
-            spread = value * 0.0004  # 0.04%
-            slippage = value * 0.0003  # 0.03%
+            lev_cfg = _cfg.get_commission_config('leveraged_etfs')
+            per_share = lev_cfg.per_share or 0.005
+            min_usd = lev_cfg.min_usd or 1.0
+            max_pct = lev_cfg.max_pct or 0.01
+            spread_pct = lev_cfg.spread_pct or 0.0004
+            slippage_pct = lev_cfg.slippage_pct or 0.0003
+            base = max(min_usd, min(shares * per_share, value * max_pct))
+            spread = value * spread_pct
+            slippage = value * slippage_pct
             return base + spread + slippage
         else:
             # Stocks: IBKR rate ($0.005/share, min $1, max 1%)
-            base = max(1.0, min(shares * 0.005, value * 0.01))
-            spread = value * 0.0002  # 0.02%
-            slippage = value * 0.0002  # 0.02%
+            stock_cfg = _cfg.get_commission_config('stocks')
+            per_share = stock_cfg.per_share or 0.005
+            min_usd = stock_cfg.min_usd or 1.0
+            max_pct = stock_cfg.max_pct or 0.01
+            spread_pct = stock_cfg.spread_pct or 0.0002
+            slippage_pct = stock_cfg.slippage_pct or 0.0002
+            base = max(min_usd, min(shares * per_share, value * max_pct))
+            spread = value * spread_pct
+            slippage = value * slippage_pct
             return base + spread + slippage
 
     # =========================================================================
@@ -1179,6 +1218,10 @@ class PaperTraderV3:
                 vix = float(vix_data['Close'].iloc[-1].iloc[0])
             else:
                 vix = float(vix_data['Close'].iloc[-1])
+
+            # BUG FIX: Check for NaN VIX value
+            if pd.isna(vix):
+                return 1.0
 
             if vix > 30:
                 logger.info(f"VIX={vix:.1f} - Reducing position to 25%")
@@ -1707,6 +1750,10 @@ class PaperTraderV3:
         try:
             close = df['close'].iloc[-1]
             sma20 = df['close'].rolling(20).mean().iloc[-1]
+            # BUG FIX: Check for NaN SMA20
+            if pd.isna(sma20):
+                return f"{base_regime}_ESTABLISHED"
+
             # Calculate RSI
             delta = df['close'].diff()
             gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
@@ -1714,12 +1761,22 @@ class PaperTraderV3:
             rs = gain / loss
             rsi = 100 - (100 / (1 + rs))
             current_rsi = rsi.iloc[-1]
+            # BUG FIX: Check for NaN RSI - default to neutral 50
+            if pd.isna(current_rsi):
+                current_rsi = 50
 
             # Days since SMA cross
             sma_cross = (df['close'] > df['close'].rolling(50).mean()).astype(int).diff()
             cross_indices = sma_cross[sma_cross != 0].index
             if len(cross_indices) > 0:
-                days_since_cross = len(df) - df.index.get_loc(cross_indices[-1])
+                # BUG FIX: Handle get_loc() returning slice or array
+                loc_result = df.index.get_loc(cross_indices[-1])
+                if isinstance(loc_result, slice):
+                    days_since_cross = len(df) - loc_result.start
+                elif isinstance(loc_result, np.ndarray):
+                    days_since_cross = len(df) - loc_result[0]
+                else:
+                    days_since_cross = len(df) - loc_result
             else:
                 days_since_cross = 50  # No recent cross
 
@@ -2183,8 +2240,17 @@ class PaperTraderV3:
         # Check sector movements
         self._check_sector_movements()
 
+        # Process manual close requests from Telegram
+        self._process_close_requests()
+
         # Update existing positions (both portfolios)
         self._update_all_positions()
+
+        # Check kill switch - if paused, skip new entries but still manage positions
+        if check_kill_switch():
+            logger.info("Kill switch active (STOP_TRADING file exists) - skipping new entries")
+            self._save_state()
+            return
 
         # Scan for new signals
         signals = self.scan_for_signals()
@@ -2311,11 +2377,62 @@ class PaperTraderV3:
         """Get short tag for portfolio name."""
         return {"aggressive": "AGG", "conservative": "CON", "crazy": "CRAZY", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
+    def _process_close_requests(self):
+        """Process manual close requests from Telegram."""
+        close_file = Path(__file__).parent / "data" / "close_requests.json"
+        if not close_file.exists():
+            return
+
+        try:
+            requests = json.loads(close_file.read_text(encoding='utf-8'))
+            if not requests:
+                return
+
+            processed = []
+            portfolio_map = {
+                'aggressive': self.aggressive,
+                'conservative': self.conservative,
+                'crazy': self.crazy,
+                'smart': self.smart,
+                'carver': self.carver,
+            }
+
+            for req in requests:
+                symbol = req.get('symbol')
+                portfolio_name = req.get('portfolio')
+                portfolio = portfolio_map.get(portfolio_name)
+
+                if not portfolio or not symbol:
+                    processed.append(req)  # Invalid request, remove it
+                    continue
+
+                if symbol in portfolio.positions:
+                    price = self._get_current_price(symbol)
+                    if price:
+                        trade = self._exit_position(portfolio, symbol, "MANUAL_TELEGRAM", price)
+                        if trade:
+                            tag = self._get_portfolio_tag(portfolio)
+                            emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                            logger.info(f"[{tag}] MANUAL CLOSE {symbol} - ${trade.pnl:+.2f} ({emoji})")
+                            self.telegram.send(f"[V3-{tag}] MANUAL CLOSE {symbol} ${trade.pnl:+.2f}")
+                            self._log_decision('EXIT', tag, symbol,
+                                reason="MANUAL_TELEGRAM", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                                entry_price=trade.entry_price, exit_price=trade.exit_price)
+                processed.append(req)
+
+            # Clear processed requests
+            remaining = [r for r in requests if r not in processed]
+            close_file.write_text(json.dumps(remaining, indent=2), encoding='utf-8')
+
+        except Exception as e:
+            logger.error(f"Error processing close requests: {e}")
+
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
-        for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
-            # CON, SMART and CARVER use calendar-based exits (EOD_CLOSE)
-            use_calendar = (portfolio.name in ["conservative", "smart", "carver"])
+        # BUG FIX: Exclude self.smart from first loop - it has dedicated processing below
+        for portfolio in [self.aggressive, self.conservative, self.crazy, self.carver]:
+            # CON and CARVER use calendar-based exits (EOD_CLOSE)
+            use_calendar = (portfolio.name in ["conservative", "carver"])
             for symbol in list(portfolio.positions.keys()):
                 price = self._get_current_price(symbol)
                 if price is None:
@@ -2341,6 +2458,10 @@ class PaperTraderV3:
 
         # Update SMART portfolio with A1/A4 special exit logic
         for symbol in list(self.smart.positions.keys()):
+            # BUG FIX: Check if position still exists (may have been exited in first loop)
+            if symbol not in self.smart.positions:
+                continue
+
             price = self._get_current_price(symbol)
             if price is None:
                 continue
@@ -2616,6 +2737,9 @@ class PaperTraderV3:
         now = datetime.now()
         cleanup_threshold = timedelta(hours=24)
 
+        # BUG FIX: Accumulate total_cleaned across ALL portfolios
+        total_cleaned = 0
+
         # Clean up recently_closed entries older than 24 hours
         for portfolio in [self.aggressive, self.conservative, self.crazy, self.smart, self.carver]:
             old_entries = [
@@ -2624,9 +2748,10 @@ class PaperTraderV3:
             ]
             for symbol in old_entries:
                 del portfolio.recently_closed[symbol]
+            total_cleaned += len(old_entries)
 
-        if old_entries:
-            logger.info(f"Cleaned up {len(old_entries)} old recently_closed entries")
+        if total_cleaned > 0:
+            logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
 
 
 # =============================================================================

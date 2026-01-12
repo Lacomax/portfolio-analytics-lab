@@ -5,6 +5,7 @@ Loads settings from config.yaml with type hints and validation.
 """
 
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -171,26 +172,43 @@ class Config:
     def _validate(self) -> None:
         """Validate configuration values are within acceptable ranges."""
         errors = []
+        warnings = []
 
-        # Validate positions
+        # Expected top-level sections (warn if missing, typo detection)
+        expected_sections = {
+            "positions", "exit", "timing", "sector_limits", "constants",
+            "risk", "paths", "leveraged_etfs", "entry", "commissions",
+            "logging", "defaults"
+        }
+        actual_sections = set(self._raw.keys())
+        missing_sections = expected_sections - actual_sections
+        unknown_sections = actual_sections - expected_sections
+
+        if missing_sections:
+            warnings.append(f"Missing config sections (using defaults): {missing_sections}")
+        if unknown_sections:
+            warnings.append(f"Unknown config sections (possible typos): {unknown_sections}")
+
+        # Validate positions (always validate, not just when section exists)
         p = self._raw.get("positions", {})
-        if p:
-            if p.get("max_total", 5) < 1:
-                errors.append("positions.max_total must be >= 1")
-            if p.get("max_position_pct", 0.2) <= 0 or p.get("max_position_pct", 0.2) > 1:
-                errors.append("positions.max_position_pct must be between 0 and 1")
+        if p.get("max_total", 5) < 1:
+            errors.append("positions.max_total must be >= 1")
+        if p.get("max_position_pct", 0.2) <= 0 or p.get("max_position_pct", 0.2) > 1:
+            errors.append("positions.max_position_pct must be between 0 and 1")
 
-        # Validate exit settings
+        # Validate exit settings (always validate)
         e = self._raw.get("exit", {})
-        if e:
-            if e.get("breakeven_pct", 0.75) < 0:
-                errors.append("exit.breakeven_pct must be >= 0")
+        if e.get("breakeven_pct", 0.75) < 0:
+            errors.append("exit.breakeven_pct must be >= 0")
 
-        # Validate timing
+        # Validate timing (always validate)
         t = self._raw.get("timing", {})
-        if t:
-            if t.get("scan_interval_seconds", 60) < 10:
-                errors.append("timing.scan_interval_seconds must be >= 10")
+        if t.get("scan_interval_seconds", 60) < 10:
+            errors.append("timing.scan_interval_seconds must be >= 10")
+
+        # Log warnings for missing/unknown sections
+        for w in warnings:
+            logger.warning(w)
 
         if errors:
             error_msg = "Config validation errors:\n" + "\n".join(f"  - {e}" for e in errors)
@@ -316,11 +334,12 @@ class Config:
 
 
 _config: Optional[Config] = None
+_config_lock = threading.Lock()
 
 
 def get_config(reload: bool = False) -> Config:
     """
-    Get the global configuration instance.
+    Get the global configuration instance (thread-safe).
 
     Args:
         reload: If True, forces reload from disk even if already loaded.
@@ -330,11 +349,12 @@ def get_config(reload: bool = False) -> Config:
         Config instance with settings from config.yaml
     """
     global _config
-    if _config is None or reload:
-        _config = Config()
-        if reload:
-            logger.info("Configuration reloaded from config.yaml")
-    return _config
+    with _config_lock:
+        if _config is None or reload:
+            _config = Config()
+            if reload:
+                logger.info("Configuration reloaded from config.yaml")
+        return _config
 
 
 def reload_config() -> Config:

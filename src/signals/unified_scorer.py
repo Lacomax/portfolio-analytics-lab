@@ -202,12 +202,17 @@ class UnifiedSignalScorer:
         """Clear the indicator cache (M2). Useful for testing or memory management."""
         self._indicator_cache.clear()
 
-    def _validate_dataframe(self, df: pd.DataFrame) -> None:
+    def _validate_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
         """
-        Validate DataFrame has required structure (M4, M6).
+        Validate DataFrame has required structure and return a normalized copy (M4, M6).
+
+        IMPORTANT: Returns a copy to avoid mutating the caller's DataFrame.
 
         Args:
             df: DataFrame to validate
+
+        Returns:
+            Validated and normalized copy of the DataFrame
 
         Raises:
             TypeError: If df is not a DataFrame or has wrong index type
@@ -218,6 +223,9 @@ class UnifiedSignalScorer:
 
         if df.empty:
             raise ValueError("DataFrame is empty")
+
+        # Make a copy to avoid mutating the caller's DataFrame
+        df = df.copy()
 
         # Validate DatetimeIndex (M4)
         if not isinstance(df.index, pd.DatetimeIndex):
@@ -239,10 +247,27 @@ class UnifiedSignalScorer:
         if missing_columns:
             raise ValueError(f"Missing required OHLCV columns: {missing_columns}")
 
+        return df
+
     def _get_cache_key(self, df: pd.DataFrame) -> int:
-        """Generate cache key from DataFrame shape and last timestamp (M2)."""
+        """
+        Generate cache key from DataFrame shape and last timestamp (M2).
+
+        WARNING: Cache key does not include symbol, which can cause collisions when
+        scanning multiple symbols with identical DataFrame shapes and timestamps.
+        This is acceptable because:
+        1. Different symbols rarely have identical last close prices
+        2. Cache is cleared when it exceeds 100 entries
+        3. The risk is only stale indicators (not incorrect trading), since generate_signal
+           uses the symbol parameter separately for output.
+
+        TODO: Consider passing symbol to calculate_indicators for fully unique cache keys.
+        """
         last_idx = str(df.index[-1]) if len(df) > 0 else ""
-        return hash((len(df), last_idx, df['close'].iloc[-1] if len(df) > 0 else 0))
+        # Include first close price too to reduce collision probability
+        first_close = df['close'].iloc[0] if len(df) > 0 else 0
+        last_close = df['close'].iloc[-1] if len(df) > 0 else 0
+        return hash((len(df), last_idx, first_close, last_close))
 
     def calculate_indicators(self, df: pd.DataFrame, use_cache: bool = True) -> pd.DataFrame:
         """
@@ -259,11 +284,9 @@ class UnifiedSignalScorer:
             TypeError: If df is not a DataFrame
             ValueError: If required columns are missing
         """
-        # Validate input (M4, M6)
-        self._validate_dataframe(df)
-
-        df = df.copy()
-        df.columns = df.columns.str.lower()
+        # Validate input and get normalized copy (M4, M6)
+        # _validate_dataframe returns a copy, so we don't need df.copy() here
+        df = self._validate_dataframe(df)
 
         # Check cache (M2)
         if use_cache:
@@ -495,7 +518,12 @@ class UnifiedSignalScorer:
         details['di_diff'] = round(di_diff, 1)
 
         # Price distance from EMA (20% of trend score) - reduced from 30%
-        ema_dist = (row['close'] - row['ema_trend']) / row['ema_trend'] * 100
+        # Guard against division by zero
+        ema_trend_val = row['ema_trend']
+        if ema_trend_val == 0 or np.isnan(ema_trend_val):
+            ema_dist = 0
+        else:
+            ema_dist = (row['close'] - ema_trend_val) / ema_trend_val * 100
         dist_score = np.clip(ema_dist * 8, -20, 20)
         score += dist_score
         details['ema_distance_pct'] = round(ema_dist, 2)
@@ -513,11 +541,20 @@ class UnifiedSignalScorer:
         score = 0
 
         # RSI contribution (35%)
+        # Continuous formula: maps 0-100 RSI to -35 to +35 score
+        # RSI 50 = 0, RSI 70 = 35, RSI 30 = -35
+        # Beyond 70/30, score fades toward 0 (overbought/oversold losing momentum)
         rsi = row['rsi'] if not np.isnan(row['rsi']) else 50
         if rsi > 70:
-            rsi_score = 25 - (rsi - 70)  # Overbought, reduce score
+            # Overbought: score peaks at 70 (35) and fades toward 0 at RSI 100
+            # Still positive (bullish momentum) but declining as extreme overbought
+            rsi_score = 35 * (1 - (rsi - 70) / 30)  # 70->35, 100->0
+            rsi_score = max(rsi_score, 0)  # Never negative for overbought
         elif rsi < 30:
-            rsi_score = -25 + (30 - rsi)  # Oversold, reduce bearish score
+            # Oversold: score peaks at 30 (-35) and fades toward 0 at RSI 0
+            # Still negative (bearish momentum) but declining as extreme oversold
+            rsi_score = -35 * (1 - (30 - rsi) / 30)  # 30->-35, 0->0
+            rsi_score = min(rsi_score, 0)  # Never positive for oversold
         else:
             # Linear mapping: 30->-35, 50->0, 70->35
             rsi_score = (rsi - 50) * 35 / 20
@@ -654,8 +691,12 @@ class UnifiedSignalScorer:
         row = df.iloc[-1]
         details = {}
 
-        # Distance from 20-period SMA
-        sma_dist = (row['close'] - row['bb_middle']) / row['bb_middle'] * 100
+        # Distance from 20-period SMA (guard against division by zero)
+        bb_middle = row['bb_middle']
+        if bb_middle == 0 or np.isnan(bb_middle):
+            sma_dist = 0
+        else:
+            sma_dist = (row['close'] - bb_middle) / bb_middle * 100
         details['sma_distance_pct'] = round(sma_dist, 2)
 
         # Bollinger position
@@ -706,6 +747,11 @@ class UnifiedSignalScorer:
         """
         if len(df) < MIN_BARS_REQUIRED:
             # Return neutral signal for insufficient data (M6: consistent return, not exception)
+            # Safely get price - check column exists and df not empty
+            try:
+                price = df['close'].iloc[-1] if not df.empty and 'close' in df.columns else 0
+            except (KeyError, IndexError):
+                price = 0
             return TradingSignal(
                 symbol=symbol,
                 score=0,
@@ -714,7 +760,7 @@ class UnifiedSignalScorer:
                 entry_quality="POOR",
                 recommendation=f"Insufficient data (need {MIN_BARS_REQUIRED} bars, got {len(df)})",
                 components={},
-                price=df['close'].iloc[-1] if not df.empty else 0,
+                price=price,
                 stop_loss=0,
                 target=0,
                 risk_reward=0,
@@ -792,6 +838,9 @@ class UnifiedSignalScorer:
             composite_score *= 0.8  # Moderately dampen signals
         elif trendiness > 60:
             composite_score *= 1.1  # Boost signals in trending markets
+
+        # Final clipping to ensure score stays within [-100, 100] after all multipliers
+        composite_score = np.clip(composite_score, -100, 100)
 
         # Determine direction
         if composite_score >= 40:

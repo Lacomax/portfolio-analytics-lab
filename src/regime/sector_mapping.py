@@ -207,7 +207,10 @@ def get_sector_info(symbol: str) -> Dict:
 def is_crypto(symbol: str) -> bool:
     """Check if symbol is a cryptocurrency."""
     sector = get_sector(symbol)
-    return sector is not None and sector.startswith("crypto")
+    if sector is not None:
+        return sector.startswith("crypto")
+    # Fallback: check suffix for unmapped crypto symbols
+    return symbol.endswith("-USD") or symbol.endswith("-USDT")
 
 
 def get_all_proxies() -> Dict[str, str]:

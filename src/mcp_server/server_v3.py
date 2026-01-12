@@ -183,15 +183,16 @@ def get_market_regime() -> dict:
         regime_detector = MarketRegimeDetector()
         sector_detector = SectorRegimeDetector()
 
-        # Global regime (SPY)
-        global_regime, global_state = regime_detector.get_regime("SPY")
+        # Global regime (SPY) - get_full_regime returns MarketRegimeState
+        global_state = regime_detector.get_full_regime(asset_type="stocks")
 
         result = {
             "timestamp": datetime.now().isoformat(),
             "global": {
-                "regime": global_regime.value,
+                "regime": global_state.trend_regime.value,
                 "vix": round(global_state.vix_level, 2),
-                "trend_strength": round(global_state.trend_strength, 2)
+                "volatility": global_state.volatility_regime.value,
+                "breadth": round(global_state.breadth_pct, 1)
             },
             "sectors": {}
         }
@@ -244,11 +245,14 @@ def analyze_symbol(symbol: str) -> dict:
         # Get current price
         price = price_fetcher.get_price(symbol)
 
-        # Check calendar
-        can_trade, calendar_reason = calendar.can_trade_now()
-
         # Check if it's a crypto
         is_crypto = symbol.endswith("-USD")
+
+        # Check calendar - is_safe_to_trade returns TradingWindow
+        asset_type = "crypto" if is_crypto else "stocks"
+        trading_window = calendar.is_safe_to_trade(symbol, asset_type)
+        can_trade = trading_window.can_trade
+        calendar_reason = trading_window.reason
 
         result = {
             "symbol": symbol,
@@ -277,8 +281,8 @@ def analyze_symbol(symbol: str) -> dict:
         if not is_crypto:
             try:
                 regime_detector = MarketRegimeDetector()
-                regime, _ = regime_detector.get_regime("SPY")
-                result["market_regime"] = regime.value
+                regime_state = regime_detector.get_full_regime(asset_type="stocks")
+                result["market_regime"] = regime_state.trend_regime.value
             except Exception:
                 result["market_regime"] = "N/A"
 
@@ -360,12 +364,19 @@ def check_entry(symbol: str, direction: str = "long") -> dict:
                 return result
         result["checks"]["already_in_position"] = "No"
 
-        # 2. Calendar check
-        can_trade, calendar_reason = calendar.can_trade_now()
+        # 2. Determine asset type and interval
+        is_crypto = symbol.endswith("-USD")
+        asset_type = "crypto" if is_crypto else "stocks"
+        interval = "4h" if is_crypto else "5m"
+
+        # 3. Calendar check - is_safe_to_trade returns TradingWindow
+        trading_window = calendar.is_safe_to_trade(symbol, asset_type)
+        can_trade = trading_window.can_trade
+        calendar_reason = trading_window.reason
         result["checks"]["calendar"] = "OK" if can_trade else f"BLOCKED: {calendar_reason}"
 
-        # 3. Get signal
-        signal = scorer.get_unified_signal(symbol, interval="5m")
+        # 4. Get signal
+        signal = scorer.get_unified_signal(symbol, interval=interval)
         if not signal:
             result["checks"]["signal"] = "ERROR: Could not get signal"
             result["recommendation"] = "SKIP - No signal data"
@@ -377,20 +388,20 @@ def check_entry(symbol: str, direction: str = "long") -> dict:
             "quality": signal.entry_quality
         }
 
-        # 4. Direction match
+        # 5. Direction match
         signal_direction = "long" if signal.score > 0 else "short"
         direction_match = signal_direction == direction.lower()
         result["checks"]["direction_match"] = "Yes" if direction_match else f"No (signal says {signal_direction})"
 
-        # 5. Quality check
+        # 6. Quality check
         quality_ok = signal.entry_quality in ["EXCELLENT", "GOOD"]
         result["checks"]["quality_ok"] = "Yes" if quality_ok else f"No ({signal.entry_quality})"
 
-        # 6. Score check
+        # 7. Score check
         score_ok = abs(signal.score) >= 35
         result["checks"]["score_ok"] = f"Yes ({signal.score})" if score_ok else f"No ({signal.score} < 35)"
 
-        # 7. Risk/Reward
+        # 8. Risk/Reward
         result["checks"]["risk_reward"] = round(signal.risk_reward, 2) if signal.risk_reward else "N/A"
 
         # Final recommendation

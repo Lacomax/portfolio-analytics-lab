@@ -8,13 +8,14 @@ This is the #1 filter - we only trade when conditions are favorable.
 Key principle: 50% of success is knowing when NOT to trade.
 """
 
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-from typing import Dict, Tuple, Optional, List
-from dataclasses import dataclass
-from enum import Enum
 import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,11 @@ class MarketRegimeDetector:
         current_price = df['close'].iloc[-1]
         sma50 = df['sma50'].iloc[-1]
         sma200 = df['sma200'].iloc[-1]
+
+        # Guard against NaN values (insufficient data for rolling calculation)
+        if pd.isna(sma50) or pd.isna(sma200):
+            return TrendRegime.SIDEWAYS, {"reason": "SMAs not available (insufficient data)"}
+
         breadth = self._calculate_market_breadth()
 
         details = {
@@ -213,8 +219,9 @@ class MarketRegimeDetector:
     def get_full_regime(self, asset_type: str = "stocks") -> MarketRegimeState:
         """Get complete market regime state."""
         cache_key = f"regime_{asset_type}"
-        if cache_key in self.cache:
-            cached_time, cached_state = self.cache[cache_key]
+        cached = self.cache.get(cache_key)
+        if cached:
+            cached_time, cached_state = cached
             if datetime.now() - cached_time < self.cache_duration:
                 return cached_state
 
@@ -326,10 +333,11 @@ class SectorRegimeDetector:
         Calculate regime for a sector proxy.
         Uses same SMA logic as SPY but applied to the sector ETF.
         """
-        # Check cache
+        # Check cache (use .get() to avoid race condition)
         cache_key = f"sector_{proxy}"
-        if cache_key in self.cache:
-            cached_time, cached_result = self.cache[cache_key]
+        cached = self.cache.get(cache_key)
+        if cached:
+            cached_time, cached_result = cached
             if datetime.now() - cached_time < self.cache_duration:
                 return cached_result
 
@@ -420,6 +428,7 @@ class SectorRegimeDetector:
         │ SIDE   │ SIDE   │ YES      │ YES       │ 50%        │
         └────────┴────────┴──────────┴───────────┴────────────┘
         """
+        # Import here to avoid circular import: sector_mapping may import from this module
         from src.regime.sector_mapping import get_sector_proxy, is_crypto
 
         # For crypto: use BTC as global (crypto is independent of SPY)

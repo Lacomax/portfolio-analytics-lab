@@ -220,6 +220,17 @@ class TradingTelegramBot:
         """
         return f"{self.ERROR_PREFIX} Error al {context}. Intentalo de nuevo."
 
+    def _has_message(self, update: Update) -> bool:
+        """Check if update has a valid message object.
+
+        Returns True if update.message exists, False otherwise.
+        Logs a warning when message is None for debugging.
+        """
+        if update.message is None:
+            logger.warning("Received update with None message")
+            return False
+        return True
+
     def start(self):
         app = Application.builder().token(self.token).build()
         app.add_handler(CommandHandler("start", self.cmd_start))
@@ -235,7 +246,8 @@ class TradingTelegramBot:
         # Analytics commands (E1)
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
         # Trading control commands
-        app.add_handler(CommandHandler("close", self.cmd_close))    # Manual close position
+        # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
+        app.add_handler(MessageHandler(filters.Regex(r'^/close\b'), self.cmd_close))
         app.add_handler(CommandHandler("pause", self.cmd_pause))    # Pause trading
         app.add_handler(CommandHandler("resume", self.cmd_resume))  # Resume trading
         # Aliases for backward compatibility
@@ -292,6 +304,8 @@ class TradingTelegramBot:
         app.run_polling(drop_pending_updates=True)
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not self._has_message(update):
+            return
         msg = (
             "<b>Trading Bot V3 - PENTA</b>\n\n"
             "<b>Status:</b>\n"
@@ -308,9 +322,7 @@ class TradingTelegramBot:
             "<b>Control:</b>\n"
             "/close SYMBOL [PORT] - Manual close\n"
             "/pause - Pause all trading\n"
-            "/resume - Resume trading\n\n"
-            "<b>Aliases:</b>\n"
-            "<i>/statusv3, /positionsv3, /tradesv3, /signalsv3</i>\n"
+            "/resume - Resume trading\n"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
@@ -319,6 +331,8 @@ class TradingTelegramBot:
 
     async def handle_unknown(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle non-command messages by showing help."""
+        if not self._has_message(update):
+            return
         # Debug: log what messages are being caught here
         msg_text = update.message.text if update.message else "N/A"
         logger.info(f"handle_unknown caught: '{msg_text}'")
@@ -332,6 +346,8 @@ class TradingTelegramBot:
 
     async def cmd_analyze(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Analyze a symbol: /analyze AAPL (C5)"""
+        if not self._has_message(update):
+            return
         if not context.args:
             await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
             return
@@ -421,6 +437,8 @@ class TradingTelegramBot:
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 quad portfolio status with full stats."""
+        if not self._has_message(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -446,13 +464,13 @@ class TradingTelegramBot:
         carver = state.get('carver', {})
         shared = state.get('shared', {})
 
-        # Fetch live prices for all positions
+        # Fetch live prices for all positions (run in thread to avoid blocking)
         all_symbols = []
         for portfolio in [agg, con, crazy, smart, carver]:
             for pos in portfolio.get('position_details', []):
                 if pos['symbol'] not in all_symbols:
                     all_symbols.append(pos['symbol'])
-        live_prices = fetch_live_prices(all_symbols)
+        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
         def calc_open_positions(positions):
@@ -557,9 +575,9 @@ class TradingTelegramBot:
                     all_positions[symbol] = {}
                 all_positions[symbol][pname] = pos
 
-        # Fetch live prices
+        # Fetch live prices (run in thread to avoid blocking)
         all_symbols = list(all_positions.keys())
-        live_prices = fetch_live_prices(all_symbols) if all_symbols else {}
+        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols) if all_symbols else {}
 
         # Calculate unrealized P&L for each position
         def calc_position_pnl(pos, live_price):
@@ -805,9 +823,9 @@ class TradingTelegramBot:
         positions = portfolio.get('position_details', [])
         trades = portfolio.get('trades_history', [])
 
-        # Fetch live prices
+        # Fetch live prices (run in thread to avoid blocking)
         all_symbols = [p['symbol'] for p in positions]
-        live_prices = fetch_live_prices(all_symbols)
+        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
 
         # Calculate P&L
         def calc_pnl(positions_list):
@@ -911,7 +929,7 @@ class TradingTelegramBot:
         for pos in carver.get('position_details', []):
             if pos['symbol'] not in all_symbols:
                 all_symbols.append(pos['symbol'])
-        live_prices = fetch_live_prices(all_symbols)
+        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
         def calc_open_positions(positions):
@@ -1038,9 +1056,9 @@ class TradingTelegramBot:
         if not agg_positions and not con_positions and not crazy_positions and not smart_positions and not carver_positions:
             return "No hay posiciones abiertas"
 
-        # Fetch live prices
+        # Fetch live prices (run in thread to avoid blocking)
         all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions + carver_positions]
-        live_prices = fetch_live_prices(list(set(all_symbols)))
+        live_prices = await asyncio.to_thread(fetch_live_prices, list(set(all_symbols)))
 
         def format_positions(positions: list, portfolio_name: str) -> str:
             if not positions:
@@ -1167,10 +1185,15 @@ class TradingTelegramBot:
             await query.edit_message_text(text=msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in button_callback: {e}")
-            await query.edit_message_text(text="Error al procesar la solicitud.")
+            try:
+                await query.edit_message_text(text="Error al procesar la solicitud.")
+            except Exception as inner_e:
+                logger.error(f"Failed to send error response: {inner_e}")
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 positions for all portfolios."""
+        if not self._has_message(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -1195,9 +1218,9 @@ class TradingTelegramBot:
                 await update.message.reply_text("No hay posiciones abiertas")
                 return
 
-            # Fetch live prices
+            # Fetch live prices (run in thread to avoid blocking)
             all_symbols = [p['symbol'] for p in agg_positions + con_positions + crazy_positions + smart_positions + carver_positions]
-            live_prices = fetch_live_prices(list(set(all_symbols)))
+            live_prices = await asyncio.to_thread(fetch_live_prices, list(set(all_symbols)))
 
             def format_positions(positions: list, portfolio_name: str) -> str:
                 if not positions:
@@ -1255,7 +1278,10 @@ class TradingTelegramBot:
                     if entry_time:
                         try:
                             entry_dt = datetime.fromisoformat(entry_time.replace('Z', '+00:00'))
-                            hours = int((datetime.now() - entry_dt.replace(tzinfo=None)).total_seconds() // 3600)
+                            # Handle timezone-aware datetimes by stripping tzinfo for comparison
+                            if entry_dt.tzinfo is not None:
+                                entry_dt = entry_dt.replace(tzinfo=None)
+                            hours = int((datetime.now() - entry_dt).total_seconds() // 3600)
                             held_str = f"{hours}h"
                         except (ValueError, AttributeError):
                             held_str = "?"
@@ -1348,6 +1374,8 @@ class TradingTelegramBot:
 
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 trade history for all portfolios."""
+        if not self._has_message(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -1450,6 +1478,8 @@ class TradingTelegramBot:
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 real-time scanned signals grouped by market (filters closed markets)."""
+        if not self._has_message(update):
+            return
         try:
             signals_file = Path(__file__).parent / "data" / "v3_signals.json"
             data = await async_read_json(signals_file)
@@ -1568,6 +1598,8 @@ class TradingTelegramBot:
 
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Get current market regime (global + sectors)."""
+        if not self._has_message(update):
+            return
         try:
             # Check if regime detector is available
             if not REGIME_AVAILABLE:
@@ -1624,6 +1656,8 @@ class TradingTelegramBot:
 
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show market calendar status for CONSERVATIVE portfolio."""
+        if not self._has_message(update):
+            return
         try:
             cal = TradingCalendar()
 
@@ -1807,6 +1841,8 @@ class TradingTelegramBot:
 
     async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show trade analytics: /analytics (E1)"""
+        if not self._has_message(update):
+            return
         try:
             if not ANALYTICS_AVAILABLE:
                 await update.message.reply_text(
@@ -1831,12 +1867,17 @@ class TradingTelegramBot:
             /close AAPL AGG       - Close AAPL from AGGRESSIVE only
             /close AAPL CON       - Close AAPL from CONSERVATIVE only
         """
+        if not self._has_message(update):
+            return
         # Debug: confirm handler is called
         msg_text = update.message.text if update.message else "N/A"
         logger.info(f"cmd_close handler called with message: '{msg_text}'")
         try:
-            args = context.args
-            logger.info(f"cmd_close called with args: {args}")
+            # Parse args manually (MessageHandler doesn't provide context.args)
+            # Format: /close SYMBOL [PORTFOLIO]
+            parts = msg_text.split() if msg_text else []
+            args = parts[1:] if len(parts) > 1 else []  # Skip the /close command itself
+            logger.info(f"cmd_close parsed args: {args}")
             if not args:
                 await update.message.reply_text(
                     "<b>Usage:</b>\n"
@@ -1878,9 +1919,7 @@ class TradingTelegramBot:
 
             try:
                 state = await asyncio.wait_for(
-                    asyncio.get_event_loop().run_in_executor(
-                        None, lambda: json.loads(state_file.read_text(encoding='utf-8'))
-                    ),
+                    asyncio.to_thread(lambda: json.loads(state_file.read_text(encoding='utf-8'))),
                     timeout=self.FILE_TIMEOUT_SECONDS
                 )
             except asyncio.TimeoutError:
@@ -1934,15 +1973,27 @@ class TradingTelegramBot:
 
             def write_close_requests():
                 requests = []
-                # Use file lock if available
-                lock = None
+                # Use file lock if available with context manager for safe release
                 if FILE_LOCK_AVAILABLE:
                     lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)
+                    with lock:
+                        if close_request_file.exists():
+                            try:
+                                requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                            except json.JSONDecodeError:
+                                requests = []
 
-                try:
-                    if lock:
-                        lock.acquire()
+                        for c in closed:
+                            requests.append({
+                                'symbol': c['symbol'],
+                                'portfolio': c['portfolio'].lower(),
+                                'requested_at': datetime.now().isoformat(),
+                                'reason': 'MANUAL_TELEGRAM',
+                            })
 
+                        close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                else:
+                    # Fallback without locking
                     if close_request_file.exists():
                         try:
                             requests = json.loads(close_request_file.read_text(encoding='utf-8'))
@@ -1958,11 +2009,8 @@ class TradingTelegramBot:
                         })
 
                     close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
-                finally:
-                    if lock:
-                        lock.release()
 
-            await asyncio.get_event_loop().run_in_executor(None, write_close_requests)
+            await asyncio.to_thread(write_close_requests)
 
             msg = "<b>Close request queued</b>\n\n"
             for c in closed:
@@ -1982,6 +2030,8 @@ class TradingTelegramBot:
         Creates STOP_TRADING file to halt all new entries.
         Existing positions will still be managed (stops, exits).
         """
+        if not self._has_message(update):
+            return
         try:
             stop_file = Path(__file__).parent / "STOP_TRADING"
             stop_file.write_text(
@@ -2007,6 +2057,8 @@ class TradingTelegramBot:
 
         Removes STOP_TRADING file to allow new entries.
         """
+        if not self._has_message(update):
+            return
         try:
             stop_file = Path(__file__).parent / "STOP_TRADING"
             if stop_file.exists():

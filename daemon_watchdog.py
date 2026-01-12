@@ -120,10 +120,11 @@ class DaemonWatchdog:
 
         if platform.system() == 'Windows':
             try:
-                # Get PIDs of matching processes
+                # Get PIDs of matching processes, filtering to python.exe and excluding current PID
                 result = subprocess.run(
                     ['powershell', '-Command',
-                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script_name}%'\" | "
+                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script_name}%' AND Name = 'python.exe'\" | "
+                     f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
                      "Select-Object -ExpandProperty ProcessId"],
                     capture_output=True,
                     text=True
@@ -262,6 +263,9 @@ class DaemonWatchdog:
                 data = json.load(f)
 
             last_beat = datetime.fromisoformat(data['timestamp'])
+            # Handle timezone-aware datetimes by stripping tzinfo for comparison
+            if last_beat.tzinfo is not None:
+                last_beat = last_beat.replace(tzinfo=None)
             age_seconds = (datetime.now() - last_beat).total_seconds()
 
             if age_seconds > HEARTBEAT_TIMEOUT:
@@ -358,7 +362,15 @@ class DaemonWatchdog:
                 with open(heartbeat_file) as f:
                     data = json.load(f)
 
-                ts = datetime.fromisoformat(data.get('timestamp', ''))
+                timestamp_str = data.get('timestamp')
+                if not timestamp_str:
+                    issues.append(f"{name}: timestamp missing")
+                    continue
+
+                ts = datetime.fromisoformat(timestamp_str)
+                # Handle timezone-aware datetimes by stripping tzinfo for comparison
+                if ts.tzinfo is not None:
+                    ts = ts.replace(tzinfo=None)
                 age_minutes = (datetime.now() - ts).total_seconds() / 60
 
                 if age_minutes > 10:
