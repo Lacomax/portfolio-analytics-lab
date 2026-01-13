@@ -145,6 +145,7 @@ SYMBOL_MARKET_MAP = {
     '.MI': 'EU',  # Milan
     '.MC': 'EU',  # Madrid
     '.DE': 'EU',  # Frankfurt (Xetra)
+    '.SW': 'EU',  # Swiss (SIX)
     # Asia
     '.T': 'JP',   # Tokyo
     '.SI': 'SG', # Singapore
