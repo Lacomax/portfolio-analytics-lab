@@ -29,6 +29,8 @@ entry:
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
+  # Common filter for all portfolios (Carver: R:R should be >= 1.5 for momentum)
+  min_risk_reward: 1.5        # Minimum Risk:Reward ratio to enter trade
 
 # =============================================================================
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)

@@ -305,6 +305,11 @@ class Config:
         e = self._raw.get("entry", {}).get(portfolio, {})
         return e.get("min_quality", "EXCELLENT"), e.get("min_score", 35)
 
+    @property
+    def min_risk_reward(self) -> float:
+        """Minimum Risk:Reward ratio for trade entry (Carver: >= 1.5 for momentum)."""
+        return self._raw.get("entry", {}).get("min_risk_reward", 1.5)
+
     def get_commission_config(self, asset_type: str) -> CommissionRates:
         c = self._raw.get("commissions", {}).get(asset_type, {})
         return CommissionRates(

@@ -95,6 +95,7 @@ _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
 _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
+MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
 
 # SMART portfolio settings (A1-A5)
 SMART_PARTIAL_EXIT_PCT = _cfg._raw.get('smart', {}).get('partial_exit_pct', 1.5)
@@ -1313,6 +1314,11 @@ class PaperTraderV3:
         if should_close_eod:
             return False, f"EOD: {eod_reason}"
 
+        # Risk:Reward filter (Carver: minimum 1.5:1 for momentum trades)
+        risk_reward = signal.get('risk_reward', 0)
+        if risk_reward > 0 and risk_reward < MIN_RISK_REWARD:
+            return False, f"Poor R:R ({risk_reward:.2f} < {MIN_RISK_REWARD})"
+
         # Already have position
         if symbol in portfolio.positions:
             return False, "Already have position"
@@ -2338,6 +2344,7 @@ class PaperTraderV3:
                         'entry_price': signal.price,
                         'stop_loss': signal.stop_loss,
                         'target': signal.target,
+                        'risk_reward': signal.risk_reward,
                         'shares': shares,
                         'atr': atr,
                         'timeframe': timeframe,

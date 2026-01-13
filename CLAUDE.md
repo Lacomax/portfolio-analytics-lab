@@ -71,6 +71,7 @@ All portfolios share:
 - B1 Correlation filter (no entry if correlation > 0.70 with existing position)
 - B1b Crypto correlation uses 0.90 threshold (cryptos are highly correlated)
 - B2 Cooling period (3 consecutive losses = 2h pause)
+- B5 Risk:Reward filter (no entry if R:R < 1.5, per Carver's momentum rules)
 - Cash availability check (prevents silent failures)
 
 ### Crypto Priority Evaluation
@@ -437,6 +438,7 @@ Parametric backtests validated the following optimizations:
 
 ## Recent Updates
 
+- **2026-01-13**: **B5 Risk:Reward filter** - Rejects trades with R:R < 1.5 (per Carver's momentum rules). Fixes issue where low-volatility stocks (like D05.SI) had tiny targets (0.72%) but large stops (5%)
 - **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
 - **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/HYBRID/SMART/CARVER
 - **2026-01-12**: **Shares formatting fixed** - Now handles decimals for crypto (0.02 BTC instead of "0 shares")
