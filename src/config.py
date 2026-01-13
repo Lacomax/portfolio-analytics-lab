@@ -84,6 +84,40 @@ class CommissionRates:
 
 
 @dataclass
+class IBKRConfig:
+    """Interactive Brokers connection settings."""
+    host: str = "127.0.0.1"
+    port: int = 7497  # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper, 4001=Gateway Live
+    client_id: int = 1
+    timeout: int = 30
+    auto_reconnect: bool = True
+    max_reconnect_attempts: int = 5
+    readonly: bool = False
+
+
+@dataclass
+class RateLimitConfig:
+    """Rate limiting settings for API calls."""
+    yahoo_max_per_minute: int = 30
+    ibkr_max_per_second: int = 50
+    backoff_base_seconds: float = 1.0
+
+
+@dataclass
+class DataSourceConfig:
+    """Data source configuration with IBKR + Yahoo fallback."""
+    primary: str  # 'ibkr', 'yahoo', or 'auto'
+    ibkr: IBKRConfig
+    fallback_enabled: bool = True
+    fallback_log: bool = True
+    rate_limit: RateLimitConfig = None
+
+    def __post_init__(self):
+        if self.rate_limit is None:
+            self.rate_limit = RateLimitConfig()
+
+
+@dataclass
 class PathsConfig:
     data_dir: Path
     logs_dir: Path
@@ -178,7 +212,9 @@ class Config:
         expected_sections = {
             "positions", "exit", "timing", "sector_limits", "constants",
             "risk", "paths", "leveraged_etfs", "entry", "commissions",
-            "logging", "defaults"
+            "logging", "defaults", "data_source", "smart", "carver",
+            "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
+            "sector_regime_proxy"
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -310,6 +346,33 @@ class Config:
         """Minimum Risk:Reward ratio for trade entry (Carver: >= 1.5 for momentum)."""
         return self._raw.get("entry", {}).get("min_risk_reward", 1.5)
 
+    @property
+    def min_efficiency_ratio(self) -> float:
+        """Minimum Efficiency Ratio for trade entry (Perry Kaufman).
+
+        ER < 0.15 = choppy market, skip entry
+        ER > 0.30 = strong trend, full size
+        """
+        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.15)
+
+    def get_sector_proxy(self, symbol: str) -> str:
+        """Get the sector regime proxy for a symbol.
+
+        Each asset class follows its own market:
+        - Quantum stocks -> SOXX (semiconductors)
+        - Crypto-stocks -> BTC-USD
+        - Biotech -> XBI
+        - Gold miners -> GLD
+        - Default -> SPY
+        """
+        proxies = self._raw.get("sector_regime_proxy", {})
+        return proxies.get(symbol, proxies.get("default", "SPY"))
+
+    @property
+    def sector_regime_proxies(self) -> Dict[str, str]:
+        """Get the full sector regime proxy mapping."""
+        return self._raw.get("sector_regime_proxy", {"default": "SPY"})
+
     def get_commission_config(self, asset_type: str) -> CommissionRates:
         c = self._raw.get("commissions", {}).get(asset_type, {})
         return CommissionRates(
@@ -336,6 +399,34 @@ class Config:
     @property
     def sector_move_threshold(self) -> float:
         return self._raw.get("defaults", {}).get("sector_move_threshold", 1.5)
+
+    @property
+    def data_source(self) -> DataSourceConfig:
+        """Data source configuration with IBKR + Yahoo fallback."""
+        ds = self._raw.get("data_source", {})
+        ibkr_cfg = ds.get("ibkr", {})
+        fallback_cfg = ds.get("fallback", {})
+        rate_cfg = ds.get("rate_limit", {})
+
+        return DataSourceConfig(
+            primary=ds.get("primary", "auto"),
+            ibkr=IBKRConfig(
+                host=ibkr_cfg.get("host", "127.0.0.1"),
+                port=ibkr_cfg.get("port", 7497),
+                client_id=ibkr_cfg.get("client_id", 1),
+                timeout=ibkr_cfg.get("timeout", 30),
+                auto_reconnect=ibkr_cfg.get("auto_reconnect", True),
+                max_reconnect_attempts=ibkr_cfg.get("max_reconnect_attempts", 5),
+                readonly=ibkr_cfg.get("readonly", False)
+            ),
+            fallback_enabled=fallback_cfg.get("enabled", True),
+            fallback_log=fallback_cfg.get("log_fallback", True),
+            rate_limit=RateLimitConfig(
+                yahoo_max_per_minute=rate_cfg.get("yahoo_max_per_minute", 30),
+                ibkr_max_per_second=rate_cfg.get("ibkr_max_per_second", 50),
+                backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0)
+            )
+        )
 
 
 _config: Optional[Config] = None

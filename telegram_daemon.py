@@ -1702,12 +1702,12 @@ class TradingTelegramBot:
 
             # Helper to get next open time in Munich and countdown
             def get_next_open(market_code: str) -> tuple:
-                """Returns (open_time_munich_str, countdown_str, day_str) for next market open."""
+                """Returns (open_time_munich_str, countdown_str, day_str, total_mins) for next market open."""
                 if market_code == 'CRYPTO':
-                    return ("24/7", "", "")
+                    return ("24/7", "", "", 0)
                 mh = MARKET_HOURS.get(market_code)
                 if not mh or not PYTZ_AVAILABLE:
-                    return ("", "", "")
+                    return ("", "", "", 999999)
 
                 market_tz = mh.timezone
                 local_now = datetime.now(market_tz)
@@ -1752,7 +1752,7 @@ class TradingTelegramBot:
                 else:
                     countdown = f"en {mins}m"
 
-                return (open_munich.strftime("%H:%M"), countdown, day_str)
+                return (open_munich.strftime("%H:%M"), countdown, day_str, total_mins)
 
             # Header
             msg = "<b>CALENDAR (CON)</b>\n\n"
@@ -1783,7 +1783,7 @@ class TradingTelegramBot:
                         open_markets.append(name)
                     else:
                         # In volatility filter - get next trading time
-                        next_open, countdown, day_str = get_next_open(market_code)
+                        next_open, countdown, day_str, total_mins = get_next_open(market_code)
                         # Add 30 min for opening volatility
                         if market_code != 'CRYPTO' and next_open:
                             try:
@@ -1796,9 +1796,9 @@ class TradingTelegramBot:
                             except (ValueError, TypeError):
                                 pass
                         day_info = f" {day_str}" if day_str else ""
-                        volatility_markets.append((name, safe_window.reason, next_open, countdown, day_info))
+                        volatility_markets.append((name, safe_window.reason, next_open, countdown, day_info, total_mins))
                 else:
-                    open_time, countdown, day_str = get_next_open(market_code)
+                    open_time, countdown, day_str, total_mins = get_next_open(market_code)
                     # Add 30 min for opening volatility filter (except crypto)
                     if market_code != 'CRYPTO' and open_time:
                         try:
@@ -1810,7 +1810,7 @@ class TradingTelegramBot:
                             open_time = f"{h:02d}:{m:02d}"
                         except (ValueError, TypeError):
                             pass
-                    closed_markets.append((name, open_time, countdown, day_str))
+                    closed_markets.append((name, open_time, countdown, day_str, total_mins))
 
             # Open markets (ready for trading)
             msg += "<b>TRADING ACTIVO</b>\n"
@@ -1821,18 +1821,22 @@ class TradingTelegramBot:
                 msg += "  <i>Ninguno</i>\n"
             msg += "\n"
 
-            # Markets with active filters (opening volatility, lunch break, closing volatility)
+            # Markets with active filters (opening volatility, lunch break, closing volatility) - sorted by time
             if volatility_markets:
+                # Sort by total_mins (index 5) ascending
+                volatility_markets.sort(key=lambda x: x[5])
                 msg += "<b>FILTROS ACTIVOS</b>\n<pre>"
-                for name, reason, next_open, countdown, day_info in volatility_markets:
+                for name, reason, next_open, countdown, day_info, _ in volatility_markets:
                     reason_short = reason.replace("Opening volatility", "open voltlty").replace("Closing volatility", "close voltlty").replace("Lunch break", "lunch")
                     msg += f"  [WAIT] {name:<8} {countdown}{day_info} ({next_open})  {reason_short}\n"
                 msg += "</pre>\n"
 
-            # Next opens (showing trading time, not market open)
+            # Next opens (showing trading time, not market open) - sorted by time until open
             if closed_markets:
+                # Sort by total_mins (index 4) ascending
+                closed_markets.sort(key=lambda x: x[4])
                 msg += "<b>PROXIMO TRADING</b>\n<pre>"
-                for name, open_time, countdown, day_str in closed_markets:
+                for name, open_time, countdown, day_str, _ in closed_markets:
                     day_info = f" {day_str}" if day_str else ""
                     msg += f"  {name:<8} {countdown}{day_info} ({open_time})\n"
                 msg += "</pre>\n"

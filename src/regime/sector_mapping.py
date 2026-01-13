@@ -177,8 +177,23 @@ def get_sector(symbol: str) -> Optional[str]:
 def get_sector_proxy(symbol: str) -> str:
     """
     Get the proxy ETF/index for a symbol's sector.
-    Returns SPY as fallback if symbol not mapped.
+
+    Priority:
+    1. config.yaml sector_regime_proxy (user overrides)
+    2. SECTOR_CONFIG (built-in Python mapping)
+    3. SPY (default fallback)
     """
+    # First check config.yaml for user overrides
+    try:
+        from src.config import get_config
+        cfg = get_config()
+        proxy = cfg.get_sector_proxy(symbol)
+        if proxy and proxy != "SPY":  # If config has specific mapping (not just default)
+            return proxy
+    except Exception:
+        pass  # Config not available, use built-in mapping
+
+    # Fall back to built-in Python mapping
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
         return SECTOR_CONFIG[sector]["proxy"]

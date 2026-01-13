@@ -36,7 +36,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
+import yfinance as yf  # Kept for edge cases (VIX, correlation) - main data uses HybridFetcher
 
 # File locking for state file
 try:
@@ -48,6 +48,7 @@ except ImportError:
 # Local imports
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
+from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -96,6 +97,7 @@ _, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
 _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
+MIN_EFFICIENCY_RATIO = _cfg.min_efficiency_ratio  # Perry Kaufman ER - skip choppy markets
 
 # SMART portfolio settings (A1-A5)
 SMART_PARTIAL_EXIT_PCT = _cfg._raw.get('smart', {}).get('partial_exit_pct', 1.5)
@@ -497,6 +499,10 @@ class PaperTraderV3:
 
         # Use shared thread-safe price fetcher
         self._price_fetcher: PriceFetcher = get_price_fetcher(PRICE_CACHE_TTL)
+
+        # Hybrid data fetcher (IBKR with Yahoo fallback)
+        self._data_fetcher: HybridFetcher = get_hybrid_fetcher()
+        logger.info(f"Data source: {self._data_fetcher}")
 
         # Load previous state
         self._load_state()
@@ -982,14 +988,13 @@ class PaperTraderV3:
         return self._price_fetcher.get_price(symbol)
 
     def _fetch_data(self, symbol: str, period: str = '5d', interval: str = '5m') -> Optional[pd.DataFrame]:
-        """Fetch OHLCV data for a symbol."""
+        """Fetch OHLCV data for a symbol using HybridFetcher (IBKR with Yahoo fallback)."""
         try:
-            df = yf.download(symbol, period=period, interval=interval, progress=False)
-            if df.empty:
+            # Use HybridFetcher for automatic source selection and fallback
+            df = self._data_fetcher.fetch(symbol, interval=interval, period=period)
+            if df is None or df.empty:
                 return None
-            # Handle MultiIndex columns
-            if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
-                df.columns = df.columns.droplevel(1)
+            # Ensure columns are lowercase
             df.columns = [c.lower() for c in df.columns]
             return df
         except ConnectionError as e:
@@ -1015,6 +1020,42 @@ class PaperTraderV3:
         if pd.isna(atr_value):
             return 0.0
         return float(atr_value)
+
+    def _calculate_efficiency_ratio(self, df: pd.DataFrame, period: int = 10) -> float:
+        """Calculate Efficiency Ratio (Perry Kaufman).
+
+        ER measures how efficiently price moves in one direction.
+        ER = |Total Change| / Sum(|Daily Changes|)
+
+        Interpretation:
+        - ER > 0.3: Strong trend, good for momentum trading
+        - ER < 0.15: Choppy market, skip entry (too noisy)
+        - 0.15-0.3: Moderate trend, reduced position size
+
+        Args:
+            df: DataFrame with 'close' column
+            period: Lookback period (default 10 bars)
+
+        Returns:
+            Efficiency Ratio between 0 and 1
+        """
+        if len(df) < period + 1:
+            return 0.5  # Default to neutral if insufficient data
+
+        close = df['close'].values
+
+        # Total price change (direction matters)
+        total_change = abs(close[-1] - close[-period])
+
+        # Sum of all individual bar changes (volatility)
+        daily_changes = np.abs(np.diff(close[-period - 1:]))
+        volatility = np.sum(daily_changes)
+
+        if volatility == 0:
+            return 1.0  # Perfect efficiency (no volatility means pure trend)
+
+        er = total_change / volatility
+        return float(np.clip(er, 0, 1))
 
     # =========================================================================
     # COMMISSION CALCULATION
@@ -1057,6 +1098,41 @@ class PaperTraderV3:
             spread = value * spread_pct
             slippage = value * slippage_pct
             return base + spread + slippage
+
+    def _calculate_dynamic_breakeven_pct(self, symbol: str, entry_price: float, shares: float) -> float:
+        """Calculate minimum profit % needed to breakeven after round-trip costs.
+
+        Dynamic breakeven is better than fixed 0.75% because:
+        - Low-volume stocks have higher spreads (need ~0.5-1%)
+        - Crypto has flat fees (need ~0.28%)
+        - Leveraged ETFs have wider spreads (need ~0.4-0.8%)
+
+        Args:
+            symbol: The symbol to calculate for
+            entry_price: Entry price per share
+            shares: Number of shares
+
+        Returns:
+            Minimum profit percentage to breakeven (e.g., 0.5 = 0.5%)
+        """
+        if shares <= 0 or entry_price <= 0:
+            return BREAKEVEN_PCT  # Fallback to default
+
+        position_value = shares * entry_price
+
+        # Calculate round-trip costs (entry + exit)
+        entry_cost = self._calculate_commission(shares, entry_price, symbol)
+        exit_cost = self._calculate_commission(shares, entry_price, symbol)  # Approximate
+        total_cost = entry_cost + exit_cost
+
+        # Minimum profit needed to cover costs
+        min_profit_pct = (total_cost / position_value) * 100
+
+        # Add a small buffer (20%) for safety
+        dynamic_breakeven = min_profit_pct * 1.2
+
+        # Floor at static breakeven, ceiling at 2% (don't wait too long)
+        return max(BREAKEVEN_PCT, min(dynamic_breakeven, 2.0))
 
     # =========================================================================
     # SYMBOL CLASSIFICATION
@@ -1327,6 +1403,11 @@ class PaperTraderV3:
         risk_reward = signal.get('risk_reward', 0)
         if risk_reward > 0 and risk_reward < MIN_RISK_REWARD:
             return False, f"Poor R:R ({risk_reward:.2f} < {MIN_RISK_REWARD})"
+
+        # Efficiency Ratio filter (Perry Kaufman: skip choppy markets)
+        efficiency_ratio = signal.get('efficiency_ratio', 0.5)
+        if efficiency_ratio < MIN_EFFICIENCY_RATIO:
+            return False, f"Choppy market (ER={efficiency_ratio:.2f} < {MIN_EFFICIENCY_RATIO})"
 
         # Already have position
         if symbol in portfolio.positions:
@@ -2147,8 +2228,13 @@ class PaperTraderV3:
         atr_mult = get_adaptive_atr_multiplier(position.symbol, base_mult)
 
         # Move to breakeven if profit > threshold (with epsilon tolerance to avoid toggling)
+        # Dynamic breakeven: calculate based on actual costs per symbol
+        dynamic_breakeven_pct = self._calculate_dynamic_breakeven_pct(
+            position.symbol, position.entry_price, position.shares
+        )
+
         # Breakeven price covers entry + estimated exit commissions
-        if pnl_pct >= (BREAKEVEN_PCT - FLOAT_EPSILON) and not position.at_breakeven:
+        if pnl_pct >= (dynamic_breakeven_pct - FLOAT_EPSILON) and not position.at_breakeven:
             # Calculate true breakeven price that covers round-trip commissions
             exit_commission_estimate = position.entry_commission  # Approximate
             total_commissions = position.entry_commission + exit_commission_estimate
@@ -2345,6 +2431,9 @@ class PaperTraderV3:
                     # Calculate ATR
                     atr = self._calculate_atr(df)
 
+                    # Calculate Efficiency Ratio (Perry Kaufman)
+                    efficiency_ratio = self._calculate_efficiency_ratio(df)
+
                     signals.append({
                         'symbol': symbol,
                         'score': signal.score,
@@ -2356,6 +2445,7 @@ class PaperTraderV3:
                         'risk_reward': signal.risk_reward,
                         'shares': shares,
                         'atr': atr,
+                        'efficiency_ratio': efficiency_ratio,  # Perry Kaufman ER
                         'timeframe': timeframe,
                         'vix_adjustment': vix_adjustment,  # Include for logging/debugging
                     })

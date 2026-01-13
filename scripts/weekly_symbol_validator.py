@@ -3,6 +3,7 @@
 Weekly Symbol Validator
 =======================
 Validates symbols from all 5 watchlist candidate files and updates the validated_watchlist.json.
+Now includes per-portfolio validation for all 5 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER).
 
 Usage:
     python scripts/weekly_symbol_validator.py                    # Validate new symbols only
@@ -15,6 +16,16 @@ Usage:
     python scripts/weekly_symbol_validator.py --dry-run          # Don't update files
     python scripts/weekly_symbol_validator.py --notify           # Send Telegram report
     python scripts/weekly_symbol_validator.py --workers 4        # Parallel validation
+    python scripts/weekly_symbol_validator.py --summary          # Show per-portfolio summary
+    python scripts/weekly_symbol_validator.py --portfolio SMART  # Filter results for specific portfolio
+
+Per-Portfolio Validation:
+    Each symbol is validated against all 5 portfolios with their specific entry criteria:
+    - AGGRESSIVE: EXCELLENT only, score > 35
+    - CONSERVATIVE: EXCELLENT/GOOD, score > 40, no quantum stocks
+    - HYBRID: Stocks use CARVER rules, Crypto uses SMART rules
+    - SMART: CONSERVATIVE + momentum (2 bars) + volume (1.3x)
+    - CARVER: Same as CONSERVATIVE (different position sizing)
 
 Scheduled Execution (Windows Task Scheduler):
     schtasks /create /tn "TradingBot-WeeklyValidation" /tr "python scripts/weekly_symbol_validator.py --notify" /sc weekly /d SUN /st 02:00
@@ -53,9 +64,28 @@ VALIDATED_WATCHLIST = PROJECT_ROOT / 'data' / 'validated_watchlist.json'
 
 # Validation thresholds
 MIN_PROFIT_FACTOR = 1.0
-MIN_WIN_RATE = 45.0
+MIN_WIN_RATE = 35.0  # Lowered from 45% - momentum strategies often have low WR but high PF
 MIN_TRADES = 10
 MAX_DRAWDOWN = 25.0
+
+# Portfolio names for per-portfolio validation
+PORTFOLIOS = ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+
+# Quantum stocks excluded from CONSERVATIVE/SMART/CARVER/HYBRID
+QUANTUM_STOCKS = ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']
+
+# Portfolio-specific thresholds (from paper_trader_v3.py)
+PORTFOLIO_THRESHOLDS = {
+    'AGGRESSIVE': {'quality': ['EXCELLENT'], 'min_score': 35},
+    'CONSERVATIVE': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
+    'HYBRID': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},  # Delegates to CARVER/SMART
+    'SMART': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
+    'CARVER': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
+}
+
+# SMART portfolio A2/A3 filter settings
+SMART_MOMENTUM_BARS = 2  # A2: Consecutive bars in same direction
+SMART_VOLUME_MULTIPLIER = 1.3  # A3: Current volume > 1.3x average
 
 # Market configurations
 MARKET_CONFIG = {
@@ -83,6 +113,20 @@ class ValidationResult:
     max_drawdown: float = 0.0
     error: Optional[str] = None
     validation_date: str = field(default_factory=lambda: datetime.now().isoformat())
+    # Per-portfolio validation results
+    portfolio_results: Dict[str, 'PortfolioValidationResult'] = field(default_factory=dict)
+
+@dataclass
+class PortfolioValidationResult:
+    """Result of validation for a specific portfolio."""
+    portfolio: str
+    passed: bool
+    win_rate: float = 0.0
+    profit_factor: float = 0.0
+    trades: int = 0
+    max_drawdown: float = 0.0
+    reason: Optional[str] = None  # Why it failed (if failed)
+
 
 @dataclass
 class ValidationReport:
@@ -226,6 +270,93 @@ def fetch_data(symbol: str, interval: str, months: int = 6) -> Optional[pd.DataF
         print(f"    [Error] Fetching {symbol}: {e}")
         return None
 
+
+def check_portfolio_entry_criteria(
+    signal_quality: str,
+    signal_score: float,
+    symbol: str,
+    portfolio: str,
+    df: Optional[pd.DataFrame] = None
+) -> Tuple[bool, str]:
+    """
+    Check if a signal passes entry criteria for a specific portfolio.
+    Replicates the logic from paper_trader_v3.py _can_enter_* functions.
+
+    Args:
+        signal_quality: Signal quality (EXCELLENT, GOOD, FAIR, POOR)
+        signal_score: Signal score (-100 to +100)
+        symbol: Trading symbol
+        portfolio: Portfolio name (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
+        df: DataFrame with price/volume data (needed for SMART momentum/volume)
+
+    Returns:
+        Tuple of (passed, reason)
+    """
+    is_crypto = symbol.endswith('-USD')
+    abs_score = abs(signal_score)
+    thresholds = PORTFOLIO_THRESHOLDS.get(portfolio, PORTFOLIO_THRESHOLDS['CONSERVATIVE'])
+
+    # AGGRESSIVE: EXCELLENT only, score > 35
+    if portfolio == 'AGGRESSIVE':
+        if signal_quality not in thresholds['quality']:
+            return False, f"Quality {signal_quality} not in {thresholds['quality']}"
+        if abs_score <= thresholds['min_score']:
+            return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
+        return True, "OK"
+
+    # CONSERVATIVE / CARVER: EXCELLENT/GOOD, score > 40, + quantum exclusion
+    if portfolio in ['CONSERVATIVE', 'CARVER']:
+        if signal_quality not in thresholds['quality']:
+            return False, f"Quality {signal_quality} not in {thresholds['quality']}"
+        if abs_score <= thresholds['min_score']:
+            return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
+        # Quantum exclusion (stocks only)
+        if symbol in QUANTUM_STOCKS:
+            return False, "Quantum stock excluded"
+        return True, "OK"
+
+    # SMART: CONSERVATIVE filters + A2 momentum + A3 volume
+    if portfolio == 'SMART':
+        # First check CONSERVATIVE criteria
+        if signal_quality not in thresholds['quality']:
+            return False, f"Quality {signal_quality} not in {thresholds['quality']}"
+        if abs_score <= thresholds['min_score']:
+            return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
+        if symbol in QUANTUM_STOCKS:
+            return False, "Quantum stock excluded"
+
+        # A2: Momentum confirmation (2 consecutive bars)
+        if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
+            closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+            direction = 'long' if signal_score > 0 else 'short'
+            if direction == 'long':
+                momentum_ok = all(closes[i] > closes[i - 1] for i in range(1, len(closes)))
+            else:
+                momentum_ok = all(closes[i] < closes[i - 1] for i in range(1, len(closes)))
+            if not momentum_ok:
+                return False, f"No {SMART_MOMENTUM_BARS}-bar momentum"
+
+        # A3: Volume filter (1.3x average)
+        if df is not None and len(df) >= 21:
+            avg_volume = df['volume'].iloc[-21:-1].mean()
+            current_volume = df['volume'].iloc[-1]
+            if avg_volume > 0:
+                volume_ratio = current_volume / avg_volume
+                if volume_ratio < SMART_VOLUME_MULTIPLIER:
+                    return False, f"Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+
+        return True, "OK"
+
+    # HYBRID: Stocks use CARVER criteria, Crypto uses SMART criteria
+    if portfolio == 'HYBRID':
+        if is_crypto:
+            return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, 'SMART', df)
+        else:
+            return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, 'CARVER', df)
+
+    return False, f"Unknown portfolio: {portfolio}"
+
+
 def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, int, float]:
     """
     Run a simple backtest using the unified scorer.
@@ -313,8 +444,303 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, in
 
     return win_rate, profit_factor, len(trades), max_dd
 
+
+def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
+    """Calculate Average True Range."""
+    if len(df) < period + 1:
+        return 0.0
+
+    high = df['high'].values
+    low = df['low'].values
+    close = df['close'].values
+
+    tr_list = []
+    for i in range(1, len(df)):
+        tr = max(
+            high[i] - low[i],
+            abs(high[i] - close[i - 1]),
+            abs(low[i] - close[i - 1])
+        )
+        tr_list.append(tr)
+
+    if len(tr_list) < period:
+        return sum(tr_list) / len(tr_list) if tr_list else 0.0
+
+    return sum(tr_list[-period:]) / period
+
+
+def simulate_trade_with_stops(
+    df: pd.DataFrame,
+    entry_idx: int,
+    entry_price: float,
+    direction: str,
+    stop_loss: float,
+    target: float,
+    max_bars: int = 50
+) -> Tuple[float, int]:
+    """
+    Simulate a trade with stop loss, target, and trailing stop.
+
+    Returns:
+        Tuple of (pnl_pct, exit_idx)
+    """
+    is_long = direction == 'long'
+    current_stop = stop_loss
+    breakeven_triggered = False
+    breakeven_threshold = 0.0075  # 0.75% profit triggers breakeven
+
+    for j in range(entry_idx + 1, min(entry_idx + max_bars, len(df))):
+        bar = df.iloc[j]
+        high = bar['high']
+        low = bar['low']
+        close = bar['close']
+
+        if is_long:
+            # Check stop loss hit (use low)
+            if low <= current_stop:
+                exit_price = current_stop
+                pnl_pct = (exit_price - entry_price) / entry_price * 100
+                return pnl_pct, j
+
+            # Check target hit (use high)
+            if high >= target:
+                exit_price = target
+                pnl_pct = (exit_price - entry_price) / entry_price * 100
+                return pnl_pct, j
+
+            # Check breakeven (move stop to entry after +0.75%)
+            current_profit = (close - entry_price) / entry_price
+            if not breakeven_triggered and current_profit >= breakeven_threshold:
+                current_stop = entry_price * 1.001  # Slightly above entry to cover fees
+                breakeven_triggered = True
+
+        else:  # SHORT
+            # Check stop loss hit (use high)
+            if high >= current_stop:
+                exit_price = current_stop
+                pnl_pct = (entry_price - exit_price) / entry_price * 100
+                return pnl_pct, j
+
+            # Check target hit (use low)
+            if low <= target:
+                exit_price = target
+                pnl_pct = (entry_price - exit_price) / entry_price * 100
+                return pnl_pct, j
+
+            # Check breakeven
+            current_profit = (entry_price - close) / entry_price
+            if not breakeven_triggered and current_profit >= breakeven_threshold:
+                current_stop = entry_price * 0.999  # Slightly below entry
+                breakeven_triggered = True
+
+    # Max bars reached, exit at close
+    exit_price = df.iloc[min(entry_idx + max_bars - 1, len(df) - 1)]['close']
+    if is_long:
+        pnl_pct = (exit_price - entry_price) / entry_price * 100
+    else:
+        pnl_pct = (entry_price - exit_price) / entry_price * 100
+
+    return pnl_pct, min(entry_idx + max_bars - 1, len(df) - 1)
+
+
+def run_portfolio_backtest(
+    df: pd.DataFrame,
+    symbol: str,
+    portfolio: str
+) -> PortfolioValidationResult:
+    """
+    Run backtest for a specific portfolio with REALISTIC stop loss and targets.
+
+    Uses ATR-based stops like paper_trader_v3:
+    - Stop Loss: 2x ATR
+    - Target: 3x ATR
+    - Breakeven at +0.75% profit
+
+    Args:
+        df: Historical price data
+        symbol: Trading symbol
+        portfolio: Portfolio name (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
+
+    Returns:
+        PortfolioValidationResult with metrics for this portfolio
+    """
+    try:
+        from src.signals.unified_scorer import UnifiedSignalScorer
+        scorer = UnifiedSignalScorer()
+    except ImportError:
+        return PortfolioValidationResult(
+            portfolio=portfolio,
+            passed=False,
+            reason="Cannot import UnifiedSignalScorer"
+        )
+
+    trades = []
+    equity_curve = [10000.0]
+    peak = 10000.0
+    max_dd = 0.0
+    rejection_reasons = {}
+    in_trade = False
+    trade_exit_idx = 0
+
+    # ATR multipliers (same as paper_trader_v3)
+    is_crypto = symbol.endswith('-USD')
+    stop_atr_mult = 2.0
+    target_atr_mult = 3.0
+
+    min_bars = 50
+    if len(df) < min_bars:
+        return PortfolioValidationResult(
+            portfolio=portfolio,
+            passed=False,
+            reason=f"Insufficient data ({len(df)} bars)"
+        )
+
+    # Check more frequently for realistic simulation
+    step = max(1, len(df) // 200)
+
+    for i in range(min_bars, len(df) - 10, step):
+        # Skip if we're still in a trade from previous signal
+        if in_trade and i < trade_exit_idx:
+            continue
+        in_trade = False
+
+        hist = df.iloc[:i]
+
+        try:
+            signal = scorer.generate_signal(hist, symbol)
+        except Exception:
+            continue
+
+        if signal is None:
+            continue
+
+        # Apply portfolio-specific entry criteria
+        can_enter, reason = check_portfolio_entry_criteria(
+            signal_quality=signal.entry_quality,
+            signal_score=signal.score,
+            symbol=symbol,
+            portfolio=portfolio,
+            df=hist
+        )
+
+        if not can_enter:
+            rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
+            continue
+
+        # Calculate ATR for stop/target
+        atr = calculate_atr(hist)
+        if atr <= 0:
+            continue
+
+        entry_price = df.iloc[i]['close']
+
+        # Determine direction
+        if 'LONG' in signal.direction:
+            direction = 'long'
+            stop_loss = entry_price - (atr * stop_atr_mult)
+            target = entry_price + (atr * target_atr_mult)
+        elif 'SHORT' in signal.direction:
+            direction = 'short'
+            stop_loss = entry_price + (atr * stop_atr_mult)
+            target = entry_price - (atr * target_atr_mult)
+        else:
+            continue
+
+        # Simulate trade with realistic exits
+        pnl_pct, exit_idx = simulate_trade_with_stops(
+            df=df,
+            entry_idx=i,
+            entry_price=entry_price,
+            direction=direction,
+            stop_loss=stop_loss,
+            target=target,
+            max_bars=50  # ~8 days for 4h, ~4 hours for 5m
+        )
+
+        # Apply realistic costs (~0.3% round trip)
+        pnl_pct -= 0.3
+
+        trades.append(pnl_pct)
+        in_trade = True
+        trade_exit_idx = exit_idx
+
+        # Update equity curve
+        new_equity = equity_curve[-1] * (1 + pnl_pct / 100)
+        equity_curve.append(new_equity)
+
+        # Track drawdown
+        if new_equity > peak:
+            peak = new_equity
+        dd = (peak - new_equity) / peak * 100
+        if dd > max_dd:
+            max_dd = dd
+
+    # Calculate metrics
+    if len(trades) < MIN_TRADES:
+        top_rejection = max(rejection_reasons.items(), key=lambda x: x[1])[0] if rejection_reasons else "No signals"
+        return PortfolioValidationResult(
+            portfolio=portfolio,
+            passed=False,
+            trades=len(trades),
+            max_drawdown=max_dd,
+            reason=f"Not enough trades ({len(trades)} < {MIN_TRADES}). Top rejection: {top_rejection}"
+        )
+
+    wins = [t for t in trades if t > 0]
+    losses = [t for t in trades if t < 0]
+
+    win_rate = len(wins) / len(trades) * 100 if trades else 0
+    gross_profit = sum(wins) if wins else 0
+    gross_loss = abs(sum(losses)) if losses else 0.001
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else 999.99
+
+    # Check if passes thresholds
+    passed = (
+        profit_factor >= MIN_PROFIT_FACTOR and
+        win_rate >= MIN_WIN_RATE and
+        max_dd <= MAX_DRAWDOWN
+    )
+
+    reason = None
+    if not passed:
+        reasons = []
+        if profit_factor < MIN_PROFIT_FACTOR:
+            reasons.append(f"PF {profit_factor:.2f} < {MIN_PROFIT_FACTOR}")
+        if win_rate < MIN_WIN_RATE:
+            reasons.append(f"WR {win_rate:.1f}% < {MIN_WIN_RATE}%")
+        if max_dd > MAX_DRAWDOWN:
+            reasons.append(f"DD {max_dd:.1f}% > {MAX_DRAWDOWN}%")
+        reason = ", ".join(reasons)
+
+    return PortfolioValidationResult(
+        portfolio=portfolio,
+        passed=passed,
+        win_rate=win_rate,
+        profit_factor=profit_factor,
+        trades=len(trades),
+        max_drawdown=max_dd,
+        reason=reason
+    )
+
+
+def validate_for_all_portfolios(
+    df: pd.DataFrame,
+    symbol: str
+) -> Dict[str, PortfolioValidationResult]:
+    """
+    Validate a symbol for all 5 portfolios.
+
+    Returns:
+        Dict mapping portfolio name to PortfolioValidationResult
+    """
+    results = {}
+    for portfolio in PORTFOLIOS:
+        results[portfolio] = run_portfolio_backtest(df, symbol, portfolio)
+    return results
+
+
 def validate_symbol(symbol: str, market: str) -> ValidationResult:
-    """Validate a single symbol."""
+    """Validate a single symbol for all portfolios."""
     config = MARKET_CONFIG.get(market, MARKET_CONFIG['us'])
     interval = config['interval']
     months = config['months']
@@ -332,8 +758,18 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
             error=f"Insufficient data ({len(df) if df is not None else 0} bars)"
         )
 
-    # Run backtest
+    # Run simple backtest for overall metrics (backward compatibility)
     win_rate, profit_factor, trades, max_dd = run_simple_backtest(df, symbol)
+
+    # Run per-portfolio validation
+    portfolio_results = validate_for_all_portfolios(df, symbol)
+
+    # Print per-portfolio summary
+    passed_portfolios = [p for p, r in portfolio_results.items() if r.passed]
+    failed_portfolios = [p for p, r in portfolio_results.items() if not r.passed]
+    print(f"    Portfolios: {len(passed_portfolios)} passed, {len(failed_portfolios)} failed", flush=True)
+    if passed_portfolios:
+        print(f"      PASS: {', '.join(passed_portfolios)}", flush=True)
 
     if trades < MIN_TRADES:
         return ValidationResult(
@@ -345,10 +781,11 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
             profit_factor=profit_factor,
             trades=trades,
             max_drawdown=max_dd,
-            error=f"Not enough trades ({trades} < {MIN_TRADES})"
+            error=f"Not enough trades ({trades} < {MIN_TRADES})",
+            portfolio_results=portfolio_results
         )
 
-    # Check thresholds
+    # Check thresholds (overall - backward compatibility)
     passed = (
         profit_factor >= MIN_PROFIT_FACTOR and
         win_rate >= MIN_WIN_RATE and
@@ -375,7 +812,8 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
         profit_factor=profit_factor,
         trades=trades,
         max_drawdown=max_dd,
-        error=reason
+        error=reason,
+        portfolio_results=portfolio_results
     )
 
 def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResult]:
@@ -566,6 +1004,57 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
             if result.symbol not in watchlist[list_key]:
                 watchlist[list_key].append(result.symbol)
 
+    # THIRD: Update per-portfolio validation results
+    if 'per_portfolio' not in watchlist:
+        watchlist['per_portfolio'] = {p: {'passed': [], 'failed': [], 'details': {}} for p in PORTFOLIOS}
+
+    # Initialize portfolio structures if missing
+    for portfolio in PORTFOLIOS:
+        if portfolio not in watchlist['per_portfolio']:
+            watchlist['per_portfolio'][portfolio] = {'passed': [], 'failed': [], 'details': {}}
+
+    for result in results:
+        if not result.portfolio_results:
+            continue  # Skip results without portfolio data
+
+        for portfolio, port_result in result.portfolio_results.items():
+            port_data = watchlist['per_portfolio'][portfolio]
+
+            # Remove from both lists first (for revalidation)
+            if result.symbol in port_data['passed']:
+                port_data['passed'].remove(result.symbol)
+            if result.symbol in port_data['failed']:
+                port_data['failed'].remove(result.symbol)
+
+            # Add to appropriate list
+            if port_result.passed:
+                port_data['passed'].append(result.symbol)
+            else:
+                port_data['failed'].append(result.symbol)
+
+            # Store details
+            port_data['details'][result.symbol] = {
+                'passed': port_result.passed,
+                'win_rate': round(port_result.win_rate, 1),
+                'profit_factor': round(port_result.profit_factor, 2),
+                'trades': port_result.trades,
+                'max_drawdown': round(port_result.max_drawdown, 1),
+                'reason': port_result.reason,
+            }
+
+    # Calculate validation summary
+    watchlist['validation_summary'] = {
+        'last_updated': datetime.now().isoformat(),
+        'total_symbols': len({r.symbol for r in results}),
+        'by_portfolio': {}
+    }
+    for portfolio in PORTFOLIOS:
+        port_data = watchlist['per_portfolio'][portfolio]
+        watchlist['validation_summary']['by_portfolio'][portfolio] = {
+            'passed': len(port_data['passed']),
+            'failed': len(port_data['failed']),
+        }
+
     watchlist['last_updated'] = datetime.now().isoformat()
 
     try:
@@ -686,6 +1175,62 @@ async def send_telegram_notification(report: ValidationReport) -> bool:
 # MAIN
 # =============================================================================
 
+def print_portfolio_summary() -> None:
+    """Print current per-portfolio validation summary from watchlist."""
+    try:
+        with open(VALIDATED_WATCHLIST, 'r', encoding='utf-8') as f:
+            watchlist = json.load(f)
+    except Exception as e:
+        print(f"[Error] Reading watchlist: {e}")
+        return
+
+    print("\n" + "=" * 70)
+    print("PER-PORTFOLIO VALIDATION SUMMARY")
+    print("=" * 70)
+
+    if 'validation_summary' in watchlist:
+        summary = watchlist['validation_summary']
+        print(f"Last updated: {summary.get('last_updated', 'Unknown')}")
+        print(f"Total symbols: {summary.get('total_symbols', 'Unknown')}")
+        print()
+
+    if 'per_portfolio' not in watchlist:
+        print("[Info] No per-portfolio data available. Run validation first.")
+        return
+
+    # Table header
+    print(f"{'Portfolio':<14} {'Passed':>8} {'Failed':>8} {'Pass Rate':>10}")
+    print("-" * 42)
+
+    for portfolio in PORTFOLIOS:
+        if portfolio in watchlist['per_portfolio']:
+            data = watchlist['per_portfolio'][portfolio]
+            passed = len(data.get('passed', []))
+            failed = len(data.get('failed', []))
+            total = passed + failed
+            rate = f"{passed/total*100:.1f}%" if total > 0 else "N/A"
+            print(f"{portfolio:<14} {passed:>8} {failed:>8} {rate:>10}")
+
+    print("=" * 70)
+
+    # Show details for each portfolio
+    for portfolio in PORTFOLIOS:
+        if portfolio in watchlist['per_portfolio']:
+            data = watchlist['per_portfolio'][portfolio]
+            passed = data.get('passed', [])
+            failed = data.get('failed', [])
+
+            print(f"\n[{portfolio}]")
+            if passed:
+                print(f"  Passed ({len(passed)}): {', '.join(passed[:10])}")
+                if len(passed) > 10:
+                    print(f"         ... and {len(passed) - 10} more")
+            if failed:
+                print(f"  Failed ({len(failed)}): {', '.join(failed[:5])}")
+                if len(failed) > 5:
+                    print(f"         ... and {len(failed) - 5} more")
+
+
 def main():
     parser = argparse.ArgumentParser(description='Weekly Symbol Validator')
     parser.add_argument('--revalidate-all', action='store_true',
@@ -698,8 +1243,17 @@ def main():
                         help='Send Telegram notification')
     parser.add_argument('--workers', type=int, default=1,
                         help='Number of parallel workers (default: 1)')
+    parser.add_argument('--summary', action='store_true',
+                        help='Show per-portfolio validation summary and exit')
+    parser.add_argument('--portfolio', type=str, choices=PORTFOLIOS,
+                        help='Show results for specific portfolio only')
 
     args = parser.parse_args()
+
+    # Handle --summary flag
+    if args.summary:
+        print_portfolio_summary()
+        return
 
     print("=" * 60)
     print("WEEKLY SYMBOL VALIDATOR")

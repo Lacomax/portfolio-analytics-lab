@@ -31,6 +31,8 @@ entry:
     min_score: 40
   # Common filter for all portfolios (Carver: R:R should be >= 1.5 for momentum)
   min_risk_reward: 1.5        # Minimum Risk:Reward ratio to enter trade
+  # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
+  min_efficiency_ratio: 0.15  # Skip entry if ER < 0.15 (choppy market)
 
 # =============================================================================
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
@@ -80,6 +82,58 @@ sector_limits:
   max_per_sector: 2         # Maximum positions per sector
   max_quantum: 2            # Maximum quantum stocks (high correlation)
   max_leveraged: 1          # Maximum leveraged ETFs
+
+# =============================================================================
+# SECTOR REGIME PROXY (CRITICAL: Use sector-specific proxies, not SPY for all)
+# =============================================================================
+# Each asset class follows its own market, not SPY
+# This is critical for regime filtering accuracy
+sector_regime_proxy:
+  # Quantum Computing -> Semiconductors (SOXX or SMH)
+  IONQ: SOXX
+  QUBT: SOXX
+  RGTI: SOXX
+  ARQQ: SOXX
+  QBTS: SOXX
+
+  # Crypto-stocks -> Bitcoin (BTC-USD)
+  MSTR: BTC-USD
+  COIN: BTC-USD
+  RIOT: BTC-USD
+  MARA: BTC-USD
+
+  # Biotech -> XBI (Biotech ETF)
+  LABU: XBI
+  LABD: XBI
+
+  # Gold miners -> GLD (Gold ETF, inverse correlation)
+  JDST: GLD
+  DUST: GLD
+
+  # Semiconductors -> SOXX
+  SOXL: SOXX
+  SOXS: SOXX
+  AMD: SOXX
+  NVDA: SOXX
+
+  # Small caps -> IWM
+  TZA: IWM
+
+  # Tech -> QQQ
+  TQQQ: QQQ
+  SQQQ: QQQ
+
+  # Volatility -> VIX (special handling)
+  UVXY: "^VIX"
+
+  # Energy -> XLE
+  BOIL: XLE
+
+  # Financials -> XLF
+  HOOD: XLF
+
+  # Default for everything else
+  default: SPY
 
 # =============================================================================
 # RISK MANAGEMENT - CIRCUIT BREAKERS (B4, B5)
@@ -246,3 +300,33 @@ market_hours:
   avoid_lunch_start: "12:00"
   avoid_lunch_end: "13:00"
   friday_early_close: "14:00"   # Close early on Fridays
+
+# =============================================================================
+# DATA SOURCE CONFIGURATION
+# =============================================================================
+# Priority: IBKR (real-time) -> Yahoo (delayed)
+# IBKR requires TWS or IB Gateway running with API enabled
+data_source:
+  # Primary source: 'ibkr' for real-time, 'yahoo' for free delayed, 'auto' for smart selection
+  primary: "auto"
+
+  # IBKR Connection Settings (for TWS or IB Gateway)
+  ibkr:
+    host: "127.0.0.1"
+    port: 4002              # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper, 4001=Gateway Live
+    client_id: 1            # Unique client ID (1-32)
+    timeout: 30             # Connection timeout in seconds
+    auto_reconnect: true    # Auto-reconnect on disconnect
+    max_reconnect_attempts: 5
+    readonly: false         # Set true to disable order placement
+
+  # Fallback settings
+  fallback:
+    enabled: true           # If primary fails, fallback to Yahoo
+    log_fallback: true      # Log when falling back to Yahoo
+
+  # Rate limiting (protects against API bans)
+  rate_limit:
+    yahoo_max_per_minute: 30      # Max Yahoo API calls per minute
+    ibkr_max_per_second: 50       # Max IBKR requests per second (API limit)
+    backoff_base_seconds: 1       # Exponential backoff base (1, 2, 4, 8, 16...)

@@ -41,6 +41,8 @@ python scripts/weekly_symbol_validator.py --revalidate-all  # Re-validate all sy
 python scripts/weekly_symbol_validator.py --market crypto   # Only crypto symbols
 python scripts/weekly_symbol_validator.py --dry-run    # Preview without updating files
 python scripts/weekly_symbol_validator.py --notify     # Send Telegram report
+python scripts/weekly_symbol_validator.py --summary    # Show per-portfolio validation summary
+python scripts/weekly_symbol_validator.py --portfolio SMART  # Filter results for specific portfolio
 
 # SCANNING & ANALYSIS
 python cli/scan.py simple                      # Quick signal scan
@@ -350,6 +352,39 @@ Uses multiple indicators:
 - VIX levels
 - 20-day price momentum
 
+### Data Source (IBKR + Yahoo)
+Two data sources with automatic fallback:
+
+| Source | Delay | Cost | Best For |
+|--------|-------|------|----------|
+| **IBKR** | Real-time | ~$10/month | Scalping US stocks |
+| **Yahoo** | 15 min (stocks), Real-time (crypto) | Free | Swing trading, crypto |
+
+Configuration in `config.yaml`:
+```yaml
+data_source:
+  primary: "auto"   # 'ibkr', 'yahoo', or 'auto'
+  ibkr:
+    host: "127.0.0.1"
+    port: 7497      # 7497=TWS Paper, 7496=TWS Live
+    client_id: 1
+  fallback:
+    enabled: true   # If IBKR fails, use Yahoo
+  rate_limit:
+    yahoo_max_per_minute: 30
+```
+
+### Perry Kaufman Efficiency Ratio
+Filters choppy markets where momentum signals are unreliable:
+
+| ER Value | Market Type | Action |
+|----------|-------------|--------|
+| < 0.15 | Choppy | SKIP entry |
+| 0.15 - 0.30 | Moderate trend | Enter with reduced size |
+| > 0.30 | Strong trend | Full momentum trading |
+
+Formula: `ER = |Total Price Change| / Sum(|Daily Changes|)`
+
 ### Position Sizing
 - 20% max per position
 - Adjusted by volatility regime
@@ -445,8 +480,102 @@ Parametric backtests validated the following optimizations:
 | **Europe** | **68-72%** | **1.5-1.6%** | **8.6-549** |
 - **Recommendation**: Prioritize Europe with +1 position slot (implemented)
 
+## Data Sources (IBKR + Yahoo)
+
+The bot uses a **HybridFetcher** (`src/market_data/hybrid_fetcher.py`) that automatically selects the best data source:
+
+### Priority Order
+1. **IBKR** (Interactive Brokers) - Real-time data, requires TWS/Gateway running
+2. **Yahoo Finance** - Free fallback, 15-min delay for stocks (crypto is real-time)
+
+### IBKR Configuration
+
+```yaml
+# config.yaml
+data_source:
+  primary: "auto"           # auto, ibkr, or yahoo
+  ibkr:
+    host: "127.0.0.1"
+    port: 4002              # 4002=Gateway Paper, 4001=Gateway Live, 7497=TWS Paper, 7496=TWS Live
+    client_id: 1            # 1-32, must be unique per connection
+    timeout: 30
+```
+
+### Symbol Mapping (Yahoo → IBKR)
+
+The HybridFetcher automatically converts Yahoo symbols to IBKR format:
+
+| Yahoo Symbol | IBKR Symbol | Exchange | Notes |
+|--------------|-------------|----------|-------|
+| `AAPL` | `AAPL` | SMART | US stocks work directly |
+| `BP.L` | `BP.` | LSE | Some LSE symbols need trailing period |
+| `BA.L` | `BA.` | LSE | BAE Systems needs period |
+| `HSBA.L` | `HSBA` | LSE | Most LSE symbols work without period |
+| `TEF.MC` | `TEF` | SMART | Madrid routed via SMART |
+| `ENEL.MI` | `ENEL` | SMART | Milan routed via SMART |
+| `9984.T` | `9984` | TSEJ | Tokyo (needs TSEJ subscription) |
+| `D05.SI` | `D05` | SGX | Singapore |
+| `1810.HK` | `1810` | SEHK | Hong Kong |
+| `BTC-USD` | `BTC` | PAXOS | Original cryptos |
+| `DOGE-USD` | `DOGE` | ZEROHASH | New cryptos (Mar 2025) |
+| `SOL-USD` | `SOL` | ZEROHASH | Available on both PAXOS and ZEROHASH |
+
+### LSE Symbols Requiring Period Suffix
+
+These London Stock Exchange symbols need a trailing `.` in IBKR:
+- `BP`, `BA`, `RR`, `NG`, `VOD`, `BT`
+
+### Crypto Exchanges in IBKR
+
+| Exchange | Cryptos | Subscription |
+|----------|---------|--------------|
+| **PAXOS** | BTC, ETH, LTC, BCH | ~$1/month |
+| **ZEROHASH** | DOGE, SOL, ADA, XRP, AVAX, LINK, SUI | ~$1/month |
+
+**Note**: SOL and LINK are available on both exchanges.
+
+### Market Data Subscriptions Required
+
+| Market | Subscription | Cost |
+|--------|--------------|------|
+| US Stocks | US Securities Snapshot Bundle | ~$10/month |
+| UK (LSE) | LSE Level 1 | ~£4/month |
+| Europe (SMART) | Usually included | - |
+| Japan (TSEJ) | Tokyo Stock Exchange | ~$5/month |
+| Singapore (SGX) | SGX Level 1 | ~$2/month |
+| Hong Kong (SEHK) | SEHK Level 1 | ~$5/month |
+| Crypto PAXOS | Paxos Crypto | ~$1/month |
+| Crypto ZEROHASH | Zero Hash Crypto | ~$1/month |
+
+### Fallback Behavior
+
+If IBKR fails for any symbol (no subscription, wrong mapping, connection lost):
+1. Logs warning: `"IBKR failed for {symbol}, falling back to Yahoo"`
+2. Fetches from Yahoo Finance automatically
+3. Trading continues without interruption
+
+### Testing IBKR Connection
+
+```bash
+# Test if IBKR is available
+python -c "
+from src.market_data.hybrid_fetcher import HybridFetcher
+f = HybridFetcher()
+print(f'IBKR available: {f.is_ibkr_available()}')
+print(f'Sources: {f.sources_available}')
+"
+```
+
 ## Recent Updates
 
+- **2026-01-13**: **IBKR Full Integration** - Complete HybridFetcher with IBKR primary + Yahoo fallback. Symbol mapping for LSE (BP., BA.), crypto exchanges (PAXOS vs ZEROHASH), Asian markets (TSEJ, SGX, SEHK, NSE). Port 4002 for IB Gateway Paper. See "Data Sources" section above.
+- **2026-01-13**: **ZEROHASH Crypto Support** - DOGE, SOL, ADA, XRP, AVAX, LINK, SUI now routed to ZEROHASH exchange (added by IBKR March-April 2025). BTC, ETH, LTC, BCH remain on PAXOS.
+- **2026-01-13**: **Dynamic Breakeven** - Per-symbol breakeven calculation based on actual round-trip costs instead of fixed 0.75%. Crypto ~0.34%, stocks vary by position size.
+- **2026-01-13**: **Sector Proxy Config** - Full sector→proxy mapping in config.yaml (IONQ→SOXX, MSTR→BTC-USD, etc.) with Python fallback in sector_mapping.py.
+- **2026-01-13**: **Unit Tests** - Added 28 tests covering Kelly fraction, Efficiency Ratio, dynamic breakeven, trailing stops, correlation filter, sector proxy, commissions.
+- **2026-01-13**: **Efficiency Ratio filter (Perry Kaufman)** - Rejects entries in choppy markets (ER < 0.15). ER measures price efficiency vs noise. Config: `entry.min_efficiency_ratio`.
+- **2026-01-13**: **Rate limiting for Yahoo Finance** - Exponential backoff with configurable max calls per minute (default 30). Prevents API bans during heavy scanning.
+- **2026-01-13**: **Per-portfolio symbol validation** - Weekly validator now validates each symbol for ALL 5 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER) with portfolio-specific criteria. New flags: `--summary` (show per-portfolio results), `--portfolio SMART` (filter by portfolio). Results stored in `validated_watchlist.json` under `per_portfolio` section.
 - **2026-01-13**: **`/calendar` improved** - FILTROS ACTIVOS compact format (`en 24m (16:00) open voltlty`), PROXIMO TRADING countdown first, CPI/NFP times in Munich timezone
 - **2026-01-13**: **Cooling notification** - Telegram notifies when B2 cooling period activates (3 consecutive losses = 2h pause)
 - **2026-01-13**: **B5 Risk:Reward filter** - Rejects trades with R:R < 1.5 (per Carver's momentum rules). Fixes issue where low-volatility stocks (like D05.SI) had tiny targets (0.72%) but large stops (5%)

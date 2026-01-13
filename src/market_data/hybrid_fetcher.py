@@ -2,25 +2,29 @@
 """
 Hybrid Market Data Fetcher
 ==========================
-Fetches market data from multiple sources:
+Fetches market data from multiple sources with automatic fallback:
 - IBKR: Real-time data (requires TWS/Gateway)
 - Yahoo: Free delayed data (15-min delay for stocks)
 
 For scalping, use IBKR. For swing trading, Yahoo is fine.
 
 Usage:
-    # Auto-select best source
+    from src.market_data.hybrid_fetcher import HybridFetcher
+
+    # Auto-select best source (uses config.yaml settings)
     fetcher = HybridFetcher()
 
     # Force IBKR
     fetcher = HybridFetcher(source='ibkr')
 
     # Get data
-    df = fetcher.fetch('AAPL', interval='1m', period='1d')
+    df = fetcher.fetch('AAPL', interval='5m', period='1d')
 """
 
-from typing import Optional, Dict, Any, List
-from datetime import datetime, timedelta
+import time
+from functools import wraps
+from typing import Optional, Dict, List, Callable
+from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum
 import pandas as pd
@@ -46,9 +50,60 @@ class DataSourceInfo:
     available: bool
 
 
+class RateLimiter:
+    """Rate limiter with exponential backoff."""
+
+    def __init__(self, max_per_minute: int = 30, backoff_base: float = 1.0):
+        self.max_per_minute = max_per_minute
+        self.min_interval = 60.0 / max_per_minute
+        self.backoff_base = backoff_base
+        self.last_call = 0.0
+        self.consecutive_errors = 0
+
+    def wait_if_needed(self):
+        """Wait if necessary to respect rate limit."""
+        now = time.time()
+        elapsed = now - self.last_call
+        if elapsed < self.min_interval:
+            wait_time = self.min_interval - elapsed
+            time.sleep(wait_time)
+        self.last_call = time.time()
+
+    def backoff_wait(self):
+        """Wait with exponential backoff after error."""
+        self.consecutive_errors += 1
+        wait_time = self.backoff_base * (2 ** min(self.consecutive_errors, 5))  # Max 32 seconds
+        logger.warning(f"Rate limit backoff: waiting {wait_time:.1f}s (attempt {self.consecutive_errors})")
+        time.sleep(wait_time)
+
+    def reset_errors(self):
+        """Reset error counter after successful call."""
+        self.consecutive_errors = 0
+
+
+def rate_limited(limiter: RateLimiter):
+    """Decorator to apply rate limiting to a function."""
+    def decorator(func: Callable):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            limiter.wait_if_needed()
+            try:
+                result = func(*args, **kwargs)
+                limiter.reset_errors()
+                return result
+            except Exception as e:
+                limiter.backoff_wait()
+                raise
+        return wrapper
+    return decorator
+
+
 class HybridFetcher:
     """
     Hybrid market data fetcher supporting multiple sources.
+
+    Uses configuration from config.yaml for IBKR settings and rate limits.
+    Automatically falls back to Yahoo if IBKR is unavailable.
 
     Sources:
         YAHOO: Free, 15-minute delay for stocks, real-time for crypto
@@ -57,20 +112,62 @@ class HybridFetcher:
 
     def __init__(
         self,
-        source: str = 'auto',
-        ibkr_host: str = '127.0.0.1',
-        ibkr_port: int = 7497,
-        ibkr_client_id: int = 1
+        source: str = None,  # None = use config
+        use_config: bool = True
     ):
-        self.source = DataSource(source)
-        self.ibkr_config = {
-            'host': ibkr_host,
-            'port': ibkr_port,
-            'client_id': ibkr_client_id
-        }
+        """
+        Initialize the hybrid fetcher.
+
+        Args:
+            source: Override source ('ibkr', 'yahoo', 'auto'). If None, uses config.
+            use_config: If True, loads settings from config.yaml
+        """
+        # Load config
+        self.ibkr_config = {}
+        self.fallback_enabled = True
+        self.fallback_log = True
+        self.yahoo_limiter = RateLimiter(max_per_minute=30, backoff_base=1.0)
+
+        if use_config:
+            try:
+                from src.config import get_config
+                cfg = get_config()
+                ds_cfg = cfg.data_source
+
+                self.ibkr_config = {
+                    'host': ds_cfg.ibkr.host,
+                    'port': ds_cfg.ibkr.port,
+                    'client_id': ds_cfg.ibkr.client_id,
+                    'timeout': ds_cfg.ibkr.timeout,
+                    'auto_reconnect': ds_cfg.ibkr.auto_reconnect,
+                    'max_reconnect_attempts': ds_cfg.ibkr.max_reconnect_attempts,
+                    'readonly': ds_cfg.ibkr.readonly
+                }
+                self.fallback_enabled = ds_cfg.fallback_enabled
+                self.fallback_log = ds_cfg.fallback_log
+                self.yahoo_limiter = RateLimiter(
+                    max_per_minute=ds_cfg.rate_limit.yahoo_max_per_minute,
+                    backoff_base=ds_cfg.rate_limit.backoff_base_seconds
+                )
+
+                # Use source from config if not overridden
+                if source is None:
+                    source = ds_cfg.primary
+
+            except Exception as e:
+                logger.warning(f"Could not load config, using defaults: {e}")
+                source = source or 'auto'
+
+        self.source = DataSource(source or 'auto')
 
         # Check available sources
         self._check_sources()
+
+        # Track IBKR connection state
+        self._ibkr_connector = None
+        self._ibkr_connected = False
+        self._ibkr_last_check = 0
+        self._ibkr_check_interval = 60  # Retry IBKR every 60 seconds if failed
 
     def _check_sources(self):
         """Check which data sources are available."""
@@ -82,15 +179,19 @@ class HybridFetcher:
             self.sources_available['yahoo'] = True
         except ImportError:
             self.sources_available['yahoo'] = False
+            logger.warning("yfinance not installed - Yahoo data unavailable")
 
         # Check IBKR
         try:
-            from ibkr.connector import IBKRConnector
-            self.sources_available['ibkr'] = True
+            from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
+            self.sources_available['ibkr'] = IB_ASYNC_AVAILABLE
+            if not IB_ASYNC_AVAILABLE:
+                logger.info("ib-async not installed - IBKR data unavailable")
         except ImportError:
             self.sources_available['ibkr'] = False
+            logger.info("IBKR connector not available")
 
-        logger.info(f"Available sources: {self.sources_available}")
+        logger.info(f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}")
 
     def get_source_info(self) -> Dict[str, DataSourceInfo]:
         """Get information about available data sources."""
@@ -106,12 +207,53 @@ class HybridFetcher:
             'ibkr': DataSourceInfo(
                 name="Interactive Brokers",
                 delay="Real-time (streaming)",
-                cost="See IBKR pricing below",
+                cost="$3-10/month for US stocks",
                 intervals=["1 sec", "5 secs", "1 min", "5 mins", "15 mins", "1 hour", "1 day"],
                 realtime=True,
                 available=self.sources_available.get('ibkr', False)
             )
         }
+
+    def is_ibkr_available(self) -> bool:
+        """Check if IBKR is available and connected."""
+        if not self.sources_available.get('ibkr'):
+            return False
+
+        # Check if we have a connected connector
+        if self._ibkr_connector and self._ibkr_connected:
+            return True
+
+        # Rate-limit IBKR connection checks
+        now = time.time()
+        if now - self._ibkr_last_check < self._ibkr_check_interval:
+            return False
+
+        self._ibkr_last_check = now
+
+        # Try to connect
+        try:
+            from ibkr.connector import IBKRConnector
+
+            self._ibkr_connector = IBKRConnector(
+                host=self.ibkr_config.get('host', '127.0.0.1'),
+                port=self.ibkr_config.get('port', 7497),
+                client_id=self.ibkr_config.get('client_id', 1),
+                timeout=self.ibkr_config.get('timeout', 10),
+                auto_reconnect=False  # We manage reconnects
+            )
+
+            if self._ibkr_connector.connect():
+                self._ibkr_connected = True
+                logger.info("IBKR connected successfully")
+                return True
+            else:
+                self._ibkr_connected = False
+                return False
+
+        except Exception as e:
+            logger.debug(f"IBKR connection check failed: {e}")
+            self._ibkr_connected = False
+            return False
 
     def fetch(
         self,
@@ -121,30 +263,37 @@ class HybridFetcher:
         source: Optional[str] = None
     ) -> Optional[pd.DataFrame]:
         """
-        Fetch market data.
+        Fetch market data with automatic fallback.
 
         Args:
-            symbol: Stock/crypto symbol
+            symbol: Stock/crypto symbol (e.g., 'AAPL', 'BTC-USD')
             interval: Bar interval (1m, 5m, 15m, 1h, 1d)
             period: Lookback period (1d, 5d, 1mo, etc.)
-            source: Override default source ('yahoo', 'ibkr')
+            source: Override source ('yahoo', 'ibkr')
 
         Returns:
-            DataFrame with OHLCV data
+            DataFrame with OHLCV data (columns: open, high, low, close, volume)
         """
         # Determine source
         use_source = source or self.source.value
 
         if use_source == 'auto':
-            # Use IBKR if available for real-time, else Yahoo
-            if self.sources_available.get('ibkr'):
+            # Use IBKR if available, else Yahoo
+            if self.is_ibkr_available():
                 use_source = 'ibkr'
             else:
                 use_source = 'yahoo'
 
         # Fetch from selected source
         if use_source == 'ibkr':
-            return self._fetch_ibkr(symbol, interval, period)
+            df = self._fetch_ibkr(symbol, interval, period)
+            if df is not None:
+                return df
+            elif self.fallback_enabled:
+                if self.fallback_log:
+                    logger.info(f"IBKR failed for {symbol}, falling back to Yahoo")
+                return self._fetch_yahoo(symbol, interval, period)
+            return None
         else:
             return self._fetch_yahoo(symbol, interval, period)
 
@@ -154,9 +303,12 @@ class HybridFetcher:
         interval: str,
         period: str
     ) -> Optional[pd.DataFrame]:
-        """Fetch from Yahoo Finance."""
+        """Fetch from Yahoo Finance with rate limiting."""
         try:
             import yfinance as yf
+
+            # Apply rate limiting
+            self.yahoo_limiter.wait_if_needed()
 
             ticker = yf.Ticker(symbol)
             df = ticker.history(period=period, interval=interval)
@@ -167,13 +319,22 @@ class HybridFetcher:
 
             # Standardize columns
             df.columns = [c.lower() for c in df.columns]
-            df = df[['open', 'high', 'low', 'close', 'volume']]
 
-            logger.info(f"Yahoo: {len(df)} bars for {symbol} ({interval})")
+            # Handle multi-index columns (batch downloads)
+            if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+                df.columns = df.columns.droplevel(1)
+
+            # Keep only OHLCV
+            available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+            df = df[available_cols]
+
+            self.yahoo_limiter.reset_errors()
+            logger.debug(f"Yahoo: {len(df)} bars for {symbol} ({interval})")
             return df
 
         except Exception as e:
-            logger.error(f"Yahoo fetch error: {e}")
+            self.yahoo_limiter.backoff_wait()
+            logger.error(f"Yahoo fetch error for {symbol}: {e}")
             return None
 
     def _fetch_ibkr(
@@ -183,9 +344,10 @@ class HybridFetcher:
         period: str
     ) -> Optional[pd.DataFrame]:
         """Fetch from Interactive Brokers."""
-        try:
-            from ibkr.connector import IBKRConnector
+        if not self._ibkr_connected or not self._ibkr_connector:
+            return None
 
+        try:
             # Convert interval to IBKR format
             interval_map = {
                 '1m': '1 min',
@@ -193,6 +355,7 @@ class HybridFetcher:
                 '15m': '15 mins',
                 '30m': '30 mins',
                 '1h': '1 hour',
+                '4h': '4 hours',
                 '1d': '1 day'
             }
             ib_interval = interval_map.get(interval, '5 mins')
@@ -200,6 +363,7 @@ class HybridFetcher:
             # Convert period to IBKR format
             period_map = {
                 '1d': '1 D',
+                '2d': '2 D',
                 '5d': '5 D',
                 '1mo': '1 M',
                 '3mo': '3 M',
@@ -208,82 +372,132 @@ class HybridFetcher:
             }
             ib_period = period_map.get(period, '1 D')
 
-            # Connect and fetch
-            connector = IBKRConnector(**self.ibkr_config)
+            # Determine security type and exchange
+            if symbol.endswith('-USD'):
+                # Crypto - determine exchange (PAXOS vs ZEROHASH)
+                sec_type = 'CRYPTO'
+                currency = 'USD'
+                base_symbol = symbol.replace('-USD', '')
 
-            if not connector.connect():
-                logger.warning("IBKR not available, falling back to Yahoo")
-                return self._fetch_yahoo(symbol, interval, period)
+                # ZEROHASH cryptos (added March-April 2025)
+                zerohash_cryptos = {'DOGE', 'SOL', 'ADA', 'XRP', 'AVAX', 'LINK', 'SUI'}
+                # PAXOS cryptos (original)
+                paxos_cryptos = {'BTC', 'ETH', 'LTC', 'BCH', 'SOL', 'LINK'}
 
-            try:
-                bars = connector.get_historical_data(
-                    symbol=symbol,
-                    duration=ib_period,
-                    bar_size=ib_interval
-                )
+                if base_symbol in zerohash_cryptos:
+                    exchange = 'ZEROHASH'
+                else:
+                    exchange = 'PAXOS'
 
-                if not bars:
-                    logger.warning(f"No data from IBKR for {symbol}")
-                    connector.disconnect()
-                    return None
+            elif '.' in symbol:
+                # European/Asian stock
+                sec_type = 'STK'
+                suffix = symbol.split('.')[-1]
+                base_symbol = symbol.split('.')[0]
 
-                # Convert to DataFrame
-                df = pd.DataFrame(bars)
-                df = df.rename(columns={'time': 'datetime'})
+                # LSE symbols that need period suffix in IBKR
+                # (BP, BA need "BP.", "BA." but HSBA, RIO, BARC work without)
+                lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
+                if suffix == 'L' and base_symbol in lse_period_symbols:
+                    base_symbol = base_symbol + '.'
+
+                # Exchange mapping
+                exchange_map = {
+                    'L': 'LSE',      # London
+                    'MC': 'SMART',   # Madrid -> SMART routing
+                    'PA': 'SMART',   # Paris -> SMART routing
+                    'MI': 'SMART',   # Milan -> SMART routing
+                    'DE': 'SMART',   # Germany -> SMART routing
+                    'AS': 'SMART',   # Amsterdam -> SMART routing
+                    'SW': 'SMART',   # Swiss -> SMART routing
+                    'HK': 'SEHK',    # Hong Kong
+                    'T': 'TSEJ',     # Tokyo
+                    'SI': 'SGX',     # Singapore
+                    'NS': 'NSE',     # India NSE
+                    'AX': 'ASX',     # Australia
+                    'KS': 'KSE',     # Korea
+                }
+                exchange = exchange_map.get(suffix, 'SMART')
+
+                # Currency mapping
+                currency_map = {
+                    'L': 'GBP', 'MC': 'EUR', 'PA': 'EUR', 'MI': 'EUR',
+                    'DE': 'EUR', 'AS': 'EUR', 'SW': 'CHF',
+                    'HK': 'HKD', 'T': 'JPY', 'SI': 'SGD', 'NS': 'INR',
+                    'AX': 'AUD', 'KS': 'KRW'
+                }
+                currency = currency_map.get(suffix, 'USD')
+            else:
+                # US stock
+                sec_type = 'STK'
+                exchange = 'SMART'
+                currency = 'USD'
+                base_symbol = symbol
+
+            bars = self._ibkr_connector.get_historical_data(
+                symbol=base_symbol,
+                duration=ib_period,
+                bar_size=ib_interval,
+                security_type=sec_type,
+                exchange=exchange,
+                currency=currency
+            )
+
+            if not bars:
+                logger.warning(f"No data from IBKR for {symbol}")
+                return None
+
+            # Convert to DataFrame
+            df = pd.DataFrame(bars)
+            df = df.rename(columns={'time': 'datetime'})
+            if 'datetime' in df.columns:
                 df.set_index('datetime', inplace=True)
-                df = df[['open', 'high', 'low', 'close', 'volume']]
+            df = df[['open', 'high', 'low', 'close', 'volume']]
 
-                logger.info(f"IBKR: {len(df)} bars for {symbol} ({interval})")
-                return df
-
-            finally:
-                connector.disconnect()
-
-        except ImportError:
-            logger.warning("IBKR not available, falling back to Yahoo")
-            return self._fetch_yahoo(symbol, interval, period)
-        except Exception as e:
-            logger.error(f"IBKR fetch error: {e}")
-            return self._fetch_yahoo(symbol, interval, period)
-
-    def stream_realtime(
-        self,
-        symbol: str,
-        callback: callable
-    ) -> bool:
-        """
-        Stream real-time data (IBKR only).
-
-        Args:
-            symbol: Symbol to stream
-            callback: Function called on each tick
-                      callback(data: dict) where data = {bid, ask, last, volume}
-
-        Returns:
-            True if streaming started
-        """
-        if not self.sources_available.get('ibkr'):
-            logger.error("IBKR required for real-time streaming")
-            return False
-
-        try:
-            from ibkr.connector import IBKRConnector
-            from ibkr.data_feed import DataFeed
-
-            connector = IBKRConnector(**self.ibkr_config)
-
-            if not connector.connect():
-                logger.error("Failed to connect to IBKR")
-                return False
-
-            feed = DataFeed(connector.ib)
-            contract = connector.create_contract(symbol)
-
-            return feed.subscribe(contract, callback)
+            logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
+            return df
 
         except Exception as e:
-            logger.error(f"Streaming error: {e}")
-            return False
+            logger.error(f"IBKR fetch error for {symbol}: {e}")
+            self._ibkr_connected = False  # Mark as disconnected
+            return None
+
+    def disconnect(self):
+        """Disconnect from IBKR if connected."""
+        if self._ibkr_connector and self._ibkr_connected:
+            try:
+                self._ibkr_connector.disconnect()
+            except Exception:
+                pass
+            self._ibkr_connected = False
+            self._ibkr_connector = None
+
+    def get_current_price(self, symbol: str) -> Optional[float]:
+        """Get current price for a symbol."""
+        df = self.fetch(symbol, interval='1m', period='1d')
+        if df is not None and len(df) > 0:
+            return float(df['close'].iloc[-1])
+        return None
+
+    def __del__(self):
+        """Cleanup on destruction."""
+        self.disconnect()
+
+    def __repr__(self):
+        ibkr_status = "connected" if self._ibkr_connected else "disconnected"
+        return f"HybridFetcher(source={self.source.value}, ibkr={ibkr_status})"
+
+
+# Singleton for shared use
+_fetcher: Optional[HybridFetcher] = None
+
+
+def get_hybrid_fetcher() -> HybridFetcher:
+    """Get shared HybridFetcher instance."""
+    global _fetcher
+    if _fetcher is None:
+        _fetcher = HybridFetcher()
+    return _fetcher
 
 
 def print_cost_comparison():
@@ -316,59 +530,36 @@ def print_cost_comparison():
   │    • NYSE OpenBook:        $1.50/month (Level 1)                    │
   │    • US Securities Bundle: $10/month (all US exchanges)             │
   │                                                                     │
-  │  US Futures (CME, CBOT):                                            │
-  │    • CME Real-time:        $5/month                                 │
-  │    • CBOT Real-time:       $5/month                                 │
+  │  Crypto:                                                            │
+  │    • Paxos (BTC, ETH, etc): FREE with IBKR                         │
   │                                                                     │
   │  European Markets:                                                  │
   │    • EUREX (DAX futures):  €1.50/month                              │
   │    • Xetra (German stocks): €1/month                                │
+  │    • LSE (UK stocks):      £4/month                                 │
   │                                                                     │
-  │  TYPICAL SCALPING SETUP (US Stocks):                                │
-  │    NASDAQ + NYSE Level 1 = ~$3-10/month                             │
+  │  TYPICAL SETUP:                                                     │
+  │    US Stocks + Crypto = ~$10/month                                  │
   │                                                                     │
   │  API LIMITS:                                                        │
   │    • 50 concurrent streaming symbols (free)                         │
   │    • 50 historical data requests/second                             │
-  │                                                                     │
-  │  Best for:    Scalping, intraday trading, real-time alerts          │
   └─────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────┐
-  │                        MONTHLY COST SUMMARY                         │
-  ├─────────────────────────────────────────────────────────────────────┤
-  │                                                                     │
-  │  SWING TRADING / CRYPTO:                                            │
-  │    Yahoo Finance only                           = $0/month          │
-  │                                                                     │
-  │  SCALPING US STOCKS:                                                │
-  │    IBKR + US Securities Bundle                  = $10/month         │
-  │                                                                     │
-  │  SCALPING + FUTURES:                                                │
-  │    IBKR + US + CME/CBOT                         = $20/month         │
-  │                                                                     │
-  │  SCALPING DAX (FDAX):                                               │
-  │    IBKR + EUREX                                 = €1.50/month       │
-  │                                                                     │
-  └─────────────────────────────────────────────────────────────────────┘
-
-  NOTES:
-  • IBKR market data fees are waived if you generate $10+ in commissions
-  • Commissions: $0.005/share (min $1, max 1% of trade value)
-  • Paper trading uses FREE delayed data (15-min)
-  • For testing, paper trading with delayed data is sufficient
     """)
 
     print("=" * 70)
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
+
     print_cost_comparison()
 
     print("\n\nTesting data sources...")
     print("-" * 70)
 
     fetcher = HybridFetcher()
+    print(f"Fetcher: {fetcher}")
 
     # Show available sources
     for name, info in fetcher.get_source_info().items():
@@ -376,10 +567,14 @@ if __name__ == '__main__':
         print(f"{status} {info.name}: {info.delay} ({info.cost})")
 
     print("\n" + "-" * 70)
-    print("Fetching sample data...")
+    print("Fetching sample data (Yahoo)...")
 
     # Test Yahoo
     df = fetcher.fetch('AAPL', interval='5m', period='1d', source='yahoo')
     if df is not None:
         print(f"\nYahoo AAPL 5m: {len(df)} bars")
         print(df.tail(3))
+    else:
+        print("Failed to fetch from Yahoo")
+
+    print("\n" + "=" * 70)
