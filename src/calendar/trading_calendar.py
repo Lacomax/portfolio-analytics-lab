@@ -43,9 +43,13 @@ try:
     SGT = pytz.timezone('Asia/Singapore')
     HKT = pytz.timezone('Asia/Hong_Kong')
     IST = pytz.timezone('Asia/Kolkata')
+    KST = pytz.timezone('Asia/Seoul')
+    AEST = pytz.timezone('Australia/Sydney')
+    SAST = pytz.timezone('Africa/Johannesburg')
+    ART = pytz.timezone('America/Argentina/Buenos_Aires')
     PYTZ_AVAILABLE = True
 except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = None
+    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = None
     PYTZ_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -133,6 +137,42 @@ MARKET_HOURS: Dict[str, MarketHours] = {
         lunch_end=None,
         name="NSE/BSE India"
     ),
+    # South Korea
+    'KR': MarketHours(
+        open_time=time(9, 0),
+        close_time=time(15, 30),
+        timezone=KST,
+        lunch_start=None,
+        lunch_end=None,
+        name="Korea Stock Exchange"
+    ),
+    # Australia
+    'AU': MarketHours(
+        open_time=time(10, 0),
+        close_time=time(16, 0),
+        timezone=AEST,
+        lunch_start=None,
+        lunch_end=None,
+        name="ASX Australia"
+    ),
+    # South Africa
+    'ZA': MarketHours(
+        open_time=time(9, 0),
+        close_time=time(17, 0),
+        timezone=SAST,
+        lunch_start=None,
+        lunch_end=None,
+        name="JSE South Africa"
+    ),
+    # Argentina
+    'AR': MarketHours(
+        open_time=time(11, 0),
+        close_time=time(17, 0),
+        timezone=ART,
+        lunch_start=None,
+        lunch_end=None,
+        name="BYMA Argentina"
+    ),
 }
 
 # Symbol suffix to market mapping
@@ -148,11 +188,18 @@ SYMBOL_MARKET_MAP = {
     '.SW': 'EU',  # Swiss (SIX)
     # Asia
     '.T': 'JP',   # Tokyo
-    '.SI': 'SG', # Singapore
-    '.HK': 'HK', # Hong Kong
-    # Emerging
-    '.NS': 'IN', # NSE India
-    '.BO': 'IN', # BSE India
+    '.SI': 'SG',  # Singapore
+    '.HK': 'HK',  # Hong Kong
+    '.KS': 'KR',  # South Korea (KOSPI)
+    # Oceania
+    '.AX': 'AU',  # Australia (ASX)
+    # Africa
+    '.JO': 'ZA',  # South Africa (JSE)
+    # Latin America
+    '.BA': 'AR',  # Argentina (BYMA)
+    # Emerging Asia
+    '.NS': 'IN',  # NSE India
+    '.BO': 'IN',  # BSE India
 }
 
 
