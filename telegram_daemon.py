@@ -2188,16 +2188,26 @@ class TradingTelegramBot:
                             # Send alert
                             equity = status['equity']
                             emoji = "WARNING" if threshold < 10 else "CRITICAL"
+
+                            # Determine status based on threshold
+                            if threshold < 5:
+                                status_text = "Informativo - trading continua"
+                                action_text = "Bloqueo diario: -3% | Emergency: 10%"
+                            elif threshold < 10:
+                                status_text = "Atencion - monitoreando"
+                                action_text = "Bloqueo diario: -3% | Emergency: 10%"
+                            else:
+                                status_text = "BLOQUEADO - kill switch activado"
+                                action_text = "Nuevas entradas detenidas"
+
                             msg = (
                                 f"<b>{emoji} DRAWDOWN ALERT</b>\n\n"
                                 f"<b>{portfolio_name.upper()}</b>\n"
                                 f"Drawdown: -{drawdown_pct:.1f}%\n"
-                                f"Equity: ${equity:,.0f}\n"
-                                f"Threshold: {threshold}%\n"
+                                f"Equity: ${equity:,.0f}\n\n"
+                                f"<i>Estado: {status_text}</i>\n"
+                                f"<i>{action_text}</i>"
                             )
-
-                            if threshold >= 10:
-                                msg += "\n<i>Consider reducing position sizes or pausing trading.</i>"
 
                             await context.bot.send_message(
                                 chat_id=self.chat_id,
