@@ -2380,9 +2380,10 @@ class PaperTraderV3:
 
         # Update crypto regime (BTC - independent from SPY)
         try:
-            crypto_regime, _ = self.sector_detector.get_sector_regime("BTC-USD")
+            crypto_regime, _ = self.sector_regime.get_sector_regime("BTC-USD")
             self.crypto_regime = crypto_regime.value
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error getting crypto regime: {e}")
             self.crypto_regime = "N/A"
 
         # Close US positions before market close
