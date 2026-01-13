@@ -68,14 +68,14 @@
         "market_cap": "3T+",
         "notes": "Most liquid US stock",
         "validated": false,
-        "last_validation": "2026-01-13T07:19:56.076370",
+        "last_validation": "2026-01-13T09:03:52.676395",
         "validation_metrics": {
-          "win_rate": 4.0,
-          "profit_factor": 0.01,
-          "trades": 25,
-          "max_drawdown": 8.3
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.01 < 1.0, WR 4.0% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "MSFT",
@@ -84,14 +84,14 @@
         "market_cap": "3T+",
         "notes": "Cloud + AI leader",
         "validated": false,
-        "last_validation": "2026-01-13T07:19:57.105866",
+        "last_validation": "2026-01-13T09:03:52.676395",
         "validation_metrics": {
-          "win_rate": 11.5,
-          "profit_factor": 0.04,
-          "trades": 26,
-          "max_drawdown": 8.7
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.04 < 1.0, WR 11.5% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "GOOGL",
@@ -100,14 +100,14 @@
         "market_cap": "2T+",
         "notes": "Search + Cloud",
         "validated": false,
-        "last_validation": "2026-01-13T07:19:56.444153",
+        "last_validation": "2026-01-13T09:04:03.764068",
         "validation_metrics": {
-          "win_rate": 11.8,
-          "profit_factor": 0.15,
-          "trades": 34,
-          "max_drawdown": 13.5
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.15 < 1.0, WR 11.8% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "AMZN",
@@ -116,14 +116,14 @@
         "market_cap": "2T+",
         "notes": "E-commerce + AWS",
         "validated": false,
-        "last_validation": "2026-01-13T07:19:55.412249",
+        "last_validation": "2026-01-13T09:04:03.764068",
         "validation_metrics": {
-          "win_rate": 18.5,
-          "profit_factor": 0.3,
-          "trades": 27,
-          "max_drawdown": 6.8
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.30 < 1.0, WR 18.5% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "NVDA",
@@ -132,14 +132,14 @@
         "market_cap": "3T+",
         "validated": false,
         "notes": "AI chips king, VERY volatile",
-        "last_validation": "2026-01-13T07:22:10.971227",
+        "last_validation": "2026-01-13T09:04:14.828795",
         "validation_metrics": {
-          "win_rate": 25.9,
-          "profit_factor": 0.38,
-          "trades": 27,
-          "max_drawdown": 10.2
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.38 < 1.0, WR 25.9% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "META",
@@ -148,14 +148,14 @@
         "market_cap": "1.5T+",
         "notes": "Social + AI",
         "validated": false,
-        "last_validation": "2026-01-13T07:21:05.740147",
+        "last_validation": "2026-01-13T09:04:03.764068",
         "validation_metrics": {
-          "win_rate": 10.3,
-          "profit_factor": 0.2,
-          "trades": 29,
-          "max_drawdown": 9.1
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.20 < 1.0, WR 10.3% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "TSLA",
@@ -164,7 +164,7 @@
         "market_cap": "1T+",
         "notes": "EV leader, EXTREME volatility",
         "validated": false,
-        "last_validation": "2026-01-13T07:31:40.019112",
+        "last_validation": "2026-01-13T09:13:51.877175",
         "validation_metrics": {
           "win_rate": 41.2,
           "profit_factor": 0.52,
@@ -180,14 +180,14 @@
         "market_cap": "900B+",
         "notes": "Buffett, less volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:21:05.756857",
+        "last_validation": "2026-01-13T09:04:14.828795",
         "validation_metrics": {
-          "win_rate": 2.9,
-          "profit_factor": 0.01,
-          "trades": 34,
-          "max_drawdown": 9.5
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.01 < 1.0, WR 2.9% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       }
     ]
   },
@@ -200,168 +200,168 @@
         "name": "NVIDIA",
         "validated": false,
         "notes": "AI chips, very liquid",
-        "last_validation": "2026-01-13T07:22:10.971227",
+        "last_validation": "2026-01-13T09:04:14.828795",
         "validation_metrics": {
-          "win_rate": 25.9,
-          "profit_factor": 0.38,
-          "trades": 27,
-          "max_drawdown": 10.2
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.38 < 1.0, WR 25.9% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "AMD",
         "name": "AMD",
         "validated": false,
         "notes": "CPU/GPU competitor",
-        "last_validation": "2026-01-13T07:22:13.958755",
+        "last_validation": "2026-01-13T09:04:14.828795",
         "validation_metrics": {
-          "win_rate": 23.1,
-          "profit_factor": 0.42,
-          "trades": 26,
-          "max_drawdown": 8.9
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.42 < 1.0, WR 23.1% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "SMCI",
         "name": "Super Micro Computer",
         "validated": false,
         "notes": "AI servers, EXTREME volatility",
-        "last_validation": "2026-01-13T07:22:11.995376",
+        "last_validation": "2026-01-13T09:04:25.912372",
         "validation_metrics": {
-          "win_rate": 41.4,
-          "profit_factor": 0.69,
-          "trades": 29,
-          "max_drawdown": 9.9
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.69 < 1.0, WR 41.4% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "INTC",
         "name": "Intel",
         "notes": "Turnaround story, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:22:14.085283",
+        "last_validation": "2026-01-13T09:04:25.912372",
         "validation_metrics": {
-          "win_rate": 37.0,
-          "profit_factor": 0.53,
-          "trades": 27,
-          "max_drawdown": 4.1
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.53 < 1.0, WR 37.0% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "AVGO",
         "name": "Broadcom",
         "notes": "Diversified chips",
         "validated": false,
-        "last_validation": "2026-01-13T07:23:18.321162",
+        "last_validation": "2026-01-13T09:04:25.912372",
         "validation_metrics": {
-          "win_rate": 30.8,
-          "profit_factor": 0.54,
-          "trades": 26,
-          "max_drawdown": 8.2
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.54 < 1.0, WR 30.8% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "QCOM",
         "name": "Qualcomm",
         "notes": "Mobile chips",
         "validated": false,
-        "last_validation": "2026-01-13T07:23:20.265687",
+        "last_validation": "2026-01-13T09:04:25.912372",
         "validation_metrics": {
-          "win_rate": 8.7,
+          "win_rate": 0.0,
           "profit_factor": 0.0,
-          "trades": 23,
-          "max_drawdown": 9.5
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.00 < 1.0, WR 8.7% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "MU",
         "name": "Micron",
         "notes": "Memory, cyclical",
         "validated": false,
-        "last_validation": "2026-01-13T07:23:22.598221",
+        "last_validation": "2026-01-13T09:04:36.981825",
         "validation_metrics": {
-          "win_rate": 52.0,
-          "profit_factor": 0.99,
-          "trades": 25,
-          "max_drawdown": 4.4
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.99 < 1.0"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "MRVL",
         "name": "Marvell",
         "notes": "Data center chips",
         "validated": false,
-        "last_validation": "2026-01-13T07:23:21.970572",
+        "last_validation": "2026-01-13T09:04:36.981825",
         "validation_metrics": {
-          "win_rate": 29.2,
-          "profit_factor": 0.21,
-          "trades": 24,
-          "max_drawdown": 12.3
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.21 < 1.0, WR 29.2% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "ARM",
         "name": "ARM Holdings",
         "notes": "Chip architecture, volatile IPO",
         "validated": false,
-        "last_validation": "2026-01-13T07:24:28.124455",
+        "last_validation": "2026-01-13T09:04:36.981825",
         "validation_metrics": {
-          "win_rate": 32.1,
-          "profit_factor": 0.82,
-          "trades": 28,
-          "max_drawdown": 4.4
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.82 < 1.0, WR 32.1% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "AMAT",
         "name": "Applied Materials",
         "notes": "Chip equipment",
         "validated": false,
-        "last_validation": "2026-01-13T07:24:30.672274",
+        "last_validation": "2026-01-13T09:04:36.981825",
         "validation_metrics": {
-          "win_rate": 17.2,
-          "profit_factor": 0.3,
-          "trades": 29,
-          "max_drawdown": 10.4
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.30 < 1.0, WR 17.2% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "LRCX",
         "name": "Lam Research",
         "notes": "Chip equipment",
         "validated": false,
-        "last_validation": "2026-01-13T07:24:31.692262",
+        "last_validation": "2026-01-13T09:04:48.064705",
         "validation_metrics": {
-          "win_rate": 40.0,
-          "profit_factor": 0.69,
-          "trades": 25,
-          "max_drawdown": 7.7
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.69 < 1.0, WR 40.0% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "KLAC",
         "name": "KLA Corp",
         "notes": "Chip equipment",
         "validated": false,
-        "last_validation": "2026-01-13T07:24:33.251636",
+        "last_validation": "2026-01-13T09:04:48.064705",
         "validation_metrics": {
-          "win_rate": 20.0,
-          "profit_factor": 0.13,
-          "trades": 30,
-          "max_drawdown": 12.3
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.13 < 1.0, WR 20.0% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       }
     ],
     "sector_limit": 3,
@@ -376,69 +376,70 @@
         "name": "IonQ",
         "validated": false,
         "notes": "Pure play quantum",
-        "last_validation": "2026-01-13T07:25:37.647074",
+        "last_validation": "2026-01-13T09:04:48.064705",
         "validation_metrics": {
-          "win_rate": 45.7,
-          "profit_factor": 0.72,
-          "trades": 35,
-          "max_drawdown": 12.5
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.72 < 1.0"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "RGTI",
         "name": "Rigetti Computing",
-        "validated": true,
+        "validated": false,
         "notes": "Quantum hardware",
-        "last_validation": "2026-01-13T07:25:41.235209",
+        "last_validation": "2026-01-13T09:04:48.064705",
         "validation_metrics": {
-          "win_rate": 47.4,
-          "profit_factor": 1.04,
-          "trades": 38,
-          "max_drawdown": 7.1
-        }
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
+        },
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "QBTS",
         "name": "D-Wave Quantum",
         "validated": false,
         "notes": "Quantum annealing",
-        "last_validation": "2026-01-13T07:25:42.903596",
+        "last_validation": "2026-01-13T09:04:59.150777",
         "validation_metrics": {
-          "win_rate": 45.9,
-          "profit_factor": 0.88,
-          "trades": 37,
-          "max_drawdown": 12.5
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.88 < 1.0"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "ARQQ",
         "name": "Arqit Quantum",
         "validated": false,
         "notes": "Quantum encryption",
-        "last_validation": "2026-01-13T07:25:43.656139",
+        "last_validation": "2026-01-13T09:04:59.150777",
         "validation_metrics": {
-          "win_rate": 32.3,
-          "profit_factor": 0.63,
-          "trades": 31,
-          "max_drawdown": 18.7
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.63 < 1.0, WR 32.3% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "QUBT",
         "name": "Quantum Computing Inc",
         "validated": false,
         "notes": "Quantum software",
-        "last_validation": "2026-01-13T07:26:49.575443",
+        "last_validation": "2026-01-13T09:04:59.150777",
         "validation_metrics": {
-          "win_rate": 48.9,
-          "profit_factor": 0.88,
-          "trades": 47,
-          "max_drawdown": 11.2
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.88 < 1.0"
+        "validation_error": "Insufficient data (0 bars)"
       }
     ],
     "sector_limit": 2,
@@ -453,21 +454,21 @@
         "name": "Palantir",
         "notes": "AI/Data analytics, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:26:53.192603",
+        "last_validation": "2026-01-13T09:04:59.150777",
         "validation_metrics": {
-          "win_rate": 29.0,
-          "profit_factor": 0.44,
-          "trades": 31,
-          "max_drawdown": 9.7
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.44 < 1.0, WR 29.0% < 45.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "AI",
         "name": "C3.ai",
         "notes": "Enterprise AI, very volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:26:54.852117",
+        "last_validation": "2026-01-13T09:06:55.052655",
         "validation_metrics": {
           "win_rate": 30.8,
           "profit_factor": 0.65,
@@ -481,7 +482,7 @@
         "name": "SoundHound AI",
         "validated": false,
         "notes": "Voice AI",
-        "last_validation": "2026-01-13T07:26:56.908881",
+        "last_validation": "2026-01-13T09:06:53.927382",
         "validation_metrics": {
           "win_rate": 44.4,
           "profit_factor": 0.78,
@@ -495,7 +496,7 @@
         "name": "BigBear.ai",
         "notes": "Defense AI",
         "validated": false,
-        "last_validation": "2026-01-13T07:28:01.452854",
+        "last_validation": "2026-01-13T09:06:55.686431",
         "validation_metrics": {
           "win_rate": 42.2,
           "profit_factor": 0.77,
@@ -509,7 +510,7 @@
         "name": "UiPath",
         "notes": "RPA automation",
         "validated": false,
-        "last_validation": "2026-01-13T07:28:04.690880",
+        "last_validation": "2026-01-13T09:06:55.086293",
         "validation_metrics": {
           "win_rate": 36.7,
           "profit_factor": 0.49,
@@ -523,7 +524,7 @@
         "name": "Snowflake",
         "notes": "Data cloud",
         "validated": false,
-        "last_validation": "2026-01-13T07:28:04.880530",
+        "last_validation": "2026-01-13T09:08:39.466168",
         "validation_metrics": {
           "win_rate": 22.9,
           "profit_factor": 0.38,
@@ -537,7 +538,7 @@
         "name": "Datadog",
         "notes": "Observability",
         "validated": false,
-        "last_validation": "2026-01-13T07:28:07.211606",
+        "last_validation": "2026-01-13T09:08:42.170699",
         "validation_metrics": {
           "win_rate": 20.0,
           "profit_factor": 0.36,
@@ -551,7 +552,7 @@
         "name": "MongoDB",
         "notes": "Database",
         "validated": false,
-        "last_validation": "2026-01-13T07:29:13.077459",
+        "last_validation": "2026-01-13T09:08:44.445082",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.42,
@@ -565,7 +566,7 @@
         "name": "CrowdStrike",
         "notes": "Cybersecurity + AI",
         "validated": false,
-        "last_validation": "2026-01-13T07:29:16.288966",
+        "last_validation": "2026-01-13T09:08:45.701990",
         "validation_metrics": {
           "win_rate": 25.7,
           "profit_factor": 0.45,
@@ -586,7 +587,7 @@
         "name": "Coinbase",
         "validated": false,
         "notes": "Crypto exchange, follows BTC",
-        "last_validation": "2026-01-13T07:29:16.241775",
+        "last_validation": "2026-01-13T09:10:25.105646",
         "validation_metrics": {
           "win_rate": 32.5,
           "profit_factor": 0.39,
@@ -600,7 +601,7 @@
         "name": "MicroStrategy",
         "validated": false,
         "notes": "BTC proxy, EXTREME volatility",
-        "last_validation": "2026-01-13T07:29:19.698200",
+        "last_validation": "2026-01-13T09:10:30.164861",
         "validation_metrics": {
           "win_rate": 29.3,
           "profit_factor": 0.41,
@@ -614,7 +615,7 @@
         "name": "Robinhood",
         "validated": false,
         "notes": "Retail trading",
-        "last_validation": "2026-01-13T07:30:25.167279",
+        "last_validation": "2026-01-13T09:10:33.540882",
         "validation_metrics": {
           "win_rate": 47.7,
           "profit_factor": 0.92,
@@ -628,7 +629,7 @@
         "name": "Affirm",
         "validated": false,
         "notes": "BNPL, volatile",
-        "last_validation": "2026-01-13T07:30:28.229051",
+        "last_validation": "2026-01-13T09:10:32.693326",
         "validation_metrics": {
           "win_rate": 44.4,
           "profit_factor": 1.04,
@@ -642,7 +643,7 @@
         "name": "Upstart",
         "validated": false,
         "notes": "AI lending, VERY volatile",
-        "last_validation": "2026-01-13T07:30:27.260050",
+        "last_validation": "2026-01-13T09:12:07.198178",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 0.68,
@@ -656,7 +657,7 @@
         "name": "Block (Square)",
         "notes": "Payments + BTC",
         "validated": false,
-        "last_validation": "2026-01-13T07:29:22.043761",
+        "last_validation": "2026-01-13T09:10:33.384901",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -670,7 +671,7 @@
         "name": "PayPal",
         "notes": "Payments",
         "validated": false,
-        "last_validation": "2026-01-13T07:30:34.489909",
+        "last_validation": "2026-01-13T09:12:21.360681",
         "validation_metrics": {
           "win_rate": 15.4,
           "profit_factor": 0.27,
@@ -684,7 +685,7 @@
         "name": "SoFi",
         "notes": "Digital bank",
         "validated": true,
-        "last_validation": "2026-01-13T07:31:35.526884",
+        "last_validation": "2026-01-13T09:12:20.603745",
         "validation_metrics": {
           "win_rate": 45.7,
           "profit_factor": 1.05,
@@ -697,7 +698,7 @@
         "name": "Nu Holdings",
         "notes": "Brazilian fintech",
         "validated": false,
-        "last_validation": "2026-01-13T07:31:39.461311",
+        "last_validation": "2026-01-13T09:12:24.152418",
         "validation_metrics": {
           "win_rate": 30.3,
           "profit_factor": 0.67,
@@ -719,7 +720,7 @@
         "name": "Tesla",
         "notes": "EV leader, mega volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:31:40.019112",
+        "last_validation": "2026-01-13T09:13:51.877175",
         "validation_metrics": {
           "win_rate": 41.2,
           "profit_factor": 0.52,
@@ -733,7 +734,7 @@
         "name": "Lucid Motors",
         "validated": false,
         "notes": "Luxury EV",
-        "last_validation": "2026-01-13T07:31:45.852491",
+        "last_validation": "2026-01-13T09:14:07.512914",
         "validation_metrics": {
           "win_rate": 38.5,
           "profit_factor": 0.52,
@@ -747,7 +748,7 @@
         "name": "Rivian",
         "notes": "EV trucks",
         "validated": true,
-        "last_validation": "2026-01-13T07:32:46.393898",
+        "last_validation": "2026-01-13T09:14:11.297900",
         "validation_metrics": {
           "win_rate": 46.4,
           "profit_factor": 1.55,
@@ -760,7 +761,7 @@
         "name": "NIO",
         "notes": "Chinese EV (ADR)",
         "validated": false,
-        "last_validation": "2026-01-13T07:32:51.007021",
+        "last_validation": "2026-01-13T09:14:13.565452",
         "validation_metrics": {
           "win_rate": 24.2,
           "profit_factor": 0.37,
@@ -774,7 +775,7 @@
         "name": "XPeng",
         "notes": "Chinese EV (ADR)",
         "validated": false,
-        "last_validation": "2026-01-13T07:32:50.891908",
+        "last_validation": "2026-01-13T09:15:34.297672",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 1.22,
@@ -788,7 +789,7 @@
         "name": "Li Auto",
         "notes": "Chinese EV (ADR)",
         "validated": false,
-        "last_validation": "2026-01-13T07:32:56.010899",
+        "last_validation": "2026-01-13T09:15:55.869524",
         "validation_metrics": {
           "win_rate": 16.1,
           "profit_factor": 0.08,
@@ -802,7 +803,7 @@
         "name": "Plug Power",
         "notes": "Hydrogen, speculative",
         "validated": false,
-        "last_validation": "2026-01-13T07:33:50.387007",
+        "last_validation": "2026-01-13T09:16:01.312918",
         "validation_metrics": {
           "win_rate": 36.1,
           "profit_factor": 0.43,
@@ -816,7 +817,7 @@
         "name": "First Solar",
         "notes": "Solar panels",
         "validated": false,
-        "last_validation": "2026-01-13T07:33:56.707800",
+        "last_validation": "2026-01-13T09:16:01.328109",
         "validation_metrics": {
           "win_rate": 21.4,
           "profit_factor": 0.11,
@@ -830,21 +831,21 @@
         "name": "Enphase",
         "notes": "Solar inverters",
         "validated": false,
-        "last_validation": "2026-01-13T07:33:01.187487",
+        "last_validation": "2026-01-13T09:17:19.380828",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 43.2,
+          "profit_factor": 1.03,
+          "trades": 37,
+          "max_drawdown": 3.4
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "WR 43.2% < 45.0%"
       },
       {
         "symbol": "SEDG",
         "name": "SolarEdge",
         "notes": "Solar tech",
         "validated": false,
-        "last_validation": "2026-01-13T07:34:03.161232",
+        "last_validation": "2026-01-13T09:17:43.537396",
         "validation_metrics": {
           "win_rate": 40.0,
           "profit_factor": 0.59,
@@ -866,7 +867,7 @@
         "name": "Marathon Digital",
         "notes": "Largest BTC miner",
         "validated": false,
-        "last_validation": "2026-01-13T07:34:10.777119",
+        "last_validation": "2026-01-13T09:17:50.865739",
         "validation_metrics": {
           "win_rate": 38.2,
           "profit_factor": 0.58,
@@ -880,7 +881,7 @@
         "name": "Riot Platforms",
         "notes": "BTC miner",
         "validated": false,
-        "last_validation": "2026-01-13T07:35:02.227411",
+        "last_validation": "2026-01-13T09:17:50.644307",
         "validation_metrics": {
           "win_rate": 32.5,
           "profit_factor": 0.56,
@@ -894,7 +895,7 @@
         "name": "CleanSpark",
         "notes": "BTC miner",
         "validated": false,
-        "last_validation": "2026-01-13T07:35:08.867553",
+        "last_validation": "2026-01-13T09:19:03.342718",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 0.95,
@@ -908,7 +909,7 @@
         "name": "Hut 8 Mining",
         "notes": "Canadian miner",
         "validated": true,
-        "last_validation": "2026-01-13T07:35:14.423713",
+        "last_validation": "2026-01-13T09:19:29.580029",
         "validation_metrics": {
           "win_rate": 46.5,
           "profit_factor": 1.44,
@@ -921,7 +922,7 @@
         "name": "Bitfarms",
         "notes": "BTC miner",
         "validated": false,
-        "last_validation": "2026-01-13T07:35:21.713531",
+        "last_validation": "2026-01-13T09:19:40.502041",
         "validation_metrics": {
           "win_rate": 36.1,
           "profit_factor": 0.99,
@@ -935,7 +936,7 @@
         "name": "Cipher Mining",
         "notes": "BTC miner",
         "validated": true,
-        "last_validation": "2026-01-13T07:36:12.470621",
+        "last_validation": "2026-01-13T09:19:40.351437",
         "validation_metrics": {
           "win_rate": 46.2,
           "profit_factor": 1.03,
@@ -958,7 +959,7 @@
         "leverage": "3x",
         "notes": "Most liquid leveraged ETF",
         "validated": false,
-        "last_validation": "2026-01-13T07:36:23.623507",
+        "last_validation": "2026-01-13T09:20:49.582833",
         "validation_metrics": {
           "win_rate": 37.9,
           "profit_factor": 0.68,
@@ -973,7 +974,7 @@
         "leverage": "-3x",
         "notes": "Short NASDAQ",
         "validated": false,
-        "last_validation": "2026-01-13T07:36:28.348717",
+        "last_validation": "2026-01-13T09:21:16.708499",
         "validation_metrics": {
           "win_rate": 44.4,
           "profit_factor": 0.62,
@@ -988,7 +989,7 @@
         "leverage": "3x",
         "notes": "Bull S&P",
         "validated": false,
-        "last_validation": "2026-01-13T07:36:34.900291",
+        "last_validation": "2026-01-13T09:21:29.544408",
         "validation_metrics": {
           "win_rate": 34.6,
           "profit_factor": 0.43,
@@ -1003,7 +1004,7 @@
         "leverage": "-3x",
         "notes": "Bear S&P",
         "validated": false,
-        "last_validation": "2026-01-13T07:37:22.975221",
+        "last_validation": "2026-01-13T09:21:30.350608",
         "validation_metrics": {
           "win_rate": 32.3,
           "profit_factor": 0.52,
@@ -1018,7 +1019,7 @@
         "leverage": "3x",
         "notes": "Bull chips",
         "validated": false,
-        "last_validation": "2026-01-13T07:37:37.045117",
+        "last_validation": "2026-01-13T09:22:35.047196",
         "validation_metrics": {
           "win_rate": 41.4,
           "profit_factor": 1.65,
@@ -1033,7 +1034,7 @@
         "leverage": "-3x",
         "notes": "Bear chips",
         "validated": true,
-        "last_validation": "2026-01-13T07:37:40.178967",
+        "last_validation": "2026-01-13T09:23:04.403708",
         "validation_metrics": {
           "win_rate": 46.7,
           "profit_factor": 1.67,
@@ -1047,7 +1048,7 @@
         "leverage": "1.5x",
         "notes": "Volatility play",
         "validated": false,
-        "last_validation": "2026-01-13T07:37:46.190961",
+        "last_validation": "2026-01-13T09:23:18.935114",
         "validation_metrics": {
           "win_rate": 34.9,
           "profit_factor": 0.64,
@@ -1062,7 +1063,7 @@
         "leverage": "3x",
         "notes": "Bull biotech",
         "validated": false,
-        "last_validation": "2026-01-13T07:38:32.828684",
+        "last_validation": "2026-01-13T09:23:19.624577",
         "validation_metrics": {
           "win_rate": 25.0,
           "profit_factor": 0.32,
@@ -1077,7 +1078,7 @@
         "leverage": "3x",
         "notes": "Bull mega tech",
         "validated": false,
-        "last_validation": "2026-01-13T07:38:48.724410",
+        "last_validation": "2026-01-13T09:24:20.110432",
         "validation_metrics": {
           "win_rate": 27.6,
           "profit_factor": 0.38,
@@ -1092,7 +1093,7 @@
         "leverage": "2x",
         "notes": "Leveraged BTC",
         "validated": false,
-        "last_validation": "2026-01-13T07:38:51.355284",
+        "last_validation": "2026-01-13T09:24:53.762395",
         "validation_metrics": {
           "win_rate": 31.8,
           "profit_factor": 0.34,
@@ -1115,7 +1116,7 @@
         "name": "Moderna",
         "notes": "mRNA vaccines, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:38:57.385830",
+        "last_validation": "2026-01-13T09:25:10.253910",
         "validation_metrics": {
           "win_rate": 42.1,
           "profit_factor": 0.7,
@@ -1129,7 +1130,7 @@
         "name": "BioNTech",
         "notes": "mRNA, German ADR",
         "validated": false,
-        "last_validation": "2026-01-13T07:39:44.330752",
+        "last_validation": "2026-01-13T09:25:10.035205",
         "validation_metrics": {
           "win_rate": 30.4,
           "profit_factor": 0.42,
@@ -1143,7 +1144,7 @@
         "name": "Vertex Pharma",
         "notes": "CF drugs",
         "validated": false,
-        "last_validation": "2026-01-13T07:40:00.636323",
+        "last_validation": "2026-01-13T09:26:05.036593",
         "validation_metrics": {
           "win_rate": 12.9,
           "profit_factor": 0.07,
@@ -1157,7 +1158,7 @@
         "name": "Regeneron",
         "notes": "Biotech",
         "validated": false,
-        "last_validation": "2026-01-13T07:40:01.882041",
+        "last_validation": "2026-01-13T09:26:40.268168",
         "validation_metrics": {
           "win_rate": 10.0,
           "profit_factor": 0.09,
@@ -1171,7 +1172,7 @@
         "name": "Gilead",
         "notes": "HIV drugs",
         "validated": false,
-        "last_validation": "2026-01-13T07:40:09.091443",
+        "last_validation": "2026-01-13T09:27:00.848271",
         "validation_metrics": {
           "win_rate": 16.0,
           "profit_factor": 0.16,
@@ -1185,7 +1186,7 @@
         "name": "Biogen",
         "notes": "Neuro drugs",
         "validated": false,
-        "last_validation": "2026-01-13T07:40:55.233599",
+        "last_validation": "2026-01-13T09:27:00.143020",
         "validation_metrics": {
           "win_rate": 7.7,
           "profit_factor": 0.03,
@@ -1199,7 +1200,7 @@
         "name": "Amgen",
         "notes": "Large biotech",
         "validated": false,
-        "last_validation": "2026-01-13T07:41:12.391921",
+        "last_validation": "2026-01-13T09:27:50.302623",
         "validation_metrics": {
           "win_rate": 24.0,
           "profit_factor": 0.23,
@@ -1220,7 +1221,7 @@
           "name": "JPMorgan",
           "notes": "Largest US bank",
           "validated": false,
-          "last_validation": "2026-01-13T07:41:12.641773",
+          "last_validation": "2026-01-13T09:28:24.854314",
           "validation_metrics": {
             "win_rate": 13.8,
             "profit_factor": 0.08,
@@ -1234,7 +1235,7 @@
           "name": "Bank of America",
           "notes": "Consumer bank",
           "validated": false,
-          "last_validation": "2026-01-13T07:41:19.313432",
+          "last_validation": "2026-01-13T09:28:50.733906",
           "validation_metrics": {
             "win_rate": 7.1,
             "profit_factor": 0.03,
@@ -1248,7 +1249,7 @@
           "name": "Wells Fargo",
           "notes": "Regional focus",
           "validated": false,
-          "last_validation": "2026-01-13T07:42:06.881718",
+          "last_validation": "2026-01-13T09:28:49.567857",
           "validation_metrics": {
             "win_rate": 7.4,
             "profit_factor": 0.14,
@@ -1262,7 +1263,7 @@
           "name": "Goldman Sachs",
           "notes": "Investment bank",
           "validated": false,
-          "last_validation": "2026-01-13T07:42:26.901306",
+          "last_validation": "2026-01-13T09:29:36.045019",
           "validation_metrics": {
             "win_rate": 24.1,
             "profit_factor": 0.36,
@@ -1276,7 +1277,7 @@
           "name": "Morgan Stanley",
           "notes": "Wealth mgmt",
           "validated": false,
-          "last_validation": "2026-01-13T07:42:27.065734",
+          "last_validation": "2026-01-13T09:30:11.001984",
           "validation_metrics": {
             "win_rate": 20.0,
             "profit_factor": 0.21,
@@ -1290,7 +1291,7 @@
           "name": "Citigroup",
           "notes": "Global bank",
           "validated": false,
-          "last_validation": "2026-01-13T07:42:31.932903",
+          "last_validation": "2026-01-13T09:30:39.772053",
           "validation_metrics": {
             "win_rate": 20.0,
             "profit_factor": 0.11,
@@ -1309,7 +1310,7 @@
           "name": "Exxon Mobil",
           "notes": "Oil major",
           "validated": false,
-          "last_validation": "2026-01-13T07:43:18.297200",
+          "last_validation": "2026-01-13T09:30:39.874644",
           "validation_metrics": {
             "win_rate": 32.0,
             "profit_factor": 0.34,
@@ -1323,7 +1324,7 @@
           "name": "Chevron",
           "notes": "Oil major",
           "validated": false,
-          "last_validation": "2026-01-13T07:43:39.862196",
+          "last_validation": "2026-01-13T09:31:18.818935",
           "validation_metrics": {
             "win_rate": 16.7,
             "profit_factor": 0.27,
@@ -1337,7 +1338,7 @@
           "name": "ConocoPhillips",
           "notes": "E&P",
           "validated": false,
-          "last_validation": "2026-01-13T07:43:39.656809",
+          "last_validation": "2026-01-13T09:31:55.835595",
           "validation_metrics": {
             "win_rate": 30.0,
             "profit_factor": 0.19,
@@ -1351,7 +1352,7 @@
           "name": "Schlumberger",
           "notes": "Oil services",
           "validated": false,
-          "last_validation": "2026-01-13T07:43:43.496634",
+          "last_validation": "2026-01-13T09:32:30.622527",
           "validation_metrics": {
             "win_rate": 32.1,
             "profit_factor": 0.71,
@@ -1365,7 +1366,7 @@
           "name": "Occidental",
           "notes": "Buffett owns",
           "validated": false,
-          "last_validation": "2026-01-13T07:44:26.960086",
+          "last_validation": "2026-01-13T09:32:32.048634",
           "validation_metrics": {
             "win_rate": 27.8,
             "profit_factor": 0.17,
@@ -1379,7 +1380,7 @@
           "name": "Devon Energy",
           "notes": "Shale",
           "validated": false,
-          "last_validation": "2026-01-13T07:44:51.094373",
+          "last_validation": "2026-01-13T09:33:01.105340",
           "validation_metrics": {
             "win_rate": 14.8,
             "profit_factor": 0.18,
@@ -1398,7 +1399,7 @@
           "name": "Lockheed Martin",
           "notes": "F-35",
           "validated": false,
-          "last_validation": "2026-01-13T07:44:51.920992",
+          "last_validation": "2026-01-13T09:33:42.293207",
           "validation_metrics": {
             "win_rate": 12.8,
             "profit_factor": 0.05,
@@ -1412,7 +1413,7 @@
           "name": "RTX (Raytheon)",
           "notes": "Missiles",
           "validated": false,
-          "last_validation": "2026-01-13T07:44:55.132502",
+          "last_validation": "2026-01-13T09:34:21.601990",
           "validation_metrics": {
             "win_rate": 9.7,
             "profit_factor": 0.06,
@@ -1426,7 +1427,7 @@
           "name": "Northrop Grumman",
           "notes": "B-21",
           "validated": false,
-          "last_validation": "2026-01-13T07:45:39.334499",
+          "last_validation": "2026-01-13T09:34:23.456446",
           "validation_metrics": {
             "win_rate": 3.6,
             "profit_factor": 0.01,
@@ -1440,7 +1441,7 @@
           "name": "General Dynamics",
           "notes": "Tanks, subs",
           "validated": false,
-          "last_validation": "2026-01-13T07:46:05.749263",
+          "last_validation": "2026-01-13T09:34:46.684291",
           "validation_metrics": {
             "win_rate": 8.3,
             "profit_factor": 0.03,
@@ -1454,7 +1455,7 @@
           "name": "Boeing",
           "notes": "Also commercial",
           "validated": false,
-          "last_validation": "2026-01-13T07:46:06.967734",
+          "last_validation": "2026-01-13T09:35:30.806197",
           "validation_metrics": {
             "win_rate": 16.7,
             "profit_factor": 0.26,
@@ -1473,7 +1474,7 @@
           "name": "Walmart",
           "notes": "Largest retailer",
           "validated": false,
-          "last_validation": "2026-01-13T07:46:07.439941",
+          "last_validation": "2026-01-13T09:36:13.360710",
           "validation_metrics": {
             "win_rate": 4.3,
             "profit_factor": 0.06,
@@ -1487,7 +1488,7 @@
           "name": "Costco",
           "notes": "Membership",
           "validated": false,
-          "last_validation": "2026-01-13T07:46:53.635416",
+          "last_validation": "2026-01-13T09:36:11.479252",
           "validation_metrics": {
             "win_rate": 25.0,
             "profit_factor": 0.13,
@@ -1501,7 +1502,7 @@
           "name": "Target",
           "notes": "Consumer",
           "validated": false,
-          "last_validation": "2026-01-13T07:47:21.027302",
+          "last_validation": "2026-01-13T09:36:30.736641",
           "validation_metrics": {
             "win_rate": 20.0,
             "profit_factor": 0.36,
@@ -1515,7 +1516,7 @@
           "name": "Home Depot",
           "notes": "Home improvement",
           "validated": false,
-          "last_validation": "2026-01-13T07:47:21.789275",
+          "last_validation": "2026-01-13T09:37:18.730598",
           "validation_metrics": {
             "win_rate": 16.1,
             "profit_factor": 0.18,
@@ -1529,7 +1530,7 @@
           "name": "Lowe's",
           "notes": "Home improvement",
           "validated": false,
-          "last_validation": "2026-01-13T07:47:21.989534",
+          "last_validation": "2026-01-13T09:38:01.499162",
           "validation_metrics": {
             "win_rate": 7.7,
             "profit_factor": 0.0,
@@ -1548,7 +1549,7 @@
           "name": "UnitedHealth",
           "notes": "Health insurance",
           "validated": false,
-          "last_validation": "2026-01-13T07:48:08.210196",
+          "last_validation": "2026-01-13T09:38:03.674435",
           "validation_metrics": {
             "win_rate": 14.3,
             "profit_factor": 0.14,
@@ -1562,7 +1563,7 @@
           "name": "Johnson & Johnson",
           "notes": "Pharma + consumer",
           "validated": false,
-          "last_validation": "2026-01-13T07:48:36.908307",
+          "last_validation": "2026-01-13T09:38:15.396163",
           "validation_metrics": {
             "win_rate": 20.0,
             "profit_factor": 0.12,
@@ -1576,7 +1577,7 @@
           "name": "Pfizer",
           "notes": "Big pharma",
           "validated": false,
-          "last_validation": "2026-01-13T07:48:41.205936",
+          "last_validation": "2026-01-13T09:39:07.495348",
           "validation_metrics": {
             "win_rate": 18.4,
             "profit_factor": 0.1,
@@ -1590,7 +1591,7 @@
           "name": "AbbVie",
           "notes": "Humira",
           "validated": false,
-          "last_validation": "2026-01-13T07:48:37.802201",
+          "last_validation": "2026-01-13T09:39:51.924996",
           "validation_metrics": {
             "win_rate": 13.9,
             "profit_factor": 0.08,
@@ -1604,7 +1605,7 @@
           "name": "Eli Lilly",
           "notes": "Diabetes, weight loss",
           "validated": false,
-          "last_validation": "2026-01-13T07:49:23.325358",
+          "last_validation": "2026-01-13T09:39:53.295307",
           "validation_metrics": {
             "win_rate": 29.6,
             "profit_factor": 0.3,
@@ -1618,7 +1619,7 @@
           "name": "Merck",
           "notes": "Keytruda",
           "validated": false,
-          "last_validation": "2026-01-13T07:49:44.578186",
+          "last_validation": "2026-01-13T09:40:01.311273",
           "validation_metrics": {
             "win_rate": 23.3,
             "profit_factor": 0.15,

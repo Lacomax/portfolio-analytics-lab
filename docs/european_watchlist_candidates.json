@@ -25,7 +25,7 @@
         "dax": true,
         "notes": "Most liquid German stock",
         "validated": false,
-        "last_validation": "2026-01-13T07:49:15.468570",
+        "last_validation": "2026-01-13T09:40:08.595173",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.71,
@@ -41,7 +41,7 @@
         "dax": true,
         "notes": "Industrial giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:49:18.041735",
+        "last_validation": "2026-01-13T09:40:40.649182",
         "validation_metrics": {
           "win_rate": 40.0,
           "profit_factor": 0.35,
@@ -57,7 +57,7 @@
         "dax": true,
         "notes": "Largest insurer",
         "validated": false,
-        "last_validation": "2026-01-13T07:49:53.638160",
+        "last_validation": "2026-01-13T09:40:41.138988",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.44,
@@ -73,7 +73,7 @@
         "dax": true,
         "notes": "T-Mobile parent",
         "validated": false,
-        "last_validation": "2026-01-13T07:49:54.616283",
+        "last_validation": "2026-01-13T09:40:44.694390",
         "validation_metrics": {
           "win_rate": 37.8,
           "profit_factor": 0.66,
@@ -89,7 +89,7 @@
         "dax": true,
         "notes": "Reinsurance",
         "validated": false,
-        "last_validation": "2026-01-13T07:49:57.686598",
+        "last_validation": "2026-01-13T09:40:53.647873",
         "validation_metrics": {
           "win_rate": 34.7,
           "profit_factor": 0.27,
@@ -105,7 +105,7 @@
         "dax": true,
         "notes": "Chemical giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:17.474585",
+        "last_validation": "2026-01-13T09:41:27.691632",
         "validation_metrics": {
           "win_rate": 38.1,
           "profit_factor": 0.38,
@@ -121,7 +121,7 @@
         "dax": true,
         "notes": "Premium auto",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:26.768901",
+        "last_validation": "2026-01-13T09:41:27.478269",
         "validation_metrics": {
           "win_rate": 41.9,
           "profit_factor": 0.83,
@@ -137,7 +137,7 @@
         "dax": true,
         "notes": "Luxury auto",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:27.204791",
+        "last_validation": "2026-01-13T09:41:28.538389",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.61,
@@ -153,7 +153,7 @@
         "dax": true,
         "notes": "Largest EU automaker",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:29.476129",
+        "last_validation": "2026-01-13T09:41:38.341234",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.75,
@@ -169,7 +169,7 @@
         "dax": true,
         "notes": "Volatile banking",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:51.148776",
+        "last_validation": "2026-01-13T09:42:13.767184",
         "validation_metrics": {
           "win_rate": 43.2,
           "profit_factor": 0.29,
@@ -185,7 +185,7 @@
         "dax": true,
         "notes": "Chips, high volatility",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:59.898913",
+        "last_validation": "2026-01-13T09:42:13.754518",
         "validation_metrics": {
           "win_rate": 37.0,
           "profit_factor": 0.33,
@@ -201,7 +201,7 @@
         "dax": true,
         "notes": "Sportswear",
         "validated": false,
-        "last_validation": "2026-01-13T07:50:59.938161",
+        "last_validation": "2026-01-13T09:42:14.176078",
         "validation_metrics": {
           "win_rate": 34.3,
           "profit_factor": 0.95,
@@ -217,7 +217,7 @@
         "dax": true,
         "notes": "Defense, trending",
         "validated": false,
-        "last_validation": "2026-01-13T07:51:00.521081",
+        "last_validation": "2026-01-13T09:42:23.567063",
         "validation_metrics": {
           "win_rate": 47.9,
           "profit_factor": 1.24,
@@ -233,7 +233,7 @@
         "dax": true,
         "notes": "Medical equipment",
         "validated": false,
-        "last_validation": "2026-01-13T07:51:24.515360",
+        "last_validation": "2026-01-13T09:42:59.875672",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.52,
@@ -249,7 +249,7 @@
         "dax": true,
         "notes": "Consumer goods",
         "validated": false,
-        "last_validation": "2026-01-13T07:51:32.625463",
+        "last_validation": "2026-01-13T09:42:59.461897",
         "validation_metrics": {
           "win_rate": 38.1,
           "profit_factor": 0.24,
@@ -265,7 +265,7 @@
         "dax": true,
         "notes": "Ex Deutsche Post",
         "validated": false,
-        "last_validation": "2026-01-13T07:51:32.054996",
+        "last_validation": "2026-01-13T09:42:59.478629",
         "validation_metrics": {
           "win_rate": 38.6,
           "profit_factor": 0.28,
@@ -291,7 +291,7 @@
         "cac40": true,
         "notes": "Largest EU company by market cap",
         "validated": false,
-        "last_validation": "2026-01-13T07:51:32.601870",
+        "last_validation": "2026-01-13T09:43:09.446950",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.84,
@@ -307,7 +307,7 @@
         "cac40": true,
         "notes": "Cosmetics giant",
         "validated": true,
-        "last_validation": "2026-01-13T07:51:58.063041",
+        "last_validation": "2026-01-13T09:43:45.105058",
         "validation_metrics": {
           "win_rate": 54.8,
           "profit_factor": 1.09,
@@ -322,7 +322,7 @@
         "cac40": true,
         "notes": "Oil & gas major",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:04.606666",
+        "last_validation": "2026-01-13T09:43:45.411538",
         "validation_metrics": {
           "win_rate": 28.9,
           "profit_factor": 0.38,
@@ -338,7 +338,7 @@
         "cac40": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:04.546676",
+        "last_validation": "2026-01-13T09:43:46.239489",
         "validation_metrics": {
           "win_rate": 41.0,
           "profit_factor": 0.26,
@@ -354,7 +354,7 @@
         "cac40": true,
         "notes": "Boeing competitor",
         "validated": true,
-        "last_validation": "2026-01-13T07:52:05.365215",
+        "last_validation": "2026-01-13T09:43:55.027758",
         "validation_metrics": {
           "win_rate": 52.5,
           "profit_factor": 1.21,
@@ -369,7 +369,7 @@
         "cac40": true,
         "notes": "Largest EU bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:30.479425",
+        "last_validation": "2026-01-13T09:44:31.503379",
         "validation_metrics": {
           "win_rate": 51.1,
           "profit_factor": 0.76,
@@ -385,7 +385,7 @@
         "cac40": true,
         "notes": "Industrial gases",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:36.285261",
+        "last_validation": "2026-01-13T09:44:29.812830",
         "validation_metrics": {
           "win_rate": 26.5,
           "profit_factor": 0.15,
@@ -401,7 +401,7 @@
         "cac40": true,
         "notes": "Gucci parent, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:37.470236",
+        "last_validation": "2026-01-13T09:44:32.612756",
         "validation_metrics": {
           "win_rate": 59.1,
           "profit_factor": 1.11,
@@ -417,7 +417,7 @@
         "cac40": true,
         "notes": "Ultra luxury",
         "validated": false,
-        "last_validation": "2026-01-13T07:52:38.156067",
+        "last_validation": "2026-01-13T09:44:39.905635",
         "validation_metrics": {
           "win_rate": 34.4,
           "profit_factor": 0.47,
@@ -433,7 +433,7 @@
         "cac40": true,
         "notes": "Energy management",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:02.708851",
+        "last_validation": "2026-01-13T09:45:14.182741",
         "validation_metrics": {
           "win_rate": 38.5,
           "profit_factor": 0.33,
@@ -449,7 +449,7 @@
         "cac40": true,
         "notes": "Insurance giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:08.204320",
+        "last_validation": "2026-01-13T09:45:18.022501",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 0.27,
@@ -465,7 +465,7 @@
         "cac40": true,
         "notes": "Infrastructure",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:09.929728",
+        "last_validation": "2026-01-13T09:45:20.587488",
         "validation_metrics": {
           "win_rate": 14.7,
           "profit_factor": 0.23,
@@ -481,7 +481,7 @@
         "cac40": true,
         "notes": "Building materials",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:11.039567",
+        "last_validation": "2026-01-13T09:45:24.673286",
         "validation_metrics": {
           "win_rate": 28.6,
           "profit_factor": 0.36,
@@ -497,7 +497,7 @@
         "cac40": true,
         "notes": "IT services",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:35.698382",
+        "last_validation": "2026-01-13T09:46:00.676873",
         "validation_metrics": {
           "win_rate": 31.0,
           "profit_factor": 0.55,
@@ -523,7 +523,7 @@
         "aex": true,
         "notes": "Monopoly in EUV, VERY liquid",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:40.967104",
+        "last_validation": "2026-01-13T09:46:03.417188",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.46,
@@ -539,7 +539,7 @@
         "aex": true,
         "notes": "Major EU bank",
         "validated": true,
-        "last_validation": "2026-01-13T07:53:43.696649",
+        "last_validation": "2026-01-13T09:46:06.758924",
         "validation_metrics": {
           "win_rate": 52.4,
           "profit_factor": 1.64,
@@ -554,7 +554,7 @@
         "aex": true,
         "notes": "Medical tech",
         "validated": false,
-        "last_validation": "2026-01-13T07:53:44.233096",
+        "last_validation": "2026-01-13T09:46:09.644869",
         "validation_metrics": {
           "win_rate": 47.4,
           "profit_factor": 0.58,
@@ -570,7 +570,7 @@
         "aex": true,
         "notes": "Supermarkets",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:09.237857",
+        "last_validation": "2026-01-13T09:46:47.004561",
         "validation_metrics": {
           "win_rate": 34.4,
           "profit_factor": 0.29,
@@ -586,7 +586,7 @@
         "aex": true,
         "notes": "Consumer goods giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:13.875199",
+        "last_validation": "2026-01-13T09:46:48.927905",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 0.45,
@@ -602,7 +602,7 @@
         "aex": true,
         "notes": "Beer",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:17.699109",
+        "last_validation": "2026-01-13T09:46:51.846085",
         "validation_metrics": {
           "win_rate": 34.3,
           "profit_factor": 0.52,
@@ -618,7 +618,7 @@
         "aex": true,
         "notes": "Information services",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:18.157884",
+        "last_validation": "2026-01-13T09:46:54.172801",
         "validation_metrics": {
           "win_rate": 31.6,
           "profit_factor": 0.41,
@@ -634,7 +634,7 @@
         "aex": true,
         "notes": "Tencent stake, volatile",
         "validated": true,
-        "last_validation": "2026-01-13T07:54:42.519795",
+        "last_validation": "2026-01-13T09:47:31.689471",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.65,
@@ -659,7 +659,7 @@
         "ibex": true,
         "notes": "Largest Spanish bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:47.293102",
+        "last_validation": "2026-01-13T09:47:35.203576",
         "validation_metrics": {
           "win_rate": 46.0,
           "profit_factor": 0.5,
@@ -675,7 +675,7 @@
         "ibex": true,
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:50.981528",
+        "last_validation": "2026-01-13T09:47:39.242714",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.67,
@@ -691,7 +691,7 @@
         "ibex": true,
         "notes": "Zara parent, very liquid",
         "validated": false,
-        "last_validation": "2026-01-13T07:54:51.781688",
+        "last_validation": "2026-01-13T09:47:39.273257",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.4,
@@ -707,7 +707,7 @@
         "ibex": true,
         "notes": "Renewables leader",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:15.291104",
+        "last_validation": "2026-01-13T09:48:16.712803",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 0.35,
@@ -723,7 +723,7 @@
         "ibex": true,
         "notes": "Tu empresa! 😉",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:19.719804",
+        "last_validation": "2026-01-13T09:48:22.702423",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.46,
@@ -739,7 +739,7 @@
         "ibex": true,
         "notes": "Oil & gas",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:23.239875",
+        "last_validation": "2026-01-13T09:48:25.210623",
         "validation_metrics": {
           "win_rate": 46.7,
           "profit_factor": 0.75,
@@ -755,7 +755,7 @@
         "ibex": true,
         "notes": "Infrastructure",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:25.309338",
+        "last_validation": "2026-01-13T09:48:23.879542",
         "validation_metrics": {
           "win_rate": 46.3,
           "profit_factor": 0.92,
@@ -771,7 +771,7 @@
         "ibex": true,
         "notes": "Toll roads, airports",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:48.416633",
+        "last_validation": "2026-01-13T09:49:00.713253",
         "validation_metrics": {
           "win_rate": 37.8,
           "profit_factor": 0.61,
@@ -787,7 +787,7 @@
         "ibex": true,
         "notes": "Airport operator",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:52.665569",
+        "last_validation": "2026-01-13T09:49:09.005499",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.51,
@@ -803,7 +803,7 @@
         "ibex": true,
         "notes": "Third largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:55:57.021009",
+        "last_validation": "2026-01-13T09:49:09.442632",
         "validation_metrics": {
           "win_rate": 48.9,
           "profit_factor": 0.64,
@@ -829,7 +829,7 @@
         "ftmib": true,
         "notes": "Largest utility",
         "validated": true,
-        "last_validation": "2026-01-13T07:55:57.593089",
+        "last_validation": "2026-01-13T09:49:10.484881",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.01,
@@ -844,7 +844,7 @@
         "ftmib": true,
         "notes": "Oil & gas",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:20.791103",
+        "last_validation": "2026-01-13T09:49:44.416718",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.71,
@@ -860,7 +860,7 @@
         "ftmib": true,
         "notes": "Largest Italian bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:22.763657",
+        "last_validation": "2026-01-13T09:49:53.626146",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.67,
@@ -876,7 +876,7 @@
         "ftmib": true,
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:28.825789",
+        "last_validation": "2026-01-13T09:49:53.713755",
         "validation_metrics": {
           "win_rate": 52.2,
           "profit_factor": 0.75,
@@ -892,7 +892,7 @@
         "ftmib": true,
         "notes": "Luxury cars",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:28.749354",
+        "last_validation": "2026-01-13T09:49:55.202521",
         "validation_metrics": {
           "win_rate": 38.0,
           "profit_factor": 0.88,
@@ -908,7 +908,7 @@
         "ftmib": true,
         "notes": "Fiat-Chrysler-Peugeot",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:23.926675",
+        "last_validation": "2026-01-13T09:49:46.277257",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -924,7 +924,7 @@
         "ftmib": true,
         "notes": "Insurance",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:53.526470",
+        "last_validation": "2026-01-13T09:50:28.864756",
         "validation_metrics": {
           "win_rate": 43.4,
           "profit_factor": 0.63,
@@ -950,7 +950,7 @@
         "ftse100": true,
         "notes": "Oil major",
         "validated": false,
-        "last_validation": "2026-01-13T07:56:55.682599",
+        "last_validation": "2026-01-13T09:50:37.816109",
         "validation_metrics": {
           "win_rate": 41.9,
           "profit_factor": 0.65,
@@ -966,7 +966,7 @@
         "ftse100": true,
         "notes": "Pharma giant",
         "validated": true,
-        "last_validation": "2026-01-13T07:57:00.222916",
+        "last_validation": "2026-01-13T09:50:36.832052",
         "validation_metrics": {
           "win_rate": 54.1,
           "profit_factor": 2.08,
@@ -981,7 +981,7 @@
         "ftse100": true,
         "notes": "Global bank",
         "validated": true,
-        "last_validation": "2026-01-13T07:57:00.866289",
+        "last_validation": "2026-01-13T09:50:40.040071",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.09,
@@ -996,7 +996,7 @@
         "ftse100": true,
         "notes": "Consumer goods",
         "validated": false,
-        "last_validation": "2026-01-13T07:57:25.380786",
+        "last_validation": "2026-01-13T09:51:12.515118",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.46,
@@ -1012,7 +1012,7 @@
         "ftse100": true,
         "notes": "Oil major",
         "validated": true,
-        "last_validation": "2026-01-13T07:57:26.853446",
+        "last_validation": "2026-01-13T09:51:21.224516",
         "validation_metrics": {
           "win_rate": 47.5,
           "profit_factor": 1.05,
@@ -1027,7 +1027,7 @@
         "ftse100": true,
         "notes": "Pharma",
         "validated": false,
-        "last_validation": "2026-01-13T07:57:31.678482",
+        "last_validation": "2026-01-13T09:51:22.805125",
         "validation_metrics": {
           "win_rate": 46.2,
           "profit_factor": 0.87,
@@ -1043,7 +1043,7 @@
         "ftse100": true,
         "notes": "Mining giant",
         "validated": true,
-        "last_validation": "2026-01-13T07:57:32.261505",
+        "last_validation": "2026-01-13T09:51:26.000919",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.4,
@@ -1058,7 +1058,7 @@
         "ftse100": true,
         "notes": "UK retail bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:57:56.954180",
+        "last_validation": "2026-01-13T09:51:56.706889",
         "validation_metrics": {
           "win_rate": 48.7,
           "profit_factor": 0.68,
@@ -1074,7 +1074,7 @@
         "ftse100": true,
         "notes": "UK bank",
         "validated": false,
-        "last_validation": "2026-01-13T07:57:57.661173",
+        "last_validation": "2026-01-13T09:52:05.748083",
         "validation_metrics": {
           "win_rate": 53.7,
           "profit_factor": 0.92,
@@ -1090,7 +1090,7 @@
         "ftse100": true,
         "notes": "Telecom",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:02.492451",
+        "last_validation": "2026-01-13T09:52:09.092467",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.62,
@@ -1106,7 +1106,7 @@
         "ftse100": true,
         "notes": "Defense, trending",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:03.668140",
+        "last_validation": "2026-01-13T09:52:12.095909",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.45,
@@ -1122,7 +1122,7 @@
         "ftse100": true,
         "notes": "Spirits",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:27.537761",
+        "last_validation": "2026-01-13T09:52:42.137629",
         "validation_metrics": {
           "win_rate": 46.2,
           "profit_factor": 0.83,
@@ -1148,7 +1148,7 @@
         "smi": true,
         "notes": "Largest food company",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:30.342327",
+        "last_validation": "2026-01-13T09:52:52.989080",
         "validation_metrics": {
           "win_rate": 51.2,
           "profit_factor": 0.7,
@@ -1164,7 +1164,7 @@
         "smi": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:35.322848",
+        "last_validation": "2026-01-13T09:52:56.599905",
         "validation_metrics": {
           "win_rate": 41.7,
           "profit_factor": 0.79,
@@ -1180,7 +1180,7 @@
         "smi": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T07:58:37.006228",
+        "last_validation": "2026-01-13T09:52:59.857223",
         "validation_metrics": {
           "win_rate": 43.8,
           "profit_factor": 0.64,
@@ -1196,7 +1196,7 @@
         "smi": true,
         "notes": "Wealth management",
         "validated": true,
-        "last_validation": "2026-01-13T07:59:00.182485",
+        "last_validation": "2026-01-13T09:53:28.529746",
         "validation_metrics": {
           "win_rate": 51.2,
           "profit_factor": 1.16,
@@ -1211,7 +1211,7 @@
         "smi": true,
         "notes": "Automation",
         "validated": false,
-        "last_validation": "2026-01-13T07:59:02.458044",
+        "last_validation": "2026-01-13T09:53:38.587882",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.82,
@@ -1227,7 +1227,7 @@
         "smi": true,
         "notes": "Insurance",
         "validated": false,
-        "last_validation": "2026-01-13T07:59:06.811691",
+        "last_validation": "2026-01-13T09:53:44.105269",
         "validation_metrics": {
           "win_rate": 35.0,
           "profit_factor": 0.33,
@@ -1243,7 +1243,7 @@
         "smi": true,
         "notes": "Reinsurance",
         "validated": false,
-        "last_validation": "2026-01-13T07:59:08.338450",
+        "last_validation": "2026-01-13T09:53:46.394463",
         "validation_metrics": {
           "win_rate": 34.8,
           "profit_factor": 0.49,

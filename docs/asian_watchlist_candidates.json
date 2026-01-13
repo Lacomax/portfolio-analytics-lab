@@ -22,7 +22,7 @@
         "avg_volume": "high",
         "notes": "Most liquid Japanese stock",
         "validated": false,
-        "last_validation": "2026-01-13T08:00:10.791631",
+        "last_validation": "2026-01-13T09:54:46.157935",
         "validation_metrics": {
           "win_rate": 27.5,
           "profit_factor": 0.35,
@@ -38,7 +38,7 @@
         "avg_volume": "high",
         "notes": "High volatility tech",
         "validated": false,
-        "last_validation": "2026-01-13T08:00:16.341598",
+        "last_validation": "2026-01-13T09:55:00.705766",
         "validation_metrics": {
           "win_rate": 22.5,
           "profit_factor": 0.14,
@@ -54,7 +54,7 @@
         "avg_volume": "high",
         "notes": "Very volatile, tech holdings",
         "validated": true,
-        "last_validation": "2026-01-13T08:00:24.550202",
+        "last_validation": "2026-01-13T09:55:08.988221",
         "validation_metrics": {
           "win_rate": 45.3,
           "profit_factor": 1.01,
@@ -69,7 +69,7 @@
         "avg_volume": "medium",
         "notes": "High-quality industrial",
         "validated": false,
-        "last_validation": "2026-01-13T08:00:25.959450",
+        "last_validation": "2026-01-13T09:55:11.360761",
         "validation_metrics": {
           "win_rate": 51.3,
           "profit_factor": 0.75,
@@ -85,7 +85,7 @@
         "avg_volume": "high",
         "notes": "Largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T08:01:11.626989",
+        "last_validation": "2026-01-13T09:56:08.539697",
         "validation_metrics": {
           "win_rate": 31.8,
           "profit_factor": 0.32,
@@ -101,7 +101,7 @@
         "avg_volume": "high",
         "notes": "Correlates with Toyota",
         "validated": false,
-        "last_validation": "2026-01-13T08:01:15.256875",
+        "last_validation": "2026-01-13T09:56:24.197077",
         "validation_metrics": {
           "win_rate": 19.5,
           "profit_factor": 0.14,
@@ -117,7 +117,7 @@
         "avg_volume": "medium",
         "notes": "Diversified industrial",
         "validated": false,
-        "last_validation": "2026-01-13T08:01:21.731796",
+        "last_validation": "2026-01-13T09:56:34.738350",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.51,
@@ -133,7 +133,7 @@
         "avg_volume": "medium",
         "notes": "Defensive, less volatile",
         "validated": false,
-        "last_validation": "2026-01-13T08:01:22.405573",
+        "last_validation": "2026-01-13T09:56:38.466240",
         "validation_metrics": {
           "win_rate": 25.6,
           "profit_factor": 0.26,
@@ -160,7 +160,7 @@
         "avg_volume": "very_high",
         "notes": "Most traded, HIGH volatility",
         "validated": false,
-        "last_validation": "2026-01-13T08:02:06.642586",
+        "last_validation": "2026-01-13T09:57:29.117924",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.44,
@@ -176,7 +176,7 @@
         "avg_volume": "very_high",
         "notes": "Second most traded",
         "validated": false,
-        "last_validation": "2026-01-13T08:02:12.549268",
+        "last_validation": "2026-01-13T09:57:52.142019",
         "validation_metrics": {
           "win_rate": 31.8,
           "profit_factor": 0.55,
@@ -192,7 +192,7 @@
         "avg_volume": "high",
         "notes": "E-commerce, correlates BABA",
         "validated": false,
-        "last_validation": "2026-01-13T08:02:20.223363",
+        "last_validation": "2026-01-13T09:58:03.165726",
         "validation_metrics": {
           "win_rate": 37.3,
           "profit_factor": 0.45,
@@ -208,7 +208,7 @@
         "avg_volume": "high",
         "notes": "Food delivery giant",
         "validated": false,
-        "last_validation": "2026-01-13T08:02:19.558622",
+        "last_validation": "2026-01-13T09:58:03.685183",
         "validation_metrics": {
           "win_rate": 41.7,
           "profit_factor": 0.41,
@@ -224,14 +224,14 @@
         "avg_volume": "high",
         "notes": "EV leader, HIGH volatility",
         "validated": false,
-        "last_validation": "2026-01-13T08:03:11.163870",
+        "last_validation": "2026-01-13T09:58:52.337883",
         "validation_metrics": {
-          "win_rate": 32.6,
-          "profit_factor": 0.56,
+          "win_rate": 41.3,
+          "profit_factor": 0.69,
           "trades": 46,
-          "max_drawdown": 23.0
+          "max_drawdown": 13.6
         },
-        "validation_error": "PF 0.56 < 1.0, WR 32.6% < 45.0%"
+        "validation_error": "PF 0.69 < 1.0, WR 41.3% < 45.0%"
       },
       {
         "symbol": "2318.HK",
@@ -240,7 +240,7 @@
         "avg_volume": "high",
         "notes": "Largest insurer",
         "validated": false,
-        "last_validation": "2026-01-13T08:03:17.616572",
+        "last_validation": "2026-01-13T09:59:19.022234",
         "validation_metrics": {
           "win_rate": 37.0,
           "profit_factor": 0.46,
@@ -256,7 +256,7 @@
         "avg_volume": "medium",
         "notes": "Defensive, dividend",
         "validated": false,
-        "last_validation": "2026-01-13T08:03:22.749462",
+        "last_validation": "2026-01-13T09:59:28.252077",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 0.52,
@@ -272,14 +272,14 @@
         "avg_volume": "high",
         "notes": "Consumer electronics",
         "validated": false,
-        "last_validation": "2026-01-13T08:03:23.831379",
+        "last_validation": "2026-01-13T09:59:28.965463",
         "validation_metrics": {
-          "win_rate": 39.7,
-          "profit_factor": 0.38,
-          "trades": 58,
-          "max_drawdown": 31.6
+          "win_rate": 45.2,
+          "profit_factor": 0.75,
+          "trades": 42,
+          "max_drawdown": 12.8
         },
-        "validation_error": "PF 0.38 < 1.0, WR 39.7% < 45.0%, DD 31.6% > 25.0%"
+        "validation_error": "PF 0.75 < 1.0"
       },
       {
         "symbol": "9888.HK",
@@ -288,14 +288,14 @@
         "avg_volume": "medium",
         "notes": "AI play, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T08:04:08.414362",
+        "last_validation": "2026-01-13T10:00:14.196152",
         "validation_metrics": {
-          "win_rate": 26.7,
-          "profit_factor": 0.24,
-          "trades": 45,
-          "max_drawdown": 34.8
+          "win_rate": 41.7,
+          "profit_factor": 0.82,
+          "trades": 48,
+          "max_drawdown": 13.6
         },
-        "validation_error": "PF 0.24 < 1.0, WR 26.7% < 45.0%, DD 34.8% > 25.0%"
+        "validation_error": "PF 0.82 < 1.0, WR 41.7% < 45.0%"
       },
       {
         "symbol": "2020.HK",
@@ -304,7 +304,7 @@
         "avg_volume": "medium",
         "notes": "Sportswear, growth",
         "validated": false,
-        "last_validation": "2026-01-13T08:04:13.912193",
+        "last_validation": "2026-01-13T10:00:43.813013",
         "validation_metrics": {
           "win_rate": 40.4,
           "profit_factor": 0.64,
@@ -329,7 +329,7 @@
         "avg_volume": "very_high",
         "notes": "Largest miner, commodity play",
         "validated": false,
-        "last_validation": "2026-01-13T08:04:21.254134",
+        "last_validation": "2026-01-13T10:00:56.687644",
         "validation_metrics": {
           "win_rate": 46.3,
           "profit_factor": 0.81,
@@ -345,7 +345,7 @@
         "avg_volume": "high",
         "notes": "Largest AU bank",
         "validated": false,
-        "last_validation": "2026-01-13T08:04:20.890014",
+        "last_validation": "2026-01-13T10:00:55.737926",
         "validation_metrics": {
           "win_rate": 43.2,
           "profit_factor": 0.82,
@@ -361,7 +361,7 @@
         "avg_volume": "high",
         "notes": "Biotech leader",
         "validated": false,
-        "last_validation": "2026-01-13T08:05:05.243067",
+        "last_validation": "2026-01-13T10:01:36.818669",
         "validation_metrics": {
           "win_rate": 39.4,
           "profit_factor": 0.3,
@@ -377,7 +377,7 @@
         "avg_volume": "high",
         "notes": "Mining, correlates BHP",
         "validated": false,
-        "last_validation": "2026-01-13T08:05:15.498456",
+        "last_validation": "2026-01-13T10:02:10.803044",
         "validation_metrics": {
           "win_rate": 44.7,
           "profit_factor": 0.66,
@@ -393,7 +393,7 @@
         "avg_volume": "high",
         "notes": "Iron ore, HIGH volatility",
         "validated": true,
-        "last_validation": "2026-01-13T08:05:26.328303",
+        "last_validation": "2026-01-13T10:02:25.483395",
         "validation_metrics": {
           "win_rate": 51.1,
           "profit_factor": 1.04,
@@ -408,7 +408,7 @@
         "avg_volume": "high",
         "notes": "LNG producer",
         "validated": false,
-        "last_validation": "2026-01-13T08:05:28.745674",
+        "last_validation": "2026-01-13T10:02:23.524768",
         "validation_metrics": {
           "win_rate": 42.1,
           "profit_factor": 0.62,
@@ -433,7 +433,7 @@
         "avg_volume": "very_high",
         "notes": "Most liquid Korean stock",
         "validated": false,
-        "last_validation": "2026-01-13T08:06:19.386655",
+        "last_validation": "2026-01-13T10:02:54.378919",
         "validation_metrics": {
           "win_rate": 42.3,
           "profit_factor": 0.69,
@@ -449,7 +449,7 @@
         "avg_volume": "high",
         "notes": "Memory chips, volatile",
         "validated": true,
-        "last_validation": "2026-01-13T08:06:30.558453",
+        "last_validation": "2026-01-13T10:03:25.577520",
         "validation_metrics": {
           "win_rate": 56.9,
           "profit_factor": 1.35,
@@ -464,7 +464,7 @@
         "avg_volume": "high",
         "notes": "EV batteries",
         "validated": false,
-        "last_validation": "2026-01-13T08:06:38.451412",
+        "last_validation": "2026-01-13T10:03:39.935845",
         "validation_metrics": {
           "win_rate": 43.9,
           "profit_factor": 0.84,
@@ -480,7 +480,7 @@
         "avg_volume": "high",
         "notes": "Auto + EV",
         "validated": false,
-        "last_validation": "2026-01-13T08:06:38.866946",
+        "last_validation": "2026-01-13T10:03:41.351189",
         "validation_metrics": {
           "win_rate": 43.5,
           "profit_factor": 1.29,
@@ -505,14 +505,14 @@
         "avg_volume": "high",
         "notes": "Largest SG bank",
         "validated": false,
-        "last_validation": "2026-01-13T08:06:19.959487",
+        "last_validation": "2026-01-13T10:04:23.895398",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 34.1,
+          "profit_factor": 0.86,
+          "trades": 41,
+          "max_drawdown": 6.9
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.86 < 1.0, WR 34.1% < 45.0%"
       },
       {
         "symbol": "O39.SI",
@@ -521,7 +521,7 @@
         "avg_volume": "medium",
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T08:07:39.193567",
+        "last_validation": "2026-01-13T10:05:00.734009",
         "validation_metrics": {
           "win_rate": 29.7,
           "profit_factor": 0.34,
@@ -537,7 +537,7 @@
         "avg_volume": "medium",
         "notes": "Third largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T08:07:50.196747",
+        "last_validation": "2026-01-13T10:05:20.207496",
         "validation_metrics": {
           "win_rate": 41.9,
           "profit_factor": 1.0,
@@ -553,7 +553,7 @@
         "avg_volume": "medium",
         "notes": "Telecom giant",
         "validated": false,
-        "last_validation": "2026-01-13T08:07:59.085697",
+        "last_validation": "2026-01-13T10:05:20.112495",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.42,
