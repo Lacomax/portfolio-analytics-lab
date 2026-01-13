@@ -818,6 +818,7 @@ class PaperTraderV3:
             'carver': self.carver.to_dict(),
             'shared': {
                 'regime': self.current_regime,
+                'crypto_regime': self.crypto_regime,
                 'last_scan': datetime.now().isoformat(),
             }
         }
