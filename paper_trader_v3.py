@@ -492,7 +492,8 @@ class PaperTraderV3:
 
         # State
         self.last_scan_time = None
-        self.current_regime = "UNKNOWN"
+        self.current_regime = "UNKNOWN"  # SPY regime
+        self.crypto_regime = "UNKNOWN"   # BTC regime (independent)
 
         # Use shared thread-safe price fetcher
         self._price_fetcher: PriceFetcher = get_price_fetcher(PRICE_CACHE_TTL)
@@ -913,6 +914,7 @@ class PaperTraderV3:
                 'signals': enriched,
                 'timestamp': datetime.now().isoformat(),
                 'regime': self.current_regime,
+                'crypto_regime': self.crypto_regime,
             }
             with open(signals_file, 'w') as f:
                 json.dump(data, f, indent=2, default=str)
@@ -2372,9 +2374,16 @@ class PaperTraderV3:
 
     def run_cycle(self):
         """Run one trading cycle."""
-        # Update regime
+        # Update regime (SPY global)
         regime = self.regime_detector.get_full_regime()
         self.current_regime = regime.trend_regime.value  # BULL, BEAR, SIDEWAYS
+
+        # Update crypto regime (BTC - independent from SPY)
+        try:
+            crypto_regime, _ = self.sector_detector.get_sector_regime("BTC-USD")
+            self.crypto_regime = crypto_regime.value
+        except Exception:
+            self.crypto_regime = "N/A"
 
         # Close US positions before market close
         if self._should_close_us_positions():

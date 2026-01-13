@@ -751,12 +751,13 @@ class TradingTelegramBot:
 
         signals = data.get('signals', [])
         regime = data.get('regime', 'N/A')
+        crypto_regime = data.get('crypto_regime', 'N/A')
 
         if not signals:
-            return f"<b>SIGNALS</b>\n\nNo hay señales | Regime: {regime}"
+            return f"<b>SIGNALS</b>\n\nNo hay señales | SPY: {regime} | BTC: {crypto_regime}"
 
         # Simple format for callback (shorter than full cmd_signals)
-        msg = f"<b>SIGNALS</b> (Regime: {regime})\n\n<pre>"
+        msg = f"<b>SIGNALS</b> (SPY: {regime} | BTC: {crypto_regime})\n\n<pre>"
         for s in signals[:10]:  # Max 10
             symbol = s['symbol'][:8].ljust(8)
             score = s.get('score', 0)
@@ -1509,6 +1510,7 @@ class TradingTelegramBot:
             signals = data.get('signals', [])
             scan_time = data.get('timestamp', '')
             regime = data.get('regime', 'N/A')
+            crypto_regime = data.get('crypto_regime', 'N/A')
 
             # Calculate age of scan
             age_str = ""
@@ -1579,7 +1581,7 @@ class TradingTelegramBot:
                 return f"  {symbol} {sig} {scr}  {flags}\n"
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
-            msg += f"<b>Scan:</b>{age_str} | <b>Regime:</b> {regime}\n\n"
+            msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n\n"
 
             if not signals:
                 msg += "<i>No hay senales que cumplan criterios</i>"
@@ -1665,7 +1667,7 @@ class TradingTelegramBot:
                     msg += f"  {name:<16} N/A\n"
             msg += "</pre>\n"
 
-            msg += "<i>CON/SMART usan filtro de regimen sectorial</i>"
+            msg += "<i>AGG: sin filtro | CON/HYBRID/SMART/CARVER: usan régimen</i>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
