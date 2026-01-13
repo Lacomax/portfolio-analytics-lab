@@ -36,7 +36,7 @@ entry:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 1.5       # A1: Take 50% profit at +1.5%
+  partial_exit_pct: 2.5       # A1: Take 50% profit at +2.5% (increased from 1.5%)
   momentum_bars: 2            # A2: Require N confirming bars (reduced from 3)
   volume_multiplier: 1.3      # A3: Volume > N x average (reduced from 1.5)
   max_hold_hours: 48          # A4: Exit after N hours if no target
