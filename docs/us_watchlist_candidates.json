@@ -5,31 +5,58 @@
     "data_source": "yfinance",
     "note": "Includes currently validated symbols + new candidates"
   },
-
   "market_info": {
     "exchange": "NYSE / NASDAQ",
     "market_hours_cet": "15:30-22:00",
     "market_hours_et": "09:30-16:00",
     "currency": "USD",
-    "indices": ["^GSPC", "^DJI", "^IXIC", "^RUT"],
+    "indices": [
+      "^GSPC",
+      "^DJI",
+      "^IXIC",
+      "^RUT"
+    ],
     "interval": "5m"
   },
-
   "currently_validated": {
     "description": "Símbolos YA validados en tu proyecto (de CLAUDE.md)",
     "stocks_5m": [
-      "IONQ", "RGTI", "QBTS", "ARQQ", "QUBT",
-      "SOUN", "KULR", "LCID", "MSTR", "COIN",
-      "HOOD", "AFRM", "UPST", "SMCI", "AMD", "NVDA"
+      "IONQ",
+      "RGTI",
+      "QBTS",
+      "ARQQ",
+      "QUBT",
+      "SOUN",
+      "KULR",
+      "LCID",
+      "MSTR",
+      "COIN",
+      "HOOD",
+      "AFRM",
+      "UPST",
+      "SMCI",
+      "AMD",
+      "NVDA"
     ],
     "crypto_4h": [
-      "BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD",
-      "XRP-USD", "ADA-USD", "AVAX-USD", "LINK-USD",
-      "DOT-USD", "MATIC-USD", "ATOM-USD", "UNI-USD",
-      "LTC-USD", "BCH-USD", "NEAR-USD", "FTM-USD"
+      "BTC-USD",
+      "ETH-USD",
+      "SOL-USD",
+      "DOGE-USD",
+      "XRP-USD",
+      "ADA-USD",
+      "AVAX-USD",
+      "LINK-USD",
+      "DOT-USD",
+      "MATIC-USD",
+      "ATOM-USD",
+      "UNI-USD",
+      "LTC-USD",
+      "BCH-USD",
+      "NEAR-USD",
+      "FTM-USD"
     ]
   },
-
   "mega_caps": {
     "description": "Magnificent 7 + otros mega caps >$500B",
     "interval": "5m",
@@ -39,61 +66,131 @@
         "name": "Apple",
         "sector": "Tech",
         "market_cap": "3T+",
-        "notes": "Most liquid US stock"
+        "notes": "Most liquid US stock",
+        "validated": false,
+        "last_validation": "2026-01-13T07:19:56.076370",
+        "validation_metrics": {
+          "win_rate": 4.0,
+          "profit_factor": 0.01,
+          "trades": 25,
+          "max_drawdown": 8.3
+        },
+        "validation_error": "PF 0.01 < 1.0, WR 4.0% < 45.0%"
       },
       {
         "symbol": "MSFT",
         "name": "Microsoft",
         "sector": "Tech",
         "market_cap": "3T+",
-        "notes": "Cloud + AI leader"
+        "notes": "Cloud + AI leader",
+        "validated": false,
+        "last_validation": "2026-01-13T07:19:57.105866",
+        "validation_metrics": {
+          "win_rate": 11.5,
+          "profit_factor": 0.04,
+          "trades": 26,
+          "max_drawdown": 8.7
+        },
+        "validation_error": "PF 0.04 < 1.0, WR 11.5% < 45.0%"
       },
       {
         "symbol": "GOOGL",
         "name": "Alphabet",
         "sector": "Tech",
         "market_cap": "2T+",
-        "notes": "Search + Cloud"
+        "notes": "Search + Cloud",
+        "validated": false,
+        "last_validation": "2026-01-13T07:19:56.444153",
+        "validation_metrics": {
+          "win_rate": 11.8,
+          "profit_factor": 0.15,
+          "trades": 34,
+          "max_drawdown": 13.5
+        },
+        "validation_error": "PF 0.15 < 1.0, WR 11.8% < 45.0%"
       },
       {
         "symbol": "AMZN",
         "name": "Amazon",
         "sector": "Tech/Retail",
         "market_cap": "2T+",
-        "notes": "E-commerce + AWS"
+        "notes": "E-commerce + AWS",
+        "validated": false,
+        "last_validation": "2026-01-13T07:19:55.412249",
+        "validation_metrics": {
+          "win_rate": 18.5,
+          "profit_factor": 0.3,
+          "trades": 27,
+          "max_drawdown": 6.8
+        },
+        "validation_error": "PF 0.30 < 1.0, WR 18.5% < 45.0%"
       },
       {
         "symbol": "NVDA",
         "name": "NVIDIA",
         "sector": "Semiconductors",
         "market_cap": "3T+",
-        "validated": true,
-        "notes": "AI chips king, VERY volatile"
+        "validated": false,
+        "notes": "AI chips king, VERY volatile",
+        "last_validation": "2026-01-13T07:22:10.971227",
+        "validation_metrics": {
+          "win_rate": 25.9,
+          "profit_factor": 0.38,
+          "trades": 27,
+          "max_drawdown": 10.2
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 25.9% < 45.0%"
       },
       {
         "symbol": "META",
         "name": "Meta",
         "sector": "Tech",
         "market_cap": "1.5T+",
-        "notes": "Social + AI"
+        "notes": "Social + AI",
+        "validated": false,
+        "last_validation": "2026-01-13T07:21:05.740147",
+        "validation_metrics": {
+          "win_rate": 10.3,
+          "profit_factor": 0.2,
+          "trades": 29,
+          "max_drawdown": 9.1
+        },
+        "validation_error": "PF 0.20 < 1.0, WR 10.3% < 45.0%"
       },
       {
         "symbol": "TSLA",
         "name": "Tesla",
         "sector": "EV/Auto",
         "market_cap": "1T+",
-        "notes": "EV leader, EXTREME volatility"
+        "notes": "EV leader, EXTREME volatility",
+        "validated": false,
+        "last_validation": "2026-01-13T07:31:40.019112",
+        "validation_metrics": {
+          "win_rate": 41.2,
+          "profit_factor": 0.52,
+          "trades": 34,
+          "max_drawdown": 5.1
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 41.2% < 45.0%"
       },
       {
         "symbol": "BRK-B",
         "name": "Berkshire Hathaway",
         "sector": "Conglomerate",
         "market_cap": "900B+",
-        "notes": "Buffett, less volatile"
+        "notes": "Buffett, less volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:21:05.756857",
+        "validation_metrics": {
+          "win_rate": 2.9,
+          "profit_factor": 0.01,
+          "trades": 34,
+          "max_drawdown": 9.5
+        },
+        "validation_error": "PF 0.01 < 1.0, WR 2.9% < 45.0%"
       }
     ]
   },
-
   "semiconductors": {
     "description": "Chip stocks - high volatility, cyclical",
     "interval": "5m",
@@ -101,71 +198,175 @@
       {
         "symbol": "NVDA",
         "name": "NVIDIA",
-        "validated": true,
-        "notes": "AI chips, very liquid"
+        "validated": false,
+        "notes": "AI chips, very liquid",
+        "last_validation": "2026-01-13T07:22:10.971227",
+        "validation_metrics": {
+          "win_rate": 25.9,
+          "profit_factor": 0.38,
+          "trades": 27,
+          "max_drawdown": 10.2
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 25.9% < 45.0%"
       },
       {
         "symbol": "AMD",
         "name": "AMD",
-        "validated": true,
-        "notes": "CPU/GPU competitor"
+        "validated": false,
+        "notes": "CPU/GPU competitor",
+        "last_validation": "2026-01-13T07:22:13.958755",
+        "validation_metrics": {
+          "win_rate": 23.1,
+          "profit_factor": 0.42,
+          "trades": 26,
+          "max_drawdown": 8.9
+        },
+        "validation_error": "PF 0.42 < 1.0, WR 23.1% < 45.0%"
       },
       {
         "symbol": "SMCI",
         "name": "Super Micro Computer",
-        "validated": true,
-        "notes": "AI servers, EXTREME volatility"
+        "validated": false,
+        "notes": "AI servers, EXTREME volatility",
+        "last_validation": "2026-01-13T07:22:11.995376",
+        "validation_metrics": {
+          "win_rate": 41.4,
+          "profit_factor": 0.69,
+          "trades": 29,
+          "max_drawdown": 9.9
+        },
+        "validation_error": "PF 0.69 < 1.0, WR 41.4% < 45.0%"
       },
       {
         "symbol": "INTC",
         "name": "Intel",
-        "notes": "Turnaround story, volatile"
+        "notes": "Turnaround story, volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:22:14.085283",
+        "validation_metrics": {
+          "win_rate": 37.0,
+          "profit_factor": 0.53,
+          "trades": 27,
+          "max_drawdown": 4.1
+        },
+        "validation_error": "PF 0.53 < 1.0, WR 37.0% < 45.0%"
       },
       {
         "symbol": "AVGO",
         "name": "Broadcom",
-        "notes": "Diversified chips"
+        "notes": "Diversified chips",
+        "validated": false,
+        "last_validation": "2026-01-13T07:23:18.321162",
+        "validation_metrics": {
+          "win_rate": 30.8,
+          "profit_factor": 0.54,
+          "trades": 26,
+          "max_drawdown": 8.2
+        },
+        "validation_error": "PF 0.54 < 1.0, WR 30.8% < 45.0%"
       },
       {
         "symbol": "QCOM",
         "name": "Qualcomm",
-        "notes": "Mobile chips"
+        "notes": "Mobile chips",
+        "validated": false,
+        "last_validation": "2026-01-13T07:23:20.265687",
+        "validation_metrics": {
+          "win_rate": 8.7,
+          "profit_factor": 0.0,
+          "trades": 23,
+          "max_drawdown": 9.5
+        },
+        "validation_error": "PF 0.00 < 1.0, WR 8.7% < 45.0%"
       },
       {
         "symbol": "MU",
         "name": "Micron",
-        "notes": "Memory, cyclical"
+        "notes": "Memory, cyclical",
+        "validated": false,
+        "last_validation": "2026-01-13T07:23:22.598221",
+        "validation_metrics": {
+          "win_rate": 52.0,
+          "profit_factor": 0.99,
+          "trades": 25,
+          "max_drawdown": 4.4
+        },
+        "validation_error": "PF 0.99 < 1.0"
       },
       {
         "symbol": "MRVL",
         "name": "Marvell",
-        "notes": "Data center chips"
+        "notes": "Data center chips",
+        "validated": false,
+        "last_validation": "2026-01-13T07:23:21.970572",
+        "validation_metrics": {
+          "win_rate": 29.2,
+          "profit_factor": 0.21,
+          "trades": 24,
+          "max_drawdown": 12.3
+        },
+        "validation_error": "PF 0.21 < 1.0, WR 29.2% < 45.0%"
       },
       {
         "symbol": "ARM",
         "name": "ARM Holdings",
-        "notes": "Chip architecture, volatile IPO"
+        "notes": "Chip architecture, volatile IPO",
+        "validated": false,
+        "last_validation": "2026-01-13T07:24:28.124455",
+        "validation_metrics": {
+          "win_rate": 32.1,
+          "profit_factor": 0.82,
+          "trades": 28,
+          "max_drawdown": 4.4
+        },
+        "validation_error": "PF 0.82 < 1.0, WR 32.1% < 45.0%"
       },
       {
         "symbol": "AMAT",
         "name": "Applied Materials",
-        "notes": "Chip equipment"
+        "notes": "Chip equipment",
+        "validated": false,
+        "last_validation": "2026-01-13T07:24:30.672274",
+        "validation_metrics": {
+          "win_rate": 17.2,
+          "profit_factor": 0.3,
+          "trades": 29,
+          "max_drawdown": 10.4
+        },
+        "validation_error": "PF 0.30 < 1.0, WR 17.2% < 45.0%"
       },
       {
         "symbol": "LRCX",
         "name": "Lam Research",
-        "notes": "Chip equipment"
+        "notes": "Chip equipment",
+        "validated": false,
+        "last_validation": "2026-01-13T07:24:31.692262",
+        "validation_metrics": {
+          "win_rate": 40.0,
+          "profit_factor": 0.69,
+          "trades": 25,
+          "max_drawdown": 7.7
+        },
+        "validation_error": "PF 0.69 < 1.0, WR 40.0% < 45.0%"
       },
       {
         "symbol": "KLAC",
         "name": "KLA Corp",
-        "notes": "Chip equipment"
+        "notes": "Chip equipment",
+        "validated": false,
+        "last_validation": "2026-01-13T07:24:33.251636",
+        "validation_metrics": {
+          "win_rate": 20.0,
+          "profit_factor": 0.13,
+          "trades": 30,
+          "max_drawdown": 12.3
+        },
+        "validation_error": "PF 0.13 < 1.0, WR 20.0% < 45.0%"
       }
     ],
     "sector_limit": 3,
     "correlation_warning": "All highly correlated to AI/chip cycle"
   },
-
   "quantum_computing": {
     "description": "Quantum stocks - EXTREME volatility, speculative",
     "interval": "5m",
@@ -173,38 +374,76 @@
       {
         "symbol": "IONQ",
         "name": "IonQ",
-        "validated": true,
-        "notes": "Pure play quantum"
+        "validated": false,
+        "notes": "Pure play quantum",
+        "last_validation": "2026-01-13T07:25:37.647074",
+        "validation_metrics": {
+          "win_rate": 45.7,
+          "profit_factor": 0.72,
+          "trades": 35,
+          "max_drawdown": 12.5
+        },
+        "validation_error": "PF 0.72 < 1.0"
       },
       {
         "symbol": "RGTI",
         "name": "Rigetti Computing",
         "validated": true,
-        "notes": "Quantum hardware"
+        "notes": "Quantum hardware",
+        "last_validation": "2026-01-13T07:25:41.235209",
+        "validation_metrics": {
+          "win_rate": 47.4,
+          "profit_factor": 1.04,
+          "trades": 38,
+          "max_drawdown": 7.1
+        }
       },
       {
         "symbol": "QBTS",
         "name": "D-Wave Quantum",
-        "validated": true,
-        "notes": "Quantum annealing"
+        "validated": false,
+        "notes": "Quantum annealing",
+        "last_validation": "2026-01-13T07:25:42.903596",
+        "validation_metrics": {
+          "win_rate": 45.9,
+          "profit_factor": 0.88,
+          "trades": 37,
+          "max_drawdown": 12.5
+        },
+        "validation_error": "PF 0.88 < 1.0"
       },
       {
         "symbol": "ARQQ",
         "name": "Arqit Quantum",
-        "validated": true,
-        "notes": "Quantum encryption"
+        "validated": false,
+        "notes": "Quantum encryption",
+        "last_validation": "2026-01-13T07:25:43.656139",
+        "validation_metrics": {
+          "win_rate": 32.3,
+          "profit_factor": 0.63,
+          "trades": 31,
+          "max_drawdown": 18.7
+        },
+        "validation_error": "PF 0.63 < 1.0, WR 32.3% < 45.0%"
       },
       {
         "symbol": "QUBT",
         "name": "Quantum Computing Inc",
-        "validated": true,
-        "notes": "Quantum software"
+        "validated": false,
+        "notes": "Quantum software",
+        "last_validation": "2026-01-13T07:26:49.575443",
+        "validation_metrics": {
+          "win_rate": 48.9,
+          "profit_factor": 0.88,
+          "trades": 47,
+          "max_drawdown": 11.2
+        },
+        "validation_error": "PF 0.88 < 1.0"
       }
     ],
     "sector_limit": 2,
     "correlation_warning": "ALL move together - treat as ONE position"
   },
-
   "ai_software": {
     "description": "AI/ML software and platforms",
     "interval": "5m",
@@ -212,53 +451,132 @@
       {
         "symbol": "PLTR",
         "name": "Palantir",
-        "notes": "AI/Data analytics, volatile"
+        "notes": "AI/Data analytics, volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:26:53.192603",
+        "validation_metrics": {
+          "win_rate": 29.0,
+          "profit_factor": 0.44,
+          "trades": 31,
+          "max_drawdown": 9.7
+        },
+        "validation_error": "PF 0.44 < 1.0, WR 29.0% < 45.0%"
       },
       {
         "symbol": "AI",
         "name": "C3.ai",
-        "notes": "Enterprise AI, very volatile"
+        "notes": "Enterprise AI, very volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:26:54.852117",
+        "validation_metrics": {
+          "win_rate": 30.8,
+          "profit_factor": 0.65,
+          "trades": 39,
+          "max_drawdown": 8.8
+        },
+        "validation_error": "PF 0.65 < 1.0, WR 30.8% < 45.0%"
       },
       {
         "symbol": "SOUN",
         "name": "SoundHound AI",
-        "validated": true,
-        "notes": "Voice AI"
+        "validated": false,
+        "notes": "Voice AI",
+        "last_validation": "2026-01-13T07:26:56.908881",
+        "validation_metrics": {
+          "win_rate": 44.4,
+          "profit_factor": 0.78,
+          "trades": 36,
+          "max_drawdown": 8.3
+        },
+        "validation_error": "PF 0.78 < 1.0, WR 44.4% < 45.0%"
       },
       {
         "symbol": "BBAI",
         "name": "BigBear.ai",
-        "notes": "Defense AI"
+        "notes": "Defense AI",
+        "validated": false,
+        "last_validation": "2026-01-13T07:28:01.452854",
+        "validation_metrics": {
+          "win_rate": 42.2,
+          "profit_factor": 0.77,
+          "trades": 45,
+          "max_drawdown": 11.2
+        },
+        "validation_error": "PF 0.77 < 1.0, WR 42.2% < 45.0%"
       },
       {
         "symbol": "PATH",
         "name": "UiPath",
-        "notes": "RPA automation"
+        "notes": "RPA automation",
+        "validated": false,
+        "last_validation": "2026-01-13T07:28:04.690880",
+        "validation_metrics": {
+          "win_rate": 36.7,
+          "profit_factor": 0.49,
+          "trades": 30,
+          "max_drawdown": 8.2
+        },
+        "validation_error": "PF 0.49 < 1.0, WR 36.7% < 45.0%"
       },
       {
         "symbol": "SNOW",
         "name": "Snowflake",
-        "notes": "Data cloud"
+        "notes": "Data cloud",
+        "validated": false,
+        "last_validation": "2026-01-13T07:28:04.880530",
+        "validation_metrics": {
+          "win_rate": 22.9,
+          "profit_factor": 0.38,
+          "trades": 35,
+          "max_drawdown": 8.1
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 22.9% < 45.0%"
       },
       {
         "symbol": "DDOG",
         "name": "Datadog",
-        "notes": "Observability"
+        "notes": "Observability",
+        "validated": false,
+        "last_validation": "2026-01-13T07:28:07.211606",
+        "validation_metrics": {
+          "win_rate": 20.0,
+          "profit_factor": 0.36,
+          "trades": 25,
+          "max_drawdown": 6.8
+        },
+        "validation_error": "PF 0.36 < 1.0, WR 20.0% < 45.0%"
       },
       {
         "symbol": "MDB",
         "name": "MongoDB",
-        "notes": "Database"
+        "notes": "Database",
+        "validated": false,
+        "last_validation": "2026-01-13T07:29:13.077459",
+        "validation_metrics": {
+          "win_rate": 42.9,
+          "profit_factor": 0.42,
+          "trades": 28,
+          "max_drawdown": 4.7
+        },
+        "validation_error": "PF 0.42 < 1.0, WR 42.9% < 45.0%"
       },
       {
         "symbol": "CRWD",
         "name": "CrowdStrike",
-        "notes": "Cybersecurity + AI"
+        "notes": "Cybersecurity + AI",
+        "validated": false,
+        "last_validation": "2026-01-13T07:29:16.288966",
+        "validation_metrics": {
+          "win_rate": 25.7,
+          "profit_factor": 0.45,
+          "trades": 35,
+          "max_drawdown": 7.0
+        },
+        "validation_error": "PF 0.45 < 1.0, WR 25.7% < 45.0%"
       }
     ],
     "sector_limit": 2
   },
-
   "fintech": {
     "description": "Financial technology - crypto exposure",
     "interval": "5m",
@@ -266,58 +584,132 @@
       {
         "symbol": "COIN",
         "name": "Coinbase",
-        "validated": true,
-        "notes": "Crypto exchange, follows BTC"
+        "validated": false,
+        "notes": "Crypto exchange, follows BTC",
+        "last_validation": "2026-01-13T07:29:16.241775",
+        "validation_metrics": {
+          "win_rate": 32.5,
+          "profit_factor": 0.39,
+          "trades": 40,
+          "max_drawdown": 12.8
+        },
+        "validation_error": "PF 0.39 < 1.0, WR 32.5% < 45.0%"
       },
       {
         "symbol": "MSTR",
         "name": "MicroStrategy",
-        "validated": true,
-        "notes": "BTC proxy, EXTREME volatility"
+        "validated": false,
+        "notes": "BTC proxy, EXTREME volatility",
+        "last_validation": "2026-01-13T07:29:19.698200",
+        "validation_metrics": {
+          "win_rate": 29.3,
+          "profit_factor": 0.41,
+          "trades": 41,
+          "max_drawdown": 15.7
+        },
+        "validation_error": "PF 0.41 < 1.0, WR 29.3% < 45.0%"
       },
       {
         "symbol": "HOOD",
         "name": "Robinhood",
-        "validated": true,
-        "notes": "Retail trading"
+        "validated": false,
+        "notes": "Retail trading",
+        "last_validation": "2026-01-13T07:30:25.167279",
+        "validation_metrics": {
+          "win_rate": 47.7,
+          "profit_factor": 0.92,
+          "trades": 44,
+          "max_drawdown": 7.9
+        },
+        "validation_error": "PF 0.92 < 1.0"
       },
       {
         "symbol": "AFRM",
         "name": "Affirm",
-        "validated": true,
-        "notes": "BNPL, volatile"
+        "validated": false,
+        "notes": "BNPL, volatile",
+        "last_validation": "2026-01-13T07:30:28.229051",
+        "validation_metrics": {
+          "win_rate": 44.4,
+          "profit_factor": 1.04,
+          "trades": 36,
+          "max_drawdown": 4.8
+        },
+        "validation_error": "WR 44.4% < 45.0%"
       },
       {
         "symbol": "UPST",
         "name": "Upstart",
-        "validated": true,
-        "notes": "AI lending, VERY volatile"
+        "validated": false,
+        "notes": "AI lending, VERY volatile",
+        "last_validation": "2026-01-13T07:30:27.260050",
+        "validation_metrics": {
+          "win_rate": 33.3,
+          "profit_factor": 0.68,
+          "trades": 36,
+          "max_drawdown": 6.6
+        },
+        "validation_error": "PF 0.68 < 1.0, WR 33.3% < 45.0%"
       },
       {
         "symbol": "SQ",
         "name": "Block (Square)",
-        "notes": "Payments + BTC"
+        "notes": "Payments + BTC",
+        "validated": false,
+        "last_validation": "2026-01-13T07:29:22.043761",
+        "validation_metrics": {
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
+        },
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "PYPL",
         "name": "PayPal",
-        "notes": "Payments"
+        "notes": "Payments",
+        "validated": false,
+        "last_validation": "2026-01-13T07:30:34.489909",
+        "validation_metrics": {
+          "win_rate": 15.4,
+          "profit_factor": 0.27,
+          "trades": 26,
+          "max_drawdown": 7.1
+        },
+        "validation_error": "PF 0.27 < 1.0, WR 15.4% < 45.0%"
       },
       {
         "symbol": "SOFI",
         "name": "SoFi",
-        "notes": "Digital bank"
+        "notes": "Digital bank",
+        "validated": true,
+        "last_validation": "2026-01-13T07:31:35.526884",
+        "validation_metrics": {
+          "win_rate": 45.7,
+          "profit_factor": 1.05,
+          "trades": 35,
+          "max_drawdown": 5.8
+        }
       },
       {
         "symbol": "NU",
         "name": "Nu Holdings",
-        "notes": "Brazilian fintech"
+        "notes": "Brazilian fintech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:31:39.461311",
+        "validation_metrics": {
+          "win_rate": 30.3,
+          "profit_factor": 0.67,
+          "trades": 33,
+          "max_drawdown": 6.6
+        },
+        "validation_error": "PF 0.67 < 1.0, WR 30.3% < 45.0%"
       }
     ],
     "sector_limit": 2,
     "correlation_warning": "COIN, MSTR highly correlated to BTC"
   },
-
   "ev_clean_energy": {
     "description": "Electric vehicles and clean energy",
     "interval": "5m",
@@ -325,59 +717,146 @@
       {
         "symbol": "TSLA",
         "name": "Tesla",
-        "notes": "EV leader, mega volatile"
+        "notes": "EV leader, mega volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:31:40.019112",
+        "validation_metrics": {
+          "win_rate": 41.2,
+          "profit_factor": 0.52,
+          "trades": 34,
+          "max_drawdown": 5.1
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 41.2% < 45.0%"
       },
       {
         "symbol": "LCID",
         "name": "Lucid Motors",
-        "validated": true,
-        "notes": "Luxury EV"
+        "validated": false,
+        "notes": "Luxury EV",
+        "last_validation": "2026-01-13T07:31:45.852491",
+        "validation_metrics": {
+          "win_rate": 38.5,
+          "profit_factor": 0.52,
+          "trades": 39,
+          "max_drawdown": 7.7
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 38.5% < 45.0%"
       },
       {
         "symbol": "RIVN",
         "name": "Rivian",
-        "notes": "EV trucks"
+        "notes": "EV trucks",
+        "validated": true,
+        "last_validation": "2026-01-13T07:32:46.393898",
+        "validation_metrics": {
+          "win_rate": 46.4,
+          "profit_factor": 1.55,
+          "trades": 28,
+          "max_drawdown": 3.3
+        }
       },
       {
         "symbol": "NIO",
         "name": "NIO",
-        "notes": "Chinese EV (ADR)"
+        "notes": "Chinese EV (ADR)",
+        "validated": false,
+        "last_validation": "2026-01-13T07:32:51.007021",
+        "validation_metrics": {
+          "win_rate": 24.2,
+          "profit_factor": 0.37,
+          "trades": 33,
+          "max_drawdown": 10.6
+        },
+        "validation_error": "PF 0.37 < 1.0, WR 24.2% < 45.0%"
       },
       {
         "symbol": "XPEV",
         "name": "XPeng",
-        "notes": "Chinese EV (ADR)"
+        "notes": "Chinese EV (ADR)",
+        "validated": false,
+        "last_validation": "2026-01-13T07:32:50.891908",
+        "validation_metrics": {
+          "win_rate": 33.3,
+          "profit_factor": 1.22,
+          "trades": 39,
+          "max_drawdown": 2.7
+        },
+        "validation_error": "WR 33.3% < 45.0%"
       },
       {
         "symbol": "LI",
         "name": "Li Auto",
-        "notes": "Chinese EV (ADR)"
+        "notes": "Chinese EV (ADR)",
+        "validated": false,
+        "last_validation": "2026-01-13T07:32:56.010899",
+        "validation_metrics": {
+          "win_rate": 16.1,
+          "profit_factor": 0.08,
+          "trades": 31,
+          "max_drawdown": 12.0
+        },
+        "validation_error": "PF 0.08 < 1.0, WR 16.1% < 45.0%"
       },
       {
         "symbol": "PLUG",
         "name": "Plug Power",
-        "notes": "Hydrogen, speculative"
+        "notes": "Hydrogen, speculative",
+        "validated": false,
+        "last_validation": "2026-01-13T07:33:50.387007",
+        "validation_metrics": {
+          "win_rate": 36.1,
+          "profit_factor": 0.43,
+          "trades": 36,
+          "max_drawdown": 13.2
+        },
+        "validation_error": "PF 0.43 < 1.0, WR 36.1% < 45.0%"
       },
       {
         "symbol": "FSLR",
         "name": "First Solar",
-        "notes": "Solar panels"
+        "notes": "Solar panels",
+        "validated": false,
+        "last_validation": "2026-01-13T07:33:56.707800",
+        "validation_metrics": {
+          "win_rate": 21.4,
+          "profit_factor": 0.11,
+          "trades": 28,
+          "max_drawdown": 14.4
+        },
+        "validation_error": "PF 0.11 < 1.0, WR 21.4% < 45.0%"
       },
       {
         "symbol": "ENPH",
         "name": "Enphase",
-        "notes": "Solar inverters"
+        "notes": "Solar inverters",
+        "validated": false,
+        "last_validation": "2026-01-13T07:33:01.187487",
+        "validation_metrics": {
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
+        },
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "SEDG",
         "name": "SolarEdge",
-        "notes": "Solar tech"
+        "notes": "Solar tech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:34:03.161232",
+        "validation_metrics": {
+          "win_rate": 40.0,
+          "profit_factor": 0.59,
+          "trades": 35,
+          "max_drawdown": 10.2
+        },
+        "validation_error": "PF 0.59 < 1.0, WR 40.0% < 45.0%"
       }
     ],
     "sector_limit": 2,
     "correlation_warning": "EV stocks move together"
   },
-
   "btc_miners": {
     "description": "Bitcoin miners - follow BTC with leverage",
     "interval": "5m",
@@ -385,38 +864,89 @@
       {
         "symbol": "MARA",
         "name": "Marathon Digital",
-        "notes": "Largest BTC miner"
+        "notes": "Largest BTC miner",
+        "validated": false,
+        "last_validation": "2026-01-13T07:34:10.777119",
+        "validation_metrics": {
+          "win_rate": 38.2,
+          "profit_factor": 0.58,
+          "trades": 34,
+          "max_drawdown": 11.5
+        },
+        "validation_error": "PF 0.58 < 1.0, WR 38.2% < 45.0%"
       },
       {
         "symbol": "RIOT",
         "name": "Riot Platforms",
-        "notes": "BTC miner"
+        "notes": "BTC miner",
+        "validated": false,
+        "last_validation": "2026-01-13T07:35:02.227411",
+        "validation_metrics": {
+          "win_rate": 32.5,
+          "profit_factor": 0.56,
+          "trades": 40,
+          "max_drawdown": 13.0
+        },
+        "validation_error": "PF 0.56 < 1.0, WR 32.5% < 45.0%"
       },
       {
         "symbol": "CLSK",
         "name": "CleanSpark",
-        "notes": "BTC miner"
+        "notes": "BTC miner",
+        "validated": false,
+        "last_validation": "2026-01-13T07:35:08.867553",
+        "validation_metrics": {
+          "win_rate": 33.3,
+          "profit_factor": 0.95,
+          "trades": 42,
+          "max_drawdown": 14.5
+        },
+        "validation_error": "PF 0.95 < 1.0, WR 33.3% < 45.0%"
       },
       {
         "symbol": "HUT",
         "name": "Hut 8 Mining",
-        "notes": "Canadian miner"
+        "notes": "Canadian miner",
+        "validated": true,
+        "last_validation": "2026-01-13T07:35:14.423713",
+        "validation_metrics": {
+          "win_rate": 46.5,
+          "profit_factor": 1.44,
+          "trades": 43,
+          "max_drawdown": 11.1
+        }
       },
       {
         "symbol": "BITF",
         "name": "Bitfarms",
-        "notes": "BTC miner"
+        "notes": "BTC miner",
+        "validated": false,
+        "last_validation": "2026-01-13T07:35:21.713531",
+        "validation_metrics": {
+          "win_rate": 36.1,
+          "profit_factor": 0.99,
+          "trades": 36,
+          "max_drawdown": 9.8
+        },
+        "validation_error": "PF 0.99 < 1.0, WR 36.1% < 45.0%"
       },
       {
         "symbol": "CIFR",
         "name": "Cipher Mining",
-        "notes": "BTC miner"
+        "notes": "BTC miner",
+        "validated": true,
+        "last_validation": "2026-01-13T07:36:12.470621",
+        "validation_metrics": {
+          "win_rate": 46.2,
+          "profit_factor": 1.03,
+          "trades": 39,
+          "max_drawdown": 12.6
+        }
       }
     ],
     "sector_limit": 2,
     "correlation_warning": "ALL follow BTC with 2-3x beta"
   },
-
   "leveraged_etfs": {
     "description": "Leveraged ETFs - for experienced traders ONLY",
     "interval": "5m",
@@ -426,68 +956,156 @@
         "symbol": "TQQQ",
         "name": "3x NASDAQ",
         "leverage": "3x",
-        "notes": "Most liquid leveraged ETF"
+        "notes": "Most liquid leveraged ETF",
+        "validated": false,
+        "last_validation": "2026-01-13T07:36:23.623507",
+        "validation_metrics": {
+          "win_rate": 37.9,
+          "profit_factor": 0.68,
+          "trades": 29,
+          "max_drawdown": 4.6
+        },
+        "validation_error": "PF 0.68 < 1.0, WR 37.9% < 45.0%"
       },
       {
         "symbol": "SQQQ",
         "name": "-3x NASDAQ",
         "leverage": "-3x",
-        "notes": "Short NASDAQ"
+        "notes": "Short NASDAQ",
+        "validated": false,
+        "last_validation": "2026-01-13T07:36:28.348717",
+        "validation_metrics": {
+          "win_rate": 44.4,
+          "profit_factor": 0.62,
+          "trades": 27,
+          "max_drawdown": 6.8
+        },
+        "validation_error": "PF 0.62 < 1.0, WR 44.4% < 45.0%"
       },
       {
         "symbol": "SPXL",
         "name": "3x S&P 500",
         "leverage": "3x",
-        "notes": "Bull S&P"
+        "notes": "Bull S&P",
+        "validated": false,
+        "last_validation": "2026-01-13T07:36:34.900291",
+        "validation_metrics": {
+          "win_rate": 34.6,
+          "profit_factor": 0.43,
+          "trades": 26,
+          "max_drawdown": 5.0
+        },
+        "validation_error": "PF 0.43 < 1.0, WR 34.6% < 45.0%"
       },
       {
         "symbol": "SPXS",
         "name": "-3x S&P 500",
         "leverage": "-3x",
-        "notes": "Bear S&P"
+        "notes": "Bear S&P",
+        "validated": false,
+        "last_validation": "2026-01-13T07:37:22.975221",
+        "validation_metrics": {
+          "win_rate": 32.3,
+          "profit_factor": 0.52,
+          "trades": 31,
+          "max_drawdown": 5.0
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 32.3% < 45.0%"
       },
       {
         "symbol": "SOXL",
         "name": "3x Semiconductors",
         "leverage": "3x",
-        "notes": "Bull chips"
+        "notes": "Bull chips",
+        "validated": false,
+        "last_validation": "2026-01-13T07:37:37.045117",
+        "validation_metrics": {
+          "win_rate": 41.4,
+          "profit_factor": 1.65,
+          "trades": 29,
+          "max_drawdown": 5.3
+        },
+        "validation_error": "WR 41.4% < 45.0%"
       },
       {
         "symbol": "SOXS",
         "name": "-3x Semiconductors",
         "leverage": "-3x",
-        "notes": "Bear chips"
+        "notes": "Bear chips",
+        "validated": true,
+        "last_validation": "2026-01-13T07:37:40.178967",
+        "validation_metrics": {
+          "win_rate": 46.7,
+          "profit_factor": 1.67,
+          "trades": 30,
+          "max_drawdown": 5.7
+        }
       },
       {
         "symbol": "UVXY",
         "name": "1.5x VIX",
         "leverage": "1.5x",
-        "notes": "Volatility play"
+        "notes": "Volatility play",
+        "validated": false,
+        "last_validation": "2026-01-13T07:37:46.190961",
+        "validation_metrics": {
+          "win_rate": 34.9,
+          "profit_factor": 0.64,
+          "trades": 43,
+          "max_drawdown": 12.2
+        },
+        "validation_error": "PF 0.64 < 1.0, WR 34.9% < 45.0%"
       },
       {
         "symbol": "LABU",
         "name": "3x Biotech",
         "leverage": "3x",
-        "notes": "Bull biotech"
+        "notes": "Bull biotech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:38:32.828684",
+        "validation_metrics": {
+          "win_rate": 25.0,
+          "profit_factor": 0.32,
+          "trades": 32,
+          "max_drawdown": 17.0
+        },
+        "validation_error": "PF 0.32 < 1.0, WR 25.0% < 45.0%"
       },
       {
         "symbol": "FNGU",
         "name": "3x FANG+",
         "leverage": "3x",
-        "notes": "Bull mega tech"
+        "notes": "Bull mega tech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:38:48.724410",
+        "validation_metrics": {
+          "win_rate": 27.6,
+          "profit_factor": 0.38,
+          "trades": 29,
+          "max_drawdown": 11.7
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 27.6% < 45.0%"
       },
       {
         "symbol": "BITX",
         "name": "2x Bitcoin",
         "leverage": "2x",
-        "notes": "Leveraged BTC"
+        "notes": "Leveraged BTC",
+        "validated": false,
+        "last_validation": "2026-01-13T07:38:51.355284",
+        "validation_metrics": {
+          "win_rate": 31.8,
+          "profit_factor": 0.34,
+          "trades": 44,
+          "max_drawdown": 26.2
+        },
+        "validation_error": "PF 0.34 < 1.0, WR 31.8% < 45.0%, DD 26.2% > 25.0%"
       }
     ],
     "sector_limit": 1,
     "atr_multiplier": 2.5,
     "warning_repeated": "THESE DECAY - intraday only!"
   },
-
   "biotech_pharma": {
     "description": "Biotechnology and pharmaceuticals",
     "interval": "5m",
@@ -495,191 +1113,761 @@
       {
         "symbol": "MRNA",
         "name": "Moderna",
-        "notes": "mRNA vaccines, volatile"
+        "notes": "mRNA vaccines, volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:38:57.385830",
+        "validation_metrics": {
+          "win_rate": 42.1,
+          "profit_factor": 0.7,
+          "trades": 38,
+          "max_drawdown": 7.8
+        },
+        "validation_error": "PF 0.70 < 1.0, WR 42.1% < 45.0%"
       },
       {
         "symbol": "BNTX",
         "name": "BioNTech",
-        "notes": "mRNA, German ADR"
+        "notes": "mRNA, German ADR",
+        "validated": false,
+        "last_validation": "2026-01-13T07:39:44.330752",
+        "validation_metrics": {
+          "win_rate": 30.4,
+          "profit_factor": 0.42,
+          "trades": 23,
+          "max_drawdown": 5.2
+        },
+        "validation_error": "PF 0.42 < 1.0, WR 30.4% < 45.0%"
       },
       {
         "symbol": "VRTX",
         "name": "Vertex Pharma",
-        "notes": "CF drugs"
+        "notes": "CF drugs",
+        "validated": false,
+        "last_validation": "2026-01-13T07:40:00.636323",
+        "validation_metrics": {
+          "win_rate": 12.9,
+          "profit_factor": 0.07,
+          "trades": 31,
+          "max_drawdown": 9.7
+        },
+        "validation_error": "PF 0.07 < 1.0, WR 12.9% < 45.0%"
       },
       {
         "symbol": "REGN",
         "name": "Regeneron",
-        "notes": "Biotech"
+        "notes": "Biotech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:40:01.882041",
+        "validation_metrics": {
+          "win_rate": 10.0,
+          "profit_factor": 0.09,
+          "trades": 30,
+          "max_drawdown": 9.4
+        },
+        "validation_error": "PF 0.09 < 1.0, WR 10.0% < 45.0%"
       },
       {
         "symbol": "GILD",
         "name": "Gilead",
-        "notes": "HIV drugs"
+        "notes": "HIV drugs",
+        "validated": false,
+        "last_validation": "2026-01-13T07:40:09.091443",
+        "validation_metrics": {
+          "win_rate": 16.0,
+          "profit_factor": 0.16,
+          "trades": 25,
+          "max_drawdown": 8.2
+        },
+        "validation_error": "PF 0.16 < 1.0, WR 16.0% < 45.0%"
       },
       {
         "symbol": "BIIB",
         "name": "Biogen",
-        "notes": "Neuro drugs"
+        "notes": "Neuro drugs",
+        "validated": false,
+        "last_validation": "2026-01-13T07:40:55.233599",
+        "validation_metrics": {
+          "win_rate": 7.7,
+          "profit_factor": 0.03,
+          "trades": 26,
+          "max_drawdown": 12.0
+        },
+        "validation_error": "PF 0.03 < 1.0, WR 7.7% < 45.0%"
       },
       {
         "symbol": "AMGN",
         "name": "Amgen",
-        "notes": "Large biotech"
+        "notes": "Large biotech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:41:12.391921",
+        "validation_metrics": {
+          "win_rate": 24.0,
+          "profit_factor": 0.23,
+          "trades": 25,
+          "max_drawdown": 6.0
+        },
+        "validation_error": "PF 0.23 < 1.0, WR 24.0% < 45.0%"
       }
     ],
     "sector_limit": 2,
     "correlation_warning": "FDA binary events = gaps"
   },
-
   "traditional_sectors": {
     "banks": {
       "candidates": [
-        {"symbol": "JPM", "name": "JPMorgan", "notes": "Largest US bank"},
-        {"symbol": "BAC", "name": "Bank of America", "notes": "Consumer bank"},
-        {"symbol": "WFC", "name": "Wells Fargo", "notes": "Regional focus"},
-        {"symbol": "GS", "name": "Goldman Sachs", "notes": "Investment bank"},
-        {"symbol": "MS", "name": "Morgan Stanley", "notes": "Wealth mgmt"},
-        {"symbol": "C", "name": "Citigroup", "notes": "Global bank"}
+        {
+          "symbol": "JPM",
+          "name": "JPMorgan",
+          "notes": "Largest US bank",
+          "validated": false,
+          "last_validation": "2026-01-13T07:41:12.641773",
+          "validation_metrics": {
+            "win_rate": 13.8,
+            "profit_factor": 0.08,
+            "trades": 29,
+            "max_drawdown": 9.2
+          },
+          "validation_error": "PF 0.08 < 1.0, WR 13.8% < 45.0%"
+        },
+        {
+          "symbol": "BAC",
+          "name": "Bank of America",
+          "notes": "Consumer bank",
+          "validated": false,
+          "last_validation": "2026-01-13T07:41:19.313432",
+          "validation_metrics": {
+            "win_rate": 7.1,
+            "profit_factor": 0.03,
+            "trades": 28,
+            "max_drawdown": 9.8
+          },
+          "validation_error": "PF 0.03 < 1.0, WR 7.1% < 45.0%"
+        },
+        {
+          "symbol": "WFC",
+          "name": "Wells Fargo",
+          "notes": "Regional focus",
+          "validated": false,
+          "last_validation": "2026-01-13T07:42:06.881718",
+          "validation_metrics": {
+            "win_rate": 7.4,
+            "profit_factor": 0.14,
+            "trades": 27,
+            "max_drawdown": 6.6
+          },
+          "validation_error": "PF 0.14 < 1.0, WR 7.4% < 45.0%"
+        },
+        {
+          "symbol": "GS",
+          "name": "Goldman Sachs",
+          "notes": "Investment bank",
+          "validated": false,
+          "last_validation": "2026-01-13T07:42:26.901306",
+          "validation_metrics": {
+            "win_rate": 24.1,
+            "profit_factor": 0.36,
+            "trades": 29,
+            "max_drawdown": 6.9
+          },
+          "validation_error": "PF 0.36 < 1.0, WR 24.1% < 45.0%"
+        },
+        {
+          "symbol": "MS",
+          "name": "Morgan Stanley",
+          "notes": "Wealth mgmt",
+          "validated": false,
+          "last_validation": "2026-01-13T07:42:27.065734",
+          "validation_metrics": {
+            "win_rate": 20.0,
+            "profit_factor": 0.21,
+            "trades": 30,
+            "max_drawdown": 8.0
+          },
+          "validation_error": "PF 0.21 < 1.0, WR 20.0% < 45.0%"
+        },
+        {
+          "symbol": "C",
+          "name": "Citigroup",
+          "notes": "Global bank",
+          "validated": false,
+          "last_validation": "2026-01-13T07:42:31.932903",
+          "validation_metrics": {
+            "win_rate": 20.0,
+            "profit_factor": 0.11,
+            "trades": 30,
+            "max_drawdown": 10.0
+          },
+          "validation_error": "PF 0.11 < 1.0, WR 20.0% < 45.0%"
+        }
       ],
       "sector_limit": 2
     },
     "energy": {
       "candidates": [
-        {"symbol": "XOM", "name": "Exxon Mobil", "notes": "Oil major"},
-        {"symbol": "CVX", "name": "Chevron", "notes": "Oil major"},
-        {"symbol": "COP", "name": "ConocoPhillips", "notes": "E&P"},
-        {"symbol": "SLB", "name": "Schlumberger", "notes": "Oil services"},
-        {"symbol": "OXY", "name": "Occidental", "notes": "Buffett owns"},
-        {"symbol": "DVN", "name": "Devon Energy", "notes": "Shale"}
+        {
+          "symbol": "XOM",
+          "name": "Exxon Mobil",
+          "notes": "Oil major",
+          "validated": false,
+          "last_validation": "2026-01-13T07:43:18.297200",
+          "validation_metrics": {
+            "win_rate": 32.0,
+            "profit_factor": 0.34,
+            "trades": 25,
+            "max_drawdown": 4.6
+          },
+          "validation_error": "PF 0.34 < 1.0, WR 32.0% < 45.0%"
+        },
+        {
+          "symbol": "CVX",
+          "name": "Chevron",
+          "notes": "Oil major",
+          "validated": false,
+          "last_validation": "2026-01-13T07:43:39.862196",
+          "validation_metrics": {
+            "win_rate": 16.7,
+            "profit_factor": 0.27,
+            "trades": 30,
+            "max_drawdown": 6.8
+          },
+          "validation_error": "PF 0.27 < 1.0, WR 16.7% < 45.0%"
+        },
+        {
+          "symbol": "COP",
+          "name": "ConocoPhillips",
+          "notes": "E&P",
+          "validated": false,
+          "last_validation": "2026-01-13T07:43:39.656809",
+          "validation_metrics": {
+            "win_rate": 30.0,
+            "profit_factor": 0.19,
+            "trades": 30,
+            "max_drawdown": 7.8
+          },
+          "validation_error": "PF 0.19 < 1.0, WR 30.0% < 45.0%"
+        },
+        {
+          "symbol": "SLB",
+          "name": "Schlumberger",
+          "notes": "Oil services",
+          "validated": false,
+          "last_validation": "2026-01-13T07:43:43.496634",
+          "validation_metrics": {
+            "win_rate": 32.1,
+            "profit_factor": 0.71,
+            "trades": 28,
+            "max_drawdown": 5.5
+          },
+          "validation_error": "PF 0.71 < 1.0, WR 32.1% < 45.0%"
+        },
+        {
+          "symbol": "OXY",
+          "name": "Occidental",
+          "notes": "Buffett owns",
+          "validated": false,
+          "last_validation": "2026-01-13T07:44:26.960086",
+          "validation_metrics": {
+            "win_rate": 27.8,
+            "profit_factor": 0.17,
+            "trades": 36,
+            "max_drawdown": 9.7
+          },
+          "validation_error": "PF 0.17 < 1.0, WR 27.8% < 45.0%"
+        },
+        {
+          "symbol": "DVN",
+          "name": "Devon Energy",
+          "notes": "Shale",
+          "validated": false,
+          "last_validation": "2026-01-13T07:44:51.094373",
+          "validation_metrics": {
+            "win_rate": 14.8,
+            "profit_factor": 0.18,
+            "trades": 27,
+            "max_drawdown": 7.7
+          },
+          "validation_error": "PF 0.18 < 1.0, WR 14.8% < 45.0%"
+        }
       ],
       "sector_limit": 2
     },
     "defense": {
       "candidates": [
-        {"symbol": "LMT", "name": "Lockheed Martin", "notes": "F-35"},
-        {"symbol": "RTX", "name": "RTX (Raytheon)", "notes": "Missiles"},
-        {"symbol": "NOC", "name": "Northrop Grumman", "notes": "B-21"},
-        {"symbol": "GD", "name": "General Dynamics", "notes": "Tanks, subs"},
-        {"symbol": "BA", "name": "Boeing", "notes": "Also commercial"}
+        {
+          "symbol": "LMT",
+          "name": "Lockheed Martin",
+          "notes": "F-35",
+          "validated": false,
+          "last_validation": "2026-01-13T07:44:51.920992",
+          "validation_metrics": {
+            "win_rate": 12.8,
+            "profit_factor": 0.05,
+            "trades": 39,
+            "max_drawdown": 14.2
+          },
+          "validation_error": "PF 0.05 < 1.0, WR 12.8% < 45.0%"
+        },
+        {
+          "symbol": "RTX",
+          "name": "RTX (Raytheon)",
+          "notes": "Missiles",
+          "validated": false,
+          "last_validation": "2026-01-13T07:44:55.132502",
+          "validation_metrics": {
+            "win_rate": 9.7,
+            "profit_factor": 0.06,
+            "trades": 31,
+            "max_drawdown": 12.0
+          },
+          "validation_error": "PF 0.06 < 1.0, WR 9.7% < 45.0%"
+        },
+        {
+          "symbol": "NOC",
+          "name": "Northrop Grumman",
+          "notes": "B-21",
+          "validated": false,
+          "last_validation": "2026-01-13T07:45:39.334499",
+          "validation_metrics": {
+            "win_rate": 3.6,
+            "profit_factor": 0.01,
+            "trades": 28,
+            "max_drawdown": 15.4
+          },
+          "validation_error": "PF 0.01 < 1.0, WR 3.6% < 45.0%"
+        },
+        {
+          "symbol": "GD",
+          "name": "General Dynamics",
+          "notes": "Tanks, subs",
+          "validated": false,
+          "last_validation": "2026-01-13T07:46:05.749263",
+          "validation_metrics": {
+            "win_rate": 8.3,
+            "profit_factor": 0.03,
+            "trades": 24,
+            "max_drawdown": 8.2
+          },
+          "validation_error": "PF 0.03 < 1.0, WR 8.3% < 45.0%"
+        },
+        {
+          "symbol": "BA",
+          "name": "Boeing",
+          "notes": "Also commercial",
+          "validated": false,
+          "last_validation": "2026-01-13T07:46:06.967734",
+          "validation_metrics": {
+            "win_rate": 16.7,
+            "profit_factor": 0.26,
+            "trades": 30,
+            "max_drawdown": 6.7
+          },
+          "validation_error": "PF 0.26 < 1.0, WR 16.7% < 45.0%"
+        }
       ],
       "sector_limit": 2
     },
     "retail": {
       "candidates": [
-        {"symbol": "WMT", "name": "Walmart", "notes": "Largest retailer"},
-        {"symbol": "COST", "name": "Costco", "notes": "Membership"},
-        {"symbol": "TGT", "name": "Target", "notes": "Consumer"},
-        {"symbol": "HD", "name": "Home Depot", "notes": "Home improvement"},
-        {"symbol": "LOW", "name": "Lowe's", "notes": "Home improvement"}
+        {
+          "symbol": "WMT",
+          "name": "Walmart",
+          "notes": "Largest retailer",
+          "validated": false,
+          "last_validation": "2026-01-13T07:46:07.439941",
+          "validation_metrics": {
+            "win_rate": 4.3,
+            "profit_factor": 0.06,
+            "trades": 23,
+            "max_drawdown": 6.9
+          },
+          "validation_error": "PF 0.06 < 1.0, WR 4.3% < 45.0%"
+        },
+        {
+          "symbol": "COST",
+          "name": "Costco",
+          "notes": "Membership",
+          "validated": false,
+          "last_validation": "2026-01-13T07:46:53.635416",
+          "validation_metrics": {
+            "win_rate": 25.0,
+            "profit_factor": 0.13,
+            "trades": 24,
+            "max_drawdown": 4.5
+          },
+          "validation_error": "PF 0.13 < 1.0, WR 25.0% < 45.0%"
+        },
+        {
+          "symbol": "TGT",
+          "name": "Target",
+          "notes": "Consumer",
+          "validated": false,
+          "last_validation": "2026-01-13T07:47:21.027302",
+          "validation_metrics": {
+            "win_rate": 20.0,
+            "profit_factor": 0.36,
+            "trades": 35,
+            "max_drawdown": 8.0
+          },
+          "validation_error": "PF 0.36 < 1.0, WR 20.0% < 45.0%"
+        },
+        {
+          "symbol": "HD",
+          "name": "Home Depot",
+          "notes": "Home improvement",
+          "validated": false,
+          "last_validation": "2026-01-13T07:47:21.789275",
+          "validation_metrics": {
+            "win_rate": 16.1,
+            "profit_factor": 0.18,
+            "trades": 31,
+            "max_drawdown": 7.6
+          },
+          "validation_error": "PF 0.18 < 1.0, WR 16.1% < 45.0%"
+        },
+        {
+          "symbol": "LOW",
+          "name": "Lowe's",
+          "notes": "Home improvement",
+          "validated": false,
+          "last_validation": "2026-01-13T07:47:21.989534",
+          "validation_metrics": {
+            "win_rate": 7.7,
+            "profit_factor": 0.0,
+            "trades": 26,
+            "max_drawdown": 7.8
+          },
+          "validation_error": "PF 0.00 < 1.0, WR 7.7% < 45.0%"
+        }
       ],
       "sector_limit": 2
     },
     "healthcare": {
       "candidates": [
-        {"symbol": "UNH", "name": "UnitedHealth", "notes": "Health insurance"},
-        {"symbol": "JNJ", "name": "Johnson & Johnson", "notes": "Pharma + consumer"},
-        {"symbol": "PFE", "name": "Pfizer", "notes": "Big pharma"},
-        {"symbol": "ABBV", "name": "AbbVie", "notes": "Humira"},
-        {"symbol": "LLY", "name": "Eli Lilly", "notes": "Diabetes, weight loss"},
-        {"symbol": "MRK", "name": "Merck", "notes": "Keytruda"}
+        {
+          "symbol": "UNH",
+          "name": "UnitedHealth",
+          "notes": "Health insurance",
+          "validated": false,
+          "last_validation": "2026-01-13T07:48:08.210196",
+          "validation_metrics": {
+            "win_rate": 14.3,
+            "profit_factor": 0.14,
+            "trades": 28,
+            "max_drawdown": 7.7
+          },
+          "validation_error": "PF 0.14 < 1.0, WR 14.3% < 45.0%"
+        },
+        {
+          "symbol": "JNJ",
+          "name": "Johnson & Johnson",
+          "notes": "Pharma + consumer",
+          "validated": false,
+          "last_validation": "2026-01-13T07:48:36.908307",
+          "validation_metrics": {
+            "win_rate": 20.0,
+            "profit_factor": 0.12,
+            "trades": 20,
+            "max_drawdown": 5.2
+          },
+          "validation_error": "PF 0.12 < 1.0, WR 20.0% < 45.0%"
+        },
+        {
+          "symbol": "PFE",
+          "name": "Pfizer",
+          "notes": "Big pharma",
+          "validated": false,
+          "last_validation": "2026-01-13T07:48:41.205936",
+          "validation_metrics": {
+            "win_rate": 18.4,
+            "profit_factor": 0.1,
+            "trades": 38,
+            "max_drawdown": 11.2
+          },
+          "validation_error": "PF 0.10 < 1.0, WR 18.4% < 45.0%"
+        },
+        {
+          "symbol": "ABBV",
+          "name": "AbbVie",
+          "notes": "Humira",
+          "validated": false,
+          "last_validation": "2026-01-13T07:48:37.802201",
+          "validation_metrics": {
+            "win_rate": 13.9,
+            "profit_factor": 0.08,
+            "trades": 36,
+            "max_drawdown": 11.6
+          },
+          "validation_error": "PF 0.08 < 1.0, WR 13.9% < 45.0%"
+        },
+        {
+          "symbol": "LLY",
+          "name": "Eli Lilly",
+          "notes": "Diabetes, weight loss",
+          "validated": false,
+          "last_validation": "2026-01-13T07:49:23.325358",
+          "validation_metrics": {
+            "win_rate": 29.6,
+            "profit_factor": 0.3,
+            "trades": 27,
+            "max_drawdown": 5.8
+          },
+          "validation_error": "PF 0.30 < 1.0, WR 29.6% < 45.0%"
+        },
+        {
+          "symbol": "MRK",
+          "name": "Merck",
+          "notes": "Keytruda",
+          "validated": false,
+          "last_validation": "2026-01-13T07:49:44.578186",
+          "validation_metrics": {
+            "win_rate": 23.3,
+            "profit_factor": 0.15,
+            "trades": 30,
+            "max_drawdown": 8.8
+          },
+          "validation_error": "PF 0.15 < 1.0, WR 23.3% < 45.0%"
+        }
       ],
       "sector_limit": 2
     }
   },
-
   "crypto": {
     "description": "Cryptocurrencies via yfinance",
     "interval": "4H",
     "note": "24/7 trading",
     "validated": [
-      "BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD",
-      "XRP-USD", "ADA-USD", "AVAX-USD", "LINK-USD",
-      "DOT-USD", "MATIC-USD", "ATOM-USD", "UNI-USD",
-      "LTC-USD", "BCH-USD", "NEAR-USD", "FTM-USD"
+      "BTC-USD",
+      "ETH-USD",
+      "SOL-USD",
+      "DOGE-USD",
+      "XRP-USD",
+      "ADA-USD",
+      "AVAX-USD",
+      "LINK-USD",
+      "DOT-USD",
+      "MATIC-USD",
+      "ATOM-USD",
+      "UNI-USD",
+      "LTC-USD",
+      "BCH-USD",
+      "NEAR-USD",
+      "FTM-USD"
     ],
     "additional_candidates": [
-      {"symbol": "BNB-USD", "name": "Binance Coin"},
-      {"symbol": "TON-USD", "name": "Toncoin"},
-      {"symbol": "TRX-USD", "name": "TRON"},
-      {"symbol": "SHIB-USD", "name": "Shiba Inu"},
-      {"symbol": "APT-USD", "name": "Aptos"},
-      {"symbol": "SUI-USD", "name": "Sui"},
-      {"symbol": "INJ-USD", "name": "Injective"},
-      {"symbol": "SEI-USD", "name": "Sei"},
-      {"symbol": "OP-USD", "name": "Optimism"},
-      {"symbol": "ARB-USD", "name": "Arbitrum"},
-      {"symbol": "RNDR-USD", "name": "Render"},
-      {"symbol": "FET-USD", "name": "Fetch.ai"},
-      {"symbol": "AGIX-USD", "name": "SingularityNET"},
-      {"symbol": "WLD-USD", "name": "Worldcoin"}
+      {
+        "symbol": "BNB-USD",
+        "name": "Binance Coin"
+      },
+      {
+        "symbol": "TON-USD",
+        "name": "Toncoin"
+      },
+      {
+        "symbol": "TRX-USD",
+        "name": "TRON"
+      },
+      {
+        "symbol": "SHIB-USD",
+        "name": "Shiba Inu"
+      },
+      {
+        "symbol": "APT-USD",
+        "name": "Aptos"
+      },
+      {
+        "symbol": "SUI-USD",
+        "name": "Sui"
+      },
+      {
+        "symbol": "INJ-USD",
+        "name": "Injective"
+      },
+      {
+        "symbol": "SEI-USD",
+        "name": "Sei"
+      },
+      {
+        "symbol": "OP-USD",
+        "name": "Optimism"
+      },
+      {
+        "symbol": "ARB-USD",
+        "name": "Arbitrum"
+      },
+      {
+        "symbol": "RNDR-USD",
+        "name": "Render"
+      },
+      {
+        "symbol": "FET-USD",
+        "name": "Fetch.ai"
+      },
+      {
+        "symbol": "AGIX-USD",
+        "name": "SingularityNET"
+      },
+      {
+        "symbol": "WLD-USD",
+        "name": "Worldcoin"
+      }
     ],
     "sector_limit": 4,
     "correlation_warning": "All follow BTC"
   },
-
   "indices_and_futures": {
     "indices": [
-      {"symbol": "^GSPC", "name": "S&P 500"},
-      {"symbol": "^DJI", "name": "Dow Jones"},
-      {"symbol": "^IXIC", "name": "NASDAQ Composite"},
-      {"symbol": "^NDX", "name": "NASDAQ 100"},
-      {"symbol": "^RUT", "name": "Russell 2000"},
-      {"symbol": "^VIX", "name": "VIX Volatility"}
+      {
+        "symbol": "^GSPC",
+        "name": "S&P 500"
+      },
+      {
+        "symbol": "^DJI",
+        "name": "Dow Jones"
+      },
+      {
+        "symbol": "^IXIC",
+        "name": "NASDAQ Composite"
+      },
+      {
+        "symbol": "^NDX",
+        "name": "NASDAQ 100"
+      },
+      {
+        "symbol": "^RUT",
+        "name": "Russell 2000"
+      },
+      {
+        "symbol": "^VIX",
+        "name": "VIX Volatility"
+      }
     ],
     "futures": [
-      {"symbol": "ES=F", "name": "E-mini S&P 500"},
-      {"symbol": "NQ=F", "name": "E-mini NASDAQ"},
-      {"symbol": "YM=F", "name": "E-mini Dow"},
-      {"symbol": "RTY=F", "name": "E-mini Russell"},
-      {"symbol": "CL=F", "name": "Crude Oil"},
-      {"symbol": "GC=F", "name": "Gold"},
-      {"symbol": "SI=F", "name": "Silver"}
+      {
+        "symbol": "ES=F",
+        "name": "E-mini S&P 500"
+      },
+      {
+        "symbol": "NQ=F",
+        "name": "E-mini NASDAQ"
+      },
+      {
+        "symbol": "YM=F",
+        "name": "E-mini Dow"
+      },
+      {
+        "symbol": "RTY=F",
+        "name": "E-mini Russell"
+      },
+      {
+        "symbol": "CL=F",
+        "name": "Crude Oil"
+      },
+      {
+        "symbol": "GC=F",
+        "name": "Gold"
+      },
+      {
+        "symbol": "SI=F",
+        "name": "Silver"
+      }
     ]
   },
-
   "recommended_batches": {
     "high_volatility_trading": {
       "description": "For active day trading - highest volatility",
       "symbols": [
-        "NVDA", "TSLA", "AMD", "SMCI", "MSTR",
-        "COIN", "IONQ", "SOUN", "UPST", "PLTR"
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "SMCI",
+        "MSTR",
+        "COIN",
+        "IONQ",
+        "SOUN",
+        "UPST",
+        "PLTR"
       ]
     },
     "mega_cap_safe": {
       "description": "Less volatile, high liquidity",
       "symbols": [
-        "AAPL", "MSFT", "GOOGL", "AMZN", "META",
-        "JPM", "UNH", "JNJ", "WMT", "COST"
+        "AAPL",
+        "MSFT",
+        "GOOGL",
+        "AMZN",
+        "META",
+        "JPM",
+        "UNH",
+        "JNJ",
+        "WMT",
+        "COST"
       ]
     },
     "speculative_moon": {
       "description": "High risk / high reward",
       "symbols": [
-        "IONQ", "RGTI", "QBTS", "SMCI", "MSTR",
-        "COIN", "RIVN", "AI", "PLTR", "MARA"
+        "IONQ",
+        "RGTI",
+        "QBTS",
+        "SMCI",
+        "MSTR",
+        "COIN",
+        "RIVN",
+        "AI",
+        "PLTR",
+        "MARA"
       ]
     },
     "balanced_portfolio": {
       "description": "Mix of sectors",
       "symbols": [
-        "NVDA", "AAPL", "JPM", "UNH", "XOM",
-        "COST", "LMT", "COIN", "MSFT", "AMZN"
+        "NVDA",
+        "AAPL",
+        "JPM",
+        "UNH",
+        "XOM",
+        "COST",
+        "LMT",
+        "COIN",
+        "MSFT",
+        "AMZN"
       ]
     }
   },
-
   "sector_limits_summary": {
-    "quantum": {"symbols": "IONQ, RGTI, QBTS, ARQQ, QUBT", "max": 2},
-    "semiconductors": {"symbols": "NVDA, AMD, SMCI, INTC, AVGO, etc.", "max": 3},
-    "fintech_crypto": {"symbols": "COIN, MSTR, HOOD, AFRM, etc.", "max": 2},
-    "btc_miners": {"symbols": "MARA, RIOT, CLSK, etc.", "max": 2},
-    "ev": {"symbols": "TSLA, LCID, RIVN, NIO, etc.", "max": 2},
-    "leveraged": {"symbols": "TQQQ, SOXL, etc.", "max": 1},
-    "banks": {"symbols": "JPM, BAC, GS, etc.", "max": 2},
-    "energy": {"symbols": "XOM, CVX, etc.", "max": 2}
+    "quantum": {
+      "symbols": "IONQ, RGTI, QBTS, ARQQ, QUBT",
+      "max": 2
+    },
+    "semiconductors": {
+      "symbols": "NVDA, AMD, SMCI, INTC, AVGO, etc.",
+      "max": 3
+    },
+    "fintech_crypto": {
+      "symbols": "COIN, MSTR, HOOD, AFRM, etc.",
+      "max": 2
+    },
+    "btc_miners": {
+      "symbols": "MARA, RIOT, CLSK, etc.",
+      "max": 2
+    },
+    "ev": {
+      "symbols": "TSLA, LCID, RIVN, NIO, etc.",
+      "max": 2
+    },
+    "leveraged": {
+      "symbols": "TQQQ, SOXL, etc.",
+      "max": 1
+    },
+    "banks": {
+      "symbols": "JPM, BAC, GS, etc.",
+      "max": 2
+    },
+    "energy": {
+      "symbols": "XOM, CVX, etc.",
+      "max": 2
+    }
   },
-
   "validation_commands": {
     "validated_stocks": "python validation/walk_forward_validate.py IONQ RGTI QBTS SOUN MSTR COIN SMCI AMD NVDA --interval 5m",
     "mega_caps": "python validation/walk_forward_validate.py AAPL MSFT GOOGL AMZN META TSLA --interval 5m",
@@ -687,12 +1875,17 @@
     "new_candidates": "python validation/walk_forward_validate.py PLTR AI ARM SOFI MRNA --interval 5m --save",
     "crypto": "python validation/walk_forward_validate.py BTC-USD ETH-USD SOL-USD --interval 4h"
   },
-
   "trading_hours_notes": {
     "regular": "09:30-16:00 ET = 15:30-22:00 CET",
     "pre_market": "04:00-09:30 ET = 10:00-15:30 CET",
     "after_hours": "16:00-20:00 ET = 22:00-02:00 CET",
-    "avoid_times_et": ["09:30-10:00", "15:45-16:00"],
-    "best_times_et": ["10:00-11:30", "14:00-15:30"]
+    "avoid_times_et": [
+      "09:30-10:00",
+      "15:45-16:00"
+    ],
+    "best_times_et": [
+      "10:00-11:30",
+      "14:00-15:30"
+    ]
   }
 }

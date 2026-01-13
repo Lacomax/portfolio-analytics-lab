@@ -135,6 +135,17 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
     else:
         market = 'unknown'
 
+    # Keys to always skip
+    skip_keys = {'metadata', 'stablecoins_related', 'correlation_matrix',
+                 'timing_considerations', 'summary', 'recommended_validation_batches',
+                 'sector_limits', 'sector_limits_summary', 'validation_commands',
+                 'trading_hours_notes', 'indices_and_futures', 'recommended_batches',
+                 'already_validated', 'currently_validated'}
+
+    # Skip 'crypto' category when processing non-crypto files
+    if market != 'crypto':
+        skip_keys.add('crypto')
+
     # Recursively find all candidate entries
     def find_candidates(obj, category=''):
         if isinstance(obj, dict):
@@ -152,11 +163,7 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
             else:
                 # Recurse into dict
                 for key, value in obj.items():
-                    if key not in ['metadata', 'stablecoins_related', 'correlation_matrix',
-                                   'timing_considerations', 'summary', 'recommended_validation_batches',
-                                   'sector_limits', 'sector_limits_summary', 'validation_commands',
-                                   'trading_hours_notes', 'indices_and_futures', 'recommended_batches',
-                                   'already_validated', 'currently_validated']:
+                    if key not in skip_keys:
                         find_candidates(value, key)
         elif isinstance(obj, list):
             for item in obj:
@@ -476,7 +483,47 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
     except Exception:
         watchlist = {}
 
-    # Update performance summaries
+    # FIRST: Remove symbols that FAILED revalidation from validated lists
+    for result in results:
+        if result.passed:
+            continue  # Only process failed symbols here
+
+        # Determine which list to remove from
+        list_key = {
+            'crypto': 'validated_4h',
+            'us': 'validated',
+            'europe': 'validated_europe_4h',
+            'asia': 'validated_asia_1h',
+            'emerging': 'validated_emerging_1h',
+        }.get(result.market)
+
+        if list_key and list_key in watchlist:
+            if result.symbol in watchlist[list_key]:
+                watchlist[list_key].remove(result.symbol)
+                print(f"  [Removed] {result.symbol} from {list_key} (failed revalidation)")
+
+        # Also remove from excellent/good lists
+        for quality_key in ['excellent', 'good', 'excellent_4h', 'good_4h',
+                            'excellent_europe_4h', 'good_europe_4h',
+                            'excellent_asia_1h', 'good_asia_1h',
+                            'excellent_emerging_1h', 'good_emerging_1h']:
+            if quality_key in watchlist and result.symbol in watchlist[quality_key]:
+                watchlist[quality_key].remove(result.symbol)
+
+        # Remove from performance summaries
+        perf_key = {
+            'crypto': 'performance_summary_4h',
+            'us': 'performance_summary',
+            'europe': 'performance_summary_europe_4h',
+            'asia': 'performance_summary_asia_1h',
+            'emerging': 'performance_summary_emerging_1h',
+        }.get(result.market)
+
+        if perf_key and perf_key in watchlist:
+            if result.symbol in watchlist[perf_key]:
+                del watchlist[perf_key][result.symbol]
+
+    # SECOND: Update performance summaries for symbols that PASSED
     for result in results:
         if not result.passed:
             continue

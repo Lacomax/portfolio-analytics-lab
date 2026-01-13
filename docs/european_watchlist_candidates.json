@@ -6,14 +6,16 @@
     "data_source": "yfinance",
     "note": "Validate before trading - run walk_forward_validate.py"
   },
-
   "germany": {
     "interval": "5m",
     "exchange": "XETRA",
     "market_hours_cet": "09:00-17:30",
     "currency": "EUR",
     "index": "^GDAXI",
-    "futures": ["FDAX", "^GDAXIF"],
+    "futures": [
+      "FDAX",
+      "^GDAXIF"
+    ],
     "suffix": ".DE",
     "candidates": [
       {
@@ -21,116 +23,259 @@
         "name": "SAP",
         "sector": "Tech/Software",
         "dax": true,
-        "notes": "Most liquid German stock"
+        "notes": "Most liquid German stock",
+        "validated": false,
+        "last_validation": "2026-01-13T07:49:15.468570",
+        "validation_metrics": {
+          "win_rate": 40.5,
+          "profit_factor": 0.71,
+          "trades": 42,
+          "max_drawdown": 18.2
+        },
+        "validation_error": "PF 0.71 < 1.0, WR 40.5% < 45.0%"
       },
       {
         "symbol": "SIE.DE",
         "name": "Siemens",
         "sector": "Industrial",
         "dax": true,
-        "notes": "Industrial giant"
+        "notes": "Industrial giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:49:18.041735",
+        "validation_metrics": {
+          "win_rate": 40.0,
+          "profit_factor": 0.35,
+          "trades": 40,
+          "max_drawdown": 30.1
+        },
+        "validation_error": "PF 0.35 < 1.0, WR 40.0% < 45.0%, DD 30.1% > 25.0%"
       },
       {
         "symbol": "ALV.DE",
         "name": "Allianz",
         "sector": "Insurance",
         "dax": true,
-        "notes": "Largest insurer"
+        "notes": "Largest insurer",
+        "validated": false,
+        "last_validation": "2026-01-13T07:49:53.638160",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.44,
+          "trades": 43,
+          "max_drawdown": 18.0
+        },
+        "validation_error": "PF 0.44 < 1.0, WR 39.5% < 45.0%"
       },
       {
         "symbol": "DTE.DE",
         "name": "Deutsche Telekom",
         "sector": "Telecom",
         "dax": true,
-        "notes": "T-Mobile parent"
+        "notes": "T-Mobile parent",
+        "validated": false,
+        "last_validation": "2026-01-13T07:49:54.616283",
+        "validation_metrics": {
+          "win_rate": 37.8,
+          "profit_factor": 0.66,
+          "trades": 45,
+          "max_drawdown": 13.7
+        },
+        "validation_error": "PF 0.66 < 1.0, WR 37.8% < 45.0%"
       },
       {
         "symbol": "MUV2.DE",
         "name": "Munich Re",
         "sector": "Insurance",
         "dax": true,
-        "notes": "Reinsurance"
+        "notes": "Reinsurance",
+        "validated": false,
+        "last_validation": "2026-01-13T07:49:57.686598",
+        "validation_metrics": {
+          "win_rate": 34.7,
+          "profit_factor": 0.27,
+          "trades": 49,
+          "max_drawdown": 31.8
+        },
+        "validation_error": "PF 0.27 < 1.0, WR 34.7% < 45.0%, DD 31.8% > 25.0%"
       },
       {
         "symbol": "BAS.DE",
         "name": "BASF",
         "sector": "Chemicals",
         "dax": true,
-        "notes": "Chemical giant"
+        "notes": "Chemical giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:17.474585",
+        "validation_metrics": {
+          "win_rate": 38.1,
+          "profit_factor": 0.38,
+          "trades": 42,
+          "max_drawdown": 30.0
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 38.1% < 45.0%, DD 30.0% > 25.0%"
       },
       {
         "symbol": "BMW.DE",
         "name": "BMW",
         "sector": "Auto",
         "dax": true,
-        "notes": "Premium auto"
+        "notes": "Premium auto",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:26.768901",
+        "validation_metrics": {
+          "win_rate": 41.9,
+          "profit_factor": 0.83,
+          "trades": 43,
+          "max_drawdown": 17.4
+        },
+        "validation_error": "PF 0.83 < 1.0, WR 41.9% < 45.0%"
       },
       {
         "symbol": "MBG.DE",
         "name": "Mercedes-Benz",
         "sector": "Auto",
         "dax": true,
-        "notes": "Luxury auto"
+        "notes": "Luxury auto",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:27.204791",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.61,
+          "trades": 38,
+          "max_drawdown": 18.4
+        },
+        "validation_error": "PF 0.61 < 1.0, WR 39.5% < 45.0%"
       },
       {
         "symbol": "VOW3.DE",
         "name": "Volkswagen",
         "sector": "Auto",
         "dax": true,
-        "notes": "Largest EU automaker"
+        "notes": "Largest EU automaker",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:29.476129",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.75,
+          "trades": 43,
+          "max_drawdown": 20.5
+        },
+        "validation_error": "PF 0.75 < 1.0, WR 39.5% < 45.0%"
       },
       {
         "symbol": "DBK.DE",
         "name": "Deutsche Bank",
         "sector": "Banking",
         "dax": true,
-        "notes": "Volatile banking"
+        "notes": "Volatile banking",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:51.148776",
+        "validation_metrics": {
+          "win_rate": 43.2,
+          "profit_factor": 0.29,
+          "trades": 44,
+          "max_drawdown": 41.4
+        },
+        "validation_error": "PF 0.29 < 1.0, WR 43.2% < 45.0%, DD 41.4% > 25.0%"
       },
       {
         "symbol": "IFX.DE",
         "name": "Infineon",
         "sector": "Semiconductors",
         "dax": true,
-        "notes": "Chips, high volatility"
+        "notes": "Chips, high volatility",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:59.898913",
+        "validation_metrics": {
+          "win_rate": 37.0,
+          "profit_factor": 0.33,
+          "trades": 46,
+          "max_drawdown": 50.2
+        },
+        "validation_error": "PF 0.33 < 1.0, WR 37.0% < 45.0%, DD 50.2% > 25.0%"
       },
       {
         "symbol": "ADS.DE",
         "name": "Adidas",
         "sector": "Consumer",
         "dax": true,
-        "notes": "Sportswear"
+        "notes": "Sportswear",
+        "validated": false,
+        "last_validation": "2026-01-13T07:50:59.938161",
+        "validation_metrics": {
+          "win_rate": 34.3,
+          "profit_factor": 0.95,
+          "trades": 35,
+          "max_drawdown": 14.7
+        },
+        "validation_error": "PF 0.95 < 1.0, WR 34.3% < 45.0%"
       },
       {
         "symbol": "RHM.DE",
         "name": "Rheinmetall",
         "sector": "Defense",
         "dax": true,
-        "notes": "Defense, trending"
+        "notes": "Defense, trending",
+        "validated": false,
+        "last_validation": "2026-01-13T07:51:00.521081",
+        "validation_metrics": {
+          "win_rate": 47.9,
+          "profit_factor": 1.24,
+          "trades": 48,
+          "max_drawdown": 26.0
+        },
+        "validation_error": "DD 26.0% > 25.0%"
       },
       {
         "symbol": "SHL.DE",
         "name": "Siemens Healthineers",
         "sector": "Healthcare",
         "dax": true,
-        "notes": "Medical equipment"
+        "notes": "Medical equipment",
+        "validated": false,
+        "last_validation": "2026-01-13T07:51:24.515360",
+        "validation_metrics": {
+          "win_rate": 34.1,
+          "profit_factor": 0.52,
+          "trades": 44,
+          "max_drawdown": 23.5
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 34.1% < 45.0%"
       },
       {
         "symbol": "HEN3.DE",
         "name": "Henkel",
         "sector": "Consumer",
         "dax": true,
-        "notes": "Consumer goods"
+        "notes": "Consumer goods",
+        "validated": false,
+        "last_validation": "2026-01-13T07:51:32.625463",
+        "validation_metrics": {
+          "win_rate": 38.1,
+          "profit_factor": 0.24,
+          "trades": 42,
+          "max_drawdown": 29.2
+        },
+        "validation_error": "PF 0.24 < 1.0, WR 38.1% < 45.0%, DD 29.2% > 25.0%"
       },
       {
         "symbol": "DHL.DE",
         "name": "DHL Group",
         "sector": "Logistics",
         "dax": true,
-        "notes": "Ex Deutsche Post"
+        "notes": "Ex Deutsche Post",
+        "validated": false,
+        "last_validation": "2026-01-13T07:51:32.054996",
+        "validation_metrics": {
+          "win_rate": 38.6,
+          "profit_factor": 0.28,
+          "trades": 44,
+          "max_drawdown": 30.7
+        },
+        "validation_error": "PF 0.28 < 1.0, WR 38.6% < 45.0%, DD 30.7% > 25.0%"
       }
     ]
   },
-
   "france": {
     "interval": "5m",
     "exchange": "Euronext Paris",
@@ -144,102 +289,225 @@
         "name": "LVMH",
         "sector": "Luxury",
         "cac40": true,
-        "notes": "Largest EU company by market cap"
+        "notes": "Largest EU company by market cap",
+        "validated": false,
+        "last_validation": "2026-01-13T07:51:32.601870",
+        "validation_metrics": {
+          "win_rate": 48.8,
+          "profit_factor": 0.84,
+          "trades": 41,
+          "max_drawdown": 18.9
+        },
+        "validation_error": "PF 0.84 < 1.0"
       },
       {
         "symbol": "OR.PA",
         "name": "L'Oréal",
         "sector": "Consumer/Beauty",
         "cac40": true,
-        "notes": "Cosmetics giant"
+        "notes": "Cosmetics giant",
+        "validated": true,
+        "last_validation": "2026-01-13T07:51:58.063041",
+        "validation_metrics": {
+          "win_rate": 54.8,
+          "profit_factor": 1.09,
+          "trades": 42,
+          "max_drawdown": 8.6
+        }
       },
       {
         "symbol": "TTE.PA",
         "name": "TotalEnergies",
         "sector": "Energy",
         "cac40": true,
-        "notes": "Oil & gas major"
+        "notes": "Oil & gas major",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:04.606666",
+        "validation_metrics": {
+          "win_rate": 28.9,
+          "profit_factor": 0.38,
+          "trades": 38,
+          "max_drawdown": 25.7
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 28.9% < 45.0%, DD 25.7% > 25.0%"
       },
       {
         "symbol": "SAN.PA",
         "name": "Sanofi",
         "sector": "Pharma",
         "cac40": true,
-        "notes": "Pharma giant"
+        "notes": "Pharma giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:04.546676",
+        "validation_metrics": {
+          "win_rate": 41.0,
+          "profit_factor": 0.26,
+          "trades": 39,
+          "max_drawdown": 35.1
+        },
+        "validation_error": "PF 0.26 < 1.0, WR 41.0% < 45.0%, DD 35.1% > 25.0%"
       },
       {
         "symbol": "AIR.PA",
         "name": "Airbus",
         "sector": "Aerospace",
         "cac40": true,
-        "notes": "Boeing competitor"
+        "notes": "Boeing competitor",
+        "validated": true,
+        "last_validation": "2026-01-13T07:52:05.365215",
+        "validation_metrics": {
+          "win_rate": 52.5,
+          "profit_factor": 1.21,
+          "trades": 40,
+          "max_drawdown": 12.6
+        }
       },
       {
         "symbol": "BNP.PA",
         "name": "BNP Paribas",
         "sector": "Banking",
         "cac40": true,
-        "notes": "Largest EU bank"
+        "notes": "Largest EU bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:30.479425",
+        "validation_metrics": {
+          "win_rate": 51.1,
+          "profit_factor": 0.76,
+          "trades": 47,
+          "max_drawdown": 18.3
+        },
+        "validation_error": "PF 0.76 < 1.0"
       },
       {
         "symbol": "AI.PA",
         "name": "Air Liquide",
         "sector": "Industrial Gas",
         "cac40": true,
-        "notes": "Industrial gases"
+        "notes": "Industrial gases",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:36.285261",
+        "validation_metrics": {
+          "win_rate": 26.5,
+          "profit_factor": 0.15,
+          "trades": 34,
+          "max_drawdown": 25.7
+        },
+        "validation_error": "PF 0.15 < 1.0, WR 26.5% < 45.0%, DD 25.7% > 25.0%"
       },
       {
         "symbol": "KER.PA",
         "name": "Kering",
         "sector": "Luxury",
         "cac40": true,
-        "notes": "Gucci parent, volatile"
+        "notes": "Gucci parent, volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:37.470236",
+        "validation_metrics": {
+          "win_rate": 59.1,
+          "profit_factor": 1.11,
+          "trades": 44,
+          "max_drawdown": 26.4
+        },
+        "validation_error": "DD 26.4% > 25.0%"
       },
       {
         "symbol": "RMS.PA",
         "name": "Hermès",
         "sector": "Luxury",
         "cac40": true,
-        "notes": "Ultra luxury"
+        "notes": "Ultra luxury",
+        "validated": false,
+        "last_validation": "2026-01-13T07:52:38.156067",
+        "validation_metrics": {
+          "win_rate": 34.4,
+          "profit_factor": 0.47,
+          "trades": 32,
+          "max_drawdown": 25.2
+        },
+        "validation_error": "PF 0.47 < 1.0, WR 34.4% < 45.0%, DD 25.2% > 25.0%"
       },
       {
         "symbol": "SU.PA",
         "name": "Schneider Electric",
         "sector": "Industrial",
         "cac40": true,
-        "notes": "Energy management"
+        "notes": "Energy management",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:02.708851",
+        "validation_metrics": {
+          "win_rate": 38.5,
+          "profit_factor": 0.33,
+          "trades": 39,
+          "max_drawdown": 39.0
+        },
+        "validation_error": "PF 0.33 < 1.0, WR 38.5% < 45.0%, DD 39.0% > 25.0%"
       },
       {
         "symbol": "CS.PA",
         "name": "AXA",
         "sector": "Insurance",
         "cac40": true,
-        "notes": "Insurance giant"
+        "notes": "Insurance giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:08.204320",
+        "validation_metrics": {
+          "win_rate": 33.3,
+          "profit_factor": 0.27,
+          "trades": 36,
+          "max_drawdown": 25.4
+        },
+        "validation_error": "PF 0.27 < 1.0, WR 33.3% < 45.0%, DD 25.4% > 25.0%"
       },
       {
         "symbol": "DG.PA",
         "name": "Vinci",
         "sector": "Construction",
         "cac40": true,
-        "notes": "Infrastructure"
+        "notes": "Infrastructure",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:09.929728",
+        "validation_metrics": {
+          "win_rate": 14.7,
+          "profit_factor": 0.23,
+          "trades": 34,
+          "max_drawdown": 33.6
+        },
+        "validation_error": "PF 0.23 < 1.0, WR 14.7% < 45.0%, DD 33.6% > 25.0%"
       },
       {
         "symbol": "SGO.PA",
         "name": "Saint-Gobain",
         "sector": "Materials",
         "cac40": true,
-        "notes": "Building materials"
+        "notes": "Building materials",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:11.039567",
+        "validation_metrics": {
+          "win_rate": 28.6,
+          "profit_factor": 0.36,
+          "trades": 42,
+          "max_drawdown": 34.1
+        },
+        "validation_error": "PF 0.36 < 1.0, WR 28.6% < 45.0%, DD 34.1% > 25.0%"
       },
       {
         "symbol": "CAP.PA",
         "name": "Capgemini",
         "sector": "Tech/Consulting",
         "cac40": true,
-        "notes": "IT services"
+        "notes": "IT services",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:35.698382",
+        "validation_metrics": {
+          "win_rate": 31.0,
+          "profit_factor": 0.55,
+          "trades": 42,
+          "max_drawdown": 26.6
+        },
+        "validation_error": "PF 0.55 < 1.0, WR 31.0% < 45.0%, DD 26.6% > 25.0%"
       }
     ]
   },
-
   "netherlands": {
     "interval": "5m",
     "exchange": "Euronext Amsterdam",
@@ -253,60 +521,129 @@
         "name": "ASML",
         "sector": "Semiconductors",
         "aex": true,
-        "notes": "Monopoly in EUV, VERY liquid"
+        "notes": "Monopoly in EUV, VERY liquid",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:40.967104",
+        "validation_metrics": {
+          "win_rate": 34.1,
+          "profit_factor": 0.46,
+          "trades": 44,
+          "max_drawdown": 37.3
+        },
+        "validation_error": "PF 0.46 < 1.0, WR 34.1% < 45.0%, DD 37.3% > 25.0%"
       },
       {
         "symbol": "INGA.AS",
         "name": "ING Group",
         "sector": "Banking",
         "aex": true,
-        "notes": "Major EU bank"
+        "notes": "Major EU bank",
+        "validated": true,
+        "last_validation": "2026-01-13T07:53:43.696649",
+        "validation_metrics": {
+          "win_rate": 52.4,
+          "profit_factor": 1.64,
+          "trades": 42,
+          "max_drawdown": 5.8
+        }
       },
       {
         "symbol": "PHIA.AS",
         "name": "Philips",
         "sector": "Healthcare",
         "aex": true,
-        "notes": "Medical tech"
+        "notes": "Medical tech",
+        "validated": false,
+        "last_validation": "2026-01-13T07:53:44.233096",
+        "validation_metrics": {
+          "win_rate": 47.4,
+          "profit_factor": 0.58,
+          "trades": 38,
+          "max_drawdown": 17.9
+        },
+        "validation_error": "PF 0.58 < 1.0"
       },
       {
         "symbol": "AD.AS",
         "name": "Ahold Delhaize",
         "sector": "Retail",
         "aex": true,
-        "notes": "Supermarkets"
+        "notes": "Supermarkets",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:09.237857",
+        "validation_metrics": {
+          "win_rate": 34.4,
+          "profit_factor": 0.29,
+          "trades": 32,
+          "max_drawdown": 21.5
+        },
+        "validation_error": "PF 0.29 < 1.0, WR 34.4% < 45.0%"
       },
       {
         "symbol": "UNA.AS",
         "name": "Unilever",
         "sector": "Consumer",
         "aex": true,
-        "notes": "Consumer goods giant"
+        "notes": "Consumer goods giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:13.875199",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 0.45,
+          "trades": 40,
+          "max_drawdown": 16.5
+        },
+        "validation_error": "PF 0.45 < 1.0"
       },
       {
         "symbol": "HEIA.AS",
         "name": "Heineken",
         "sector": "Beverages",
         "aex": true,
-        "notes": "Beer"
+        "notes": "Beer",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:17.699109",
+        "validation_metrics": {
+          "win_rate": 34.3,
+          "profit_factor": 0.52,
+          "trades": 35,
+          "max_drawdown": 12.3
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 34.3% < 45.0%"
       },
       {
         "symbol": "WKL.AS",
         "name": "Wolters Kluwer",
         "sector": "Publishing/Tech",
         "aex": true,
-        "notes": "Information services"
+        "notes": "Information services",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:18.157884",
+        "validation_metrics": {
+          "win_rate": 31.6,
+          "profit_factor": 0.41,
+          "trades": 38,
+          "max_drawdown": 17.0
+        },
+        "validation_error": "PF 0.41 < 1.0, WR 31.6% < 45.0%"
       },
       {
         "symbol": "PRX.AS",
         "name": "Prosus",
         "sector": "Tech/Investment",
         "aex": true,
-        "notes": "Tencent stake, volatile"
+        "notes": "Tencent stake, volatile",
+        "validated": true,
+        "last_validation": "2026-01-13T07:54:42.519795",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 1.65,
+          "trades": 46,
+          "max_drawdown": 8.5
+        }
       }
     ]
   },
-
   "spain": {
     "interval": "5m",
     "exchange": "BME (Madrid)",
@@ -320,74 +657,163 @@
         "name": "Banco Santander",
         "sector": "Banking",
         "ibex": true,
-        "notes": "Largest Spanish bank"
+        "notes": "Largest Spanish bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:47.293102",
+        "validation_metrics": {
+          "win_rate": 46.0,
+          "profit_factor": 0.5,
+          "trades": 50,
+          "max_drawdown": 26.1
+        },
+        "validation_error": "PF 0.50 < 1.0, DD 26.1% > 25.0%"
       },
       {
         "symbol": "BBVA.MC",
         "name": "BBVA",
         "sector": "Banking",
         "ibex": true,
-        "notes": "Second largest bank"
+        "notes": "Second largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:50.981528",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.67,
+          "trades": 43,
+          "max_drawdown": 22.7
+        },
+        "validation_error": "PF 0.67 < 1.0, WR 39.5% < 45.0%"
       },
       {
         "symbol": "ITX.MC",
         "name": "Inditex",
         "sector": "Retail/Fashion",
         "ibex": true,
-        "notes": "Zara parent, very liquid"
+        "notes": "Zara parent, very liquid",
+        "validated": false,
+        "last_validation": "2026-01-13T07:54:51.781688",
+        "validation_metrics": {
+          "win_rate": 34.1,
+          "profit_factor": 0.4,
+          "trades": 44,
+          "max_drawdown": 28.5
+        },
+        "validation_error": "PF 0.40 < 1.0, WR 34.1% < 45.0%, DD 28.5% > 25.0%"
       },
       {
         "symbol": "IBE.MC",
         "name": "Iberdrola",
         "sector": "Utilities",
         "ibex": true,
-        "notes": "Renewables leader"
+        "notes": "Renewables leader",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:15.291104",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 0.35,
+          "trades": 38,
+          "max_drawdown": 20.2
+        },
+        "validation_error": "PF 0.35 < 1.0"
       },
       {
         "symbol": "TEF.MC",
         "name": "Telefónica",
         "sector": "Telecom",
         "ibex": true,
-        "notes": "Tu empresa! 😉"
+        "notes": "Tu empresa! 😉",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:19.719804",
+        "validation_metrics": {
+          "win_rate": 42.9,
+          "profit_factor": 0.46,
+          "trades": 35,
+          "max_drawdown": 23.7
+        },
+        "validation_error": "PF 0.46 < 1.0, WR 42.9% < 45.0%"
       },
       {
         "symbol": "REP.MC",
         "name": "Repsol",
         "sector": "Energy",
         "ibex": true,
-        "notes": "Oil & gas"
+        "notes": "Oil & gas",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:23.239875",
+        "validation_metrics": {
+          "win_rate": 46.7,
+          "profit_factor": 0.75,
+          "trades": 45,
+          "max_drawdown": 14.0
+        },
+        "validation_error": "PF 0.75 < 1.0"
       },
       {
         "symbol": "ACS.MC",
         "name": "ACS",
         "sector": "Construction",
         "ibex": true,
-        "notes": "Infrastructure"
+        "notes": "Infrastructure",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:25.309338",
+        "validation_metrics": {
+          "win_rate": 46.3,
+          "profit_factor": 0.92,
+          "trades": 41,
+          "max_drawdown": 15.0
+        },
+        "validation_error": "PF 0.92 < 1.0"
       },
       {
         "symbol": "FER.MC",
         "name": "Ferrovial",
         "sector": "Infrastructure",
         "ibex": true,
-        "notes": "Toll roads, airports"
+        "notes": "Toll roads, airports",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:48.416633",
+        "validation_metrics": {
+          "win_rate": 37.8,
+          "profit_factor": 0.61,
+          "trades": 37,
+          "max_drawdown": 14.9
+        },
+        "validation_error": "PF 0.61 < 1.0, WR 37.8% < 45.0%"
       },
       {
         "symbol": "AENA.MC",
         "name": "Aena",
         "sector": "Airports",
         "ibex": true,
-        "notes": "Airport operator"
+        "notes": "Airport operator",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:52.665569",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.51,
+          "trades": 38,
+          "max_drawdown": 14.7
+        },
+        "validation_error": "PF 0.51 < 1.0, WR 39.5% < 45.0%"
       },
       {
         "symbol": "CABK.MC",
         "name": "CaixaBank",
         "sector": "Banking",
         "ibex": true,
-        "notes": "Third largest bank"
+        "notes": "Third largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:55:57.021009",
+        "validation_metrics": {
+          "win_rate": 48.9,
+          "profit_factor": 0.64,
+          "trades": 45,
+          "max_drawdown": 17.5
+        },
+        "validation_error": "PF 0.64 < 1.0"
       }
     ]
   },
-
   "italy": {
     "interval": "5m",
     "exchange": "Borsa Italiana",
@@ -401,53 +827,114 @@
         "name": "Enel",
         "sector": "Utilities",
         "ftmib": true,
-        "notes": "Largest utility"
+        "notes": "Largest utility",
+        "validated": true,
+        "last_validation": "2026-01-13T07:55:57.593089",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 1.01,
+          "trades": 42,
+          "max_drawdown": 8.6
+        }
       },
       {
         "symbol": "ENI.MI",
         "name": "Eni",
         "sector": "Energy",
         "ftmib": true,
-        "notes": "Oil & gas"
+        "notes": "Oil & gas",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:20.791103",
+        "validation_metrics": {
+          "win_rate": 40.5,
+          "profit_factor": 0.71,
+          "trades": 37,
+          "max_drawdown": 13.0
+        },
+        "validation_error": "PF 0.71 < 1.0, WR 40.5% < 45.0%"
       },
       {
         "symbol": "ISP.MI",
         "name": "Intesa Sanpaolo",
         "sector": "Banking",
         "ftmib": true,
-        "notes": "Largest Italian bank"
+        "notes": "Largest Italian bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:22.763657",
+        "validation_metrics": {
+          "win_rate": 48.8,
+          "profit_factor": 0.67,
+          "trades": 43,
+          "max_drawdown": 15.6
+        },
+        "validation_error": "PF 0.67 < 1.0"
       },
       {
         "symbol": "UCG.MI",
         "name": "UniCredit",
         "sector": "Banking",
         "ftmib": true,
-        "notes": "Second largest bank"
+        "notes": "Second largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:28.825789",
+        "validation_metrics": {
+          "win_rate": 52.2,
+          "profit_factor": 0.75,
+          "trades": 46,
+          "max_drawdown": 17.4
+        },
+        "validation_error": "PF 0.75 < 1.0"
       },
       {
         "symbol": "RACE.MI",
         "name": "Ferrari",
         "sector": "Auto/Luxury",
         "ftmib": true,
-        "notes": "Luxury cars"
+        "notes": "Luxury cars",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:28.749354",
+        "validation_metrics": {
+          "win_rate": 38.0,
+          "profit_factor": 0.88,
+          "trades": 50,
+          "max_drawdown": 20.3
+        },
+        "validation_error": "PF 0.88 < 1.0, WR 38.0% < 45.0%"
       },
       {
         "symbol": "STLA.MI",
         "name": "Stellantis",
         "sector": "Auto",
         "ftmib": true,
-        "notes": "Fiat-Chrysler-Peugeot"
+        "notes": "Fiat-Chrysler-Peugeot",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:23.926675",
+        "validation_metrics": {
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
+        },
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "G.MI",
         "name": "Generali",
         "sector": "Insurance",
         "ftmib": true,
-        "notes": "Insurance"
+        "notes": "Insurance",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:53.526470",
+        "validation_metrics": {
+          "win_rate": 43.4,
+          "profit_factor": 0.63,
+          "trades": 53,
+          "max_drawdown": 15.8
+        },
+        "validation_error": "PF 0.63 < 1.0, WR 43.4% < 45.0%"
       }
     ]
   },
-
   "uk": {
     "interval": "5m",
     "exchange": "LSE",
@@ -461,88 +948,191 @@
         "name": "Shell",
         "sector": "Energy",
         "ftse100": true,
-        "notes": "Oil major"
+        "notes": "Oil major",
+        "validated": false,
+        "last_validation": "2026-01-13T07:56:55.682599",
+        "validation_metrics": {
+          "win_rate": 41.9,
+          "profit_factor": 0.65,
+          "trades": 43,
+          "max_drawdown": 16.2
+        },
+        "validation_error": "PF 0.65 < 1.0, WR 41.9% < 45.0%"
       },
       {
         "symbol": "AZN.L",
         "name": "AstraZeneca",
         "sector": "Pharma",
         "ftse100": true,
-        "notes": "Pharma giant"
+        "notes": "Pharma giant",
+        "validated": true,
+        "last_validation": "2026-01-13T07:57:00.222916",
+        "validation_metrics": {
+          "win_rate": 54.1,
+          "profit_factor": 2.08,
+          "trades": 37,
+          "max_drawdown": 4.5
+        }
       },
       {
         "symbol": "HSBA.L",
         "name": "HSBC",
         "sector": "Banking",
         "ftse100": true,
-        "notes": "Global bank"
+        "notes": "Global bank",
+        "validated": true,
+        "last_validation": "2026-01-13T07:57:00.866289",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 1.09,
+          "trades": 42,
+          "max_drawdown": 7.6
+        }
       },
       {
         "symbol": "ULVR.L",
         "name": "Unilever",
         "sector": "Consumer",
         "ftse100": true,
-        "notes": "Consumer goods"
+        "notes": "Consumer goods",
+        "validated": false,
+        "last_validation": "2026-01-13T07:57:25.380786",
+        "validation_metrics": {
+          "win_rate": 34.1,
+          "profit_factor": 0.46,
+          "trades": 44,
+          "max_drawdown": 16.9
+        },
+        "validation_error": "PF 0.46 < 1.0, WR 34.1% < 45.0%"
       },
       {
         "symbol": "BP.L",
         "name": "BP",
         "sector": "Energy",
         "ftse100": true,
-        "notes": "Oil major"
+        "notes": "Oil major",
+        "validated": true,
+        "last_validation": "2026-01-13T07:57:26.853446",
+        "validation_metrics": {
+          "win_rate": 47.5,
+          "profit_factor": 1.05,
+          "trades": 40,
+          "max_drawdown": 11.4
+        }
       },
       {
         "symbol": "GSK.L",
         "name": "GSK",
         "sector": "Pharma",
         "ftse100": true,
-        "notes": "Pharma"
+        "notes": "Pharma",
+        "validated": false,
+        "last_validation": "2026-01-13T07:57:31.678482",
+        "validation_metrics": {
+          "win_rate": 46.2,
+          "profit_factor": 0.87,
+          "trades": 39,
+          "max_drawdown": 19.8
+        },
+        "validation_error": "PF 0.87 < 1.0"
       },
       {
         "symbol": "RIO.L",
         "name": "Rio Tinto",
         "sector": "Mining",
         "ftse100": true,
-        "notes": "Mining giant"
+        "notes": "Mining giant",
+        "validated": true,
+        "last_validation": "2026-01-13T07:57:32.261505",
+        "validation_metrics": {
+          "win_rate": 50.0,
+          "profit_factor": 1.4,
+          "trades": 40,
+          "max_drawdown": 8.8
+        }
       },
       {
         "symbol": "LLOY.L",
         "name": "Lloyds",
         "sector": "Banking",
         "ftse100": true,
-        "notes": "UK retail bank"
+        "notes": "UK retail bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:57:56.954180",
+        "validation_metrics": {
+          "win_rate": 48.7,
+          "profit_factor": 0.68,
+          "trades": 39,
+          "max_drawdown": 21.5
+        },
+        "validation_error": "PF 0.68 < 1.0"
       },
       {
         "symbol": "BARC.L",
         "name": "Barclays",
         "sector": "Banking",
         "ftse100": true,
-        "notes": "UK bank"
+        "notes": "UK bank",
+        "validated": false,
+        "last_validation": "2026-01-13T07:57:57.661173",
+        "validation_metrics": {
+          "win_rate": 53.7,
+          "profit_factor": 0.92,
+          "trades": 41,
+          "max_drawdown": 9.0
+        },
+        "validation_error": "PF 0.92 < 1.0"
       },
       {
         "symbol": "VOD.L",
         "name": "Vodafone",
         "sector": "Telecom",
         "ftse100": true,
-        "notes": "Telecom"
+        "notes": "Telecom",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:02.492451",
+        "validation_metrics": {
+          "win_rate": 42.9,
+          "profit_factor": 0.62,
+          "trades": 42,
+          "max_drawdown": 22.2
+        },
+        "validation_error": "PF 0.62 < 1.0, WR 42.9% < 45.0%"
       },
       {
         "symbol": "BA.L",
         "name": "BAE Systems",
         "sector": "Defense",
         "ftse100": true,
-        "notes": "Defense, trending"
+        "notes": "Defense, trending",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:03.668140",
+        "validation_metrics": {
+          "win_rate": 40.5,
+          "profit_factor": 0.45,
+          "trades": 42,
+          "max_drawdown": 26.4
+        },
+        "validation_error": "PF 0.45 < 1.0, WR 40.5% < 45.0%, DD 26.4% > 25.0%"
       },
       {
         "symbol": "DGE.L",
         "name": "Diageo",
         "sector": "Beverages",
         "ftse100": true,
-        "notes": "Spirits"
+        "notes": "Spirits",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:27.537761",
+        "validation_metrics": {
+          "win_rate": 46.2,
+          "profit_factor": 0.83,
+          "trades": 39,
+          "max_drawdown": 15.6
+        },
+        "validation_error": "PF 0.83 < 1.0"
       }
     ]
   },
-
   "switzerland": {
     "interval": "5m",
     "exchange": "SIX",
@@ -556,74 +1146,182 @@
         "name": "Nestlé",
         "sector": "Consumer/Food",
         "smi": true,
-        "notes": "Largest food company"
+        "notes": "Largest food company",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:30.342327",
+        "validation_metrics": {
+          "win_rate": 51.2,
+          "profit_factor": 0.7,
+          "trades": 41,
+          "max_drawdown": 8.9
+        },
+        "validation_error": "PF 0.70 < 1.0"
       },
       {
         "symbol": "ROG.SW",
         "name": "Roche",
         "sector": "Pharma",
         "smi": true,
-        "notes": "Pharma giant"
+        "notes": "Pharma giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:35.322848",
+        "validation_metrics": {
+          "win_rate": 41.7,
+          "profit_factor": 0.79,
+          "trades": 48,
+          "max_drawdown": 16.3
+        },
+        "validation_error": "PF 0.79 < 1.0, WR 41.7% < 45.0%"
       },
       {
         "symbol": "NOVN.SW",
         "name": "Novartis",
         "sector": "Pharma",
         "smi": true,
-        "notes": "Pharma giant"
+        "notes": "Pharma giant",
+        "validated": false,
+        "last_validation": "2026-01-13T07:58:37.006228",
+        "validation_metrics": {
+          "win_rate": 43.8,
+          "profit_factor": 0.64,
+          "trades": 48,
+          "max_drawdown": 14.5
+        },
+        "validation_error": "PF 0.64 < 1.0, WR 43.8% < 45.0%"
       },
       {
         "symbol": "UBSG.SW",
         "name": "UBS",
         "sector": "Banking",
         "smi": true,
-        "notes": "Wealth management"
+        "notes": "Wealth management",
+        "validated": true,
+        "last_validation": "2026-01-13T07:59:00.182485",
+        "validation_metrics": {
+          "win_rate": 51.2,
+          "profit_factor": 1.16,
+          "trades": 43,
+          "max_drawdown": 9.1
+        }
       },
       {
         "symbol": "ABBN.SW",
         "name": "ABB",
         "sector": "Industrial",
         "smi": true,
-        "notes": "Automation"
+        "notes": "Automation",
+        "validated": false,
+        "last_validation": "2026-01-13T07:59:02.458044",
+        "validation_metrics": {
+          "win_rate": 34.1,
+          "profit_factor": 0.82,
+          "trades": 41,
+          "max_drawdown": 18.7
+        },
+        "validation_error": "PF 0.82 < 1.0, WR 34.1% < 45.0%"
       },
       {
         "symbol": "ZURN.SW",
         "name": "Zurich Insurance",
         "sector": "Insurance",
         "smi": true,
-        "notes": "Insurance"
+        "notes": "Insurance",
+        "validated": false,
+        "last_validation": "2026-01-13T07:59:06.811691",
+        "validation_metrics": {
+          "win_rate": 35.0,
+          "profit_factor": 0.33,
+          "trades": 40,
+          "max_drawdown": 16.2
+        },
+        "validation_error": "PF 0.33 < 1.0, WR 35.0% < 45.0%"
       },
       {
         "symbol": "SREN.SW",
         "name": "Swiss Re",
         "sector": "Reinsurance",
         "smi": true,
-        "notes": "Reinsurance"
+        "notes": "Reinsurance",
+        "validated": false,
+        "last_validation": "2026-01-13T07:59:08.338450",
+        "validation_metrics": {
+          "win_rate": 34.8,
+          "profit_factor": 0.49,
+          "trades": 46,
+          "max_drawdown": 22.6
+        },
+        "validation_error": "PF 0.49 < 1.0, WR 34.8% < 45.0%"
       }
     ]
   },
-
   "indices_and_futures": {
     "indices": [
-      {"symbol": "^GDAXI", "name": "DAX 40", "country": "Germany"},
-      {"symbol": "^FCHI", "name": "CAC 40", "country": "France"},
-      {"symbol": "^FTSE", "name": "FTSE 100", "country": "UK"},
-      {"symbol": "^STOXX50E", "name": "EURO STOXX 50", "country": "EU"},
-      {"symbol": "^AEX", "name": "AEX", "country": "Netherlands"},
-      {"symbol": "^IBEX", "name": "IBEX 35", "country": "Spain"},
-      {"symbol": "^FTMIB", "name": "FTSE MIB", "country": "Italy"},
-      {"symbol": "^SSMI", "name": "SMI", "country": "Switzerland"}
+      {
+        "symbol": "^GDAXI",
+        "name": "DAX 40",
+        "country": "Germany"
+      },
+      {
+        "symbol": "^FCHI",
+        "name": "CAC 40",
+        "country": "France"
+      },
+      {
+        "symbol": "^FTSE",
+        "name": "FTSE 100",
+        "country": "UK"
+      },
+      {
+        "symbol": "^STOXX50E",
+        "name": "EURO STOXX 50",
+        "country": "EU"
+      },
+      {
+        "symbol": "^AEX",
+        "name": "AEX",
+        "country": "Netherlands"
+      },
+      {
+        "symbol": "^IBEX",
+        "name": "IBEX 35",
+        "country": "Spain"
+      },
+      {
+        "symbol": "^FTMIB",
+        "name": "FTSE MIB",
+        "country": "Italy"
+      },
+      {
+        "symbol": "^SSMI",
+        "name": "SMI",
+        "country": "Switzerland"
+      }
     ],
     "futures_yfinance": [
-      {"symbol": "^GDAXIF", "name": "DAX Future (index)", "notes": "May have limited data"},
-      {"symbol": "ESTX50", "name": "EURO STOXX 50 Future", "notes": "Check availability"}
+      {
+        "symbol": "^GDAXIF",
+        "name": "DAX Future (index)",
+        "notes": "May have limited data"
+      },
+      {
+        "symbol": "ESTX50",
+        "name": "EURO STOXX 50 Future",
+        "notes": "Check availability"
+      }
     ],
     "futures_ib_only": [
-      {"symbol": "FDAX", "name": "DAX Future", "exchange": "EUREX"},
-      {"symbol": "FESX", "name": "EURO STOXX 50 Future", "exchange": "EUREX"}
+      {
+        "symbol": "FDAX",
+        "name": "DAX Future",
+        "exchange": "EUREX"
+      },
+      {
+        "symbol": "FESX",
+        "name": "EURO STOXX 50 Future",
+        "exchange": "EUREX"
+      }
     ]
   },
-
   "recommended_first_batch": {
     "description": "Start validation with these HIGH LIQUIDITY symbols",
     "symbols": [
@@ -640,7 +1338,6 @@
     ],
     "rationale": "Most liquid in each market, diverse sectors, high volatility"
   },
-
   "high_volatility_picks": {
     "description": "Higher risk/reward, more trading opportunities",
     "symbols": [
@@ -654,7 +1351,6 @@
     ],
     "rationale": "More volatile = more signals, but also more risk"
   },
-
   "defensive_picks": {
     "description": "Lower volatility, steadier",
     "symbols": [
@@ -666,7 +1362,6 @@
     ],
     "rationale": "Less volatile, good for regime changes"
   },
-
   "validation_commands": {
     "single": "python validation/walk_forward_validate.py ASML.AS --interval 5m --days 180",
     "batch_germany": "python validation/walk_forward_validate.py SAP.DE SIE.DE IFX.DE BMW.DE DBK.DE --interval 5m",
@@ -674,40 +1369,70 @@
     "batch_recommended": "python validation/walk_forward_validate.py ASML.AS SAP.DE MC.PA ITX.MC SHEL.L NESN.SW --interval 5m --save",
     "all_liquid": "python validation/walk_forward_validate.py ASML.AS SAP.DE SIE.DE MC.PA AIR.PA ITX.MC SAN.MC SHEL.L AZN.L NESN.SW --interval 5m --save"
   },
-
   "sector_limits_recommendation": {
     "german_auto": {
-      "symbols": ["BMW.DE", "MBG.DE", "VOW3.DE"],
+      "symbols": [
+        "BMW.DE",
+        "MBG.DE",
+        "VOW3.DE"
+      ],
       "max_positions": 1,
       "reason": "High correlation, same macro factors"
     },
     "french_luxury": {
-      "symbols": ["MC.PA", "KER.PA", "RMS.PA"],
+      "symbols": [
+        "MC.PA",
+        "KER.PA",
+        "RMS.PA"
+      ],
       "max_positions": 2,
       "reason": "Luxury sector correlation"
     },
     "eu_banks": {
-      "symbols": ["DBK.DE", "BNP.PA", "SAN.MC", "BBVA.MC", "ISP.MI", "UCG.MI", "INGA.AS"],
+      "symbols": [
+        "DBK.DE",
+        "BNP.PA",
+        "SAN.MC",
+        "BBVA.MC",
+        "ISP.MI",
+        "UCG.MI",
+        "INGA.AS"
+      ],
       "max_positions": 2,
       "reason": "All affected by ECB rates"
     },
     "oil_energy": {
-      "symbols": ["TTE.PA", "SHEL.L", "BP.L", "REP.MC", "ENI.MI"],
+      "symbols": [
+        "TTE.PA",
+        "SHEL.L",
+        "BP.L",
+        "REP.MC",
+        "ENI.MI"
+      ],
       "max_positions": 2,
       "reason": "Oil price correlation"
     },
     "pharma": {
-      "symbols": ["SAN.PA", "AZN.L", "GSK.L", "ROG.SW", "NOVN.SW"],
+      "symbols": [
+        "SAN.PA",
+        "AZN.L",
+        "GSK.L",
+        "ROG.SW",
+        "NOVN.SW"
+      ],
       "max_positions": 2,
       "reason": "Similar macro factors"
     },
     "defense": {
-      "symbols": ["RHM.DE", "BA.L", "AIR.PA"],
+      "symbols": [
+        "RHM.DE",
+        "BA.L",
+        "AIR.PA"
+      ],
       "max_positions": 2,
       "reason": "Geopolitical correlation"
     }
   },
-
   "timezone_notes": {
     "all_europe_open_cet": "09:00",
     "all_europe_close_cet": "17:30",
@@ -715,11 +1440,20 @@
     "switzerland_same_hours": "Yes",
     "advantage": "All European markets open SIMULTANEOUSLY - easier to manage"
   },
-
   "currency_exposure": {
-    "EUR": ["Germany", "France", "Netherlands", "Spain", "Italy"],
-    "GBP": ["UK"],
-    "CHF": ["Switzerland"],
+    "EUR": [
+      "Germany",
+      "France",
+      "Netherlands",
+      "Spain",
+      "Italy"
+    ],
+    "GBP": [
+      "UK"
+    ],
+    "CHF": [
+      "Switzerland"
+    ],
     "note": "Consider hedging or focusing on EUR-only for simplicity"
   }
 }

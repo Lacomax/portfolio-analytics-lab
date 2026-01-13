@@ -6,153 +6,315 @@
     "data_source": "yfinance",
     "note": "Validate before trading - run walk_forward_validate.py"
   },
-  
   "japan": {
     "interval": "5m",
     "market_hours_cet": "01:00-07:00",
     "currency": "JPY",
     "index": "^N225",
-    "futures": ["NKD=F"],
+    "futures": [
+      "NKD=F"
+    ],
     "candidates": [
       {
         "symbol": "7203.T",
         "name": "Toyota",
         "sector": "Auto",
         "avg_volume": "high",
-        "notes": "Most liquid Japanese stock"
+        "notes": "Most liquid Japanese stock",
+        "validated": false,
+        "last_validation": "2026-01-13T08:00:10.791631",
+        "validation_metrics": {
+          "win_rate": 27.5,
+          "profit_factor": 0.35,
+          "trades": 40,
+          "max_drawdown": 29.8
+        },
+        "validation_error": "PF 0.35 < 1.0, WR 27.5% < 45.0%, DD 29.8% > 25.0%"
       },
       {
         "symbol": "6758.T",
         "name": "Sony",
         "sector": "Tech",
         "avg_volume": "high",
-        "notes": "High volatility tech"
+        "notes": "High volatility tech",
+        "validated": false,
+        "last_validation": "2026-01-13T08:00:16.341598",
+        "validation_metrics": {
+          "win_rate": 22.5,
+          "profit_factor": 0.14,
+          "trades": 40,
+          "max_drawdown": 36.5
+        },
+        "validation_error": "PF 0.14 < 1.0, WR 22.5% < 45.0%, DD 36.5% > 25.0%"
       },
       {
         "symbol": "9984.T",
         "name": "SoftBank Group",
         "sector": "Tech/Investment",
         "avg_volume": "high",
-        "notes": "Very volatile, tech holdings"
+        "notes": "Very volatile, tech holdings",
+        "validated": true,
+        "last_validation": "2026-01-13T08:00:24.550202",
+        "validation_metrics": {
+          "win_rate": 45.3,
+          "profit_factor": 1.01,
+          "trades": 53,
+          "max_drawdown": 22.2
+        }
       },
       {
         "symbol": "6861.T",
         "name": "Keyence",
         "sector": "Tech/Automation",
         "avg_volume": "medium",
-        "notes": "High-quality industrial"
+        "notes": "High-quality industrial",
+        "validated": false,
+        "last_validation": "2026-01-13T08:00:25.959450",
+        "validation_metrics": {
+          "win_rate": 51.3,
+          "profit_factor": 0.75,
+          "trades": 39,
+          "max_drawdown": 15.0
+        },
+        "validation_error": "PF 0.75 < 1.0"
       },
       {
         "symbol": "8306.T",
         "name": "Mitsubishi UFJ",
         "sector": "Banking",
         "avg_volume": "high",
-        "notes": "Largest bank"
+        "notes": "Largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T08:01:11.626989",
+        "validation_metrics": {
+          "win_rate": 31.8,
+          "profit_factor": 0.32,
+          "trades": 44,
+          "max_drawdown": 29.8
+        },
+        "validation_error": "PF 0.32 < 1.0, WR 31.8% < 45.0%, DD 29.8% > 25.0%"
       },
       {
         "symbol": "7267.T",
         "name": "Honda",
         "sector": "Auto",
         "avg_volume": "high",
-        "notes": "Correlates with Toyota"
+        "notes": "Correlates with Toyota",
+        "validated": false,
+        "last_validation": "2026-01-13T08:01:15.256875",
+        "validation_metrics": {
+          "win_rate": 19.5,
+          "profit_factor": 0.14,
+          "trades": 41,
+          "max_drawdown": 38.7
+        },
+        "validation_error": "PF 0.14 < 1.0, WR 19.5% < 45.0%, DD 38.7% > 25.0%"
       },
       {
         "symbol": "6501.T",
         "name": "Hitachi",
         "sector": "Industrial",
         "avg_volume": "medium",
-        "notes": "Diversified industrial"
+        "notes": "Diversified industrial",
+        "validated": false,
+        "last_validation": "2026-01-13T08:01:21.731796",
+        "validation_metrics": {
+          "win_rate": 39.5,
+          "profit_factor": 0.51,
+          "trades": 43,
+          "max_drawdown": 26.1
+        },
+        "validation_error": "PF 0.51 < 1.0, WR 39.5% < 45.0%, DD 26.1% > 25.0%"
       },
       {
         "symbol": "9432.T",
         "name": "NTT",
         "sector": "Telecom",
         "avg_volume": "medium",
-        "notes": "Defensive, less volatile"
+        "notes": "Defensive, less volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T08:01:22.405573",
+        "validation_metrics": {
+          "win_rate": 25.6,
+          "profit_factor": 0.26,
+          "trades": 43,
+          "max_drawdown": 18.3
+        },
+        "validation_error": "PF 0.26 < 1.0, WR 25.6% < 45.0%"
       }
     ]
   },
-  
   "hong_kong": {
     "interval": "5m",
     "market_hours_cet": "02:30-09:00",
     "currency": "HKD",
     "index": "^HSI",
-    "futures": ["HSI=F"],
+    "futures": [
+      "HSI=F"
+    ],
     "candidates": [
       {
         "symbol": "9988.HK",
         "name": "Alibaba",
         "sector": "Tech/E-commerce",
         "avg_volume": "very_high",
-        "notes": "Most traded, HIGH volatility"
+        "notes": "Most traded, HIGH volatility",
+        "validated": false,
+        "last_validation": "2026-01-13T08:02:06.642586",
+        "validation_metrics": {
+          "win_rate": 48.8,
+          "profit_factor": 0.44,
+          "trades": 43,
+          "max_drawdown": 33.6
+        },
+        "validation_error": "PF 0.44 < 1.0, DD 33.6% > 25.0%"
       },
       {
         "symbol": "0700.HK",
         "name": "Tencent",
         "sector": "Tech/Gaming",
         "avg_volume": "very_high",
-        "notes": "Second most traded"
+        "notes": "Second most traded",
+        "validated": false,
+        "last_validation": "2026-01-13T08:02:12.549268",
+        "validation_metrics": {
+          "win_rate": 31.8,
+          "profit_factor": 0.55,
+          "trades": 44,
+          "max_drawdown": 16.3
+        },
+        "validation_error": "PF 0.55 < 1.0, WR 31.8% < 45.0%"
       },
       {
         "symbol": "9618.HK",
         "name": "JD.com",
         "sector": "Tech/E-commerce",
         "avg_volume": "high",
-        "notes": "E-commerce, correlates BABA"
+        "notes": "E-commerce, correlates BABA",
+        "validated": false,
+        "last_validation": "2026-01-13T08:02:20.223363",
+        "validation_metrics": {
+          "win_rate": 37.3,
+          "profit_factor": 0.45,
+          "trades": 51,
+          "max_drawdown": 35.3
+        },
+        "validation_error": "PF 0.45 < 1.0, WR 37.3% < 45.0%, DD 35.3% > 25.0%"
       },
       {
         "symbol": "3690.HK",
         "name": "Meituan",
         "sector": "Tech/Delivery",
         "avg_volume": "high",
-        "notes": "Food delivery giant"
+        "notes": "Food delivery giant",
+        "validated": false,
+        "last_validation": "2026-01-13T08:02:19.558622",
+        "validation_metrics": {
+          "win_rate": 41.7,
+          "profit_factor": 0.41,
+          "trades": 48,
+          "max_drawdown": 37.0
+        },
+        "validation_error": "PF 0.41 < 1.0, WR 41.7% < 45.0%, DD 37.0% > 25.0%"
       },
       {
         "symbol": "1211.HK",
         "name": "BYD",
         "sector": "EV/Auto",
         "avg_volume": "high",
-        "notes": "EV leader, HIGH volatility"
+        "notes": "EV leader, HIGH volatility",
+        "validated": false,
+        "last_validation": "2026-01-13T08:03:11.163870",
+        "validation_metrics": {
+          "win_rate": 32.6,
+          "profit_factor": 0.56,
+          "trades": 46,
+          "max_drawdown": 23.0
+        },
+        "validation_error": "PF 0.56 < 1.0, WR 32.6% < 45.0%"
       },
       {
         "symbol": "2318.HK",
         "name": "Ping An Insurance",
         "sector": "Insurance",
         "avg_volume": "high",
-        "notes": "Largest insurer"
+        "notes": "Largest insurer",
+        "validated": false,
+        "last_validation": "2026-01-13T08:03:17.616572",
+        "validation_metrics": {
+          "win_rate": 37.0,
+          "profit_factor": 0.46,
+          "trades": 46,
+          "max_drawdown": 26.1
+        },
+        "validation_error": "PF 0.46 < 1.0, WR 37.0% < 45.0%, DD 26.1% > 25.0%"
       },
       {
         "symbol": "0941.HK",
         "name": "China Mobile",
         "sector": "Telecom",
         "avg_volume": "medium",
-        "notes": "Defensive, dividend"
+        "notes": "Defensive, dividend",
+        "validated": false,
+        "last_validation": "2026-01-13T08:03:22.749462",
+        "validation_metrics": {
+          "win_rate": 33.3,
+          "profit_factor": 0.52,
+          "trades": 33,
+          "max_drawdown": 7.3
+        },
+        "validation_error": "PF 0.52 < 1.0, WR 33.3% < 45.0%"
       },
       {
         "symbol": "1810.HK",
         "name": "Xiaomi",
         "sector": "Tech/Consumer",
         "avg_volume": "high",
-        "notes": "Consumer electronics"
+        "notes": "Consumer electronics",
+        "validated": false,
+        "last_validation": "2026-01-13T08:03:23.831379",
+        "validation_metrics": {
+          "win_rate": 39.7,
+          "profit_factor": 0.38,
+          "trades": 58,
+          "max_drawdown": 31.6
+        },
+        "validation_error": "PF 0.38 < 1.0, WR 39.7% < 45.0%, DD 31.6% > 25.0%"
       },
       {
         "symbol": "9888.HK",
         "name": "Baidu",
         "sector": "Tech/AI",
         "avg_volume": "medium",
-        "notes": "AI play, volatile"
+        "notes": "AI play, volatile",
+        "validated": false,
+        "last_validation": "2026-01-13T08:04:08.414362",
+        "validation_metrics": {
+          "win_rate": 26.7,
+          "profit_factor": 0.24,
+          "trades": 45,
+          "max_drawdown": 34.8
+        },
+        "validation_error": "PF 0.24 < 1.0, WR 26.7% < 45.0%, DD 34.8% > 25.0%"
       },
       {
         "symbol": "2020.HK",
         "name": "Anta Sports",
         "sector": "Consumer",
         "avg_volume": "medium",
-        "notes": "Sportswear, growth"
+        "notes": "Sportswear, growth",
+        "validated": false,
+        "last_validation": "2026-01-13T08:04:13.912193",
+        "validation_metrics": {
+          "win_rate": 40.4,
+          "profit_factor": 0.64,
+          "trades": 47,
+          "max_drawdown": 15.6
+        },
+        "validation_error": "PF 0.64 < 1.0, WR 40.4% < 45.0%"
       }
     ]
   },
-  
   "australia": {
     "interval": "5m",
     "market_hours_cet": "00:00-06:00",
@@ -165,46 +327,98 @@
         "name": "BHP Group",
         "sector": "Mining",
         "avg_volume": "very_high",
-        "notes": "Largest miner, commodity play"
+        "notes": "Largest miner, commodity play",
+        "validated": false,
+        "last_validation": "2026-01-13T08:04:21.254134",
+        "validation_metrics": {
+          "win_rate": 46.3,
+          "profit_factor": 0.81,
+          "trades": 41,
+          "max_drawdown": 8.9
+        },
+        "validation_error": "PF 0.81 < 1.0"
       },
       {
         "symbol": "CBA.AX",
         "name": "Commonwealth Bank",
         "sector": "Banking",
         "avg_volume": "high",
-        "notes": "Largest AU bank"
+        "notes": "Largest AU bank",
+        "validated": false,
+        "last_validation": "2026-01-13T08:04:20.890014",
+        "validation_metrics": {
+          "win_rate": 43.2,
+          "profit_factor": 0.82,
+          "trades": 37,
+          "max_drawdown": 7.5
+        },
+        "validation_error": "PF 0.82 < 1.0, WR 43.2% < 45.0%"
       },
       {
         "symbol": "CSL.AX",
         "name": "CSL Limited",
         "sector": "Healthcare",
         "avg_volume": "high",
-        "notes": "Biotech leader"
+        "notes": "Biotech leader",
+        "validated": false,
+        "last_validation": "2026-01-13T08:05:05.243067",
+        "validation_metrics": {
+          "win_rate": 39.4,
+          "profit_factor": 0.3,
+          "trades": 33,
+          "max_drawdown": 15.0
+        },
+        "validation_error": "PF 0.30 < 1.0, WR 39.4% < 45.0%"
       },
       {
         "symbol": "RIO.AX",
         "name": "Rio Tinto",
         "sector": "Mining",
         "avg_volume": "high",
-        "notes": "Mining, correlates BHP"
+        "notes": "Mining, correlates BHP",
+        "validated": false,
+        "last_validation": "2026-01-13T08:05:15.498456",
+        "validation_metrics": {
+          "win_rate": 44.7,
+          "profit_factor": 0.66,
+          "trades": 38,
+          "max_drawdown": 8.9
+        },
+        "validation_error": "PF 0.66 < 1.0, WR 44.7% < 45.0%"
       },
       {
         "symbol": "FMG.AX",
         "name": "Fortescue Metals",
         "sector": "Mining/Iron",
         "avg_volume": "high",
-        "notes": "Iron ore, HIGH volatility"
+        "notes": "Iron ore, HIGH volatility",
+        "validated": true,
+        "last_validation": "2026-01-13T08:05:26.328303",
+        "validation_metrics": {
+          "win_rate": 51.1,
+          "profit_factor": 1.04,
+          "trades": 45,
+          "max_drawdown": 6.3
+        }
       },
       {
         "symbol": "WDS.AX",
         "name": "Woodside Energy",
         "sector": "Energy/LNG",
         "avg_volume": "high",
-        "notes": "LNG producer"
+        "notes": "LNG producer",
+        "validated": false,
+        "last_validation": "2026-01-13T08:05:28.745674",
+        "validation_metrics": {
+          "win_rate": 42.1,
+          "profit_factor": 0.62,
+          "trades": 38,
+          "max_drawdown": 8.7
+        },
+        "validation_error": "PF 0.62 < 1.0, WR 42.1% < 45.0%"
       }
     ]
   },
-  
   "korea": {
     "interval": "5m",
     "market_hours_cet": "01:00-07:30",
@@ -217,32 +431,66 @@
         "name": "Samsung Electronics",
         "sector": "Tech/Semiconductors",
         "avg_volume": "very_high",
-        "notes": "Most liquid Korean stock"
+        "notes": "Most liquid Korean stock",
+        "validated": false,
+        "last_validation": "2026-01-13T08:06:19.386655",
+        "validation_metrics": {
+          "win_rate": 42.3,
+          "profit_factor": 0.69,
+          "trades": 52,
+          "max_drawdown": 22.7
+        },
+        "validation_error": "PF 0.69 < 1.0, WR 42.3% < 45.0%"
       },
       {
         "symbol": "000660.KS",
         "name": "SK Hynix",
         "sector": "Semiconductors",
         "avg_volume": "high",
-        "notes": "Memory chips, volatile"
+        "notes": "Memory chips, volatile",
+        "validated": true,
+        "last_validation": "2026-01-13T08:06:30.558453",
+        "validation_metrics": {
+          "win_rate": 56.9,
+          "profit_factor": 1.35,
+          "trades": 51,
+          "max_drawdown": 11.6
+        }
       },
       {
         "symbol": "373220.KS",
         "name": "LG Energy Solution",
         "sector": "EV/Batteries",
         "avg_volume": "high",
-        "notes": "EV batteries"
+        "notes": "EV batteries",
+        "validated": false,
+        "last_validation": "2026-01-13T08:06:38.451412",
+        "validation_metrics": {
+          "win_rate": 43.9,
+          "profit_factor": 0.84,
+          "trades": 41,
+          "max_drawdown": 17.2
+        },
+        "validation_error": "PF 0.84 < 1.0, WR 43.9% < 45.0%"
       },
       {
         "symbol": "005380.KS",
         "name": "Hyundai Motor",
         "sector": "Auto",
         "avg_volume": "high",
-        "notes": "Auto + EV"
+        "notes": "Auto + EV",
+        "validated": false,
+        "last_validation": "2026-01-13T08:06:38.866946",
+        "validation_metrics": {
+          "win_rate": 43.5,
+          "profit_factor": 1.29,
+          "trades": 46,
+          "max_drawdown": 11.6
+        },
+        "validation_error": "WR 43.5% < 45.0%"
       }
     ]
   },
-  
   "singapore": {
     "interval": "5m",
     "market_hours_cet": "02:00-10:00",
@@ -255,32 +503,67 @@
         "name": "DBS Group",
         "sector": "Banking",
         "avg_volume": "high",
-        "notes": "Largest SG bank"
+        "notes": "Largest SG bank",
+        "validated": false,
+        "last_validation": "2026-01-13T08:06:19.959487",
+        "validation_metrics": {
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
+        },
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "O39.SI",
         "name": "OCBC Bank",
         "sector": "Banking",
         "avg_volume": "medium",
-        "notes": "Second largest bank"
+        "notes": "Second largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T08:07:39.193567",
+        "validation_metrics": {
+          "win_rate": 29.7,
+          "profit_factor": 0.34,
+          "trades": 37,
+          "max_drawdown": 9.9
+        },
+        "validation_error": "PF 0.34 < 1.0, WR 29.7% < 45.0%"
       },
       {
         "symbol": "U11.SI",
         "name": "UOB",
         "sector": "Banking",
         "avg_volume": "medium",
-        "notes": "Third largest bank"
+        "notes": "Third largest bank",
+        "validated": false,
+        "last_validation": "2026-01-13T08:07:50.196747",
+        "validation_metrics": {
+          "win_rate": 41.9,
+          "profit_factor": 1.0,
+          "trades": 31,
+          "max_drawdown": 4.6
+        },
+        "validation_error": "WR 41.9% < 45.0%"
       },
       {
         "symbol": "Z74.SI",
         "name": "Singtel",
         "sector": "Telecom",
         "avg_volume": "medium",
-        "notes": "Telecom giant"
+        "notes": "Telecom giant",
+        "validated": false,
+        "last_validation": "2026-01-13T08:07:59.085697",
+        "validation_metrics": {
+          "win_rate": 40.5,
+          "profit_factor": 0.42,
+          "trades": 37,
+          "max_drawdown": 14.7
+        },
+        "validation_error": "PF 0.42 < 1.0, WR 40.5% < 45.0%"
       }
     ]
   },
-
   "recommended_first_batch": {
     "description": "Start validation with these HIGH LIQUIDITY symbols",
     "symbols": [
@@ -294,37 +577,51 @@
     ],
     "rationale": "Most liquid, highest volatility, best data quality in yfinance"
   },
-
   "validation_commands": {
     "single": "python validation/walk_forward_validate.py 9988.HK --interval 5m --days 180",
     "batch_hk": "python validation/walk_forward_validate.py 9988.HK 0700.HK 9618.HK 1211.HK --interval 5m",
     "batch_japan": "python validation/walk_forward_validate.py 7203.T 6758.T 9984.T --interval 5m",
     "all_recommended": "python validation/walk_forward_validate.py 9988.HK 0700.HK 7203.T 9984.T 005930.KS BHP.AX 1211.HK --interval 5m --save"
   },
-
   "sector_limits_recommendation": {
     "china_tech": {
-      "symbols": ["9988.HK", "0700.HK", "9618.HK", "3690.HK", "9888.HK", "1810.HK"],
+      "symbols": [
+        "9988.HK",
+        "0700.HK",
+        "9618.HK",
+        "3690.HK",
+        "9888.HK",
+        "1810.HK"
+      ],
       "max_positions": 2,
       "reason": "High correlation between Chinese tech stocks"
     },
     "mining": {
-      "symbols": ["BHP.AX", "RIO.AX", "FMG.AX"],
+      "symbols": [
+        "BHP.AX",
+        "RIO.AX",
+        "FMG.AX"
+      ],
       "max_positions": 2,
       "reason": "Correlate with commodity prices"
     },
     "japanese_auto": {
-      "symbols": ["7203.T", "7267.T"],
+      "symbols": [
+        "7203.T",
+        "7267.T"
+      ],
       "max_positions": 1,
       "reason": "Same sector, high correlation"
     },
     "korean_semi": {
-      "symbols": ["005930.KS", "000660.KS"],
+      "symbols": [
+        "005930.KS",
+        "000660.KS"
+      ],
       "max_positions": 1,
       "reason": "Both memory/semiconductor"
     }
   },
-
   "timezone_notes": {
     "tokyo_open_cet": "01:00 (00:00 in summer)",
     "hong_kong_open_cet": "02:30 (01:30 in summer)",
