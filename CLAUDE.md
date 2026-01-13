@@ -172,6 +172,15 @@ The `/status` command shows P&L breakdown. Here's how each value is calculated:
 - `Unrealized` matches the sum of individual position P&Ls shown in the positions table
 - `Equity` = Initial Capital ($10,000) + Total P&L
 
+**Fees breakdown (what's included):**
+| Component | Description |
+|-----------|-------------|
+| `closed_fees` | Entry + Exit commissions from closed trades |
+| `open_entry_fees` | Entry commissions from open positions |
+| `open_exit_fees` | **Estimated** exit fees (≈ entry fees) for open positions |
+
+**Total is already NET estimated P&L** - it includes the estimated exit fees for open positions, so it represents what you'd have if you closed all positions now.
+
 **Example:**
 ```
 Realized  $   +50   ← closed trades made $50 gross
