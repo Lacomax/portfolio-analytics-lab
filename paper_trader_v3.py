@@ -52,7 +52,7 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
-from src.utils.notification_queue import add_entry_notification, add_exit_notification
+from src.utils.notification_queue import add_entry_notification, add_exit_notification, add_cooling_notification
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 
 # Ensure logs directory exists
@@ -1195,6 +1195,12 @@ class PaperTraderV3:
             if portfolio.consecutive_losses >= 3:
                 portfolio.cooling_until = datetime.now() + timedelta(hours=2)
                 logger.warning(f"[{portfolio.name.upper()}] 3 consecutive losses - cooling until {portfolio.cooling_until}")
+                # Send Telegram notification
+                add_cooling_notification(
+                    portfolio.name,
+                    portfolio.consecutive_losses,
+                    portfolio.cooling_until.isoformat()
+                )
         else:
             # Reset on win (including breakeven)
             if portfolio.consecutive_losses > 0:

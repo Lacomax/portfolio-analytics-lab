@@ -447,6 +447,8 @@ Parametric backtests validated the following optimizations:
 
 ## Recent Updates
 
+- **2026-01-13**: **`/calendar` improved** - FILTROS ACTIVOS compact format (`en 24m (16:00) open voltlty`), PROXIMO TRADING countdown first, CPI/NFP times in Munich timezone
+- **2026-01-13**: **Cooling notification** - Telegram notifies when B2 cooling period activates (3 consecutive losses = 2h pause)
 - **2026-01-13**: **B5 Risk:Reward filter** - Rejects trades with R:R < 1.5 (per Carver's momentum rules). Fixes issue where low-volatility stocks (like D05.SI) had tiny targets (0.72%) but large stops (5%)
 - **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
 - **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/HYBRID/SMART/CARVER

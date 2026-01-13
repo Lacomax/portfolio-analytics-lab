@@ -1821,18 +1821,18 @@ class TradingTelegramBot:
 
             # Markets with active filters (opening volatility, lunch break, closing volatility)
             if volatility_markets:
-                msg += "<b>FILTROS ACTIVOS</b>\n"
+                msg += "<b>FILTROS ACTIVOS</b>\n<pre>"
                 for name, reason, next_open, countdown, day_info in volatility_markets:
-                    msg += f"  [WAIT] {name} - {reason}\n"
-                    msg += f"         -> {next_open}{day_info} ({countdown})\n"
-                msg += "\n"
+                    reason_short = reason.replace("Opening volatility", "open voltlty").replace("Closing volatility", "close voltlty").replace("Lunch break", "lunch")
+                    msg += f"  [WAIT] {name:<8} {countdown}{day_info} ({next_open})  {reason_short}\n"
+                msg += "</pre>\n"
 
             # Next opens (showing trading time, not market open)
             if closed_markets:
                 msg += "<b>PROXIMO TRADING</b>\n<pre>"
                 for name, open_time, countdown, day_str in closed_markets:
                     day_info = f" {day_str}" if day_str else ""
-                    msg += f"  {name:<10} -> {open_time}{day_info} ({countdown})\n"
+                    msg += f"  {name:<8} {countdown}{day_info} ({open_time})\n"
                 msg += "</pre>\n"
 
             # Events
@@ -1844,13 +1844,23 @@ class TradingTelegramBot:
 
             if cal.is_cpi_day():
                 if now_et.hour < 10:
-                    events.append("[CPI] 08:30 ET - esperar 10:00")
+                    # Convert ET times to Munich
+                    release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                    safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
+                    release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    events.append(f"[CPI] {release_munich} - esperar {safe_munich}")
                 else:
                     events.append("[OK] CPI publicado")
 
             if cal.is_nfp_day():
                 if now_et.hour < 10:
-                    events.append("[NFP] 08:30 ET - esperar 10:00")
+                    # Convert ET times to Munich
+                    release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                    safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
+                    release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    events.append(f"[NFP] {release_munich} - esperar {safe_munich}")
                 else:
                     events.append("[OK] NFP publicado")
 

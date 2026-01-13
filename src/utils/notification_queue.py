@@ -180,6 +180,20 @@ def add_exit_notification(
     })
 
 
+def add_cooling_notification(
+    portfolio: str,
+    consecutive_losses: int,
+    cooling_until: str
+) -> bool:
+    """Helper to add a cooling period notification (B2 filter activated)."""
+    return add_notification({
+        'type': 'COOLING',
+        'portfolio': portfolio.upper(),
+        'consecutive_losses': consecutive_losses,
+        'cooling_until': cooling_until,
+    })
+
+
 def format_notification_message(notif: Dict) -> str:
     """
     Format a notification for Telegram display.
@@ -265,6 +279,23 @@ def format_notification_message(notif: Dict) -> str:
             f"<b>EXIT {direction}</b> | {portfolio}\n"
             f"<b>{symbol}</b> ${fmt_pnl(pnl)} ({pnl_pct:+.1f}%)\n"
             f"{friendly_reason}"
+        )
+
+    elif notif_type == 'COOLING':
+        consecutive_losses = notif.get('consecutive_losses', 3)
+        cooling_until = notif.get('cooling_until', '')
+        # Parse time and format nicely
+        try:
+            from datetime import datetime
+            dt = datetime.fromisoformat(cooling_until)
+            time_str = dt.strftime('%H:%M')
+        except (ValueError, TypeError):
+            time_str = cooling_until
+
+        return (
+            f"<b>COOLING</b> | {portfolio}\n"
+            f"{consecutive_losses} perdidas consecutivas\n"
+            f"Pausado hasta {time_str}"
         )
 
     else:
