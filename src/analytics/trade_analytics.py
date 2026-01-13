@@ -30,7 +30,7 @@ class TradeAnalytics:
         self.state_file = Path(state_file)
 
     def load_trades(self) -> Dict[str, List[dict]]:
-        """Load trades from all portfolios (PENTA: AGG/CON/CRAZY/SMART/CARVER)."""
+        """Load trades from all portfolios (PENTA: AGG/CON/HYBRID/SMART/CARVER)."""
         if not self.state_file.exists():
             return {}
 
@@ -44,7 +44,7 @@ class TradeAnalytics:
         return {
             'aggressive': data.get('aggressive', {}).get('trades_history', []),
             'conservative': data.get('conservative', {}).get('trades_history', []),
-            'crazy': data.get('crazy', {}).get('trades_history', []),
+            'hybrid': data.get('hybrid', {}).get('trades_history', []),
             'smart': data.get('smart', {}).get('trades_history', []),
             'carver': data.get('carver', {}).get('trades_history', []),
         }
@@ -65,7 +65,7 @@ class TradeAnalytics:
         """Win rate breakdown by symbol.
 
         Args:
-            portfolio: Optional portfolio name to filter ('aggressive', 'conservative', 'crazy').
+            portfolio: Optional portfolio name to filter ('aggressive', 'conservative', 'hybrid').
                       If None, aggregates across all portfolios.
 
         Returns:
@@ -264,7 +264,7 @@ class TradeAnalytics:
         return result
 
     def get_portfolio_comparison(self) -> Dict[str, dict]:
-        """Compare portfolios performance (PENTA: AGG/CON/CRAZY/SMART/CARVER).
+        """Compare portfolios performance (PENTA: AGG/CON/HYBRID/SMART/CARVER).
 
         Returns:
             Dict mapping portfolio name to comprehensive stats including
@@ -278,7 +278,7 @@ class TradeAnalytics:
         sortino_ratios = self.calculate_sortino_ratio()
 
         portfolios = {}
-        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
+        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             trades = p.get('trades_history', [])
             wins = sum(1 for t in trades if float(t.get('pnl', 0)) >= 0)
@@ -322,7 +322,7 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         result = {}
-        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
+        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             equity = float(p.get('equity', initial_capital))
             drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
@@ -490,7 +490,7 @@ class TradeAnalytics:
         sortino = self.calculate_sortino_ratio()
 
         results = {}
-        for name in ['aggressive', 'conservative', 'crazy', 'smart', 'carver']:
+        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             trade_list = trades.get(name, [])
 
@@ -671,7 +671,7 @@ class TradeAnalytics:
 
         agg = portfolios.get('aggressive', {})
         con = portfolios.get('conservative', {})
-        crazy = portfolios.get('crazy', {})
+        hybrid = portfolios.get('hybrid', {})
         smart = portfolios.get('smart', {})
         carver = portfolios.get('carver', {})
 
@@ -680,9 +680,9 @@ class TradeAnalytics:
             diff = con['win_rate'] - agg['win_rate']
             insights.append(f"  - CON filters improve win rate by {diff:.0f}%")
 
-        if agg.get('win_rate', 0) > crazy.get('win_rate', 0):
-            diff = agg['win_rate'] - crazy['win_rate']
-            insights.append(f"  - Quality filters save {diff:.0f}% vs CRAZY")
+        if agg.get('win_rate', 0) > hybrid.get('win_rate', 0):
+            diff = agg['win_rate'] - hybrid['win_rate']
+            insights.append(f"  - Quality filters save {diff:.0f}% vs HYBRID")
 
         # SMART vs CONSERVATIVE comparison
         if smart.get('win_rate', 0) > con.get('win_rate', 0):
@@ -711,9 +711,9 @@ class TradeAnalytics:
         elif con.get('pnl', 0) > agg.get('pnl', 0):
             insights.append("  - CONSERVATIVE outperforming AGGRESSIVE")
 
-        # Crazy analysis
-        if crazy.get('losses', 0) > crazy.get('wins', 0):
-            insights.append("  - CRAZY losing more than winning")
+        # HYBRID analysis
+        if hybrid.get('losses', 0) > hybrid.get('wins', 0):
+            insights.append("  - HYBRID losing more than winning")
 
         # Drawdown
         all_dd = [p.get('max_drawdown', 0) for p in portfolios.values()]

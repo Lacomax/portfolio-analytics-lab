@@ -42,7 +42,7 @@ def add_notification(notification: Dict) -> bool:
     Args:
         notification: Dict with keys like:
             - type: "ENTRY" or "EXIT"
-            - portfolio: "AGGRESSIVE", "CONSERVATIVE", or "CRAZY"
+            - portfolio: "AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", or "CARVER"
             - symbol: Stock/crypto symbol
             - price: Entry/exit price
             - shares: Number of shares
@@ -319,7 +319,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
         summary = {}
 
         # All 5 portfolios
-        all_portfolios = ['aggressive', 'conservative', 'crazy', 'smart', 'carver']
+        all_portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']
 
         for portfolio_key in all_portfolios:
             portfolio_data = state.get(portfolio_key, {})
@@ -384,11 +384,11 @@ def format_daily_summary(summary: Dict) -> str:
     msg += "─" * 30 + "\n"
 
     # All 5 portfolios with short names
-    portfolios = ['aggressive', 'conservative', 'crazy', 'smart', 'carver']
+    portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']
     short_names = {
         'aggressive': 'AGG',
         'conservative': 'CON',
-        'crazy': 'CRAZY',
+        'hybrid': 'HYBRID',
         'smart': 'SMART',
         'carver': 'CARVER'
     }
