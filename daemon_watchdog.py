@@ -5,8 +5,9 @@ Daemon Watchdog - Auto-restart for Trading Daemons
 Monitors and automatically restarts crashed daemons.
 
 Daemons monitored:
-- paper_trader_v3.py: Paper trading (V3 - triple portfolio)
+- paper_trader_v3.py: Paper trading (V3 - 5 portfolios)
 - telegram_daemon.py: Telegram bot
+- paper_trader_ib.py: IBKR HYBRID Mirror (optional, stocks only)
 
 Usage:
     python daemon_watchdog.py              # Run watchdog
@@ -52,6 +53,13 @@ DAEMONS = {
         'restart_delay': 15,  # longer delay for Telegram API
         'max_restarts': 3,
     },
+    'paper_trader_ib': {
+        'script': 'paper_trader_ib.py',
+        'description': 'IBKR HYBRID Mirror (stocks only)',
+        'required': False,  # Optional - only if IB Gateway is running
+        'restart_delay': 20,  # longer delay for IBKR reconnection
+        'max_restarts': 3,
+    },
 }
 
 # Watchdog check interval (seconds)
@@ -61,6 +69,7 @@ CHECK_INTERVAL = 30
 HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
+    'paper_trader_ib': Path(__file__).parent / 'data' / 'heartbeat_ibkr.json',
     # telegram_daemon doesn't need heartbeat monitoring - it's stateless polling
 }
 
