@@ -29,8 +29,8 @@ entry:
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
-  # Common filter for all portfolios (Carver: R:R should be >= 1.5 for momentum)
-  min_risk_reward: 1.5        # Minimum Risk:Reward ratio to enter trade
+  # Common filter for all portfolios (reduced from 1.5 to allow more trades)
+  min_risk_reward: 1.2        # Minimum Risk:Reward ratio to enter trade
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
   min_efficiency_ratio: 0.15  # Skip entry if ER < 0.15 (choppy market)
 

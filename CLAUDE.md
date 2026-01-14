@@ -73,7 +73,7 @@ All portfolios share:
 - B1 Correlation filter (no entry if correlation > 0.70 with existing position)
 - B1b Crypto correlation uses 0.90 threshold (cryptos are highly correlated)
 - B2 Cooling period (3 consecutive losses = 2h pause)
-- B5 Risk:Reward filter (no entry if R:R < 1.5, per Carver's momentum rules)
+- B5 Risk:Reward filter (no entry if R:R < 1.2, relaxed from 1.5 to allow more trades)
 - Cash availability check (prevents silent failures)
 
 ### Crypto Priority Evaluation
@@ -568,6 +568,10 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-14**: **`/calendar` redesigned** - New compact table format showing all markets with State (OPEN/WAIT/CLSD), Next event countdown, Start/Stop trading times in Munich TZ. Fits Telegram width (~37 chars).
+- **2026-01-14**: **MCP server async fix** - `restart_daemons()` and `get_daemon_status()` now use `asyncio.create_subprocess_exec()` instead of blocking `subprocess.run()`. Prevents MCP timeouts when calling daemon_watchdog.
+- **2026-01-14**: **R:R threshold from config** - telegram_daemon.py now loads `min_risk_reward` from config.yaml instead of hardcoding. Both paper_trader_v3 and Telegram display use same value.
+- **2026-01-14**: **B5 R:R threshold relaxed to 1.2** - Changed from 1.5 to 1.2 to allow more trades. Previous threshold was blocking ~35% of signals including EXCELLENT quality setups.
 - **2026-01-13**: **IBKR Full Integration** - Complete HybridFetcher with IBKR primary + Yahoo fallback. Symbol mapping for LSE (BP., BA.), crypto exchanges (PAXOS vs ZEROHASH), Asian markets (TSEJ, SGX, SEHK, NSE). Port 4002 for IB Gateway Paper. See "Data Sources" section above.
 - **2026-01-13**: **ZEROHASH Crypto Support** - DOGE, SOL, ADA, XRP, AVAX, LINK, SUI now routed to ZEROHASH exchange (added by IBKR March-April 2025). BTC, ETH, LTC, BCH remain on PAXOS.
 - **2026-01-13**: **Dynamic Breakeven** - Per-symbol breakeven calculation based on actual round-trip costs instead of fixed 0.75%. Crypto ~0.34%, stocks vary by position size.
@@ -578,7 +582,7 @@ print(f'Sources: {f.sources_available}')
 - **2026-01-13**: **Per-portfolio symbol validation** - Weekly validator now validates each symbol for ALL 5 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER) with portfolio-specific criteria. New flags: `--summary` (show per-portfolio results), `--portfolio SMART` (filter by portfolio). Results stored in `validated_watchlist.json` under `per_portfolio` section.
 - **2026-01-13**: **`/calendar` improved** - FILTROS ACTIVOS compact format (`en 24m (16:00) open voltlty`), PROXIMO TRADING countdown first, CPI/NFP times in Munich timezone
 - **2026-01-13**: **Cooling notification** - Telegram notifies when B2 cooling period activates (3 consecutive losses = 2h pause)
-- **2026-01-13**: **B5 Risk:Reward filter** - Rejects trades with R:R < 1.5 (per Carver's momentum rules). Fixes issue where low-volatility stocks (like D05.SI) had tiny targets (0.72%) but large stops (5%)
+- **2026-01-13**: **B5 Risk:Reward filter** - Added R:R filter for entries (now 1.2 min). Fixes issue where low-volatility stocks had tiny targets but large stops
 - **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
 - **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/HYBRID/SMART/CARVER
 - **2026-01-12**: **Shares formatting fixed** - Now handles decimals for crypto (0.02 BTC instead of "0 shares")

@@ -156,7 +156,7 @@ def get_signals() -> dict:
         return {"error": "No signals file found. Is paper_trader_v3.py running?"}
 
     signals = data.get("signals", [])
-    scan_time = data.get("scan_time", "N/A")
+    scan_time = data.get("timestamp", "N/A")  # V3 writes 'timestamp', not 'scan_time'
 
     # Format signals
     formatted = []
@@ -386,7 +386,7 @@ def reset_portfolios() -> dict:
                 p = state.get(pf, {})
                 portfolios_status[pf] = {
                     "equity": p.get("equity", 10000),
-                    "positions": len(p.get("positions", {})),
+                    "positions": p.get("open_positions", 0),  # V3 stores count directly
                     "trades": len(p.get("trades_history", []))
                 }
             return {
@@ -411,9 +411,9 @@ def reset_portfolios() -> dict:
         return {"error": f"Reset error: {str(e)}"}
 
 
-def restart_daemons(daemon: str = "all") -> dict:
-    """Restart trading daemons."""
-    import subprocess
+async def restart_daemons(daemon: str = "all") -> dict:
+    """Restart trading daemons (async to avoid blocking MCP event loop)."""
+    import asyncio
 
     try:
         if daemon == "all":
@@ -421,38 +421,57 @@ def restart_daemons(daemon: str = "all") -> dict:
         else:
             cmd = ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", daemon]
 
-        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(PROJECT_ROOT), timeout=120)
+        # Use async subprocess to avoid blocking the event loop
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(PROJECT_ROOT)
+        )
 
-        if result.returncode != 0:
-            return {"error": f"Restart failed: {result.stderr}"}
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"error": "Restart timed out (120s)"}
+
+        if proc.returncode != 0:
+            return {"error": f"Restart failed: {stderr.decode()}"}
 
         return {
             "status": "success",
             "message": f"Restarted: {daemon}",
-            "output": result.stdout
+            "output": stdout.decode()
         }
-    except subprocess.TimeoutExpired:
-        return {"error": "Restart timed out (120s)"}
     except Exception as e:
         return {"error": f"Restart error: {str(e)}"}
 
 
-def get_daemon_status() -> dict:
-    """Get status of all trading daemons."""
-    import subprocess
+async def get_daemon_status() -> dict:
+    """Get status of all trading daemons (async to avoid blocking MCP event loop)."""
+    import asyncio
 
     try:
-        result = subprocess.run(
-            ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--status"],
-            capture_output=True, text=True, cwd=str(PROJECT_ROOT), timeout=30
+        # Use async subprocess to avoid blocking the event loop
+        proc = await asyncio.create_subprocess_exec(
+            "python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--status",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(PROJECT_ROOT)
         )
+
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"error": "Status check timed out (30s)"}
 
         # Also check heartbeat
         heartbeat_file = DATA_DIR / "heartbeat_v3.json"
         heartbeat = read_json_file(heartbeat_file)
 
         return {
-            "status_output": result.stdout,
+            "status_output": stdout.decode(),
             "heartbeat": heartbeat,
             "daemons": {
                 "paper_trader_v3": "running" if heartbeat else "unknown",
@@ -923,9 +942,9 @@ if MCP_AVAILABLE:
             elif name == "reset_portfolios":
                 result = reset_portfolios()
             elif name == "restart_daemons":
-                result = restart_daemons(arguments.get("daemon", "all"))
+                result = await restart_daemons(arguments.get("daemon", "all"))
             elif name == "get_daemon_status":
-                result = get_daemon_status()
+                result = await get_daemon_status()
             elif name == "pause_trading":
                 result = pause_trading()
             elif name == "resume_trading":

@@ -191,7 +191,7 @@ SECTOR_CORRELATIONS = {
     'SOXS': {'underlying': 'SMH', 'correlation': -1, 'sector': 'semiconductors'},
     'SOXL': {'underlying': 'SMH', 'correlation': 1, 'sector': 'semiconductors'},
 }
-SECTOR_MOVE_THRESHOLD = 1.5
+# SECTOR_MOVE_THRESHOLD now loaded from config in _check_sector_early_exit()
 
 # Epsilon for floating point comparisons
 FLOAT_EPSILON = 0.0001
@@ -515,7 +515,7 @@ class PaperTraderV3:
         symbols = {}
         watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
         try:
-            with open(watchlist_path) as f:
+            with open(watchlist_path, encoding='utf-8') as f:
                 data = json.load(f)
                 for sym in data.get('validated', []):
                     symbols[sym] = '5m'
@@ -532,13 +532,19 @@ class PaperTraderV3:
         return symbols
 
     def _load_state(self):
-        """Load state from JSON file with validation."""
+        """Load state from JSON file with validation and file locking."""
         if not STATE_FILE.exists():
             return
 
         try:
-            with open(STATE_FILE) as f:
-                data = json.load(f)
+            # Use file locking if available (same as save_state)
+            lock_file = STATE_FILE.with_suffix('.json.lock')
+            from contextlib import nullcontext
+            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+
+            with lock:
+                with open(STATE_FILE, encoding='utf-8') as f:
+                    data = json.load(f)
 
             # Validate top-level structure
             if not isinstance(data, dict):
@@ -607,7 +613,11 @@ class PaperTraderV3:
         except (ValueError, TypeError) as e:
             logger.error(f"Invalid data types in state file: {e}")
         except Exception as e:
-            logger.error(f"Error loading state: {type(e).__name__}: {e}")
+            # Handle filelock.Timeout specifically if available
+            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                logger.error("Could not acquire file lock for state file (read)")
+            else:
+                logger.error(f"Error loading state: {type(e).__name__}: {e}")
 
     def _load_positions(self, portfolio: Portfolio, positions_data: List[Dict]):
         """Load positions into portfolio with validation."""
@@ -866,7 +876,7 @@ class PaperTraderV3:
 
                 # Write to temp file first, then rename (atomic on most systems)
                 temp_file = STATE_FILE.with_suffix('.json.tmp')
-                with open(temp_file, 'w') as f:
+                with open(temp_file, 'w', encoding='utf-8') as f:
                     json.dump(state, f, indent=2, default=json_serializer)
 
                 # Atomic rename
@@ -888,11 +898,18 @@ class PaperTraderV3:
         """Save scanned signals for Telegram display."""
         signals_file = Path(__file__).parent / "data" / "v3_signals.json"
         try:
+            # Get all existing positions across all portfolios for correlation check
+            all_positions = set()
+            for pf in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+                all_positions.update(pf.positions.keys())
+
             # Determine which portfolios would accept each signal
             enriched = []
             for s in signals:
+                symbol = s['symbol']
                 score = s.get('score', 0)
                 quality = s.get('entry_quality', '')
+                direction = s.get('direction', 'LONG' if score > 0 else 'SHORT')
 
                 # Check entry criteria (explicit bool() to avoid numpy bool issues)
                 agg_ok = bool(quality == 'EXCELLENT' and abs(score) > AGGRESSIVE_MIN_SCORE)
@@ -911,10 +928,41 @@ class PaperTraderV3:
                 risk_reward = float(s.get('risk_reward', 0))
                 atr = float(s.get('atr', 0))
 
+                # REG: Check if direction matches regime
+                is_crypto = self._is_crypto(symbol)
+                regime = self.crypto_regime if is_crypto else self.current_regime
+                is_long = direction in ['LONG', 'STRONG_LONG']
+                is_short = direction in ['SHORT', 'STRONG_SHORT']
+
+                # Regime match logic
+                if direction == 'NEUTRAL':
+                    regime_ok = False  # Neutral signals shouldn't trade
+                elif is_long:
+                    regime_ok = regime in ['BULL', 'SIDEWAYS']  # LONG OK in BULL/SIDEWAYS
+                else:  # SHORT
+                    regime_ok = regime in ['BEAR', 'SIDEWAYS']  # SHORT OK in BEAR/SIDEWAYS
+
+                # COR: Check for potential correlation conflicts
+                correlation_with = None
+                if all_positions:
+                    if is_crypto:
+                        # Crypto correlates with any other crypto position
+                        crypto_positions = [p for p in all_positions if self._is_crypto(p)]
+                        if crypto_positions:
+                            correlation_with = crypto_positions[0]  # Show first conflict
+                    else:
+                        # Stock might correlate with same sector
+                        symbol_sector = SECTOR_MAP.get(symbol)
+                        if symbol_sector:
+                            for pos in all_positions:
+                                if SECTOR_MAP.get(pos) == symbol_sector:
+                                    correlation_with = pos
+                                    break
+
                 enriched.append({
-                    'symbol': s['symbol'],
+                    'symbol': symbol,
                     'score': float(score),
-                    'direction': s.get('direction', 'long' if score > 0 else 'short'),
+                    'direction': direction,
                     'entry_quality': quality,
                     'entry_price': entry_price,
                     'stop_loss': stop_loss,
@@ -926,6 +974,8 @@ class PaperTraderV3:
                     'hybrid_ok': hybrid_ok,
                     'smart_ok': smart_ok,
                     'carver_ok': carver_ok,
+                    'regime_ok': regime_ok,
+                    'correlation_with': correlation_with,
                 })
 
             data = {
@@ -934,7 +984,7 @@ class PaperTraderV3:
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
             }
-            with open(signals_file, 'w') as f:
+            with open(signals_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, default=str)
         except Exception as e:
             logger.warning(f"Error saving signals: {e}")
@@ -985,7 +1035,7 @@ class PaperTraderV3:
             }
             entry.update(kwargs)
 
-            with open(DECISIONS_FILE, 'a') as f:
+            with open(DECISIONS_FILE, 'a', encoding='utf-8') as f:
                 f.write(json.dumps(entry) + '\n')
         except Exception as e:
             logger.warning(f"Error logging decision: {e}")
@@ -1321,11 +1371,12 @@ class PaperTraderV3:
             if pd.isna(vix):
                 return 1.0
 
-            if vix > 30:
-                logger.info(f"VIX={vix:.1f} - Reducing position to 25%")
+            vix_cfg = _cfg.vix_thresholds
+            if vix > vix_cfg.high:
+                logger.info(f"VIX={vix:.1f} > {vix_cfg.high} - Reducing position to 25%")
                 return 0.25
-            elif vix > 25:
-                logger.info(f"VIX={vix:.1f} - Reducing position to 50%")
+            elif vix > vix_cfg.elevated:
+                logger.info(f"VIX={vix:.1f} > {vix_cfg.elevated} - Reducing position to 50%")
                 return 0.50
             return 1.0
 
@@ -1492,7 +1543,7 @@ class PaperTraderV3:
             return False, f"Score below {CONSERVATIVE_MIN_SCORE}"
 
         # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
-        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+        direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         # Regime filter for leveraged ETFs
         trend = self.current_regime
@@ -1561,7 +1612,7 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < HYBRID_MIN_SCORE:
             return False, f"HYBRID: Score below {HYBRID_MIN_SCORE}"
 
-        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+        direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         if is_crypto:
             # ===== SMART CRITERIA FOR CRYPTO =====
@@ -1671,7 +1722,7 @@ class PaperTraderV3:
             return False, f"Score below {SMART_MIN_SCORE}"
 
         # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
-        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+        direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         # ===== CONSERVATIVE FILTERS (Defensive) =====
 
@@ -1716,7 +1767,7 @@ class PaperTraderV3:
 
         # A2: Momentum confirmation - need DataFrame
         if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
-            direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+            direction = 'long' if signal.get('score', 0) > 0 else 'short'
             closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
 
             if direction == 'long':
@@ -1789,7 +1840,7 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < CARVER_MIN_SCORE:
             return False, f"Score below {CARVER_MIN_SCORE}"
 
-        direction = 'long' if signal.get('score', 0) >= 0 else 'short'
+        direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         # ===== CONSERVATIVE FILTERS (Defensive) =====
 
@@ -2022,7 +2073,7 @@ class PaperTraderV3:
         symbol = signal['symbol']
         entry_price = signal['entry_price']
         shares = signal['shares']
-        direction = 'long' if signal['score'] >= 0 else 'short'
+        direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         # A5: Dynamic position sizing for SMART portfolio
         if use_smart_sizing:
@@ -2639,54 +2690,63 @@ class PaperTraderV3:
         return {"aggressive": "AGG", "conservative": "CON", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
     def _process_close_requests(self):
-        """Process manual close requests from Telegram."""
+        """Process manual close requests from Telegram with file locking."""
         close_file = Path(__file__).parent / "data" / "close_requests.json"
         if not close_file.exists():
             return
 
         try:
-            requests = json.loads(close_file.read_text(encoding='utf-8'))
-            if not requests:
-                return
+            # Use file locking to prevent race with Telegram daemon
+            lock_file = close_file.with_suffix('.json.lock')
+            from contextlib import nullcontext
+            lock = filelock.FileLock(lock_file, timeout=5) if FILE_LOCK_AVAILABLE else nullcontext()
 
-            processed = []
-            portfolio_map = {
-                'aggressive': self.aggressive,
-                'conservative': self.conservative,
-                'hybrid': self.hybrid,
-                'smart': self.smart,
-                'carver': self.carver,
-            }
+            with lock:
+                requests = json.loads(close_file.read_text(encoding='utf-8'))
+                if not requests:
+                    return
 
-            for req in requests:
-                symbol = req.get('symbol')
-                portfolio_name = req.get('portfolio')
-                portfolio = portfolio_map.get(portfolio_name)
+                processed = []
+                portfolio_map = {
+                    'aggressive': self.aggressive,
+                    'conservative': self.conservative,
+                    'hybrid': self.hybrid,
+                    'smart': self.smart,
+                    'carver': self.carver,
+                }
 
-                if not portfolio or not symbol:
-                    processed.append(req)  # Invalid request, remove it
-                    continue
+                for req in requests:
+                    symbol = req.get('symbol')
+                    portfolio_name = req.get('portfolio')
+                    portfolio = portfolio_map.get(portfolio_name)
 
-                if symbol in portfolio.positions:
-                    price = self._get_current_price(symbol)
-                    if price:
-                        trade = self._exit_position(portfolio, symbol, "MANUAL_TELEGRAM", price)
-                        if trade:
-                            tag = self._get_portfolio_tag(portfolio)
-                            emoji = "WIN" if trade.pnl > 0 else "LOSS"
-                            logger.info(f"[{tag}] MANUAL CLOSE {symbol} - ${trade.pnl:+.2f} ({emoji})")
-                            self.telegram.send(f"[V3-{tag}] MANUAL CLOSE {symbol} ${trade.pnl:+.2f}")
-                            self._log_decision('EXIT', tag, symbol,
-                                reason="MANUAL_TELEGRAM", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
-                                entry_price=trade.entry_price, exit_price=trade.exit_price)
-                processed.append(req)
+                    if not portfolio or not symbol:
+                        processed.append(req)  # Invalid request, remove it
+                        continue
 
-            # Clear processed requests
-            remaining = [r for r in requests if r not in processed]
-            close_file.write_text(json.dumps(remaining, indent=2), encoding='utf-8')
+                    if symbol in portfolio.positions:
+                        price = self._get_current_price(symbol)
+                        if price:
+                            trade = self._exit_position(portfolio, symbol, "MANUAL_TELEGRAM", price)
+                            if trade:
+                                tag = self._get_portfolio_tag(portfolio)
+                                emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                                logger.info(f"[{tag}] MANUAL CLOSE {symbol} - ${trade.pnl:+.2f} ({emoji})")
+                                self.telegram.send(f"[V3-{tag}] MANUAL CLOSE {symbol} ${trade.pnl:+.2f}")
+                                self._log_decision('EXIT', tag, symbol,
+                                    reason="MANUAL_TELEGRAM", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                                    entry_price=trade.entry_price, exit_price=trade.exit_price)
+                    processed.append(req)
+
+                # Clear processed requests
+                remaining = [r for r in requests if r not in processed]
+                close_file.write_text(json.dumps(remaining, indent=2), encoding='utf-8')
 
         except Exception as e:
-            logger.error(f"Error processing close requests: {e}")
+            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                logger.warning("Could not acquire lock for close_requests.json - will retry next cycle")
+            else:
+                logger.error(f"Error processing close requests: {e}")
 
     def _update_all_positions(self):
         """Update all positions in all portfolios."""
@@ -2851,11 +2911,12 @@ class PaperTraderV3:
 
                     # Check if sector moving against us
                     is_long = position.direction == 'long'
+                    threshold = _cfg.sector_move_threshold
                     move_against = (
-                        (is_long and correlation == -1 and change_pct > SECTOR_MOVE_THRESHOLD) or
-                        (is_long and correlation == 1 and change_pct < -SECTOR_MOVE_THRESHOLD) or
-                        (not is_long and correlation == -1 and change_pct < -SECTOR_MOVE_THRESHOLD) or
-                        (not is_long and correlation == 1 and change_pct > SECTOR_MOVE_THRESHOLD)
+                        (is_long and correlation == -1 and change_pct > threshold) or
+                        (is_long and correlation == 1 and change_pct < -threshold) or
+                        (not is_long and correlation == -1 and change_pct < -threshold) or
+                        (not is_long and correlation == 1 and change_pct > threshold)
                     )
 
                     if move_against:
@@ -2886,7 +2947,7 @@ class PaperTraderV3:
     def print_status(self):
         """Print status of all portfolios."""
         print("\n" + "=" * 70)
-        print("PAPER TRADER V3 - QUAD PORTFOLIO STATUS")
+        print("PAPER TRADER V3 - FIVE PORTFOLIO STATUS")
         print("=" * 70)
 
         for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
@@ -2941,7 +3002,7 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nQuad portfolio: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFive portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER")
 
         # Initial heartbeat
         write_heartbeat("starting", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
@@ -3017,7 +3078,10 @@ class PaperTraderV3:
                 if cycle_count % 12 == 0:
                     agg_eq = self.aggressive.get_equity()
                     con_eq = self.conservative.get_equity()
-                    logger.info(f"Hourly: AGG=${agg_eq:,.2f} CON=${con_eq:,.2f}")
+                    hyb_eq = self.hybrid.get_equity()
+                    smt_eq = self.smart.get_equity()
+                    crv_eq = self.carver.get_equity()
+                    logger.info(f"Hourly: AGG=${agg_eq:,.2f} CON=${con_eq:,.2f} HYB=${hyb_eq:,.2f} SMT=${smt_eq:,.2f} CRV=${crv_eq:,.2f}")
 
                 # Sleep in small increments to respond faster to shutdown
                 for _ in range(interval):
@@ -3126,7 +3190,7 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
                 'positions': len(carver.positions),
                 'equity': carver.get_equity(),
             }
-        with open(HEARTBEAT_FILE, 'w') as f:
+        with open(HEARTBEAT_FILE, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)
         return True
     except PermissionError as e:

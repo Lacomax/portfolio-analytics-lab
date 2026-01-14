@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -70,6 +70,11 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+# Load configuration from config.yaml
+from src.config import get_config
+_cfg = get_config()
+MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -108,6 +113,30 @@ try:
 except ImportError:
     SCORER_AVAILABLE = False
     logger.warning("Signal scorer not available")
+
+# Persistent alert state file (survives restarts)
+ALERT_STATE_FILE = Path(__file__).parent / "data" / "telegram_alerts.json"
+
+
+def _load_alert_state() -> Dict:
+    """Load persisted alert state from file."""
+    try:
+        if ALERT_STATE_FILE.exists():
+            with open(ALERT_STATE_FILE, encoding='utf-8') as f:
+                return json.load(f)
+    except Exception as e:
+        logger.warning(f"Could not load alert state: {e}")
+    return {}
+
+
+def _save_alert_state(state: Dict):
+    """Save alert state to file."""
+    try:
+        ALERT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(ALERT_STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(state, f, indent=2)
+    except Exception as e:
+        logger.warning(f"Could not save alert state: {e}")
 
 
 def check_ib_gateway() -> Dict:
@@ -210,6 +239,17 @@ class TradingTelegramBot:
             return True
         self._last_command_time[user_id] = now
         return False
+
+    async def _check_rate_limit(self, update: Update) -> bool:
+        """Check rate limit and send message if limited. Returns True if should proceed."""
+        if not update.effective_user:
+            return True
+        if self._is_rate_limited(update.effective_user.id):
+            await update.message.reply_text(
+                f"Espera {self.RATE_LIMIT_SECONDS}s entre comandos."
+            )
+            return False
+        return True
 
     def _format_error(self, context: str, error: Optional[Exception] = None) -> str:
         """Format error message consistently.
@@ -440,6 +480,8 @@ class TradingTelegramBot:
         """Show V3 quad portfolio status with full stats."""
         if not self._has_message(update):
             return
+        if not await self._check_rate_limit(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -478,7 +520,7 @@ class TradingTelegramBot:
             gross_pnl = 0.0
             entry_fees = 0.0
             for pos in positions:
-                current = live_prices.get(pos['symbol'], pos['current_price'])
+                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
                 entry = pos['entry_price']
                 shares = pos['shares']
                 entry_fees += pos.get('entry_commission', 0)
@@ -811,7 +853,7 @@ class TradingTelegramBot:
             analytics = TradeAnalytics(
                 state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
             )
-            return analytics.format_summary_report()
+            return analytics.format_analytics_report()
         except Exception as e:
             return f"Error: {str(e)[:50]}"
 
@@ -839,7 +881,7 @@ class TradingTelegramBot:
             gross_pnl = 0.0
             entry_fees = 0.0
             for pos in positions_list:
-                current = live_prices.get(pos['symbol'], pos['current_price'])
+                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
                 entry = pos['entry_price']
                 shares = pos['shares']
                 entry_fees += pos.get('entry_commission', 0)
@@ -892,7 +934,7 @@ class TradingTelegramBot:
             msg += "\n<b>Posiciones:</b>\n<pre>"
             for pos in positions[:5]:
                 symbol = pos['symbol'][:8].ljust(8)
-                current = live_prices.get(pos['symbol'], pos['current_price'])
+                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
                 entry = pos['entry_price']
                 direction = pos['direction']
                 shares = pos['shares']
@@ -943,7 +985,7 @@ class TradingTelegramBot:
             gross_pnl = 0.0
             entry_fees = 0.0
             for pos in positions:
-                current = live_prices.get(pos['symbol'], pos['current_price'])
+                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
                 entry = pos['entry_price']
                 shares = pos['shares']
                 entry_fees += pos.get('entry_commission', 0)
@@ -1201,6 +1243,8 @@ class TradingTelegramBot:
         """Show V3 positions for all portfolios."""
         if not self._has_message(update):
             return
+        if not await self._check_rate_limit(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -1395,6 +1439,8 @@ class TradingTelegramBot:
         """Show V3 trade history for all portfolios."""
         if not self._has_message(update):
             return
+        if not await self._check_rate_limit(update):
+            return
         try:
             v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
             state = await async_read_json(v3_state_file)
@@ -1499,6 +1545,8 @@ class TradingTelegramBot:
         """Show V3 real-time scanned signals grouped by market (filters closed markets)."""
         if not self._has_message(update):
             return
+        if not await self._check_rate_limit(update):
+            return
         try:
             signals_file = Path(__file__).parent / "data" / "v3_signals.json"
             data = await async_read_json(signals_file)
@@ -1554,11 +1602,8 @@ class TradingTelegramBot:
                 """Format a single signal row with full entry criteria."""
                 symbol = s['symbol']
                 score = s.get('score', 0)
-                quality = s.get('entry_quality', 'N/A')[:3]  # EXC, GOO, FAI
+                direction = s.get('direction', 'LONG')
                 rr = s.get('risk_reward', 0)
-                entry = s.get('entry_price', 0)
-                stop = s.get('stop_loss', 0)
-                target = s.get('target', 0)
 
                 # Portfolio flags
                 agg_ok = s.get('agg_ok', False)
@@ -1567,22 +1612,45 @@ class TradingTelegramBot:
                 smart_ok = s.get('smart_ok', False)
                 carver_ok = s.get('carver_ok', False)
 
-                # R:R status indicator
-                rr_ok = "OK" if rr >= 1.5 else "!!"
+                # New fields
+                regime_ok = s.get('regime_ok', False)
+                correlation_with = s.get('correlation_with')
 
-                # Format symbol (max 8 chars for table fit)
+                # DIR: Direction (L, L+, S, S+, N) - 2 chars
+                dir_map = {
+                    'STRONG_LONG': 'L+',
+                    'LONG': 'L ',
+                    'NEUTRAL': 'N ',
+                    'SHORT': 'S ',
+                    'STRONG_SHORT': 'S+',
+                }
+                dir_str = dir_map.get(direction, 'L ')
+
+                # REG: Regime match (OK or !!) - 2 chars
+                reg_str = "OK" if regime_ok else "!!"
+
+                # COR: Correlation (OK or conflicting symbol) - 4 chars
+                if correlation_with:
+                    # Abbreviate: BTC-USD -> BTC, GALA-USD -> GALA
+                    cor_str = correlation_with.replace('-USD', '')[:4].ljust(4)
+                else:
+                    cor_str = "OK  "
+
+                # R:R with underscore separator for clarity
+                rr_ok = "OK" if rr >= MIN_RISK_REWARD else "!!"
+                rr_str = f"{rr:.1f}_{rr_ok}"  # e.g., "1.5_OK" or "1.1_!!"
+
+                # Format symbol (max 8 chars)
                 sym = symbol[:8].ljust(8)
 
-                # Format score with sign
+                # Format score with sign (4 chars: +XX or -XX)
                 scr = f"{score:+.0f}".rjust(4)
 
-                # Format R:R
-                rr_str = f"{rr:.1f}".rjust(3)
-
-                # Portfolio flags (compact)
+                # Portfolio flags (compact) - 5 chars
                 flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
 
-                return f"{sym} {quality} {scr} {rr_str}{rr_ok} {flags}\n"
+                # Fixed width format: SYM(8) DIR(2) SCR(4) R:R(6) REG(2) COR(4) FLAGS(5)
+                return f"{sym} {dir_str} {scr} {rr_str.ljust(6)} {reg_str} {cor_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -1604,7 +1672,7 @@ class TradingTelegramBot:
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
-            msg += "<code>R:R>=1.5 requerido para entrar</code>\n\n"
+            msg += f"<code>R:R>={MIN_RISK_REWARD} requerido para entrar</code>\n\n"
 
             if not signals:
                 msg += "<i>No hay senales que cumplan criterios</i>"
@@ -1622,9 +1690,9 @@ class TradingTelegramBot:
                     'asia': 'ASIA'
                 }
 
-                # Column header (shown once)
-                header = "SYMBOL   QUA  SCR R:R   ACHSK\n"
-                header += "-------- --- ---- ----- -----\n"
+                # Column header (shown once) - match format_signal_row widths
+                header = "SYMBOL   DIR  SCR R:R    REG COR  ACHSK\n"
+                header += "-------- --- ---- ------ --- ---- -----\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia']:
                     market_signals = markets[market_key]
@@ -1636,8 +1704,8 @@ class TradingTelegramBot:
                         msg += "</pre>\n"
 
             # Legend
-            msg += "\n<code>QUA=Quality SCR=Score R:R=Risk:Reward</code>\n"
-            msg += "<code>ACHSK: A=Agg C=Con H=Hyb S=Smt K=Crv</code>\n"
+            msg += "\n<code>DIR=L/L+/S/S+ SCR=Score R:R=Risk:Reward</code>\n"
+            msg += "<code>REG=Regime COR=Correlation ACHSK=Portfolios</code>\n"
 
             # Show closed markets notice
             if closed_markets:
@@ -1651,6 +1719,8 @@ class TradingTelegramBot:
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Get current market regime (global + sectors)."""
         if not self._has_message(update):
+            return
+        if not await self._check_rate_limit(update):
             return
         try:
             # Check if regime detector is available
@@ -1710,6 +1780,8 @@ class TradingTelegramBot:
         """Show sector momentum ranking."""
         if not self._has_message(update):
             return
+        if not await self._check_rate_limit(update):
+            return
         try:
             msg = await self._format_sectors_nav()
             await update.message.reply_text(msg, parse_mode='HTML')
@@ -1718,7 +1790,7 @@ class TradingTelegramBot:
             await update.message.reply_text(self._format_error("obtener sectores"))
 
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show market calendar status for CONSERVATIVE portfolio."""
+        """Show market calendar with clear table of all markets."""
         if not self._has_message(update):
             return
         try:
@@ -1732,65 +1804,7 @@ class TradingTelegramBot:
                 now_munich = datetime.now()
                 now_et = datetime.now()
 
-            # Helper to get next open time in Munich and countdown
-            def get_next_open(market_code: str) -> tuple:
-                """Returns (open_time_munich_str, countdown_str, day_str, total_mins) for next market open."""
-                if market_code == 'CRYPTO':
-                    return ("24/7", "", "", 0)
-                mh = MARKET_HOURS.get(market_code)
-                if not mh or not PYTZ_AVAILABLE:
-                    return ("", "", "", 999999)
-
-                market_tz = mh.timezone
-                local_now = datetime.now(market_tz)
-                today = local_now.date()
-
-                # Open time today in market tz
-                open_dt = datetime.combine(today, mh.open_time)
-                open_dt = market_tz.localize(open_dt)
-
-                # If market already opened today, next open is tomorrow
-                if local_now.time() >= mh.open_time:
-                    open_dt = open_dt + timedelta(days=1)
-
-                # Skip weekends (Sat=5, Sun=6)
-                while open_dt.weekday() >= 5:
-                    open_dt = open_dt + timedelta(days=1)
-
-                # Convert to Munich
-                open_munich = open_dt.astimezone(MUNICH_TZ)
-
-                # Calculate countdown
-                delta = open_dt - local_now
-                total_mins = int(delta.total_seconds() // 60)
-                hours = total_mins // 60
-                mins = total_mins % 60
-
-                # Day indicator
-                days_until = (open_dt.date() - local_now.date()).days
-                if days_until == 0:
-                    day_str = ""
-                elif days_until == 1:
-                    day_str = "manana"
-                else:
-                    day_str = open_dt.strftime("%a")
-
-                if hours >= 24:
-                    days = hours // 24
-                    hours = hours % 24
-                    countdown = f"en {days}d {hours}h"
-                elif hours > 0:
-                    countdown = f"en {hours}h {mins:02d}m"
-                else:
-                    countdown = f"en {mins}m"
-
-                return (open_munich.strftime("%H:%M"), countdown, day_str, total_mins)
-
-            # Header
-            msg = "<b>CALENDAR (CON)</b>\n\n"
-            msg += f"{now_munich.strftime('%a %b %d, %H:%M')} Munich\n\n"
-
-            # Markets info (ordered by current relevance - Asia first if it's their trading hours)
+            # Markets to show
             markets_info = [
                 ('Crypto', 'BTC-USD', 'CRYPTO'),
                 ('US', 'AAPL', 'US'),
@@ -1798,82 +1812,223 @@ class TradingTelegramBot:
                 ('UK', 'BA.L', 'UK'),
                 ('Japan', '9984.T', 'JP'),
                 ('Singapore', 'D05.SI', 'SG'),
-                ('Hong Kong', '3690.HK', 'HK'),
+                ('HongKong', '3690.HK', 'HK'),
                 ('India', 'TCS.NS', 'IN'),
             ]
 
-            open_markets = []
-            volatility_markets = []  # Open but in opening volatility filter
-            closed_markets = []
+            def format_countdown(total_mins: int) -> str:
+                """Format minutes as countdown string."""
+                if total_mins <= 0:
+                    return "now"
+                if total_mins < 60:
+                    return f"{total_mins}m"
+                hours = total_mins // 60
+                mins = total_mins % 60
+                if hours >= 24:
+                    days = hours // 24
+                    hours = hours % 24
+                    return f"{days}d{hours}h"
+                return f"{hours}h{mins:02d}m"
 
-            for name, symbol, market_code in markets_info:
-                is_open = cal.is_market_open(symbol)
-                if is_open:
-                    # Check if in opening volatility period
-                    safe_window = cal.is_safe_to_trade(symbol)
-                    if safe_window.can_trade:
-                        open_markets.append(name)
-                    else:
-                        # In volatility filter - get next trading time
-                        next_open, countdown, day_str, total_mins = get_next_open(market_code)
-                        # Add 30 min for opening volatility
-                        if market_code != 'CRYPTO' and next_open:
-                            try:
-                                h, m = map(int, next_open.split(':'))
-                                m += 30
-                                if m >= 60:
-                                    h += 1
-                                    m -= 60
-                                next_open = f"{h:02d}:{m:02d}"
-                            except (ValueError, TypeError):
-                                pass
-                        day_info = f" {day_str}" if day_str else ""
-                        volatility_markets.append((name, safe_window.reason, next_open, countdown, day_info, total_mins))
+            def time_to_munich(market_code: str, t: 'time') -> str:
+                """Convert market local time to Munich time string."""
+                if market_code == 'CRYPTO':
+                    return "24/7"
+                mh = MARKET_HOURS.get(market_code)
+                if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+                    return "--:--"
+                # Create datetime for today with given time in market timezone
+                market_tz = mh.timezone
+                local_now = datetime.now(market_tz)
+                dt = datetime.combine(local_now.date(), t)
+                dt = market_tz.localize(dt)
+                munich_dt = dt.astimezone(MUNICH_TZ)
+                return munich_dt.strftime("%H:%M")
+
+            def get_market_times(market_code: str) -> dict:
+                """Get all relevant times for a market in Munich timezone."""
+                if market_code == 'CRYPTO':
+                    return {
+                        'open': '24/7', 'start': '24/7', 'stop': '24/7', 'close': '24/7'
+                    }
+                mh = MARKET_HOURS.get(market_code)
+                if not mh:
+                    return {'open': '--', 'start': '--', 'stop': '--', 'close': '--'}
+
+                open_t = mh.open_time
+                close_t = mh.close_time
+
+                # Start = open + 30 min (opening volatility)
+                start_min = open_t.minute + 30
+                start_hour = open_t.hour + (start_min // 60)
+                start_min = start_min % 60
+                start_t = time(start_hour % 24, start_min)
+
+                # Stop = close - 30 min (closing volatility)
+                if close_t.minute >= 30:
+                    stop_t = time(close_t.hour, close_t.minute - 30)
                 else:
-                    open_time, countdown, day_str, total_mins = get_next_open(market_code)
-                    # Add 30 min for opening volatility filter (except crypto)
-                    if market_code != 'CRYPTO' and open_time:
-                        try:
-                            h, m = map(int, open_time.split(':'))
-                            m += 30
-                            if m >= 60:
-                                h += 1
-                                m -= 60
-                            open_time = f"{h:02d}:{m:02d}"
-                        except (ValueError, TypeError):
-                            pass
-                    closed_markets.append((name, open_time, countdown, day_str, total_mins))
+                    stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
 
-            # Open markets (ready for trading)
-            msg += "<b>TRADING ACTIVO</b>\n"
-            if open_markets:
-                for market in open_markets:
-                    msg += f"  [OK] {market}\n"
-            else:
-                msg += "  <i>Ninguno</i>\n"
-            msg += "\n"
+                return {
+                    'open': time_to_munich(market_code, open_t),
+                    'start': time_to_munich(market_code, start_t),
+                    'stop': time_to_munich(market_code, stop_t),
+                    'close': time_to_munich(market_code, close_t),
+                }
 
-            # Markets with active filters (opening volatility, lunch break, closing volatility) - sorted by time
-            if volatility_markets:
-                # Sort by total_mins (index 5) ascending
-                volatility_markets.sort(key=lambda x: x[5])
-                msg += "<b>FILTROS ACTIVOS</b>\n<pre>"
-                for name, reason, next_open, countdown, day_info, _ in volatility_markets:
-                    reason_short = reason.replace("Opening volatility", "open voltlty").replace("Closing volatility", "close voltlty").replace("Lunch break", "lunch")
-                    msg += f"  [WAIT] {name:<8} {countdown}{day_info} ({next_open})  {reason_short}\n"
-                msg += "</pre>\n"
+            def get_market_state(symbol: str, market_code: str) -> tuple:
+                """
+                Get market state and next event.
+                Returns: (state, next_event_desc, mins_until_next)
+                States: OPEN, WAIT, CLOSED
+                """
+                if market_code == 'CRYPTO':
+                    return ('OPEN', '--', 999999)
 
-            # Next opens (showing trading time, not market open) - sorted by time until open
-            if closed_markets:
-                # Sort by total_mins (index 4) ascending
-                closed_markets.sort(key=lambda x: x[4])
-                msg += "<b>PROXIMO TRADING</b>\n<pre>"
-                for name, open_time, countdown, day_str, _ in closed_markets:
-                    day_info = f" {day_str}" if day_str else ""
-                    msg += f"  {name:<8} {countdown}{day_info} ({open_time})\n"
-                msg += "</pre>\n"
+                mh = MARKET_HOURS.get(market_code)
+                if not mh or not PYTZ_AVAILABLE or not mh.timezone:
+                    return ('??', '--', 999999)
 
-            # Events
+                market_tz = mh.timezone
+                local_now = datetime.now(market_tz)
+                t = local_now.time()
+                weekday = local_now.weekday()
+
+                # Weekend check
+                if weekday >= 5:
+                    # Calculate time until Monday open
+                    days_until_monday = (7 - weekday) % 7
+                    if days_until_monday == 0:
+                        days_until_monday = 7
+                    next_open = datetime.combine(
+                        local_now.date() + timedelta(days=days_until_monday),
+                        mh.open_time
+                    )
+                    next_open = market_tz.localize(next_open)
+                    mins = int((next_open - local_now).total_seconds() // 60)
+                    return ('CLOSED', f"open {format_countdown(mins)}", mins)
+
+                open_t = mh.open_time
+                close_t = mh.close_time
+
+                # Calculate volatility boundaries
+                start_min = open_t.minute + 30
+                start_hour = open_t.hour + (start_min // 60)
+                start_min = start_min % 60
+                start_t = time(start_hour % 24, start_min)
+
+                if close_t.minute >= 30:
+                    stop_t = time(close_t.hour, close_t.minute - 30)
+                else:
+                    stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
+
+                # Before market open
+                if t < open_t:
+                    open_dt = datetime.combine(local_now.date(), open_t)
+                    open_dt = market_tz.localize(open_dt)
+                    mins = int((open_dt - local_now).total_seconds() // 60)
+                    return ('CLOSED', f"open {format_countdown(mins)}", mins)
+
+                # Opening volatility (open <= t < start)
+                if open_t <= t < start_t:
+                    start_dt = datetime.combine(local_now.date(), start_t)
+                    start_dt = market_tz.localize(start_dt)
+                    mins = int((start_dt - local_now).total_seconds() // 60)
+                    return ('WAIT', f"start {format_countdown(mins)}", mins)
+
+                # Check lunch break if exists
+                if mh.lunch_start and mh.lunch_end:
+                    if mh.lunch_start <= t < mh.lunch_end:
+                        lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
+                        lunch_end_dt = market_tz.localize(lunch_end_dt)
+                        mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+                        return ('WAIT', f"lunch {format_countdown(mins)}", mins)
+
+                # Trading window (start <= t < stop)
+                if start_t <= t < stop_t:
+                    stop_dt = datetime.combine(local_now.date(), stop_t)
+                    stop_dt = market_tz.localize(stop_dt)
+                    mins = int((stop_dt - local_now).total_seconds() // 60)
+                    return ('OPEN', f"stop {format_countdown(mins)}", mins)
+
+                # Closing volatility (stop <= t < close)
+                if stop_t <= t < close_t:
+                    close_dt = datetime.combine(local_now.date(), close_t)
+                    close_dt = market_tz.localize(close_dt)
+                    mins = int((close_dt - local_now).total_seconds() // 60)
+                    return ('WAIT', f"close {format_countdown(mins)}", mins)
+
+                # After market close - next day
+                next_day = local_now.date() + timedelta(days=1)
+                while next_day.weekday() >= 5:
+                    next_day += timedelta(days=1)
+                next_open = datetime.combine(next_day, open_t)
+                next_open = market_tz.localize(next_open)
+                mins = int((next_open - local_now).total_seconds() // 60)
+                return ('CLOSED', f"open {format_countdown(mins)}", mins)
+
+            # Build market data
+            market_rows = []
+            for name, symbol, market_code in markets_info:
+                state, next_event, mins = get_market_state(symbol, market_code)
+                times = get_market_times(market_code)
+                market_rows.append({
+                    'name': name,
+                    'state': state,
+                    'next': next_event,
+                    'mins': mins,
+                    'open': times['open'],
+                    'start': times['start'],
+                    'stop': times['stop'],
+                    'close': times['close'],
+                })
+
+            # Sort by state priority (OPEN first, then WAIT, then CLOSED) and within by mins
+            state_priority = {'OPEN': 0, 'WAIT': 1, 'CLOSED': 2, '??': 3}
+            market_rows.sort(key=lambda x: (state_priority.get(x['state'], 3), x['mins']))
+
+            # Header
+            msg = "<b>MARKET CALENDAR</b>\n"
+            msg += f"<code>{now_munich.strftime('%a %b %d, %H:%M')} Munich</code>\n\n"
+
+            # Compact table (fits Telegram width ~40 chars)
+            # Only show Start/Stop times (trading window), not Open/Close
+            msg += "<pre>"
+            msg += "St   Market Next      Start Stop\n"
+            msg += "---- ------ --------- ----- -----\n"
+
+            # Short market names
+            short_names = {
+                'Crypto': 'Crypto',
+                'US': 'US',
+                'Europe': 'Europe',
+                'UK': 'UK',
+                'Japan': 'Japan',
+                'Singapore': 'Singap',
+                'HongKong': 'HK',
+                'India': 'India',
+            }
+
+            # Table rows
+            for row in market_rows:
+                # State: OPEN/WAIT/CLSD (4 chars)
+                st = row['state'][:4]
+                if st == 'CLOS':
+                    st = 'CLSD'
+                state_str = st.ljust(4)
+
+                # Market name (6 chars)
+                name_str = short_names.get(row['name'], row['name'][:6]).ljust(6)
+
+                # Next event (9 chars)
+                next_str = row['next'][:9].ljust(9)
+
+                msg += f"{state_str} {name_str} {next_str} {row['start']:>5} {row['stop']:>5}\n"
+
+            msg += "</pre>\n"
+
+            # Events section
             msg += "<b>EVENTOS</b>\n"
             events = []
 
@@ -1882,7 +2037,6 @@ class TradingTelegramBot:
 
             if cal.is_cpi_day():
                 if now_et.hour < 10:
-                    # Convert ET times to Munich
                     release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
                     safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
                     release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
@@ -1893,7 +2047,6 @@ class TradingTelegramBot:
 
             if cal.is_nfp_day():
                 if now_et.hour < 10:
-                    # Convert ET times to Munich
                     release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
                     safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
                     release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
@@ -1910,20 +2063,10 @@ class TradingTelegramBot:
                     break
 
             if not events:
-                events.append("[OK] Sin restricciones hoy")
+                events.append("[OK] Sin restricciones")
 
             for event in events:
                 msg += f"  {event}\n"
-
-            # Mode
-            if cal.is_fomc_day():
-                mode = "[BLOCKED]"
-            elif (cal.is_cpi_day() or cal.is_nfp_day()) and now_et.hour < 10:
-                mode = "[RESTRICTED]"
-            else:
-                mode = "[NORMAL]"
-
-            msg += f"\nMode: {mode}"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -1933,6 +2076,8 @@ class TradingTelegramBot:
     async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show trade analytics: /analytics (E1)"""
         if not self._has_message(update):
+            return
+        if not await self._check_rate_limit(update):
             return
         try:
             if not ANALYTICS_AVAILABLE:
@@ -2210,6 +2355,10 @@ class TradingTelegramBot:
 
             thresholds = [2, 5, 10]  # Alert at 2%, 5%, 10% drawdown
 
+            # Load persisted alert state (survives restarts)
+            alert_state = _load_alert_state()
+            state_changed = False
+
             for portfolio_name, status in drawdown_status.items():
                 drawdown_pct = status['drawdown_pct']
 
@@ -2218,7 +2367,7 @@ class TradingTelegramBot:
                         # Check if already alerted for this threshold today
                         alert_key = f"drawdown_{portfolio_name}_{threshold}"
                         today = datetime.now().strftime('%Y-%m-%d')
-                        last_alert = context.bot_data.get(alert_key)
+                        last_alert = alert_state.get(alert_key)
 
                         if last_alert != today:
                             # Send alert
@@ -2236,10 +2385,14 @@ class TradingTelegramBot:
                                 status_text = "BLOQUEADO - kill switch activado"
                                 action_text = "Nuevas entradas detenidas"
 
+                            # Get total drawdown from initial capital for context
+                            total_dd = status.get('total_drawdown_pct', 0)
+
                             msg = (
                                 f"<b>{emoji} DRAWDOWN ALERT</b>\n\n"
                                 f"<b>{portfolio_name.upper()}</b>\n"
-                                f"Drawdown: -{drawdown_pct:.1f}%\n"
+                                f"Drawdown HOY: -{drawdown_pct:.1f}%\n"
+                                f"Drawdown Total: -{total_dd:.1f}%\n"
                                 f"Equity: ${equity:,.0f}\n\n"
                                 f"<i>Estado: {status_text}</i>\n"
                                 f"<i>{action_text}</i>"
@@ -2250,11 +2403,16 @@ class TradingTelegramBot:
                                 text=msg,
                                 parse_mode='HTML'
                             )
-                            context.bot_data[alert_key] = today
+                            alert_state[alert_key] = today
+                            state_changed = True
                             logger.warning(
                                 f"Drawdown alert sent: {portfolio_name} at {drawdown_pct:.1f}%"
                             )
                         break  # Only alert for highest exceeded threshold
+
+            # Persist alert state to file (survives restarts)
+            if state_changed:
+                _save_alert_state(alert_state)
 
         except Exception as e:
             logger.exception(f"Error in check_drawdown_alerts: {e}")
