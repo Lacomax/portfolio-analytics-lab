@@ -416,10 +416,11 @@ async def restart_daemons(daemon: str = "all") -> dict:
     import asyncio
 
     try:
+        # Use sys.executable to ensure correct Python interpreter on Windows
         if daemon == "all":
-            cmd = ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart-all"]
+            cmd = [sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart-all"]
         else:
-            cmd = ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", daemon]
+            cmd = [sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", daemon]
 
         # Use async subprocess to avoid blocking the event loop
         proc = await asyncio.create_subprocess_exec(
@@ -452,9 +453,9 @@ async def get_daemon_status() -> dict:
     import asyncio
 
     try:
-        # Use async subprocess to avoid blocking the event loop
+        # Use sys.executable and async subprocess to avoid blocking the event loop
         proc = await asyncio.create_subprocess_exec(
-            "python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--status",
+            sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--status",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(PROJECT_ROOT)
