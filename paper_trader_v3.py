@@ -904,12 +904,23 @@ class PaperTraderV3:
                 # CARVER uses same quality/score thresholds as CONSERVATIVE
                 carver_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CARVER_MIN_SCORE)
 
+                # Calculate R:R for display
+                entry_price = float(s.get('entry_price', 0))
+                stop_loss = float(s.get('stop_loss', 0))
+                target = float(s.get('target', 0))
+                risk_reward = float(s.get('risk_reward', 0))
+                atr = float(s.get('atr', 0))
+
                 enriched.append({
                     'symbol': s['symbol'],
                     'score': float(score),
                     'direction': s.get('direction', 'long' if score > 0 else 'short'),
                     'entry_quality': quality,
-                    'entry_price': float(s.get('entry_price', 0)),
+                    'entry_price': entry_price,
+                    'stop_loss': stop_loss,
+                    'target': target,
+                    'risk_reward': risk_reward,
+                    'atr': atr,
                     'agg_ok': agg_ok,
                     'con_ok': con_ok,
                     'hybrid_ok': hybrid_ok,

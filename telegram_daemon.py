@@ -1550,38 +1550,61 @@ class TradingTelegramBot:
                         closed_markets.add(market.upper())
             signals = filtered_signals
 
-            def format_signal(s: dict) -> str:
-                """Format a single signal with aligned columns."""
+            def format_signal_row(s: dict) -> str:
+                """Format a single signal row with full entry criteria."""
+                symbol = s['symbol']
                 score = s.get('score', 0)
+                quality = s.get('entry_quality', 'N/A')[:3]  # EXC, GOO, FAI
+                rr = s.get('risk_reward', 0)
+                entry = s.get('entry_price', 0)
+                stop = s.get('stop_loss', 0)
+                target = s.get('target', 0)
+
+                # Portfolio flags
                 agg_ok = s.get('agg_ok', False)
                 con_ok = s.get('con_ok', False)
                 hybrid_ok = s.get('hybrid_ok', False)
                 smart_ok = s.get('smart_ok', False)
                 carver_ok = s.get('carver_ok', False)
 
-                # Signal type based on score
-                if score >= 40:
-                    signal_type = "STRONG_LONG"
-                elif score >= 15:
-                    signal_type = "LONG"
-                elif score <= -40:
-                    signal_type = "STRONG_SHORT"
-                elif score <= -15:
-                    signal_type = "SHORT"
-                else:
-                    signal_type = "NEUTRAL"
+                # R:R status indicator
+                rr_ok = "OK" if rr >= 1.5 else "!!"
 
-                # Aligned columns: symbol(10) signal(12) score(4) flags
-                symbol = s['symbol'].ljust(10)
-                sig = signal_type.ljust(12)
+                # Format symbol (max 8 chars for table fit)
+                sym = symbol[:8].ljust(8)
+
+                # Format score with sign
                 scr = f"{score:+.0f}".rjust(4)
-                # Use letter if OK, dash if not
-                flags = f"{'A' if agg_ok else '-'} {'C' if con_ok else '-'} {'H' if hybrid_ok else '-'} {'S' if smart_ok else '-'} {'V' if carver_ok else '-'}"
 
-                return f"  {symbol} {sig} {scr}  {flags}\n"
+                # Format R:R
+                rr_str = f"{rr:.1f}".rjust(3)
+
+                # Portfolio flags (compact)
+                flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
+
+                return f"{sym} {quality} {scr} {rr_str}{rr_ok} {flags}\n"
+
+            def format_signal_detail(s: dict) -> str:
+                """Format detailed signal info for expanded view."""
+                symbol = s['symbol']
+                entry = s.get('entry_price', 0)
+                stop = s.get('stop_loss', 0)
+                target = s.get('target', 0)
+                rr = s.get('risk_reward', 0)
+
+                # Format prices based on magnitude
+                if entry > 100:
+                    prices = f"E:{entry:.0f} S:{stop:.0f} T:{target:.0f}"
+                elif entry > 1:
+                    prices = f"E:{entry:.2f} S:{stop:.2f} T:{target:.2f}"
+                else:
+                    prices = f"E:{entry:.4f} S:{stop:.4f} T:{target:.4f}"
+
+                return f"  {symbol}: {prices} R:R={rr:.2f}\n"
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
-            msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n\n"
+            msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
+            msg += "<code>R:R>=1.5 requerido para entrar</code>\n\n"
 
             if not signals:
                 msg += "<i>No hay senales que cumplan criterios</i>"
@@ -1599,13 +1622,22 @@ class TradingTelegramBot:
                     'asia': 'ASIA'
                 }
 
+                # Column header (shown once)
+                header = "SYMBOL   QUA  SCR R:R   ACHSK\n"
+                header += "-------- --- ---- ----- -----\n"
+
                 for market_key in ['us', 'crypto', 'europe', 'asia']:
                     market_signals = markets[market_key]
                     if market_signals:
                         msg += f"<b>{market_headers[market_key]}</b>\n<pre>"
-                        for s in market_signals[:4]:  # Max 4 per market
-                            msg += format_signal(s)
+                        msg += header
+                        for s in market_signals[:5]:  # Max 5 per market
+                            msg += format_signal_row(s)
                         msg += "</pre>\n"
+
+            # Legend
+            msg += "\n<code>QUA=Quality SCR=Score R:R=Risk:Reward</code>\n"
+            msg += "<code>ACHSK: A=Agg C=Con H=Hyb S=Smt K=Crv</code>\n"
 
             # Show closed markets notice
             if closed_markets:
