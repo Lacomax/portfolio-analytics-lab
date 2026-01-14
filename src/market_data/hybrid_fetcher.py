@@ -349,16 +349,21 @@ class HybridFetcher:
 
         try:
             # Convert interval to IBKR format
+            # NOTE: IBKR does NOT support 4 hours bar size! Valid: 1h, 2h, 3h, 8h
+            # For 4h data, we fall back to Yahoo Finance
             interval_map = {
                 '1m': '1 min',
                 '5m': '5 mins',
                 '15m': '15 mins',
                 '30m': '30 mins',
                 '1h': '1 hour',
-                '4h': '4 hours',
+                '2h': '2 hours',
                 '1d': '1 day'
             }
-            ib_interval = interval_map.get(interval, '5 mins')
+            ib_interval = interval_map.get(interval)
+            if ib_interval is None:
+                logger.debug(f"IBKR does not support interval {interval}, falling back to Yahoo")
+                return None  # Fall back to Yahoo for unsupported intervals like 4h
 
             # Convert period to IBKR format
             period_map = {

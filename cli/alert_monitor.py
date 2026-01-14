@@ -315,9 +315,10 @@ class AlertMonitor:
                                 data={'pnl': pnl, 'current': current}
                             ))
                         # Check breakeven zone
+                        # Breakeven is 0.75% per config.yaml (exit.breakeven_pct)
                         elif entry > 0:
                             gain_pct = ((current - entry) / entry) * 100
-                            if 1.4 <= gain_pct <= 1.6:  # Near 1.5% breakeven point
+                            if 0.65 <= gain_pct <= 0.85:  # Near 0.75% breakeven point
                                 alerts.append(Alert(
                                     type=AlertType.POSITION_BREAKEVEN,
                                     symbol=symbol,

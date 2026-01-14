@@ -390,6 +390,84 @@ Formula: `ER = |Total Price Change| / Sum(|Daily Changes|)`
 - Adjusted by volatility regime
 - Further reduced in elevated VIX
 
+## Config.yaml Reference
+
+All configurable values are centralized in `config.yaml`. Here's the complete reference:
+
+### Timing Settings
+```yaml
+timing:
+  file_lock_timeout: 10        # Seconds to wait for file locks
+  thread_timeout: 10           # Seconds to wait for thread operations
+  correlation_cache_seconds: 300  # Cache TTL for correlation calculations
+  opening_volatility_minutes: 30  # Minutes after open to avoid
+  closing_volatility_minutes: 30  # Minutes before close to avoid
+```
+
+### Risk Management
+```yaml
+risk:
+  min_correlation_data_points: 20  # Minimum bars for correlation calc
+  min_correlation_combined: 10     # Minimum combined data points
+  correlation_threshold: 0.70      # Max correlation for entry (B1)
+  crypto_correlation_threshold: 0.90  # Higher threshold for crypto (B1b)
+```
+
+### VIX Position Multipliers
+```yaml
+vix_thresholds:
+  complacent: 15
+  mild: 20
+  elevated: 25               # Position size reduced to 50%
+  high: 30                   # Position size reduced to 25%
+  elevated_position_mult: 0.50  # Multiplier when VIX > elevated
+  high_position_mult: 0.25     # Multiplier when VIX > high
+```
+
+### Indicator Settings
+```yaml
+indicators:
+  volume_avg_bars: 21        # Bars for volume average calculation
+  min_trend_bars: 50         # Minimum bars for trend analysis
+```
+
+### SMART Portfolio (A1-A5)
+```yaml
+smart:
+  partial_exit_pct: 0.015    # A1: Take 50% profit at 1.5%
+  momentum_bars: 2           # A2: Consecutive bars for momentum
+  volume_multiplier: 1.3     # A3: Volume must be 1.3x average
+  max_hold_hours: 48         # A4: Max hold time before exit
+  score_size_excellent: 80   # A5: 100% size if score >= 80
+  score_size_good: 60        # A5: 75% size if score >= 60
+  score_size_fair: 40        # A5: 50% size if score >= 40
+```
+
+### Telegram Display
+```yaml
+telegram:
+  max_signals_display: 10    # Max signals in /signals
+  max_signals_nav: 10        # Max signals for navigation
+  max_trades_display: 20     # Max trades in /trades
+  command_cooldown: 2.0      # Seconds between commands
+  daily_summary_hour: 22     # Hour (Munich TZ) for daily summary
+  daily_summary_minute: 0
+  analytics_lookback_days: 30   # Days for analytics
+  analytics_min_trades: 5       # Min trades for analytics
+```
+
+### IBKR Mirror Trading
+```yaml
+ibkr_mirror:
+  enabled: false
+  client_id: 10
+  sync_interval: 10          # Seconds between syncs
+  connect_timeout: 15        # Connection timeout
+  order_fill_timeout: 30     # Wait for order fill
+  error_sleep_seconds: 30    # Sleep after error
+  file_lock_timeout: 10      # File lock timeout
+```
+
 ## Decisions Log
 
 V3 logs all trading decisions to `data/v3_decisions.jsonl`:
@@ -568,6 +646,8 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-14**: **Full config.yaml refactor** - Moved all hardcoded values from `telegram_daemon.py`, `paper_trader_ib.py`, and `paper_trader_v3.py` to `config.yaml`. New sections: timing (file_lock, thread timeout, cache TTL), risk (correlation data points), indicators (volume_avg_bars, min_trend_bars), VIX multipliers, SMART score sizing thresholds, telegram display settings, IBKR mirror settings. Added comprehensive "Config.yaml Reference" section to CLAUDE.md.
+- **2026-01-14**: **`/signals` enhanced** - Added MOM (momentum OK/!!/--) and VOL (volume multiplier x1.3) columns. Header shows VOL≥1.3x requirement from config.
 - **2026-01-14**: **`/calendar` redesigned** - New compact table format showing all markets with State (OPEN/WAIT/CLSD), Next event countdown, Start/Stop trading times in Munich TZ. Fits Telegram width (~37 chars).
 - **2026-01-14**: **MCP server async fix** - `restart_daemons()` and `get_daemon_status()` now use `asyncio.create_subprocess_exec()` instead of blocking `subprocess.run()`. Prevents MCP timeouts when calling daemon_watchdog.
 - **2026-01-14**: **R:R threshold from config** - telegram_daemon.py now loads `min_risk_reward` from config.yaml instead of hardcoding. Both paper_trader_v3 and Telegram display use same value.

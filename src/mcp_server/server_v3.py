@@ -24,6 +24,7 @@ Tools:
 15. get_skip_reasons(limit) - Why signals were rejected
 """
 
+import asyncio
 import json
 import logging
 import sys
@@ -347,36 +348,45 @@ def get_trade_history(limit: int = 20) -> dict:
     }
 
 
-def reset_portfolios() -> dict:
-    """Reset all portfolios to initial state ($10,000 each)."""
-    import subprocess
-    import time
-
+async def reset_portfolios() -> dict:
+    """Reset all portfolios to initial state ($10,000 each). Async to avoid blocking MCP."""
     try:
-        # 1. Reset portfolios (deletes state file)
-        result = subprocess.run(
-            ["python", str(PROJECT_ROOT / "paper_trader_v3.py"), "--reset"],
-            capture_output=True,
-            text=True,
+        # 1. Reset portfolios (deletes state file) - async subprocess
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(PROJECT_ROOT / "paper_trader_v3.py"), "--reset",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             cwd=str(PROJECT_ROOT)
         )
 
-        if result.returncode != 0:
-            return {"error": f"Reset failed: {result.stderr}"}
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"error": "Reset timed out (30s)"}
 
-        # 2. Restart the daemon
-        result = subprocess.run(
-            ["python", str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", "paper_trader_v3"],
-            capture_output=True,
-            text=True,
+        if proc.returncode != 0:
+            return {"error": f"Reset failed: {stderr.decode()}"}
+
+        # 2. Restart the daemon - async subprocess
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", "paper_trader_v3",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             cwd=str(PROJECT_ROOT)
         )
 
-        if result.returncode != 0:
-            return {"error": f"Restart failed: {result.stderr}"}
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"error": "Restart timed out (30s)"}
 
-        # 3. Wait for daemon to initialize
-        time.sleep(3)
+        if proc.returncode != 0:
+            return {"error": f"Restart failed: {stderr.decode()}"}
+
+        # 3. Wait for daemon to initialize (non-blocking)
+        await asyncio.sleep(3)
 
         # 4. Verify reset
         state = read_json_file(STATE_FILE)
@@ -413,8 +423,6 @@ def reset_portfolios() -> dict:
 
 async def restart_daemons(daemon: str = "all") -> dict:
     """Restart trading daemons (async to avoid blocking MCP event loop)."""
-    import asyncio
-
     try:
         # Use sys.executable to ensure correct Python interpreter on Windows
         if daemon == "all":
@@ -450,8 +458,6 @@ async def restart_daemons(daemon: str = "all") -> dict:
 
 async def get_daemon_status() -> dict:
     """Get status of all trading daemons (async to avoid blocking MCP event loop)."""
-    import asyncio
-
     try:
         # Use sys.executable and async subprocess to avoid blocking the event loop
         proc = await asyncio.create_subprocess_exec(
@@ -941,7 +947,7 @@ if MCP_AVAILABLE:
                     arguments.get("direction", "long")
                 )
             elif name == "reset_portfolios":
-                result = reset_portfolios()
+                result = await reset_portfolios()
             elif name == "restart_daemons":
                 result = await restart_daemons(arguments.get("daemon", "all"))
             elif name == "get_daemon_status":

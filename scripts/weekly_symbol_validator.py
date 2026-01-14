@@ -1032,13 +1032,13 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
             else:
                 port_data['failed'].append(result.symbol)
 
-            # Store details
+            # Store details (convert numpy types to Python natives for JSON)
             port_data['details'][result.symbol] = {
-                'passed': port_result.passed,
-                'win_rate': round(port_result.win_rate, 1),
-                'profit_factor': round(port_result.profit_factor, 2),
-                'trades': port_result.trades,
-                'max_drawdown': round(port_result.max_drawdown, 1),
+                'passed': bool(port_result.passed),
+                'win_rate': float(round(port_result.win_rate, 1)),
+                'profit_factor': float(round(port_result.profit_factor, 2)),
+                'trades': int(port_result.trades),
+                'max_drawdown': float(round(port_result.max_drawdown, 1)),
                 'reason': port_result.reason,
             }
 

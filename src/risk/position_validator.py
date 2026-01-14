@@ -73,7 +73,7 @@ class PositionRiskValidator:
         max_single_loss_pct: float = 2.0,
         max_positions: int = 3,
         max_correlated_exposure: float = 40.0,
-        min_risk_reward: float = 1.5
+        min_risk_reward: float = 1.2  # Matches config.yaml entry.min_risk_reward
     ):
         """
         Initialize the validator.

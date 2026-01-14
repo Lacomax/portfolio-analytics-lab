@@ -146,8 +146,8 @@ class DaemonWatchdog:
                                        capture_output=True)
                         logger.info(f"Killed existing instance of {script_name} (PID: {pid})")
                         killed += 1
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug(f"Could not kill PID {pid}: {e}")
             except Exception as e:
                 logger.warning(f"Error checking for existing instances: {e}")
         else:
@@ -155,8 +155,8 @@ class DaemonWatchdog:
                 result = subprocess.run(['pkill', '-f', script_name], capture_output=True)
                 if result.returncode == 0:
                     killed += 1
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"pkill failed for {script_name}: {e}")
 
         if killed > 0:
             time.sleep(1)  # Give processes time to die

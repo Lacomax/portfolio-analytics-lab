@@ -43,6 +43,8 @@ class TrailingStopConfig:
 class ExitConfig:
     breakeven_pct: float
     trailing_stop: TrailingStopConfig
+    breakeven_buffer_multiplier: float = 1.2  # Buffer for dynamic breakeven
+    breakeven_ceiling_pct: float = 2.0  # Max breakeven threshold
 
 
 @dataclass
@@ -59,6 +61,7 @@ class TimingConfig:
     price_cache_seconds: int
     kill_switch_sleep_seconds: int
     emergency_halt_sleep_seconds: int
+    config_check_interval_seconds: int = 300  # How often to check for config changes
 
 
 @dataclass
@@ -68,9 +71,32 @@ class ConstantsConfig:
 
 @dataclass
 class RiskConfig:
-    """B4 & B5: Circuit breaker risk limits."""
+    """B1, B2, B4 & B5: Risk management settings."""
     daily_loss_limit_pct: float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
     emergency_drawdown_pct: float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
+    correlation_threshold_stock: float = 0.70  # B1: Max correlation between stock positions
+    cooling_consecutive_losses: int = 3  # B2: Consecutive losses to trigger cooling
+    cooling_period_seconds: int = 7200  # B2: Cooling period duration (2 hours)
+
+
+@dataclass
+class VixThresholdsConfig:
+    """VIX-based position sizing thresholds."""
+    low: float = 15.0       # Below: Complacent market, normal trading
+    moderate: float = 20.0  # 15-20: Mild volatility, normal trading
+    elevated: float = 25.0  # 20-25: Elevated volatility, reduced sizing
+    high: float = 30.0      # Above 30: HIGH FEAR - halt new positions
+    panic: float = 35.0     # Above 35: PANIC - exit mode only
+
+
+@dataclass
+class MarketHoursConfig:
+    """Market hours and volatility window settings."""
+    us_open: str = "09:30"
+    us_close: str = "16:00"
+    avoid_opening_minutes: int = 30
+    avoid_closing_minutes: int = 30
+    eod_close_minutes: int = 15  # Close positions N min before market close
 
 
 @dataclass
@@ -87,7 +113,7 @@ class CommissionRates:
 class IBKRConfig:
     """Interactive Brokers connection settings."""
     host: str = "127.0.0.1"
-    port: int = 7497  # 7497=TWS Paper, 7496=TWS Live, 4002=Gateway Paper, 4001=Gateway Live
+    port: int = 4002  # 4002=Gateway Paper (default), 4001=Gateway Live, 7497=TWS Paper, 7496=TWS Live
     client_id: int = 1
     timeout: int = 30
     auto_reconnect: bool = True
@@ -115,6 +141,89 @@ class DataSourceConfig:
     def __post_init__(self):
         if self.rate_limit is None:
             self.rate_limit = RateLimitConfig()
+
+
+@dataclass
+class IndicatorsConfig:
+    """Technical indicator settings."""
+    atr_period: int = 14
+    efficiency_ratio_period: int = 10
+    rsi_period: int = 14
+    sma_fast: int = 20
+    sma_medium: int = 50
+    sma_slow: int = 200
+
+
+@dataclass
+class RegimeConfig:
+    """Market regime detection settings."""
+    # Cache settings
+    global_cache_minutes: int = 5
+    sector_cache_minutes: int = 10
+    # Data fetching
+    spy_data_days: int = 250
+    vix_fetch_period: str = "5d"
+    btc_volatility_period: str = "30d"
+    # Defaults when fetch fails
+    default_vix_level: float = 20.0
+    default_btc_volatility: float = 3.0
+    # Breadth thresholds
+    breadth_bull_threshold: int = 60
+    breadth_bear_threshold: int = 40
+    # BTC volatility thresholds
+    btc_volatility_extreme: float = 6.0
+    btc_volatility_high: float = 4.0
+    btc_volatility_normal: float = 2.0
+    # Minimum data rows
+    min_btc_data_rows: int = 100
+    min_stock_data_rows: int = 200
+
+
+@dataclass
+class TelegramConfig:
+    """Telegram display settings."""
+    max_signals_display: int = 10
+    trend_indicator_threshold: int = 1
+    rate_limit_seconds: int = 2
+    drawdown_alert_thresholds: List[int] = None  # [2, 5, 10]
+    drawdown_check_interval_seconds: int = 900  # 15 minutes
+    notification_check_interval_seconds: int = 30
+    startup_delay_seconds: int = 3
+    daily_summary_hour: int = 18
+    max_positions_per_portfolio: int = 5
+    max_positions_summary: int = 3
+    max_trades_display: int = 8
+    max_signals_per_market: int = 5
+    send_timeout_seconds: int = 10
+
+    def __post_init__(self):
+        if self.drawdown_alert_thresholds is None:
+            self.drawdown_alert_thresholds = [2, 5, 10]
+
+
+@dataclass
+class LoggingConfig:
+    """Logging settings."""
+    level: str = "INFO"
+    file: str = "logs/paper_trader_v3.log"
+    format: str = "%(asctime)s [%(levelname)s] %(message)s"
+    max_size_mb: int = 5              # Rotate main log at this size
+    backup_count: int = 3             # Number of backup files to keep
+    decisions_max_size_mb: int = 10   # Rotate decisions.jsonl at this size
+    decisions_backups: int = 3        # Number of decision backups
+
+
+@dataclass
+class DaemonConfig:
+    """Daemon watchdog and paper trader settings."""
+    check_interval_seconds: int = 30
+    heartbeat_timeout_seconds: int = 120
+    restart_delay_seconds: int = 5
+    # Paper trader daemon settings
+    cleanup_interval_seconds: int = 3600   # Periodic cleanup interval (1 hour)
+    cleanup_threshold_hours: int = 24      # Remove data older than this
+    scan_interval_seconds: int = 300       # Default scan interval (5 minutes)
+    heartbeat_interval_seconds: int = 60   # Heartbeat update interval
 
 
 @dataclass
@@ -214,7 +323,8 @@ class Config:
             "risk", "paths", "leveraged_etfs", "entry", "commissions",
             "logging", "defaults", "data_source", "smart", "carver",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
-            "sector_regime_proxy"
+            "sector_regime_proxy", "ibkr_mirror",  # IBKR mirror trader config
+            "indicators", "regime", "telegram", "daemon"  # New sections
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -277,7 +387,9 @@ class Config:
                 stock=ts.get("stock", 1.5),
                 crypto=ts.get("crypto", 2.0),
                 leveraged=ts.get("leveraged", 2.5)
-            )
+            ),
+            breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
+            breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0)
         )
 
     @property
@@ -297,7 +409,8 @@ class Config:
             cooldown_minutes=t.get("cooldown_minutes", 30),
             price_cache_seconds=t.get("price_cache_seconds", 30),
             kill_switch_sleep_seconds=t.get("kill_switch_sleep_seconds", 30),
-            emergency_halt_sleep_seconds=t.get("emergency_halt_sleep_seconds", 60)
+            emergency_halt_sleep_seconds=t.get("emergency_halt_sleep_seconds", 60),
+            config_check_interval_seconds=t.get("config_check_interval_seconds", 300)
         )
 
     @property
@@ -309,11 +422,26 @@ class Config:
 
     @property
     def risk(self) -> RiskConfig:
-        """B4 & B5: Circuit breaker risk limits."""
+        """B1, B2, B4 & B5: Risk management settings."""
         r = self._raw.get("risk", {})
         return RiskConfig(
             daily_loss_limit_pct=r.get("daily_loss_limit_pct", -3.0),
-            emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0)
+            emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0),
+            correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
+            cooling_consecutive_losses=r.get("cooling_consecutive_losses", 3),
+            cooling_period_seconds=r.get("cooling_period_seconds", 7200)
+        )
+
+    @property
+    def market_hours(self) -> MarketHoursConfig:
+        """Market hours and volatility window settings."""
+        m = self._raw.get("market_hours", {})
+        return MarketHoursConfig(
+            us_open=m.get("us_open", "09:30"),
+            us_close=m.get("us_close", "16:00"),
+            avoid_opening_minutes=m.get("avoid_opening_minutes", 30),
+            avoid_closing_minutes=m.get("avoid_closing_minutes", 30),
+            eod_close_minutes=m.get("eod_close_minutes", 15)
         )
 
     @property
@@ -401,6 +529,90 @@ class Config:
         return self._raw.get("defaults", {}).get("sector_move_threshold", 1.5)
 
     @property
+    def vix_thresholds(self) -> VixThresholdsConfig:
+        """VIX-based position sizing thresholds."""
+        v = self._raw.get("vix_thresholds", {})
+        return VixThresholdsConfig(
+            low=v.get("low", 15.0),
+            moderate=v.get("moderate", 20.0),
+            elevated=v.get("elevated", 25.0),
+            high=v.get("high", 30.0),
+            panic=v.get("panic", 35.0)
+        )
+
+    @property
+    def indicators(self) -> IndicatorsConfig:
+        """Technical indicator settings."""
+        i = self._raw.get("indicators", {})
+        return IndicatorsConfig(
+            atr_period=i.get("atr_period", 14),
+            efficiency_ratio_period=i.get("efficiency_ratio_period", 10),
+            rsi_period=i.get("rsi_period", 14),
+            sma_fast=i.get("sma_fast", 20),
+            sma_medium=i.get("sma_medium", 50),
+            sma_slow=i.get("sma_slow", 200)
+        )
+
+    @property
+    def regime(self) -> RegimeConfig:
+        """Market regime detection settings."""
+        r = self._raw.get("regime", {})
+        return RegimeConfig(
+            global_cache_minutes=r.get("global_cache_minutes", 5),
+            sector_cache_minutes=r.get("sector_cache_minutes", 10),
+            spy_data_days=r.get("spy_data_days", 250),
+            vix_fetch_period=r.get("vix_fetch_period", "5d"),
+            btc_volatility_period=r.get("btc_volatility_period", "30d"),
+            default_vix_level=r.get("default_vix_level", 20.0),
+            default_btc_volatility=r.get("default_btc_volatility", 3.0),
+            breadth_bull_threshold=r.get("breadth_bull_threshold", 60),
+            breadth_bear_threshold=r.get("breadth_bear_threshold", 40),
+            btc_volatility_extreme=r.get("btc_volatility_extreme", 6.0),
+            btc_volatility_high=r.get("btc_volatility_high", 4.0),
+            btc_volatility_normal=r.get("btc_volatility_normal", 2.0),
+            min_btc_data_rows=r.get("min_btc_data_rows", 100),
+            min_stock_data_rows=r.get("min_stock_data_rows", 200)
+        )
+
+    @property
+    def telegram(self) -> TelegramConfig:
+        """Telegram display settings."""
+        t = self._raw.get("telegram", {})
+        return TelegramConfig(
+            max_signals_display=t.get("max_signals_display", 10),
+            trend_indicator_threshold=t.get("trend_indicator_threshold", 1),
+            rate_limit_seconds=t.get("rate_limit_seconds", 2)
+        )
+
+    @property
+    def daemon(self) -> DaemonConfig:
+        """Daemon watchdog and paper trader settings."""
+        d = self._raw.get("daemon", {})
+        return DaemonConfig(
+            check_interval_seconds=d.get("check_interval_seconds", 30),
+            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 120),
+            restart_delay_seconds=d.get("restart_delay_seconds", 5),
+            cleanup_interval_seconds=d.get("cleanup_interval_seconds", 3600),
+            cleanup_threshold_hours=d.get("cleanup_threshold_hours", 24),
+            scan_interval_seconds=d.get("scan_interval_seconds", 300),
+            heartbeat_interval_seconds=d.get("heartbeat_interval_seconds", 60)
+        )
+
+    @property
+    def logging(self) -> LoggingConfig:
+        """Logging configuration."""
+        log = self._raw.get("logging", {})
+        return LoggingConfig(
+            level=log.get("level", "INFO"),
+            file=log.get("file", "logs/paper_trader_v3.log"),
+            format=log.get("format", "%(asctime)s [%(levelname)s] %(message)s"),
+            max_size_mb=log.get("max_size_mb", 5),
+            backup_count=log.get("backup_count", 3),
+            decisions_max_size_mb=log.get("decisions_max_size_mb", 10),
+            decisions_backups=log.get("decisions_backups", 3)
+        )
+
+    @property
     def data_source(self) -> DataSourceConfig:
         """Data source configuration with IBKR + Yahoo fallback."""
         ds = self._raw.get("data_source", {})
@@ -412,7 +624,7 @@ class Config:
             primary=ds.get("primary", "auto"),
             ibkr=IBKRConfig(
                 host=ibkr_cfg.get("host", "127.0.0.1"),
-                port=ibkr_cfg.get("port", 7497),
+                port=ibkr_cfg.get("port", 4002),  # Default to Gateway Paper
                 client_id=ibkr_cfg.get("client_id", 1),
                 timeout=ibkr_cfg.get("timeout", 30),
                 auto_reconnect=ibkr_cfg.get("auto_reconnect", True),

@@ -222,7 +222,9 @@ class OrderManager:
                 order.action = order_request.action
                 order.totalQuantity = order_request.quantity
                 order.orderType = "TRAIL"
-                order.trailStopPrice = order_request.trailing_amount
+                # IBKR uses auxPrice for absolute trailing amount (in dollars)
+                # Use trailingPercent for percentage-based trailing
+                order.auxPrice = order_request.trailing_amount
 
             else:
                 logger.error(f"Unsupported order type: {order_request.order_type}")
@@ -231,34 +233,51 @@ class OrderManager:
             # Configurar opciones comunes
             order.tif = order_request.time_in_force.value
             order.outsideRth = order_request.outside_rth
-            order.transmit = order_request.transmit
 
-            # Si tiene bracket orders (SL/TP), crear órdenes adicionales
-            if order_request.stop_loss or order_request.take_profit:
-                bracket_orders = self._create_bracket_orders(order_request, order)
-                for bracket_order in bracket_orders:
-                    trade = self.ib.placeOrder(order_request.contract, bracket_order)
-                    self.active_orders[trade.order.orderId] = trade
-                    logger.info(f"Bracket order placed: ID={trade.order.orderId}")
+            # IBKR Bracket Order Flow:
+            # 1. Submit parent FIRST (transmit=False) to get orderId
+            # 2. Create SL/TP with that orderId as parentId
+            # 3. Submit SL (transmit=False), TP (transmit=True triggers all)
+            has_brackets = order_request.stop_loss or order_request.take_profit
 
-            # Enviar orden principal
+            if has_brackets:
+                # Parent must NOT transmit until brackets are ready
+                order.transmit = False
+            else:
+                order.transmit = order_request.transmit
+
+            # Submit parent order FIRST to get orderId
             trade = self.ib.placeOrder(order_request.contract, order)
+            parent_order_id = trade.order.orderId
+            self.active_orders[parent_order_id] = trade
+            logger.info(f"Parent order placed: ID={parent_order_id}")
 
-            # Guardar en tracking
-            order_id = trade.order.orderId
-            self.active_orders[order_id] = trade
+            # Now create and submit bracket orders with correct parentId
+            if has_brackets:
+                bracket_orders = self._create_bracket_orders(order_request, parent_order_id)
+                for i, bracket_order in enumerate(bracket_orders):
+                    # Last bracket order triggers transmission of all orders
+                    is_last = (i == len(bracket_orders) - 1)
+                    bracket_order.transmit = is_last
+                    bracket_trade = self.ib.placeOrder(order_request.contract, bracket_order)
+                    self.active_orders[bracket_trade.order.orderId] = bracket_trade
+                    logger.info(f"Bracket order placed: ID={bracket_trade.order.orderId}, transmit={is_last}")
 
-            logger.info(f"✅ Order placed: ID={order_id}, {order_request.action} {order_request.quantity} {order_request.contract.symbol}")
+            logger.info(f"Order complete: ID={parent_order_id}, {order_request.action} {order_request.quantity} {order_request.contract.symbol}")
 
-            return order_id
+            return parent_order_id
 
         except Exception as e:
             logger.error(f"❌ Error placing order: {e}")
             return None
 
-    def _create_bracket_orders(self, order_request: OrderRequest, parent_order: Order) -> List[Order]:
+    def _create_bracket_orders(self, order_request: OrderRequest, parent_order_id: int) -> List[Order]:
         """
         Crea órdenes bracket (Stop Loss y Take Profit)
+
+        Args:
+            order_request: Order request with SL/TP prices
+            parent_order_id: The orderId of the parent order (already submitted)
 
         Returns:
             Lista de órdenes bracket
@@ -275,8 +294,8 @@ class OrderManager:
                 totalQuantity=order_request.quantity,
                 stopPrice=order_request.stop_loss
             )
-            sl_order.parentId = parent_order.orderId
-            sl_order.transmit = False
+            sl_order.parentId = parent_order_id
+            sl_order.transmit = False  # Will be set by caller
             bracket_orders.append(sl_order)
 
         # Take Profit
@@ -286,7 +305,7 @@ class OrderManager:
                 totalQuantity=order_request.quantity,
                 lmtPrice=order_request.take_profit
             )
-            tp_order.parentId = parent_order.orderId
+            tp_order.parentId = parent_order_id
             tp_order.transmit = True  # Última orden transmite todas
             bracket_orders.append(tp_order)
 

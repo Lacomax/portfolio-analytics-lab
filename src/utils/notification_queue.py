@@ -194,6 +194,14 @@ def add_cooling_notification(
     })
 
 
+def add_cooling_expired_notification(portfolio: str) -> bool:
+    """Helper to add a cooling period expired notification (B2 filter deactivated)."""
+    return add_notification({
+        'type': 'COOLING_EXPIRED',
+        'portfolio': portfolio.upper(),
+    })
+
+
 def format_notification_message(notif: Dict) -> str:
     """
     Format a notification for Telegram display.
@@ -296,6 +304,12 @@ def format_notification_message(notif: Dict) -> str:
             f"<b>COOLING</b> | {portfolio}\n"
             f"{consecutive_losses} perdidas consecutivas\n"
             f"Pausado hasta {time_str}"
+        )
+
+    elif notif_type == 'COOLING_EXPIRED':
+        return (
+            f"<b>COOLING EXPIRED</b> | {portfolio}\n"
+            f"Puede operar de nuevo"
         )
 
     else:

@@ -26,8 +26,8 @@ import logging
 
 # Load config for volatility windows
 try:
-    from src.config import load_config
-    _cfg = load_config()
+    from src.config import get_config
+    _cfg = get_config()
     OPENING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_opening_minutes
     CLOSING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_closing_minutes
 except Exception:

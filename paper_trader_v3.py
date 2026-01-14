@@ -53,7 +53,7 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
-from src.utils.notification_queue import add_entry_notification, add_exit_notification, add_cooling_notification
+from src.utils.notification_queue import add_entry_notification, add_exit_notification, add_cooling_notification, add_cooling_expired_notification
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 
 # Ensure logs directory exists
@@ -67,11 +67,23 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Rotating file handler (5MB max, 3 backups) - add to ROOT logger so all modules log here
+# Rotating file handler - add to ROOT logger so all modules log here
+# Config is loaded below, use defaults here (will be overridden if config loads successfully)
+_log_file = 'logs/paper_trader_v3.log'
+_log_max_bytes = 5 * 1024 * 1024  # 5MB default
+_log_backup_count = 3
+try:
+    from src.config import get_config as _get_log_config
+    _log_cfg = _get_log_config()
+    _log_file = _log_cfg.logging.file
+    _log_max_bytes = _log_cfg.logging.max_size_mb * 1024 * 1024
+    _log_backup_count = _log_cfg.logging.backup_count
+except Exception:
+    pass  # Use defaults if config fails to load
 file_handler = RotatingFileHandler(
-    'logs/paper_trader_v3.log',
-    maxBytes=5*1024*1024,  # 5MB
-    backupCount=3,
+    _log_file,
+    maxBytes=_log_max_bytes,
+    backupCount=_log_backup_count,
     encoding='utf-8'
 )
 file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
@@ -99,11 +111,16 @@ _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
 MIN_EFFICIENCY_RATIO = _cfg.min_efficiency_ratio  # Perry Kaufman ER - skip choppy markets
 
-# SMART portfolio settings (A1-A5)
-SMART_PARTIAL_EXIT_PCT = _cfg._raw.get('smart', {}).get('partial_exit_pct', 1.5)
-SMART_MOMENTUM_BARS = _cfg._raw.get('smart', {}).get('momentum_bars', 3)
-SMART_VOLUME_MULTIPLIER = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.5)
-SMART_MAX_HOLD_HOURS = _cfg._raw.get('smart', {}).get('max_hold_hours', 48)
+# SMART portfolio settings (A1-A5) - defaults match config.yaml
+_smart_cfg = _cfg._raw.get('smart', {})
+SMART_PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 2.5)
+SMART_MOMENTUM_BARS = _smart_cfg.get('momentum_bars', 2)
+SMART_VOLUME_MULTIPLIER = _smart_cfg.get('volume_multiplier', 1.3)
+SMART_MAX_HOLD_HOURS = _smart_cfg.get('max_hold_hours', 48)
+# A5: Score-based sizing thresholds
+SMART_SCORE_EXCELLENT = _smart_cfg.get('score_size_excellent', 80)
+SMART_SCORE_GOOD = _smart_cfg.get('score_size_good', 60)
+SMART_SCORE_FAIR = _smart_cfg.get('score_size_fair', 40)
 
 # CARVER portfolio settings (Volatility Targeting + Kelly + Transitions)
 _carver_cfg = _cfg._raw.get('carver', {})
@@ -117,6 +134,7 @@ CARVER_BULL_EARLY_MULT = _carver_cfg.get('bull_early_multiplier', 1.0)
 CARVER_BULL_ESTABLISHED_MULT = _carver_cfg.get('bull_established_multiplier', 1.0)
 CARVER_BULL_LATE_MULT = _carver_cfg.get('bull_late_multiplier', 0.5)
 CARVER_BEAR_EARLY_MULT = _carver_cfg.get('bear_early_multiplier', 1.0)
+CARVER_BEAR_ESTABLISHED_MULT = _carver_cfg.get('bear_established_multiplier', 1.0)
 CARVER_BEAR_LATE_MULT = _carver_cfg.get('bear_late_multiplier', 0.5)
 CARVER_SIDEWAYS_MULT = _carver_cfg.get('sideways_multiplier', 0.7)
 
@@ -148,6 +166,27 @@ STATE_FILE = _cfg.paths.state_file
 KILL_SWITCH_FILE = _cfg.paths.kill_switch_file
 DECISIONS_FILE = _cfg.paths.decisions_file
 PRICE_CACHE_TTL = _cfg.timing.price_cache_seconds
+
+# Timing settings from config
+_timing_cfg = _cfg._raw.get('timing', {})
+FILE_LOCK_TIMEOUT = _timing_cfg.get('file_lock_timeout', 10)
+THREAD_TIMEOUT = _timing_cfg.get('thread_timeout', 10)
+CORRELATION_CACHE_TTL = _timing_cfg.get('correlation_cache_seconds', 300)
+
+# Indicator settings from config
+_indicators_cfg = _cfg._raw.get('indicators', {})
+VOLUME_AVG_BARS = _indicators_cfg.get('volume_avg_bars', 21)
+MIN_TREND_BARS = _indicators_cfg.get('min_trend_bars', 50)
+
+# VIX position multipliers from config
+_vix_cfg = _cfg._raw.get('vix_thresholds', {})
+VIX_ELEVATED_POSITION_MULT = _vix_cfg.get('elevated_position_mult', 0.50)
+VIX_HIGH_POSITION_MULT = _vix_cfg.get('high_position_mult', 0.25)
+
+# B1: Correlation filter settings from config
+_risk_cfg = _cfg._raw.get('risk', {})
+MIN_CORRELATION_DATA_POINTS = _risk_cfg.get('min_correlation_data_points', 20)
+MIN_CORRELATION_COMBINED = _risk_cfg.get('min_correlation_combined', 10)
 
 # B4 & B5: Circuit breaker risk limits
 DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct  # -3.0% default
@@ -396,6 +435,8 @@ class Portfolio:
 
         return {
             'name': self.name,
+            # FIX: Persist initial_capital so telegram_daemon can read correct value
+            'initial_capital': self.initial_capital,
             'equity': equity,
             'cash': self.cash,
             'total_pnl': total_pnl,
@@ -430,6 +471,15 @@ class Portfolio:
                     'at_breakeven': p.at_breakeven,
                     'signal_quality': p.signal_quality,
                     'signal_score': p.signal_score,
+                    # FIX: Add missing Position fields for persistence across restarts
+                    'atr': p.atr,
+                    'highest_price': p.highest_price,
+                    'lowest_price': p.lowest_price,
+                    'partial_exit_done': p.partial_exit_done,
+                    'entry_volume_ratio': p.entry_volume_ratio,
+                    'original_shares': p.original_shares,
+                    'mae': p.mae,
+                    'mfe': p.mfe,
                 }
                 for p in self.positions.values()
             ],
@@ -449,6 +499,9 @@ class Portfolio:
                     'signal_score': t.signal_score,
                     'entry_commission': t.entry_commission,
                     'exit_commission': t.exit_commission,
+                    # FIX: Persist MAE/MFE for post-trade analysis (Ralph Vince metrics)
+                    'mae': t.mae,
+                    'mfe': t.mfe,
                 }
                 for t in self.trades[-50:]  # Last 50 trades
             ],
@@ -533,14 +586,18 @@ class PaperTraderV3:
 
     def _load_state(self):
         """Load state from JSON file with validation and file locking."""
-        if not STATE_FILE.exists():
+        try:
+            if not STATE_FILE.exists():
+                return
+        except (PermissionError, OSError) as e:
+            logger.error(f"Cannot check state file existence: {e}")
             return
 
         try:
             # Use file locking if available (same as save_state)
             lock_file = STATE_FILE.with_suffix('.json.lock')
             from contextlib import nullcontext
-            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+            lock = filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
 
             with lock:
                 with open(STATE_FILE, encoding='utf-8') as f:
@@ -665,6 +722,15 @@ class PaperTraderV3:
                     current_price=float(p.get('current_price', p['entry_price'])),
                     signal_quality=str(p.get('signal_quality', '')),
                     signal_score=float(p.get('signal_score', 0)),
+                    # FIX: Restore additional Position fields from state
+                    atr=float(p.get('atr', 0)),
+                    highest_price=float(p.get('highest_price', p['entry_price'])),
+                    lowest_price=float(p.get('lowest_price', p['entry_price'])),
+                    partial_exit_done=bool(p.get('partial_exit_done', False)),
+                    entry_volume_ratio=float(p.get('entry_volume_ratio', 1.0)),
+                    original_shares=float(p.get('original_shares', p['shares'])),
+                    mae=float(p.get('mae', 0)),
+                    mfe=float(p.get('mfe', 0)),
                 )
                 pos.trailing_stop = float(p.get('trailing_stop') or pos.stop_loss)
                 pos.at_breakeven = bool(p.get('at_breakeven', False))
@@ -717,6 +783,9 @@ class PaperTraderV3:
                     exit_commission=float(t.get('exit_commission', 0)),
                     signal_quality=str(t.get('signal_quality', '')),
                     signal_score=float(t.get('signal_score', 0)),
+                    # FIX: Load MAE/MFE if available (backward compatible with existing data)
+                    mae=float(t.get('mae', 0)),
+                    mfe=float(t.get('mfe', 0)),
                 )
                 portfolio.trades.append(trade)
             except (ValueError, TypeError, KeyError) as e:
@@ -857,7 +926,7 @@ class PaperTraderV3:
 
             # Use contextlib.nullcontext as fallback when filelock unavailable
             from contextlib import nullcontext
-            lock = filelock.FileLock(lock_file, timeout=10) if FILE_LOCK_AVAILABLE else nullcontext()
+            lock = filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
 
             with lock:
                 # Create timestamped backup of existing state (keep last 3)
@@ -910,6 +979,30 @@ class PaperTraderV3:
                 score = s.get('score', 0)
                 quality = s.get('entry_quality', '')
                 direction = s.get('direction', 'LONG' if score > 0 else 'SHORT')
+
+                # Calculate momentum and volume metrics for display
+                momentum_ok = None  # None = no data
+                volume_mult = None
+                try:
+                    timeframe = self._get_timeframe(symbol)
+                    df = self._data_fetcher.fetch(symbol, interval=timeframe, period='5d')
+                    if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
+                        # A2: Momentum - N consecutive bars in direction
+                        closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+                        is_long = direction in ['LONG', 'STRONG_LONG']
+                        if is_long:
+                            momentum_ok = all(closes[i] > closes[i-1] for i in range(1, len(closes)))
+                        else:
+                            momentum_ok = all(closes[i] < closes[i-1] for i in range(1, len(closes)))
+
+                    if df is not None and len(df) >= 21:
+                        # A3: Volume ratio - current vs 20-bar average
+                        avg_volume = df['volume'].iloc[-VOLUME_AVG_BARS:-1].mean()
+                        current_volume = df['volume'].iloc[-1]
+                        if avg_volume > 0:
+                            volume_mult = current_volume / avg_volume
+                except Exception as e:
+                    logger.debug(f"Error calculating momentum/volume for {symbol}: {e}")
 
                 # Check entry criteria (explicit bool() to avoid numpy bool issues)
                 agg_ok = bool(quality == 'EXCELLENT' and abs(score) > AGGRESSIVE_MIN_SCORE)
@@ -976,6 +1069,8 @@ class PaperTraderV3:
                     'carver_ok': carver_ok,
                     'regime_ok': regime_ok,
                     'correlation_with': correlation_with,
+                    'momentum_ok': momentum_ok,  # A2: True if N consecutive bars in direction
+                    'volume_mult': volume_mult,  # A3: Current volume / 20-bar average
                 })
 
             data = {
@@ -1055,6 +1150,9 @@ class PaperTraderV3:
             df = self._data_fetcher.fetch(symbol, interval=interval, period=period)
             if df is None or df.empty:
                 return None
+            # Handle MultiIndex columns (from yfinance with multiple tickers)
+            if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+                df.columns = df.columns.get_level_values(0)
             # Ensure columns are lowercase
             df.columns = [c.lower() for c in df.columns]
             return df
@@ -1066,8 +1164,10 @@ class PaperTraderV3:
             logger.debug(f"Error fetching {symbol}: {type(e).__name__}: {e}")
         return None
 
-    def _calculate_atr(self, df: pd.DataFrame, period: int = 14) -> float:
-        """Calculate ATR."""
+    def _calculate_atr(self, df: pd.DataFrame, period: int = None) -> float:
+        """Calculate ATR. Uses config default period if not specified."""
+        if period is None:
+            period = _cfg.indicators.atr_period
         if len(df) < period:
             return 0.0
         high = df['high']
@@ -1082,9 +1182,10 @@ class PaperTraderV3:
             return 0.0
         return float(atr_value)
 
-    def _calculate_efficiency_ratio(self, df: pd.DataFrame, period: int = 10) -> float:
+    def _calculate_efficiency_ratio(self, df: pd.DataFrame, period: int = None) -> float:
         """Calculate Efficiency Ratio (Perry Kaufman).
 
+        Uses config default period if not specified.
         ER measures how efficiently price moves in one direction.
         ER = |Total Change| / Sum(|Daily Changes|)
 
@@ -1095,11 +1196,13 @@ class PaperTraderV3:
 
         Args:
             df: DataFrame with 'close' column
-            period: Lookback period (default 10 bars)
+            period: Lookback period (uses config default if not specified)
 
         Returns:
             Efficiency Ratio between 0 and 1
         """
+        if period is None:
+            period = _cfg.indicators.efficiency_ratio_period
         if len(df) < period + 1:
             return 0.5  # Default to neutral if insufficient data
 
@@ -1186,14 +1289,21 @@ class PaperTraderV3:
         exit_cost = self._calculate_commission(shares, entry_price, symbol)  # Approximate
         total_cost = entry_cost + exit_cost
 
+        # FIX: Guard against division by zero (should never happen with valid input)
+        if position_value <= 0:
+            logger.warning(f"Invalid position_value {position_value} for {symbol}, using default breakeven")
+            return BREAKEVEN_PCT
+
         # Minimum profit needed to cover costs
         min_profit_pct = (total_cost / position_value) * 100
 
-        # Add a small buffer (20%) for safety
-        dynamic_breakeven = min_profit_pct * 1.2
+        # Add a small buffer for safety (configurable)
+        buffer_mult = _cfg.exit.breakeven_buffer_multiplier
+        dynamic_breakeven = min_profit_pct * buffer_mult
 
-        # Floor at static breakeven, ceiling at 2% (don't wait too long)
-        return max(BREAKEVEN_PCT, min(dynamic_breakeven, 2.0))
+        # Floor at static breakeven, ceiling at configured max
+        ceiling_pct = _cfg.exit.breakeven_ceiling_pct
+        return max(BREAKEVEN_PCT, min(dynamic_breakeven, ceiling_pct))
 
     # =========================================================================
     # SYMBOL CLASSIFICATION
@@ -1253,42 +1363,83 @@ class PaperTraderV3:
     # RISK MANAGEMENT (B1, B2, B3)
     # =========================================================================
 
+    # Class-level correlation cache with TTL (5 minutes)
+    _correlation_cache: Dict[str, Tuple[pd.Series, float]] = {}
+    _CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL  # from config
+
+    def _get_cached_price_data(self, symbol: str) -> Optional[pd.Series]:
+        """
+        Get price data from cache or fetch if expired/missing.
+        Uses threading with timeout to prevent blocking.
+        """
+        now = time.time()
+        if symbol in self._correlation_cache:
+            data, timestamp = self._correlation_cache[symbol]
+            if now - timestamp < self._CORRELATION_CACHE_TTL:
+                return data
+
+        # Fetch with timeout using threading
+        import concurrent.futures
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(
+                    yf.download, symbol, period='1mo', progress=False
+                )
+                df = future.result(timeout=THREAD_TIMEOUT)
+                if df is not None and 'Close' in df.columns:
+                    data = df['Close']
+                    self._correlation_cache[symbol] = (data, now)
+                    return data
+        except concurrent.futures.TimeoutError:
+            logger.warning(f"Timeout fetching correlation data for {symbol}")
+        except Exception as e:
+            logger.debug(f"Error fetching correlation data for {symbol}: {e}")
+        return None
+
     def _check_correlation(self, symbol: str, portfolio: Portfolio) -> Tuple[bool, str]:
         """
         B1: Correlation Filter.
         Check if new symbol has high correlation with any existing position.
         Uses dynamic threshold:
         - Crypto vs Crypto: 0.90 (from config, default 0.90)
-        - Other assets: 0.70
+        - Other assets: 0.70 (from config)
         Returns (True, "OK") if OK to trade, (False, reason) if should skip.
+
+        Uses cached price data with TTL to avoid blocking API calls.
         """
         if not portfolio.positions:
             return True, "OK"
 
-        # Get correlation thresholds
-        default_threshold = 0.70
+        # Get correlation thresholds from config
+        default_threshold = _cfg.risk.correlation_threshold_stock
         crypto_threshold = _cfg._raw.get('crypto', {}).get('correlation_threshold', 0.90)
 
         try:
-            # Get 20 days of price data for the new symbol
-            new_data = yf.download(symbol, period='1mo', progress=False)['Close']
-            if len(new_data) < 20:
+            # Get cached price data for the new symbol
+            new_data = self._get_cached_price_data(symbol)
+            if new_data is None or len(new_data) < MIN_CORRELATION_DATA_POINTS:
                 return True, "OK"  # Not enough data, allow trade
 
             new_is_crypto = self._is_crypto(symbol)
 
             for existing_symbol in portfolio.positions:
                 try:
-                    existing_data = yf.download(existing_symbol, period='1mo', progress=False)['Close']
-                    if len(existing_data) < 20:
+                    # Get cached price data for existing position
+                    existing_data = self._get_cached_price_data(existing_symbol)
+                    if existing_data is None or len(existing_data) < MIN_CORRELATION_DATA_POINTS:
                         continue
 
                     # Align and calculate correlation
                     combined = pd.concat([new_data, existing_data], axis=1).dropna()
-                    if len(combined) < 10:
+                    if len(combined) < MIN_CORRELATION_COMBINED:
                         continue
 
                     corr = combined.iloc[:, 0].corr(combined.iloc[:, 1])
+
+                    # Handle NaN correlation result
+                    if pd.isna(corr):
+                        logger.debug(f"NaN correlation between {symbol} and {existing_symbol}")
+                        continue
 
                     # Use dynamic threshold: higher for crypto vs crypto
                     existing_is_crypto = self._is_crypto(existing_symbol)
@@ -1317,11 +1468,19 @@ class PaperTraderV3:
         Return (True, "OK") if OK to trade (not in cooling period).
         Return (False, reason) if portfolio is in cooling period.
         """
-        if portfolio.cooling_until and datetime.now() < portfolio.cooling_until:
-            remaining = (portfolio.cooling_until - datetime.now()).total_seconds() / 60
-            reason = f"Cooling period ({remaining:.0f}min remaining)"
-            logger.info(f"Portfolio {portfolio.name} in cooling period until {portfolio.cooling_until}")
-            return False, reason
+        if portfolio.cooling_until:
+            if datetime.now() < portfolio.cooling_until:
+                # Still in cooling period
+                remaining = (portfolio.cooling_until - datetime.now()).total_seconds() / 60
+                reason = f"Cooling period ({remaining:.0f}min remaining)"
+                logger.info(f"Portfolio {portfolio.name} in cooling period until {portfolio.cooling_until}")
+                return False, reason
+            else:
+                # Cooling period just expired - notify and clear
+                logger.info(f"[{portfolio.name.upper()}] Cooling period expired - can trade again")
+                add_cooling_expired_notification(portfolio.name)
+                portfolio.cooling_until = None
+                # Note: consecutive_losses stays until a win resets it
         return True, "OK"
 
     def _update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
@@ -1355,10 +1514,17 @@ class PaperTraderV3:
         - VIX > 30: reduce to 25%
         - VIX > 25: reduce to 50%
         - Otherwise: 100%
+
+        Uses threading with timeout to prevent blocking.
         """
+        import concurrent.futures
         try:
-            vix_data = yf.download('^VIX', period='1d', progress=False)
-            if vix_data.empty:
+            # Fetch VIX with timeout to prevent blocking main loop
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(yf.download, '^VIX', period='1d', progress=False)
+                vix_data = future.result(timeout=THREAD_TIMEOUT)
+
+            if vix_data is None or vix_data.empty:
                 return 1.0
 
             # Handle MultiIndex columns
@@ -1373,13 +1539,16 @@ class PaperTraderV3:
 
             vix_cfg = _cfg.vix_thresholds
             if vix > vix_cfg.high:
-                logger.info(f"VIX={vix:.1f} > {vix_cfg.high} - Reducing position to 25%")
-                return 0.25
+                logger.info(f"VIX={vix:.1f} > {vix_cfg.high} - Reducing position to {VIX_HIGH_POSITION_MULT*100:.0f}%")
+                return VIX_HIGH_POSITION_MULT
             elif vix > vix_cfg.elevated:
-                logger.info(f"VIX={vix:.1f} > {vix_cfg.elevated} - Reducing position to 50%")
-                return 0.50
+                logger.info(f"VIX={vix:.1f} > {vix_cfg.elevated} - Reducing position to {VIX_ELEVATED_POSITION_MULT*100:.0f}%")
+                return VIX_ELEVATED_POSITION_MULT
             return 1.0
 
+        except concurrent.futures.TimeoutError:
+            logger.warning("Timeout fetching VIX, using default position size")
+            return 1.0
         except Exception as e:
             logger.debug(f"Error fetching VIX: {e}")
             return 1.0  # On error, use full position size
@@ -1636,7 +1805,7 @@ class PaperTraderV3:
 
             # A3: Volume filter - need DataFrame
             if df is not None and len(df) >= 21:
-                avg_volume = df['volume'].iloc[-21:-1].mean()
+                avg_volume = df['volume'].iloc[-VOLUME_AVG_BARS:-1].mean()
                 current_volume = df['volume'].iloc[-1]
                 volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
 
@@ -1782,7 +1951,7 @@ class PaperTraderV3:
 
         # A3: Volume filter - need DataFrame
         if df is not None and len(df) >= 21:
-            avg_volume = df['volume'].iloc[-21:-1].mean()
+            avg_volume = df['volume'].iloc[-VOLUME_AVG_BARS:-1].mean()
             current_volume = df['volume'].iloc[-1]
             volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
 
@@ -1797,19 +1966,19 @@ class PaperTraderV3:
     def _calculate_smart_position_size(self, signal: Dict, base_size: float) -> float:
         """
         A5: Dynamic position sizing based on signal score.
-        Higher scores get larger positions.
-        - Score >= 80: 100% of base size
-        - Score >= 60: 75% of base size
-        - Score >= 40: 50% of base size
-        - Score < 40: 25% of base size
+        Higher scores get larger positions. Thresholds from config.yaml.
+        - Score >= SMART_SCORE_EXCELLENT: 100% of base size
+        - Score >= SMART_SCORE_GOOD: 75% of base size
+        - Score >= SMART_SCORE_FAIR: 50% of base size
+        - Score < SMART_SCORE_FAIR: 25% of base size
         """
         score = abs(signal.get('score', 0))
 
-        if score >= 80:
+        if score >= SMART_SCORE_EXCELLENT:
             multiplier = 1.0
-        elif score >= 60:
+        elif score >= SMART_SCORE_GOOD:
             multiplier = 0.75
-        elif score >= 40:
+        elif score >= SMART_SCORE_FAIR:
             multiplier = 0.5
         else:
             multiplier = 0.25
@@ -1960,6 +2129,11 @@ class PaperTraderV3:
 
         # Kelly formula: f* = (p*b - q) / b
         b = avg_win / avg_loss
+
+        # FIX: Guard against division by zero when avg_win == 0 (all wins were breakeven)
+        if b <= 0:
+            return CARVER_KELLY_DEFAULT
+
         q = 1 - win_rate
         kelly = (win_rate * b - q) / b
 
@@ -1989,7 +2163,7 @@ class PaperTraderV3:
         if base_regime == 'SIDEWAYS':
             return 'SIDEWAYS'
 
-        if df is None or len(df) < 50:
+        if df is None or len(df) < MIN_TREND_BARS:
             return f"{base_regime}_ESTABLISHED"
 
         try:
@@ -2025,17 +2199,25 @@ class PaperTraderV3:
             else:
                 days_since_cross = 50  # No recent cross
 
+            # Get thresholds from config
+            carver_cfg = _cfg._raw.get('carver', {})
+            early_days = carver_cfg.get('early_transition_days', 5)
+            late_bull_rsi = carver_cfg.get('late_bull_rsi', 70)
+            late_bear_rsi = carver_cfg.get('late_bear_rsi', 30)
+            late_bull_ext = carver_cfg.get('late_bull_sma_extension', 1.05)
+            late_bear_ext = carver_cfg.get('late_bear_sma_extension', 0.95)
+
             if base_regime == 'BULL':
-                if days_since_cross < 5:
+                if days_since_cross < early_days:
                     return 'BULL_EARLY'
-                elif current_rsi > 70 or (close > sma20 * 1.05):
+                elif current_rsi > late_bull_rsi or (close > sma20 * late_bull_ext):
                     return 'BULL_LATE'
                 else:
                     return 'BULL_ESTABLISHED'
             else:  # BEAR
-                if days_since_cross < 5:
+                if days_since_cross < early_days:
                     return 'BEAR_EARLY'
-                elif current_rsi < 30 or (close < sma20 * 0.95):
+                elif current_rsi < late_bear_rsi or (close < sma20 * late_bear_ext):
                     return 'BEAR_LATE'
                 else:
                     return 'BEAR_ESTABLISHED'
@@ -2055,7 +2237,7 @@ class PaperTraderV3:
             'BULL_ESTABLISHED': CARVER_BULL_ESTABLISHED_MULT,
             'BULL_LATE': CARVER_BULL_LATE_MULT,
             'BEAR_EARLY': CARVER_BEAR_EARLY_MULT,
-            'BEAR_ESTABLISHED': CARVER_BULL_ESTABLISHED_MULT,  # Same as bull established
+            'BEAR_ESTABLISHED': CARVER_BEAR_ESTABLISHED_MULT,  # Full size for shorts
             'BEAR_LATE': CARVER_BEAR_LATE_MULT,
             'SIDEWAYS': CARVER_SIDEWAYS_MULT,
         }
@@ -2120,10 +2302,18 @@ class PaperTraderV3:
             original_shares=shares,
         )
 
-        # Deduct from cash
-        portfolio.cash -= total_cost
-        portfolio.total_commissions += commission
-        portfolio.positions[symbol] = position
+        # ATOMIC: Add position to dict first, then deduct cash
+        # If position assignment fails, we don't lose cash
+        try:
+            portfolio.positions[symbol] = position
+            portfolio.cash -= total_cost
+            portfolio.total_commissions += commission
+        except Exception as e:
+            # Rollback: remove position if cash deduction fails
+            if symbol in portfolio.positions:
+                del portfolio.positions[symbol]
+            logger.error(f"Error creating position for {symbol}: {e}")
+            return None
 
         return position
 
@@ -2265,7 +2455,8 @@ class PaperTraderV3:
 
         # Check for EOD close (avoid overnight positions for non-crypto) - CONSERVATIVE only
         if use_calendar:
-            should_close_eod, eod_reason = self.calendar.should_close_for_eod(position.symbol, minutes_before_close=15)
+            eod_minutes = _cfg.market_hours.eod_close_minutes
+            should_close_eod, eod_reason = self.calendar.should_close_for_eod(position.symbol, minutes_before_close=eod_minutes)
             if should_close_eod:
                 return (f"EOD_CLOSE ({eod_reason})", price)
 
@@ -2307,7 +2498,9 @@ class PaperTraderV3:
                 position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
             else:
                 breakeven_price = position.entry_price - commission_per_share
-                position.trailing_stop = min(position.trailing_stop or float('inf'), breakeven_price)
+                # For shorts, use entry_price as fallback if no trailing_stop yet
+                current_stop = position.trailing_stop if position.trailing_stop else position.entry_price
+                position.trailing_stop = min(current_stop, breakeven_price)
             position.at_breakeven = True
 
         # ATR-based trailing stop
@@ -2349,13 +2542,18 @@ class PaperTraderV3:
         Returns exit reason if should close, None otherwise.
         Handles partial exits internally.
         """
+        # Get config values for SMART thresholds
+        smart_cfg = _cfg._raw.get('smart', {})
+        min_partial_shares = smart_cfg.get('min_partial_exit_shares', 0.01)
+        time_exit_min_profit = smart_cfg.get('time_exit_min_profit_pct', 1.0)
+
         # A1: Partial Profit Taking at +1.5%
         if not position.partial_exit_done:
             pnl_pct = position.get_pnl_pct(current_price)
             if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
                 # Close 50% of position
                 shares_to_close = position.shares / 2
-                if shares_to_close > 0.01:  # Minimum shares threshold
+                if shares_to_close > min_partial_shares:
                     trade = self._partial_exit_position(self.smart, symbol, shares_to_close, "PARTIAL_PROFIT")
                     if trade:
                         position.partial_exit_done = True
@@ -2373,7 +2571,7 @@ class PaperTraderV3:
         hold_hours = hold_time.total_seconds() / 3600
         if hold_hours > SMART_MAX_HOLD_HOURS:
             pnl_pct = position.get_pnl_pct(current_price)
-            if pnl_pct < 1.0:  # Not profitable enough to hold longer
+            if pnl_pct < time_exit_min_profit:  # Not profitable enough to hold longer
                 return "TIME_EXIT"
 
         return None
@@ -2392,13 +2590,18 @@ class PaperTraderV3:
         if not is_crypto:
             return None  # Stocks use standard CARVER trailing stops
 
+        # Get config values for SMART thresholds (reused for HYBRID crypto)
+        smart_cfg = _cfg._raw.get('smart', {})
+        min_partial_shares = smart_cfg.get('min_partial_exit_shares', 0.01)
+        time_exit_min_profit = smart_cfg.get('time_exit_min_profit_pct', 1.0)
+
         # A1: Partial Profit Taking at +1.5%
         if not position.partial_exit_done:
             pnl_pct = position.get_pnl_pct(current_price)
             if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
                 # Close 50% of position
                 shares_to_close = position.shares / 2
-                if shares_to_close > 0.01:  # Minimum shares threshold
+                if shares_to_close > min_partial_shares:
                     trade = self._partial_exit_position(self.hybrid, symbol, shares_to_close, "PARTIAL_PROFIT")
                     if trade:
                         position.partial_exit_done = True
@@ -2416,7 +2619,7 @@ class PaperTraderV3:
         hold_hours = hold_time.total_seconds() / 3600
         if hold_hours > SMART_MAX_HOLD_HOURS:
             pnl_pct = position.get_pnl_pct(current_price)
-            if pnl_pct < 1.0:  # Not profitable enough to hold longer
+            if pnl_pct < time_exit_min_profit:  # Not profitable enough to hold longer
                 return "TIME_EXIT"
 
         return None
@@ -2456,7 +2659,7 @@ class PaperTraderV3:
                         continue  # Skip symbols with closed markets
                 try:
                     df = self._fetch_data(symbol, period=period, interval=timeframe)
-                    if df is None or len(df) < 50:
+                    if df is None or len(df) < MIN_TREND_BARS:
                         continue
 
                     signal = self.strategy.generate_signal(df, symbol)
@@ -2618,7 +2821,8 @@ class PaperTraderV3:
             df = sig.get('df')  # May have been stored during scanning
             if df is None:
                 timeframe = sig.get('timeframe', '5m')
-                period = "60d" if timeframe == '4h' else "5d"
+                # FIX: Include '1h' timeframe for proper data period (Asian symbols use 1h)
+                period = "60d" if timeframe in ['4h', '1h'] else "5d"
                 df = self._fetch_data(symbol, period=period, interval=timeframe)
 
             # Try HYBRID entry (CARVER for stocks, SMART for crypto)
@@ -2882,7 +3086,13 @@ class PaperTraderV3:
                             entry_price=trade.entry_price, exit_price=trade.exit_price)
 
     def _check_sector_movements(self):
-        """Check for sector movements and exit early if needed."""
+        """Check for sector movements and exit early if needed.
+
+        Uses HybridFetcher for consistent timeout handling.
+        """
+        # Config: sector exit min profit (default 2.0%)
+        sector_exit_min_profit = _cfg._raw.get('defaults', {}).get('sector_exit_min_profit_pct', 2.0)
+
         for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
@@ -2894,13 +3104,17 @@ class PaperTraderV3:
                 correlation = sector_info['correlation']
 
                 try:
-                    ticker = yf.Ticker(underlying)
-                    hist = ticker.history(period='1d', interval='5m')
-                    if hist.empty:
+                    # Use HybridFetcher instead of direct yf.Ticker for consistent timeout
+                    hist = self._data_fetcher.fetch(underlying, interval='5m', period='1d')
+                    if hist is None or hist.empty:
                         continue
 
-                    open_price = float(hist['Open'].iloc[0])
-                    current_price = float(hist['Close'].iloc[-1])
+                    # Handle column names (lowercase from HybridFetcher)
+                    open_col = 'open' if 'open' in hist.columns else 'Open'
+                    close_col = 'close' if 'close' in hist.columns else 'Close'
+
+                    open_price = float(hist[open_col].iloc[0])
+                    current_price = float(hist[close_col].iloc[-1])
 
                     # Validate prices before division
                     if open_price <= 0:
@@ -2921,7 +3135,7 @@ class PaperTraderV3:
 
                     if move_against:
                         pnl_pct = position.get_pnl_pct(position.current_price)
-                        if pnl_pct < 2.0:
+                        if pnl_pct < sector_exit_min_profit:
                             trade = self._exit_position(portfolio, symbol, f"SECTOR_MOVE:{underlying}")
                             if trade:
                                 # B2: Update cooling period based on trade result
@@ -2973,6 +3187,11 @@ class PaperTraderV3:
 
     def run(self, interval: int = 300):
         """Main trading loop with graceful shutdown handling."""
+        # Global declarations for config hot-reload
+        global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
+        global MAX_POSITION_PCT, BREAKEVEN_PCT, ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO, ATR_TRAIL_LEVERAGED
+        global DAILY_LOSS_LIMIT_PCT, EMERGENCY_DRAWDOWN_PCT
+
         # Shutdown flag for graceful termination
         self._shutdown_requested = False
 
@@ -3014,7 +3233,7 @@ class PaperTraderV3:
 
         # F2: Initialize config watcher for hot-reload
         config_watcher = ConfigWatcher()
-        CONFIG_CHECK_INTERVAL = 300  # Check every 5 minutes
+        CONFIG_CHECK_INTERVAL = _cfg.timing.config_check_interval_seconds  # From config.yaml
 
         try:
             while not self._shutdown_requested:
@@ -3038,10 +3257,7 @@ class PaperTraderV3:
                 if time.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
                     if config_watcher.check_and_reload():
                         logger.info("Config reloaded - new settings active")
-                        # Update module-level config references
-                        global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
-                        global MAX_POSITION_PCT, BREAKEVEN_PCT, ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO, ATR_TRAIL_LEVERAGED
-                        global DAILY_LOSS_LIMIT_PCT, EMERGENCY_DRAWDOWN_PCT
+                        # Update module-level config references (globals declared at function start)
                         _cfg = get_config(reload=True)
                         MAX_POSITIONS = _cfg.positions.max_total
                         MAX_STOCK_POSITIONS = _cfg.positions.max_stocks
@@ -3069,13 +3285,15 @@ class PaperTraderV3:
                     write_heartbeat("running", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
                     last_heartbeat = time.time()
 
-                # Periodic cleanup (every hour)
-                if time.time() - last_cleanup >= 3600:
+                # Periodic cleanup (configurable interval)
+                cleanup_interval = _cfg.daemon.cleanup_interval_seconds
+                if time.time() - last_cleanup >= cleanup_interval:
                     self._cleanup_old_data()
                     last_cleanup = time.time()
 
-                # Hourly log
-                if cycle_count % 12 == 0:
+                # Hourly log (calculate cycles based on interval)
+                hourly_cycles = max(1, 3600 // interval)  # 3600s = 1 hour
+                if cycle_count % hourly_cycles == 0:
                     agg_eq = self.aggressive.get_equity()
                     con_eq = self.conservative.get_equity()
                     hyb_eq = self.hybrid.get_equity()
@@ -3103,12 +3321,13 @@ class PaperTraderV3:
     def _cleanup_old_data(self) -> None:
         """Clean up old data to prevent memory leaks."""
         now = datetime.now()
-        cleanup_threshold = timedelta(hours=24)
+        cleanup_hours = _cfg.daemon.cleanup_threshold_hours
+        cleanup_threshold = timedelta(hours=cleanup_hours)
 
         # BUG FIX: Accumulate total_cleaned across ALL portfolios
         total_cleaned = 0
 
-        # Clean up recently_closed entries older than 24 hours
+        # Clean up recently_closed entries older than configured hours
         for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
@@ -3141,11 +3360,12 @@ class TelegramNotifier:
         try:
             import requests
             url = f"https://api.telegram.org/bot{self.token}/sendMessage"
+            send_timeout = _cfg.telegram.send_timeout_seconds
             response = requests.post(url, data={
                 'chat_id': self.chat_id,
                 'text': message,
                 'parse_mode': 'HTML'
-            }, timeout=10)
+            }, timeout=send_timeout)
             response.raise_for_status()
             return True
         except requests.Timeout:

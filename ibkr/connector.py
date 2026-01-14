@@ -37,7 +37,7 @@ import logging
 from enum import Enum
 
 try:
-    from ib_async import IB, Contract, Stock, Future, Order, MarketOrder, LimitOrder, StopOrder
+    from ib_async import IB, Contract, Stock, Future, Crypto, Order, MarketOrder, LimitOrder, StopOrder
     from ib_async import util
     IB_ASYNC_AVAILABLE = True
 except ImportError:
@@ -47,11 +47,12 @@ except ImportError:
     class Contract: pass
     class Stock: pass
     class Future: pass
+    class Crypto: pass
     class Order: pass
     class MarketOrder: pass
     class LimitOrder: pass
     class StopOrder: pass
-    print("⚠️  WARNING: ib-async not installed. Install with: pip install ib-async")
+    print("WARNING: ib-async not installed. Install with: pip install ib-async")
 
 
 # Setup logging
@@ -101,7 +102,7 @@ class IBKRConnector:
 
     def __init__(self,
                  host: str = '127.0.0.1',
-                 port: int = 7497,
+                 port: int = 4002,  # FIX: Changed default from 7497 (TWS) to 4002 (Gateway paper) to match config.yaml
                  client_id: int = 1,
                  timeout: int = 30,
                  auto_reconnect: bool = True,
@@ -113,7 +114,7 @@ class IBKRConnector:
 
         Args:
             host: IP de TWS/Gateway (default: localhost)
-            port: Puerto (7497=paper TWS, 7496=live TWS, 4002=Gateway paper, 4001=Gateway live)
+            port: Puerto (4002=Gateway paper (default), 4001=Gateway live, 7497=TWS paper, 7496=TWS live)
             client_id: ID único del cliente (1-32)
             timeout: Timeout de conexión en segundos
             auto_reconnect: Reconectar automáticamente si se pierde conexión
@@ -137,14 +138,14 @@ class IBKRConnector:
         self.ib: Optional[IB] = None
         self.status = ConnectionStatus.DISCONNECTED
         self.reconnect_attempts = 0
+        self._reconnecting = False  # Prevents recursive reconnect loops
 
         # Callbacks
         self.on_connected_callback: Optional[Callable] = None
         self.on_disconnected_callback: Optional[Callable] = None
         self.on_error_callback: Optional[Callable] = None
 
-        # Account info
-        self.account_id: Optional[str] = None
+        # Note: self.account_id already set from constructor parameter (line 134)
 
         logger.info(f"IBKRConnector initialized: {host}:{port} (client_id={client_id})")
 
@@ -227,24 +228,33 @@ class IBKRConnector:
         Returns:
             True si reconexión exitosa
         """
+        # Prevent recursive reconnect loops
+        if self._reconnecting:
+            logger.debug("Already in reconnect cycle, skipping")
+            return False
+
         if self.reconnect_attempts >= self.max_reconnect_attempts:
             logger.error(f"Max reconnection attempts ({self.max_reconnect_attempts}) reached")
             return False
 
-        self.reconnect_attempts += 1
-        logger.info(f"Reconnecting... (attempt {self.reconnect_attempts}/{self.max_reconnect_attempts})")
-        self.status = ConnectionStatus.RECONNECTING
+        try:
+            self._reconnecting = True
+            self.reconnect_attempts += 1
+            logger.info(f"Reconnecting... (attempt {self.reconnect_attempts}/{self.max_reconnect_attempts})")
+            self.status = ConnectionStatus.RECONNECTING
 
-        # Desconectar primero si está conectado
-        if self.is_connected():
-            self.disconnect()
+            # Desconectar primero si está conectado (with flag set, won't trigger callback loop)
+            if self.is_connected():
+                self.disconnect()
 
-        # Pequeña pausa antes de reconectar
-        import time
-        time.sleep(2)
+            # Pequeña pausa antes de reconectar
+            import time
+            time.sleep(2)
 
-        # Intentar conectar
-        return self.connect()
+            # Intentar conectar
+            return self.connect()
+        finally:
+            self._reconnecting = False
 
     def get_account_summary(self) -> Optional[AccountInfo]:
         """
@@ -339,6 +349,10 @@ class IBKRConnector:
             contract = Stock(symbol, exchange, currency)
         elif security_type == 'FUT':
             contract = Future(symbol, exchange=exchange, currency=currency)
+        elif security_type == 'CRYPTO':
+            # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
+            from ib_async import Crypto
+            contract = Crypto(symbol, exchange, currency)
         else:
             # Contrato genérico
             contract = Contract()
@@ -396,7 +410,8 @@ class IBKRConnector:
 
     def get_historical_data(self, symbol: str, duration: str = "1 D",
                            bar_size: str = "1 min", security_type: str = 'STK',
-                           exchange: str = 'SMART', currency: str = 'USD') -> Optional[List[Dict]]:
+                           exchange: str = 'SMART', currency: str = 'USD',
+                           use_rth: bool = True) -> Optional[List[Dict]]:
         """
         Obtiene datos históricos
 
@@ -407,6 +422,7 @@ class IBKRConnector:
             security_type: Tipo de contrato
             exchange: Exchange
             currency: Moneda
+            use_rth: Use Regular Trading Hours only. Set False for crypto/extended hours.
 
         Returns:
             Lista de barras OHLCV
@@ -426,7 +442,7 @@ class IBKRConnector:
                 durationStr=duration,
                 barSizeSetting=bar_size,
                 whatToShow='TRADES',
-                useRTH=True,  # Regular Trading Hours
+                useRTH=use_rth,  # Regular Trading Hours (False for crypto/extended hours)
                 formatDate=1
             )
 
@@ -493,14 +509,14 @@ class IBKRConnector:
 
     def _on_disconnected(self):
         """Handler cuando se desconecta"""
-        logger.warning("⚠️  IB Disconnected event")
+        logger.warning("IB Disconnected event")
         self.status = ConnectionStatus.DISCONNECTED
 
         if self.on_disconnected_callback:
             self.on_disconnected_callback()
 
-        # Auto-reconectar si está habilitado
-        if self.auto_reconnect:
+        # Auto-reconectar si está habilitado (but not if we're already reconnecting)
+        if self.auto_reconnect and not self._reconnecting:
             logger.info("Auto-reconnect enabled, attempting to reconnect...")
             self.reconnect()
 
@@ -512,7 +528,7 @@ class IBKRConnector:
         critical_errors = [504, 1100, 1101, 1102]
         if errorCode in critical_errors:
             logger.error("Critical error detected, attempting reconnection...")
-            if self.auto_reconnect:
+            if self.auto_reconnect and not self._reconnecting:
                 self.reconnect()
 
         if self.on_error_callback:

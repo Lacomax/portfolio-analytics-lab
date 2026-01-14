@@ -21,13 +21,22 @@ Usage:
 import json
 import logging
 import os
+import shutil
 import sys
 import time
 import argparse
+from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, field, asdict
+
+# Try to import filelock for atomic state writes
+try:
+    import filelock
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
 
 # Load .env
 env_path = Path(__file__).parent / '.env'
@@ -45,6 +54,26 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
 from ibkr.orders import OrderManager, OrderRequest, OrderType
+from src.config import get_config
+
+# Load configuration from config.yaml
+_cfg = get_config()
+_ibkr_cfg = _cfg._raw.get('ibkr_mirror', {})
+
+# IBKR Mirror settings from config
+IBKR_CLIENT_ID = _ibkr_cfg.get('client_id', 10)
+IBKR_SYNC_INTERVAL = _ibkr_cfg.get('sync_interval', 10)
+IBKR_V3_EQUITY_BASE = _ibkr_cfg.get('v3_equity_base', 10000)
+IBKR_MAX_POSITIONS = _ibkr_cfg.get('max_positions', 5)
+IBKR_CONNECT_TIMEOUT = _ibkr_cfg.get('connect_timeout', 15)
+IBKR_ORDER_FILL_TIMEOUT = _ibkr_cfg.get('order_fill_timeout', 30)
+IBKR_ERROR_SLEEP = _ibkr_cfg.get('error_sleep_seconds', 30)
+IBKR_FILE_LOCK_TIMEOUT = _ibkr_cfg.get('file_lock_timeout', 10)
+
+# IBKR connection settings (from data_source section)
+_ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
+IBKR_DEFAULT_HOST = _ds_cfg.get('host', '127.0.0.1')
+IBKR_DEFAULT_PORT = _ds_cfg.get('port', 4002)
 
 # Setup logging
 logging.basicConfig(
@@ -57,14 +86,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Constants
+# File paths
 V3_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_v3.json'
 IBKR_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_ibkr.json'
 HEARTBEAT_FILE = Path(__file__).parent / 'data' / 'heartbeat_ibkr.json'
 STOP_TRADING_FILE = Path(__file__).parent / 'STOP_TRADING'
 
-# V3 default equity for proportional sizing
-V3_EQUITY = 10000.0
+# Alias for backwards compatibility (now uses IBKR_V3_EQUITY_BASE from config)
+V3_EQUITY = IBKR_V3_EQUITY_BASE
 
 
 @dataclass
@@ -131,24 +160,24 @@ class IBKRHybridMirror:
         self,
         host: str = None,
         port: int = None,
-        client_id: int = 10,
-        sync_interval: int = 10,
+        client_id: int = None,
+        sync_interval: int = None,
         dry_run: bool = False
     ):
         """
         Initialize the IBKR HYBRID mirror.
 
         Args:
-            host: IBKR Gateway host (default: 127.0.0.1)
-            port: IBKR Gateway port (default: 4002 for paper)
-            client_id: IB client ID (use 10 to avoid conflict with paper_trader_v3)
-            sync_interval: Seconds between V3 state checks
+            host: IBKR Gateway host (from config.yaml)
+            port: IBKR Gateway port (from config.yaml)
+            client_id: IB client ID (from config.yaml)
+            sync_interval: Seconds between V3 state checks (from config.yaml)
             dry_run: If True, log actions without executing orders
         """
-        self.host = host or os.environ.get('IB_HOST', '127.0.0.1')
-        self.port = port or int(os.environ.get('IB_PORT', '4002'))
-        self.client_id = client_id
-        self.sync_interval = sync_interval
+        self.host = host or os.environ.get('IB_HOST', IBKR_DEFAULT_HOST)
+        self.port = port or int(os.environ.get('IB_PORT', str(IBKR_DEFAULT_PORT)))
+        self.client_id = client_id if client_id is not None else IBKR_CLIENT_ID
+        self.sync_interval = sync_interval if sync_interval is not None else IBKR_SYNC_INTERVAL
         self.dry_run = dry_run
 
         self.connector: Optional[IBKRConnector] = None
@@ -185,7 +214,7 @@ class IBKRHybridMirror:
                 host=self.host,
                 port=self.port,
                 client_id=self.client_id,
-                timeout=15
+                timeout=IBKR_CONNECT_TIMEOUT
             )
 
             if not self.connector.connect():
@@ -249,11 +278,13 @@ class IBKRHybridMirror:
         if not v3_state:
             return result
 
-        # Get HYBRID portfolio
-        hybrid = v3_state.get('portfolios', {}).get('hybrid', {})
-        positions = hybrid.get('positions', {})
+        # Get HYBRID portfolio (V3 stores at top level, NOT under 'portfolios')
+        hybrid = v3_state.get('hybrid', {})
+        # V3 stores positions as 'position_details' list, not 'positions' dict
+        position_list = hybrid.get('position_details', [])
 
-        for symbol, pos in positions.items():
+        for pos in position_list:
+            symbol = pos.get('symbol', '')
             # Skip crypto (ends with -USD)
             if symbol.endswith('-USD'):
                 continue
@@ -277,8 +308,8 @@ class IBKRHybridMirror:
         if not v3_state:
             return []
 
-        hybrid = v3_state.get('portfolios', {}).get('hybrid', {})
-        return hybrid.get('trades', [])
+        hybrid = v3_state.get('hybrid', {})
+        return hybrid.get('trades_history', [])
 
     # =========================================================================
     # CHANGE DETECTION
@@ -292,16 +323,99 @@ class IBKRHybridMirror:
         """
         Detect entries and exits by comparing V3 state snapshots.
 
+        Also detects direction changes (long→short reversals) as exit+entry.
+
         Returns:
             (new_entries, new_exits): Lists of symbols
         """
         prev_symbols = set(prev.keys())
         curr_symbols = set(curr.keys())
 
+        # Basic additions/removals
         new_entries = list(curr_symbols - prev_symbols)
         new_exits = list(prev_symbols - curr_symbols)
 
+        # Check for direction reversals (symbol exists in both but direction changed)
+        common_symbols = prev_symbols & curr_symbols
+        for symbol in common_symbols:
+            prev_dir = prev[symbol].get('direction', 'long')
+            curr_dir = curr[symbol].get('direction', 'long')
+            if prev_dir != curr_dir:
+                # Direction changed - treat as exit + entry
+                logger.info(f"Direction reversal detected: {symbol} {prev_dir}→{curr_dir}")
+                new_exits.append(symbol)
+                new_entries.append(symbol)
+
         return new_entries, new_exits
+
+    # =========================================================================
+    # SYMBOL PARSING (European/Asian stock support)
+    # =========================================================================
+
+    def _parse_symbol(self, symbol: str) -> dict:
+        """
+        Parse Yahoo-style symbol to IBKR contract parameters.
+
+        Handles:
+        - US stocks (AAPL -> STK/SMART/USD)
+        - European stocks (BA.L -> BA./LSE/GBP, TEF.MC -> TEF/SMART/EUR)
+        - Asian stocks (9984.T -> 9984/TSEJ/JPY)
+
+        Returns:
+            dict with keys: symbol, sec_type, exchange, currency
+        """
+        if '.' in symbol:
+            # European/Asian stock
+            suffix = symbol.split('.')[-1]
+            base_symbol = symbol.split('.')[0]
+
+            # LSE symbols that need period suffix in IBKR
+            # (BP, BA need "BP.", "BA." but HSBA, RIO, BARC work without)
+            lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
+            if suffix == 'L' and base_symbol in lse_period_symbols:
+                base_symbol = base_symbol + '.'
+
+            # Exchange mapping
+            exchange_map = {
+                'L': 'LSE',      # London
+                'MC': 'SMART',   # Madrid -> SMART routing
+                'PA': 'SMART',   # Paris -> SMART routing
+                'MI': 'SMART',   # Milan -> SMART routing
+                'DE': 'SMART',   # Germany -> SMART routing
+                'AS': 'SMART',   # Amsterdam -> SMART routing
+                'SW': 'SMART',   # Swiss -> SMART routing
+                'HK': 'SEHK',    # Hong Kong
+                'T': 'TSEJ',     # Tokyo
+                'SI': 'SGX',     # Singapore
+                'NS': 'NSE',     # India NSE
+                'AX': 'ASX',     # Australia
+                'KS': 'KSE',     # Korea
+            }
+            exchange = exchange_map.get(suffix, 'SMART')
+
+            # Currency mapping
+            currency_map = {
+                'L': 'GBP', 'MC': 'EUR', 'PA': 'EUR', 'MI': 'EUR',
+                'DE': 'EUR', 'AS': 'EUR', 'SW': 'CHF',
+                'HK': 'HKD', 'T': 'JPY', 'SI': 'SGD', 'NS': 'INR',
+                'AX': 'AUD', 'KS': 'KRW'
+            }
+            currency = currency_map.get(suffix, 'USD')
+
+            return {
+                'symbol': base_symbol,
+                'sec_type': 'STK',
+                'exchange': exchange,
+                'currency': currency
+            }
+        else:
+            # US stock
+            return {
+                'symbol': symbol,
+                'sec_type': 'STK',
+                'exchange': 'SMART',
+                'currency': 'USD'
+            }
 
     # =========================================================================
     # POSITION SIZING
@@ -363,8 +477,17 @@ class IBKRHybridMirror:
             return False
 
         try:
+            # Parse symbol for proper exchange/currency (European/Asian support)
+            parsed = self._parse_symbol(symbol)
+            ib_symbol = parsed['symbol']
+            sec_type = parsed['sec_type']
+            exchange = parsed['exchange']
+            currency = parsed['currency']
+
+            logger.debug(f"  Parsed: {symbol} -> {ib_symbol} ({sec_type}/{exchange}/{currency})")
+
             # Get current price from IBKR
-            market_data = self.connector.get_market_data(symbol, 'STK', 'SMART', 'USD')
+            market_data = self.connector.get_market_data(ib_symbol, sec_type, exchange, currency)
             if not market_data:
                 logger.error(f"Could not get market data for {symbol}")
                 return False
@@ -381,7 +504,7 @@ class IBKRHybridMirror:
                 return False
 
             # Create contract
-            contract = self.connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+            contract = self.connector.create_contract(ib_symbol, sec_type, exchange, currency)
 
             # Create market order
             action = 'BUY' if direction == 'long' else 'SELL'
@@ -403,7 +526,7 @@ class IBKRHybridMirror:
             # Wait for fill
             fill_price = None
             ib_commission = 0.0
-            for _ in range(30):  # 30 second timeout
+            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
                 time.sleep(1)
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
@@ -498,8 +621,15 @@ class IBKRHybridMirror:
             return False
 
         try:
+            # Parse symbol for proper exchange/currency (European/Asian support)
+            parsed = self._parse_symbol(symbol)
+            ib_symbol = parsed['symbol']
+            sec_type = parsed['sec_type']
+            exchange = parsed['exchange']
+            currency = parsed['currency']
+
             # Create contract
-            contract = self.connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+            contract = self.connector.create_contract(ib_symbol, sec_type, exchange, currency)
 
             # Create market order (opposite action)
             action = 'SELL' if direction == 'long' else 'BUY'
@@ -521,7 +651,7 @@ class IBKRHybridMirror:
             # Wait for fill
             fill_price = None
             ib_commission = 0.0
-            for _ in range(30):
+            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
                 time.sleep(1)
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
@@ -610,7 +740,7 @@ class IBKRHybridMirror:
             logger.warning(f"Could not load state: {e}")
 
     def _save_state(self):
-        """Save IBKR state to file."""
+        """Save IBKR state to file with atomic writes and file locking."""
         try:
             self.state.positions = {s: asdict(p) for s, p in self.positions.items()}
             self.state.trades = [asdict(t) for t in self.trades]
@@ -618,11 +748,30 @@ class IBKRHybridMirror:
             self.state.comparison_stats = self._calculate_comparison_stats()
 
             IBKR_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(IBKR_STATE_FILE, 'w') as f:
-                json.dump(asdict(self.state), f, indent=2)
+
+            # Use file locking if available
+            lock_file = IBKR_STATE_FILE.with_suffix('.json.lock')
+            lock = filelock.FileLock(lock_file, timeout=IBKR_FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
+
+            with lock:
+                # Create backup before writing
+                if IBKR_STATE_FILE.exists():
+                    backup_file = IBKR_STATE_FILE.with_suffix('.json.backup')
+                    shutil.copy2(IBKR_STATE_FILE, backup_file)
+
+                # Write to temp file first (atomic write)
+                temp_file = IBKR_STATE_FILE.with_suffix('.json.tmp')
+                with open(temp_file, 'w', encoding='utf-8') as f:
+                    json.dump(asdict(self.state), f, indent=2)
+
+                # Atomic rename
+                temp_file.replace(IBKR_STATE_FILE)
 
         except Exception as e:
-            logger.error(f"Error saving state: {e}")
+            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                logger.error("Could not acquire file lock for IBKR state file")
+            else:
+                logger.error(f"Error saving state: {e}")
 
     def _write_heartbeat(self):
         """Write heartbeat file."""
@@ -747,14 +896,14 @@ class IBKRHybridMirror:
                 # Check kill switch
                 if STOP_TRADING_FILE.exists():
                     logger.info("Kill switch active, pausing...")
-                    time.sleep(30)
+                    time.sleep(IBKR_ERROR_SLEEP)
                     continue
 
                 # Ensure connected
                 if not self.dry_run and not self.is_connected():
                     logger.warning("Disconnected, attempting reconnect...")
                     if not self.connect():
-                        time.sleep(30)
+                        time.sleep(IBKR_ERROR_SLEEP)
                         continue
 
                 # Sync with V3
@@ -774,20 +923,36 @@ class IBKRHybridMirror:
                 self.disconnect()
 
     def _reconcile_positions(self):
-        """Reconcile saved state with actual IBKR positions."""
+        """Reconcile saved state with actual IBKR positions (bidirectional)."""
         if not self.connector:
             return
 
         ib_positions = self.connector.get_positions()
         ib_symbols = {p['symbol'] for p in ib_positions}
+        state_symbols = set(self.positions.keys())
 
-        # Check for positions in state but not in IBKR
-        for symbol in list(self.positions.keys()):
-            if symbol not in ib_symbols:
-                logger.warning(f"Position {symbol} in state but not in IBKR - removing")
-                del self.positions[symbol]
+        # Direction 1: Positions in state but not in IBKR (closed externally)
+        for symbol in list(state_symbols - ib_symbols):
+            logger.warning(f"Position {symbol} in state but not in IBKR - removing from state")
+            del self.positions[symbol]
 
-        logger.info(f"Reconciled: {len(self.positions)} mirrored positions")
+        # Direction 2: Positions in IBKR but not in state (opened externally or missed sync)
+        # FIX: Read V3 state once and use correct method name
+        v3_state = self._read_v3_state()
+        v3_positions = self._get_hybrid_stock_positions(v3_state) if v3_state else {}
+        for symbol in (ib_symbols - state_symbols):
+            # Only warn about IBKR positions that match V3 HYBRID symbols
+            if symbol in v3_positions:
+                logger.warning(
+                    f"Position {symbol} in IBKR but not in state - "
+                    "may have been created externally or bot crashed mid-entry"
+                )
+            # Don't auto-add to state - require manual investigation
+
+        logger.info(
+            f"Reconciled: {len(self.positions)} mirrored positions, "
+            f"{len(ib_symbols)} IBKR positions total"
+        )
 
     # =========================================================================
     # CLI COMMANDS
@@ -872,10 +1037,10 @@ def main():
     parser.add_argument('--status', action='store_true', help='Show IBKR status')
     parser.add_argument('--comparison', action='store_true', help='Show V3 vs IBKR comparison')
     parser.add_argument('--dry-run', action='store_true', help='Log actions without executing')
-    parser.add_argument('--sync-interval', type=int, default=10, help='Sync interval in seconds')
-    parser.add_argument('--host', type=str, default=None, help='IBKR host')
-    parser.add_argument('--port', type=int, default=None, help='IBKR port (default: 4002)')
-    parser.add_argument('--client-id', type=int, default=10, help='IB client ID')
+    parser.add_argument('--sync-interval', type=int, default=None, help=f'Sync interval (default: {IBKR_SYNC_INTERVAL}s from config)')
+    parser.add_argument('--host', type=str, default=None, help=f'IBKR host (default: {IBKR_DEFAULT_HOST} from config)')
+    parser.add_argument('--port', type=int, default=None, help=f'IBKR port (default: {IBKR_DEFAULT_PORT} from config)')
+    parser.add_argument('--client-id', type=int, default=None, help=f'IB client ID (default: {IBKR_CLIENT_ID} from config)')
 
     args = parser.parse_args()
 

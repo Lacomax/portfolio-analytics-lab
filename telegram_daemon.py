@@ -73,7 +73,26 @@ sys.path.insert(0, str(Path(__file__).parent))
 # Load configuration from config.yaml
 from src.config import get_config
 _cfg = get_config()
+
+# Entry thresholds from config
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
+MIN_VOLUME_MULT = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.3)  # A3 volume filter
+
+# Telegram settings from config.yaml
+_tg_cfg = _cfg._raw.get('telegram', {})
+TG_MAX_SIGNALS_DISPLAY = _tg_cfg.get('max_signals_display', 10)
+TG_MAX_SIGNALS_NAV = _tg_cfg.get('max_signals_nav', 10)
+TG_MAX_SIGNALS_PER_MARKET = _tg_cfg.get('max_signals_per_market', 5)
+TG_MAX_SECTORS_DISPLAY = _tg_cfg.get('max_sectors_display', 10)
+TG_MAX_TRADES_DISPLAY = _tg_cfg.get('max_trades_display', 8)
+TG_FILE_TIMEOUT = _tg_cfg.get('file_timeout_seconds', 10)
+TG_DAILY_SUMMARY_HOUR = _tg_cfg.get('daily_summary_hour', 18)
+TG_DRAWDOWN_CHECK_INTERVAL = _tg_cfg.get('drawdown_check_interval_seconds', 900)
+TG_DRAWDOWN_FIRST_CHECK = _tg_cfg.get('drawdown_first_check_seconds', 60)
+TG_NOTIFICATION_INTERVAL = _tg_cfg.get('notification_check_interval_seconds', 30)
+TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get('notification_first_check_seconds', 10)
+TG_ANALYSIS_DAYS = _tg_cfg.get('analysis_days', 45)
+TG_MIN_BARS_ANALYSIS = _tg_cfg.get('min_bars_analysis', 100)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -143,8 +162,9 @@ def check_ib_gateway() -> Dict:
     """Check IB Gateway connection status using simple socket test."""
     import socket
 
-    host = os.environ.get('IB_HOST', '127.0.0.1')
-    port = int(os.environ.get('IB_PORT', '7497'))
+    # FIX: Use config.yaml port (4002) instead of hardcoded 7497
+    host = os.environ.get('IB_HOST', _cfg.data_source.ibkr.host if _cfg else '127.0.0.1')
+    port = int(os.environ.get('IB_PORT', str(_cfg.data_source.ibkr.port if _cfg else 4002)))
 
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -202,11 +222,11 @@ class TradingTelegramBot:
     # Telegram message length limit
     MAX_MESSAGE_LENGTH = 4096
 
-    # Rate limiting: min seconds between same command from same user
-    RATE_LIMIT_SECONDS = 2
+    # Rate limiting: min seconds between same command from same user (from config)
+    RATE_LIMIT_SECONDS = _cfg.telegram.rate_limit_seconds if _cfg else 2
 
-    # File operation timeout in seconds
-    FILE_TIMEOUT_SECONDS = 10
+    # File operation timeout in seconds (from config)
+    FILE_TIMEOUT_SECONDS = TG_FILE_TIMEOUT
 
     # Standard error message format
     ERROR_PREFIX = "[ERROR]"
@@ -302,25 +322,25 @@ class TradingTelegramBot:
         # Handle non-command messages with /help
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown))
 
-        # Schedule drawdown alert job (E2) - runs every 15 minutes
+        # Schedule drawdown alert job (E2) - intervals from config.yaml
         job_queue = app.job_queue
         if job_queue:
             job_queue.run_repeating(
                 self.check_drawdown_alerts,
-                interval=900,  # 15 minutes
-                first=60,  # First check after 1 minute
+                interval=TG_DRAWDOWN_CHECK_INTERVAL,
+                first=TG_DRAWDOWN_FIRST_CHECK,
                 name='drawdown_alerts'
             )
-            logger.info("Drawdown alert job scheduled (every 15 minutes)")
+            logger.info(f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)")
 
-            # C1: Proactive notifications - check every 30 seconds
+            # C1: Proactive notifications - intervals from config.yaml
             job_queue.run_repeating(
                 self.check_notifications,
-                interval=30,  # 30 seconds
-                first=10,  # First check after 10 seconds
+                interval=TG_NOTIFICATION_INTERVAL,
+                first=TG_NOTIFICATION_FIRST_CHECK,
                 name='notifications'
             )
-            logger.info("Notification checker scheduled (every 30 seconds)")
+            logger.info(f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)")
 
             # Send status on startup (after 3 seconds to ensure bot is ready)
             job_queue.run_once(
@@ -330,16 +350,16 @@ class TradingTelegramBot:
             )
             logger.info("Startup status scheduled")
 
-            # C1: Daily summary at 18:00 Munich time
+            # C1: Daily summary at configured hour (Munich time)
             if PYTZ_AVAILABLE and MUNICH_TZ:
                 import datetime as dt
-                daily_time = dt.time(hour=18, minute=0, tzinfo=MUNICH_TZ)
+                daily_time = dt.time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
                 job_queue.run_daily(
                     self.send_daily_summary,
                     time=daily_time,
                     name='daily_summary'
                 )
-                logger.info("Daily summary scheduled for 18:00 Munich time")
+                logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
 
         print("Telegram bot polling...")
         app.run_polling(drop_pending_updates=True)
@@ -414,7 +434,7 @@ class TradingTelegramBot:
 
             if is_crypto or is_europe or is_asia:
                 interval = '4h'
-                days = 45
+                days = TG_ANALYSIS_DAYS
             else:
                 interval = '5m'
                 days = 5
@@ -423,7 +443,7 @@ class TradingTelegramBot:
             fetcher = LiveMarketFetcher()
             df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
 
-            if df.empty or len(df) < 100:
+            if df.empty or len(df) < TG_MIN_BARS_ANALYSIS:
                 await update.message.reply_text(f"No hay suficientes datos para {symbol}")
                 return
 
@@ -560,12 +580,19 @@ class TradingTelegramBot:
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
         carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
 
+        # FIX: Read initial_capital from state instead of hardcoding 10000
+        agg_initial = agg.get('initial_capital', 10000)
+        con_initial = con.get('initial_capital', 10000)
+        hybrid_initial = hybrid.get('initial_capital', 10000)
+        smart_initial = smart.get('initial_capital', 10000)
+        carver_initial = carver.get('initial_capital', 10000)
+
         # Equity
-        agg_equity = 10000 + agg_total
-        con_equity = 10000 + con_total
-        hybrid_equity = 10000 + hybrid_total
-        smart_equity = 10000 + smart_total
-        carver_equity = 10000 + carver_total
+        agg_equity = agg_initial + agg_total
+        con_equity = con_initial + con_total
+        hybrid_equity = hybrid_initial + hybrid_total
+        smart_equity = smart_initial + smart_total
+        carver_equity = carver_initial + carver_total
 
         # Helper for consistent money formatting
         def fmt_money(val):
@@ -671,9 +698,11 @@ class TradingTelegramBot:
             avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
             avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
 
+            # FIX: Read initial_capital from state instead of hardcoding 10000
+            initial_cap = pdata.get('initial_capital', 10000)
             return {
-                'equity': 10000 + total_pnl,
-                'cash': pdata.get('cash', 10000),
+                'equity': initial_cap + total_pnl,
+                'cash': pdata.get('cash', initial_cap),
                 'realized': realized_gross,
                 'unrealized': unrealized_gross,
                 'fees': total_fees,
@@ -800,7 +829,7 @@ class TradingTelegramBot:
 
         # Simple format for callback (shorter than full cmd_signals)
         msg = f"<b>SIGNALS</b> (SPY: {regime} | BTC: {crypto_regime})\n\n<pre>"
-        for s in signals[:10]:  # Max 10
+        for s in signals[:TG_MAX_SIGNALS_NAV]:
             symbol = s['symbol'][:8].ljust(8)
             score = s.get('score', 0)
             quality = s.get('entry_quality', '')[:3]
@@ -836,7 +865,7 @@ class TradingTelegramBot:
             msg = "<b>SECTOR MOMENTUM</b>\n\n<pre>"
             msg += f"{'Rank':<5}{'Sector':<18}{'Score':>8}\n"
             msg += "─" * 31 + "\n"
-            for i, (sector, score) in enumerate(ranking[:10], 1):
+            for i, (sector, score) in enumerate(ranking[:TG_MAX_SECTORS_DISPLAY], 1):
                 trend = "↑" if score > 1 else ("↓" if score < -1 else "→")
                 msg += f"{i:<5}{sector:<18}{score:>+7.1f}%{trend}\n"
             msg += "</pre>"
@@ -895,8 +924,10 @@ class TradingTelegramBot:
         realized = sum(t.get('pnl', 0) for t in trades)
         total_pnl = realized + unrealized - open_entry * 2  # entry + expected exit
 
-        equity = 10000 + total_pnl
-        cash = portfolio.get('cash', 10000)
+        # FIX: Read initial_capital from state instead of hardcoding 10000
+        initial_cap = portfolio.get('initial_capital', 10000)
+        equity = initial_cap + total_pnl
+        cash = portfolio.get('cash', initial_cap)
 
         # Win/Loss
         wins = portfolio.get('wins', 0)
@@ -1033,19 +1064,26 @@ class TradingTelegramBot:
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
         carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
 
+        # FIX: Read initial_capital from state instead of hardcoding 10000
+        agg_initial = agg.get('initial_capital', 10000)
+        con_initial = con.get('initial_capital', 10000)
+        hybrid_initial = hybrid.get('initial_capital', 10000)
+        smart_initial = smart.get('initial_capital', 10000)
+        carver_initial = carver.get('initial_capital', 10000)
+
         # Cash from state
-        agg_cash = agg.get('cash', 10000)
-        con_cash = con.get('cash', 10000)
-        hybrid_cash = hybrid.get('cash', 10000)
-        smart_cash = smart.get('cash', 10000)
-        carver_cash = carver.get('cash', 10000)
+        agg_cash = agg.get('cash', agg_initial)
+        con_cash = con.get('cash', con_initial)
+        hybrid_cash = hybrid.get('cash', hybrid_initial)
+        smart_cash = smart.get('cash', smart_initial)
+        carver_cash = carver.get('cash', carver_initial)
 
         # Equity
-        agg_equity = 10000 + agg_total
-        con_equity = 10000 + con_total
-        hybrid_equity = 10000 + hybrid_total
-        smart_equity = 10000 + smart_total
-        carver_equity = 10000 + carver_total
+        agg_equity = agg_initial + agg_total
+        con_equity = con_initial + con_total
+        hybrid_equity = hybrid_initial + hybrid_total
+        smart_equity = smart_initial + smart_total
+        carver_equity = carver_initial + carver_total
 
         # Helper for consistent money formatting (narrower for 5 portfolios)
         def fmt_money(val):
@@ -1353,7 +1391,8 @@ class TradingTelegramBot:
                     # Check if trailing stop guarantees profit
                     is_secured = False
                     if trailing_stop and at_breakeven:
-                        if direction == 'LONG' and trailing_stop > entry_price or direction == 'SHORT' and trailing_stop < entry_price:
+                        # FIX: Added parentheses for clear operator precedence
+                        if (direction == 'LONG' and trailing_stop > entry_price) or (direction == 'SHORT' and trailing_stop < entry_price):
                             is_secured = True
 
                     if is_secured:
@@ -1369,63 +1408,37 @@ class TradingTelegramBot:
                 msg = f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
 
                 def format_pos_line(p: dict, category: str = '') -> str:
-                    sym = p['symbol'].ljust(10)
-                    dir_s = p['direction'].ljust(5)
-                    # Format shares (compact for large numbers)
-                    shares = p.get('shares', 0)
-                    if shares >= 1000000:
-                        shares_s = f"{shares/1000000:.1f}M"
-                    elif shares >= 1000:
-                        shares_s = f"{shares/1000:.1f}K"
-                    elif shares >= 1:
-                        shares_s = f"{shares:.0f}"
-                    else:
-                        shares_s = f"{shares:.2f}"
+                    # Compact format: SYMBOL D P&L % HRS STAT (~35 chars)
+                    sym = p['symbol'][:8].ljust(8)
+                    dir_s = "L" if p['direction'] == 'LONG' else "S"
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
-                    pct_s = f"({p['pnl_pct']:+.1f}%)".rjust(8)
-                    line = f"  {sym} {dir_s} x{shares_s} {pnl_s} {pct_s}  {p['held']}"
-                    # Show P&L at stop with appropriate label
-                    pnl_at_stop = p.get('pnl_at_stop')
-                    if pnl_at_stop is not None:
-                        if category == 'secured':
-                            line += f"  [min ${pnl_at_stop:+.0f}]"
-                        elif category == 'protected':
-                            line += f"  [stop ${pnl_at_stop:+.0f}]"
-                        else:
-                            line += f"  [stop ${pnl_at_stop:+.0f}]"
-                    return line + "\n"
+                    pct_s = f"{p['pnl_pct']:+.1f}%".rjust(6)
+                    held_s = p['held'].rjust(3)
+                    # Status: SEC=secured, BE=breakeven, blank=exposed
+                    if category == 'secured':
+                        stat = "SEC"
+                    elif category == 'protected':
+                        stat = "BE"
+                    else:
+                        stat = ""
+                    return f"{sym} {dir_s} {pnl_s} {pct_s} {held_s} {stat}\n"
 
-                # Output by category (best to worst)
-                if secured:
-                    msg += "<i>Asegurado (profit garantizado):</i>\n<pre>"
-                    for p in secured:
-                        msg += format_pos_line(p, 'secured')
-                    msg += "</pre>"
-
-                if protected:
-                    msg += "<i>Protegido (stop@entry):</i>\n<pre>"
-                    for p in protected:
-                        msg += format_pos_line(p, 'protected')
-                    msg += "</pre>"
-
-                if winning:
-                    msg += "<i>Ganando:</i>\n<pre>"
-                    for p in winning:
-                        msg += format_pos_line(p, 'winning')
-                    msg += "</pre>"
-
-                if losing:
-                    msg += "<i>Perdiendo:</i>\n<pre>"
-                    for p in losing:
-                        msg += format_pos_line(p, 'losing')
-                    msg += "</pre>"
-
-                msg += "\n"
+                # Single <pre> block with all positions sorted by category
+                msg += "<pre>"
+                for p in secured:
+                    msg += format_pos_line(p, 'secured')
+                for p in protected:
+                    msg += format_pos_line(p, 'protected')
+                for p in winning:
+                    msg += format_pos_line(p, 'winning')
+                for p in losing:
+                    msg += format_pos_line(p, 'losing')
+                msg += "</pre>\n"
                 return msg
 
             msg = "<b>POSICIONES</b>\n\n"
-            msg += format_positions(agg_positions, "AGGRESSIVE")
-            msg += format_positions(con_positions, "CONSERVATIVE")
+            msg += format_positions(agg_positions, "AGG")
+            msg += format_positions(con_positions, "CON")
             msg += format_positions(hybrid_positions, "HYBRID")
             msg += format_positions(smart_positions, "SMART")
             msg += format_positions(carver_positions, "CARVER")
@@ -1612,9 +1625,10 @@ class TradingTelegramBot:
                 smart_ok = s.get('smart_ok', False)
                 carver_ok = s.get('carver_ok', False)
 
-                # New fields
+                # Entry criteria fields
                 regime_ok = s.get('regime_ok', False)
-                correlation_with = s.get('correlation_with')
+                momentum_ok = s.get('momentum_ok')  # None, True, or False
+                volume_mult = s.get('volume_mult')  # None or float
 
                 # DIR: Direction (L, L+, S, S+, N) - 2 chars
                 dir_map = {
@@ -1629,28 +1643,34 @@ class TradingTelegramBot:
                 # REG: Regime match (OK or !!) - 2 chars
                 reg_str = "OK" if regime_ok else "!!"
 
-                # COR: Correlation (OK or conflicting symbol) - 4 chars
-                if correlation_with:
-                    # Abbreviate: BTC-USD -> BTC, GALA-USD -> GALA
-                    cor_str = correlation_with.replace('-USD', '')[:4].ljust(4)
+                # MOM: Momentum (OK, !!, or --) - 2 chars
+                if momentum_ok is None:
+                    mom_str = "--"
+                elif momentum_ok:
+                    mom_str = "OK"
                 else:
-                    cor_str = "OK  "
+                    mom_str = "!!"
 
-                # R:R with underscore separator for clarity
-                rr_ok = "OK" if rr >= MIN_RISK_REWARD else "!!"
-                rr_str = f"{rr:.1f}_{rr_ok}"  # e.g., "1.5_OK" or "1.1_!!"
+                # VOL: Volume multiplier (x1.2 format) - 4 chars
+                if volume_mult is None:
+                    vol_str = " -- "
+                else:
+                    vol_str = f"x{volume_mult:.1f}"[:4].ljust(4)
 
-                # Format symbol (max 8 chars)
-                sym = symbol[:8].ljust(8)
+                # R:R (just the number, 3 chars)
+                rr_str = f"{rr:.1f}"
 
-                # Format score with sign (4 chars: +XX or -XX)
-                scr = f"{score:+.0f}".rjust(4)
+                # Format symbol (max 7 chars to fit more columns)
+                sym = symbol[:7].ljust(7)
+
+                # Format score with sign (3 chars: +XX or -XX)
+                scr = f"{score:+.0f}"[:3].rjust(3)
 
                 # Portfolio flags (compact) - 5 chars
                 flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
 
-                # Fixed width format: SYM(8) DIR(2) SCR(4) R:R(6) REG(2) COR(4) FLAGS(5)
-                return f"{sym} {dir_str} {scr} {rr_str.ljust(6)} {reg_str} {cor_str} {flags}\n"
+                # Fixed width format: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(4) FLAGS(5)
+                return f"{sym} {dir_str} {scr} {rr_str} {reg_str} {mom_str} {vol_str}{flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -1672,7 +1692,7 @@ class TradingTelegramBot:
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
-            msg += f"<code>R:R>={MIN_RISK_REWARD} requerido para entrar</code>\n\n"
+            msg += f"<code>R:R>={MIN_RISK_REWARD} VOL>={MIN_VOLUME_MULT}x (SMART/HYBRID)</code>\n\n"
 
             if not signals:
                 msg += "<i>No hay senales que cumplan criterios</i>"
@@ -1691,21 +1711,21 @@ class TradingTelegramBot:
                 }
 
                 # Column header (shown once) - match format_signal_row widths
-                header = "SYMBOL   DIR  SCR R:R    REG COR  ACHSK\n"
-                header += "-------- --- ---- ------ --- ---- -----\n"
+                header = "SYMBOL  DIR SCR R:R REG MOM VOL ACHSK\n"
+                header += "------- --- --- --- --- --- ----=====\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia']:
                     market_signals = markets[market_key]
                     if market_signals:
                         msg += f"<b>{market_headers[market_key]}</b>\n<pre>"
                         msg += header
-                        for s in market_signals[:5]:  # Max 5 per market
+                        for s in market_signals[:TG_MAX_SIGNALS_PER_MARKET]:
                             msg += format_signal_row(s)
                         msg += "</pre>\n"
 
             # Legend
-            msg += "\n<code>DIR=L/L+/S/S+ SCR=Score R:R=Risk:Reward</code>\n"
-            msg += "<code>REG=Regime COR=Correlation ACHSK=Portfolios</code>\n"
+            msg += "\n<code>MOM=Momentum VOL=Volumen REG=Regime</code>\n"
+            msg += "<code>OK=cumple !!=falla --=sin datos</code>\n"
 
             # Show closed markets notice
             if closed_markets:
@@ -2353,7 +2373,8 @@ class TradingTelegramBot:
             )
             drawdown_status = analytics.get_drawdown_status()
 
-            thresholds = [2, 5, 10]  # Alert at 2%, 5%, 10% drawdown
+            # Get thresholds from config (default [2, 5, 10])
+            thresholds = _cfg.telegram.drawdown_alert_thresholds if _cfg else [2, 5, 10]
 
             # Load persisted alert state (survives restarts)
             alert_state = _load_alert_state()

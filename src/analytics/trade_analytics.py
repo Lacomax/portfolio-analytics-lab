@@ -313,7 +313,10 @@ class TradeAnalytics:
         return portfolios
 
     def get_drawdown_status(self) -> Dict[str, dict]:
-        """Get current drawdown status for each portfolio (PENTA).
+        """Get current DAILY drawdown status for each portfolio (PENTA).
+
+        Calculates drawdown from day_start_equity, not initial capital.
+        This resets each trading day.
 
         Returns:
             Dict mapping portfolio name to drawdown info.
@@ -325,11 +328,22 @@ class TradeAnalytics:
         for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             equity = float(p.get('equity', initial_capital))
-            drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
+
+            # Use day_start_equity for DAILY drawdown (resets each day)
+            day_start_equity = float(p.get('day_start_equity', equity))
+            if day_start_equity > 0 and equity < day_start_equity:
+                drawdown_pct = (day_start_equity - equity) / day_start_equity * 100
+            else:
+                drawdown_pct = 0
+
+            # Total drawdown from initial capital (for reference)
+            total_drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
 
             result[name] = {
                 'equity': equity,
-                'drawdown_pct': drawdown_pct,
+                'drawdown_pct': drawdown_pct,  # DAILY drawdown
+                'total_drawdown_pct': total_drawdown_pct,  # From initial capital
+                'day_start_equity': day_start_equity,
                 'max_drawdown': float(p.get('max_drawdown', 0)),
                 'is_in_drawdown': drawdown_pct > 0,
             }

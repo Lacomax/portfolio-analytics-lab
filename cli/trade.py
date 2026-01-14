@@ -133,12 +133,14 @@ def run_check(symbol: str, direction: str, shares: int = 100,
 
     if risk > 0:
         rr = reward / risk
+        # Use config value (1.2) for R:R minimum - matches paper_trader_v3
+        min_rr = 1.2
         results['checks'].append({
             'name': 'Risk/Reward',
-            'passed': rr >= 1.5,
-            'details': f"{rr:.2f}:1 (min 1.5:1)"
+            'passed': rr >= min_rr,
+            'details': f"{rr:.2f}:1 (min {min_rr}:1)"
         })
-        if rr < 1.5:
+        if rr < min_rr:
             results['warnings'].append(f"Poor R:R: {rr:.2f}:1")
 
     # 3. Position Size
