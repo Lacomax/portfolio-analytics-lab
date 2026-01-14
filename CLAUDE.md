@@ -457,6 +457,9 @@ telegram:
 ```
 
 ### IBKR Mirror Trading
+
+The IB mirror (`paper_trader_ib.py`) mirrors V3 HYBRID portfolio (stocks only) to Interactive Brokers for real execution comparison.
+
 ```yaml
 ibkr_mirror:
   enabled: false
@@ -466,6 +469,36 @@ ibkr_mirror:
   order_fill_timeout: 30     # Wait for order fill
   error_sleep_seconds: 30    # Sleep after error
   file_lock_timeout: 10      # File lock timeout
+```
+
+**How it works:**
+1. Reads V3 HYBRID portfolio state every `sync_interval` seconds
+2. Detects new entries/exits by comparing current vs previous snapshot
+3. Executes market orders on IBKR to mirror the trades
+4. Tracks slippage, latency, and commission for V3 vs real execution comparison
+
+**State Persistence:**
+- `prev_v3_positions` is now persisted to `data/paper_trading_ibkr.json`
+- On restart, the mirror restores previous state and runs `_reconcile_on_startup()`
+- Reconciliation compares V3 positions vs IB positions and opens any missing
+
+**Symbol Format Conversion:**
+| Yahoo Symbol | IBKR Symbol | Notes |
+|--------------|-------------|-------|
+| `BP.L` | `BP.` | LSE needs trailing period |
+| `BA.L` | `BA.` | BAE Systems |
+| `HSBA.L` | `HSBA` | Most LSE work directly |
+| `TEF.MC` | `TEF` | Madrid via SMART |
+| `ENEL.MI` | `ENEL` | Milan via SMART |
+| `RIO.L` | `RIO` | Rio Tinto |
+| `GFI` | `GFI` | US stocks unchanged |
+
+**Commands:**
+```bash
+python paper_trader_ib.py              # Run mirror daemon
+python paper_trader_ib.py --status     # Show IBKR status
+python paper_trader_ib.py --comparison # Show V3 vs IBKR comparison
+python paper_trader_ib.py --dry-run    # Log actions without executing
 ```
 
 ## Decisions Log
@@ -646,6 +679,7 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-14**: **IB Mirror state persistence fix** - Fixed critical bug where `prev_v3_positions` was lost on restart, causing positions opened during downtime to never be mirrored. Now persists to `paper_trading_ibkr.json`. Added `_reconcile_on_startup()` that compares V3 HYBRID vs IB positions and opens any missing positions. Added symbol format conversion (Yahoo ↔ IBKR) for European stocks (BP.L → BP., TEF.MC → TEF).
 - **2026-01-14**: **Full config.yaml refactor** - Moved all hardcoded values from `telegram_daemon.py`, `paper_trader_ib.py`, and `paper_trader_v3.py` to `config.yaml`. New sections: timing (file_lock, thread timeout, cache TTL), risk (correlation data points), indicators (volume_avg_bars, min_trend_bars), VIX multipliers, SMART score sizing thresholds, telegram display settings, IBKR mirror settings. Added comprehensive "Config.yaml Reference" section to CLAUDE.md.
 - **2026-01-14**: **`/signals` enhanced** - Added MOM (momentum OK/!!/--) and VOL (volume multiplier x1.3) columns. Header shows VOL≥1.3x requirement from config.
 - **2026-01-14**: **`/calendar` redesigned** - New compact table format showing all markets with State (OPEN/WAIT/CLSD), Next event countdown, Start/Stop trading times in Munich TZ. Fits Telegram width (~37 chars).

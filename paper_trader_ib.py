@@ -148,6 +148,8 @@ class IBKRMirrorState:
     trades: List[dict] = field(default_factory=list)
     comparison_stats: Dict[str, float] = field(default_factory=dict)
     last_sync: str = ""
+    # FIX: Persist prev_v3_positions to survive restarts
+    prev_v3_positions: Dict[str, dict] = field(default_factory=dict)
 
 
 class IBKRHybridMirror:
@@ -725,7 +727,11 @@ class IBKRHybridMirror:
             if IBKR_STATE_FILE.exists():
                 with open(IBKR_STATE_FILE, 'r') as f:
                     data = json.load(f)
-                    self.state = IBKRMirrorState(**data)
+
+                    # Handle backwards compatibility - remove unknown fields
+                    known_fields = {f.name for f in IBKRMirrorState.__dataclass_fields__.values()}
+                    filtered_data = {k: v for k, v in data.items() if k in known_fields}
+                    self.state = IBKRMirrorState(**filtered_data)
 
                     # Reconstruct positions
                     for symbol, pos_data in self.state.positions.items():
@@ -734,7 +740,11 @@ class IBKRHybridMirror:
                     # Reconstruct trades
                     self.trades = [TradeComparison(**t) for t in self.state.trades]
 
+                    # FIX: Restore prev_v3_positions from state
+                    self.prev_v3_positions = self.state.prev_v3_positions.copy()
+
                     logger.info(f"Loaded state: {len(self.positions)} positions, {len(self.trades)} trades")
+                    logger.info(f"Restored prev_v3_positions: {list(self.prev_v3_positions.keys())}")
 
         except Exception as e:
             logger.warning(f"Could not load state: {e}")
@@ -746,6 +756,8 @@ class IBKRHybridMirror:
             self.state.trades = [asdict(t) for t in self.trades]
             self.state.last_sync = datetime.now().isoformat()
             self.state.comparison_stats = self._calculate_comparison_stats()
+            # FIX: Persist prev_v3_positions for restart recovery
+            self.state.prev_v3_positions = self.prev_v3_positions.copy()
 
             IBKR_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
@@ -858,6 +870,10 @@ class IBKRHybridMirror:
         # Update previous snapshot
         self.prev_v3_positions = curr_positions.copy()
 
+        # FIX: Save state after every sync to persist prev_v3_positions
+        # This ensures we don't lose track of changes if the process dies
+        self._save_state()
+
     def run(self):
         """Main daemon loop."""
         logger.info("=" * 60)
@@ -875,18 +891,31 @@ class IBKRHybridMirror:
                 logger.error("Could not connect to IBKR, exiting")
                 return
 
-        # Load state
+        # Load state (includes prev_v3_positions if persisted)
         self._load_state()
 
-        # Initialize previous V3 positions
+        # Read current V3 state
         v3_state = self._read_v3_state()
-        if v3_state:
-            self.prev_v3_positions = self._get_hybrid_stock_positions(v3_state)
-            logger.info(f"Initial V3 HYBRID positions: {list(self.prev_v3_positions.keys())}")
+        v3_positions = self._get_hybrid_stock_positions(v3_state) if v3_state else {}
+
+        # FIX: Only initialize prev_v3_positions if not restored from state
+        # This is the key fix - if we have persisted state, use it!
+        if not self.prev_v3_positions:
+            # Cold start (no persisted state) - initialize from current V3
+            self.prev_v3_positions = v3_positions.copy()
+            logger.info(f"Cold start - initialized prev_v3_positions: {list(self.prev_v3_positions.keys())}")
+        else:
+            # Warm restart - we have persisted state
+            logger.info(f"Warm restart - using persisted prev_v3_positions: {list(self.prev_v3_positions.keys())}")
+            logger.info(f"Current V3 positions: {list(v3_positions.keys())}")
 
         # Reconcile state with actual IBKR positions
         if not self.dry_run:
             self._reconcile_positions()
+            # NEW: Active reconciliation - open positions missed during downtime
+            self._reconcile_on_startup()
+            # Save state after reconciliation
+            self._save_state()
 
         try:
             while True:
@@ -953,6 +982,131 @@ class IBKRHybridMirror:
             f"Reconciled: {len(self.positions)} mirrored positions, "
             f"{len(ib_symbols)} IBKR positions total"
         )
+
+    def _reconcile_on_startup(self):
+        """
+        Active reconciliation: compare V3 HYBRID positions vs IB positions.
+
+        This fixes the "cold start" problem where positions opened during downtime
+        are never mirrored because they already exist when the mirror restarts.
+
+        - V3 has position, IB doesn't → OPEN in IB (mirror the position)
+        - IB has position, V3 doesn't → LOG WARNING (manual review needed)
+        """
+        logger.info("=" * 50)
+        logger.info("STARTUP RECONCILIATION")
+        logger.info("=" * 50)
+
+        # Get current V3 HYBRID positions (stocks only)
+        v3_state = self._read_v3_state()
+        if not v3_state:
+            logger.warning("No V3 state available for reconciliation")
+            return
+
+        v3_positions = self._get_hybrid_stock_positions(v3_state)
+        logger.info(f"V3 HYBRID positions: {list(v3_positions.keys())}")
+
+        # Get current IBKR positions
+        ib_positions_raw = self.connector.get_positions() if self.connector else []
+        ib_symbols = set()
+        for pos in ib_positions_raw:
+            # Convert IBKR symbol back to Yahoo format for comparison
+            yahoo_sym = self._ibkr_to_yahoo_symbol(pos.get('symbol', ''), pos.get('exchange', ''))
+            if yahoo_sym:
+                ib_symbols.add(yahoo_sym)
+
+        logger.info(f"IBKR positions (converted): {ib_symbols}")
+
+        v3_symbols = set(v3_positions.keys())
+
+        # Positions in V3 but not in IB → need to OPEN
+        to_open = v3_symbols - ib_symbols
+        if to_open:
+            logger.warning(f"RECONCILE: {len(to_open)} positions in V3 but not in IB")
+            for symbol in to_open:
+                pos = v3_positions[symbol]
+                logger.warning(f"  OPENING: {symbol} {pos['direction'].upper()} - was missed during downtime")
+                if not self.dry_run:
+                    self._enter_position(pos)
+
+        # Positions in IB but not in V3 → warning only (don't auto-close)
+        to_check = ib_symbols - v3_symbols
+        if to_check:
+            logger.warning(f"RECONCILE: {len(to_check)} positions in IB but not in V3")
+            for symbol in to_check:
+                logger.warning(f"  {symbol} - may be external position or V3 exited during downtime")
+
+        if not to_open and not to_check:
+            logger.info("RECONCILE: V3 and IB positions are in sync")
+
+        logger.info("=" * 50)
+
+    def _yahoo_to_ibkr_symbol(self, yahoo_symbol: str) -> str:
+        """
+        Convert Yahoo symbol format to IBKR symbol format.
+
+        Examples:
+        - BP.L → BP.   (LSE needs trailing period)
+        - BA.L → BA.   (BAE Systems)
+        - HSBA.L → HSBA (most LSE work directly)
+        - TEF.MC → TEF  (Madrid via SMART)
+        - ENEL.MI → ENEL (Milan via SMART)
+        - AAPL → AAPL  (US unchanged)
+        """
+        lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
+
+        if yahoo_symbol.endswith('.L'):
+            base = yahoo_symbol[:-2]
+            if base in lse_period_symbols:
+                return f"{base}."
+            return base
+
+        if yahoo_symbol.endswith('.MC'):
+            return yahoo_symbol[:-3]
+
+        if yahoo_symbol.endswith('.MI'):
+            return yahoo_symbol[:-3]
+
+        if yahoo_symbol.endswith('.PA'):
+            return yahoo_symbol[:-3]
+
+        return yahoo_symbol
+
+    def _ibkr_to_yahoo_symbol(self, ibkr_symbol: str, exchange: str) -> str:
+        """
+        Convert IBKR symbol format to Yahoo symbol format.
+
+        Examples:
+        - BP. (LSE) → BP.L
+        - BA. (LSE) → BA.L
+        - HSBA (LSE) → HSBA.L
+        - TEF (SMART) → TEF.MC (if Spanish)
+        - ENEL (SMART) → ENEL.MI (if Italian)
+        - AAPL (SMART) → AAPL
+        """
+        # Handle LSE symbols
+        if exchange == 'LSE':
+            base = ibkr_symbol.rstrip('.')
+            return f"{base}.L"
+
+        # For SMART-routed European stocks, we need additional context
+        # This is a simplified mapping - in practice, we'd need currency info
+        if exchange == 'SMART':
+            # These are known Spanish stocks
+            spanish_stocks = {'TEF', 'SAN', 'IBE', 'REP', 'ITX'}
+            # These are known Italian stocks
+            italian_stocks = {'ENEL', 'ENI', 'ISP', 'UCG'}
+            # These are known French stocks
+            french_stocks = {'BNP', 'ACA', 'OR', 'SAN'}
+
+            if ibkr_symbol in spanish_stocks:
+                return f"{ibkr_symbol}.MC"
+            if ibkr_symbol in italian_stocks:
+                return f"{ibkr_symbol}.MI"
+            if ibkr_symbol in french_stocks:
+                return f"{ibkr_symbol}.PA"
+
+        return ibkr_symbol
 
     # =========================================================================
     # CLI COMMANDS
