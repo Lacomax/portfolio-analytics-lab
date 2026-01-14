@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
 """
-Paper Trader with IB Gateway Integration
-=========================================
-Uses IB Gateway for:
-- Real-time prices (no 15min delay)
-- Actual paper trade execution
-- Latency measurement
-- Same code path as live trading
+IBKR HYBRID Mirror Trader
+==========================
+Mirrors the HYBRID portfolio from paper_trader_v3.py to Interactive Brokers.
+Runs in parallel with V3 to compare simulated vs real execution.
+
+Features:
+- Reads V3 HYBRID portfolio state (stocks only, no crypto)
+- Mirrors entries/exits with market orders on IBKR
+- Tracks slippage, commissions, and latency for comparison
+- Proportional position sizing based on IBKR account equity
 
 Usage:
-    python paper_trader_ib.py              # Interactive mode
-    python paper_trader_ib.py --auto       # Auto-execute signals
-    python paper_trader_ib.py --status     # Show IB account status
+    python paper_trader_ib.py              # Run mirror daemon
+    python paper_trader_ib.py --status     # Show IBKR status
+    python paper_trader_ib.py --comparison # Show V3 vs IBKR comparison
+    python paper_trader_ib.py --dry-run    # Log actions without executing
 """
 
+import json
+import logging
 import os
 import sys
 import time
 import argparse
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, List, Optional
-from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, field, asdict
 
 # Load .env
 env_path = Path(__file__).parent / '.env'
@@ -39,84 +45,151 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
 from ibkr.orders import OrderManager, OrderRequest, OrderType
-from src.persistence.signal_store import SignalStore
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s | %(levelname)-8s | %(message)s',
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler('logs/paper_trader_ib.log')
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# Constants
+V3_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_v3.json'
+IBKR_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_ibkr.json'
+HEARTBEAT_FILE = Path(__file__).parent / 'data' / 'heartbeat_ibkr.json'
+STOP_TRADING_FILE = Path(__file__).parent / 'STOP_TRADING'
+
+# V3 default equity for proportional sizing
+V3_EQUITY = 10000.0
 
 
 @dataclass
-class LatencyStats:
-    """Track execution latencies."""
-    order_submit_ms: float = 0
-    order_fill_ms: float = 0
-    price_fetch_ms: float = 0
-    total_ms: float = 0
+class PositionMapping:
+    """Maps a V3 position to its IBKR counterpart."""
+    symbol: str
+    direction: str
+    v3_shares: float
+    ib_shares: int
+    v3_entry_price: float
+    ib_entry_price: float
+    entry_slippage_pct: float
+    v3_entry_time: str
+    ib_entry_time: str
+    ib_order_id: int
+    v3_stop_loss: float = 0.0
+    v3_target: float = 0.0
 
 
-class IBPaperTrader:
-    """Paper trader using IB Gateway for real execution."""
+@dataclass
+class TradeComparison:
+    """Records comparison data for a completed trade."""
+    symbol: str
+    direction: str
+    # Entry
+    v3_entry_price: float
+    ib_entry_price: float
+    entry_slippage_pct: float
+    entry_latency_ms: float
+    # Exit
+    v3_exit_price: float
+    ib_exit_price: float
+    exit_slippage_pct: float
+    exit_latency_ms: float
+    # Fees
+    v3_commission: float
+    ib_commission: float
+    # P&L
+    v3_pnl: float
+    ib_pnl: float
+    # Metadata
+    entry_time: str
+    exit_time: str
+    exit_reason: str = ""
+
+
+@dataclass
+class IBKRMirrorState:
+    """Persistent state for the IBKR mirror trader."""
+    account_id: str = ""
+    positions: Dict[str, dict] = field(default_factory=dict)
+    trades: List[dict] = field(default_factory=list)
+    comparison_stats: Dict[str, float] = field(default_factory=dict)
+    last_sync: str = ""
+
+
+class IBKRHybridMirror:
+    """
+    Mirrors V3 HYBRID portfolio (stocks only) to IBKR.
+    Uses market orders for measuring real slippage.
+    """
 
     def __init__(
         self,
         host: str = None,
         port: int = None,
         client_id: int = 10,
-        min_score: float = 40.0,
-        min_quality: List[str] = None,
-        max_positions: int = 5
+        sync_interval: int = 10,
+        dry_run: bool = False
     ):
+        """
+        Initialize the IBKR HYBRID mirror.
+
+        Args:
+            host: IBKR Gateway host (default: 127.0.0.1)
+            port: IBKR Gateway port (default: 4002 for paper)
+            client_id: IB client ID (use 10 to avoid conflict with paper_trader_v3)
+            sync_interval: Seconds between V3 state checks
+            dry_run: If True, log actions without executing orders
+        """
         self.host = host or os.environ.get('IB_HOST', '127.0.0.1')
         self.port = port or int(os.environ.get('IB_PORT', '4002'))
         self.client_id = client_id
-        self.min_score = min_score
-        self.min_quality = min_quality or ['EXCELLENT', 'GOOD']
-        self.max_positions = max_positions
+        self.sync_interval = sync_interval
+        self.dry_run = dry_run
 
         self.connector: Optional[IBKRConnector] = None
         self.order_manager: Optional[OrderManager] = None
-        self.signal_store = SignalStore()
 
-        # Latency tracking
-        self.latencies: List[LatencyStats] = []
+        # State
+        self.state = IBKRMirrorState()
+        self.positions: Dict[str, PositionMapping] = {}
+        self.trades: List[TradeComparison] = []
 
-        # Load validated symbols
-        self.validated_symbols = self._load_validated_symbols()
+        # Previous V3 snapshot for change detection
+        self.prev_v3_positions: Dict[str, dict] = {}
 
-    def _load_validated_symbols(self) -> set:
-        """Load validated symbols from watchlist."""
-        import json
-        watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
-        try:
-            with open(watchlist_path, 'r') as f:
-                data = json.load(f)
-                symbols = set(data.get('validated', []))
-                return symbols
-        except Exception:
-            return set()
+        logger.info(f"IBKRHybridMirror initialized")
+        logger.info(f"  Host: {self.host}:{self.port}")
+        logger.info(f"  Client ID: {self.client_id}")
+        logger.info(f"  Sync interval: {self.sync_interval}s")
+        logger.info(f"  Dry run: {self.dry_run}")
+
+    # =========================================================================
+    # CONNECTION
+    # =========================================================================
 
     def connect(self) -> bool:
         """Connect to IB Gateway."""
         if not IB_ASYNC_AVAILABLE:
-            print("ERROR: ib-async not installed. Run: pip install ib-async")
+            logger.error("ib-async not installed. Run: pip install ib-async")
             return False
 
-        print(f"Connecting to IB Gateway at {self.host}:{self.port}...")
-        print(f"  Client ID: {self.client_id}")
+        logger.info(f"Connecting to IB Gateway at {self.host}:{self.port}...")
 
         try:
             self.connector = IBKRConnector(
                 host=self.host,
                 port=self.port,
                 client_id=self.client_id,
-                timeout=15  # 15 second timeout
+                timeout=15
             )
 
             if not self.connector.connect():
-                print("\nERROR: Could not connect to IB Gateway")
-                print("\nTroubleshooting:")
-                print("  1. Make sure IB Gateway is running")
-                print("  2. Enable API: Configure > Settings > API > Enable ActiveX and Socket Clients")
-                print("  3. Verify port: 4002 for paper, 4001 for live")
-                print("  4. Try restarting IB Gateway")
-                print("  5. Check if another app is using the same client ID")
+                logger.error("Could not connect to IB Gateway")
                 return False
 
             # Initialize order manager
@@ -125,375 +198,712 @@ class IBPaperTrader:
                 self.connector.account_id
             )
 
-            print(f"Connected to IB Gateway")
-            print(f"  Account: {self.connector.account_id}")
-            print(f"  Type: {self.connector.account_type}")
+            self.state.account_id = self.connector.account_id
+            logger.info(f"Connected to IB Gateway")
+            logger.info(f"  Account: {self.connector.account_id}")
+            logger.info(f"  Type: {self.connector.account_type}")
 
             return True
 
         except Exception as e:
-            print(f"ERROR: Connection failed: {e}")
+            logger.error(f"Connection failed: {e}")
             return False
 
     def disconnect(self):
         """Disconnect from IB Gateway."""
         if self.connector:
             self.connector.disconnect()
-            print("Disconnected from IB Gateway")
+            logger.info("Disconnected from IB Gateway")
 
-    def get_account_status(self) -> Dict:
-        """Get IB account status."""
-        if not self.connector or not self.connector.is_connected():
-            return {'error': 'Not connected'}
+    def is_connected(self) -> bool:
+        """Check if connected to IB."""
+        return self.connector and self.connector.is_connected()
 
-        account_info = self.connector.get_account_summary()
-        if account_info:
-            return {
-                'account_id': account_info.account_id,
-                'net_liquidation': account_info.net_liquidation,
-                'total_cash': account_info.total_cash,
-                'buying_power': account_info.buying_power,
-                'gross_position_value': account_info.gross_position_value,
-                'available_funds': account_info.available_funds
-            }
-        return {'error': 'Could not fetch account info'}
+    # =========================================================================
+    # V3 STATE READING
+    # =========================================================================
 
-    def get_positions(self) -> List[Dict]:
-        """Get current IB positions."""
-        if not self.connector or not self.connector.is_connected():
-            return []
-
-        positions = self.connector.get_positions()
-        # connector.get_positions() returns dicts, not Position objects
-        return [
-            {
-                'symbol': p['symbol'],
-                'quantity': p['position'],
-                'avg_cost': p['avg_cost'],
-                'market_value': p.get('market_value')
-            }
-            for p in positions
-        ]
-
-    def get_price(self, symbol: str) -> Optional[float]:
-        """Get real-time price from IB."""
-        if not self.connector or not self.connector.is_connected():
-            return None
-
-        start = time.time()
-
-        # Determine contract type
-        if symbol.endswith('-USD'):
-            # Crypto - use PAXOS exchange
-            base = symbol.replace('-USD', '')
-            market_data = self.connector.get_market_data(
-                base, 'CRYPTO', 'PAXOS', 'USD'
-            )
-        else:
-            # Stock
-            market_data = self.connector.get_market_data(symbol, 'STK', 'SMART', 'USD')
-
-        latency_ms = (time.time() - start) * 1000
-
-        if market_data:
-            price = market_data.get('last') or market_data.get('close')
-            print(f"  [{symbol}] Price: ${price:.4f} (latency: {latency_ms:.0f}ms)")
-            return price
-
-        return None
-
-    def execute_signal(self, signal: Dict) -> Optional[Dict]:
-        """Execute a signal through IB Gateway."""
-        if not self.connector or not self.connector.is_connected():
-            print("ERROR: Not connected to IB")
-            return None
-
-        symbol = signal['symbol']
-        direction = signal['direction']
-        price = signal['price']
-        stop_loss = signal['stop_loss']
-        target = signal['target']
-
-        # Check if crypto (not supported on IB paper for most)
-        if symbol.endswith('-USD'):
-            print(f"  SKIP: {symbol} - Crypto not supported on IB paper account")
-            return None
-
-        # Check if we already have a position
-        positions = self.get_positions()
-        for pos in positions:
-            if pos['symbol'] == symbol:
-                print(f"  SKIP: Already have position in {symbol}")
+    def _read_v3_state(self) -> Optional[dict]:
+        """Read V3 paper trading state file."""
+        try:
+            if not V3_STATE_FILE.exists():
+                logger.warning(f"V3 state file not found: {V3_STATE_FILE}")
                 return None
 
-        # Check max positions
-        if len(positions) >= self.max_positions:
-            print(f"  SKIP: Max positions ({self.max_positions}) reached")
+            with open(V3_STATE_FILE, 'r') as f:
+                return json.load(f)
+
+        except Exception as e:
+            logger.error(f"Error reading V3 state: {e}")
             return None
 
-        # Get account info for position sizing
-        account = self.get_account_status()
-        if 'error' in account:
-            print(f"  ERROR: {account['error']}")
-            return None
+    def _get_hybrid_stock_positions(self, v3_state: dict) -> Dict[str, dict]:
+        """
+        Extract HYBRID portfolio positions (stocks only).
 
-        # Calculate position size (2% risk)
-        equity = account['net_liquidation']
-        risk_per_share = abs(price - stop_loss)
-        if risk_per_share <= 0:
-            risk_per_share = price * 0.08  # Default 8% stop
+        Returns:
+            Dict mapping symbol -> position data
+        """
+        result = {}
 
-        risk_amount = equity * 0.02  # 2% risk
-        shares = int(risk_amount / risk_per_share)
+        if not v3_state:
+            return result
 
-        # Cap at 20% of equity
-        max_value = equity * 0.20
-        max_shares = int(max_value / price)
-        shares = min(shares, max_shares)
+        # Get HYBRID portfolio
+        hybrid = v3_state.get('portfolios', {}).get('hybrid', {})
+        positions = hybrid.get('positions', {})
 
-        if shares < 1:
-            print(f"  SKIP: Position size too small ({shares} shares)")
-            return None
+        for symbol, pos in positions.items():
+            # Skip crypto (ends with -USD)
+            if symbol.endswith('-USD'):
+                continue
 
-        # Create contract
-        contract = self.connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+            result[symbol] = {
+                'symbol': symbol,
+                'direction': pos.get('direction', 'long'),
+                'shares': pos.get('shares', 0),
+                'entry_price': pos.get('entry_price', 0),
+                'entry_time': pos.get('entry_time', ''),
+                'stop_loss': pos.get('stop_loss', 0),
+                'target': pos.get('target', 0),
+                'trailing_stop': pos.get('trailing_stop', 0),
+                'atr': pos.get('atr', 0)
+            }
 
-        # Determine action
-        action = 'BUY' if 'LONG' in direction.upper() else 'SELL'
+        return result
 
-        # Create order request with bracket (SL + TP)
-        order_request = OrderRequest(
-            contract=contract,
-            action=action,
-            quantity=shares,
-            order_type=OrderType.MARKET,
-            stop_loss=stop_loss,
-            take_profit=target
-        )
+    def _get_v3_recent_trades(self, v3_state: dict) -> List[dict]:
+        """Get recent trades from V3 HYBRID portfolio."""
+        if not v3_state:
+            return []
 
-        # Execute order and measure latency
-        print(f"\n  Executing {action} {shares} {symbol} @ ~${price:.2f}")
-        print(f"    Stop: ${stop_loss:.2f}, Target: ${target:.2f}")
+        hybrid = v3_state.get('portfolios', {}).get('hybrid', {})
+        return hybrid.get('trades', [])
 
-        start = time.time()
-        order_id = self.order_manager.create_order(order_request)
-        submit_latency = (time.time() - start) * 1000
+    # =========================================================================
+    # CHANGE DETECTION
+    # =========================================================================
 
-        if order_id:
+    def _detect_changes(
+        self,
+        prev: Dict[str, dict],
+        curr: Dict[str, dict]
+    ) -> Tuple[List[str], List[str]]:
+        """
+        Detect entries and exits by comparing V3 state snapshots.
+
+        Returns:
+            (new_entries, new_exits): Lists of symbols
+        """
+        prev_symbols = set(prev.keys())
+        curr_symbols = set(curr.keys())
+
+        new_entries = list(curr_symbols - prev_symbols)
+        new_exits = list(prev_symbols - curr_symbols)
+
+        return new_entries, new_exits
+
+    # =========================================================================
+    # POSITION SIZING
+    # =========================================================================
+
+    def _calculate_ib_shares(self, v3_position: dict, current_price: float) -> int:
+        """
+        Calculate IBKR shares proportional to account equity.
+
+        V3 uses $10,000 equity. We scale proportionally to IBKR equity.
+        """
+        if not self.connector:
+            return 0
+
+        # Get IBKR account equity
+        account_info = self.connector.get_account_summary()
+        if not account_info:
+            logger.error("Could not get IBKR account info")
+            return 0
+
+        ib_equity = account_info.net_liquidation
+
+        # Calculate V3 position value as % of V3 equity
+        v3_value = v3_position['shares'] * v3_position['entry_price']
+        v3_pct = v3_value / V3_EQUITY
+
+        # Apply same percentage to IBKR equity
+        ib_value = ib_equity * v3_pct
+        ib_shares = int(ib_value / current_price)
+
+        logger.info(f"Position sizing: V3={v3_position['shares']:.2f} shares "
+                   f"(${v3_value:.0f}, {v3_pct*100:.1f}%), "
+                   f"IBKR={ib_shares} shares (${ib_value:.0f})")
+
+        return max(1, ib_shares)  # Minimum 1 share
+
+    # =========================================================================
+    # ENTRY LOGIC
+    # =========================================================================
+
+    def _enter_position(self, v3_position: dict) -> bool:
+        """
+        Execute market order on IBKR to mirror V3 entry.
+
+        Returns:
+            True if successful
+        """
+        symbol = v3_position['symbol']
+        direction = v3_position['direction']
+
+        logger.info(f"ENTRY: {symbol} {direction.upper()}")
+
+        if self.dry_run:
+            logger.info(f"  [DRY RUN] Would enter {symbol}")
+            return True
+
+        if not self.connector or not self.order_manager:
+            logger.error("Not connected to IBKR")
+            return False
+
+        try:
+            # Get current price from IBKR
+            market_data = self.connector.get_market_data(symbol, 'STK', 'SMART', 'USD')
+            if not market_data:
+                logger.error(f"Could not get market data for {symbol}")
+                return False
+
+            current_price = market_data.get('last') or market_data.get('close')
+            if not current_price:
+                logger.error(f"No price available for {symbol}")
+                return False
+
+            # Calculate shares
+            ib_shares = self._calculate_ib_shares(v3_position, current_price)
+            if ib_shares < 1:
+                logger.error(f"Position size too small for {symbol}")
+                return False
+
+            # Create contract
+            contract = self.connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+
+            # Create market order
+            action = 'BUY' if direction == 'long' else 'SELL'
+            order_request = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=ib_shares,
+                order_type=OrderType.MARKET
+            )
+
+            # Execute order
+            start_time = time.time()
+            order_id = self.order_manager.create_order(order_request)
+
+            if not order_id:
+                logger.error(f"Order failed for {symbol}")
+                return False
+
             # Wait for fill
-            fill_start = time.time()
-            status = None
-            for _ in range(10):  # Wait up to 10 seconds
+            fill_price = None
+            ib_commission = 0.0
+            for _ in range(30):  # 30 second timeout
                 time.sleep(1)
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
+                    fill_price = status.avg_fill_price
+                    ib_commission = status.commission or 0.0
                     break
 
-            fill_latency = (time.time() - fill_start) * 1000
+            latency_ms = (time.time() - start_time) * 1000
 
-            # Record latency
-            latency = LatencyStats(
-                order_submit_ms=submit_latency,
-                order_fill_ms=fill_latency,
-                total_ms=submit_latency + fill_latency
+            if not fill_price:
+                logger.warning(f"Order {order_id} not filled in time, cancelling")
+                self.order_manager.cancel_order(order_id)
+                return False
+
+            # Calculate slippage
+            v3_entry = v3_position['entry_price']
+            slippage_pct = (fill_price - v3_entry) / v3_entry * 100
+
+            # Create position mapping
+            mapping = PositionMapping(
+                symbol=symbol,
+                direction=direction,
+                v3_shares=v3_position['shares'],
+                ib_shares=ib_shares,
+                v3_entry_price=v3_entry,
+                ib_entry_price=fill_price,
+                entry_slippage_pct=slippage_pct,
+                v3_entry_time=v3_position['entry_time'],
+                ib_entry_time=datetime.now().isoformat(),
+                ib_order_id=order_id,
+                v3_stop_loss=v3_position.get('stop_loss', 0),
+                v3_target=v3_position.get('target', 0)
             )
-            self.latencies.append(latency)
 
-            print(f"    Order ID: {order_id}")
-            print(f"    Submit latency: {submit_latency:.0f}ms")
-            print(f"    Fill latency: {fill_latency:.0f}ms")
+            self.positions[symbol] = mapping
+            self._save_state()
 
-            if status:
-                print(f"    Status: {status.status}")
-                if status.avg_fill_price:
-                    print(f"    Fill price: ${status.avg_fill_price:.2f}")
-                    slippage = abs(status.avg_fill_price - price)
-                    print(f"    Slippage: ${slippage:.4f} ({slippage/price*100:.3f}%)")
+            logger.info(f"  FILLED: {action} {ib_shares} {symbol} @ ${fill_price:.2f}")
+            logger.info(f"  V3 price: ${v3_entry:.2f}, Slippage: {slippage_pct:+.3f}%")
+            logger.info(f"  Latency: {latency_ms:.0f}ms, Commission: ${ib_commission:.2f}")
 
-            return {
-                'order_id': order_id,
-                'symbol': symbol,
-                'action': action,
-                'shares': shares,
-                'status': status.status if status else 'Unknown',
-                'fill_price': status.avg_fill_price if status else None,
-                'latency_ms': latency.total_ms
+            return True
+
+        except Exception as e:
+            logger.error(f"Error entering {symbol}: {e}")
+            return False
+
+    # =========================================================================
+    # EXIT LOGIC
+    # =========================================================================
+
+    def _find_v3_exit_trade(self, symbol: str, v3_state: dict) -> Optional[dict]:
+        """Find the V3 exit trade for a symbol."""
+        trades = self._get_v3_recent_trades(v3_state)
+
+        # Find most recent exit for this symbol
+        for trade in reversed(trades):
+            if trade.get('symbol') == symbol and 'exit_price' in trade:
+                return trade
+
+        return None
+
+    def _exit_position(self, symbol: str, v3_state: dict) -> bool:
+        """
+        Execute market order to close IBKR position.
+
+        Returns:
+            True if successful
+        """
+        if symbol not in self.positions:
+            logger.warning(f"No IBKR position found for {symbol}")
+            return False
+
+        mapping = self.positions[symbol]
+        direction = mapping.direction
+
+        logger.info(f"EXIT: {symbol} {direction.upper()}")
+
+        # Find V3 exit details
+        v3_trade = self._find_v3_exit_trade(symbol, v3_state)
+        v3_exit_price = v3_trade.get('exit_price', 0) if v3_trade else 0
+        v3_exit_reason = v3_trade.get('exit_reason', 'unknown') if v3_trade else 'unknown'
+        v3_commission = v3_trade.get('commission', 0) if v3_trade else 0
+
+        if self.dry_run:
+            logger.info(f"  [DRY RUN] Would exit {symbol}")
+            del self.positions[symbol]
+            return True
+
+        if not self.connector or not self.order_manager:
+            logger.error("Not connected to IBKR")
+            return False
+
+        try:
+            # Create contract
+            contract = self.connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+
+            # Create market order (opposite action)
+            action = 'SELL' if direction == 'long' else 'BUY'
+            order_request = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=mapping.ib_shares,
+                order_type=OrderType.MARKET
+            )
+
+            # Execute order
+            start_time = time.time()
+            order_id = self.order_manager.create_order(order_request)
+
+            if not order_id:
+                logger.error(f"Exit order failed for {symbol}")
+                return False
+
+            # Wait for fill
+            fill_price = None
+            ib_commission = 0.0
+            for _ in range(30):
+                time.sleep(1)
+                status = self.order_manager.get_order_status(order_id)
+                if status and status.status == 'Filled':
+                    fill_price = status.avg_fill_price
+                    ib_commission = status.commission or 0.0
+                    break
+
+            latency_ms = (time.time() - start_time) * 1000
+
+            if not fill_price:
+                logger.warning(f"Exit order {order_id} not filled, cancelling")
+                self.order_manager.cancel_order(order_id)
+                return False
+
+            # Calculate slippage and P&L
+            exit_slippage_pct = (fill_price - v3_exit_price) / v3_exit_price * 100 if v3_exit_price > 0 else 0
+
+            # Calculate P&L
+            if direction == 'long':
+                v3_pnl = (v3_exit_price - mapping.v3_entry_price) * mapping.v3_shares
+                ib_pnl = (fill_price - mapping.ib_entry_price) * mapping.ib_shares
+            else:
+                v3_pnl = (mapping.v3_entry_price - v3_exit_price) * mapping.v3_shares
+                ib_pnl = (mapping.ib_entry_price - fill_price) * mapping.ib_shares
+
+            # Create trade comparison record
+            comparison = TradeComparison(
+                symbol=symbol,
+                direction=direction,
+                v3_entry_price=mapping.v3_entry_price,
+                ib_entry_price=mapping.ib_entry_price,
+                entry_slippage_pct=mapping.entry_slippage_pct,
+                entry_latency_ms=0,  # Not tracked at entry time
+                v3_exit_price=v3_exit_price,
+                ib_exit_price=fill_price,
+                exit_slippage_pct=exit_slippage_pct,
+                exit_latency_ms=latency_ms,
+                v3_commission=v3_commission,
+                ib_commission=ib_commission,
+                v3_pnl=v3_pnl,
+                ib_pnl=ib_pnl,
+                entry_time=mapping.ib_entry_time,
+                exit_time=datetime.now().isoformat(),
+                exit_reason=v3_exit_reason
+            )
+
+            self.trades.append(comparison)
+
+            # Remove position
+            del self.positions[symbol]
+            self._save_state()
+
+            logger.info(f"  FILLED: {action} {mapping.ib_shares} {symbol} @ ${fill_price:.2f}")
+            logger.info(f"  V3 exit: ${v3_exit_price:.2f}, Slippage: {exit_slippage_pct:+.3f}%")
+            logger.info(f"  V3 P&L: ${v3_pnl:+.2f}, IB P&L: ${ib_pnl:+.2f}")
+            logger.info(f"  Reason: {v3_exit_reason}")
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Error exiting {symbol}: {e}")
+            return False
+
+    # =========================================================================
+    # STATE PERSISTENCE
+    # =========================================================================
+
+    def _load_state(self):
+        """Load IBKR state from file."""
+        try:
+            if IBKR_STATE_FILE.exists():
+                with open(IBKR_STATE_FILE, 'r') as f:
+                    data = json.load(f)
+                    self.state = IBKRMirrorState(**data)
+
+                    # Reconstruct positions
+                    for symbol, pos_data in self.state.positions.items():
+                        self.positions[symbol] = PositionMapping(**pos_data)
+
+                    # Reconstruct trades
+                    self.trades = [TradeComparison(**t) for t in self.state.trades]
+
+                    logger.info(f"Loaded state: {len(self.positions)} positions, {len(self.trades)} trades")
+
+        except Exception as e:
+            logger.warning(f"Could not load state: {e}")
+
+    def _save_state(self):
+        """Save IBKR state to file."""
+        try:
+            self.state.positions = {s: asdict(p) for s, p in self.positions.items()}
+            self.state.trades = [asdict(t) for t in self.trades]
+            self.state.last_sync = datetime.now().isoformat()
+            self.state.comparison_stats = self._calculate_comparison_stats()
+
+            IBKR_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(IBKR_STATE_FILE, 'w') as f:
+                json.dump(asdict(self.state), f, indent=2)
+
+        except Exception as e:
+            logger.error(f"Error saving state: {e}")
+
+    def _write_heartbeat(self):
+        """Write heartbeat file."""
+        try:
+            heartbeat = {
+                'daemon': 'paper_trader_ib',
+                'status': 'running',
+                'timestamp': datetime.now().isoformat(),
+                'connected': self.is_connected(),
+                'positions': len(self.positions),
+                'trades': len(self.trades),
+                'dry_run': self.dry_run
             }
-        else:
-            print(f"    ERROR: Order failed")
-            return None
 
-    def get_pending_signals(self) -> List[Dict]:
-        """Get actionable signals from signal store."""
-        signals = self.signal_store.get_actionable_signals(self.min_score)
+            HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(HEARTBEAT_FILE, 'w') as f:
+                json.dump(heartbeat, f, indent=2)
 
-        # Filter by quality and validated symbols
-        filtered = []
-        for s in signals:
-            if s.get('entry_quality') not in self.min_quality:
-                continue
-            # Only include US stocks (skip crypto for IB)
-            if s['symbol'].endswith('-USD'):
-                continue
-            if self.validated_symbols and s['symbol'] not in self.validated_symbols:
-                continue
-            filtered.append(s)
+        except Exception as e:
+            logger.error(f"Error writing heartbeat: {e}")
 
-        return filtered
+    # =========================================================================
+    # COMPARISON METRICS
+    # =========================================================================
 
-    def show_latency_stats(self):
-        """Show latency statistics."""
-        if not self.latencies:
-            print("No latency data yet")
+    def _calculate_comparison_stats(self) -> dict:
+        """Calculate aggregate comparison statistics."""
+        if not self.trades:
+            return {}
+
+        entry_slippages = [t.entry_slippage_pct for t in self.trades]
+        exit_slippages = [t.exit_slippage_pct for t in self.trades if t.exit_slippage_pct != 0]
+        v3_commissions = [t.v3_commission for t in self.trades]
+        ib_commissions = [t.ib_commission for t in self.trades]
+        v3_pnls = [t.v3_pnl for t in self.trades]
+        ib_pnls = [t.ib_pnl for t in self.trades]
+
+        def safe_mean(lst):
+            return sum(lst) / len(lst) if lst else 0
+
+        return {
+            'total_trades': len(self.trades),
+            'avg_entry_slippage_pct': safe_mean(entry_slippages),
+            'avg_exit_slippage_pct': safe_mean(exit_slippages),
+            'total_v3_commission': sum(v3_commissions),
+            'total_ib_commission': sum(ib_commissions),
+            'total_v3_pnl': sum(v3_pnls),
+            'total_ib_pnl': sum(ib_pnls),
+            'pnl_difference': sum(ib_pnls) - sum(v3_pnls)
+        }
+
+    # =========================================================================
+    # MAIN LOOP
+    # =========================================================================
+
+    def sync_with_v3(self):
+        """Main sync cycle: detect changes and execute orders."""
+        # Read V3 state
+        v3_state = self._read_v3_state()
+        if not v3_state:
             return
 
-        submit_times = [l.order_submit_ms for l in self.latencies]
-        fill_times = [l.order_fill_ms for l in self.latencies]
-        total_times = [l.total_ms for l in self.latencies]
+        # Get HYBRID stock positions
+        curr_positions = self._get_hybrid_stock_positions(v3_state)
 
-        print("\n" + "=" * 50)
-        print("LATENCY STATISTICS")
-        print("=" * 50)
-        print(f"Trades executed: {len(self.latencies)}")
-        print(f"\nSubmit latency:")
-        print(f"  Min: {min(submit_times):.0f}ms")
-        print(f"  Max: {max(submit_times):.0f}ms")
-        print(f"  Avg: {sum(submit_times)/len(submit_times):.0f}ms")
-        print(f"\nFill latency:")
-        print(f"  Min: {min(fill_times):.0f}ms")
-        print(f"  Max: {max(fill_times):.0f}ms")
-        print(f"  Avg: {sum(fill_times)/len(fill_times):.0f}ms")
-        print(f"\nTotal latency:")
-        print(f"  Min: {min(total_times):.0f}ms")
-        print(f"  Max: {max(total_times):.0f}ms")
-        print(f"  Avg: {sum(total_times)/len(total_times):.0f}ms")
-        print("=" * 50)
+        # Detect changes
+        new_entries, new_exits = self._detect_changes(
+            self.prev_v3_positions,
+            curr_positions
+        )
 
-    def run_auto(self, interval: int = 60):
-        """Run in automatic mode."""
-        print("\n" + "=" * 60)
-        print("IB PAPER TRADER - Automatic Mode")
-        print("=" * 60)
-        print(f"Min Score: {self.min_score}")
-        print(f"Min Quality: {', '.join(self.min_quality)}")
-        print(f"Max Positions: {self.max_positions}")
-        print(f"Check Interval: {interval}s")
-        print("=" * 60)
-        print("\nPress Ctrl+C to stop\n")
+        # Process exits FIRST (free up capital)
+        for symbol in new_exits:
+            if symbol in self.positions:
+                logger.info(f"Detected V3 exit: {symbol}")
+                self._exit_position(symbol, v3_state)
 
-        consecutive_errors = 0
-        max_errors = 5
+        # Process entries
+        for symbol in new_entries:
+            if symbol not in self.positions:
+                logger.info(f"Detected V3 entry: {symbol}")
+                self._enter_position(curr_positions[symbol])
 
-        while True:
-            try:
-                timestamp = datetime.now().strftime("%H:%M:%S")
+        # Update previous snapshot
+        self.prev_v3_positions = curr_positions.copy()
 
-                # Check connection
-                if not self.connector.is_connected():
-                    print(f"[{timestamp}] Reconnecting to IB...")
+    def run(self):
+        """Main daemon loop."""
+        logger.info("=" * 60)
+        logger.info("IBKR HYBRID MIRROR - Starting")
+        logger.info("=" * 60)
+        logger.info(f"Sync interval: {self.sync_interval}s")
+        logger.info(f"V3 state file: {V3_STATE_FILE}")
+        logger.info(f"Dry run: {self.dry_run}")
+        logger.info("Press Ctrl+C to stop")
+        logger.info("=" * 60)
+
+        # Connect to IBKR
+        if not self.dry_run:
+            if not self.connect():
+                logger.error("Could not connect to IBKR, exiting")
+                return
+
+        # Load state
+        self._load_state()
+
+        # Initialize previous V3 positions
+        v3_state = self._read_v3_state()
+        if v3_state:
+            self.prev_v3_positions = self._get_hybrid_stock_positions(v3_state)
+            logger.info(f"Initial V3 HYBRID positions: {list(self.prev_v3_positions.keys())}")
+
+        # Reconcile state with actual IBKR positions
+        if not self.dry_run:
+            self._reconcile_positions()
+
+        try:
+            while True:
+                # Write heartbeat
+                self._write_heartbeat()
+
+                # Check kill switch
+                if STOP_TRADING_FILE.exists():
+                    logger.info("Kill switch active, pausing...")
+                    time.sleep(30)
+                    continue
+
+                # Ensure connected
+                if not self.dry_run and not self.is_connected():
+                    logger.warning("Disconnected, attempting reconnect...")
                     if not self.connect():
-                        raise ConnectionError("Could not reconnect")
+                        time.sleep(30)
+                        continue
 
-                # Get signals
-                signals = self.get_pending_signals()
+                # Sync with V3
+                try:
+                    self.sync_with_v3()
+                except Exception as e:
+                    logger.error(f"Sync error: {e}")
 
-                if signals:
-                    print(f"\n[{timestamp}] Found {len(signals)} signals")
-                    for signal in signals:
-                        result = self.execute_signal(signal)
-                        if result:
-                            print(f"  EXECUTED: {result['action']} {result['shares']} {result['symbol']}")
+                # Wait for next cycle
+                time.sleep(self.sync_interval)
 
-                # Show positions
-                positions = self.get_positions()
-                if positions:
-                    print(f"\n[{timestamp}] Open positions: {len(positions)}")
+        except KeyboardInterrupt:
+            logger.info("\nShutting down...")
+        finally:
+            self._save_state()
+            if not self.dry_run:
+                self.disconnect()
 
-                consecutive_errors = 0
-                time.sleep(interval)
+    def _reconcile_positions(self):
+        """Reconcile saved state with actual IBKR positions."""
+        if not self.connector:
+            return
 
-            except KeyboardInterrupt:
-                print("\n\nStopping...")
-                self.show_latency_stats()
-                break
+        ib_positions = self.connector.get_positions()
+        ib_symbols = {p['symbol'] for p in ib_positions}
 
-            except Exception as e:
-                consecutive_errors += 1
-                print(f"\n[ERROR] {e}")
+        # Check for positions in state but not in IBKR
+        for symbol in list(self.positions.keys()):
+            if symbol not in ib_symbols:
+                logger.warning(f"Position {symbol} in state but not in IBKR - removing")
+                del self.positions[symbol]
 
-                if consecutive_errors >= max_errors:
-                    print(f"[FATAL] {max_errors} consecutive errors")
-                    break
+        logger.info(f"Reconciled: {len(self.positions)} mirrored positions")
 
-                wait = min(30 * (2 ** (consecutive_errors - 1)), 300)
-                print(f"[RETRY] Waiting {wait}s...")
-                time.sleep(wait)
+    # =========================================================================
+    # CLI COMMANDS
+    # =========================================================================
 
     def show_status(self):
-        """Show current IB status."""
+        """Show current IBKR mirror status."""
         print("\n" + "=" * 60)
-        print("IB GATEWAY STATUS")
+        print("IBKR HYBRID MIRROR - Status")
         print("=" * 60)
 
-        # Connection status
-        connected = self.connector and self.connector.is_connected()
+        # Connection
+        connected = self.is_connected()
         print(f"\nConnection: {'Connected' if connected else 'Disconnected'}")
 
-        if not connected:
-            return
+        if connected:
+            account = self.connector.get_account_summary()
+            if account:
+                print(f"\nAccount: {account.account_id}")
+                print(f"  Net Liquidation: ${account.net_liquidation:,.2f}")
+                print(f"  Buying Power: ${account.buying_power:,.2f}")
 
-        # Account info
-        account = self.get_account_status()
-        if 'error' not in account:
-            print(f"\nAccount: {account['account_id']}")
-            print(f"  Net Liquidation: ${account['net_liquidation']:,.2f}")
-            print(f"  Cash: ${account['total_cash']:,.2f}")
-            print(f"  Buying Power: ${account['buying_power']:,.2f}")
-            print(f"  Position Value: ${account['gross_position_value']:,.2f}")
+        # Mirrored positions
+        print(f"\nMirrored Positions: {len(self.positions)}")
+        for symbol, pos in self.positions.items():
+            print(f"  {symbol}: {pos.ib_shares} shares @ ${pos.ib_entry_price:.2f}")
+            print(f"    V3: {pos.v3_shares:.2f} @ ${pos.v3_entry_price:.2f}")
+            print(f"    Entry slippage: {pos.entry_slippage_pct:+.3f}%")
 
-        # Positions
-        positions = self.get_positions()
-        print(f"\nPositions: {len(positions)}")
-        for pos in positions:
-            print(f"  {pos['symbol']}: {pos['quantity']} shares @ ${pos['avg_cost']:.2f}")
+        # Completed trades
+        print(f"\nCompleted Trades: {len(self.trades)}")
 
         print("=" * 60)
+
+    def show_comparison(self):
+        """Show V3 vs IBKR comparison statistics."""
+        print("\n" + "=" * 60)
+        print("IBKR HYBRID MIRROR - Comparison")
+        print("=" * 60)
+
+        if not self.trades:
+            print("\nNo completed trades yet.")
+            print("=" * 60)
+            return
+
+        stats = self._calculate_comparison_stats()
+
+        print(f"\nTotal Trades: {stats['total_trades']}")
+        print(f"\nSlippage:")
+        print(f"  Avg Entry: {stats['avg_entry_slippage_pct']:+.3f}%")
+        print(f"  Avg Exit:  {stats['avg_exit_slippage_pct']:+.3f}%")
+
+        print(f"\nCommissions:")
+        print(f"  V3 Total:  ${stats['total_v3_commission']:.2f}")
+        print(f"  IB Total:  ${stats['total_ib_commission']:.2f}")
+        comm_diff = stats['total_ib_commission'] - stats['total_v3_commission']
+        print(f"  Difference: ${comm_diff:+.2f}")
+
+        print(f"\nP&L:")
+        print(f"  V3 Total:  ${stats['total_v3_pnl']:+.2f}")
+        print(f"  IB Total:  ${stats['total_ib_pnl']:+.2f}")
+        print(f"  Difference: ${stats['pnl_difference']:+.2f}")
+
+        print("\n" + "-" * 60)
+        print("Recent Trades:")
+        print("-" * 60)
+
+        for trade in self.trades[-5:]:
+            print(f"\n{trade.symbol} ({trade.direction.upper()})")
+            print(f"  Entry: V3=${trade.v3_entry_price:.2f}, IB=${trade.ib_entry_price:.2f} "
+                  f"(slip: {trade.entry_slippage_pct:+.3f}%)")
+            print(f"  Exit:  V3=${trade.v3_exit_price:.2f}, IB=${trade.ib_exit_price:.2f} "
+                  f"(slip: {trade.exit_slippage_pct:+.3f}%)")
+            print(f"  P&L:   V3=${trade.v3_pnl:+.2f}, IB=${trade.ib_pnl:+.2f}")
+            print(f"  Reason: {trade.exit_reason}")
+
+        print("\n" + "=" * 60)
 
 
 def main():
-    parser = argparse.ArgumentParser(description='IB Gateway Paper Trader')
-    parser.add_argument('--auto', action='store_true', help='Auto-execute signals')
-    parser.add_argument('--status', action='store_true', help='Show IB status')
-    parser.add_argument('--latency', action='store_true', help='Show latency stats')
-    parser.add_argument('--min-score', type=float, default=40.0)
-    parser.add_argument('--interval', type=int, default=60)
-    parser.add_argument('--host', type=str, default=None)
-    parser.add_argument('--port', type=int, default=None)
+    parser = argparse.ArgumentParser(description='IBKR HYBRID Mirror Trader')
+    parser.add_argument('--status', action='store_true', help='Show IBKR status')
+    parser.add_argument('--comparison', action='store_true', help='Show V3 vs IBKR comparison')
+    parser.add_argument('--dry-run', action='store_true', help='Log actions without executing')
+    parser.add_argument('--sync-interval', type=int, default=10, help='Sync interval in seconds')
+    parser.add_argument('--host', type=str, default=None, help='IBKR host')
+    parser.add_argument('--port', type=int, default=None, help='IBKR port (default: 4002)')
+    parser.add_argument('--client-id', type=int, default=10, help='IB client ID')
 
     args = parser.parse_args()
 
-    trader = IBPaperTrader(
+    # Create logs directory
+    Path('logs').mkdir(exist_ok=True)
+
+    mirror = IBKRHybridMirror(
         host=args.host,
         port=args.port,
-        min_score=args.min_score
+        client_id=args.client_id,
+        sync_interval=args.sync_interval,
+        dry_run=args.dry_run
     )
 
-    if not trader.connect():
-        sys.exit(1)
+    if args.status:
+        mirror._load_state()
+        if not args.dry_run:
+            mirror.connect()
+        mirror.show_status()
+        if not args.dry_run:
+            mirror.disconnect()
 
-    try:
-        if args.status:
-            trader.show_status()
-        elif args.auto:
-            trader.run_auto(interval=args.interval)
-        else:
-            # Interactive mode
-            trader.show_status()
-            print("\nUse --auto to run in automatic mode")
-            print("Use --status to show account status")
+    elif args.comparison:
+        mirror._load_state()
+        mirror.show_comparison()
 
-    finally:
-        trader.disconnect()
+    else:
+        mirror.run()
 
 
 if __name__ == "__main__":

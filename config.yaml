@@ -330,3 +330,19 @@ data_source:
     yahoo_max_per_minute: 30      # Max Yahoo API calls per minute
     ibkr_max_per_second: 50       # Max IBKR requests per second (API limit)
     backoff_base_seconds: 1       # Exponential backoff base (1, 2, 4, 8, 16...)
+
+# =============================================================================
+# IBKR MIRROR SETTINGS (paper_trader_ib.py - mirrors HYBRID to real IBKR)
+# =============================================================================
+ibkr_mirror:
+  enabled: true                   # Enable IBKR mirror trading
+  client_id: 10                   # Use different client_id than paper_trader_v3 (which uses 1)
+  sync_interval: 10               # Seconds between V3 state checks
+  portfolio: "hybrid"             # Which V3 portfolio to mirror (only stocks, no crypto)
+
+  # Position sizing
+  v3_equity_base: 10000           # V3 paper trading equity for proportional sizing
+
+  # Risk limits
+  max_positions: 5                # Maximum mirrored positions
+  daily_loss_limit_pct: -3.0      # Stop mirroring if daily loss exceeds this
