@@ -317,12 +317,12 @@ class HybridFetcher:
                 logger.warning(f"No data from Yahoo for {symbol}")
                 return None
 
-            # Standardize columns
-            df.columns = [c.lower() for c in df.columns]
-
-            # Handle multi-index columns (batch downloads)
+            # Handle multi-index columns FIRST (Yahoo returns MultiIndex for some symbols)
             if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
                 df.columns = df.columns.droplevel(1)
+
+            # Then standardize columns to lowercase
+            df.columns = [c.lower() for c in df.columns]
 
             # Keep only OHLCV
             available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
