@@ -365,12 +365,15 @@ class HybridFetcher:
                 '1d': '1 D',
                 '2d': '2 D',
                 '5d': '5 D',
+                '10d': '10 D',
+                '30d': '1 M',
+                '60d': '2 M',   # EU/Asia 4h data needs 60 days
                 '1mo': '1 M',
                 '3mo': '3 M',
                 '6mo': '6 M',
                 '1y': '1 Y'
             }
-            ib_period = period_map.get(period, '1 D')
+            ib_period = period_map.get(period, '5 D')  # Default to 5 days instead of 1
 
             # Determine security type and exchange
             if symbol.endswith('-USD'):

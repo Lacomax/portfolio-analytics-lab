@@ -67,7 +67,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Rotating file handler (5MB max, 3 backups)
+# Rotating file handler (5MB max, 3 backups) - add to ROOT logger so all modules log here
 file_handler = RotatingFileHandler(
     'logs/paper_trader_v3.log',
     maxBytes=5*1024*1024,  # 5MB
@@ -75,7 +75,7 @@ file_handler = RotatingFileHandler(
     encoding='utf-8'
 )
 file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
-logger.addHandler(file_handler)
+logging.getLogger().addHandler(file_handler)  # Add to ROOT logger, not just this module's logger
 
 # =============================================================================
 # CONFIGURATION (loaded from config.yaml)
@@ -2700,7 +2700,7 @@ class PaperTraderV3:
                         emoji = "WIN" if trade.pnl > 0 else "LOSS"
                         logger.info(f"[{tag}] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                         self.telegram.send(f"[V3-{tag}] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
-                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
+                        add_exit_notification(portfolio.name.upper(), symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
                             reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price,
@@ -2805,7 +2805,7 @@ class PaperTraderV3:
                         self._update_cooling_period(portfolio, trade)
                         tag = self._get_portfolio_tag(portfolio)
                         logger.info(f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}")
-                        add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price, trade.direction)
+                        add_exit_notification(portfolio.name.upper(), symbol, trade.pnl, trade.pnl_pct, "US_MARKET_CLOSE", trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
                             reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price)
@@ -2856,7 +2856,7 @@ class PaperTraderV3:
                                 self._update_cooling_period(portfolio, trade)
                                 tag = self._get_portfolio_tag(portfolio)
                                 logger.warning(f"[{tag}] SECTOR EXIT {symbol} - {underlying} {change_pct:+.1f}%")
-                                add_exit_notification(tag, symbol, trade.pnl, trade.pnl_pct, f"SECTOR_MOVE:{underlying}", trade.entry_price, trade.exit_price, trade.direction)
+                                add_exit_notification(portfolio.name.upper(), symbol, trade.pnl, trade.pnl_pct, f"SECTOR_MOVE:{underlying}", trade.entry_price, trade.exit_price, trade.direction)
                                 self._log_decision('EXIT', tag, symbol,
                                     reason=f"SECTOR_MOVE:{underlying}", sector_change_pct=change_pct,
                                     pnl=trade.pnl, pnl_pct=trade.pnl_pct)
