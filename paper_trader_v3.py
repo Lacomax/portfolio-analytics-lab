@@ -3120,6 +3120,8 @@ class PaperTraderV3:
                         tag = self._get_portfolio_tag(portfolio)
                         emoji = "WIN" if trade.pnl > 0 else "LOSS"
                         logger.info(f"[{tag}] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                        # Save state BEFORE notification so /status shows current data
+                        self.save_state()
                         self.telegram.send(f"[V3-{tag}] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                         add_exit_notification(portfolio.name.upper(), symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
@@ -3146,6 +3148,8 @@ class PaperTraderV3:
                     self._update_cooling_period(self.hybrid, trade)
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[HYBRID] EXIT {symbol} - {hybrid_exit} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({hybrid_exit})")
                     add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, hybrid_exit, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'HYBRID', symbol,
@@ -3163,6 +3167,8 @@ class PaperTraderV3:
                     self._update_cooling_period(self.hybrid, trade)
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[HYBRID] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                     add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'HYBRID', symbol,
@@ -3190,6 +3196,8 @@ class PaperTraderV3:
                     self._update_cooling_period(self.smart, trade)
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[SMART] EXIT {symbol} - {smart_exit} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({smart_exit})")
                     add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, smart_exit, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
@@ -3207,6 +3215,8 @@ class PaperTraderV3:
                     self._update_cooling_period(self.smart, trade)
                     emoji = "WIN" if trade.pnl > 0 else "LOSS"
                     logger.info(f"[SMART] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                     add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
