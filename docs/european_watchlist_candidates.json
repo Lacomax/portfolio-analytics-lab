@@ -25,14 +25,14 @@
         "dax": true,
         "notes": "Most liquid German stock",
         "validated": false,
-        "last_validation": "2026-01-13T09:40:08.595173",
+        "last_validation": "2026-01-14T09:22:29.993611",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.71,
           "trades": 42,
           "max_drawdown": 18.2
         },
-        "validation_error": "PF 0.71 < 1.0, WR 40.5% < 45.0%"
+        "validation_error": "PF 0.71 < 1.0"
       },
       {
         "symbol": "SIE.DE",
@@ -41,14 +41,14 @@
         "dax": true,
         "notes": "Industrial giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:40:40.649182",
+        "last_validation": "2026-01-14T09:26:22.623505",
         "validation_metrics": {
           "win_rate": 40.0,
           "profit_factor": 0.35,
           "trades": 40,
           "max_drawdown": 30.1
         },
-        "validation_error": "PF 0.35 < 1.0, WR 40.0% < 45.0%, DD 30.1% > 25.0%"
+        "validation_error": "PF 0.35 < 1.0, DD 30.1% > 25.0%"
       },
       {
         "symbol": "ALV.DE",
@@ -57,14 +57,14 @@
         "dax": true,
         "notes": "Largest insurer",
         "validated": false,
-        "last_validation": "2026-01-13T09:40:41.138988",
+        "last_validation": "2026-01-14T09:29:49.921793",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.44,
           "trades": 43,
           "max_drawdown": 18.0
         },
-        "validation_error": "PF 0.44 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.44 < 1.0"
       },
       {
         "symbol": "DTE.DE",
@@ -73,14 +73,14 @@
         "dax": true,
         "notes": "T-Mobile parent",
         "validated": false,
-        "last_validation": "2026-01-13T09:40:44.694390",
+        "last_validation": "2026-01-14T09:29:48.121670",
         "validation_metrics": {
           "win_rate": 37.8,
           "profit_factor": 0.66,
           "trades": 45,
           "max_drawdown": 13.7
         },
-        "validation_error": "PF 0.66 < 1.0, WR 37.8% < 45.0%"
+        "validation_error": "PF 0.66 < 1.0"
       },
       {
         "symbol": "MUV2.DE",
@@ -89,14 +89,14 @@
         "dax": true,
         "notes": "Reinsurance",
         "validated": false,
-        "last_validation": "2026-01-13T09:40:53.647873",
+        "last_validation": "2026-01-14T09:33:22.459035",
         "validation_metrics": {
           "win_rate": 34.7,
           "profit_factor": 0.27,
           "trades": 49,
           "max_drawdown": 31.8
         },
-        "validation_error": "PF 0.27 < 1.0, WR 34.7% < 45.0%, DD 31.8% > 25.0%"
+        "validation_error": "PF 0.27 < 1.0, WR 34.7% < 35.0%, DD 31.8% > 25.0%"
       },
       {
         "symbol": "BAS.DE",
@@ -105,14 +105,14 @@
         "dax": true,
         "notes": "Chemical giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:41:27.691632",
+        "last_validation": "2026-01-14T09:33:23.285620",
         "validation_metrics": {
           "win_rate": 38.1,
           "profit_factor": 0.38,
           "trades": 42,
           "max_drawdown": 30.0
         },
-        "validation_error": "PF 0.38 < 1.0, WR 38.1% < 45.0%, DD 30.0% > 25.0%"
+        "validation_error": "PF 0.38 < 1.0, DD 30.0% > 25.0%"
       },
       {
         "symbol": "BMW.DE",
@@ -121,14 +121,14 @@
         "dax": true,
         "notes": "Premium auto",
         "validated": false,
-        "last_validation": "2026-01-13T09:41:27.478269",
+        "last_validation": "2026-01-14T09:36:54.160852",
         "validation_metrics": {
           "win_rate": 41.9,
           "profit_factor": 0.83,
           "trades": 43,
           "max_drawdown": 17.4
         },
-        "validation_error": "PF 0.83 < 1.0, WR 41.9% < 45.0%"
+        "validation_error": "PF 0.83 < 1.0"
       },
       {
         "symbol": "MBG.DE",
@@ -137,14 +137,14 @@
         "dax": true,
         "notes": "Luxury auto",
         "validated": false,
-        "last_validation": "2026-01-13T09:41:28.538389",
+        "last_validation": "2026-01-14T09:36:54.838742",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.61,
           "trades": 38,
           "max_drawdown": 18.4
         },
-        "validation_error": "PF 0.61 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.61 < 1.0"
       },
       {
         "symbol": "VOW3.DE",
@@ -153,14 +153,14 @@
         "dax": true,
         "notes": "Largest EU automaker",
         "validated": false,
-        "last_validation": "2026-01-13T09:41:38.341234",
+        "last_validation": "2026-01-14T09:40:35.213726",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.75,
           "trades": 43,
           "max_drawdown": 20.5
         },
-        "validation_error": "PF 0.75 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.75 < 1.0"
       },
       {
         "symbol": "DBK.DE",
@@ -169,14 +169,14 @@
         "dax": true,
         "notes": "Volatile banking",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:13.767184",
+        "last_validation": "2026-01-14T09:40:19.497073",
         "validation_metrics": {
           "win_rate": 43.2,
           "profit_factor": 0.29,
           "trades": 44,
           "max_drawdown": 41.4
         },
-        "validation_error": "PF 0.29 < 1.0, WR 43.2% < 45.0%, DD 41.4% > 25.0%"
+        "validation_error": "PF 0.29 < 1.0, DD 41.4% > 25.0%"
       },
       {
         "symbol": "IFX.DE",
@@ -185,14 +185,14 @@
         "dax": true,
         "notes": "Chips, high volatility",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:13.754518",
+        "last_validation": "2026-01-14T09:43:55.369993",
         "validation_metrics": {
           "win_rate": 37.0,
           "profit_factor": 0.33,
           "trades": 46,
           "max_drawdown": 50.2
         },
-        "validation_error": "PF 0.33 < 1.0, WR 37.0% < 45.0%, DD 50.2% > 25.0%"
+        "validation_error": "PF 0.33 < 1.0, DD 50.2% > 25.0%"
       },
       {
         "symbol": "ADS.DE",
@@ -201,14 +201,14 @@
         "dax": true,
         "notes": "Sportswear",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:14.176078",
+        "last_validation": "2026-01-14T09:44:17.505868",
         "validation_metrics": {
           "win_rate": 34.3,
           "profit_factor": 0.95,
           "trades": 35,
           "max_drawdown": 14.7
         },
-        "validation_error": "PF 0.95 < 1.0, WR 34.3% < 45.0%"
+        "validation_error": "PF 0.95 < 1.0, WR 34.3% < 35.0%"
       },
       {
         "symbol": "RHM.DE",
@@ -217,7 +217,7 @@
         "dax": true,
         "notes": "Defense, trending",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:23.567063",
+        "last_validation": "2026-01-14T09:47:26.563959",
         "validation_metrics": {
           "win_rate": 47.9,
           "profit_factor": 1.24,
@@ -233,14 +233,14 @@
         "dax": true,
         "notes": "Medical equipment",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:59.875672",
+        "last_validation": "2026-01-14T09:47:37.321522",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.52,
           "trades": 44,
           "max_drawdown": 23.5
         },
-        "validation_error": "PF 0.52 < 1.0, WR 34.1% < 45.0%"
+        "validation_error": "PF 0.52 < 1.0, WR 34.1% < 35.0%"
       },
       {
         "symbol": "HEN3.DE",
@@ -249,14 +249,14 @@
         "dax": true,
         "notes": "Consumer goods",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:59.461897",
+        "last_validation": "2026-01-14T09:49:41.538969",
         "validation_metrics": {
           "win_rate": 38.1,
           "profit_factor": 0.24,
           "trades": 42,
           "max_drawdown": 29.2
         },
-        "validation_error": "PF 0.24 < 1.0, WR 38.1% < 45.0%, DD 29.2% > 25.0%"
+        "validation_error": "PF 0.24 < 1.0, DD 29.2% > 25.0%"
       },
       {
         "symbol": "DHL.DE",
@@ -265,14 +265,14 @@
         "dax": true,
         "notes": "Ex Deutsche Post",
         "validated": false,
-        "last_validation": "2026-01-13T09:42:59.478629",
+        "last_validation": "2026-01-14T09:49:59.696221",
         "validation_metrics": {
           "win_rate": 38.6,
           "profit_factor": 0.28,
           "trades": 44,
           "max_drawdown": 30.7
         },
-        "validation_error": "PF 0.28 < 1.0, WR 38.6% < 45.0%, DD 30.7% > 25.0%"
+        "validation_error": "PF 0.28 < 1.0, DD 30.7% > 25.0%"
       }
     ]
   },
@@ -291,7 +291,7 @@
         "cac40": true,
         "notes": "Largest EU company by market cap",
         "validated": false,
-        "last_validation": "2026-01-13T09:43:09.446950",
+        "last_validation": "2026-01-14T09:52:54.553287",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.84,
@@ -307,11 +307,11 @@
         "cac40": true,
         "notes": "Cosmetics giant",
         "validated": true,
-        "last_validation": "2026-01-13T09:43:45.105058",
+        "last_validation": "2026-01-14T09:53:08.250245",
         "validation_metrics": {
-          "win_rate": 54.8,
-          "profit_factor": 1.09,
-          "trades": 42,
+          "win_rate": 53.5,
+          "profit_factor": 1.08,
+          "trades": 43,
           "max_drawdown": 8.6
         }
       },
@@ -322,14 +322,14 @@
         "cac40": true,
         "notes": "Oil & gas major",
         "validated": false,
-        "last_validation": "2026-01-13T09:43:45.411538",
+        "last_validation": "2026-01-14T09:55:11.454450",
         "validation_metrics": {
           "win_rate": 28.9,
           "profit_factor": 0.38,
           "trades": 38,
           "max_drawdown": 25.7
         },
-        "validation_error": "PF 0.38 < 1.0, WR 28.9% < 45.0%, DD 25.7% > 25.0%"
+        "validation_error": "PF 0.38 < 1.0, WR 28.9% < 35.0%, DD 25.7% > 25.0%"
       },
       {
         "symbol": "SAN.PA",
@@ -338,14 +338,14 @@
         "cac40": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:43:46.239489",
+        "last_validation": "2026-01-14T09:55:21.691867",
         "validation_metrics": {
           "win_rate": 41.0,
           "profit_factor": 0.26,
           "trades": 39,
           "max_drawdown": 35.1
         },
-        "validation_error": "PF 0.26 < 1.0, WR 41.0% < 45.0%, DD 35.1% > 25.0%"
+        "validation_error": "PF 0.26 < 1.0, DD 35.1% > 25.0%"
       },
       {
         "symbol": "AIR.PA",
@@ -354,11 +354,11 @@
         "cac40": true,
         "notes": "Boeing competitor",
         "validated": true,
-        "last_validation": "2026-01-13T09:43:55.027758",
+        "last_validation": "2026-01-14T09:57:34.050865",
         "validation_metrics": {
-          "win_rate": 52.5,
-          "profit_factor": 1.21,
-          "trades": 40,
+          "win_rate": 53.7,
+          "profit_factor": 1.27,
+          "trades": 41,
           "max_drawdown": 12.6
         }
       },
@@ -369,11 +369,11 @@
         "cac40": true,
         "notes": "Largest EU bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:44:31.503379",
+        "last_validation": "2026-01-14T09:57:38.023152",
         "validation_metrics": {
-          "win_rate": 51.1,
+          "win_rate": 52.1,
           "profit_factor": 0.76,
-          "trades": 47,
+          "trades": 48,
           "max_drawdown": 18.3
         },
         "validation_error": "PF 0.76 < 1.0"
@@ -385,14 +385,14 @@
         "cac40": true,
         "notes": "Industrial gases",
         "validated": false,
-        "last_validation": "2026-01-13T09:44:29.812830",
+        "last_validation": "2026-01-14T09:59:52.047827",
         "validation_metrics": {
           "win_rate": 26.5,
           "profit_factor": 0.15,
           "trades": 34,
           "max_drawdown": 25.7
         },
-        "validation_error": "PF 0.15 < 1.0, WR 26.5% < 45.0%, DD 25.7% > 25.0%"
+        "validation_error": "PF 0.15 < 1.0, WR 26.5% < 35.0%, DD 25.7% > 25.0%"
       },
       {
         "symbol": "KER.PA",
@@ -401,11 +401,11 @@
         "cac40": true,
         "notes": "Gucci parent, volatile",
         "validated": false,
-        "last_validation": "2026-01-13T09:44:32.612756",
+        "last_validation": "2026-01-14T09:59:55.645530",
         "validation_metrics": {
-          "win_rate": 59.1,
-          "profit_factor": 1.11,
-          "trades": 44,
+          "win_rate": 57.8,
+          "profit_factor": 1.06,
+          "trades": 45,
           "max_drawdown": 26.4
         },
         "validation_error": "DD 26.4% > 25.0%"
@@ -417,14 +417,14 @@
         "cac40": true,
         "notes": "Ultra luxury",
         "validated": false,
-        "last_validation": "2026-01-13T09:44:39.905635",
+        "last_validation": "2026-01-14T10:02:10.821592",
         "validation_metrics": {
-          "win_rate": 34.4,
-          "profit_factor": 0.47,
-          "trades": 32,
+          "win_rate": 36.4,
+          "profit_factor": 0.48,
+          "trades": 33,
           "max_drawdown": 25.2
         },
-        "validation_error": "PF 0.47 < 1.0, WR 34.4% < 45.0%, DD 25.2% > 25.0%"
+        "validation_error": "PF 0.48 < 1.0, DD 25.2% > 25.0%"
       },
       {
         "symbol": "SU.PA",
@@ -433,14 +433,14 @@
         "cac40": true,
         "notes": "Energy management",
         "validated": false,
-        "last_validation": "2026-01-13T09:45:14.182741",
+        "last_validation": "2026-01-14T10:02:15.435962",
         "validation_metrics": {
           "win_rate": 38.5,
           "profit_factor": 0.33,
           "trades": 39,
           "max_drawdown": 39.0
         },
-        "validation_error": "PF 0.33 < 1.0, WR 38.5% < 45.0%, DD 39.0% > 25.0%"
+        "validation_error": "PF 0.33 < 1.0, DD 39.0% > 25.0%"
       },
       {
         "symbol": "CS.PA",
@@ -449,14 +449,14 @@
         "cac40": true,
         "notes": "Insurance giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:45:18.022501",
+        "last_validation": "2026-01-14T10:04:26.117087",
         "validation_metrics": {
           "win_rate": 33.3,
           "profit_factor": 0.27,
           "trades": 36,
           "max_drawdown": 25.4
         },
-        "validation_error": "PF 0.27 < 1.0, WR 33.3% < 45.0%, DD 25.4% > 25.0%"
+        "validation_error": "PF 0.27 < 1.0, WR 33.3% < 35.0%, DD 25.4% > 25.0%"
       },
       {
         "symbol": "DG.PA",
@@ -465,14 +465,14 @@
         "cac40": true,
         "notes": "Infrastructure",
         "validated": false,
-        "last_validation": "2026-01-13T09:45:20.587488",
+        "last_validation": "2026-01-14T10:04:37.134476",
         "validation_metrics": {
           "win_rate": 14.7,
           "profit_factor": 0.23,
           "trades": 34,
           "max_drawdown": 33.6
         },
-        "validation_error": "PF 0.23 < 1.0, WR 14.7% < 45.0%, DD 33.6% > 25.0%"
+        "validation_error": "PF 0.23 < 1.0, WR 14.7% < 35.0%, DD 33.6% > 25.0%"
       },
       {
         "symbol": "SGO.PA",
@@ -481,14 +481,14 @@
         "cac40": true,
         "notes": "Building materials",
         "validated": false,
-        "last_validation": "2026-01-13T09:45:24.673286",
+        "last_validation": "2026-01-14T10:06:46.796796",
         "validation_metrics": {
           "win_rate": 28.6,
           "profit_factor": 0.36,
           "trades": 42,
           "max_drawdown": 34.1
         },
-        "validation_error": "PF 0.36 < 1.0, WR 28.6% < 45.0%, DD 34.1% > 25.0%"
+        "validation_error": "PF 0.36 < 1.0, WR 28.6% < 35.0%, DD 34.1% > 25.0%"
       },
       {
         "symbol": "CAP.PA",
@@ -497,14 +497,14 @@
         "cac40": true,
         "notes": "IT services",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:00.676873",
+        "last_validation": "2026-01-14T10:06:59.149560",
         "validation_metrics": {
-          "win_rate": 31.0,
-          "profit_factor": 0.55,
-          "trades": 42,
+          "win_rate": 32.6,
+          "profit_factor": 0.58,
+          "trades": 43,
           "max_drawdown": 26.6
         },
-        "validation_error": "PF 0.55 < 1.0, WR 31.0% < 45.0%, DD 26.6% > 25.0%"
+        "validation_error": "PF 0.58 < 1.0, WR 32.6% < 35.0%, DD 26.6% > 25.0%"
       }
     ]
   },
@@ -523,14 +523,14 @@
         "aex": true,
         "notes": "Monopoly in EUV, VERY liquid",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:03.417188",
+        "last_validation": "2026-01-14T10:09:03.037143",
         "validation_metrics": {
-          "win_rate": 34.1,
-          "profit_factor": 0.46,
-          "trades": 44,
+          "win_rate": 35.6,
+          "profit_factor": 0.48,
+          "trades": 45,
           "max_drawdown": 37.3
         },
-        "validation_error": "PF 0.46 < 1.0, WR 34.1% < 45.0%, DD 37.3% > 25.0%"
+        "validation_error": "PF 0.48 < 1.0, DD 37.3% > 25.0%"
       },
       {
         "symbol": "INGA.AS",
@@ -539,7 +539,7 @@
         "aex": true,
         "notes": "Major EU bank",
         "validated": true,
-        "last_validation": "2026-01-13T09:46:06.758924",
+        "last_validation": "2026-01-14T10:09:14.791042",
         "validation_metrics": {
           "win_rate": 52.4,
           "profit_factor": 1.64,
@@ -554,14 +554,14 @@
         "aex": true,
         "notes": "Medical tech",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:09.644869",
+        "last_validation": "2026-01-14T10:11:25.460642",
         "validation_metrics": {
-          "win_rate": 47.4,
-          "profit_factor": 0.58,
-          "trades": 38,
+          "win_rate": 48.7,
+          "profit_factor": 0.59,
+          "trades": 39,
           "max_drawdown": 17.9
         },
-        "validation_error": "PF 0.58 < 1.0"
+        "validation_error": "PF 0.59 < 1.0"
       },
       {
         "symbol": "AD.AS",
@@ -570,14 +570,14 @@
         "aex": true,
         "notes": "Supermarkets",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:47.004561",
+        "last_validation": "2026-01-14T10:11:40.358687",
         "validation_metrics": {
-          "win_rate": 34.4,
+          "win_rate": 33.3,
           "profit_factor": 0.29,
-          "trades": 32,
+          "trades": 33,
           "max_drawdown": 21.5
         },
-        "validation_error": "PF 0.29 < 1.0, WR 34.4% < 45.0%"
+        "validation_error": "PF 0.29 < 1.0, WR 33.3% < 35.0%"
       },
       {
         "symbol": "UNA.AS",
@@ -586,7 +586,7 @@
         "aex": true,
         "notes": "Consumer goods giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:48.927905",
+        "last_validation": "2026-01-14T10:13:39.901318",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 0.45,
@@ -602,14 +602,14 @@
         "aex": true,
         "notes": "Beer",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:51.846085",
+        "last_validation": "2026-01-14T10:13:57.506369",
         "validation_metrics": {
-          "win_rate": 34.3,
-          "profit_factor": 0.52,
-          "trades": 35,
+          "win_rate": 36.1,
+          "profit_factor": 0.56,
+          "trades": 36,
           "max_drawdown": 12.3
         },
-        "validation_error": "PF 0.52 < 1.0, WR 34.3% < 45.0%"
+        "validation_error": "PF 0.56 < 1.0"
       },
       {
         "symbol": "WKL.AS",
@@ -618,14 +618,14 @@
         "aex": true,
         "notes": "Information services",
         "validated": false,
-        "last_validation": "2026-01-13T09:46:54.172801",
+        "last_validation": "2026-01-14T10:15:45.352219",
         "validation_metrics": {
           "win_rate": 31.6,
           "profit_factor": 0.41,
           "trades": 38,
           "max_drawdown": 17.0
         },
-        "validation_error": "PF 0.41 < 1.0, WR 31.6% < 45.0%"
+        "validation_error": "PF 0.41 < 1.0, WR 31.6% < 35.0%"
       },
       {
         "symbol": "PRX.AS",
@@ -634,7 +634,7 @@
         "aex": true,
         "notes": "Tencent stake, volatile",
         "validated": true,
-        "last_validation": "2026-01-13T09:47:31.689471",
+        "last_validation": "2026-01-14T10:16:18.115230",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.65,
@@ -659,7 +659,7 @@
         "ibex": true,
         "notes": "Largest Spanish bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:47:35.203576",
+        "last_validation": "2026-01-14T10:18:07.551137",
         "validation_metrics": {
           "win_rate": 46.0,
           "profit_factor": 0.5,
@@ -675,14 +675,14 @@
         "ibex": true,
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:47:39.242714",
+        "last_validation": "2026-01-14T10:18:33.302139",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.67,
           "trades": 43,
           "max_drawdown": 22.7
         },
-        "validation_error": "PF 0.67 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.67 < 1.0"
       },
       {
         "symbol": "ITX.MC",
@@ -691,14 +691,14 @@
         "ibex": true,
         "notes": "Zara parent, very liquid",
         "validated": false,
-        "last_validation": "2026-01-13T09:47:39.273257",
+        "last_validation": "2026-01-14T10:20:23.018578",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.4,
           "trades": 44,
           "max_drawdown": 28.5
         },
-        "validation_error": "PF 0.40 < 1.0, WR 34.1% < 45.0%, DD 28.5% > 25.0%"
+        "validation_error": "PF 0.40 < 1.0, WR 34.1% < 35.0%, DD 28.5% > 25.0%"
       },
       {
         "symbol": "IBE.MC",
@@ -707,7 +707,7 @@
         "ibex": true,
         "notes": "Renewables leader",
         "validated": false,
-        "last_validation": "2026-01-13T09:48:16.712803",
+        "last_validation": "2026-01-14T10:20:47.432897",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 0.35,
@@ -723,14 +723,14 @@
         "ibex": true,
         "notes": "Tu empresa! 😉",
         "validated": false,
-        "last_validation": "2026-01-13T09:48:22.702423",
+        "last_validation": "2026-01-14T10:22:43.127037",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.46,
           "trades": 35,
           "max_drawdown": 23.7
         },
-        "validation_error": "PF 0.46 < 1.0, WR 42.9% < 45.0%"
+        "validation_error": "PF 0.46 < 1.0"
       },
       {
         "symbol": "REP.MC",
@@ -739,7 +739,7 @@
         "ibex": true,
         "notes": "Oil & gas",
         "validated": false,
-        "last_validation": "2026-01-13T09:48:25.210623",
+        "last_validation": "2026-01-14T10:23:31.770013",
         "validation_metrics": {
           "win_rate": 46.7,
           "profit_factor": 0.75,
@@ -755,7 +755,7 @@
         "ibex": true,
         "notes": "Infrastructure",
         "validated": false,
-        "last_validation": "2026-01-13T09:48:23.879542",
+        "last_validation": "2026-01-14T10:25:58.045889",
         "validation_metrics": {
           "win_rate": 46.3,
           "profit_factor": 0.92,
@@ -771,14 +771,14 @@
         "ibex": true,
         "notes": "Toll roads, airports",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:00.713253",
+        "last_validation": "2026-01-14T10:26:26.482160",
         "validation_metrics": {
           "win_rate": 37.8,
           "profit_factor": 0.61,
           "trades": 37,
           "max_drawdown": 14.9
         },
-        "validation_error": "PF 0.61 < 1.0, WR 37.8% < 45.0%"
+        "validation_error": "PF 0.61 < 1.0"
       },
       {
         "symbol": "AENA.MC",
@@ -787,14 +787,14 @@
         "ibex": true,
         "notes": "Airport operator",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:09.005499",
+        "last_validation": "2026-01-14T10:28:16.735676",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.51,
           "trades": 38,
           "max_drawdown": 14.7
         },
-        "validation_error": "PF 0.51 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.51 < 1.0"
       },
       {
         "symbol": "CABK.MC",
@@ -803,7 +803,7 @@
         "ibex": true,
         "notes": "Third largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:09.442632",
+        "last_validation": "2026-01-14T10:29:02.211126",
         "validation_metrics": {
           "win_rate": 48.9,
           "profit_factor": 0.64,
@@ -828,14 +828,15 @@
         "sector": "Utilities",
         "ftmib": true,
         "notes": "Largest utility",
-        "validated": true,
-        "last_validation": "2026-01-13T09:49:10.484881",
+        "validated": false,
+        "last_validation": "2026-01-14T10:31:49.075911",
         "validation_metrics": {
-          "win_rate": 50.0,
-          "profit_factor": 1.01,
-          "trades": 42,
+          "win_rate": 48.8,
+          "profit_factor": 0.96,
+          "trades": 43,
           "max_drawdown": 8.6
-        }
+        },
+        "validation_error": "PF 0.96 < 1.0"
       },
       {
         "symbol": "ENI.MI",
@@ -844,14 +845,14 @@
         "ftmib": true,
         "notes": "Oil & gas",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:44.416718",
+        "last_validation": "2026-01-14T10:32:20.272619",
         "validation_metrics": {
           "win_rate": 40.5,
           "profit_factor": 0.71,
           "trades": 37,
           "max_drawdown": 13.0
         },
-        "validation_error": "PF 0.71 < 1.0, WR 40.5% < 45.0%"
+        "validation_error": "PF 0.71 < 1.0"
       },
       {
         "symbol": "ISP.MI",
@@ -860,7 +861,7 @@
         "ftmib": true,
         "notes": "Largest Italian bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:53.626146",
+        "last_validation": "2026-01-14T10:35:23.351117",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.67,
@@ -876,7 +877,7 @@
         "ftmib": true,
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:53.713755",
+        "last_validation": "2026-01-14T10:36:01.575415",
         "validation_metrics": {
           "win_rate": 52.2,
           "profit_factor": 0.75,
@@ -892,14 +893,14 @@
         "ftmib": true,
         "notes": "Luxury cars",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:55.202521",
+        "last_validation": "2026-01-14T10:38:26.588766",
         "validation_metrics": {
           "win_rate": 38.0,
           "profit_factor": 0.88,
           "trades": 50,
           "max_drawdown": 20.3
         },
-        "validation_error": "PF 0.88 < 1.0, WR 38.0% < 45.0%"
+        "validation_error": "PF 0.88 < 1.0"
       },
       {
         "symbol": "STLA.MI",
@@ -908,7 +909,7 @@
         "ftmib": true,
         "notes": "Fiat-Chrysler-Peugeot",
         "validated": false,
-        "last_validation": "2026-01-13T09:49:46.277257",
+        "last_validation": "2026-01-14T10:36:02.988864",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -924,14 +925,14 @@
         "ftmib": true,
         "notes": "Insurance",
         "validated": false,
-        "last_validation": "2026-01-13T09:50:28.864756",
+        "last_validation": "2026-01-14T10:38:53.686102",
         "validation_metrics": {
           "win_rate": 43.4,
           "profit_factor": 0.63,
           "trades": 53,
           "max_drawdown": 15.8
         },
-        "validation_error": "PF 0.63 < 1.0, WR 43.4% < 45.0%"
+        "validation_error": "PF 0.63 < 1.0"
       }
     ]
   },
@@ -950,14 +951,14 @@
         "ftse100": true,
         "notes": "Oil major",
         "validated": false,
-        "last_validation": "2026-01-13T09:50:37.816109",
+        "last_validation": "2026-01-14T10:40:30.038672",
         "validation_metrics": {
-          "win_rate": 41.9,
-          "profit_factor": 0.65,
-          "trades": 43,
+          "win_rate": 40.9,
+          "profit_factor": 0.61,
+          "trades": 44,
           "max_drawdown": 16.2
         },
-        "validation_error": "PF 0.65 < 1.0, WR 41.9% < 45.0%"
+        "validation_error": "PF 0.61 < 1.0"
       },
       {
         "symbol": "AZN.L",
@@ -966,11 +967,11 @@
         "ftse100": true,
         "notes": "Pharma giant",
         "validated": true,
-        "last_validation": "2026-01-13T09:50:36.832052",
+        "last_validation": "2026-01-14T10:41:04.615735",
         "validation_metrics": {
-          "win_rate": 54.1,
-          "profit_factor": 2.08,
-          "trades": 37,
+          "win_rate": 55.3,
+          "profit_factor": 2.15,
+          "trades": 38,
           "max_drawdown": 4.5
         }
       },
@@ -981,7 +982,7 @@
         "ftse100": true,
         "notes": "Global bank",
         "validated": true,
-        "last_validation": "2026-01-13T09:50:40.040071",
+        "last_validation": "2026-01-14T10:42:32.108974",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.09,
@@ -996,14 +997,14 @@
         "ftse100": true,
         "notes": "Consumer goods",
         "validated": false,
-        "last_validation": "2026-01-13T09:51:12.515118",
+        "last_validation": "2026-01-14T10:43:15.927809",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.46,
           "trades": 44,
           "max_drawdown": 16.9
         },
-        "validation_error": "PF 0.46 < 1.0, WR 34.1% < 45.0%"
+        "validation_error": "PF 0.46 < 1.0, WR 34.1% < 35.0%"
       },
       {
         "symbol": "BP.L",
@@ -1012,7 +1013,7 @@
         "ftse100": true,
         "notes": "Oil major",
         "validated": true,
-        "last_validation": "2026-01-13T09:51:21.224516",
+        "last_validation": "2026-01-14T10:44:37.230499",
         "validation_metrics": {
           "win_rate": 47.5,
           "profit_factor": 1.05,
@@ -1027,14 +1028,14 @@
         "ftse100": true,
         "notes": "Pharma",
         "validated": false,
-        "last_validation": "2026-01-13T09:51:22.805125",
+        "last_validation": "2026-01-14T10:45:21.247698",
         "validation_metrics": {
-          "win_rate": 46.2,
-          "profit_factor": 0.87,
-          "trades": 39,
+          "win_rate": 45.0,
+          "profit_factor": 0.85,
+          "trades": 40,
           "max_drawdown": 19.8
         },
-        "validation_error": "PF 0.87 < 1.0"
+        "validation_error": "PF 0.85 < 1.0"
       },
       {
         "symbol": "RIO.L",
@@ -1043,7 +1044,7 @@
         "ftse100": true,
         "notes": "Mining giant",
         "validated": true,
-        "last_validation": "2026-01-13T09:51:26.000919",
+        "last_validation": "2026-01-14T10:46:49.351232",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.4,
@@ -1058,7 +1059,7 @@
         "ftse100": true,
         "notes": "UK retail bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:51:56.706889",
+        "last_validation": "2026-01-14T10:47:33.772360",
         "validation_metrics": {
           "win_rate": 48.7,
           "profit_factor": 0.68,
@@ -1074,7 +1075,7 @@
         "ftse100": true,
         "notes": "UK bank",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:05.748083",
+        "last_validation": "2026-01-14T10:49:02.358831",
         "validation_metrics": {
           "win_rate": 53.7,
           "profit_factor": 0.92,
@@ -1090,14 +1091,14 @@
         "ftse100": true,
         "notes": "Telecom",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:09.092467",
+        "last_validation": "2026-01-14T10:49:43.623144",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.62,
           "trades": 42,
           "max_drawdown": 22.2
         },
-        "validation_error": "PF 0.62 < 1.0, WR 42.9% < 45.0%"
+        "validation_error": "PF 0.62 < 1.0"
       },
       {
         "symbol": "BA.L",
@@ -1106,14 +1107,14 @@
         "ftse100": true,
         "notes": "Defense, trending",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:12.095909",
+        "last_validation": "2026-01-14T10:52:11.528000",
         "validation_metrics": {
-          "win_rate": 40.5,
-          "profit_factor": 0.45,
-          "trades": 42,
+          "win_rate": 39.5,
+          "profit_factor": 0.43,
+          "trades": 43,
           "max_drawdown": 26.4
         },
-        "validation_error": "PF 0.45 < 1.0, WR 40.5% < 45.0%, DD 26.4% > 25.0%"
+        "validation_error": "PF 0.43 < 1.0, DD 26.4% > 25.0%"
       },
       {
         "symbol": "DGE.L",
@@ -1122,7 +1123,7 @@
         "ftse100": true,
         "notes": "Spirits",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:42.137629",
+        "last_validation": "2026-01-14T10:53:23.914893",
         "validation_metrics": {
           "win_rate": 46.2,
           "profit_factor": 0.83,
@@ -1148,7 +1149,7 @@
         "smi": true,
         "notes": "Largest food company",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:52.989080",
+        "last_validation": "2026-01-14T10:55:46.654115",
         "validation_metrics": {
           "win_rate": 51.2,
           "profit_factor": 0.7,
@@ -1164,14 +1165,14 @@
         "smi": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:56.599905",
+        "last_validation": "2026-01-14T10:56:25.989419",
         "validation_metrics": {
           "win_rate": 41.7,
           "profit_factor": 0.79,
           "trades": 48,
           "max_drawdown": 16.3
         },
-        "validation_error": "PF 0.79 < 1.0, WR 41.7% < 45.0%"
+        "validation_error": "PF 0.79 < 1.0"
       },
       {
         "symbol": "NOVN.SW",
@@ -1180,14 +1181,14 @@
         "smi": true,
         "notes": "Pharma giant",
         "validated": false,
-        "last_validation": "2026-01-13T09:52:59.857223",
+        "last_validation": "2026-01-14T10:57:52.158503",
         "validation_metrics": {
           "win_rate": 43.8,
           "profit_factor": 0.64,
           "trades": 48,
           "max_drawdown": 14.5
         },
-        "validation_error": "PF 0.64 < 1.0, WR 43.8% < 45.0%"
+        "validation_error": "PF 0.64 < 1.0"
       },
       {
         "symbol": "UBSG.SW",
@@ -1196,7 +1197,7 @@
         "smi": true,
         "notes": "Wealth management",
         "validated": true,
-        "last_validation": "2026-01-13T09:53:28.529746",
+        "last_validation": "2026-01-14T10:58:33.736654",
         "validation_metrics": {
           "win_rate": 51.2,
           "profit_factor": 1.16,
@@ -1211,14 +1212,14 @@
         "smi": true,
         "notes": "Automation",
         "validated": false,
-        "last_validation": "2026-01-13T09:53:38.587882",
+        "last_validation": "2026-01-14T11:00:15.462432",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.82,
           "trades": 41,
           "max_drawdown": 18.7
         },
-        "validation_error": "PF 0.82 < 1.0, WR 34.1% < 45.0%"
+        "validation_error": "PF 0.82 < 1.0, WR 34.1% < 35.0%"
       },
       {
         "symbol": "ZURN.SW",
@@ -1227,14 +1228,14 @@
         "smi": true,
         "notes": "Insurance",
         "validated": false,
-        "last_validation": "2026-01-13T09:53:44.105269",
+        "last_validation": "2026-01-14T11:01:30.402607",
         "validation_metrics": {
           "win_rate": 35.0,
           "profit_factor": 0.33,
           "trades": 40,
           "max_drawdown": 16.2
         },
-        "validation_error": "PF 0.33 < 1.0, WR 35.0% < 45.0%"
+        "validation_error": "PF 0.33 < 1.0"
       },
       {
         "symbol": "SREN.SW",
@@ -1243,14 +1244,14 @@
         "smi": true,
         "notes": "Reinsurance",
         "validated": false,
-        "last_validation": "2026-01-13T09:53:46.394463",
+        "last_validation": "2026-01-14T11:03:41.794450",
         "validation_metrics": {
           "win_rate": 34.8,
           "profit_factor": 0.49,
           "trades": 46,
           "max_drawdown": 22.6
         },
-        "validation_error": "PF 0.49 < 1.0, WR 34.8% < 45.0%"
+        "validation_error": "PF 0.49 < 1.0, WR 34.8% < 35.0%"
       }
     ]
   },

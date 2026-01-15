@@ -77,6 +77,7 @@ _cfg = get_config()
 # Entry thresholds from config
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
 MIN_VOLUME_MULT = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.3)  # A3 volume filter
+MIN_EFFICIENCY_RATIO = _cfg._raw.get('entry', {}).get('min_efficiency_ratio', 0.15)  # Perry Kaufman ER
 
 # Telegram settings from config.yaml
 _tg_cfg = _cfg._raw.get('telegram', {})
@@ -386,7 +387,13 @@ class TradingTelegramBot:
                 logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
 
         print("Telegram bot polling...")
-        app.run_polling(drop_pending_updates=True)
+        try:
+            app.run_polling(drop_pending_updates=True)
+        except Exception as e:
+            logger.exception(f"FATAL: run_polling() crashed: {e}")
+            raise
+        finally:
+            logger.info("Telegram bot polling stopped - process exiting")
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not self._has_message(update):
@@ -1628,13 +1635,17 @@ class TradingTelegramBot:
                 pass
 
             def get_market(symbol: str) -> str:
-                """Classify symbol by market."""
+                """Classify symbol by market for display grouping."""
                 if symbol.endswith('-USD'):
                     return 'crypto'
                 elif any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW']):
                     return 'europe'
-                elif any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS']):
+                elif any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS']):
                     return 'asia'
+                elif any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN']):
+                    return 'emerging'  # South Africa, Argentina, Australia, Chile
+                elif symbol.endswith('.CA'):
+                    return 'us'  # Canada uses same hours as US
                 else:
                     return 'us'
 
@@ -1674,6 +1685,7 @@ class TradingTelegramBot:
                 regime_ok = s.get('regime_ok', False)
                 momentum_ok = s.get('momentum_ok')  # None, True, or False
                 volume_mult = s.get('volume_mult')  # None or float
+                efficiency_ratio = s.get('efficiency_ratio', 0)  # Perry Kaufman ER
 
                 # DIR: Direction (L+, L, N, S, S+) - 2 chars fixed
                 dir_map = {
@@ -1705,6 +1717,13 @@ class TradingTelegramBot:
                 # R:R - 3 chars fixed width
                 rr_str = f"{rr:.1f}"[:3].rjust(3)
 
+                # ER: Efficiency Ratio - 4 chars (0.XX or !!XX if below threshold)
+                if efficiency_ratio >= MIN_EFFICIENCY_RATIO:
+                    er_str = f"{efficiency_ratio:.2f}"[:4]  # e.g., "0.25"
+                else:
+                    # Show !! prefix to indicate below threshold
+                    er_str = f"!{efficiency_ratio:.1f}"[:4]  # e.g., "!0.1"
+
                 # Format symbol (max 7 chars to fit columns)
                 sym = symbol[:7].ljust(7)
 
@@ -1714,8 +1733,8 @@ class TradingTelegramBot:
                 # Portfolio flags (compact) - 5 chars
                 flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
 
-                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(3) FLAGS(5)
-                return f"{sym} {dir_str} {scr} {rr_str} {reg_str} {mom_str} {vol_str} {flags}\n"
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
+                return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -1737,7 +1756,7 @@ class TradingTelegramBot:
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
-            msg += f"<code>R:R>={MIN_RISK_REWARD} VOL>={MIN_VOLUME_MULT}x (SMART/HYBRID)</code>\n"
+            msg += f"<code>R:R>={MIN_RISK_REWARD} ER>={MIN_EFFICIENCY_RATIO} VOL>={MIN_VOLUME_MULT}x</code>\n"
 
             # Check for calendar events affecting trading (CPI/NFP/FOMC)
             event_warnings = []
@@ -1770,23 +1789,27 @@ class TradingTelegramBot:
                 msg += "<i>No hay senales que cumplan criterios</i>"
             else:
                 # Group signals by market
-                markets = {'us': [], 'crypto': [], 'europe': [], 'asia': []}
+                markets = {'us': [], 'crypto': [], 'europe': [], 'asia': [], 'emerging': []}
                 for s in signals:
                     market = get_market(s['symbol'])
-                    markets[market].append(s)
+                    if market in markets:
+                        markets[market].append(s)
+                    else:
+                        markets['us'].append(s)  # Fallback
 
                 market_headers = {
-                    'us': 'US',
+                    'us': 'US/CANADA',
                     'crypto': 'CRYPTO',
                     'europe': 'EUROPA',
-                    'asia': 'ASIA'
+                    'asia': 'ASIA',
+                    'emerging': 'EMERGENTES'  # Argentina, South Africa, Chile, Australia
                 }
 
-                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(4) FLAGS(5)
-                header = "SYMBOL  DR SCR R:R RG MO VOL ACHSK\n"
-                header += "------- -- --- --- -- -- --- -----\n"
+                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
+                header = "SYMBOL  DR SCR R:R ER   RG MO VOL ACHSK\n"
+                header += "------- -- --- --- ---- -- -- --- -----\n"
 
-                for market_key in ['us', 'crypto', 'europe', 'asia']:
+                for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
                     market_signals = markets[market_key]
                     if market_signals:
                         # Sort by abs(score) descending so strongest signals (long OR short) appear first
@@ -1798,8 +1821,9 @@ class TradingTelegramBot:
                         msg += "</pre>\n"
 
             # Legend
-            msg += "\n<code>MOM=Momentum VOL=Volumen REG=Regime</code>\n"
-            msg += "<code>OK=cumple !!=falla --=sin datos</code>\n"
+            msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
+            msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
+            msg += "<code>FLAGS(ACHSK): letra=pasa filtros, -=no pasa</code>\n"
 
             # Show closed markets notice
             if closed_markets:
@@ -2583,8 +2607,19 @@ def main():
     print("=" * 50)
     print("TELEGRAM BOT V3")
     print("=" * 50)
-    bot = TradingTelegramBot()
-    bot.start()
+    logger.info("=" * 50)
+    logger.info("TELEGRAM BOT V3 STARTING")
+    logger.info("=" * 50)
+    try:
+        bot = TradingTelegramBot()
+        bot.start()
+    except KeyboardInterrupt:
+        logger.info("Telegram bot stopped by user (KeyboardInterrupt)")
+    except Exception as e:
+        logger.exception(f"FATAL: Telegram bot crashed unexpectedly: {e}")
+        raise
+    finally:
+        logger.info("Telegram bot main() exited")
 
 
 if __name__ == "__main__":

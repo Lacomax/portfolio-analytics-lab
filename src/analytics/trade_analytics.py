@@ -17,10 +17,17 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from src.config import get_config
+
 logger = logging.getLogger(__name__)
 
+# Load from config.yaml (analytics section)
+_cfg = get_config()
+_analytics_cfg = _cfg._raw.get('analytics', {})
+
 # Risk-free rate (annualized, e.g., 5% for US T-bills)
-RISK_FREE_RATE = 0.05
+RISK_FREE_RATE = _analytics_cfg.get('risk_free_rate', 0.05)
+DEFAULT_INITIAL_CAPITAL = _analytics_cfg.get('default_initial_capital', 10000)
 
 
 class TradeAnalytics:

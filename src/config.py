@@ -94,9 +94,10 @@ class CircuitBreakerConfig:
     """Unified circuit breaker configuration.
 
     All values loaded from config.yaml circuit_breakers section.
-    No hardcoded defaults - must be configured in YAML.
+    Individual toggles allow disabling specific breakers (B4 handles daily per-portfolio).
     """
     enabled: bool
+    # Thresholds (required - loaded from YAML)
     daily_loss_pct: float           # -X% daily loss -> halt until next day
     weekly_loss_pct: float          # -X% weekly loss -> halt until Monday
     max_drawdown_pct: float         # -X% from peak -> halt indefinitely
@@ -105,6 +106,13 @@ class CircuitBreakerConfig:
     daily_reset_hour_utc: int       # Hour (UTC) to reset daily tracking
     weekly_reset_day: int           # Day of week to reset weekly (0=Monday)
     persist_state: bool             # Save/restore state to JSON
+    # Individual breaker toggles (optional - with defaults)
+    # B4 handles daily loss per-portfolio, so we disable here to avoid duplication
+    check_daily_loss: bool = False      # Disabled - B4 handles per-portfolio
+    check_weekly_loss: bool = False     # Disabled - redundant with B4
+    check_max_drawdown: bool = False    # Disabled - B5 handles per-portfolio
+    check_vix: bool = True              # Enabled - global VIX halt useful
+    check_heat: bool = True             # Enabled - portfolio heat per-portfolio
 
 
 @dataclass
@@ -356,8 +364,13 @@ class Config:
             "logging", "defaults", "data_source", "smart", "carver",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy", "ibkr_mirror",  # IBKR mirror trader config
-            "indicators", "regime", "telegram", "daemon",  # New sections
-            "circuit_breakers"  # Unified risk protection system
+            "indicators", "regime", "telegram", "daemon",  # Core sections
+            "circuit_breakers",  # Unified risk protection system
+            "ibkr_live",  # IBKR independent live trader config
+            # Advanced modules configuration
+            "analytics", "api", "backtest", "autonomous_trader",
+            "allocator", "alpha_model", "correlation_analyzer",
+            "breadth", "alerts"
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections

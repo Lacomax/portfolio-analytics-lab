@@ -17,6 +17,12 @@ from enum import Enum
 from typing import Dict, List, Optional, Callable, Any
 import uuid
 
+from src.config import get_config
+
+# Load config for alert defaults
+_cfg = get_config()
+_alert_cfg = _cfg._raw.get('alerts', {})
+
 
 class AlertType(Enum):
     """Type of alert"""
@@ -87,7 +93,7 @@ class Alert:
 
     # Settings
     repeat: bool = False  # Trigger multiple times
-    cooldown_seconds: int = 0  # Cooldown between triggers
+    cooldown_seconds: int = _alert_cfg.get('default_cooldown_seconds', 0)
     last_check_value: Optional[float] = None  # For cross detection
 
     # History

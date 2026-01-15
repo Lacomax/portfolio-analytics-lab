@@ -18,6 +18,12 @@ from typing import Dict, List, Optional, Tuple, Callable, Any
 import numpy as np
 from collections import defaultdict
 
+from src.config import get_config
+
+# Load config for alpha model defaults
+_cfg = get_config()
+_alpha_cfg = _cfg._raw.get('alpha_model', {})
+
 
 class CombinationMethod(Enum):
     """Methods for combining alpha signals."""
@@ -140,15 +146,15 @@ class SignalMetrics:
 
 @dataclass
 class AlphaConfig:
-    """Alpha model configuration."""
+    """Alpha model configuration - defaults from config.yaml"""
     combination_method: CombinationMethod = CombinationMethod.EQUAL_WEIGHT
-    normalize_scores: bool = True
+    normalize_scores: bool = _alpha_cfg.get('normalize_scores', True)
     score_range: Tuple[float, float] = (-1.0, 1.0)
-    default_signal_expiry: float = 3600  # 1 hour in seconds
-    min_signals_required: int = 1
-    decay_enabled: bool = True
-    correlation_threshold: float = 0.8  # For signal redundancy
-    update_weights_period: int = 1000  # Update weights every N signals
+    default_signal_expiry: float = _alpha_cfg.get('default_signal_expiry', 3600)
+    min_signals_required: int = _alpha_cfg.get('min_signals_required', 1)
+    decay_enabled: bool = _alpha_cfg.get('decay_enabled', True)
+    correlation_threshold: float = _alpha_cfg.get('correlation_threshold', 0.8)
+    update_weights_period: int = _alpha_cfg.get('update_weights_period', 1000)
 
 
 class AlphaModel:

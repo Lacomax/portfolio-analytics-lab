@@ -186,6 +186,8 @@ SYMBOL_MARKET_MAP = {
     '.MC': 'EU',  # Madrid
     '.DE': 'EU',  # Frankfurt (Xetra)
     '.SW': 'EU',  # Swiss (SIX)
+    # North America
+    '.CA': 'US',  # Canada/Toronto (same hours as US, ET timezone)
     # Asia
     '.T': 'JP',   # Tokyo
     '.SI': 'SG',  # Singapore
@@ -389,18 +391,21 @@ class TradingCalendar:
         open_time = market_hours.open_time
         close_time = market_hours.close_time
 
+        # Get timezone abbreviation for messages (e.g., EST, CET, GMT)
+        tz_abbr = now.strftime('%Z') if hasattr(now, 'strftime') else ''
+
         # Opening volatility (configurable, default 30 min)
         open_end_min = open_time.minute + OPENING_VOLATILITY_MINUTES
         open_end_hour = open_time.hour + (open_end_min // 60)
         open_end_min = open_end_min % 60
         open_end = time(open_end_hour, open_end_min)
         if open_time <= t < open_end:
-            return True, f"Opening volatility ({open_time.strftime('%H:%M')}-{open_end.strftime('%H:%M')})"
+            return True, f"Opening volatility ({open_time.strftime('%H:%M')}-{open_end.strftime('%H:%M')} {tz_abbr})"
 
         # Lunch hour (if market has lunch break)
         if market_hours.lunch_start and market_hours.lunch_end:
             if market_hours.lunch_start <= t < market_hours.lunch_end:
-                return True, f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')})"
+                return True, f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})"
 
         # Closing volatility (configurable, default 30 min)
         if close_time.minute >= CLOSING_VOLATILITY_MINUTES:
@@ -409,7 +414,7 @@ class TradingCalendar:
             close_start_hour = (close_time.hour - 1) % 24  # Handle underflow
             close_start = time(close_start_hour, close_time.minute + (60 - CLOSING_VOLATILITY_MINUTES))
         if close_start <= t < close_time:
-            return True, f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')})"
+            return True, f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')} {tz_abbr})"
 
         # Friday afternoon (last 2 hours) - weekend risk
         if weekday == 4:

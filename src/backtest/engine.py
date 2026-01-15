@@ -19,7 +19,13 @@ from datetime import datetime, timedelta
 from enum import Enum
 import logging
 
+from src.config import get_config
+
 logger = logging.getLogger(__name__)
+
+# Load from config.yaml (backtest section)
+_cfg = get_config()
+_backtest_cfg = _cfg._raw.get('backtest', {})
 
 
 class TradeType(Enum):
@@ -81,17 +87,18 @@ class Trade:
 
 @dataclass
 class BacktestConfig:
-    """Configuration for backtesting"""
-    initial_capital: float = 100000.0
-    position_size_pct: float = 0.10       # 10% of capital per trade
-    max_positions: int = 3
-    stop_loss_pct: float = 0.08           # 8% stop loss
-    take_profit_pct: float = 0.15         # 15% take profit
-    max_bars_held: int = 50               # Time stop
-    commission_per_trade: float = 1.0     # Per trade commission
-    slippage_pct: float = 0.001           # 0.1% slippage
+    """Configuration for backtesting - loads defaults from config.yaml"""
+    initial_capital: float = _backtest_cfg.get('initial_capital', 10000.0)
+    position_size_pct: float = _backtest_cfg.get('position_size_pct', 0.20)
+    max_positions: int = _backtest_cfg.get('max_positions', 5)
+    stop_loss_pct: float = _backtest_cfg.get('stop_loss_pct', 0.08)
+    take_profit_pct: float = _backtest_cfg.get('take_profit_pct', 0.15)
+    max_bars_held: int = _backtest_cfg.get('max_bars_held', 50)
+    # Commission: use percentage if configured, otherwise flat fee
+    commission_per_trade: float = _backtest_cfg.get('commission_pct', 0.0014) if _backtest_cfg.get('use_percentage_commission', True) else 1.0
+    slippage_pct: float = _backtest_cfg.get('slippage_pct', 0.0002)
     allow_shorting: bool = True
-    pyramiding: int = 1                   # Max entries per symbol
+    pyramiding: int = _backtest_cfg.get('pyramiding', 1)
 
 
 @dataclass

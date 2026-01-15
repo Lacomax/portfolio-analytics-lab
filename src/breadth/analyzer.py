@@ -14,6 +14,14 @@ from enum import Enum
 from typing import Dict, List, Optional, Tuple, Union
 import logging
 
+from src.config import get_config
+
+# Load config for breadth analyzer defaults
+_cfg = get_config()
+_breadth_cfg = _cfg._raw.get('breadth', {})
+_mcclellan_cfg = _breadth_cfg.get('mcclellan', {})
+_signal_cfg = _breadth_cfg.get('signal_generator', {})
+
 logger = logging.getLogger(__name__)
 
 
@@ -198,9 +206,13 @@ class McClellanCalculator:
     derived from Net Advances (advances minus declines).
     """
 
-    def __init__(self, fast_period: int = 19, slow_period: int = 39):
+    def __init__(
+        self,
+        fast_period: int = _mcclellan_cfg.get('fast_period', 19),
+        slow_period: int = _mcclellan_cfg.get('slow_period', 39)
+    ):
         """
-        Initialize McClellan calculator.
+        Initialize McClellan calculator - defaults from config.yaml.
 
         Args:
             fast_period: Fast EMA period (default 19, ~10% smoothing)
@@ -830,13 +842,13 @@ class BreadthSignalGenerator:
 
     def __init__(
         self,
-        thrust_threshold: float = 0.8,
-        divergence_lookback: int = 20,
-        oversold_threshold: float = -100,
-        overbought_threshold: float = 100
+        thrust_threshold: float = _signal_cfg.get('thrust_threshold', 0.8),
+        divergence_lookback: int = _signal_cfg.get('divergence_lookback', 20),
+        oversold_threshold: float = _signal_cfg.get('oversold_threshold', -100),
+        overbought_threshold: float = _signal_cfg.get('overbought_threshold', 100)
     ):
         """
-        Initialize signal generator.
+        Initialize signal generator - defaults from config.yaml.
 
         Args:
             thrust_threshold: Threshold for thrust signals

@@ -23,6 +23,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, asdict
 
+from src.config import get_config
+
+# Load config for autonomous trader defaults
+_cfg = get_config()
+_auto_cfg = _cfg._raw.get('autonomous_trader', {})
+_strategy_cfg = _auto_cfg.get('strategy', {})
+_session_cfg = _auto_cfg.get('session', {})
+
 try:
     import anthropic
     ANTHROPIC_AVAILABLE = True
@@ -43,26 +51,26 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class TradingStrategy:
-    """Trading strategy configuration"""
+    """Trading strategy configuration - defaults from config.yaml"""
     name: str
     entry_rules: str
     symbols: List[str]
-    target_pct: float = 0.12
-    stop_loss_pct: float = 0.08
-    max_position_pct: float = 0.20
-    max_positions: int = 3
-    check_interval_seconds: int = 300
+    target_pct: float = _strategy_cfg.get('target_pct', 0.12)
+    stop_loss_pct: float = _strategy_cfg.get('stop_loss_pct', 0.08)
+    max_position_pct: float = _strategy_cfg.get('max_position_pct', 0.20)
+    max_positions: int = _strategy_cfg.get('max_positions', 3)
+    check_interval_seconds: int = _strategy_cfg.get('check_interval_seconds', 300)
 
 
 @dataclass
 class SessionConfig:
-    """Trading session configuration"""
+    """Trading session configuration - defaults from config.yaml"""
     strategy: TradingStrategy
-    initial_capital: float = 100000.0
-    max_daily_loss_pct: float = 0.05
-    end_time: str = "16:01"
-    model: str = "claude-opus-4-5-20251101"
-    paper_trading: bool = True
+    initial_capital: float = _session_cfg.get('initial_capital', 100000.0)
+    max_daily_loss_pct: float = _session_cfg.get('max_daily_loss_pct', 0.05)
+    end_time: str = _session_cfg.get('end_time', "16:01")
+    model: str = _session_cfg.get('model', "claude-opus-4-5-20251101")
+    paper_trading: bool = _session_cfg.get('paper_trading', True)
 
 
 @dataclass

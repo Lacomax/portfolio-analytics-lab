@@ -38,6 +38,13 @@ import numpy as np
 import pandas as pd
 import yfinance as yf  # Kept for edge cases (VIX, correlation) - main data uses HybridFetcher
 
+# Load .env for Telegram credentials
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).parent / '.env')
+except ImportError:
+    pass  # dotenv not installed, assume env vars are set
+
 # File locking for state file
 try:
     import filelock
@@ -975,7 +982,7 @@ class PaperTraderV3:
 
         # Check all circuit breakers
         can_trade, reason = self.circuit_breaker.check_all(
-            equity=portfolio.equity,
+            equity=portfolio.get_equity(),
             vix=vix,
             positions=positions_dict
         )
@@ -1096,22 +1103,13 @@ class PaperTraderV3:
                 except Exception as e:
                     logger.debug(f"Error calculating momentum/volume for {symbol}: {e}")
 
-                # Check entry criteria (explicit bool() to avoid numpy bool issues)
-                agg_ok = bool(quality == 'EXCELLENT' and abs(score) > AGGRESSIVE_MIN_SCORE)
-                con_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CONSERVATIVE_MIN_SCORE)
-                # HYBRID uses CARVER for stocks, SMART for crypto (same quality/score thresholds)
-                hybrid_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > HYBRID_MIN_SCORE)
-                # SMART uses CONSERVATIVE thresholds (plus A2/A3 which require DataFrame)
-                smart_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > SMART_MIN_SCORE)
-                # CARVER uses same quality/score thresholds as CONSERVATIVE
-                carver_ok = bool(quality in ['EXCELLENT', 'GOOD'] and abs(score) > CARVER_MIN_SCORE)
-
-                # Calculate R:R for display
+                # Calculate R:R and ER for display and flag checks
                 entry_price = float(s.get('entry_price', 0))
                 stop_loss = float(s.get('stop_loss', 0))
                 target = float(s.get('target', 0))
                 risk_reward = float(s.get('risk_reward', 0))
                 atr = float(s.get('atr', 0))
+                efficiency_ratio = float(s.get('efficiency_ratio', 0))
 
                 # REG: Check if direction matches regime
                 is_crypto = self._is_crypto(symbol)
@@ -1126,6 +1124,45 @@ class PaperTraderV3:
                     regime_ok = regime in ['BULL', 'SIDEWAYS']  # LONG OK in BULL/SIDEWAYS
                 else:  # SHORT
                     regime_ok = regime in ['BEAR', 'SIDEWAYS']  # SHORT OK in BEAR/SIDEWAYS
+
+                # Common filters for all portfolios
+                rr_ok = risk_reward >= MIN_RISK_REWARD
+                er_ok = efficiency_ratio >= MIN_EFFICIENCY_RATIO
+
+                # Check entry criteria with ALL filters (explicit bool() to avoid numpy bool issues)
+                # AGG: EXCELLENT only + score > 35 + common filters
+                agg_ok = bool(
+                    quality == 'EXCELLENT' and
+                    abs(score) > AGGRESSIVE_MIN_SCORE and
+                    rr_ok and er_ok and regime_ok
+                )
+                # CON: EXCELLENT/GOOD + score > 40 + common filters
+                con_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD'] and
+                    abs(score) > CONSERVATIVE_MIN_SCORE and
+                    rr_ok and er_ok and regime_ok
+                )
+                # HYBRID: EXCELLENT/GOOD + score > 40 + common filters
+                hybrid_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD'] and
+                    abs(score) > HYBRID_MIN_SCORE and
+                    rr_ok and er_ok and regime_ok
+                )
+                # SMART: + momentum + volume filters
+                vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
+                mom_ok = momentum_ok is True  # Must be explicitly True
+                smart_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD'] and
+                    abs(score) > SMART_MIN_SCORE and
+                    rr_ok and er_ok and regime_ok and
+                    mom_ok and vol_ok
+                )
+                # CARVER: same as CON
+                carver_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD'] and
+                    abs(score) > CARVER_MIN_SCORE and
+                    rr_ok and er_ok and regime_ok
+                )
 
                 # COR: Check for potential correlation conflicts
                 correlation_with = None
@@ -1154,6 +1191,7 @@ class PaperTraderV3:
                     'target': target,
                     'risk_reward': risk_reward,
                     'atr': atr,
+                    'efficiency_ratio': float(s.get('efficiency_ratio', 0)),  # Perry Kaufman ER
                     'agg_ok': agg_ok,
                     'con_ok': con_ok,
                     'hybrid_ok': hybrid_ok,
@@ -1599,6 +1637,35 @@ class PaperTraderV3:
             portfolio.consecutive_losses = 0
             portfolio.cooling_until = None
 
+    def _get_vix_level(self) -> float:
+        """
+        Get current VIX level for circuit breaker checks.
+        Returns VIX value (default 20.0 on error - neutral level).
+        Uses threading with timeout to prevent blocking.
+        """
+        import concurrent.futures
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(yf.download, '^VIX', period='1d', progress=False)
+                vix_data = future.result(timeout=THREAD_TIMEOUT)
+
+            if vix_data is None or vix_data.empty:
+                return 20.0
+
+            if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
+                vix = float(vix_data['Close'].iloc[-1].iloc[0])
+            else:
+                vix = float(vix_data['Close'].iloc[-1])
+
+            return vix if not pd.isna(vix) else 20.0
+
+        except concurrent.futures.TimeoutError:
+            logger.warning("Timeout fetching VIX for circuit breaker")
+            return 20.0
+        except Exception as e:
+            logger.debug(f"Error fetching VIX: {e}")
+            return 20.0
+
     def _get_vix_adjustment(self) -> float:
         """
         B3: VIX-Based Position Sizing.
@@ -1609,41 +1676,16 @@ class PaperTraderV3:
 
         Uses threading with timeout to prevent blocking.
         """
-        import concurrent.futures
-        try:
-            # Fetch VIX with timeout to prevent blocking main loop
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(yf.download, '^VIX', period='1d', progress=False)
-                vix_data = future.result(timeout=THREAD_TIMEOUT)
+        vix = self._get_vix_level()
 
-            if vix_data is None or vix_data.empty:
-                return 1.0
-
-            # Handle MultiIndex columns
-            if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
-                vix = float(vix_data['Close'].iloc[-1].iloc[0])
-            else:
-                vix = float(vix_data['Close'].iloc[-1])
-
-            # BUG FIX: Check for NaN VIX value
-            if pd.isna(vix):
-                return 1.0
-
-            vix_cfg = _cfg.vix_thresholds
-            if vix > vix_cfg.high:
-                logger.info(f"VIX={vix:.1f} > {vix_cfg.high} - Reducing position to {VIX_HIGH_POSITION_MULT*100:.0f}%")
-                return VIX_HIGH_POSITION_MULT
-            elif vix > vix_cfg.elevated:
-                logger.info(f"VIX={vix:.1f} > {vix_cfg.elevated} - Reducing position to {VIX_ELEVATED_POSITION_MULT*100:.0f}%")
-                return VIX_ELEVATED_POSITION_MULT
-            return 1.0
-
-        except concurrent.futures.TimeoutError:
-            logger.warning("Timeout fetching VIX, using default position size")
-            return 1.0
-        except Exception as e:
-            logger.debug(f"Error fetching VIX: {e}")
-            return 1.0  # On error, use full position size
+        vix_cfg = _cfg.vix_thresholds
+        if vix > vix_cfg.high:
+            logger.info(f"VIX={vix:.1f} > {vix_cfg.high} - Reducing position to {VIX_HIGH_POSITION_MULT*100:.0f}%")
+            return VIX_HIGH_POSITION_MULT
+        elif vix > vix_cfg.elevated:
+            logger.info(f"VIX={vix:.1f} > {vix_cfg.elevated} - Reducing position to {VIX_ELEVATED_POSITION_MULT*100:.0f}%")
+            return VIX_ELEVATED_POSITION_MULT
+        return 1.0
 
     # =========================================================================
     # MARKET HOURS

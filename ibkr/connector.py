@@ -411,7 +411,8 @@ class IBKRConnector:
     def get_historical_data(self, symbol: str, duration: str = "1 D",
                            bar_size: str = "1 min", security_type: str = 'STK',
                            exchange: str = 'SMART', currency: str = 'USD',
-                           use_rth: bool = True) -> Optional[List[Dict]]:
+                           use_rth: bool = True,
+                           what_to_show: Optional[str] = None) -> Optional[List[Dict]]:
         """
         Obtiene datos históricos
 
@@ -423,6 +424,9 @@ class IBKRConnector:
             exchange: Exchange
             currency: Moneda
             use_rth: Use Regular Trading Hours only. Set False for crypto/extended hours.
+            what_to_show: Data type to show. Auto-detected if None:
+                         - CRYPTO: 'AGGTRADES' (required by IB)
+                         - Others: 'TRADES'
 
         Returns:
             Lista de barras OHLCV
@@ -435,13 +439,21 @@ class IBKRConnector:
             # Crear contrato
             contract = self.create_contract(symbol, security_type, exchange, currency)
 
+            # Auto-detect whatToShow based on security type
+            # IB crypto requires AGGTRADES instead of TRADES (Error 10299)
+            if what_to_show is None:
+                if security_type == 'CRYPTO':
+                    what_to_show = 'AGGTRADES'
+                else:
+                    what_to_show = 'TRADES'
+
             # Solicitar datos históricos
             bars = self.ib.reqHistoricalData(
                 contract,
                 endDateTime='',
                 durationStr=duration,
                 barSizeSetting=bar_size,
-                whatToShow='TRADES',
+                whatToShow=what_to_show,
                 useRTH=use_rth,  # Regular Trading Hours (False for crypto/extended hours)
                 formatDate=1
             )

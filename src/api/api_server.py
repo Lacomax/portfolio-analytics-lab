@@ -22,6 +22,12 @@ import secrets
 import time
 from functools import wraps
 
+from src.config import get_config
+
+# Load from config.yaml (api section)
+_cfg = get_config()
+_api_cfg = _cfg._raw.get('api', {})
+
 
 class OrderSide(Enum):
     """Order side enumeration."""
@@ -57,16 +63,16 @@ class TimeInForce(Enum):
 
 @dataclass
 class APIConfig:
-    """Configuration for the REST API server."""
-    host: str = "0.0.0.0"
-    port: int = 8080
+    """Configuration for the REST API server - loads defaults from config.yaml."""
+    host: str = _api_cfg.get('host', "0.0.0.0")
+    port: int = _api_cfg.get('port', 8080)
     debug: bool = False
     api_key_required: bool = True
-    rate_limit_requests: int = 100
-    rate_limit_window_seconds: int = 60
+    rate_limit_requests: int = _api_cfg.get('rate_limit_requests', 100)
+    rate_limit_window_seconds: int = _api_cfg.get('rate_limit_window_seconds', 60)
     cors_origins: List[str] = field(default_factory=lambda: ["*"])
-    max_request_size_mb: int = 10
-    request_timeout_seconds: int = 30
+    max_request_size_mb: int = _api_cfg.get('max_request_size_mb', 10)
+    request_timeout_seconds: int = _api_cfg.get('request_timeout_seconds', 30)
     enable_swagger: bool = True
     log_requests: bool = True
 

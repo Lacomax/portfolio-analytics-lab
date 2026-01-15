@@ -17,6 +17,12 @@ from typing import Dict, List, Optional, Tuple, Set
 import numpy as np
 import pandas as pd
 
+from src.config import get_config
+
+# Load config for correlation analyzer defaults
+_cfg = get_config()
+_corr_cfg = _cfg._raw.get('correlation_analyzer', {})
+
 
 @dataclass
 class CorrelationPair:
@@ -282,12 +288,12 @@ class CorrelationAnalyzer:
     - Regime-based correlation
     """
 
-    def __init__(self, default_period: int = 252):
+    def __init__(self, default_period: int = _corr_cfg.get('default_period', 252)):
         """
         Initialize analyzer.
 
         Args:
-            default_period: Default lookback period in days
+            default_period: Default lookback period in days (from config.yaml)
         """
         self.default_period = default_period
 

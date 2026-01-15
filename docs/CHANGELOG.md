@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-01-15 - IB Mirror Price Fetching & Circuit Breakers
+
+### Added
+- **Circuit Breakers**: Unified risk protection in `src/risk/circuit_breaker.py`
+  - Daily loss (-2%), Weekly loss (-5%), Max drawdown (-10%)
+  - VIX halt (>35), Portfolio heat (>6%)
+  - Config in `config.yaml` under `circuit_breakers:`
+- **Portfolio Heat**: Max loss if all stops hit. Formula: `Sum(|entry - stop| * shares) / equity * 100`
+- **Alpaca Markets connector**: $0 commissions alternative to IBKR
+  - New `alpaca/` package with connector, orders, positions
+- **IB Mirror Price Fallback Chain** (`paper_trader_ib.py`):
+  - New `_get_price_with_fallback()` method for IB data fetching
+  - Fallback chain: IB Real-time → IB Delayed → V3 entry_price
+  - Uses `reqMarketDataType(1)` for real-time, `reqMarketDataType(3)` for delayed
+  - Purpose: Test actual IB platform communication, delays, and data quality
+
+### Changed
+- **IB Mirror** (`paper_trader_ib.py`):
+  - Now prefers IB market data for position sizing (was using V3 entry_price)
+  - SMART routing for all European exchanges (LSE, Euronext, XETRA)
+  - Tracks `price_source` field ('IB_REALTIME', 'IB_DELAYED', 'V3_ENTRY') per position
+  - Avoids Error 10311 (direct routing fees) via SMART routing
+
+### Fixed
+- `/signals` display: Sort by abs(score) descending, increased per-market limit to 6
+- `/status` formatting: $ symbol moved to row labels
+
 ## [3.0.0] - 2026-01-12 - CARVER Portfolio & Comprehensive Bug Fixes
 
 ### Added

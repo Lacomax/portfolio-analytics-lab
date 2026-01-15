@@ -17,7 +17,39 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from src.config import get_config
+
 logger = logging.getLogger(__name__)
+
+# Load config values
+_cfg = get_config()
+_regime_cfg = _cfg._raw.get('regime', {})
+_vix_cfg = _cfg._raw.get('vix_thresholds', {})
+
+# Regime detection settings from config.yaml
+GLOBAL_CACHE_MINUTES = _regime_cfg.get('global_cache_minutes', 5)
+SPY_DATA_DAYS = _regime_cfg.get('spy_data_days', 250)
+VIX_FETCH_PERIOD = _regime_cfg.get('vix_fetch_period', '5d')
+BTC_VOLATILITY_PERIOD = _regime_cfg.get('btc_volatility_period', '30d')
+DEFAULT_VIX_LEVEL = _regime_cfg.get('default_vix_level', 20.0)
+DEFAULT_BTC_VOLATILITY = _regime_cfg.get('default_btc_volatility', 3.0)
+BREADTH_BULL_THRESHOLD = _regime_cfg.get('breadth_bull_threshold', 60)
+BREADTH_BEAR_THRESHOLD = _regime_cfg.get('breadth_bear_threshold', 40)
+MIN_BTC_DATA_ROWS = _regime_cfg.get('min_btc_data_rows', 100)
+MIN_STOCK_DATA_ROWS = _regime_cfg.get('min_stock_data_rows', 200)
+
+# BTC volatility thresholds from config.yaml
+BTC_VOL_EXTREME = _regime_cfg.get('btc_volatility_extreme', 6)
+BTC_VOL_HIGH = _regime_cfg.get('btc_volatility_high', 4)
+BTC_VOL_NORMAL = _regime_cfg.get('btc_volatility_normal', 2)
+
+# VIX thresholds from config.yaml
+VIX_LOW = _vix_cfg.get('low', 15)
+VIX_MODERATE = _vix_cfg.get('moderate', 20)
+VIX_ELEVATED = _vix_cfg.get('elevated', 25)
+VIX_HIGH = _vix_cfg.get('high', 30)
+VIX_ELEVATED_MULT = _vix_cfg.get('elevated_position_mult', 0.50)
+VIX_HIGH_MULT = _vix_cfg.get('high_position_mult', 0.25)
 
 
 class TrendRegime(Enum):
@@ -65,10 +97,12 @@ class MarketRegimeDetector:
 
     def __init__(self):
         self.cache = {}
-        self.cache_duration = timedelta(minutes=5)
+        self.cache_duration = timedelta(minutes=GLOBAL_CACHE_MINUTES)
 
-    def _get_spy_data(self, days: int = 250) -> Optional[pd.DataFrame]:
+    def _get_spy_data(self, days: int = None) -> Optional[pd.DataFrame]:
         """Fetch SPY data for regime analysis."""
+        if days is None:
+            days = SPY_DATA_DAYS
         try:
             import yfinance as yf
             spy = yf.Ticker("SPY")
@@ -86,22 +120,22 @@ class MarketRegimeDetector:
         try:
             import yfinance as yf
             vix = yf.Ticker("^VIX")
-            data = vix.history(period="5d")
+            data = vix.history(period=VIX_FETCH_PERIOD)
             if not data.empty:
                 return data['Close'].iloc[-1]
-            return 20.0
+            return DEFAULT_VIX_LEVEL
         except Exception as e:
             logger.error(f"Error fetching VIX: {e}")
-            return 20.0
+            return DEFAULT_VIX_LEVEL
 
     def _get_btc_volatility(self) -> float:
         """Get BTC volatility as percentage (ATR/Price * 100)."""
         try:
             import yfinance as yf
             btc = yf.Ticker("BTC-USD")
-            df = btc.history(period="30d")
+            df = btc.history(period=BTC_VOLATILITY_PERIOD)
             if df.empty or len(df) < 14:
-                return 3.0
+                return DEFAULT_BTC_VOLATILITY
 
             df.columns = df.columns.str.lower()
             high_low = df['high'] - df['low']
@@ -112,7 +146,7 @@ class MarketRegimeDetector:
             return (atr / df['close'].iloc[-1]) * 100
         except Exception as e:
             logger.error(f"Error calculating BTC volatility: {e}")
-            return 3.0
+            return DEFAULT_BTC_VOLATILITY
 
     def _calculate_market_breadth(self) -> float:
         """Calculate % of major stocks above their 50-day SMA."""
@@ -170,10 +204,10 @@ class MarketRegimeDetector:
             "breadth_pct": round(breadth, 1)
         }
 
-        if current_price > sma200 and sma50 > sma200 and breadth > 60:
+        if current_price > sma200 and sma50 > sma200 and breadth > BREADTH_BULL_THRESHOLD:
             details["reason"] = "BULL: SPY > SMA200, golden cross, strong breadth"
             return TrendRegime.BULL, details
-        if current_price < sma200 and sma50 < sma200 and breadth < 40:
+        if current_price < sma200 and sma50 < sma200 and breadth < BREADTH_BEAR_THRESHOLD:
             details["reason"] = "BEAR: SPY < SMA200, death cross, weak breadth"
             return TrendRegime.BEAR, details
         details["reason"] = "SIDEWAYS: Mixed signals"
@@ -185,13 +219,13 @@ class MarketRegimeDetector:
         btc_vol = self._get_btc_volatility()
         details = {"vix": round(vix, 2), "btc_volatility_pct": round(btc_vol, 2)}
 
-        if vix > 30:
+        if vix > VIX_HIGH:
             details["reason"] = f"EXTREME volatility (VIX={vix:.1f}) - NO TRADING"
             return VolatilityRegime.EXTREME, details
-        elif vix > 20:
+        elif vix > VIX_MODERATE:
             details["reason"] = f"HIGH volatility (VIX={vix:.1f}) - Reduce size 50%"
             return VolatilityRegime.HIGH, details
-        elif vix > 15:
+        elif vix > VIX_LOW:
             details["reason"] = f"NORMAL volatility (VIX={vix:.1f})"
             return VolatilityRegime.NORMAL, details
         else:
@@ -203,13 +237,13 @@ class MarketRegimeDetector:
         btc_vol = self._get_btc_volatility()
         details = {"btc_volatility_pct": round(btc_vol, 2)}
 
-        if btc_vol > 6:
+        if btc_vol > BTC_VOL_EXTREME:
             details["reason"] = f"EXTREME crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.EXTREME, details
-        elif btc_vol > 4:
+        elif btc_vol > BTC_VOL_HIGH:
             details["reason"] = f"HIGH crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.HIGH, details
-        elif btc_vol > 2:
+        elif btc_vol > BTC_VOL_NORMAL:
             details["reason"] = f"NORMAL crypto volatility ({btc_vol:.1f}%)"
             return VolatilityRegime.NORMAL, details
         else:
@@ -241,8 +275,8 @@ class MarketRegimeDetector:
             position_multiplier = 0.0
             reason_parts.append("EXTREME volatility - NO TRADING")
         elif vol_regime == VolatilityRegime.HIGH:
-            position_multiplier = 0.5
-            reason_parts.append("HIGH volatility - 50% size")
+            position_multiplier = VIX_ELEVATED_MULT
+            reason_parts.append(f"HIGH volatility - {int(VIX_ELEVATED_MULT * 100)}% size")
 
         if should_trade:
             if trend_regime == TrendRegime.BULL:

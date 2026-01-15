@@ -36,119 +36,119 @@
         "name": "Bitcoin",
         "validated": false,
         "notes": "Rey, domina el mercado",
-        "last_validation": "2026-01-13T08:40:39.693533",
+        "last_validation": "2026-01-13T22:29:36.969625",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.76,
-          "trades": 45,
-          "max_drawdown": 22.9
+          "win_rate": 41.7,
+          "profit_factor": 0.53,
+          "trades": 48,
+          "max_drawdown": 25.7
         },
-        "validation_error": "PF 0.76 < 1.0, WR 33.3% < 45.0%"
+        "validation_error": "PF 0.53 < 1.0, DD 25.7% > 25.0%"
       },
       {
         "symbol": "ETH-USD",
         "name": "Ethereum",
         "validated": false,
         "notes": "Smart contracts líder",
-        "last_validation": "2026-01-13T08:40:38.584602",
+        "last_validation": "2026-01-13T22:29:37.253236",
         "validation_metrics": {
-          "win_rate": 36.7,
-          "profit_factor": 1.24,
-          "trades": 49,
-          "max_drawdown": 20.7
+          "win_rate": 34.0,
+          "profit_factor": 0.6,
+          "trades": 50,
+          "max_drawdown": 30.7
         },
-        "validation_error": "WR 36.7% < 45.0%"
+        "validation_error": "PF 0.60 < 1.0, WR 34.0% < 35.0%, DD 30.7% > 25.0%"
       },
       {
         "symbol": "SOL-USD",
         "name": "Solana",
         "validated": false,
         "notes": "Alta velocidad, volátil",
-        "last_validation": "2026-01-13T08:40:39.729783",
+        "last_validation": "2026-01-13T22:36:00.588858",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.85,
-          "trades": 48,
-          "max_drawdown": 23.7
+          "win_rate": 42.0,
+          "profit_factor": 0.5,
+          "trades": 50,
+          "max_drawdown": 45.5
         },
-        "validation_error": "PF 0.85 < 1.0, WR 33.3% < 45.0%"
+        "validation_error": "PF 0.50 < 1.0, DD 45.5% > 25.0%"
       },
       {
         "symbol": "ADA-USD",
         "name": "Cardano",
         "validated": false,
         "notes": "Peer-reviewed",
-        "last_validation": "2026-01-13T08:40:39.050433",
+        "last_validation": "2026-01-13T22:36:00.588858",
         "validation_metrics": {
-          "win_rate": 35.4,
-          "profit_factor": 0.6,
-          "trades": 48,
-          "max_drawdown": 28.8
+          "win_rate": 47.6,
+          "profit_factor": 0.51,
+          "trades": 42,
+          "max_drawdown": 43.2
         },
-        "validation_error": "PF 0.60 < 1.0, WR 35.4% < 45.0%, DD 28.8% > 25.0%"
+        "validation_error": "PF 0.51 < 1.0, DD 43.2% > 25.0%"
       },
       {
         "symbol": "AVAX-USD",
         "name": "Avalanche",
         "validated": false,
         "notes": "Subnets",
-        "last_validation": "2026-01-13T08:42:21.661781",
+        "last_validation": "2026-01-13T22:43:09.944424",
         "validation_metrics": {
-          "win_rate": 31.5,
+          "win_rate": 45.7,
           "profit_factor": 0.49,
-          "trades": 54,
-          "max_drawdown": 58.0
+          "trades": 46,
+          "max_drawdown": 54.3
         },
-        "validation_error": "PF 0.49 < 1.0, WR 31.5% < 45.0%, DD 58.0% > 25.0%"
+        "validation_error": "PF 0.49 < 1.0, DD 54.3% > 25.0%"
       },
       {
         "symbol": "DOT-USD",
         "name": "Polkadot",
         "validated": false,
         "notes": "Parachains",
-        "last_validation": "2026-01-13T08:42:21.360312",
+        "last_validation": "2026-01-13T22:43:09.929719",
         "validation_metrics": {
-          "win_rate": 36.0,
-          "profit_factor": 0.52,
-          "trades": 50,
-          "max_drawdown": 43.7
+          "win_rate": 34.9,
+          "profit_factor": 0.47,
+          "trades": 43,
+          "max_drawdown": 41.6
         },
-        "validation_error": "PF 0.52 < 1.0, WR 36.0% < 45.0%, DD 43.7% > 25.0%"
+        "validation_error": "PF 0.47 < 1.0, WR 34.9% < 35.0%, DD 41.6% > 25.0%"
       },
       {
         "symbol": "ATOM-USD",
         "name": "Cosmos",
         "validated": false,
         "notes": "IBC interoperability",
-        "last_validation": "2026-01-13T08:42:25.599269",
+        "last_validation": "2026-01-13T22:49:00.497758",
         "validation_metrics": {
-          "win_rate": 36.0,
-          "profit_factor": 0.67,
-          "trades": 50,
-          "max_drawdown": 43.5
+          "win_rate": 48.8,
+          "profit_factor": 0.6,
+          "trades": 41,
+          "max_drawdown": 30.6
         },
-        "validation_error": "PF 0.67 < 1.0, WR 36.0% < 45.0%, DD 43.5% > 25.0%"
+        "validation_error": "PF 0.60 < 1.0, DD 30.6% > 25.0%"
       },
       {
         "symbol": "NEAR-USD",
         "name": "NEAR Protocol",
         "validated": false,
         "notes": "Sharding",
-        "last_validation": "2026-01-13T08:42:25.635944",
+        "last_validation": "2026-01-13T22:49:00.468743",
         "validation_metrics": {
-          "win_rate": 38.5,
-          "profit_factor": 0.74,
-          "trades": 52,
-          "max_drawdown": 38.5
+          "win_rate": 40.8,
+          "profit_factor": 0.62,
+          "trades": 49,
+          "max_drawdown": 43.4
         },
-        "validation_error": "PF 0.74 < 1.0, WR 38.5% < 45.0%, DD 38.5% > 25.0%"
+        "validation_error": "PF 0.62 < 1.0, DD 43.4% > 25.0%"
       },
       {
         "symbol": "FTM-USD",
         "name": "Fantom",
         "validated": false,
         "notes": "DAG-based",
-        "last_validation": "2026-01-13T08:42:21.991513",
+        "last_validation": "2026-01-13T22:49:00.652684",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -162,7 +162,7 @@
         "name": "Sui",
         "validated": false,
         "notes": "Move language, nuevo",
-        "last_validation": "2026-01-13T08:42:22.041416",
+        "last_validation": "2026-01-13T22:49:00.659253",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -176,7 +176,7 @@
         "name": "Aptos",
         "validated": false,
         "notes": "Ex-Meta, Move language",
-        "last_validation": "2026-01-13T08:42:22.479048",
+        "last_validation": "2026-01-13T22:49:00.722505",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -190,126 +190,126 @@
         "name": "Sei",
         "validated": false,
         "notes": "Trading-focused L1",
-        "last_validation": "2026-01-13T08:44:08.299496",
+        "last_validation": "2026-01-13T22:54:44.241448",
         "validation_metrics": {
-          "win_rate": 36.4,
-          "profit_factor": 0.7,
-          "trades": 55,
-          "max_drawdown": 40.4
+          "win_rate": 53.3,
+          "profit_factor": 1.15,
+          "trades": 45,
+          "max_drawdown": 34.3
         },
-        "validation_error": "PF 0.70 < 1.0, WR 36.4% < 45.0%, DD 40.4% > 25.0%"
+        "validation_error": "DD 34.3% > 25.0%"
       },
       {
         "symbol": "INJ-USD",
         "name": "Injective",
         "validated": false,
         "notes": "DeFi-focused L1",
-        "last_validation": "2026-01-13T08:44:06.676165",
+        "last_validation": "2026-01-13T22:54:43.701227",
         "validation_metrics": {
-          "win_rate": 29.8,
-          "profit_factor": 0.62,
-          "trades": 47,
-          "max_drawdown": 49.3
+          "win_rate": 45.1,
+          "profit_factor": 0.9,
+          "trades": 51,
+          "max_drawdown": 39.5
         },
-        "validation_error": "PF 0.62 < 1.0, WR 29.8% < 45.0%, DD 49.3% > 25.0%"
+        "validation_error": "PF 0.90 < 1.0, DD 39.5% > 25.0%"
       },
       {
         "symbol": "TIA-USD",
         "name": "Celestia",
         "validated": false,
         "notes": "Modular blockchain, DA layer",
-        "last_validation": "2026-01-13T08:44:10.239249",
+        "last_validation": "2026-01-13T23:00:24.836076",
         "validation_metrics": {
-          "win_rate": 55.8,
-          "profit_factor": 459445.21,
-          "trades": 52,
-          "max_drawdown": 42.0
+          "win_rate": 49.1,
+          "profit_factor": 47494.96,
+          "trades": 53,
+          "max_drawdown": 71.5
         },
-        "validation_error": "DD 42.0% > 25.0%"
+        "validation_error": "DD 71.5% > 25.0%"
       },
       {
         "symbol": "ALGO-USD",
         "name": "Algorand",
         "validated": false,
         "notes": "Pure PoS",
-        "last_validation": "2026-01-13T08:44:10.893301",
+        "last_validation": "2026-01-13T23:00:25.136001",
         "validation_metrics": {
-          "win_rate": 44.4,
-          "profit_factor": 0.84,
-          "trades": 45,
-          "max_drawdown": 38.8
+          "win_rate": 43.2,
+          "profit_factor": 0.39,
+          "trades": 37,
+          "max_drawdown": 47.7
         },
-        "validation_error": "PF 0.84 < 1.0, WR 44.4% < 45.0%, DD 38.8% > 25.0%"
+        "validation_error": "PF 0.39 < 1.0, DD 47.7% > 25.0%"
       },
       {
         "symbol": "HBAR-USD",
         "name": "Hedera",
         "validated": false,
         "notes": "Hashgraph, enterprise",
-        "last_validation": "2026-01-13T08:45:51.780438",
+        "last_validation": "2026-01-13T23:08:22.580832",
         "validation_metrics": {
-          "win_rate": 46.9,
-          "profit_factor": 1.5,
-          "trades": 49,
-          "max_drawdown": 28.3
+          "win_rate": 41.9,
+          "profit_factor": 0.78,
+          "trades": 43,
+          "max_drawdown": 42.8
         },
-        "validation_error": "DD 28.3% > 25.0%"
+        "validation_error": "PF 0.78 < 1.0, DD 42.8% > 25.0%"
       },
       {
         "symbol": "ICP-USD",
         "name": "Internet Computer",
         "validated": false,
         "notes": "Web3 compute",
-        "last_validation": "2026-01-13T08:45:53.692126",
+        "last_validation": "2026-01-13T23:08:23.466590",
         "validation_metrics": {
-          "win_rate": 25.6,
-          "profit_factor": 0.48,
-          "trades": 43,
-          "max_drawdown": 38.5
+          "win_rate": 34.1,
+          "profit_factor": 0.4,
+          "trades": 41,
+          "max_drawdown": 44.6
         },
-        "validation_error": "PF 0.48 < 1.0, WR 25.6% < 45.0%, DD 38.5% > 25.0%"
+        "validation_error": "PF 0.40 < 1.0, WR 34.1% < 35.0%, DD 44.6% > 25.0%"
       },
       {
         "symbol": "XLM-USD",
         "name": "Stellar",
         "validated": false,
         "notes": "Payments, stablecoins",
-        "last_validation": "2026-01-13T08:45:54.680361",
+        "last_validation": "2026-01-13T23:14:57.030247",
         "validation_metrics": {
-          "win_rate": 37.7,
-          "profit_factor": 0.95,
-          "trades": 53,
-          "max_drawdown": 28.8
+          "win_rate": 47.6,
+          "profit_factor": 0.81,
+          "trades": 42,
+          "max_drawdown": 28.7
         },
-        "validation_error": "PF 0.95 < 1.0, WR 37.7% < 45.0%, DD 28.8% > 25.0%"
+        "validation_error": "PF 0.81 < 1.0, DD 28.7% > 25.0%"
       },
       {
         "symbol": "EOS-USD",
         "name": "EOS",
         "validated": false,
         "notes": "DPoS, menos relevante",
-        "last_validation": "2026-01-13T08:45:57.044743",
+        "last_validation": "2026-01-13T23:08:24.603739",
         "validation_metrics": {
-          "win_rate": 44.2,
-          "profit_factor": 0.63,
-          "trades": 52,
-          "max_drawdown": 41.1
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "PF 0.63 < 1.0, WR 44.2% < 45.0%, DD 41.1% > 25.0%"
+        "validation_error": "Insufficient data (0 bars)"
       },
       {
         "symbol": "XTZ-USD",
         "name": "Tezos",
         "validated": false,
         "notes": "Self-amending",
-        "last_validation": "2026-01-13T08:47:36.983574",
+        "last_validation": "2026-01-13T23:08:24.856274",
         "validation_metrics": {
-          "win_rate": 42.3,
-          "profit_factor": 1.03,
-          "trades": 52,
-          "max_drawdown": 30.7
+          "win_rate": 0.0,
+          "profit_factor": 0.0,
+          "trades": 0,
+          "max_drawdown": 0.0
         },
-        "validation_error": "WR 42.3% < 45.0%, DD 30.7% > 25.0%"
+        "validation_error": "Insufficient data (0 bars)"
       }
     ]
   },
@@ -321,7 +321,7 @@
         "name": "Polygon",
         "validated": false,
         "notes": "L2 más usado",
-        "last_validation": "2026-01-13T08:45:54.077312",
+        "last_validation": "2026-01-13T23:08:25.094947",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -335,35 +335,35 @@
         "name": "Optimism",
         "validated": false,
         "notes": "Optimistic rollup",
-        "last_validation": "2026-01-13T08:47:39.265540",
+        "last_validation": "2026-01-13T23:15:15.212751",
         "validation_metrics": {
-          "win_rate": 31.4,
-          "profit_factor": 0.49,
-          "trades": 51,
-          "max_drawdown": 54.7
+          "win_rate": 44.4,
+          "profit_factor": 0.72,
+          "trades": 45,
+          "max_drawdown": 26.7
         },
-        "validation_error": "PF 0.49 < 1.0, WR 31.4% < 45.0%, DD 54.7% > 25.0%"
+        "validation_error": "PF 0.72 < 1.0, DD 26.7% > 25.0%"
       },
       {
         "symbol": "ARB-USD",
         "name": "Arbitrum",
         "validated": false,
         "notes": "Optimistic rollup, más TVL",
-        "last_validation": "2026-01-13T08:47:38.301537",
+        "last_validation": "2026-01-13T23:20:33.282325",
         "validation_metrics": {
-          "win_rate": 25.0,
-          "profit_factor": 12.24,
+          "win_rate": 50.0,
+          "profit_factor": 0.23,
           "trades": 24,
-          "max_drawdown": 10.6
+          "max_drawdown": 70.1
         },
-        "validation_error": "WR 25.0% < 45.0%"
+        "validation_error": "PF 0.23 < 1.0, DD 70.1% > 25.0%"
       },
       {
         "symbol": "IMX-USD",
         "name": "Immutable X",
         "validated": false,
         "notes": "Gaming L2",
-        "last_validation": "2026-01-13T08:45:57.268196",
+        "last_validation": "2026-01-13T23:15:15.407816",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -377,42 +377,42 @@
         "name": "Loopring",
         "validated": false,
         "notes": "ZK rollup",
-        "last_validation": "2026-01-13T08:47:43.779635",
+        "last_validation": "2026-01-13T23:20:56.884450",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.46,
-          "trades": 57,
-          "max_drawdown": 57.3
+          "win_rate": 46.8,
+          "profit_factor": 0.7,
+          "trades": 47,
+          "max_drawdown": 31.4
         },
-        "validation_error": "PF 0.46 < 1.0, WR 33.3% < 45.0%, DD 57.3% > 25.0%"
+        "validation_error": "PF 0.70 < 1.0, DD 31.4% > 25.0%"
       },
       {
         "symbol": "STRK-USD",
         "name": "Starknet",
         "validated": false,
         "notes": "ZK rollup, nuevo",
-        "last_validation": "2026-01-13T08:49:20.749326",
+        "last_validation": "2026-01-13T23:26:09.564806",
         "validation_metrics": {
-          "win_rate": 49.0,
-          "profit_factor": 0.69,
-          "trades": 49,
-          "max_drawdown": 63.0
+          "win_rate": 46.7,
+          "profit_factor": 0.94,
+          "trades": 45,
+          "max_drawdown": 37.4
         },
-        "validation_error": "PF 0.69 < 1.0, DD 63.0% > 25.0%"
+        "validation_error": "PF 0.94 < 1.0, DD 37.4% > 25.0%"
       },
       {
         "symbol": "METIS-USD",
         "name": "Metis",
         "validated": false,
         "notes": "Optimistic rollup",
-        "last_validation": "2026-01-13T08:49:22.580592",
+        "last_validation": "2026-01-13T23:26:41.406627",
         "validation_metrics": {
-          "win_rate": 39.2,
-          "profit_factor": 0.55,
-          "trades": 51,
-          "max_drawdown": 45.5
+          "win_rate": 38.8,
+          "profit_factor": 0.77,
+          "trades": 49,
+          "max_drawdown": 35.5
         },
-        "validation_error": "PF 0.55 < 1.0, WR 39.2% < 45.0%, DD 45.5% > 25.0%"
+        "validation_error": "PF 0.77 < 1.0, DD 35.5% > 25.0%"
       }
     ]
   },
@@ -424,7 +424,7 @@
         "name": "Uniswap",
         "validated": false,
         "notes": "DEX líder",
-        "last_validation": "2026-01-13T08:47:39.647734",
+        "last_validation": "2026-01-13T23:26:09.979735",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -438,75 +438,77 @@
         "name": "Chainlink",
         "validated": false,
         "notes": "Oracles, muy importante",
-        "last_validation": "2026-01-13T08:49:24.337472",
+        "last_validation": "2026-01-13T23:32:04.408627",
         "validation_metrics": {
-          "win_rate": 46.8,
-          "profit_factor": 0.73,
-          "trades": 47,
-          "max_drawdown": 39.5
+          "win_rate": 33.3,
+          "profit_factor": 0.43,
+          "trades": 48,
+          "max_drawdown": 49.4
         },
-        "validation_error": "PF 0.73 < 1.0, DD 39.5% > 25.0%"
+        "validation_error": "PF 0.43 < 1.0, WR 33.3% < 35.0%, DD 49.4% > 25.0%"
       },
       {
         "symbol": "AAVE-USD",
         "name": "Aave",
-        "validated": true,
+        "validated": false,
         "notes": "Lending protocol",
-        "last_validation": "2026-01-13T08:49:29.017829",
+        "last_validation": "2026-01-13T23:33:04.281028",
         "validation_metrics": {
-          "win_rate": 53.5,
-          "profit_factor": 1.07,
-          "trades": 43,
-          "max_drawdown": 12.4
-        }
+          "win_rate": 39.1,
+          "profit_factor": 0.43,
+          "trades": 46,
+          "max_drawdown": 46.2
+        },
+        "validation_error": "PF 0.43 < 1.0, DD 46.2% > 25.0%"
       },
       {
         "symbol": "MKR-USD",
         "name": "Maker",
-        "validated": true,
+        "validated": false,
         "notes": "DAI stablecoin",
-        "last_validation": "2026-01-13T08:51:03.224038",
+        "last_validation": "2026-01-13T23:38:36.601025",
         "validation_metrics": {
-          "win_rate": 51.1,
-          "profit_factor": 1.43,
+          "win_rate": 44.7,
+          "profit_factor": 0.51,
           "trades": 47,
-          "max_drawdown": 16.6
-        }
+          "max_drawdown": 48.7
+        },
+        "validation_error": "PF 0.51 < 1.0, DD 48.7% > 25.0%"
       },
       {
         "symbol": "CRV-USD",
         "name": "Curve",
         "validated": false,
         "notes": "Stablecoin DEX",
-        "last_validation": "2026-01-13T08:51:06.846515",
+        "last_validation": "2026-01-13T23:39:38.523885",
         "validation_metrics": {
-          "win_rate": 32.0,
-          "profit_factor": 0.88,
-          "trades": 50,
-          "max_drawdown": 35.3
+          "win_rate": 34.0,
+          "profit_factor": 0.64,
+          "trades": 47,
+          "max_drawdown": 38.9
         },
-        "validation_error": "PF 0.88 < 1.0, WR 32.0% < 45.0%, DD 35.3% > 25.0%"
+        "validation_error": "PF 0.64 < 1.0, WR 34.0% < 35.0%, DD 38.9% > 25.0%"
       },
       {
         "symbol": "SNX-USD",
         "name": "Synthetix",
         "validated": false,
         "notes": "Synthetic assets",
-        "last_validation": "2026-01-13T08:51:08.450876",
+        "last_validation": "2026-01-13T23:44:28.953610",
         "validation_metrics": {
-          "win_rate": 45.1,
-          "profit_factor": 1.04,
-          "trades": 51,
-          "max_drawdown": 39.5
+          "win_rate": 38.5,
+          "profit_factor": 0.48,
+          "trades": 52,
+          "max_drawdown": 49.4
         },
-        "validation_error": "DD 39.5% > 25.0%"
+        "validation_error": "PF 0.48 < 1.0, DD 49.4% > 25.0%"
       },
       {
         "symbol": "COMP-USD",
         "name": "Compound",
         "validated": false,
         "notes": "Lending",
-        "last_validation": "2026-01-13T08:49:29.406604",
+        "last_validation": "2026-01-13T23:39:38.827185",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -520,63 +522,63 @@
         "name": "SushiSwap",
         "validated": false,
         "notes": "DEX",
-        "last_validation": "2026-01-13T08:51:15.842827",
+        "last_validation": "2026-01-13T23:45:26.546933",
         "validation_metrics": {
-          "win_rate": 39.3,
-          "profit_factor": 0.64,
-          "trades": 56,
-          "max_drawdown": 53.1
+          "win_rate": 40.4,
+          "profit_factor": 0.43,
+          "trades": 47,
+          "max_drawdown": 48.9
         },
-        "validation_error": "PF 0.64 < 1.0, WR 39.3% < 45.0%, DD 53.1% > 25.0%"
+        "validation_error": "PF 0.43 < 1.0, DD 48.9% > 25.0%"
       },
       {
         "symbol": "1INCH-USD",
         "name": "1inch",
         "validated": false,
         "notes": "DEX aggregator",
-        "last_validation": "2026-01-13T08:52:46.006987",
+        "last_validation": "2026-01-13T23:50:19.666163",
         "validation_metrics": {
-          "win_rate": 32.7,
-          "profit_factor": 0.5,
-          "trades": 49,
-          "max_drawdown": 47.0
+          "win_rate": 38.6,
+          "profit_factor": 0.65,
+          "trades": 44,
+          "max_drawdown": 27.9
         },
-        "validation_error": "PF 0.50 < 1.0, WR 32.7% < 45.0%, DD 47.0% > 25.0%"
+        "validation_error": "PF 0.65 < 1.0, DD 27.9% > 25.0%"
       },
       {
         "symbol": "LDO-USD",
         "name": "Lido DAO",
         "validated": false,
         "notes": "Liquid staking ETH",
-        "last_validation": "2026-01-13T08:52:52.099950",
+        "last_validation": "2026-01-13T23:51:34.693077",
         "validation_metrics": {
-          "win_rate": 41.3,
-          "profit_factor": 1.27,
-          "trades": 46,
-          "max_drawdown": 20.0
+          "win_rate": 32.5,
+          "profit_factor": 0.48,
+          "trades": 40,
+          "max_drawdown": 45.7
         },
-        "validation_error": "WR 41.3% < 45.0%"
+        "validation_error": "PF 0.48 < 1.0, WR 32.5% < 35.0%, DD 45.7% > 25.0%"
       },
       {
         "symbol": "RPL-USD",
         "name": "Rocket Pool",
         "validated": false,
         "notes": "Decentralized staking",
-        "last_validation": "2026-01-13T08:52:54.809374",
+        "last_validation": "2026-01-13T23:56:29.100866",
         "validation_metrics": {
-          "win_rate": 38.5,
-          "profit_factor": 0.77,
-          "trades": 52,
-          "max_drawdown": 44.6
+          "win_rate": 46.8,
+          "profit_factor": 0.65,
+          "trades": 47,
+          "max_drawdown": 61.0
         },
-        "validation_error": "PF 0.77 < 1.0, WR 38.5% < 45.0%, DD 44.6% > 25.0%"
+        "validation_error": "PF 0.65 < 1.0, DD 61.0% > 25.0%"
       },
       {
         "symbol": "GMX-USD",
         "name": "GMX",
         "validated": false,
         "notes": "Perp DEX",
-        "last_validation": "2026-01-13T08:51:16.255591",
+        "last_validation": "2026-01-13T23:51:35.044066",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -590,56 +592,56 @@
         "name": "dYdX",
         "validated": false,
         "notes": "Perp DEX",
-        "last_validation": "2026-01-13T08:53:02.685366",
+        "last_validation": "2026-01-13T23:57:32.808732",
         "validation_metrics": {
-          "win_rate": 35.6,
-          "profit_factor": 0.5,
-          "trades": 45,
-          "max_drawdown": 52.8
+          "win_rate": 47.4,
+          "profit_factor": 0.53,
+          "trades": 38,
+          "max_drawdown": 34.1
         },
-        "validation_error": "PF 0.50 < 1.0, WR 35.6% < 45.0%, DD 52.8% > 25.0%"
+        "validation_error": "PF 0.53 < 1.0, DD 34.1% > 25.0%"
       },
       {
         "symbol": "JUP-USD",
         "name": "Jupiter",
         "validated": false,
         "notes": "Solana DEX aggregator",
-        "last_validation": "2026-01-13T08:54:28.000087",
+        "last_validation": "2026-01-14T00:03:51.328186",
         "validation_metrics": {
           "win_rate": 33.3,
-          "profit_factor": 0.53,
-          "trades": 42,
-          "max_drawdown": 96.0
+          "profit_factor": 0.77,
+          "trades": 51,
+          "max_drawdown": 67.7
         },
-        "validation_error": "PF 0.53 < 1.0, WR 33.3% < 45.0%, DD 96.0% > 25.0%"
+        "validation_error": "PF 0.77 < 1.0, WR 33.3% < 35.0%, DD 67.7% > 25.0%"
       },
       {
         "symbol": "RAY-USD",
         "name": "Raydium",
         "validated": false,
         "notes": "Solana AMM",
-        "last_validation": "2026-01-13T08:54:37.515917",
+        "last_validation": "2026-01-14T00:05:39.369548",
         "validation_metrics": {
-          "win_rate": 41.2,
-          "profit_factor": 0.8,
-          "trades": 51,
-          "max_drawdown": 43.3
+          "win_rate": 35.4,
+          "profit_factor": 0.37,
+          "trades": 48,
+          "max_drawdown": 65.3
         },
-        "validation_error": "PF 0.80 < 1.0, WR 41.2% < 45.0%, DD 43.3% > 25.0%"
+        "validation_error": "PF 0.37 < 1.0, DD 65.3% > 25.0%"
       },
       {
         "symbol": "PENDLE-USD",
         "name": "Pendle",
         "validated": false,
         "notes": "Yield trading",
-        "last_validation": "2026-01-13T08:54:39.527290",
+        "last_validation": "2026-01-14T00:10:41.445547",
         "validation_metrics": {
-          "win_rate": 35.4,
-          "profit_factor": 0.55,
+          "win_rate": 45.8,
+          "profit_factor": 0.77,
           "trades": 48,
-          "max_drawdown": 52.1
+          "max_drawdown": 40.4
         },
-        "validation_error": "PF 0.55 < 1.0, WR 35.4% < 45.0%, DD 52.1% > 25.0%"
+        "validation_error": "PF 0.77 < 1.0, DD 40.4% > 25.0%"
       }
     ]
   },
@@ -652,49 +654,49 @@
         "name": "Fetch.ai",
         "validated": false,
         "notes": "AI agents",
-        "last_validation": "2026-01-13T08:54:48.759552",
+        "last_validation": "2026-01-14T00:11:47.230809",
         "validation_metrics": {
-          "win_rate": 41.3,
-          "profit_factor": 0.84,
-          "trades": 46,
-          "max_drawdown": 42.9
+          "win_rate": 37.2,
+          "profit_factor": 0.49,
+          "trades": 43,
+          "max_drawdown": 50.0
         },
-        "validation_error": "PF 0.84 < 1.0, WR 41.3% < 45.0%, DD 42.9% > 25.0%"
+        "validation_error": "PF 0.49 < 1.0, DD 50.0% > 25.0%"
       },
       {
         "symbol": "AGIX-USD",
         "name": "SingularityNET",
         "validated": false,
         "notes": "AI marketplace",
-        "last_validation": "2026-01-13T08:56:09.956199",
+        "last_validation": "2026-01-14T00:17:55.990387",
         "validation_metrics": {
-          "win_rate": 41.7,
-          "profit_factor": 0.71,
-          "trades": 48,
-          "max_drawdown": 57.9
+          "win_rate": 40.0,
+          "profit_factor": 0.43,
+          "trades": 40,
+          "max_drawdown": 50.0
         },
-        "validation_error": "PF 0.71 < 1.0, WR 41.7% < 45.0%, DD 57.9% > 25.0%"
+        "validation_error": "PF 0.43 < 1.0, DD 50.0% > 25.0%"
       },
       {
         "symbol": "OCEAN-USD",
         "name": "Ocean Protocol",
         "validated": false,
         "notes": "Data marketplace",
-        "last_validation": "2026-01-13T08:56:21.205877",
+        "last_validation": "2026-01-14T00:19:40.364118",
         "validation_metrics": {
-          "win_rate": 40.4,
-          "profit_factor": 0.71,
-          "trades": 47,
-          "max_drawdown": 42.3
+          "win_rate": 40.9,
+          "profit_factor": 0.63,
+          "trades": 44,
+          "max_drawdown": 54.2
         },
-        "validation_error": "PF 0.71 < 1.0, WR 40.4% < 45.0%, DD 42.3% > 25.0%"
+        "validation_error": "PF 0.63 < 1.0, DD 54.2% > 25.0%"
       },
       {
         "symbol": "RNDR-USD",
         "name": "Render",
         "validated": false,
         "notes": "GPU rendering",
-        "last_validation": "2026-01-13T08:54:39.673260",
+        "last_validation": "2026-01-14T00:17:56.443951",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -708,7 +710,7 @@
         "name": "Bittensor",
         "validated": false,
         "notes": "Decentralized AI",
-        "last_validation": "2026-01-13T08:54:40.093352",
+        "last_validation": "2026-01-14T00:17:56.553001",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -722,42 +724,42 @@
         "name": "Arkham",
         "validated": false,
         "notes": "Blockchain intelligence",
-        "last_validation": "2026-01-13T08:56:25.150089",
+        "last_validation": "2026-01-14T00:27:37.798338",
         "validation_metrics": {
-          "win_rate": 25.5,
-          "profit_factor": 0.44,
-          "trades": 47,
-          "max_drawdown": 61.8
+          "win_rate": 45.5,
+          "profit_factor": 0.91,
+          "trades": 44,
+          "max_drawdown": 25.4
         },
-        "validation_error": "PF 0.44 < 1.0, WR 25.5% < 45.0%, DD 61.8% > 25.0%"
+        "validation_error": "PF 0.91 < 1.0, DD 25.4% > 25.0%"
       },
       {
         "symbol": "WLD-USD",
         "name": "Worldcoin",
         "validated": false,
         "notes": "Identity + AI (Sam Altman)",
-        "last_validation": "2026-01-13T08:56:33.723060",
+        "last_validation": "2026-01-14T00:29:22.416603",
         "validation_metrics": {
-          "win_rate": 29.1,
-          "profit_factor": 0.64,
-          "trades": 55,
-          "max_drawdown": 54.8
+          "win_rate": 44.4,
+          "profit_factor": 1.14,
+          "trades": 54,
+          "max_drawdown": 42.6
         },
-        "validation_error": "PF 0.64 < 1.0, WR 29.1% < 45.0%, DD 54.8% > 25.0%"
+        "validation_error": "DD 42.6% > 25.0%"
       },
       {
         "symbol": "AKT-USD",
         "name": "Akash",
         "validated": false,
         "notes": "Decentralized cloud",
-        "last_validation": "2026-01-13T08:57:54.764299",
+        "last_validation": "2026-01-14T00:37:30.607737",
         "validation_metrics": {
-          "win_rate": 43.5,
-          "profit_factor": 1.04,
-          "trades": 46,
-          "max_drawdown": 38.3
+          "win_rate": 49.1,
+          "profit_factor": 0.95,
+          "trades": 53,
+          "max_drawdown": 45.4
         },
-        "validation_error": "WR 43.5% < 45.0%, DD 38.3% > 25.0%"
+        "validation_error": "PF 0.95 < 1.0, DD 45.4% > 25.0%"
       }
     ],
     "sector_limit": 2
@@ -771,35 +773,35 @@
         "name": "Dogecoin",
         "validated": false,
         "notes": "OG meme, Elon",
-        "last_validation": "2026-01-13T08:58:05.568981",
+        "last_validation": "2026-01-14T00:39:22.918195",
         "validation_metrics": {
-          "win_rate": 34.0,
-          "profit_factor": 0.82,
-          "trades": 47,
-          "max_drawdown": 42.8
+          "win_rate": 39.5,
+          "profit_factor": 0.63,
+          "trades": 43,
+          "max_drawdown": 42.2
         },
-        "validation_error": "PF 0.82 < 1.0, WR 34.0% < 45.0%, DD 42.8% > 25.0%"
+        "validation_error": "PF 0.63 < 1.0, DD 42.2% > 25.0%"
       },
       {
         "symbol": "SHIB-USD",
         "name": "Shiba Inu",
         "validated": false,
         "notes": "Doge killer",
-        "last_validation": "2026-01-13T08:58:09.837944",
+        "last_validation": "2026-01-14T00:47:29.238418",
         "validation_metrics": {
-          "win_rate": 35.8,
-          "profit_factor": 1.11,
-          "trades": 53,
-          "max_drawdown": 37.0
+          "win_rate": 39.1,
+          "profit_factor": 0.4,
+          "trades": 46,
+          "max_drawdown": 52.4
         },
-        "validation_error": "WR 35.8% < 45.0%, DD 37.0% > 25.0%"
+        "validation_error": "PF 0.40 < 1.0, DD 52.4% > 25.0%"
       },
       {
         "symbol": "PEPE-USD",
         "name": "Pepe",
         "validated": false,
         "notes": "2023 meme king",
-        "last_validation": "2026-01-13T08:56:34.177491",
+        "last_validation": "2026-01-14T00:39:23.264176",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -813,56 +815,56 @@
         "name": "Floki",
         "validated": false,
         "notes": "Viking dog",
-        "last_validation": "2026-01-13T08:58:19.935732",
+        "last_validation": "2026-01-14T00:49:11.721039",
         "validation_metrics": {
-          "win_rate": 42.0,
-          "profit_factor": 0.95,
-          "trades": 50,
-          "max_drawdown": 38.7
+          "win_rate": 44.7,
+          "profit_factor": 0.52,
+          "trades": 47,
+          "max_drawdown": 64.1
         },
-        "validation_error": "PF 0.95 < 1.0, WR 42.0% < 45.0%, DD 38.7% > 25.0%"
+        "validation_error": "PF 0.52 < 1.0, DD 64.1% > 25.0%"
       },
       {
         "symbol": "BONK-USD",
         "name": "Bonk",
         "validated": false,
         "notes": "Solana meme",
-        "last_validation": "2026-01-13T08:59:39.656864",
+        "last_validation": "2026-01-14T00:57:24.436678",
         "validation_metrics": {
-          "win_rate": 38.3,
-          "profit_factor": 0.83,
-          "trades": 47,
-          "max_drawdown": 47.9
+          "win_rate": 46.2,
+          "profit_factor": 0.44,
+          "trades": 52,
+          "max_drawdown": 69.9
         },
-        "validation_error": "PF 0.83 < 1.0, WR 38.3% < 45.0%, DD 47.9% > 25.0%"
+        "validation_error": "PF 0.44 < 1.0, DD 69.9% > 25.0%"
       },
       {
         "symbol": "WIF-USD",
         "name": "Dogwifhat",
         "validated": false,
         "notes": "Solana meme 2024",
-        "last_validation": "2026-01-13T08:59:52.132185",
+        "last_validation": "2026-01-14T00:59:08.559312",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.91,
-          "trades": 57,
-          "max_drawdown": 68.0
+          "win_rate": 44.9,
+          "profit_factor": 0.79,
+          "trades": 49,
+          "max_drawdown": 62.2
         },
-        "validation_error": "PF 0.91 < 1.0, WR 33.3% < 45.0%, DD 68.0% > 25.0%"
+        "validation_error": "PF 0.79 < 1.0, DD 62.2% > 25.0%"
       },
       {
         "symbol": "MEME-USD",
         "name": "Memecoin",
         "validated": false,
         "notes": "9GAG meme",
-        "last_validation": "2026-01-13T08:59:55.213394",
+        "last_validation": "2026-01-14T01:07:17.570706",
         "validation_metrics": {
-          "win_rate": 28.0,
-          "profit_factor": 0.46,
-          "trades": 50,
-          "max_drawdown": 62.9
+          "win_rate": 45.7,
+          "profit_factor": 0.84,
+          "trades": 46,
+          "max_drawdown": 43.5
         },
-        "validation_error": "PF 0.46 < 1.0, WR 28.0% < 45.0%, DD 62.9% > 25.0%"
+        "validation_error": "PF 0.84 < 1.0, DD 43.5% > 25.0%"
       }
     ],
     "sector_limit": 1,
@@ -876,48 +878,49 @@
         "name": "Axie Infinity",
         "validated": false,
         "notes": "Play-to-earn OG",
-        "last_validation": "2026-01-13T09:00:08.570273",
+        "last_validation": "2026-01-14T01:09:00.326702",
         "validation_metrics": {
-          "win_rate": 31.6,
-          "profit_factor": 0.37,
-          "trades": 57,
-          "max_drawdown": 64.4
+          "win_rate": 40.0,
+          "profit_factor": 0.6,
+          "trades": 45,
+          "max_drawdown": 33.7
         },
-        "validation_error": "PF 0.37 < 1.0, WR 31.6% < 45.0%, DD 64.4% > 25.0%"
+        "validation_error": "PF 0.60 < 1.0, DD 33.7% > 25.0%"
       },
       {
         "symbol": "SAND-USD",
         "name": "The Sandbox",
         "validated": false,
         "notes": "Metaverse",
-        "last_validation": "2026-01-13T09:01:24.147176",
+        "last_validation": "2026-01-14T01:17:14.379733",
         "validation_metrics": {
-          "win_rate": 37.9,
-          "profit_factor": 0.6,
-          "trades": 58,
-          "max_drawdown": 46.4
+          "win_rate": 38.6,
+          "profit_factor": 0.55,
+          "trades": 44,
+          "max_drawdown": 39.4
         },
-        "validation_error": "PF 0.60 < 1.0, WR 37.9% < 45.0%, DD 46.4% > 25.0%"
+        "validation_error": "PF 0.55 < 1.0, DD 39.4% > 25.0%"
       },
       {
         "symbol": "MANA-USD",
         "name": "Decentraland",
-        "validated": true,
+        "validated": false,
         "notes": "Metaverse OG",
-        "last_validation": "2026-01-13T09:01:35.795531",
+        "last_validation": "2026-01-14T01:19:13.191151",
         "validation_metrics": {
-          "win_rate": 54.1,
-          "profit_factor": 1.16,
-          "trades": 61,
-          "max_drawdown": 22.1
-        }
+          "win_rate": 41.0,
+          "profit_factor": 0.71,
+          "trades": 39,
+          "max_drawdown": 26.9
+        },
+        "validation_error": "PF 0.71 < 1.0, DD 26.9% > 25.0%"
       },
       {
         "symbol": "GALA-USD",
         "name": "Gala Games",
         "validated": true,
         "notes": "Gaming platform",
-        "last_validation": "2026-01-13T09:00:07.318784",
+        "last_validation": "2026-01-14T01:18:05.208476",
         "validation_metrics": {
           "win_rate": 53.3,
           "profit_factor": 1.47,
@@ -930,35 +933,35 @@
         "name": "Enjin",
         "validated": false,
         "notes": "Gaming NFTs",
-        "last_validation": "2026-01-13T09:01:52.084222",
+        "last_validation": "2026-01-14T01:27:45.797543",
         "validation_metrics": {
-          "win_rate": 40.4,
-          "profit_factor": 1.16,
-          "trades": 57,
-          "max_drawdown": 39.0
+          "win_rate": 39.5,
+          "profit_factor": 0.79,
+          "trades": 43,
+          "max_drawdown": 25.2
         },
-        "validation_error": "WR 40.4% < 45.0%, DD 39.0% > 25.0%"
+        "validation_error": "PF 0.79 < 1.0, DD 25.2% > 25.0%"
       },
       {
         "symbol": "ILV-USD",
         "name": "Illuvium",
         "validated": false,
         "notes": "AAA game",
-        "last_validation": "2026-01-13T09:01:52.425015",
+        "last_validation": "2026-01-14T01:28:54.973411",
         "validation_metrics": {
-          "win_rate": 45.9,
-          "profit_factor": 1.22,
-          "trades": 61,
-          "max_drawdown": 33.4
+          "win_rate": 46.9,
+          "profit_factor": 0.92,
+          "trades": 49,
+          "max_drawdown": 16.8
         },
-        "validation_error": "DD 33.4% > 25.0%"
+        "validation_error": "PF 0.92 < 1.0"
       },
       {
         "symbol": "RONIN-USD",
         "name": "Ronin",
         "validated": false,
         "notes": "Axie sidechain",
-        "last_validation": "2026-01-13T09:01:29.910904",
+        "last_validation": "2026-01-14T01:27:49.405714",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -972,7 +975,7 @@
         "name": "Echelon Prime",
         "validated": false,
         "notes": "Gaming ecosystem",
-        "last_validation": "2026-01-13T09:01:30.319810",
+        "last_validation": "2026-01-14T01:27:49.697430",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -992,70 +995,67 @@
         "name": "Binance Coin",
         "validated": false,
         "notes": "Largest CEX, muy líquido",
-        "last_validation": "2026-01-13T09:03:14.780836",
+        "last_validation": "2026-01-14T01:37:31.728997",
         "validation_metrics": {
-          "win_rate": 42.2,
-          "profit_factor": 0.64,
-          "trades": 45,
-          "max_drawdown": 26.2
+          "win_rate": 40.0,
+          "profit_factor": 0.81,
+          "trades": 40,
+          "max_drawdown": 17.1
         },
-        "validation_error": "PF 0.64 < 1.0, WR 42.2% < 45.0%, DD 26.2% > 25.0%"
+        "validation_error": "PF 0.81 < 1.0"
       },
       {
         "symbol": "OKB-USD",
         "name": "OKX Token",
         "validated": false,
         "notes": "OKX exchange",
-        "last_validation": "2026-01-13T09:03:19.469798",
+        "last_validation": "2026-01-14T01:38:38.001955",
         "validation_metrics": {
-          "win_rate": 30.0,
-          "profit_factor": 0.63,
-          "trades": 50,
-          "max_drawdown": 26.9
+          "win_rate": 41.2,
+          "profit_factor": 0.52,
+          "trades": 34,
+          "max_drawdown": 24.1
         },
-        "validation_error": "PF 0.63 < 1.0, WR 30.0% < 45.0%, DD 26.9% > 25.0%"
+        "validation_error": "PF 0.52 < 1.0"
       },
       {
         "symbol": "LEO-USD",
         "name": "UNUS SED LEO",
-        "validated": false,
+        "validated": true,
         "notes": "Bitfinex",
-        "last_validation": "2026-01-13T09:03:31.239079",
+        "last_validation": "2026-01-14T01:47:03.419099",
         "validation_metrics": {
-          "win_rate": 25.9,
-          "profit_factor": 0.72,
-          "trades": 27,
-          "max_drawdown": 14.4
-        },
-        "validation_error": "PF 0.72 < 1.0, WR 25.9% < 45.0%"
+          "win_rate": 38.5,
+          "profit_factor": 1.64,
+          "trades": 26,
+          "max_drawdown": 11.5
+        }
       },
       {
         "symbol": "CRO-USD",
         "name": "Cronos",
-        "validated": false,
+        "validated": true,
         "notes": "Crypto.com",
-        "last_validation": "2026-01-13T09:03:31.465730",
+        "last_validation": "2026-01-14T01:48:19.036790",
         "validation_metrics": {
-          "win_rate": 36.0,
-          "profit_factor": 0.84,
-          "trades": 50,
-          "max_drawdown": 46.1
-        },
-        "validation_error": "PF 0.84 < 1.0, WR 36.0% < 45.0%, DD 46.1% > 25.0%"
+          "win_rate": 48.8,
+          "profit_factor": 1.18,
+          "trades": 41,
+          "max_drawdown": 18.1
+        }
       },
       {
         "symbol": "GT-USD",
         "name": "Gate Token",
-        "validated": false,
+        "validated": true,
         "notes": "Gate.io",
-        "last_validation": "2026-01-13T09:03:25.935114",
+        "last_validation": "2026-01-14T01:56:38.680511",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
-        },
-        "validation_error": "Insufficient data (0 bars)"
+          "win_rate": 57.1,
+          "profit_factor": 1.13,
+          "trades": 42,
+          "max_drawdown": 11.1
+        }
       }
     ]
   },
@@ -1068,42 +1068,42 @@
         "name": "Monero",
         "validated": false,
         "notes": "Privacy king, delistings",
-        "last_validation": "2026-01-13T09:03:30.499278",
+        "last_validation": "2026-01-14T01:58:06.500771",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 28.9,
+          "profit_factor": 0.31,
+          "trades": 38,
+          "max_drawdown": 41.8
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.31 < 1.0, WR 28.9% < 35.0%, DD 41.8% > 25.0%"
       },
       {
         "symbol": "ZEC-USD",
         "name": "Zcash",
         "validated": false,
         "notes": "Optional privacy",
-        "last_validation": "2026-01-13T09:03:30.499278",
+        "last_validation": "2026-01-14T02:06:11.964582",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 35.6,
+          "profit_factor": 0.47,
+          "trades": 45,
+          "max_drawdown": 59.4
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.47 < 1.0, DD 59.4% > 25.0%"
       },
       {
         "symbol": "DASH-USD",
         "name": "Dash",
         "validated": false,
         "notes": "PrivateSend",
-        "last_validation": "2026-01-13T09:03:41.582354",
+        "last_validation": "2026-01-14T02:07:53.274991",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 44.7,
+          "profit_factor": 0.69,
+          "trades": 47,
+          "max_drawdown": 29.3
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.69 < 1.0, DD 29.3% > 25.0%"
       }
     ],
     "recommendation": "Evitar - riesgo de delisting súbito"
@@ -1116,70 +1116,68 @@
         "name": "Litecoin",
         "validated": false,
         "notes": "Digital silver",
-        "last_validation": "2026-01-13T09:03:41.579564",
+        "last_validation": "2026-01-14T02:15:55.059301",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 37.2,
+          "profit_factor": 0.46,
+          "trades": 43,
+          "max_drawdown": 34.7
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.46 < 1.0, DD 34.7% > 25.0%"
       },
       {
         "symbol": "BCH-USD",
         "name": "Bitcoin Cash",
-        "validated": false,
+        "validated": true,
         "notes": "BTC fork",
-        "last_validation": "2026-01-13T09:03:41.314461",
+        "last_validation": "2026-01-14T02:17:39.418599",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
-        },
-        "validation_error": "Insufficient data (0 bars)"
+          "win_rate": 52.9,
+          "profit_factor": 1.0,
+          "trades": 34,
+          "max_drawdown": 17.4
+        }
       },
       {
         "symbol": "XRP-USD",
         "name": "Ripple",
         "validated": false,
         "notes": "Banking, SEC case",
-        "last_validation": "2026-01-13T09:03:41.481673",
+        "last_validation": "2026-01-14T02:25:37.392252",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 43.9,
+          "profit_factor": 0.91,
+          "trades": 41,
+          "max_drawdown": 17.0
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.91 < 1.0"
       },
       {
         "symbol": "ETC-USD",
         "name": "Ethereum Classic",
         "validated": false,
         "notes": "ETH fork, menos relevante",
-        "last_validation": "2026-01-13T09:03:52.681779",
+        "last_validation": "2026-01-14T02:27:22.247147",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
+          "win_rate": 31.8,
+          "profit_factor": 0.31,
+          "trades": 44,
+          "max_drawdown": 44.2
         },
-        "validation_error": "Insufficient data (0 bars)"
+        "validation_error": "PF 0.31 < 1.0, WR 31.8% < 35.0%, DD 44.2% > 25.0%"
       },
       {
         "symbol": "TRX-USD",
         "name": "TRON",
-        "validated": false,
+        "validated": true,
         "notes": "Justin Sun, stablecoins",
-        "last_validation": "2026-01-13T09:03:52.681779",
+        "last_validation": "2026-01-14T02:34:41.770332",
         "validation_metrics": {
-          "win_rate": 0.0,
-          "profit_factor": 0.0,
-          "trades": 0,
-          "max_drawdown": 0.0
-        },
-        "validation_error": "Insufficient data (0 bars)"
+          "win_rate": 38.8,
+          "profit_factor": 1.0,
+          "trades": 49,
+          "max_drawdown": 21.7
+        }
       }
     ]
   },

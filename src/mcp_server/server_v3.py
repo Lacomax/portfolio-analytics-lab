@@ -422,35 +422,50 @@ async def reset_portfolios() -> dict:
 
 
 async def restart_daemons(daemon: str = "all") -> dict:
-    """Restart trading daemons (async to avoid blocking MCP event loop)."""
+    """Restart trading daemons (fire-and-forget to avoid MCP timeout issues).
+
+    Windows subprocess from MCP context can hang on communicate().
+    Solution: Start process detached and verify via heartbeat files.
+    """
     try:
-        # Use sys.executable to ensure correct Python interpreter on Windows
+        # Build command
         if daemon == "all":
             cmd = [sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart-all"]
         else:
             cmd = [sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--restart", daemon]
 
-        # Use async subprocess to avoid blocking the event loop
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=str(PROJECT_ROOT)
-        )
+        # Start process detached (don't wait for completion)
+        # On Windows, CREATE_NEW_PROCESS_GROUP detaches the process
+        import subprocess
+        if sys.platform == 'win32':
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=str(PROJECT_ROOT),
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+            )
+        else:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=str(PROJECT_ROOT),
+                start_new_session=True
+            )
 
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return {"error": "Restart timed out (120s)"}
+        # Give it a moment to start
+        await asyncio.sleep(2)
 
-        if proc.returncode != 0:
-            return {"error": f"Restart failed: {stderr.decode()}"}
+        # Verify process started
+        if proc.poll() is not None and proc.returncode != 0:
+            return {"error": f"Process exited immediately with code {proc.returncode}"}
 
         return {
-            "status": "success",
-            "message": f"Restarted: {daemon}",
-            "output": stdout.decode()
+            "status": "started",
+            "message": f"Restart initiated for: {daemon}",
+            "pid": proc.pid,
+            "note": "Use get_daemon_status to verify completion (takes ~30s)"
         }
     except Exception as e:
         return {"error": f"Restart error: {str(e)}"}

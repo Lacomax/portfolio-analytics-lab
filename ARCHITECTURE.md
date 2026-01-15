@@ -128,16 +128,20 @@ Automatic data source selection with fallback:
 
 The HybridFetcher automatically converts Yahoo symbols to IBKR format:
 
-| Category | Yahoo → IBKR | Exchange |
-|----------|--------------|----------|
-| US Stocks | `AAPL` → `AAPL` | SMART |
-| LSE (period) | `BP.L` → `BP.` | LSE |
-| LSE (normal) | `HSBA.L` → `HSBA` | LSE |
-| Madrid | `TEF.MC` → `TEF` | SMART |
-| Tokyo | `9984.T` → `9984` | TSEJ |
-| Hong Kong | `1810.HK` → `1810` | SEHK |
-| Crypto PAXOS | `BTC-USD` → `BTC` | PAXOS |
-| Crypto ZEROHASH | `DOGE-USD` → `DOGE` | ZEROHASH |
+| Category | Yahoo → IBKR | Exchange | Notes |
+|----------|--------------|----------|-------|
+| US Stocks | `AAPL` → `AAPL` | SMART | |
+| LSE (period) | `BP.L` → `BP.` | SMART | Needs trailing period |
+| LSE (normal) | `HSBA.L` → `HSBA` | SMART | |
+| Germany | `RWE.DE` → `RWE` | SMART | XETRA stocks |
+| Amsterdam | `INGA.AS` → `INGA` | SMART | Euronext stocks |
+| Madrid | `TEF.MC` → `TEF` | SMART | |
+| Tokyo | `9984.T` → `9984` | TSEJ | |
+| Hong Kong | `1810.HK` → `1810` | SEHK | |
+| Crypto PAXOS | `BTC-USD` → `BTC` | PAXOS | |
+| Crypto ZEROHASH | `DOGE-USD` → `DOGE` | ZEROHASH | |
+
+**Note:** All European stocks (LSE, XETRA, Euronext) now route via SMART to avoid Error 10311 direct routing restrictions.
 
 ### IBKR Configuration
 
@@ -163,6 +167,7 @@ data_source:
 ```
 tradebot/
 ├── paper_trader_v3.py      # Main V3 paper trader (5 portfolios)
+├── paper_trader_ib.py      # IBKR mirror trader (HYBRID → real execution)
 ├── telegram_daemon.py      # Telegram bot interface
 ├── daemon_watchdog.py      # Auto-restart daemons
 ├── config.yaml             # All configuration
@@ -199,6 +204,53 @@ tradebot/
     ├── CLAUDE.md               # Full guidelines
     ├── TODO_EXHAUSTIVO_STATUS.md # Implementation status
     └── CHANGELOG.md
+```
+
+---
+
+## IB Mirror Trading
+
+The `paper_trader_ib.py` mirrors V3 HYBRID portfolio to Interactive Brokers for real execution comparison.
+
+### How It Works
+
+```
+┌─────────────────────┐      ┌─────────────────────┐      ┌─────────────────────┐
+│   paper_trader_v3   │ ---> │   paper_trader_ib   │ ---> │    IB Gateway       │
+│   (HYBRID portfolio)│      │   (mirror daemon)   │      │    (real orders)    │
+│   - Simulated       │      │   - IB price fetch  │      │    - Market orders  │
+│   - $10K capital    │      │   - Proportional    │      │    - SMART routing  │
+└─────────────────────┘      └─────────────────────┘      └─────────────────────┘
+```
+
+### Price Fetching (Fallback Chain)
+
+```
+IB Real-time  →  IB Delayed  →  V3 entry_price
+     ↓               ↓               ↓
+reqMktDataType(1)  reqMktDataType(3)  (fallback)
+```
+
+**Purpose**: Test actual IB platform communication, delays, and data quality.
+
+### Key Design Decisions
+
+| Decision | Rationale |
+|----------|-----------|
+| **IB price priority** | Actual IB data for accurate sizing and slippage comparison |
+| **Fallback to V3** | V3 entry_price as last resort ensures trading continues |
+| **SMART routing** | Avoids Error 10311 (direct routing fees) for European stocks |
+| **Proportional sizing** | Scales V3 position % to IBKR account equity |
+| **State persistence** | Survives restarts via `paper_trading_ibkr.json` |
+
+### Configuration
+
+```yaml
+ibkr_mirror:
+  enabled: false
+  client_id: 10
+  sync_interval: 10      # Seconds between syncs
+  order_fill_timeout: 30 # Wait for order fill
 ```
 
 ---

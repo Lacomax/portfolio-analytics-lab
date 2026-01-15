@@ -29,60 +29,65 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from src.config import get_config
+
 logger = logging.getLogger(__name__)
 
+# Load config values
+_cfg = get_config()
+_ind_cfg = _cfg._raw.get('indicators', {})
 
 # =============================================================================
 # INDICATOR PERIOD CONSTANTS
 # =============================================================================
-# These can be overridden via constructor parameters or config
+# Values loaded from config.yaml, with fallbacks to standard TA values
 
-# EMA periods
+# EMA periods (standard values, not typically configured)
 DEFAULT_EMA_FAST = 9
 DEFAULT_EMA_SLOW = 21
 DEFAULT_EMA_TREND = 50
 
-# MACD periods (standard)
+# MACD periods (industry standard)
 MACD_FAST = 12
 MACD_SLOW = 26
 MACD_SIGNAL = 9
 
-# RSI period
-DEFAULT_RSI_PERIOD = 14
+# RSI period - from config.yaml
+DEFAULT_RSI_PERIOD = _ind_cfg.get('rsi_period', 14)
 
-# ATR period
-DEFAULT_ATR_PERIOD = 14
+# ATR period - from config.yaml
+DEFAULT_ATR_PERIOD = _ind_cfg.get('atr_period', 14)
 
-# ADX period
-DEFAULT_ADX_PERIOD = 14
+# ADX period (uses same as ATR by default)
+DEFAULT_ADX_PERIOD = _ind_cfg.get('atr_period', 14)
 
-# Bollinger Bands
+# Bollinger Bands (standard values)
 DEFAULT_BB_PERIOD = 20
 DEFAULT_BB_STD = 2.0
 
-# Rate of Change periods
+# Rate of Change periods (standard values)
 ROC_SHORT = 5
 ROC_MEDIUM = 10
 ROC_LONG = 20
 
-# Volume averaging period
-VOLUME_SMA_PERIOD = 20
+# Volume averaging period - from config.yaml
+VOLUME_SMA_PERIOD = _ind_cfg.get('volume_avg_bars', 21)
 
 # OBV EMA period
 OBV_EMA_PERIOD = 20
 
-# Efficiency Ratio period (Kaufman)
-ER_PERIOD = 10
+# Efficiency Ratio period (Kaufman) - from config.yaml
+ER_PERIOD = _ind_cfg.get('efficiency_ratio_period', 10)
 
-# KAMA periods
+# KAMA periods (standard values)
 KAMA_FAST_PERIOD = 2
 KAMA_SLOW_PERIOD = 30
 
 # KAMA slope lookback
 KAMA_SLOPE_BARS = 5
 
-# Minimum bars required for signal generation
-MIN_BARS_REQUIRED = 100
+# Minimum bars required for signal generation - from config.yaml
+MIN_BARS_REQUIRED = _ind_cfg.get('min_trend_bars', 50)
 
 # =============================================================================
 # SCORE WEIGHT DEFAULTS

@@ -22,14 +22,14 @@
         "sector": "Energy",
         "notes": "Más líquido de Brasil, oil & gas",
         "validated": false,
-        "last_validation": "2026-01-13T10:05:52.702245",
+        "last_validation": "2026-01-14T12:34:15.971670",
         "validation_metrics": {
-          "win_rate": 34.1,
+          "win_rate": 33.3,
           "profit_factor": 0.4,
-          "trades": 41,
-          "max_drawdown": 19.4
+          "trades": 42,
+          "max_drawdown": 19.5
         },
-        "validation_error": "PF 0.40 < 1.0, WR 34.1% < 45.0%"
+        "validation_error": "PF 0.40 < 1.0, WR 33.3% < 35.0%"
       },
       {
         "symbol": "VALE3.SA",
@@ -37,14 +37,14 @@
         "sector": "Mining",
         "notes": "Iron ore, muy líquido",
         "validated": false,
-        "last_validation": "2026-01-13T10:06:28.505972",
+        "last_validation": "2026-01-14T12:34:43.175664",
         "validation_metrics": {
           "win_rate": 43.6,
           "profit_factor": 0.79,
           "trades": 39,
           "max_drawdown": 15.9
         },
-        "validation_error": "PF 0.79 < 1.0, WR 43.6% < 45.0%"
+        "validation_error": "PF 0.79 < 1.0"
       },
       {
         "symbol": "ITUB4.SA",
@@ -52,14 +52,14 @@
         "sector": "Banking",
         "notes": "Largest LATAM bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:06:48.786841",
+        "last_validation": "2026-01-14T12:39:50.500912",
         "validation_metrics": {
           "win_rate": 30.4,
           "profit_factor": 0.28,
           "trades": 46,
           "max_drawdown": 21.0
         },
-        "validation_error": "PF 0.28 < 1.0, WR 30.4% < 45.0%"
+        "validation_error": "PF 0.28 < 1.0, WR 30.4% < 35.0%"
       },
       {
         "symbol": "BBDC4.SA",
@@ -67,14 +67,14 @@
         "sector": "Banking",
         "notes": "Second largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:06:49.680191",
+        "last_validation": "2026-01-14T12:40:47.310506",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.35,
-          "trades": 42,
+          "win_rate": 34.9,
+          "profit_factor": 0.36,
+          "trades": 43,
           "max_drawdown": 28.6
         },
-        "validation_error": "PF 0.35 < 1.0, WR 33.3% < 45.0%, DD 28.6% > 25.0%"
+        "validation_error": "PF 0.36 < 1.0, WR 34.9% < 35.0%, DD 28.6% > 25.0%"
       },
       {
         "symbol": "ABEV3.SA",
@@ -82,14 +82,14 @@
         "sector": "Beverages",
         "notes": "Beer (AB InBev subsidiary)",
         "validated": false,
-        "last_validation": "2026-01-13T10:07:17.695677",
+        "last_validation": "2026-01-14T12:45:44.772284",
         "validation_metrics": {
-          "win_rate": 25.9,
-          "profit_factor": 0.14,
-          "trades": 27,
-          "max_drawdown": 21.7
+          "win_rate": 25.0,
+          "profit_factor": 0.13,
+          "trades": 28,
+          "max_drawdown": 22.5
         },
-        "validation_error": "PF 0.14 < 1.0, WR 25.9% < 45.0%"
+        "validation_error": "PF 0.13 < 1.0, WR 25.0% < 35.0%"
       },
       {
         "symbol": "B3SA3.SA",
@@ -97,14 +97,14 @@
         "sector": "Exchange",
         "notes": "Brazilian exchange itself",
         "validated": false,
-        "last_validation": "2026-01-13T10:07:55.013353",
+        "last_validation": "2026-01-14T12:46:41.629523",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.74,
           "trades": 43,
           "max_drawdown": 15.6
         },
-        "validation_error": "PF 0.74 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.74 < 1.0"
       },
       {
         "symbol": "WEGE3.SA",
@@ -112,7 +112,7 @@
         "sector": "Industrial",
         "notes": "Electric motors, quality company",
         "validated": false,
-        "last_validation": "2026-01-13T10:08:18.215189",
+        "last_validation": "2026-01-14T12:53:10.131244",
         "validation_metrics": {
           "win_rate": 51.2,
           "profit_factor": 0.63,
@@ -127,14 +127,14 @@
         "sector": "Car Rental",
         "notes": "Largest car rental",
         "validated": false,
-        "last_validation": "2026-01-13T10:08:18.254111",
+        "last_validation": "2026-01-14T12:54:14.160521",
         "validation_metrics": {
-          "win_rate": 36.2,
-          "profit_factor": 0.51,
-          "trades": 47,
+          "win_rate": 35.4,
+          "profit_factor": 0.5,
+          "trades": 48,
           "max_drawdown": 26.3
         },
-        "validation_error": "PF 0.51 < 1.0, WR 36.2% < 45.0%, DD 26.3% > 25.0%"
+        "validation_error": "PF 0.50 < 1.0, DD 26.3% > 25.0%"
       },
       {
         "symbol": "RAIL3.SA",
@@ -142,14 +142,14 @@
         "sector": "Logistics",
         "notes": "Rail freight",
         "validated": false,
-        "last_validation": "2026-01-13T10:08:41.788419",
+        "last_validation": "2026-01-14T13:00:42.978458",
         "validation_metrics": {
           "win_rate": 30.8,
           "profit_factor": 0.57,
           "trades": 39,
           "max_drawdown": 23.9
         },
-        "validation_error": "PF 0.57 < 1.0, WR 30.8% < 45.0%"
+        "validation_error": "PF 0.57 < 1.0, WR 30.8% < 35.0%"
       },
       {
         "symbol": "SUZB3.SA",
@@ -157,14 +157,14 @@
         "sector": "Paper/Pulp",
         "notes": "Largest pulp producer",
         "validated": false,
-        "last_validation": "2026-01-13T10:09:22.692951",
+        "last_validation": "2026-01-14T13:01:43.770751",
         "validation_metrics": {
-          "win_rate": 39.5,
-          "profit_factor": 0.71,
-          "trades": 38,
+          "win_rate": 38.5,
+          "profit_factor": 0.68,
+          "trades": 39,
           "max_drawdown": 7.8
         },
-        "validation_error": "PF 0.71 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.68 < 1.0"
       },
       {
         "symbol": "JBSS3.SA",
@@ -172,7 +172,7 @@
         "sector": "Food/Meat",
         "notes": "Largest meat producer",
         "validated": false,
-        "last_validation": "2026-01-13T10:08:20.245378",
+        "last_validation": "2026-01-14T13:00:44.667288",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -187,14 +187,14 @@
         "sector": "Retail/E-commerce",
         "notes": "E-commerce, VERY volatile",
         "validated": false,
-        "last_validation": "2026-01-13T10:09:46.800166",
+        "last_validation": "2026-01-14T13:08:25.765517",
         "validation_metrics": {
-          "win_rate": 50.0,
-          "profit_factor": 0.48,
-          "trades": 46,
+          "win_rate": 51.1,
+          "profit_factor": 0.54,
+          "trades": 47,
           "max_drawdown": 37.4
         },
-        "validation_error": "PF 0.48 < 1.0, DD 37.4% > 25.0%"
+        "validation_error": "PF 0.54 < 1.0, DD 37.4% > 25.0%"
       }
     ],
     "adrs_us": {
@@ -205,77 +205,77 @@
           "name": "Petrobras ADR",
           "notes": "Más líquido que .SA",
           "validated": false,
-          "last_validation": "2026-01-13T10:29:08.450802",
+          "last_validation": "2026-01-14T15:38:00.523738",
           "validation_metrics": {
             "win_rate": 44.2,
             "profit_factor": 0.64,
             "trades": 43,
             "max_drawdown": 14.4
           },
-          "validation_error": "PF 0.64 < 1.0, WR 44.2% < 45.0%"
+          "validation_error": "PF 0.64 < 1.0"
         },
         {
           "symbol": "VALE",
           "name": "Vale ADR",
           "notes": "Muy líquido",
           "validated": false,
-          "last_validation": "2026-01-13T10:29:13.478159",
+          "last_validation": "2026-01-14T15:38:45.033320",
           "validation_metrics": {
             "win_rate": 37.5,
             "profit_factor": 0.46,
             "trades": 40,
             "max_drawdown": 21.1
           },
-          "validation_error": "PF 0.46 < 1.0, WR 37.5% < 45.0%"
+          "validation_error": "PF 0.46 < 1.0"
         },
         {
           "symbol": "ITUB",
           "name": "Itaú ADR",
           "notes": "Bank",
           "validated": false,
-          "last_validation": "2026-01-13T10:30:17.086295",
+          "last_validation": "2026-01-14T15:42:56.900793",
           "validation_metrics": {
             "win_rate": 38.6,
             "profit_factor": 0.58,
             "trades": 44,
             "max_drawdown": 11.6
           },
-          "validation_error": "PF 0.58 < 1.0, WR 38.6% < 45.0%"
+          "validation_error": "PF 0.58 < 1.0"
         },
         {
           "symbol": "BBD",
           "name": "Bradesco ADR",
           "notes": "Bank",
           "validated": false,
-          "last_validation": "2026-01-13T10:11:15.554404",
+          "last_validation": "2026-01-14T13:21:54.368568",
           "validation_metrics": {
             "win_rate": 41.9,
             "profit_factor": 0.59,
             "trades": 43,
             "max_drawdown": 16.9
           },
-          "validation_error": "PF 0.59 < 1.0, WR 41.9% < 45.0%"
+          "validation_error": "PF 0.59 < 1.0"
         },
         {
           "symbol": "ABEV",
           "name": "Ambev ADR",
           "notes": "Beer",
           "validated": false,
-          "last_validation": "2026-01-13T10:11:17.561198",
+          "last_validation": "2026-01-14T13:22:16.568082",
           "validation_metrics": {
             "win_rate": 33.3,
             "profit_factor": 0.44,
             "trades": 42,
             "max_drawdown": 15.4
           },
-          "validation_error": "PF 0.44 < 1.0, WR 33.3% < 45.0%"
+          "validation_error": "PF 0.44 < 1.0, WR 33.3% < 35.0%"
         },
         {
           "symbol": "NU",
           "name": "Nu Holdings",
           "notes": "Fintech, listed US",
           "validated": true,
-          "last_validation": "2026-01-13T10:28:52.883889",
+          "last_validation": "2026-01-14T15:33:50.092078",
           "validation_metrics": {
             "win_rate": 59.2,
             "profit_factor": 2.45,
@@ -301,14 +301,14 @@
         "sector": "Beverages/Retail",
         "notes": "Coca-Cola bottler + OXXO stores",
         "validated": false,
-        "last_validation": "2026-01-13T10:12:13.274214",
+        "last_validation": "2026-01-14T13:27:07.457588",
         "validation_metrics": {
           "win_rate": 31.2,
           "profit_factor": 0.37,
           "trades": 32,
           "max_drawdown": 17.3
         },
-        "validation_error": "PF 0.37 < 1.0, WR 31.2% < 45.0%"
+        "validation_error": "PF 0.37 < 1.0, WR 31.2% < 35.0%"
       },
       {
         "symbol": "WALMEX.MX",
@@ -316,7 +316,7 @@
         "sector": "Retail",
         "notes": "Largest retailer",
         "validated": false,
-        "last_validation": "2026-01-13T10:12:37.880550",
+        "last_validation": "2026-01-14T13:32:06.546447",
         "validation_metrics": {
           "win_rate": 52.6,
           "profit_factor": 0.93,
@@ -331,7 +331,7 @@
         "sector": "Telecom",
         "notes": "Carlos Slim, LATAM telecom",
         "validated": false,
-        "last_validation": "2026-01-13T10:11:19.743868",
+        "last_validation": "2026-01-14T13:27:12.600358",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -346,14 +346,14 @@
         "sector": "Banking",
         "notes": "Largest Mexican bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:12:42.269829",
+        "last_validation": "2026-01-14T13:32:04.015897",
         "validation_metrics": {
           "win_rate": 29.4,
           "profit_factor": 0.44,
           "trades": 34,
           "max_drawdown": 17.0
         },
-        "validation_error": "PF 0.44 < 1.0, WR 29.4% < 45.0%"
+        "validation_error": "PF 0.44 < 1.0, WR 29.4% < 35.0%"
       },
       {
         "symbol": "CEMEXCPO.MX",
@@ -361,14 +361,14 @@
         "sector": "Materials",
         "notes": "Cement giant",
         "validated": false,
-        "last_validation": "2026-01-13T10:12:49.036277",
+        "last_validation": "2026-01-14T13:37:16.783201",
         "validation_metrics": {
           "win_rate": 34.1,
           "profit_factor": 0.73,
           "trades": 44,
           "max_drawdown": 16.3
         },
-        "validation_error": "PF 0.73 < 1.0, WR 34.1% < 45.0%"
+        "validation_error": "PF 0.73 < 1.0, WR 34.1% < 35.0%"
       },
       {
         "symbol": "GMEXICOB.MX",
@@ -376,14 +376,14 @@
         "sector": "Mining",
         "notes": "Copper mining",
         "validated": false,
-        "last_validation": "2026-01-13T10:13:33.814743",
+        "last_validation": "2026-01-14T13:37:17.254217",
         "validation_metrics": {
-          "win_rate": 33.3,
-          "profit_factor": 0.69,
-          "trades": 42,
+          "win_rate": 32.6,
+          "profit_factor": 0.68,
+          "trades": 43,
           "max_drawdown": 6.8
         },
-        "validation_error": "PF 0.69 < 1.0, WR 33.3% < 45.0%"
+        "validation_error": "PF 0.68 < 1.0, WR 32.6% < 35.0%"
       },
       {
         "symbol": "BIMBOA.MX",
@@ -391,14 +391,14 @@
         "sector": "Food",
         "notes": "Largest bakery in world",
         "validated": false,
-        "last_validation": "2026-01-13T10:14:00.908829",
+        "last_validation": "2026-01-14T13:43:00.877197",
         "validation_metrics": {
           "win_rate": 30.8,
           "profit_factor": 0.73,
           "trades": 26,
           "max_drawdown": 8.0
         },
-        "validation_error": "PF 0.73 < 1.0, WR 30.8% < 45.0%"
+        "validation_error": "PF 0.73 < 1.0, WR 30.8% < 35.0%"
       },
       {
         "symbol": "KABORL.MX",
@@ -406,7 +406,7 @@
         "sector": "Airports",
         "notes": "Airport operator",
         "validated": false,
-        "last_validation": "2026-01-13T10:12:43.791833",
+        "last_validation": "2026-01-14T13:37:18.469906",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -422,7 +422,7 @@
           "symbol": "FMX",
           "name": "FEMSA ADR",
           "validated": true,
-          "last_validation": "2026-01-13T10:14:11.688040",
+          "last_validation": "2026-01-14T13:43:43.728855",
           "validation_metrics": {
             "win_rate": 50.0,
             "profit_factor": 1.04,
@@ -434,20 +434,20 @@
           "symbol": "AMX",
           "name": "América Móvil ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:31:48.923417",
+          "last_validation": "2026-01-14T15:53:33.662767",
           "validation_metrics": {
             "win_rate": 31.7,
             "profit_factor": 0.29,
             "trades": 41,
             "max_drawdown": 20.4
           },
-          "validation_error": "PF 0.29 < 1.0, WR 31.7% < 45.0%"
+          "validation_error": "PF 0.29 < 1.0, WR 31.7% < 35.0%"
         },
         {
           "symbol": "CX",
           "name": "Cemex ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:14:57.084117",
+          "last_validation": "2026-01-14T13:50:03.415459",
           "validation_metrics": {
             "win_rate": 46.3,
             "profit_factor": 0.35,
@@ -474,7 +474,7 @@
         "sector": "Banking",
         "notes": "Largest private bank",
         "validated": true,
-        "last_validation": "2026-01-13T10:15:16.138877",
+        "last_validation": "2026-01-14T13:55:56.880212",
         "validation_metrics": {
           "win_rate": 54.5,
           "profit_factor": 1.35,
@@ -488,7 +488,7 @@
         "sector": "Energy",
         "notes": "State oil company",
         "validated": false,
-        "last_validation": "2026-01-13T10:14:13.417007",
+        "last_validation": "2026-01-14T13:50:04.941097",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -503,7 +503,7 @@
         "sector": "Banking",
         "notes": "Regional bank",
         "validated": true,
-        "last_validation": "2026-01-13T10:15:29.419923",
+        "last_validation": "2026-01-14T13:56:50.034872",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.24,
@@ -517,14 +517,14 @@
         "sector": "Energy",
         "notes": "Power generation",
         "validated": false,
-        "last_validation": "2026-01-13T10:15:26.314836",
+        "last_validation": "2026-01-14T14:02:34.039890",
         "validation_metrics": {
           "win_rate": 40.8,
           "profit_factor": 0.71,
           "trades": 49,
           "max_drawdown": 23.5
         },
-        "validation_error": "PF 0.71 < 1.0, WR 40.8% < 45.0%"
+        "validation_error": "PF 0.71 < 1.0"
       },
       {
         "symbol": "TXAR.BA",
@@ -532,7 +532,7 @@
         "sector": "Steel",
         "notes": "Steel producer",
         "validated": true,
-        "last_validation": "2026-01-13T10:16:12.513382",
+        "last_validation": "2026-01-14T14:03:15.539630",
         "validation_metrics": {
           "win_rate": 52.3,
           "profit_factor": 1.43,
@@ -549,7 +549,7 @@
           "name": "Grupo Galicia ADR",
           "notes": "MUY volátil",
           "validated": true,
-          "last_validation": "2026-01-13T10:30:38.701569",
+          "last_validation": "2026-01-14T15:47:58.835325",
           "validation_metrics": {
             "win_rate": 47.3,
             "profit_factor": 1.96,
@@ -562,7 +562,7 @@
           "name": "YPF ADR",
           "notes": "Oil",
           "validated": true,
-          "last_validation": "2026-01-13T10:30:42.171235",
+          "last_validation": "2026-01-14T15:48:38.646073",
           "validation_metrics": {
             "win_rate": 46.0,
             "profit_factor": 1.26,
@@ -574,7 +574,7 @@
           "symbol": "BMA",
           "name": "Banco Macro ADR",
           "validated": true,
-          "last_validation": "2026-01-13T10:16:56.629075",
+          "last_validation": "2026-01-14T14:14:19.501749",
           "validation_metrics": {
             "win_rate": 53.2,
             "profit_factor": 1.09,
@@ -586,21 +586,21 @@
           "symbol": "PAM",
           "name": "Pampa Energía ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:17:40.703662",
+          "last_validation": "2026-01-14T14:14:50.761522",
           "validation_metrics": {
             "win_rate": 40.4,
             "profit_factor": 1.19,
             "trades": 47,
             "max_drawdown": 26.3
           },
-          "validation_error": "WR 40.4% < 45.0%, DD 26.3% > 25.0%"
+          "validation_error": "DD 26.3% > 25.0%"
         },
         {
           "symbol": "MELI",
           "name": "MercadoLibre",
           "notes": "E-commerce LATAM, listed NASDAQ",
           "validated": false,
-          "last_validation": "2026-01-13T10:28:55.416914",
+          "last_validation": "2026-01-14T15:33:07.667813",
           "validation_metrics": {
             "win_rate": 48.8,
             "profit_factor": 0.59,
@@ -625,15 +625,14 @@
         "name": "SQM",
         "sector": "Mining/Lithium",
         "notes": "Lithium producer",
-        "validated": false,
-        "last_validation": "2026-01-13T10:18:13.382354",
+        "validated": true,
+        "last_validation": "2026-01-14T14:20:07.986071",
         "validation_metrics": {
           "win_rate": 38.6,
           "profit_factor": 1.15,
           "trades": 44,
           "max_drawdown": 12.3
-        },
-        "validation_error": "WR 38.6% < 45.0%"
+        }
       },
       {
         "symbol": "CENCOSUD.SN",
@@ -641,29 +640,28 @@
         "sector": "Retail",
         "notes": "LATAM retailer",
         "validated": false,
-        "last_validation": "2026-01-13T10:18:24.009484",
+        "last_validation": "2026-01-14T14:24:51.031795",
         "validation_metrics": {
           "win_rate": 42.4,
           "profit_factor": 0.36,
           "trades": 33,
           "max_drawdown": 18.0
         },
-        "validation_error": "PF 0.36 < 1.0, WR 42.4% < 45.0%"
+        "validation_error": "PF 0.36 < 1.0"
       },
       {
         "symbol": "COPEC.SN",
         "name": "Copec",
         "sector": "Energy/Forestry",
         "notes": "Diversified",
-        "validated": false,
-        "last_validation": "2026-01-13T10:19:06.650008",
+        "validated": true,
+        "last_validation": "2026-01-14T14:25:16.810376",
         "validation_metrics": {
-          "win_rate": 50.0,
-          "profit_factor": 0.99,
-          "trades": 36,
+          "win_rate": 51.4,
+          "profit_factor": 1.11,
+          "trades": 37,
           "max_drawdown": 7.5
-        },
-        "validation_error": "PF 0.99 < 1.0"
+        }
       },
       {
         "symbol": "FALABELLA.SN",
@@ -671,14 +669,14 @@
         "sector": "Retail",
         "notes": "Department stores",
         "validated": false,
-        "last_validation": "2026-01-13T10:19:36.489536",
+        "last_validation": "2026-01-14T14:29:50.896451",
         "validation_metrics": {
-          "win_rate": 38.5,
-          "profit_factor": 0.49,
-          "trades": 39,
+          "win_rate": 40.0,
+          "profit_factor": 0.51,
+          "trades": 40,
           "max_drawdown": 12.9
         },
-        "validation_error": "PF 0.49 < 1.0, WR 38.5% < 45.0%"
+        "validation_error": "PF 0.51 < 1.0"
       }
     ],
     "adrs_us": {
@@ -688,27 +686,27 @@
           "name": "SQM ADR",
           "notes": "Lithium, muy líquido en US",
           "validated": false,
-          "last_validation": "2026-01-13T10:30:22.642702",
+          "last_validation": "2026-01-14T15:43:44.722302",
           "validation_metrics": {
             "win_rate": 44.4,
             "profit_factor": 0.62,
             "trades": 45,
             "max_drawdown": 21.2
           },
-          "validation_error": "PF 0.62 < 1.0, WR 44.4% < 45.0%"
+          "validation_error": "PF 0.62 < 1.0"
         },
         {
           "symbol": "BCH",
           "name": "Banco de Chile ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:19:51.263549",
+          "last_validation": "2026-01-14T14:35:08.148213",
           "validation_metrics": {
             "win_rate": 43.9,
             "profit_factor": 0.66,
             "trades": 41,
             "max_drawdown": 10.4
           },
-          "validation_error": "PF 0.66 < 1.0, WR 43.9% < 45.0%"
+          "validation_error": "PF 0.66 < 1.0"
         }
       ]
     }
@@ -727,14 +725,14 @@
         "sector": "Energy",
         "notes": "State oil company",
         "validated": false,
-        "last_validation": "2026-01-13T10:20:30.416383",
+        "last_validation": "2026-01-14T14:36:04.275069",
         "validation_metrics": {
           "win_rate": 30.2,
           "profit_factor": 0.32,
           "trades": 43,
           "max_drawdown": 28.2
         },
-        "validation_error": "PF 0.32 < 1.0, WR 30.2% < 45.0%, DD 28.2% > 25.0%"
+        "validation_error": "PF 0.32 < 1.0, WR 30.2% < 35.0%, DD 28.2% > 25.0%"
       },
       {
         "symbol": "BCOLOMBIA.CL",
@@ -742,7 +740,7 @@
         "sector": "Banking",
         "notes": "Largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:19:39.153794",
+        "last_validation": "2026-01-14T14:35:10.049838",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -757,14 +755,14 @@
         "sector": "Utilities",
         "notes": "Power transmission",
         "validated": false,
-        "last_validation": "2026-01-13T10:20:58.310771",
+        "last_validation": "2026-01-14T14:40:09.109470",
         "validation_metrics": {
           "win_rate": 34.2,
           "profit_factor": 0.34,
           "trades": 38,
           "max_drawdown": 16.2
         },
-        "validation_error": "PF 0.34 < 1.0, WR 34.2% < 45.0%"
+        "validation_error": "PF 0.34 < 1.0, WR 34.2% < 35.0%"
       }
     ],
     "adrs_us": {
@@ -773,20 +771,20 @@
           "symbol": "EC",
           "name": "Ecopetrol ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:21:09.111827",
+          "last_validation": "2026-01-14T14:41:19.118484",
           "validation_metrics": {
             "win_rate": 40.0,
             "profit_factor": 0.71,
             "trades": 40,
             "max_drawdown": 16.3
           },
-          "validation_error": "PF 0.71 < 1.0, WR 40.0% < 45.0%"
+          "validation_error": "PF 0.71 < 1.0"
         },
         {
           "symbol": "CIB",
           "name": "Bancolombia ADR",
           "validated": false,
-          "last_validation": "2026-01-13T10:21:19.658419",
+          "last_validation": "2026-01-14T14:45:28.541078",
           "validation_metrics": {
             "win_rate": 51.2,
             "profit_factor": 0.84,
@@ -812,14 +810,14 @@
         "sector": "Mining",
         "notes": "Gold/Silver mining, ADR in US",
         "validated": false,
-        "last_validation": "2026-01-13T10:21:57.944002",
+        "last_validation": "2026-01-14T14:46:46.706344",
         "validation_metrics": {
           "win_rate": 43.6,
           "profit_factor": 0.59,
           "trades": 39,
           "max_drawdown": 19.2
         },
-        "validation_error": "PF 0.59 < 1.0, WR 43.6% < 45.0%"
+        "validation_error": "PF 0.59 < 1.0"
       },
       {
         "symbol": "SCCO",
@@ -827,7 +825,7 @@
         "sector": "Mining",
         "notes": "Copper, listed US",
         "validated": true,
-        "last_validation": "2026-01-13T10:22:24.707050",
+        "last_validation": "2026-01-14T14:50:40.896802",
         "validation_metrics": {
           "win_rate": 47.6,
           "profit_factor": 1.04,
@@ -853,14 +851,14 @@
         "sector": "Tech/Investment",
         "notes": "Tencent stake, VERY liquid",
         "validated": false,
-        "last_validation": "2026-01-13T10:22:44.144047",
+        "last_validation": "2026-01-14T14:52:33.954468",
         "validation_metrics": {
           "win_rate": 35.7,
           "profit_factor": 0.45,
           "trades": 42,
           "max_drawdown": 15.0
         },
-        "validation_error": "PF 0.45 < 1.0, WR 35.7% < 45.0%"
+        "validation_error": "PF 0.45 < 1.0"
       },
       {
         "symbol": "PRX.JO",
@@ -868,14 +866,14 @@
         "sector": "Tech/Investment",
         "notes": "Naspers spinoff (also .AS)",
         "validated": false,
-        "last_validation": "2026-01-13T10:22:55.376827",
+        "last_validation": "2026-01-14T14:56:13.443994",
         "validation_metrics": {
           "win_rate": 43.2,
           "profit_factor": 0.52,
           "trades": 37,
           "max_drawdown": 13.1
         },
-        "validation_error": "PF 0.52 < 1.0, WR 43.2% < 45.0%"
+        "validation_error": "PF 0.52 < 1.0"
       },
       {
         "symbol": "AGL.JO",
@@ -883,14 +881,14 @@
         "sector": "Mining",
         "notes": "Diversified mining",
         "validated": false,
-        "last_validation": "2026-01-13T10:23:35.058678",
+        "last_validation": "2026-01-14T14:58:19.803717",
         "validation_metrics": {
           "win_rate": 36.4,
           "profit_factor": 0.42,
           "trades": 33,
           "max_drawdown": 21.9
         },
-        "validation_error": "PF 0.42 < 1.0, WR 36.4% < 45.0%"
+        "validation_error": "PF 0.42 < 1.0"
       },
       {
         "symbol": "SOL.JO",
@@ -898,7 +896,7 @@
         "sector": "Energy/Chemicals",
         "notes": "Synthetic fuels",
         "validated": false,
-        "last_validation": "2026-01-13T10:24:00.610876",
+        "last_validation": "2026-01-14T15:01:47.625842",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 0.74,
@@ -913,14 +911,14 @@
         "sector": "Banking",
         "notes": "Largest African bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:24:22.545455",
+        "last_validation": "2026-01-14T15:04:02.187710",
         "validation_metrics": {
           "win_rate": 39.5,
           "profit_factor": 0.56,
           "trades": 43,
           "max_drawdown": 15.0
         },
-        "validation_error": "PF 0.56 < 1.0, WR 39.5% < 45.0%"
+        "validation_error": "PF 0.56 < 1.0"
       },
       {
         "symbol": "FSR.JO",
@@ -928,14 +926,14 @@
         "sector": "Banking",
         "notes": "FNB parent",
         "validated": false,
-        "last_validation": "2026-01-13T10:24:34.049653",
+        "last_validation": "2026-01-14T15:07:27.699907",
         "validation_metrics": {
           "win_rate": 25.8,
           "profit_factor": 0.5,
           "trades": 31,
           "max_drawdown": 12.3
         },
-        "validation_error": "PF 0.50 < 1.0, WR 25.8% < 45.0%"
+        "validation_error": "PF 0.50 < 1.0, WR 25.8% < 35.0%"
       },
       {
         "symbol": "MTN.JO",
@@ -943,7 +941,7 @@
         "sector": "Telecom",
         "notes": "African telecom giant",
         "validated": true,
-        "last_validation": "2026-01-13T10:25:13.543580",
+        "last_validation": "2026-01-14T15:09:46.858970",
         "validation_metrics": {
           "win_rate": 57.5,
           "profit_factor": 1.32,
@@ -957,14 +955,14 @@
         "sector": "Consumer",
         "notes": "Tobacco",
         "validated": false,
-        "last_validation": "2026-01-13T10:25:34.820991",
+        "last_validation": "2026-01-14T15:12:58.512164",
         "validation_metrics": {
           "win_rate": 26.2,
           "profit_factor": 0.33,
           "trades": 42,
           "max_drawdown": 14.6
         },
-        "validation_error": "PF 0.33 < 1.0, WR 26.2% < 45.0%"
+        "validation_error": "PF 0.33 < 1.0, WR 26.2% < 35.0%"
       },
       {
         "symbol": "AMS.JO",
@@ -972,7 +970,7 @@
         "sector": "Mining",
         "notes": "Platinum",
         "validated": false,
-        "last_validation": "2026-01-13T10:24:24.802048",
+        "last_validation": "2026-01-14T15:09:48.321162",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -987,14 +985,14 @@
         "sector": "Mining",
         "notes": "Platinum",
         "validated": false,
-        "last_validation": "2026-01-13T10:26:03.315374",
+        "last_validation": "2026-01-14T15:15:38.278518",
         "validation_metrics": {
           "win_rate": 42.9,
           "profit_factor": 0.82,
           "trades": 42,
           "max_drawdown": 13.4
         },
-        "validation_error": "PF 0.82 < 1.0, WR 42.9% < 45.0%"
+        "validation_error": "PF 0.82 < 1.0"
       },
       {
         "symbol": "GFI.JO",
@@ -1002,7 +1000,7 @@
         "sector": "Mining",
         "notes": "Gold mining",
         "validated": false,
-        "last_validation": "2026-01-13T10:26:13.301688",
+        "last_validation": "2026-01-14T15:18:34.889872",
         "validation_metrics": {
           "win_rate": 52.0,
           "profit_factor": 0.97,
@@ -1017,14 +1015,14 @@
         "sector": "Mining",
         "notes": "Gold/PGMs",
         "validated": false,
-        "last_validation": "2026-01-13T10:26:50.717604",
+        "last_validation": "2026-01-14T15:21:19.601699",
         "validation_metrics": {
           "win_rate": 38.9,
           "profit_factor": 0.64,
           "trades": 36,
           "max_drawdown": 25.8
         },
-        "validation_error": "PF 0.64 < 1.0, WR 38.9% < 45.0%, DD 25.8% > 25.0%"
+        "validation_error": "PF 0.64 < 1.0, DD 25.8% > 25.0%"
       }
     ],
     "adrs_us": {
@@ -1034,7 +1032,7 @@
           "name": "Gold Fields ADR",
           "notes": "Gold",
           "validated": true,
-          "last_validation": "2026-01-13T10:32:06.608944",
+          "last_validation": "2026-01-14T15:58:52.099750",
           "validation_metrics": {
             "win_rate": 55.8,
             "profit_factor": 1.02,
@@ -1047,7 +1045,7 @@
           "name": "AngloGold Ashanti ADR",
           "notes": "Gold",
           "validated": false,
-          "last_validation": "2026-01-13T10:32:10.676564",
+          "last_validation": "2026-01-14T15:59:13.937327",
           "validation_metrics": {
             "win_rate": 51.8,
             "profit_factor": 0.8,
@@ -1061,7 +1059,7 @@
           "name": "Sibanye Stillwater ADR",
           "notes": "Mining",
           "validated": false,
-          "last_validation": "2026-01-13T10:33:00.532666",
+          "last_validation": "2026-01-14T16:04:39.185040",
           "validation_metrics": {
             "win_rate": 61.4,
             "profit_factor": 0.85,
@@ -1075,12 +1073,12 @@
           "name": "Barrick Gold",
           "notes": "Has SA operations",
           "validated": true,
-          "last_validation": "2026-01-13T10:32:16.656190",
+          "last_validation": "2026-01-14T16:04:49.083290",
           "validation_metrics": {
-            "win_rate": 69.8,
-            "profit_factor": 3.27,
-            "trades": 53,
-            "max_drawdown": 14.7
+            "win_rate": 60.7,
+            "profit_factor": 1.86,
+            "trades": 61,
+            "max_drawdown": 15.3
           }
         }
       ]
@@ -1100,7 +1098,7 @@
         "sector": "Materials",
         "notes": "Africa's richest man's company",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:03.881522",
+        "last_validation": "2026-01-14T15:26:37.604694",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1115,7 +1113,7 @@
         "sector": "Banking",
         "notes": "Major bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:05.558503",
+        "last_validation": "2026-01-14T15:26:39.046739",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1130,7 +1128,7 @@
         "sector": "Banking",
         "notes": "Major bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:05.558503",
+        "last_validation": "2026-01-14T15:26:40.431589",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1156,7 +1154,7 @@
         "sector": "Banking",
         "notes": "Largest private bank",
         "validated": true,
-        "last_validation": "2026-01-13T10:27:25.426117",
+        "last_validation": "2026-01-14T15:27:18.789956",
         "validation_metrics": {
           "win_rate": 54.8,
           "profit_factor": 1.96,
@@ -1170,14 +1168,14 @@
         "sector": "Consumer",
         "notes": "Tobacco",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:25.033398",
+        "last_validation": "2026-01-14T15:28:00.981792",
         "validation_metrics": {
           "win_rate": 44.2,
           "profit_factor": 1.1,
           "trades": 52,
           "max_drawdown": 33.3
         },
-        "validation_error": "WR 44.2% < 45.0%, DD 33.3% > 25.0%"
+        "validation_error": "DD 33.3% > 25.0%"
       }
     ],
     "recommendation": "Limited - check yfinance data availability"
@@ -1195,7 +1193,7 @@
         "sector": "Telecom",
         "notes": "M-Pesa, most liquid Kenyan",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:26.739400",
+        "last_validation": "2026-01-14T15:28:04.467659",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1210,7 +1208,7 @@
         "sector": "Banking",
         "notes": "East African bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:26.755068",
+        "last_validation": "2026-01-14T15:28:05.644289",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1235,7 +1233,7 @@
         "sector": "Telecom",
         "notes": "Largest telecom",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:27.505573",
+        "last_validation": "2026-01-14T15:28:06.131446",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1250,7 +1248,7 @@
         "sector": "Banking",
         "notes": "Largest bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:27:27.424556",
+        "last_validation": "2026-01-14T15:28:06.642751",
         "validation_metrics": {
           "win_rate": 0.0,
           "profit_factor": 0.0,
@@ -1311,7 +1309,7 @@
         "sector": "E-commerce",
         "notes": "Amazon of LATAM, VERY liquid, NASDAQ",
         "validated": false,
-        "last_validation": "2026-01-13T10:28:55.416914",
+        "last_validation": "2026-01-14T15:33:07.667813",
         "validation_metrics": {
           "win_rate": 48.8,
           "profit_factor": 0.59,
@@ -1327,7 +1325,7 @@
         "sector": "Fintech",
         "notes": "Digital bank, high growth",
         "validated": true,
-        "last_validation": "2026-01-13T10:28:52.883889",
+        "last_validation": "2026-01-14T15:33:50.092078",
         "validation_metrics": {
           "win_rate": 59.2,
           "profit_factor": 2.45,
@@ -1342,14 +1340,14 @@
         "sector": "Energy",
         "notes": "Oil giant, dividends",
         "validated": false,
-        "last_validation": "2026-01-13T10:29:08.450802",
+        "last_validation": "2026-01-14T15:38:00.523738",
         "validation_metrics": {
           "win_rate": 44.2,
           "profit_factor": 0.64,
           "trades": 43,
           "max_drawdown": 14.4
         },
-        "validation_error": "PF 0.64 < 1.0, WR 44.2% < 45.0%"
+        "validation_error": "PF 0.64 < 1.0"
       },
       {
         "symbol": "VALE",
@@ -1358,14 +1356,14 @@
         "sector": "Mining",
         "notes": "Iron ore",
         "validated": false,
-        "last_validation": "2026-01-13T10:29:13.478159",
+        "last_validation": "2026-01-14T15:38:45.033320",
         "validation_metrics": {
           "win_rate": 37.5,
           "profit_factor": 0.46,
           "trades": 40,
           "max_drawdown": 21.1
         },
-        "validation_error": "PF 0.46 < 1.0, WR 37.5% < 45.0%"
+        "validation_error": "PF 0.46 < 1.0"
       },
       {
         "symbol": "ITUB",
@@ -1374,14 +1372,14 @@
         "sector": "Banking",
         "notes": "Largest LATAM bank",
         "validated": false,
-        "last_validation": "2026-01-13T10:30:17.086295",
+        "last_validation": "2026-01-14T15:42:56.900793",
         "validation_metrics": {
           "win_rate": 38.6,
           "profit_factor": 0.58,
           "trades": 44,
           "max_drawdown": 11.6
         },
-        "validation_error": "PF 0.58 < 1.0, WR 38.6% < 45.0%"
+        "validation_error": "PF 0.58 < 1.0"
       },
       {
         "symbol": "SQM",
@@ -1390,14 +1388,14 @@
         "sector": "Lithium",
         "notes": "EV play",
         "validated": false,
-        "last_validation": "2026-01-13T10:30:22.642702",
+        "last_validation": "2026-01-14T15:43:44.722302",
         "validation_metrics": {
           "win_rate": 44.4,
           "profit_factor": 0.62,
           "trades": 45,
           "max_drawdown": 21.2
         },
-        "validation_error": "PF 0.62 < 1.0, WR 44.4% < 45.0%"
+        "validation_error": "PF 0.62 < 1.0"
       },
       {
         "symbol": "GGAL",
@@ -1406,7 +1404,7 @@
         "sector": "Banking",
         "notes": "Volatile, Milei plays",
         "validated": true,
-        "last_validation": "2026-01-13T10:30:38.701569",
+        "last_validation": "2026-01-14T15:47:58.835325",
         "validation_metrics": {
           "win_rate": 47.3,
           "profit_factor": 1.96,
@@ -1421,7 +1419,7 @@
         "sector": "Energy",
         "notes": "Vaca Muerta shale",
         "validated": true,
-        "last_validation": "2026-01-13T10:30:42.171235",
+        "last_validation": "2026-01-14T15:48:38.646073",
         "validation_metrics": {
           "win_rate": 46.0,
           "profit_factor": 1.26,
@@ -1436,14 +1434,14 @@
         "sector": "Banking",
         "notes": "Spanish bank's Brazil unit",
         "validated": false,
-        "last_validation": "2026-01-13T10:31:42.688395",
+        "last_validation": "2026-01-14T15:53:04.241760",
         "validation_metrics": {
           "win_rate": 44.2,
           "profit_factor": 0.88,
           "trades": 43,
           "max_drawdown": 10.3
         },
-        "validation_error": "PF 0.88 < 1.0, WR 44.2% < 45.0%"
+        "validation_error": "PF 0.88 < 1.0"
       },
       {
         "symbol": "AMX",
@@ -1452,14 +1450,14 @@
         "sector": "Telecom",
         "notes": "Carlos Slim",
         "validated": false,
-        "last_validation": "2026-01-13T10:31:48.923417",
+        "last_validation": "2026-01-14T15:53:33.662767",
         "validation_metrics": {
           "win_rate": 31.7,
           "profit_factor": 0.29,
           "trades": 41,
           "max_drawdown": 20.4
         },
-        "validation_error": "PF 0.29 < 1.0, WR 31.7% < 45.0%"
+        "validation_error": "PF 0.29 < 1.0, WR 31.7% < 35.0%"
       }
     ]
   },
@@ -1471,7 +1469,7 @@
         "name": "Gold Fields",
         "commodity": "Gold",
         "validated": true,
-        "last_validation": "2026-01-13T10:32:06.608944",
+        "last_validation": "2026-01-14T15:58:52.099750",
         "validation_metrics": {
           "win_rate": 55.8,
           "profit_factor": 1.02,
@@ -1484,7 +1482,7 @@
         "name": "AngloGold Ashanti",
         "commodity": "Gold",
         "validated": false,
-        "last_validation": "2026-01-13T10:32:10.676564",
+        "last_validation": "2026-01-14T15:59:13.937327",
         "validation_metrics": {
           "win_rate": 51.8,
           "profit_factor": 0.8,
@@ -1498,7 +1496,7 @@
         "name": "Sibanye Stillwater",
         "commodity": "Gold/PGMs",
         "validated": false,
-        "last_validation": "2026-01-13T10:33:00.532666",
+        "last_validation": "2026-01-14T16:04:39.185040",
         "validation_metrics": {
           "win_rate": 61.4,
           "profit_factor": 0.85,
@@ -1512,7 +1510,7 @@
         "name": "Harmony Gold",
         "commodity": "Gold",
         "validated": true,
-        "last_validation": "2026-01-13T10:33:04.002072",
+        "last_validation": "2026-01-14T16:04:52.977043",
         "validation_metrics": {
           "win_rate": 50.0,
           "profit_factor": 1.02,
@@ -1525,12 +1523,12 @@
         "name": "Barrick Gold",
         "commodity": "Gold (global)",
         "validated": true,
-        "last_validation": "2026-01-13T10:32:16.656190",
+        "last_validation": "2026-01-14T16:04:49.083290",
         "validation_metrics": {
-          "win_rate": 69.8,
-          "profit_factor": 3.27,
-          "trades": 53,
-          "max_drawdown": 14.7
+          "win_rate": 60.7,
+          "profit_factor": 1.86,
+          "trades": 61,
+          "max_drawdown": 15.3
         }
       },
       {
@@ -1538,7 +1536,7 @@
         "name": "Newmont",
         "commodity": "Gold (global)",
         "validated": false,
-        "last_validation": "2026-01-13T10:33:09.848243",
+        "last_validation": "2026-01-14T16:06:58.444161",
         "validation_metrics": {
           "win_rate": 48.9,
           "profit_factor": 0.85,

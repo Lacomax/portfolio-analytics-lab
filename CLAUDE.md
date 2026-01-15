@@ -409,7 +409,21 @@ Formula: `ER = |Total Price Change| / Sum(|Daily Changes|)`
 
 ## Config.yaml Reference
 
-All configurable values are centralized in `config.yaml`. Here's the complete reference:
+**SINGLE SOURCE OF TRUTH**: All configurable values MUST be centralized in `config.yaml`. This ensures:
+- No magic numbers scattered across Python files
+- Easy tuning without code changes
+- Consistent defaults across all modules
+- Clear documentation of all parameters
+
+**Rule**: If you add a new configurable parameter, add it to `config.yaml` first, then load it in Python using:
+```python
+from src.config import get_config
+_cfg = get_config()
+_section_cfg = _cfg._raw.get('section_name', {})
+value = _section_cfg.get('param_name', default_value)
+```
+
+Here's the complete reference:
 
 ### Timing Settings
 ```yaml
@@ -471,6 +485,92 @@ telegram:
   daily_summary_minute: 0
   analytics_lookback_days: 30   # Days for analytics
   analytics_min_trades: 5       # Min trades for analytics
+```
+
+### Advanced Modules Configuration
+
+These sections configure optional/advanced modules. All use the single source of truth pattern.
+
+```yaml
+# Trade Analytics (src/analytics/trade_analytics.py)
+analytics:
+  risk_free_rate: 0.05           # Annual risk-free rate for Sharpe/Sortino
+  default_initial_capital: 10000  # Default capital for analysis
+
+# REST API Server (src/api/api_server.py)
+api:
+  host: "0.0.0.0"
+  port: 8080
+  rate_limit_requests: 100       # Max requests per window
+  rate_limit_window_seconds: 60
+  max_request_size_mb: 10
+  request_timeout_seconds: 30
+
+# Backtesting Engine (src/backtest/engine.py)
+backtest:
+  initial_capital: 10000.0
+  position_size_pct: 0.20
+  max_positions: 5
+  stop_loss_pct: 0.08
+  take_profit_pct: 0.15
+  max_bars_held: 50
+  commission_pct: 0.0014
+  slippage_pct: 0.0002
+  pyramiding: 1
+
+# Autonomous Trader (src/autonomous_trader.py)
+autonomous_trader:
+  strategy:
+    target_pct: 0.12
+    stop_loss_pct: 0.08
+    max_position_pct: 0.20
+    max_positions: 3
+    check_interval_seconds: 300
+  session:
+    initial_capital: 100000.0
+    max_daily_loss_pct: 0.05
+    end_time: "16:01"
+    model: "claude-opus-4-5-20251101"
+    paper_trading: true
+
+# Multi-Strategy Allocator (src/allocator/allocator.py)
+allocator:
+  total_capital: 100000.0
+  rebalance_threshold: 0.05      # 5% drift triggers rebalance
+  min_rebalance_interval_hours: 1
+  max_strategies: 20
+  risk_free_rate: 0.05
+  lookback_days: 60
+  correlation_lookback: 30
+
+# Alpha Model (src/alpha/alpha_model.py)
+alpha_model:
+  normalize_scores: true
+  default_signal_expiry: 3600    # 1 hour in seconds
+  min_signals_required: 1
+  decay_enabled: true
+  correlation_threshold: 0.8     # Signal redundancy threshold
+  update_weights_period: 1000    # Update weights every N signals
+
+# Correlation Analyzer (src/correlation/analyzer.py)
+correlation_analyzer:
+  default_period: 252            # Trading days lookback
+
+# Market Breadth (src/breadth/analyzer.py)
+breadth:
+  mcclellan:
+    fast_period: 19              # ~10% smoothing
+    slow_period: 39              # ~5% smoothing
+  signal_generator:
+    thrust_threshold: 0.8
+    divergence_lookback: 20
+    oversold_threshold: -100
+    overbought_threshold: 100
+
+# Alert Manager (src/alerts/alert_manager.py)
+alerts:
+  default_cooldown_seconds: 0
+  max_alerts_per_hour: 100
 ```
 
 ### IBKR Mirror Trading
@@ -537,6 +637,63 @@ python paper_trader_ib.py --status     # Show IBKR status
 python paper_trader_ib.py --comparison # Show V3 vs IBKR comparison
 python paper_trader_ib.py --dry-run    # Log actions without executing
 ```
+
+### IBKR Live Independent Trader
+
+The IB Live trader (`paper_trader_ib_live.py`) is a **fully independent** trader that:
+- Generates its own signals using IB historical data (not V3)
+- Executes bracket orders (entry + SL + TP) on IB Gateway
+- Manages trailing stops by modifying SL orders each cycle
+- Implements partial exits (A1) for crypto
+- Uses HYBRID strategy (CARVER for stocks, SMART for crypto)
+
+```yaml
+ibkr_live:
+  enabled: true
+  client_id: 11                   # Different from mirror (10)
+  scan_interval: 300              # 5 min between scans
+  trailing_update_interval: 60    # 1 min for trailing stop updates
+  max_positions: 5
+  daily_loss_limit_pct: -3.0
+  compare_with_v3: true           # Optional V3 comparison tracking
+```
+
+**Architecture:**
+```
+┌─────────────────────────────────────────────────────────────┐
+│                  paper_trader_ib_live.py                     │
+├─────────────────────────────────────────────────────────────┤
+│  1. Signal Generation (IB historical data + UnifiedScorer)  │
+│  2. Entry: Bracket Order (MARKET + SL + TP)                  │
+│  3. Trailing: Modify SL order each 60s                       │
+│  4. Partial Exit A1: Close 50% crypto at +1.5%               │
+│  5. State Machine: PENDING → OPEN → PARTIAL → CLOSED         │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Key Differences from Mirror:**
+| Feature | Mirror (`paper_trader_ib.py`) | Live (`paper_trader_ib_live.py`) |
+|---------|-------------------------------|----------------------------------|
+| Signal source | Reads V3 positions | Generates own signals from IB data |
+| Order type | Market orders only | Bracket orders (entry + SL + TP) |
+| Stop management | None (V3 manages) | Active trailing via `modify_order()` |
+| Partial exits | None | A1 for crypto (50% at +1.5%) |
+| Client ID | 10 | 11 |
+
+**IB Historical Data:**
+- Stocks: Uses `whatToShow='TRADES'`
+- Crypto: Uses `whatToShow='AGGTRADES'` (required by IB, auto-detected)
+
+**State File:** `data/paper_trading_ib_live.json`
+
+**Commands:**
+```bash
+python paper_trader_ib_live.py              # Run independent trader
+python paper_trader_ib_live.py --status     # Show status
+python paper_trader_ib_live.py --dry-run    # Log without executing
+```
+
+**Note:** Crypto requires IB market data subscriptions (PAXOS ~$1/month, ZEROHASH ~$1/month).
 
 ## Decisions Log
 
@@ -716,6 +873,13 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-15**: **FLAGS reflect ALL filters** - `/signals` FLAGS (ACHSK) now show which portfolios would accept the signal after ALL filters pass: R:R≥1.2, ER≥0.15, Regime OK, and for SMART: momentum+volume. Previously only checked quality/score.
+- **2026-01-15**: **ER column in /signals** - New Efficiency Ratio column shows Perry Kaufman ER value. `!0.1` prefix indicates below 0.15 threshold (choppy market). Header shows `ER>=0.15` requirement.
+- **2026-01-15**: **Timezone in volatility messages** - Calendar messages now include timezone: `Opening volatility (09:30-10:00 EST)` instead of ambiguous times. Supports EST, CET, GMT, JST, etc.
+- **2026-01-15**: **EMERGENTES market category** - New market grouping in `/signals` for Argentina (.BA), South Africa (.JO), Chile (.SN), Australia (.AX). Prevents confusing "US closed" message when emerging markets are closed.
+- **2026-01-15**: **Canada (.CA) market mapping** - Explicitly mapped to US market (same ET timezone and hours). Previously fell to US by default.
+- **2026-01-15**: **Circuit breaker refactored** - Disabled redundant daily/weekly/drawdown checks (B4 already handles per-portfolio). Only VIX halt (>35) and Portfolio Heat (>6%) remain active. New config toggles: `check_daily_loss`, `check_weekly_loss`, `check_max_drawdown`, `check_vix`, `check_heat`.
+- **2026-01-15**: **Single source of truth for config** - All hardcoded values in advanced modules now load from `config.yaml`. Updated 10 files: `trade_analytics.py`, `backtest/engine.py`, `api_server.py`, `autonomous_trader.py`, `allocator.py`, `alpha_model.py`, `correlation/analyzer.py`, `breadth/analyzer.py`, `alert_manager.py`, `config.py`. New sections in config.yaml: `analytics`, `api`, `backtest`, `autonomous_trader`, `allocator`, `alpha_model`, `correlation_analyzer`, `breadth`, `alerts`. Pattern: `_cfg._raw.get('section', {}).get('param', default)`.
 - **2026-01-15**: **Regional regime detection** - EU stocks now use ^STOXX50E (Euro Stoxx 50) as global regime instead of SPY. Asia stocks use ^N225 (Nikkei 225). US stocks still use SPY. Crypto uses BTC-USD. New helpers: `get_region()`, `is_european()`, `is_asian()`, `get_global_proxy_for_region()` in `sector_mapping.py`.
 - **2026-01-15**: **IB Mirror entry latency tracking** - Added `entry_latency_ms` field to `PositionMapping`. Now properly tracks order submit-to-fill time and stores it in `TradeComparison`.
 - **2026-01-15**: **IB Mirror order retry** - New `_execute_order_with_retry()` with exponential backoff (2s, 4s, 8s). Both entry and exit orders retry up to 3 times. Config: `order_max_retries`, `order_backoff_base`.

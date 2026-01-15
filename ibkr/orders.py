@@ -413,6 +413,29 @@ class OrderManager:
             logger.error(f"❌ Error modifying order {order_id}: {e}")
             return False
 
+    def get_bracket_order_ids(self, parent_order_id: int) -> Dict[str, Optional[int]]:
+        """
+        Get the child order IDs (SL and TP) for a bracket order.
+
+        Args:
+            parent_order_id: The parent order ID
+
+        Returns:
+            Dict with keys 'sl_order_id' and 'tp_order_id', values may be None
+        """
+        result = {'sl_order_id': None, 'tp_order_id': None}
+
+        for order_id, trade in self.active_orders.items():
+            order = trade.order
+            if hasattr(order, 'parentId') and order.parentId == parent_order_id:
+                # Determine if SL or TP based on order type
+                if order.orderType == 'STP':  # Stop Loss
+                    result['sl_order_id'] = order_id
+                elif order.orderType == 'LMT':  # Take Profit (limit)
+                    result['tp_order_id'] = order_id
+
+        return result
+
     def get_order_status(self, order_id: int) -> Optional[OrderInfo]:
         """
         Obtiene el estado de una orden

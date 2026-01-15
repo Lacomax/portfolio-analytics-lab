@@ -7,7 +7,7 @@ Monitors and automatically restarts crashed daemons.
 Daemons monitored:
 - paper_trader_v3.py: Paper trading (V3 - 5 portfolios)
 - telegram_daemon.py: Telegram bot
-- paper_trader_ib.py: IBKR HYBRID Mirror (optional, stocks only)
+- paper_trader_ib_live.py: IBKR Independent Live Trader (HYBRID strategy)
 
 Usage:
     python daemon_watchdog.py              # Run watchdog
@@ -53,9 +53,9 @@ DAEMONS = {
         'restart_delay': 15,  # longer delay for Telegram API
         'max_restarts': 3,
     },
-    'paper_trader_ib': {
-        'script': 'paper_trader_ib.py',
-        'description': 'IBKR HYBRID Mirror (stocks only)',
+    'paper_trader_ib_live': {
+        'script': 'paper_trader_ib_live.py',
+        'description': 'IBKR Independent Live Trader (HYBRID)',
         'required': False,  # Optional - only if IB Gateway is running
         'restart_delay': 20,  # longer delay for IBKR reconnection
         'max_restarts': 3,
@@ -69,7 +69,7 @@ CHECK_INTERVAL = 30
 HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
-    'paper_trader_ib': Path(__file__).parent / 'data' / 'heartbeat_ibkr.json',
+    'paper_trader_ib_live': Path(__file__).parent / 'data' / 'heartbeat_ib_live.json',
     'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
 }
 
@@ -123,30 +123,40 @@ class DaemonWatchdog:
         return len(self.restart_counts[name]) < max_restarts
 
     def _kill_existing_instances(self, script_name: str) -> int:
-        """Kill any existing instances of a script to prevent duplicates."""
+        """Kill any existing instances of a script to prevent duplicates.
+
+        Uses fast methods:
+        - Windows: Get-CimInstance (faster than Get-WmiObject) + Stop-Process
+        - Linux: pkill
+        """
         import platform
         killed = 0
 
         if platform.system() == 'Windows':
             try:
-                # Get PIDs of matching processes using WMI with timeout
+                # Use Get-CimInstance (faster than Get-WmiObject, available since PS 3.0)
+                # Filter by command line containing script name
+                ps_cmd = (
+                    f"Get-CimInstance Win32_Process -Filter \"CommandLine like '%{script_name}%'\" | "
+                    f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
+                    "Select-Object -ExpandProperty ProcessId"
+                )
                 result = subprocess.run(
-                    ['powershell', '-Command',
-                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script_name}%' AND Name = 'python.exe'\" | "
-                     f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
-                     "Select-Object -ExpandProperty ProcessId"],
+                    ['powershell', '-NoProfile', '-Command', ps_cmd],
                     capture_output=True,
                     text=True,
-                    timeout=15  # 15 second timeout to prevent hangs
+                    timeout=10  # Get-CimInstance is faster than Get-WmiObject
                 )
+
                 pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
 
                 for pid in pids:
                     try:
+                        # taskkill is fast and reliable
                         subprocess.run(
-                            ['powershell', '-Command', f'Stop-Process -Id {pid} -Force'],
+                            ['taskkill', '/F', '/PID', pid],
                             capture_output=True,
-                            timeout=5
+                            timeout=3
                         )
                         logger.info(f"Killed existing instance of {script_name} (PID: {pid})")
                         killed += 1
@@ -526,58 +536,30 @@ class DaemonWatchdog:
 
 
 def check_existing_processes() -> Dict[str, bool]:
-    """Check if daemons are already running (externally)."""
-    import platform
+    """Check if daemons are already running (externally).
 
+    Uses heartbeat files primarily (fast, no subprocess overhead).
+    Falls back to process check only if needed.
+    """
     status = {}
 
-    if platform.system() == 'Windows':
-        for name, config in DAEMONS.items():
-            script = config['script']
+    # Primary check: use heartbeat files (fast, no subprocess)
+    for name, config in DAEMONS.items():
+        heartbeat_file = HEARTBEAT_FILES.get(name)
+        if heartbeat_file and heartbeat_file.exists():
             try:
-                # Use tasklist which is faster than WMI
-                # tasklist /FI "IMAGENAME eq python.exe" /FO CSV /NH
-                result = subprocess.run(
-                    ['tasklist', '/FI', 'IMAGENAME eq python.exe', '/FO', 'CSV', '/NH'],
-                    capture_output=True,
-                    text=True,
-                    timeout=10  # 10 second timeout to prevent MCP hangs
-                )
-                # Check if script name appears in any process command line
-                # Note: tasklist doesn't show command line, so we use a heuristic
-                # based on heartbeat files instead for more accurate status
-                heartbeat_file = HEARTBEAT_FILES.get(name)
-                if heartbeat_file and heartbeat_file.exists():
-                    try:
-                        with open(heartbeat_file) as f:
-                            data = json.load(f)
-                        last_beat = datetime.fromisoformat(data['timestamp'])
-                        age = (datetime.now() - last_beat).total_seconds()
-                        status[name] = age < HEARTBEAT_TIMEOUT
-                    except Exception:
-                        status[name] = False
-                else:
-                    # No heartbeat file - check if python.exe is running
-                    status[name] = 'python.exe' in result.stdout
-            except subprocess.TimeoutExpired:
-                logger.warning(f"Timeout checking process status for {name}")
-                status[name] = False
+                with open(heartbeat_file) as f:
+                    data = json.load(f)
+                last_beat = datetime.fromisoformat(data['timestamp'])
+                # Handle timezone-aware datetimes
+                if last_beat.tzinfo is not None:
+                    last_beat = last_beat.replace(tzinfo=None)
+                age = (datetime.now() - last_beat).total_seconds()
+                status[name] = age < HEARTBEAT_TIMEOUT
             except Exception:
                 status[name] = False
-    else:
-        for name, config in DAEMONS.items():
-            script = config['script']
-            try:
-                result = subprocess.run(
-                    ['pgrep', '-f', script],
-                    capture_output=True,
-                    timeout=5
-                )
-                status[name] = result.returncode == 0
-            except subprocess.TimeoutExpired:
-                status[name] = False
-            except Exception:
-                status[name] = False
+        else:
+            status[name] = False
 
     return status
 
@@ -612,27 +594,11 @@ def main():
 
     if args.stop_all:
         print("\nStopping all daemons...")
-        import platform
+        watchdog = DaemonWatchdog()
 
-        if platform.system() == 'Windows':
-            for name, config in DAEMONS.items():
-                script = config['script']
-                try:
-                    # Use PowerShell with timeout to prevent hangs
-                    subprocess.run(
-                        ['powershell', '-Command',
-                         f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
-                         "ForEach-Object { $_.Terminate() }"],
-                        capture_output=True,
-                        timeout=15
-                    )
-                    print(f"Stopped: {name}")
-                except subprocess.TimeoutExpired:
-                    print(f"Timeout stopping: {name}")
-        else:
-            for name, config in DAEMONS.items():
-                subprocess.run(['pkill', '-f', config['script']], capture_output=True)
-                print(f"Stopped: {name}")
+        for name, config in DAEMONS.items():
+            watchdog._kill_existing_instances(config['script'])
+            print(f"Stopped: {name}")
 
         print("All daemons stopped")
         return
@@ -675,21 +641,21 @@ def main():
         return
 
     if args.restart_all:
-        # Restart all daemons
+        # Restart all daemons (fast version - reduced delays for MCP compatibility)
         print("\nRestarting all daemons...")
         watchdog = DaemonWatchdog()
 
-        # Stop all first
+        # Stop all first (fast with wmic/taskkill)
         for name, config in DAEMONS.items():
             watchdog._kill_existing_instances(config['script'])
             print(f"Stopped: {name}")
 
-        # Wait a moment
-        time.sleep(3)
+        # Brief wait for processes to fully terminate
+        time.sleep(2)
 
-        # Start all
-        for name, config in DAEMONS.items():
-            time.sleep(config['restart_delay'])
+        # Start all with minimal delays (just enough for init)
+        for name in DAEMONS:
+            time.sleep(3)  # Fixed 3s delay instead of 10-20s
             watchdog.start_daemon(name)
             print(f"Started: {name}")
 

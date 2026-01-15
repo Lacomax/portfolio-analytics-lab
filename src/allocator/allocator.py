@@ -16,6 +16,12 @@ from typing import Dict, List, Optional, Callable, Tuple
 import numpy as np
 from threading import Lock
 
+from src.config import get_config
+
+# Load config for allocator defaults
+_cfg = get_config()
+_alloc_cfg = _cfg._raw.get('allocator', {})
+
 
 class AllocationMethod(Enum):
     """Capital allocation methods."""
@@ -165,14 +171,14 @@ class StrategyAllocator:
 
     def __init__(
         self,
-        total_capital: float = 100000.0,
+        total_capital: float = _alloc_cfg.get('total_capital', 100000.0),
         default_method: AllocationMethod = AllocationMethod.EQUAL_WEIGHT,
-        rebalance_threshold: float = 0.05,  # 5% drift triggers rebalance
-        min_rebalance_interval: timedelta = timedelta(hours=1),
-        max_strategies: int = 20,
-        risk_free_rate: float = 0.05,  # 5% annual risk-free rate
-        lookback_days: int = 60,
-        correlation_lookback: int = 30,
+        rebalance_threshold: float = _alloc_cfg.get('rebalance_threshold', 0.05),
+        min_rebalance_interval: timedelta = timedelta(hours=_alloc_cfg.get('min_rebalance_interval_hours', 1)),
+        max_strategies: int = _alloc_cfg.get('max_strategies', 20),
+        risk_free_rate: float = _alloc_cfg.get('risk_free_rate', 0.05),
+        lookback_days: int = _alloc_cfg.get('lookback_days', 60),
+        correlation_lookback: int = _alloc_cfg.get('correlation_lookback', 30),
     ):
         """
         Initialize the strategy allocator.

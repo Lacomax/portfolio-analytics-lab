@@ -1,0 +1,1648 @@
+#!/usr/bin/env python3
+"""
+IBKR Independent Live Trader
+============================
+Independent trading system using IBKR Gateway for HYBRID portfolio strategy.
+NOT a mirror - generates its own signals using IB historical data.
+
+Architecture:
+    ┌─────────────────────────────────────────────────────────────┐
+    │                  paper_trader_ib_live.py                     │
+    ├─────────────────────────────────────────────────────────────┤
+    │  1. Signal Generation (IB historical data + UnifiedScorer)  │
+    │  2. Entry: Bracket Order (MARKET + SL + TP)                  │
+    │  3. Trailing: Modify SL order cada 60s                       │
+    │  4. Partial Exit A1: Close 50% crypto at +1.5%               │
+    │  5. State Machine: PENDING → OPEN → PARTIAL → CLOSED         │
+    └─────────────────────────────────────────────────────────────┘
+
+Features:
+- HYBRID portfolio strategy (CARVER for stocks, SMART for crypto)
+- IB market data only (no Yahoo fallback during trading)
+- Bracket orders with SL + TP managed in IB Gateway
+- ATR-based trailing stops (modified via modify_order)
+- Partial exits for crypto (A1: 50% at +1.5%)
+- Comparison tracking: records V3 prices for post-analysis
+
+Usage:
+    python paper_trader_ib_live.py              # Run live daemon
+    python paper_trader_ib_live.py --status     # Show positions and stats
+    python paper_trader_ib_live.py --dry-run    # Log actions without orders
+    python paper_trader_ib_live.py --scan-only  # Only scan signals, no trades
+"""
+
+import json
+import logging
+import math
+import os
+import shutil
+import sys
+import time
+import argparse
+from contextlib import nullcontext
+from pathlib import Path
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Tuple, Any
+from dataclasses import dataclass, field, asdict
+from enum import Enum
+
+import pandas as pd
+
+# Try to import filelock for atomic state writes
+try:
+    import filelock
+    FILE_LOCK_AVAILABLE = True
+except ImportError:
+    FILE_LOCK_AVAILABLE = False
+
+# Load .env
+env_path = Path(__file__).parent / '.env'
+if env_path.exists():
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if '=' in line and not line.startswith('#'):
+                key, val = line.split('=', 1)
+                val = val.strip().strip('"').strip("'")
+                if key not in os.environ:
+                    os.environ[key] = val
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
+from ibkr.orders import OrderManager, OrderRequest, OrderType
+from src.config import get_config
+from src.signals.unified_scorer import UnifiedSignalScorer
+
+# Load configuration from config.yaml
+_cfg = get_config()
+_ibkr_cfg = _cfg._raw.get('ibkr_live', {})
+
+# IBKR Live settings from config (uses ibkr_live section, not ibkr_mirror)
+IBKR_CLIENT_ID = _ibkr_cfg.get('client_id', 11)  # Different from mirror (10)
+IBKR_SCAN_INTERVAL = _ibkr_cfg.get('scan_interval', 300)  # 5 min between scans
+IBKR_TRAILING_INTERVAL = _ibkr_cfg.get('trailing_update_interval', 60)  # 1 min for trailing
+IBKR_MAX_POSITIONS = _ibkr_cfg.get('max_positions', 5)
+IBKR_DAILY_LOSS_LIMIT = _ibkr_cfg.get('daily_loss_limit_pct', -3.0)
+IBKR_COMPARE_WITH_V3 = _ibkr_cfg.get('compare_with_v3', True)
+
+# Connection settings (shared with ibkr_mirror)
+_ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
+IBKR_DEFAULT_HOST = _ds_cfg.get('host', '127.0.0.1')
+IBKR_DEFAULT_PORT = _ds_cfg.get('port', 4002)
+
+# Order settings (from ibkr_mirror or defaults)
+_mirror_cfg = _cfg._raw.get('ibkr_mirror', {})
+IBKR_CONNECT_TIMEOUT = _mirror_cfg.get('connect_timeout', 15)
+IBKR_ORDER_FILL_TIMEOUT = _mirror_cfg.get('order_fill_timeout', 30)
+IBKR_ERROR_SLEEP = _mirror_cfg.get('error_sleep_seconds', 30)
+IBKR_FILE_LOCK_TIMEOUT = _mirror_cfg.get('file_lock_timeout', 10)
+IBKR_ORDER_MAX_RETRIES = _mirror_cfg.get('order_max_retries', 3)
+IBKR_ORDER_BACKOFF_BASE = _mirror_cfg.get('order_backoff_base', 2)
+
+# Position sizing (from entry config)
+_entry_cfg = _cfg._raw.get('entry', {})
+MIN_RISK_REWARD = _entry_cfg.get('min_risk_reward', 1.2)
+MIN_EFFICIENCY_RATIO = _entry_cfg.get('min_efficiency_ratio', 0.15)
+
+# Trailing stops (from exit config)
+_exit_cfg = _cfg._raw.get('exit', {})
+_trailing_cfg = _exit_cfg.get('trailing_stop', {})
+TRAILING_ATR_STOCK = _trailing_cfg.get('stock', 1.5)
+TRAILING_ATR_CRYPTO = _trailing_cfg.get('crypto', 2.0)
+TRAILING_ATR_LEVERAGED = _trailing_cfg.get('leveraged', 2.5)
+BREAKEVEN_PCT = _exit_cfg.get('breakeven_pct', 0.75) / 100  # Convert to decimal
+
+# SMART partial exit (A1)
+_smart_cfg = _cfg._raw.get('smart', {})
+PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 0.015)  # 1.5%
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s | %(levelname)-8s | %(message)s',
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler('logs/paper_trader_ib_live.log')
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# File paths (new files, not sharing with mirror)
+IB_LIVE_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_ib_live.json'
+IB_LIVE_DECISIONS_FILE = Path(__file__).parent / 'data' / 'ib_live_decisions.jsonl'
+HEARTBEAT_FILE = Path(__file__).parent / 'data' / 'heartbeat_ib_live.json'
+STOP_TRADING_FILE = Path(__file__).parent / 'STOP_TRADING'
+
+# Watchlist for signal scanning
+WATCHLIST_FILE = Path(__file__).parent / 'data' / 'validated_watchlist.json'
+
+# V3 files for comparison (optional - only read if compare_with_v3=true)
+V3_SIGNALS_FILE = Path(__file__).parent / 'data' / 'v3_signals.json'
+V3_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_v3.json'
+
+
+class PositionState(Enum):
+    """State machine for position lifecycle."""
+    PENDING = "PENDING"      # Order submitted, waiting for fill
+    OPEN = "OPEN"           # Position open, SL/TP active
+    PARTIAL = "PARTIAL"     # Partial exit done (A1)
+    CLOSED = "CLOSED"       # Position closed
+
+
+@dataclass
+class IBPosition:
+    """
+    Position tracked in IB with full order ID management.
+
+    This is the core data structure for the independent trader.
+    Unlike the mirror, we track all IB order IDs for bracket management.
+    """
+    # Basic position info
+    symbol: str
+    direction: str  # 'long' / 'short'
+    entry_price: float
+    shares: float
+    atr: float
+
+    # IB Order IDs (critical for bracket management)
+    parent_order_id: int = 0          # Entry order
+    sl_order_id: Optional[int] = None  # Stop loss child order
+    tp_order_id: Optional[int] = None  # Take profit child order
+
+    # Position state machine
+    state: str = 'PENDING'  # PENDING, OPEN, PARTIAL, CLOSED
+    entry_time: str = ""
+
+    # Stop/Target prices
+    initial_stop: float = 0.0
+    current_stop: float = 0.0
+    target: float = 0.0
+
+    # Trailing stop tracking
+    highest_price: float = 0.0   # For long positions
+    lowest_price: float = 0.0    # For short positions
+    at_breakeven: bool = False
+
+    # Partial exit tracking (A1)
+    partial_exit_done: bool = False
+    remaining_shares: float = 0.0
+    partial_exit_price: float = 0.0
+    partial_exit_time: str = ""
+
+    # Signal metadata (for tracking/comparison)
+    signal_quality: str = ""
+    signal_score: float = 0.0
+    price_source: str = ""  # 'IB_REALTIME', 'IB_DELAYED'
+
+    # V3 comparison (record V3 prices at entry time)
+    v3_entry_price: Optional[float] = None
+    v3_signal_score: Optional[float] = None
+
+    # Commission tracking
+    entry_commission: float = 0.0
+    exit_commission: float = 0.0
+
+
+@dataclass
+class CompletedTrade:
+    """Record of a completed trade with full comparison data."""
+    symbol: str
+    direction: str
+
+    # Entry
+    entry_price: float
+    entry_time: str
+    shares: float
+
+    # Exit
+    exit_price: float
+    exit_time: str
+    exit_reason: str
+
+    # P&L
+    gross_pnl: float
+    commission: float
+    net_pnl: float
+    pnl_pct: float
+
+    # Signal metadata
+    signal_quality: str = ""
+    signal_score: float = 0.0
+
+    # V3 comparison (optional)
+    v3_entry_price: Optional[float] = None
+    v3_exit_price: Optional[float] = None
+    v3_pnl: Optional[float] = None
+
+
+@dataclass
+class IBLiveState:
+    """Persistent state for the IB Live trader."""
+    account_id: str = ""
+    equity: float = 0.0
+    positions: Dict[str, dict] = field(default_factory=dict)
+    trades: List[dict] = field(default_factory=list)
+    daily_pnl: float = 0.0
+    last_scan_time: str = ""
+    last_trailing_update: str = ""
+    total_trades: int = 0
+    winning_trades: int = 0
+
+    # Circuit breaker state
+    consecutive_losses: int = 0
+    cooling_until: str = ""  # ISO timestamp
+    daily_loss_triggered: bool = False
+
+
+class IBKRLiveTrader:
+    """
+    Independent IBKR trader using HYBRID portfolio strategy.
+
+    Key differences from IBKRHybridMirror:
+    - Generates own signals (no V3 state reading)
+    - Uses bracket orders (entry + SL + TP)
+    - Manages trailing stops via modify_order
+    - Implements partial exits (A1)
+    """
+
+    def __init__(
+        self,
+        host: str = None,
+        port: int = None,
+        client_id: int = None,
+        scan_interval: int = None,
+        trailing_interval: int = None,
+        dry_run: bool = False,
+        scan_only: bool = False
+    ):
+        """
+        Initialize the IB Live trader.
+
+        Args:
+            host: IBKR Gateway host
+            port: IBKR Gateway port
+            client_id: IB client ID (default 11, different from mirror)
+            scan_interval: Seconds between signal scans (default 300)
+            trailing_interval: Seconds between trailing updates (default 60)
+            dry_run: Log actions without executing orders
+            scan_only: Only scan signals, no trades
+        """
+        self.host = host or IBKR_DEFAULT_HOST
+        self.port = port or IBKR_DEFAULT_PORT
+        self.client_id = client_id if client_id is not None else IBKR_CLIENT_ID
+        self.scan_interval = scan_interval if scan_interval is not None else IBKR_SCAN_INTERVAL
+        self.trailing_interval = trailing_interval if trailing_interval is not None else IBKR_TRAILING_INTERVAL
+        self.dry_run = dry_run
+        self.scan_only = scan_only
+
+        self.connector: Optional[IBKRConnector] = None
+        self.order_manager: Optional[OrderManager] = None
+        self.scorer = UnifiedSignalScorer()
+
+        # State
+        self.state = IBLiveState()
+        self.positions: Dict[str, IBPosition] = {}
+        self.trades: List[CompletedTrade] = []
+
+        # Watchlist
+        self.watchlist: List[str] = []
+
+        # Timing
+        self.last_scan_time: Optional[datetime] = None
+        self.last_trailing_time: Optional[datetime] = None
+
+        logger.info("IBKRLiveTrader initialized")
+        logger.info(f"  Host: {self.host}:{self.port}")
+        logger.info(f"  Client ID: {self.client_id}")
+        logger.info(f"  Scan interval: {self.scan_interval}s")
+        logger.info(f"  Trailing interval: {self.trailing_interval}s")
+        logger.info(f"  Dry run: {self.dry_run}")
+        logger.info(f"  Scan only: {self.scan_only}")
+
+    # =========================================================================
+    # CONNECTION MANAGEMENT
+    # =========================================================================
+
+    def connect(self) -> bool:
+        """Connect to IB Gateway."""
+        if not IB_ASYNC_AVAILABLE:
+            logger.error("ib-async not installed. Run: pip install ib-async")
+            return False
+
+        logger.info(f"Connecting to IB Gateway at {self.host}:{self.port}...")
+
+        try:
+            self.connector = IBKRConnector(
+                host=self.host,
+                port=self.port,
+                client_id=self.client_id,
+                timeout=IBKR_CONNECT_TIMEOUT
+            )
+
+            if not self.connector.connect():
+                logger.error("Could not connect to IB Gateway")
+                return False
+
+            # Initialize order manager
+            self.order_manager = OrderManager(
+                self.connector.ib,
+                self.connector.account_id
+            )
+
+            self.state.account_id = self.connector.account_id
+
+            # Get account equity
+            account_info = self.connector.get_account_summary()
+            if account_info:
+                self.state.equity = account_info.net_liquidation
+
+            logger.info(f"Connected to IB Gateway")
+            logger.info(f"  Account: {self.connector.account_id}")
+            logger.info(f"  Equity: ${self.state.equity:,.2f}")
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Connection failed: {e}")
+            return False
+
+    def disconnect(self):
+        """Disconnect from IB Gateway."""
+        if self.connector:
+            self.connector.disconnect()
+            logger.info("Disconnected from IB Gateway")
+
+    def is_connected(self) -> bool:
+        """Check if connected to IB."""
+        return self.connector and self.connector.is_connected()
+
+    # =========================================================================
+    # WATCHLIST LOADING
+    # =========================================================================
+
+    def _load_watchlist(self) -> List[str]:
+        """Load validated watchlist for signal scanning."""
+        try:
+            if not WATCHLIST_FILE.exists():
+                logger.warning(f"Watchlist not found: {WATCHLIST_FILE}")
+                return []
+
+            with open(WATCHLIST_FILE, 'r') as f:
+                data = json.load(f)
+
+            # Get validated symbols suitable for HYBRID
+            symbols = []
+            for sym_data in data.get('symbols', []):
+                symbol = sym_data.get('symbol', '')
+                # Check per_portfolio for HYBRID
+                per_portfolio = sym_data.get('per_portfolio', {})
+                if per_portfolio.get('HYBRID', {}).get('valid', False):
+                    symbols.append(symbol)
+
+            logger.info(f"Loaded {len(symbols)} HYBRID-validated symbols")
+            return symbols
+
+        except Exception as e:
+            logger.error(f"Error loading watchlist: {e}")
+            return []
+
+    # =========================================================================
+    # V3 COMPARISON (optional - only if compare_with_v3=true)
+    # =========================================================================
+
+    def _get_v3_signal(self, symbol: str) -> Optional[dict]:
+        """
+        Get V3 signal for comparison purposes.
+
+        Only used if IBKR_COMPARE_WITH_V3 is enabled.
+        Returns None if file not found or symbol not in signals.
+        """
+        if not IBKR_COMPARE_WITH_V3:
+            return None
+
+        try:
+            if not V3_SIGNALS_FILE.exists():
+                return None
+
+            with open(V3_SIGNALS_FILE, 'r') as f:
+                data = json.load(f)
+
+            for signal in data.get('signals', []):
+                if signal.get('symbol') == symbol:
+                    return {
+                        'entry_price': signal.get('entry_price'),
+                        'score': signal.get('score'),
+                        'quality': signal.get('entry_quality'),
+                        'stop_loss': signal.get('stop_loss'),
+                        'target': signal.get('target')
+                    }
+
+            return None
+
+        except Exception as e:
+            logger.debug(f"Error reading V3 signals: {e}")
+            return None
+
+    def _calculate_v3_comparison(self) -> dict:
+        """
+        Calculate comparison statistics between IB and V3.
+
+        Returns dict with slippage, commission differences, etc.
+        """
+        if not self.trades:
+            return {}
+
+        # Collect metrics from trades with V3 comparison data
+        slippages = []
+        for trade in self.trades:
+            if trade.v3_entry_price:
+                # Entry slippage: (IB price - V3 price) / V3 price
+                entry_slip = (trade.entry_price - trade.v3_entry_price) / trade.v3_entry_price * 100
+                slippages.append(entry_slip)
+
+        return {
+            'total_trades': len(self.trades),
+            'trades_with_v3_comparison': len(slippages),
+            'avg_entry_slippage_pct': sum(slippages) / len(slippages) if slippages else 0,
+            'total_pnl': sum(t.net_pnl for t in self.trades),
+            'win_rate': (self.state.winning_trades / self.state.total_trades * 100
+                        if self.state.total_trades > 0 else 0)
+        }
+
+    # =========================================================================
+    # SYMBOL PARSING (European/Asian support)
+    # =========================================================================
+
+    def _parse_symbol(self, symbol: str) -> dict:
+        """
+        Parse Yahoo-style symbol to IBKR contract parameters.
+
+        Handles: US, LSE, XETRA, Euronext, Tokyo, Hong Kong, Singapore
+        """
+        if '.' in symbol:
+            suffix = symbol.split('.')[-1]
+            base_symbol = symbol.split('.')[0]
+
+            # LSE symbols needing period suffix
+            lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
+            if suffix == 'L' and base_symbol in lse_period_symbols:
+                base_symbol = base_symbol + '.'
+
+            # Exchange mapping (SMART for European)
+            exchange_map = {
+                'L': 'SMART', 'MC': 'SMART', 'PA': 'SMART',
+                'MI': 'SMART', 'DE': 'SMART', 'AS': 'SMART', 'SW': 'SMART',
+                'HK': 'SEHK', 'T': 'TSEJ', 'SI': 'SGX', 'NS': 'NSE',
+                'AX': 'ASX', 'KS': 'KSE',
+            }
+            exchange = exchange_map.get(suffix, 'SMART')
+
+            # Currency mapping
+            currency_map = {
+                'L': 'GBP', 'MC': 'EUR', 'PA': 'EUR', 'MI': 'EUR',
+                'DE': 'EUR', 'AS': 'EUR', 'SW': 'CHF',
+                'HK': 'HKD', 'T': 'JPY', 'SI': 'SGD', 'NS': 'INR',
+                'AX': 'AUD', 'KS': 'KRW'
+            }
+            currency = currency_map.get(suffix, 'USD')
+
+            return {
+                'symbol': base_symbol,
+                'sec_type': 'STK',
+                'exchange': exchange,
+                'currency': currency
+            }
+
+        elif symbol.endswith('-USD'):
+            # Crypto
+            base = symbol.replace('-USD', '')
+            # PAXOS vs ZEROHASH routing
+            zerohash_cryptos = {'DOGE', 'SOL', 'ADA', 'XRP', 'AVAX', 'LINK', 'SUI'}
+            exchange = 'ZEROHASH' if base in zerohash_cryptos else 'PAXOS'
+            return {
+                'symbol': base,
+                'sec_type': 'CRYPTO',
+                'exchange': exchange,
+                'currency': 'USD'
+            }
+
+        else:
+            # US stock
+            return {
+                'symbol': symbol,
+                'sec_type': 'STK',
+                'exchange': 'SMART',
+                'currency': 'USD'
+            }
+
+    def _is_crypto(self, symbol: str) -> bool:
+        """Check if symbol is a cryptocurrency."""
+        return symbol.endswith('-USD')
+
+    def _is_leveraged_etf(self, symbol: str) -> bool:
+        """Check if symbol is a leveraged ETF."""
+        leveraged_etfs = {'SOXL', 'SOXS', 'LABU', 'LABD', 'TNA', 'TZA',
+                         'TQQQ', 'SQQQ', 'UPRO', 'SPXU', 'UVXY', 'SVXY'}
+        return symbol in leveraged_etfs
+
+    def _get_atr_multiplier(self, symbol: str) -> float:
+        """Get ATR multiplier based on asset type."""
+        if self._is_crypto(symbol):
+            return TRAILING_ATR_CRYPTO
+        elif self._is_leveraged_etf(symbol):
+            return TRAILING_ATR_LEVERAGED
+        else:
+            return TRAILING_ATR_STOCK
+
+    # =========================================================================
+    # MARKET DATA (IB only)
+    # =========================================================================
+
+    def _get_current_price(self, symbol: str) -> Tuple[Optional[float], str]:
+        """
+        Get current price from IB (real-time or delayed).
+
+        Returns:
+            Tuple of (price, source) where source is 'IB_REALTIME' or 'IB_DELAYED'
+            Returns (None, 'ERROR') if no price available
+        """
+        if not self.connector or not self.connector.ib:
+            return None, 'ERROR'
+
+        ib = self.connector.ib
+        parsed = self._parse_symbol(symbol)
+
+        try:
+            contract = self.connector.create_contract(
+                parsed['symbol'], parsed['sec_type'],
+                parsed['exchange'], parsed['currency']
+            )
+
+            def is_valid(val):
+                return val is not None and not math.isnan(val) and val > 0
+
+            # Try real-time first
+            ib.reqMarketDataType(1)
+            ticker = ib.reqMktData(contract, '', False, False)
+            ib.sleep(2)
+
+            price = None
+            if is_valid(ticker.last):
+                price = ticker.last
+            elif is_valid(ticker.close):
+                price = ticker.close
+            elif is_valid(ticker.bid) and is_valid(ticker.ask):
+                price = (ticker.bid + ticker.ask) / 2
+
+            ib.cancelMktData(contract)
+
+            if price:
+                return price, 'IB_REALTIME'
+
+            # Try delayed
+            ib.reqMarketDataType(3)
+            ticker = ib.reqMktData(contract, '', False, False)
+            ib.sleep(3)
+
+            if is_valid(ticker.last):
+                price = ticker.last
+            elif is_valid(ticker.close):
+                price = ticker.close
+            elif is_valid(ticker.bid) and is_valid(ticker.ask):
+                price = (ticker.bid + ticker.ask) / 2
+
+            ib.cancelMktData(contract)
+
+            if price:
+                return price, 'IB_DELAYED'
+
+            return None, 'ERROR'
+
+        except Exception as e:
+            logger.error(f"Error getting price for {symbol}: {e}")
+            return None, 'ERROR'
+
+    def _get_historical_data(self, symbol: str, duration: str = '60 D', bar_size: str = '1 day') -> Optional[Any]:
+        """
+        Get historical data from IB for signal generation.
+
+        Args:
+            symbol: Yahoo-style symbol
+            duration: IB duration string (e.g., '60 D', '1 Y')
+            bar_size: IB bar size (e.g., '1 day', '1 hour', '5 mins')
+
+        Returns:
+            DataFrame with OHLCV data (columns: Open, High, Low, Close, Volume, DatetimeIndex)
+            Returns None on error
+        """
+        if not self.connector:
+            return None
+
+        parsed = self._parse_symbol(symbol)
+
+        # Crypto needs use_rth=False for 24/7 trading
+        use_rth = not self._is_crypto(symbol)
+
+        try:
+            # Call connector with correct parameter names
+            bars = self.connector.get_historical_data(
+                symbol=parsed['symbol'],
+                duration=duration,
+                bar_size=bar_size,
+                security_type=parsed['sec_type'],
+                exchange=parsed['exchange'],
+                currency=parsed['currency'],
+                use_rth=use_rth
+            )
+
+            if not bars:
+                logger.warning(f"No historical data returned for {symbol}")
+                return None
+
+            # Convert List[Dict] to DataFrame for UnifiedScorer
+            df = pd.DataFrame(bars)
+
+            # Rename columns to match UnifiedScorer expectations
+            df = df.rename(columns={
+                'open': 'Open',
+                'high': 'High',
+                'low': 'Low',
+                'close': 'Close',
+                'volume': 'Volume'
+            })
+
+            # Convert time column to DatetimeIndex
+            df['time'] = pd.to_datetime(df['time'])
+            df = df.set_index('time')
+            df.index.name = None
+
+            # Ensure required columns exist
+            required_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
+            if not all(col in df.columns for col in required_cols):
+                logger.error(f"Missing required columns for {symbol}")
+                return None
+
+            logger.debug(f"Historical data for {symbol}: {len(df)} bars")
+            return df
+
+        except Exception as e:
+            logger.error(f"Error getting historical data for {symbol}: {e}")
+            return None
+
+    # =========================================================================
+    # SIGNAL GENERATION
+    # =========================================================================
+
+    def _generate_signal(self, symbol: str) -> Optional[dict]:
+        """
+        Generate trading signal using IB historical data.
+
+        Returns signal dict with: score, quality, direction, atr, entry_price
+        Returns None if no valid signal
+        """
+        try:
+            # Get historical data (use 4H for crypto, daily for stocks)
+            if self._is_crypto(symbol):
+                df = self._get_historical_data(symbol, '30 D', '4 hours')
+            else:
+                df = self._get_historical_data(symbol, '60 D', '1 day')
+
+            if df is None or len(df) < 30:
+                logger.debug(f"Insufficient data for {symbol}")
+                return None
+
+            # Generate signal using UnifiedScorer
+            signal = self.scorer.generate_signal(df, symbol)
+
+            if not signal:
+                return None
+
+            # Apply HYBRID filters based on asset type
+            if self._is_crypto(symbol):
+                # SMART rules for crypto
+                if abs(signal.score) < 40:
+                    return None
+                if signal.quality not in ['EXCELLENT', 'GOOD']:
+                    return None
+            else:
+                # CARVER rules for stocks
+                if abs(signal.score) < 40:
+                    return None
+                if signal.quality not in ['EXCELLENT', 'GOOD']:
+                    return None
+
+            # Check efficiency ratio
+            if hasattr(signal, 'efficiency_ratio'):
+                if signal.efficiency_ratio < MIN_EFFICIENCY_RATIO:
+                    logger.debug(f"{symbol}: ER {signal.efficiency_ratio:.2f} < {MIN_EFFICIENCY_RATIO}")
+                    return None
+
+            # Get current price
+            current_price, price_source = self._get_current_price(symbol)
+            if not current_price:
+                logger.warning(f"No price available for {symbol}")
+                return None
+
+            # Calculate ATR-based stops
+            atr = signal.atr if hasattr(signal, 'atr') else (df['high'] - df['low']).rolling(14).mean().iloc[-1]
+            atr_mult = self._get_atr_multiplier(symbol)
+
+            direction = 'long' if signal.score > 0 else 'short'
+
+            if direction == 'long':
+                stop = current_price - (2.0 * atr)  # Initial stop at 2x ATR
+                target = current_price + (3.0 * atr)  # Target at 3x ATR
+            else:
+                stop = current_price + (2.0 * atr)
+                target = current_price - (3.0 * atr)
+
+            # Check R:R ratio
+            risk = abs(current_price - stop)
+            reward = abs(target - current_price)
+            rr = reward / risk if risk > 0 else 0
+
+            if rr < MIN_RISK_REWARD:
+                logger.debug(f"{symbol}: R:R {rr:.2f} < {MIN_RISK_REWARD}")
+                return None
+
+            return {
+                'symbol': symbol,
+                'score': signal.score,
+                'quality': signal.quality,
+                'direction': direction,
+                'entry_price': current_price,
+                'stop_loss': stop,
+                'target': target,
+                'atr': atr,
+                'rr_ratio': rr,
+                'price_source': price_source,
+                'timestamp': datetime.now().isoformat()
+            }
+
+        except Exception as e:
+            logger.error(f"Error generating signal for {symbol}: {e}")
+            return None
+
+    def _scan_signals(self) -> List[dict]:
+        """
+        Scan watchlist for trading signals.
+
+        Returns list of valid signals sorted by score.
+        """
+        logger.info("Scanning for signals...")
+        signals = []
+
+        for symbol in self.watchlist:
+            # Skip symbols we already have positions in
+            if symbol in self.positions:
+                continue
+
+            signal = self._generate_signal(symbol)
+            if signal:
+                signals.append(signal)
+                logger.info(f"  {symbol}: {signal['direction'].upper()} "
+                           f"score={signal['score']:.1f} Q={signal['quality']}")
+
+        # Sort by absolute score
+        signals.sort(key=lambda x: abs(x['score']), reverse=True)
+
+        logger.info(f"Found {len(signals)} valid signals")
+        return signals
+
+    # =========================================================================
+    # POSITION SIZING
+    # =========================================================================
+
+    def _calculate_position_size(self, signal: dict) -> int:
+        """
+        Calculate position size based on equity and risk.
+
+        Uses CARVER volatility targeting for stocks, SMART sizing for crypto.
+        """
+        if not self.connector:
+            return 0
+
+        # Get current equity
+        account = self.connector.get_account_summary()
+        if not account:
+            return 0
+
+        equity = account.net_liquidation
+        entry_price = signal['entry_price']
+        atr = signal['atr']
+        symbol = signal['symbol']
+
+        # CARVER: Risk 1% of equity per trade
+        # Position size = (equity * risk_pct) / (ATR * multiplier)
+        risk_pct = 0.01  # 1% risk
+        atr_mult = self._get_atr_multiplier(symbol)
+
+        # Calculate position value
+        risk_per_share = atr * atr_mult
+        if risk_per_share <= 0:
+            return 0
+
+        position_value = (equity * risk_pct) / risk_per_share * entry_price
+
+        # Cap at 20% of equity
+        max_position_value = equity * 0.20
+        position_value = min(position_value, max_position_value)
+
+        shares = int(position_value / entry_price)
+
+        logger.debug(f"Position size for {symbol}: {shares} shares "
+                    f"(${position_value:.0f}, {position_value/equity*100:.1f}% of equity)")
+
+        return max(1, shares)
+
+    # =========================================================================
+    # ORDER EXECUTION
+    # =========================================================================
+
+    def _enter_position(self, signal: dict) -> Optional[IBPosition]:
+        """
+        Enter position using bracket order (entry + SL + TP).
+
+        Returns IBPosition on success, None on failure.
+        """
+        symbol = signal['symbol']
+        direction = signal['direction']
+
+        logger.info(f"ENTRY: {symbol} {direction.upper()}")
+        logger.info(f"  Score: {signal['score']:.1f}, Quality: {signal['quality']}")
+        logger.info(f"  Price: ${signal['entry_price']:.2f}, SL: ${signal['stop_loss']:.2f}, "
+                   f"TP: ${signal['target']:.2f}")
+
+        if self.dry_run or self.scan_only:
+            logger.info(f"  [DRY RUN] Would enter {symbol}")
+            return None
+
+        if not self.order_manager:
+            logger.error("Order manager not initialized")
+            return None
+
+        try:
+            # Calculate position size
+            shares = self._calculate_position_size(signal)
+            if shares < 1:
+                logger.error(f"Position size too small for {symbol}")
+                return None
+
+            logger.info(f"  Shares: {shares}")
+
+            # Parse symbol for IB contract
+            parsed = self._parse_symbol(symbol)
+            contract = self.connector.create_contract(
+                parsed['symbol'], parsed['sec_type'],
+                parsed['exchange'], parsed['currency']
+            )
+
+            # Create bracket order
+            action = 'BUY' if direction == 'long' else 'SELL'
+            order_request = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares,
+                order_type=OrderType.MARKET,
+                stop_loss=signal['stop_loss'],
+                take_profit=signal['target']
+            )
+
+            # Execute order
+            start_time = time.time()
+            order_id = self.order_manager.create_order(order_request)
+
+            if not order_id:
+                logger.error(f"Order creation failed for {symbol}")
+                return None
+
+            # Wait for fill
+            fill_price = None
+            commission = 0.0
+            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
+                time.sleep(1)
+                status = self.order_manager.get_order_status(order_id)
+                if status and status.status == 'Filled':
+                    fill_price = status.avg_fill_price
+                    commission = status.commission or 0.0
+                    break
+
+            latency_ms = (time.time() - start_time) * 1000
+
+            if not fill_price:
+                logger.error(f"Order not filled for {symbol}, cancelling...")
+                self.order_manager.cancel_order(order_id)
+                return None
+
+            # Get child order IDs from bracket
+            # IB stores bracket orders with parentId = parent_order_id
+            bracket_ids = self.order_manager.get_bracket_order_ids(order_id)
+            sl_order_id = bracket_ids.get('sl_order_id')
+            tp_order_id = bracket_ids.get('tp_order_id')
+            logger.info(f"  Bracket IDs: SL={sl_order_id}, TP={tp_order_id}")
+
+            # Capture V3 price for comparison (optional)
+            v3_signal = self._get_v3_signal(symbol)
+            v3_entry = v3_signal.get('entry_price') if v3_signal else None
+            v3_score = v3_signal.get('score') if v3_signal else None
+            if v3_entry:
+                slippage = (fill_price - v3_entry) / v3_entry * 100
+                logger.info(f"  V3 comparison: ${v3_entry:.2f} -> ${fill_price:.2f} (slip: {slippage:+.2f}%)")
+
+            # Create position
+            position = IBPosition(
+                symbol=symbol,
+                direction=direction,
+                entry_price=fill_price,
+                shares=shares,
+                atr=signal['atr'],
+                parent_order_id=order_id,
+                sl_order_id=sl_order_id,
+                tp_order_id=tp_order_id,
+                state='OPEN',
+                entry_time=datetime.now().isoformat(),
+                initial_stop=signal['stop_loss'],
+                current_stop=signal['stop_loss'],
+                target=signal['target'],
+                highest_price=fill_price if direction == 'long' else 0,
+                lowest_price=fill_price if direction == 'short' else float('inf'),
+                signal_quality=signal['quality'],
+                signal_score=signal['score'],
+                price_source=signal['price_source'],
+                entry_commission=commission,
+                remaining_shares=shares,
+                v3_entry_price=v3_entry,
+                v3_signal_score=v3_score
+            )
+
+            self.positions[symbol] = position
+            self._log_decision('ENTER', symbol, signal, position)
+            self._save_state()
+
+            logger.info(f"  FILLED: {action} {shares} {symbol} @ ${fill_price:.2f}")
+            logger.info(f"  Latency: {latency_ms:.0f}ms, Commission: ${commission:.2f}")
+
+            return position
+
+        except Exception as e:
+            logger.error(f"Error entering {symbol}: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+    def _exit_position(self, symbol: str, reason: str = 'MANUAL') -> bool:
+        """
+        Exit position by cancelling bracket orders and selling.
+
+        Returns True on success.
+        """
+        if symbol not in self.positions:
+            logger.warning(f"No position found for {symbol}")
+            return False
+
+        position = self.positions[symbol]
+
+        logger.info(f"EXIT: {symbol} {position.direction.upper()} - {reason}")
+
+        if self.dry_run:
+            logger.info(f"  [DRY RUN] Would exit {symbol}")
+            del self.positions[symbol]
+            return True
+
+        if not self.order_manager:
+            return False
+
+        try:
+            # Cancel existing SL/TP orders if tracked
+            if position.sl_order_id:
+                self.order_manager.cancel_order(position.sl_order_id)
+            if position.tp_order_id:
+                self.order_manager.cancel_order(position.tp_order_id)
+
+            # Get current price for exit
+            current_price, _ = self._get_current_price(symbol)
+            if not current_price:
+                logger.error(f"No price for exit of {symbol}")
+                return False
+
+            # Parse symbol
+            parsed = self._parse_symbol(symbol)
+            contract = self.connector.create_contract(
+                parsed['symbol'], parsed['sec_type'],
+                parsed['exchange'], parsed['currency']
+            )
+
+            # Create market order to close
+            action = 'SELL' if position.direction == 'long' else 'BUY'
+            shares_to_close = int(position.remaining_shares)
+
+            order_request = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares_to_close,
+                order_type=OrderType.MARKET
+            )
+
+            order_id = self.order_manager.create_order(order_request)
+
+            if not order_id:
+                logger.error(f"Exit order failed for {symbol}")
+                return False
+
+            # Wait for fill
+            fill_price = None
+            commission = 0.0
+            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
+                time.sleep(1)
+                status = self.order_manager.get_order_status(order_id)
+                if status and status.status == 'Filled':
+                    fill_price = status.avg_fill_price
+                    commission = status.commission or 0.0
+                    break
+
+            if not fill_price:
+                logger.error(f"Exit order not filled for {symbol}")
+                return False
+
+            # Calculate P&L
+            if position.direction == 'long':
+                gross_pnl = (fill_price - position.entry_price) * shares_to_close
+            else:
+                gross_pnl = (position.entry_price - fill_price) * shares_to_close
+
+            total_commission = position.entry_commission + commission
+            net_pnl = gross_pnl - total_commission
+            pnl_pct = (net_pnl / (position.entry_price * position.shares)) * 100
+
+            # Create trade record
+            trade = CompletedTrade(
+                symbol=symbol,
+                direction=position.direction,
+                entry_price=position.entry_price,
+                entry_time=position.entry_time,
+                shares=position.shares,
+                exit_price=fill_price,
+                exit_time=datetime.now().isoformat(),
+                exit_reason=reason,
+                gross_pnl=gross_pnl,
+                commission=total_commission,
+                net_pnl=net_pnl,
+                pnl_pct=pnl_pct,
+                signal_quality=position.signal_quality,
+                signal_score=position.signal_score
+            )
+
+            self.trades.append(trade)
+
+            # Update stats
+            self.state.total_trades += 1
+            if net_pnl > 0:
+                self.state.winning_trades += 1
+                self.state.consecutive_losses = 0
+            else:
+                self.state.consecutive_losses += 1
+
+            self.state.daily_pnl += net_pnl
+
+            # Remove position
+            del self.positions[symbol]
+            self._log_decision('EXIT', symbol, {'reason': reason}, trade)
+            self._save_state()
+
+            logger.info(f"  FILLED: {action} {shares_to_close} {symbol} @ ${fill_price:.2f}")
+            logger.info(f"  P&L: ${net_pnl:+.2f} ({pnl_pct:+.2f}%)")
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Error exiting {symbol}: {e}")
+            return False
+
+    # =========================================================================
+    # TRAILING STOP MANAGEMENT
+    # =========================================================================
+
+    def _update_trailing_stops(self):
+        """
+        Update trailing stops for all open positions.
+
+        Called every trailing_interval seconds.
+        """
+        if not self.positions:
+            return
+
+        logger.debug(f"Updating trailing stops for {len(self.positions)} positions...")
+
+        for symbol, position in list(self.positions.items()):
+            if position.state != 'OPEN':
+                continue
+
+            current_price, _ = self._get_current_price(symbol)
+            if not current_price:
+                continue
+
+            atr_mult = self._get_atr_multiplier(symbol)
+            new_stop = None
+
+            if position.direction == 'long':
+                # Update highest price
+                if current_price > position.highest_price:
+                    position.highest_price = current_price
+
+                # Check breakeven
+                profit_pct = (current_price - position.entry_price) / position.entry_price
+                if not position.at_breakeven and profit_pct >= BREAKEVEN_PCT:
+                    # Move to breakeven
+                    new_stop = position.entry_price
+                    position.at_breakeven = True
+                    logger.info(f"{symbol}: Breakeven triggered @ ${new_stop:.2f}")
+
+                # Trailing stop (after breakeven)
+                elif position.at_breakeven:
+                    trailing_stop = position.highest_price - (position.atr * atr_mult)
+                    if trailing_stop > position.current_stop:
+                        new_stop = trailing_stop
+
+            else:  # short
+                # Update lowest price
+                if current_price < position.lowest_price:
+                    position.lowest_price = current_price
+
+                # Check breakeven
+                profit_pct = (position.entry_price - current_price) / position.entry_price
+                if not position.at_breakeven and profit_pct >= BREAKEVEN_PCT:
+                    new_stop = position.entry_price
+                    position.at_breakeven = True
+                    logger.info(f"{symbol}: Breakeven triggered @ ${new_stop:.2f}")
+
+                # Trailing stop
+                elif position.at_breakeven:
+                    trailing_stop = position.lowest_price + (position.atr * atr_mult)
+                    if trailing_stop < position.current_stop:
+                        new_stop = trailing_stop
+
+            # Modify SL order if new stop calculated
+            if new_stop and new_stop != position.current_stop:
+                if self._modify_stop_order(position, new_stop):
+                    position.current_stop = new_stop
+                    logger.info(f"{symbol}: Stop updated to ${new_stop:.2f}")
+
+        self.last_trailing_time = datetime.now()
+        self._save_state()
+
+    def _modify_stop_order(self, position: IBPosition, new_stop: float) -> bool:
+        """
+        Modify the stop loss order in IB.
+
+        Returns True on success.
+        """
+        if self.dry_run:
+            logger.debug(f"  [DRY RUN] Would modify stop to ${new_stop:.2f}")
+            return True
+
+        if not position.sl_order_id:
+            logger.warning(f"No SL order ID for {position.symbol}")
+            return False
+
+        if not self.order_manager:
+            return False
+
+        try:
+            # Use modify_order to change stop price
+            success = self.order_manager.modify_order(
+                position.sl_order_id,
+                new_stop_price=new_stop
+            )
+            return success
+
+        except Exception as e:
+            logger.error(f"Error modifying stop for {position.symbol}: {e}")
+            return False
+
+    # =========================================================================
+    # PARTIAL EXITS (A1)
+    # =========================================================================
+
+    def _check_partial_exits(self):
+        """
+        Check for A1 partial exit conditions (crypto only).
+
+        A1: Close 50% at +1.5% profit, move stop to breakeven.
+        """
+        for symbol, position in list(self.positions.items()):
+            # Only crypto, only if not already done
+            if not self._is_crypto(symbol):
+                continue
+            if position.partial_exit_done:
+                continue
+            if position.state != 'OPEN':
+                continue
+
+            current_price, _ = self._get_current_price(symbol)
+            if not current_price:
+                continue
+
+            # Calculate profit %
+            if position.direction == 'long':
+                profit_pct = (current_price - position.entry_price) / position.entry_price
+            else:
+                profit_pct = (position.entry_price - current_price) / position.entry_price
+
+            # Check A1 threshold
+            if profit_pct >= PARTIAL_EXIT_PCT:
+                logger.info(f"A1 PARTIAL EXIT: {symbol} at {profit_pct*100:.1f}% profit")
+                self._execute_partial_exit(position, current_price)
+
+    def _execute_partial_exit(self, position: IBPosition, current_price: float):
+        """Execute 50% partial exit for crypto position."""
+        symbol = position.symbol
+        shares_to_close = int(position.remaining_shares / 2)
+
+        if shares_to_close < 1:
+            return
+
+        if self.dry_run:
+            logger.info(f"  [DRY RUN] Would close {shares_to_close} shares of {symbol}")
+            position.partial_exit_done = True
+            return
+
+        try:
+            parsed = self._parse_symbol(symbol)
+            contract = self.connector.create_contract(
+                parsed['symbol'], parsed['sec_type'],
+                parsed['exchange'], parsed['currency']
+            )
+
+            action = 'SELL' if position.direction == 'long' else 'BUY'
+
+            order_request = OrderRequest(
+                contract=contract,
+                action=action,
+                quantity=shares_to_close,
+                order_type=OrderType.MARKET
+            )
+
+            order_id = self.order_manager.create_order(order_request)
+
+            if not order_id:
+                logger.error(f"Partial exit order failed for {symbol}")
+                return
+
+            # Wait for fill
+            fill_price = None
+            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
+                time.sleep(1)
+                status = self.order_manager.get_order_status(order_id)
+                if status and status.status == 'Filled':
+                    fill_price = status.avg_fill_price
+                    break
+
+            if fill_price:
+                position.partial_exit_done = True
+                position.partial_exit_price = fill_price
+                position.partial_exit_time = datetime.now().isoformat()
+                position.remaining_shares -= shares_to_close
+                position.state = 'PARTIAL'
+
+                # Move stop to breakeven
+                position.current_stop = position.entry_price
+                position.at_breakeven = True
+                self._modify_stop_order(position, position.entry_price)
+
+                # Update TP order for remaining shares
+                if position.tp_order_id:
+                    # Cancel old TP
+                    self.order_manager.cancel_order(position.tp_order_id)
+                    logger.info(f"  Cancelled old TP order {position.tp_order_id}")
+
+                    # Create new TP for remaining shares
+                    tp_action = 'SELL' if position.direction == 'long' else 'BUY'
+                    tp_request = OrderRequest(
+                        contract=contract,
+                        action=tp_action,
+                        quantity=int(position.remaining_shares),
+                        order_type=OrderType.LIMIT,
+                        limit_price=position.target
+                    )
+                    new_tp_id = self.order_manager.create_order(tp_request)
+                    if new_tp_id:
+                        position.tp_order_id = new_tp_id
+                        logger.info(f"  New TP order {new_tp_id} for {position.remaining_shares} shares")
+
+                logger.info(f"  Partial exit: {shares_to_close} shares @ ${fill_price:.2f}")
+                logger.info(f"  Remaining: {position.remaining_shares} shares, stop @ breakeven")
+
+                self._save_state()
+
+        except Exception as e:
+            logger.error(f"Error in partial exit for {symbol}: {e}")
+
+    # =========================================================================
+    # STATE PERSISTENCE
+    # =========================================================================
+
+    def _load_state(self):
+        """Load state from file."""
+        try:
+            if IB_LIVE_STATE_FILE.exists():
+                with open(IB_LIVE_STATE_FILE, 'r') as f:
+                    data = json.load(f)
+
+                # Load state
+                known_fields = {f.name for f in IBLiveState.__dataclass_fields__.values()}
+                filtered_data = {k: v for k, v in data.items() if k in known_fields}
+                self.state = IBLiveState(**filtered_data)
+
+                # Reconstruct positions
+                for symbol, pos_data in self.state.positions.items():
+                    self.positions[symbol] = IBPosition(**pos_data)
+
+                # Reconstruct trades
+                self.trades = [CompletedTrade(**t) for t in self.state.trades]
+
+                logger.info(f"Loaded state: {len(self.positions)} positions, {len(self.trades)} trades")
+
+        except Exception as e:
+            logger.warning(f"Could not load state: {e}")
+
+    def _save_state(self):
+        """Save state to file with atomic writes."""
+        try:
+            self.state.positions = {s: asdict(p) for s, p in self.positions.items()}
+            self.state.trades = [asdict(t) for t in self.trades]
+
+            IB_LIVE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+            lock = filelock.FileLock(
+                IB_LIVE_STATE_FILE.with_suffix('.json.lock'),
+                timeout=IBKR_FILE_LOCK_TIMEOUT
+            ) if FILE_LOCK_AVAILABLE else nullcontext()
+
+            with lock:
+                if IB_LIVE_STATE_FILE.exists():
+                    shutil.copy2(
+                        IB_LIVE_STATE_FILE,
+                        IB_LIVE_STATE_FILE.with_suffix('.json.backup')
+                    )
+
+                temp_file = IB_LIVE_STATE_FILE.with_suffix('.json.tmp')
+                with open(temp_file, 'w', encoding='utf-8') as f:
+                    json.dump(asdict(self.state), f, indent=2)
+
+                temp_file.replace(IB_LIVE_STATE_FILE)
+
+        except Exception as e:
+            logger.error(f"Error saving state: {e}")
+
+    def _log_decision(self, decision_type: str, symbol: str, signal: dict, extra: Any = None):
+        """Log trading decision to JSONL file."""
+        try:
+            IB_LIVE_DECISIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+            entry = {
+                'timestamp': datetime.now().isoformat(),
+                'type': decision_type,
+                'symbol': symbol,
+                'signal': signal,
+                'extra': asdict(extra) if hasattr(extra, '__dataclass_fields__') else extra
+            }
+
+            with open(IB_LIVE_DECISIONS_FILE, 'a') as f:
+                f.write(json.dumps(entry) + '\n')
+
+        except Exception as e:
+            logger.error(f"Error logging decision: {e}")
+
+    def _write_heartbeat(self):
+        """Write heartbeat file."""
+        try:
+            heartbeat = {
+                'daemon': 'paper_trader_ib_live',
+                'status': 'running',
+                'timestamp': datetime.now().isoformat(),
+                'connected': self.is_connected(),
+                'positions': len(self.positions),
+                'trades': len(self.trades),
+                'dry_run': self.dry_run,
+                'scan_only': self.scan_only
+            }
+
+            HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(HEARTBEAT_FILE, 'w') as f:
+                json.dump(heartbeat, f, indent=2)
+
+        except Exception as e:
+            logger.error(f"Error writing heartbeat: {e}")
+
+    # =========================================================================
+    # CIRCUIT BREAKERS
+    # =========================================================================
+
+    def _check_circuit_breakers(self) -> bool:
+        """
+        Check if trading should be halted.
+
+        Returns True if OK to trade, False if halted.
+        """
+        # Kill switch
+        if STOP_TRADING_FILE.exists():
+            logger.info("Kill switch active")
+            return False
+
+        # Daily loss limit
+        if self.state.equity > 0:
+            daily_loss_pct = (self.state.daily_pnl / self.state.equity) * 100
+            if daily_loss_pct <= IBKR_DAILY_LOSS_LIMIT:
+                logger.warning(f"Daily loss limit hit: {daily_loss_pct:.1f}%")
+                self.state.daily_loss_triggered = True
+                return False
+
+        # Cooling period (B2)
+        if self.state.consecutive_losses >= 3:
+            if not self.state.cooling_until:
+                cooling_end = datetime.now() + timedelta(hours=2)
+                self.state.cooling_until = cooling_end.isoformat()
+                logger.warning(f"Cooling period: 3 consecutive losses, pausing until {cooling_end}")
+
+            if datetime.now() < datetime.fromisoformat(self.state.cooling_until):
+                return False
+            else:
+                # Cooling period ended
+                self.state.cooling_until = ""
+                self.state.consecutive_losses = 0
+
+        return True
+
+    # =========================================================================
+    # MAIN LOOP
+    # =========================================================================
+
+    def run(self):
+        """Main daemon loop."""
+        logger.info("=" * 60)
+        logger.info("IBKR LIVE TRADER - Starting")
+        logger.info("=" * 60)
+        logger.info(f"Scan interval: {self.scan_interval}s")
+        logger.info(f"Trailing interval: {self.trailing_interval}s")
+        logger.info(f"Max positions: {IBKR_MAX_POSITIONS}")
+        logger.info(f"Dry run: {self.dry_run}")
+        logger.info(f"Scan only: {self.scan_only}")
+        logger.info("Press Ctrl+C to stop")
+        logger.info("=" * 60)
+
+        # Connect to IB
+        if not self.dry_run:
+            if not self.connect():
+                logger.error("Could not connect to IB, exiting")
+                return
+
+        # Load state
+        self._load_state()
+
+        # Load watchlist
+        self.watchlist = self._load_watchlist()
+        if not self.watchlist:
+            logger.warning("Empty watchlist, using defaults")
+            self.watchlist = ['AAPL', 'MSFT', 'GOOGL', 'BTC-USD', 'ETH-USD']
+
+        try:
+            while True:
+                self._write_heartbeat()
+
+                # Check circuit breakers
+                if not self._check_circuit_breakers():
+                    time.sleep(IBKR_ERROR_SLEEP)
+                    continue
+
+                # Ensure connected
+                if not self.dry_run and not self.is_connected():
+                    logger.warning("Disconnected, reconnecting...")
+                    if not self.connect():
+                        time.sleep(IBKR_ERROR_SLEEP)
+                        continue
+
+                now = datetime.now()
+
+                # Update trailing stops (every trailing_interval)
+                if (not self.last_trailing_time or
+                    (now - self.last_trailing_time).total_seconds() >= self.trailing_interval):
+                    self._update_trailing_stops()
+                    self._check_partial_exits()
+
+                # Scan for signals (every scan_interval)
+                if (not self.last_scan_time or
+                    (now - self.last_scan_time).total_seconds() >= self.scan_interval):
+
+                    signals = self._scan_signals()
+                    self.last_scan_time = now
+                    self.state.last_scan_time = now.isoformat()
+
+                    # Enter new positions if capacity
+                    if not self.scan_only:
+                        available_slots = IBKR_MAX_POSITIONS - len(self.positions)
+                        for signal in signals[:available_slots]:
+                            self._enter_position(signal)
+
+                # Sleep for trailing interval (smaller loop)
+                time.sleep(self.trailing_interval)
+
+        except KeyboardInterrupt:
+            logger.info("\nShutting down...")
+        finally:
+            self._save_state()
+            if not self.dry_run:
+                self.disconnect()
+
+    # =========================================================================
+    # CLI COMMANDS
+    # =========================================================================
+
+    def show_status(self):
+        """Show current status."""
+        print("\n" + "=" * 60)
+        print("IBKR LIVE TRADER - Status")
+        print("=" * 60)
+
+        connected = self.is_connected()
+        print(f"\nConnection: {'Connected' if connected else 'Disconnected'}")
+
+        if connected:
+            account = self.connector.get_account_summary()
+            if account:
+                print(f"\nAccount: {account.account_id}")
+                print(f"  Equity: ${account.net_liquidation:,.2f}")
+
+        print(f"\nPositions: {len(self.positions)}")
+        for symbol, pos in self.positions.items():
+            current_price, _ = self._get_current_price(symbol) if connected else (None, 'N/A')
+
+            if current_price and pos.direction == 'long':
+                pnl = (current_price - pos.entry_price) * pos.remaining_shares
+                pnl_pct = (current_price - pos.entry_price) / pos.entry_price * 100
+            elif current_price:
+                pnl = (pos.entry_price - current_price) * pos.remaining_shares
+                pnl_pct = (pos.entry_price - current_price) / pos.entry_price * 100
+            else:
+                pnl = 0
+                pnl_pct = 0
+
+            print(f"  {symbol}: {pos.remaining_shares:.0f} shares @ ${pos.entry_price:.2f}")
+            print(f"    State: {pos.state}, Stop: ${pos.current_stop:.2f}, P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)")
+
+        print(f"\nCompleted Trades: {len(self.trades)}")
+        if self.trades:
+            total_pnl = sum(t.net_pnl for t in self.trades)
+            win_rate = self.state.winning_trades / self.state.total_trades * 100 if self.state.total_trades > 0 else 0
+            print(f"  Total P&L: ${total_pnl:+.2f}")
+            print(f"  Win Rate: {win_rate:.1f}%")
+
+        # V3 Comparison (if enabled)
+        if IBKR_COMPARE_WITH_V3:
+            comparison = self._calculate_v3_comparison()
+            if comparison.get('trades_with_v3_comparison', 0) > 0:
+                print(f"\nV3 Comparison:")
+                print(f"  Trades with comparison: {comparison['trades_with_v3_comparison']}")
+                print(f"  Avg Entry Slippage: {comparison['avg_entry_slippage_pct']:+.3f}%")
+
+        print("=" * 60)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='IBKR Live Trader')
+    parser.add_argument('--status', action='store_true', help='Show status')
+    parser.add_argument('--dry-run', action='store_true', help='Log without executing')
+    parser.add_argument('--scan-only', action='store_true', help='Only scan signals')
+    parser.add_argument('--scan-interval', type=int, default=None, help='Scan interval seconds')
+    parser.add_argument('--trailing-interval', type=int, default=None, help='Trailing update interval')
+    parser.add_argument('--host', type=str, default=None, help='IBKR host')
+    parser.add_argument('--port', type=int, default=None, help='IBKR port')
+    parser.add_argument('--client-id', type=int, default=None, help='IB client ID')
+
+    args = parser.parse_args()
+
+    Path('logs').mkdir(exist_ok=True)
+
+    trader = IBKRLiveTrader(
+        host=args.host,
+        port=args.port,
+        client_id=args.client_id,
+        scan_interval=args.scan_interval,
+        trailing_interval=args.trailing_interval,
+        dry_run=args.dry_run,
+        scan_only=args.scan_only
+    )
+
+    if args.status:
+        trader._load_state()
+        if not args.dry_run:
+            trader.connect()
+        trader.show_status()
+        if not args.dry_run:
+            trader.disconnect()
+    else:
+        trader.run()
+
+
+if __name__ == "__main__":
+    main()

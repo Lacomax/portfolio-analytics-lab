@@ -126,14 +126,21 @@ class CircuitBreakerManager:
         if config.persist_state and state_file:
             self._load_state()
 
-        logger.info(
-            f"CircuitBreakerManager initialized: "
-            f"daily={config.daily_loss_pct}%, "
-            f"weekly={config.weekly_loss_pct}%, "
-            f"drawdown={config.max_drawdown_pct}%, "
-            f"vix={config.vix_halt_level}, "
-            f"heat={config.portfolio_heat_max_pct}%"
-        )
+        # Build status message showing which checks are active
+        active_checks = []
+        if getattr(config, 'check_daily_loss', False):
+            active_checks.append(f"daily={config.daily_loss_pct}%")
+        if getattr(config, 'check_weekly_loss', False):
+            active_checks.append(f"weekly={config.weekly_loss_pct}%")
+        if getattr(config, 'check_max_drawdown', False):
+            active_checks.append(f"drawdown={config.max_drawdown_pct}%")
+        if getattr(config, 'check_vix', True):
+            active_checks.append(f"vix>{config.vix_halt_level}")
+        if getattr(config, 'check_heat', True):
+            active_checks.append(f"heat>{config.portfolio_heat_max_pct}%")
+
+        checks_str = ", ".join(active_checks) if active_checks else "none"
+        logger.info(f"CircuitBreakerManager initialized: active checks=[{checks_str}]")
 
     def check_all(
         self,
@@ -175,8 +182,8 @@ class CircuitBreakerManager:
         # Check for daily/weekly reset
         self._check_reset(now)
 
-        # 1. Daily loss check
-        if self.state.day_start_equity > 0:
+        # 1. Daily loss check (disabled by default - B4 handles per-portfolio)
+        if getattr(self.config, 'check_daily_loss', False) and self.state.day_start_equity > 0:
             daily_loss_pct = ((self.state.day_start_equity - equity) / self.state.day_start_equity) * 100
             if daily_loss_pct >= self.config.daily_loss_pct:
                 return self._trip_breaker(
@@ -186,8 +193,8 @@ class CircuitBreakerManager:
                     self._get_next_daily_reset(now)
                 )
 
-        # 2. Weekly loss check
-        if self.state.week_start_equity > 0:
+        # 2. Weekly loss check (disabled by default - redundant with B4)
+        if getattr(self.config, 'check_weekly_loss', False) and self.state.week_start_equity > 0:
             weekly_loss_pct = ((self.state.week_start_equity - equity) / self.state.week_start_equity) * 100
             if weekly_loss_pct >= self.config.weekly_loss_pct:
                 return self._trip_breaker(
@@ -197,8 +204,8 @@ class CircuitBreakerManager:
                     self._get_next_weekly_reset(now)
                 )
 
-        # 3. Max drawdown check (from all-time peak)
-        if self.state.peak_equity > 0:
+        # 3. Max drawdown check (disabled by default - B5 handles per-portfolio)
+        if getattr(self.config, 'check_max_drawdown', False) and self.state.peak_equity > 0:
             drawdown_pct = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
             if drawdown_pct >= self.config.max_drawdown_pct:
                 return self._trip_breaker(
@@ -208,16 +215,17 @@ class CircuitBreakerManager:
                     None  # Manual reset required
                 )
 
-        # 4. VIX check
-        if vix >= self.config.vix_halt_level:
+        # 4. VIX check (enabled by default - global halt is useful)
+        if getattr(self.config, 'check_vix', True) and vix >= self.config.vix_halt_level:
             # VIX halt is temporary - rechecked each cycle
             return False, f"VIX halt: {vix:.1f} >= {self.config.vix_halt_level}"
 
-        # 5. Portfolio heat check
-        heat = self._calculate_portfolio_heat(equity, positions)
-        if heat >= self.config.portfolio_heat_max_pct:
-            # Portfolio heat is temporary - no new entries until heat decreases
-            return False, f"Portfolio heat: {heat:.1f}% >= {self.config.portfolio_heat_max_pct}%"
+        # 5. Portfolio heat check (enabled by default - calculated per-portfolio)
+        if getattr(self.config, 'check_heat', True):
+            heat = self._calculate_portfolio_heat(equity, positions)
+            if heat >= self.config.portfolio_heat_max_pct:
+                # Portfolio heat is temporary - no new entries until heat decreases
+                return False, f"Portfolio heat: {heat:.1f}% >= {self.config.portfolio_heat_max_pct}%"
 
         # Save state after all checks
         if self.config.persist_state:
