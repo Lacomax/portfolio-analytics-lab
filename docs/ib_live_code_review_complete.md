@@ -298,6 +298,17 @@ After fixes:
 | 2 | Historical data fetch | Added TTL-based cache (5 min) for historical data |
 | 3 | Contract creation | Added `_contract_cache` dict (struct only, ready for use) |
 
+### Phase 4: Architecture - PARTIAL
+
+| # | Issue | Fix Applied |
+|---|-------|-------------|
+| 1 | DRY violation | Extracted `_wait_for_fill()` helper method |
+| 2 | Unused enum | Now using `PositionState.OPEN.value` / `.PARTIAL.value` consistently |
+
+**Not implemented** (require major refactor):
+- God class decomposition (4-6h)
+- Async/await conversion (4-6h)
+
 ### Phase 5: Security - FIXED
 
 | # | Issue | Fix Applied |
@@ -307,7 +318,7 @@ After fixes:
 
 ### Summary
 
-**Issues Fixed**: 5 CRITICAL + 7 HIGH + 3 PERFORMANCE + 2 SECURITY = **17 issues**
+**Issues Fixed**: 5 CRITICAL + 7 HIGH + 3 PERF + 2 ARCH + 2 SEC = **19 issues**
 **Risk Level**: Low - All changes are backwards compatible and add safety checks.
 
 ---

@@ -907,6 +907,30 @@ class IBKRLiveTrader:
     # ORDER EXECUTION
     # =========================================================================
 
+    def _wait_for_fill(self, order_id: int, timeout: int = None) -> Tuple[Optional[float], float]:
+        """
+        Wait for an order to be filled.
+
+        Uses ib.sleep to process IB events during wait (avoids race condition).
+
+        Args:
+            order_id: The order ID to monitor
+            timeout: Max seconds to wait (default: IBKR_ORDER_FILL_TIMEOUT)
+
+        Returns:
+            Tuple of (fill_price, commission) if filled, (None, 0.0) if timeout
+        """
+        if timeout is None:
+            timeout = IBKR_ORDER_FILL_TIMEOUT
+
+        for _ in range(timeout):
+            self.connector.ib.sleep(1)  # Process IB events while waiting
+            status = self.order_manager.get_order_status(order_id)
+            if status and status.status == 'Filled':
+                return status.avg_fill_price, status.commission or 0.0
+
+        return None, 0.0
+
     def _enter_position(self, signal: dict) -> Optional[IBPosition]:
         """
         Enter position using bracket order (entry + SL + TP).
@@ -964,17 +988,8 @@ class IBKRLiveTrader:
                 logger.error(f"Order creation failed for {symbol}")
                 return None
 
-            # Wait for fill (use ib.sleep to process IB events during wait)
-            fill_price = None
-            commission = 0.0
-            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                self.connector.ib.sleep(1)  # Process IB events while waiting
-                status = self.order_manager.get_order_status(order_id)
-                if status and status.status == 'Filled':
-                    fill_price = status.avg_fill_price
-                    commission = status.commission or 0.0
-                    break
-
+            # Wait for fill using helper
+            fill_price, commission = self._wait_for_fill(order_id)
             latency_ms = (time.time() - start_time) * 1000
 
             if not fill_price:
@@ -1095,16 +1110,8 @@ class IBKRLiveTrader:
                 logger.error(f"Exit order failed for {symbol}")
                 return False
 
-            # Wait for fill (use ib.sleep to process IB events during wait)
-            fill_price = None
-            commission = 0.0
-            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                self.connector.ib.sleep(1)  # Process IB events while waiting
-                status = self.order_manager.get_order_status(order_id)
-                if status and status.status == 'Filled':
-                    fill_price = status.avg_fill_price
-                    commission = status.commission or 0.0
-                    break
+            # Wait for fill using helper
+            fill_price, commission = self._wait_for_fill(order_id)
 
             if not fill_price:
                 logger.error(f"Exit order not filled for {symbol}")
@@ -1181,7 +1188,7 @@ class IBKRLiveTrader:
         logger.debug(f"Updating trailing stops for {len(self.positions)} positions...")
 
         for symbol, position in list(self.positions.items()):
-            if position.state != 'OPEN':
+            if position.state != PositionState.OPEN.value:
                 continue
 
             current_price, _ = self._get_current_price(symbol)
@@ -1296,7 +1303,7 @@ class IBKRLiveTrader:
                 continue
             if position.partial_exit_done:
                 continue
-            if position.state != 'OPEN':
+            if position.state != PositionState.OPEN.value:
                 continue
 
             current_price, _ = self._get_current_price(symbol)
@@ -1349,21 +1356,15 @@ class IBKRLiveTrader:
                 logger.error(f"Partial exit order failed for {symbol}")
                 return
 
-            # Wait for fill (use ib.sleep to process IB events during wait)
-            fill_price = None
-            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                self.connector.ib.sleep(1)  # Process IB events while waiting
-                status = self.order_manager.get_order_status(order_id)
-                if status and status.status == 'Filled':
-                    fill_price = status.avg_fill_price
-                    break
+            # Wait for fill using helper
+            fill_price, _ = self._wait_for_fill(order_id)
 
             if fill_price:
                 position.partial_exit_done = True
                 position.partial_exit_price = fill_price
                 position.partial_exit_time = datetime.now().isoformat()
                 position.remaining_shares -= shares_to_close
-                position.state = 'PARTIAL'
+                position.state = PositionState.PARTIAL.value
 
                 # Move stop to breakeven
                 position.current_stop = position.entry_price
