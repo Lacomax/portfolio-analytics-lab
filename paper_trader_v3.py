@@ -3028,7 +3028,7 @@ class PaperTraderV3:
                 pos = self._enter_position(self.aggressive, sig)
                 if pos:
                     logger.info(f"[AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
-                    self.telegram.send(f"[V3-AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    # Notification via queue (telegram_daemon picks it up)
                     add_entry_notification('AGGRESSIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'AGG', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3044,7 +3044,6 @@ class PaperTraderV3:
                 pos = self._enter_position(self.conservative, sig)
                 if pos:
                     logger.info(f"[CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
-                    self.telegram.send(f"[V3-CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     add_entry_notification('CONSERVATIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CON', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3075,7 +3074,6 @@ class PaperTraderV3:
                 if pos:
                     sizing_type = "SMART" if is_crypto else "CARVER"
                     logger.info(f"[HYBRID] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} ({sizing_type})")
-                    self.telegram.send(f"[V3-HYBRID] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     add_entry_notification('HYBRID', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'HYBRID', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3092,7 +3090,6 @@ class PaperTraderV3:
                 pos = self._enter_position(self.smart, sig, use_smart_sizing=True)
                 if pos:
                     logger.info(f"[SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (score={score})")
-                    self.telegram.send(f"[V3-SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
                     add_entry_notification('SMART', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'SMART', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3112,7 +3109,6 @@ class PaperTraderV3:
                     trans_state = self._get_regime_transition_state(df)
                     kelly = self._calculate_kelly_fraction(self.carver.trades)
                     logger.info(f"[CARVER] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f}, state={trans_state})")
-                    self.telegram.send(f"[V3-CARVER] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f})")
                     add_entry_notification('CARVER', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CARVER', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3214,7 +3210,6 @@ class PaperTraderV3:
                         logger.info(f"[{tag}] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                         # Save state BEFORE notification so /status shows current data
                         self.save_state()
-                        self.telegram.send(f"[V3-{tag}] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                         add_exit_notification(portfolio.name.upper(), symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                         self._log_decision('EXIT', tag, symbol,
                             reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
@@ -3242,7 +3237,6 @@ class PaperTraderV3:
                     logger.info(f"[HYBRID] EXIT {symbol} - {hybrid_exit} - ${trade.pnl:+.2f} ({emoji})")
                     # Save state BEFORE notification so /status shows current data
                     self.save_state()
-                    self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({hybrid_exit})")
                     add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, hybrid_exit, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'HYBRID', symbol,
                         reason=hybrid_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
@@ -3261,7 +3255,6 @@ class PaperTraderV3:
                     logger.info(f"[HYBRID] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                     # Save state BEFORE notification so /status shows current data
                     self.save_state()
-                    self.telegram.send(f"[V3-HYBRID] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                     add_exit_notification('HYBRID', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'HYBRID', symbol,
                         reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
@@ -3290,7 +3283,6 @@ class PaperTraderV3:
                     logger.info(f"[SMART] EXIT {symbol} - {smart_exit} - ${trade.pnl:+.2f} ({emoji})")
                     # Save state BEFORE notification so /status shows current data
                     self.save_state()
-                    self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({smart_exit})")
                     add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, smart_exit, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
                         reason=smart_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
@@ -3309,7 +3301,6 @@ class PaperTraderV3:
                     logger.info(f"[SMART] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
                     # Save state BEFORE notification so /status shows current data
                     self.save_state()
-                    self.telegram.send(f"[V3-SMART] EXIT {symbol} ${trade.pnl:+.2f} ({exit_reason})")
                     add_exit_notification('SMART', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
                     self._log_decision('EXIT', 'SMART', symbol,
                         reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
