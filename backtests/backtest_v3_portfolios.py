@@ -643,6 +643,18 @@ class V3Backtester:
             avg_win = np.mean([t.pnl for t in wins]) if wins else 0
             avg_loss = np.mean([t.pnl for t in losses]) if losses else 0
 
+            # Sharpe Ratio (annualized)
+            # Calculate daily returns from equity curve
+            sharpe_ratio = 0.0
+            if len(portfolio.equity_curve) > 1:
+                equity_arr = np.array(portfolio.equity_curve)
+                returns = np.diff(equity_arr) / equity_arr[:-1]
+                if len(returns) > 0 and np.std(returns) > 0:
+                    # Assuming 4H bars, ~6 bars per day, ~252 trading days
+                    # Annualization factor for 4H bars: sqrt(6 * 252) = sqrt(1512) ~ 38.9
+                    annualization = np.sqrt(6 * 252)
+                    sharpe_ratio = (np.mean(returns) / np.std(returns)) * annualization
+
             results[portfolio.name] = {
                 'equity': equity,
                 'pnl': total_pnl,
@@ -655,7 +667,8 @@ class V3Backtester:
                 'max_drawdown': max_dd,
                 'avg_win': avg_win,
                 'avg_loss': avg_loss,
-                'commissions': portfolio.total_commissions
+                'commissions': portfolio.total_commissions,
+                'sharpe_ratio': sharpe_ratio
             }
 
         return results
@@ -679,30 +692,32 @@ class V3Backtester:
             print(f"  Win Rate:      {r.get('win_rate', 0):.1f}%")
             print(f"  Profit Factor: {r.get('profit_factor', 0):.2f}")
             print(f"  Max Drawdown:  {r.get('max_drawdown', 0):.2f}%")
+            print(f"  Sharpe Ratio:  {r.get('sharpe_ratio', 0):.2f}")
             print(f"  Avg Win:       ${r.get('avg_win', 0):+.2f}")
             print(f"  Avg Loss:      ${r.get('avg_loss', 0):.2f}")
             print(f"  Commissions:   ${r.get('commissions', 0):.2f}")
 
         # Summary comparison
-        print("\n" + "-" * 70)
+        print("\n" + "-" * 80)
         print("PORTFOLIO COMPARISON")
-        print("-" * 70)
-        print(f"{'Portfolio':<15} {'P&L':>12} {'Win Rate':>10} {'PF':>8} {'MaxDD':>8}")
-        print("-" * 70)
+        print("-" * 80)
+        print(f"{'Portfolio':<15} {'P&L':>12} {'Win Rate':>10} {'PF':>8} {'Sharpe':>8} {'MaxDD':>8}")
+        print("-" * 80)
 
         for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
             r = results.get(name, {})
             pnl = f"${r.get('pnl', 0):+,.0f}"
             wr = f"{r.get('win_rate', 0):.1f}%"
             pf = f"{r.get('profit_factor', 0):.2f}"
+            sr = f"{r.get('sharpe_ratio', 0):.2f}"
             dd = f"{r.get('max_drawdown', 0):.1f}%"
-            print(f"{name:<15} {pnl:>12} {wr:>10} {pf:>8} {dd:>8}")
+            print(f"{name:<15} {pnl:>12} {wr:>10} {pf:>8} {sr:>8} {dd:>8}")
 
         # Winner
         best = max(results.items(), key=lambda x: x[1].get('pnl', 0))
-        print("-" * 70)
+        print("-" * 80)
         print(f"LEADER: {best[0]} with ${best[1].get('pnl', 0):+,.2f}")
-        print("=" * 70)
+        print("=" * 80)
 
 
 # =============================================================================
