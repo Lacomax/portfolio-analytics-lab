@@ -180,6 +180,22 @@ def add_exit_notification(
     })
 
 
+def add_partial_exit_notification(
+    portfolio: str,
+    symbol: str,
+    pnl_pct: float,
+    shares_closed_pct: float = 50.0
+) -> bool:
+    """Helper to add a partial exit notification (A1 feature - 50% profit taking)."""
+    return add_notification({
+        'type': 'PARTIAL_EXIT',
+        'portfolio': portfolio.upper(),
+        'symbol': symbol,
+        'pnl_pct': pnl_pct,
+        'shares_closed_pct': shares_closed_pct,
+    })
+
+
 def add_cooling_notification(
     portfolio: str,
     consecutive_losses: int,
@@ -199,6 +215,20 @@ def add_cooling_expired_notification(portfolio: str) -> bool:
     return add_notification({
         'type': 'COOLING_EXPIRED',
         'portfolio': portfolio.upper(),
+    })
+
+
+def add_manual_close_notification(
+    portfolio: str,
+    symbol: str,
+    pnl: float
+) -> bool:
+    """Helper to add a manual close notification (via Telegram /close command)."""
+    return add_notification({
+        'type': 'MANUAL_CLOSE',
+        'portfolio': portfolio.upper(),
+        'symbol': symbol,
+        'pnl': pnl,
     })
 
 
@@ -310,6 +340,22 @@ def format_notification_message(notif: Dict) -> str:
         return (
             f"<b>COOLING EXPIRED</b> | {portfolio}\n"
             f"Puede operar de nuevo"
+        )
+
+    elif notif_type == 'PARTIAL_EXIT':
+        pnl_pct = notif.get('pnl_pct', 0)
+        shares_pct = notif.get('shares_closed_pct', 50)
+        return (
+            f"<b>PARTIAL EXIT</b> | {portfolio}\n"
+            f"<b>{symbol}</b> +{pnl_pct:.1f}%\n"
+            f"{shares_pct:.0f}% cerrado, stop a breakeven"
+        )
+
+    elif notif_type == 'MANUAL_CLOSE':
+        pnl = notif.get('pnl', 0)
+        return (
+            f"<b>MANUAL CLOSE</b> | {portfolio}\n"
+            f"<b>{symbol}</b> ${pnl:+.2f}"
         )
 
     else:

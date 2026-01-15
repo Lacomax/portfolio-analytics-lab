@@ -118,6 +118,9 @@ BREAKEVEN_PCT = _exit_cfg.get('breakeven_pct', 0.75) / 100  # Convert to decimal
 _smart_cfg = _cfg._raw.get('smart', {})
 PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 0.015)  # 1.5%
 
+# Ensure logs directory exists before setting up FileHandler
+Path('logs').mkdir(exist_ok=True)
+
 # Setup logging
 logging.basicConfig(
     level=logging.INFO,
@@ -249,6 +252,7 @@ class IBLiveState:
     last_trailing_update: str = ""
     total_trades: int = 0
     winning_trades: int = 0
+    last_trading_day: str = ""  # For daily P&L reset
 
     # Circuit breaker state
     consecutive_losses: int = 0
@@ -457,7 +461,8 @@ class IBKRLiveTrader:
         # Collect metrics from trades with V3 comparison data
         slippages = []
         for trade in self.trades:
-            if trade.v3_entry_price:
+            # Guard against division by zero
+            if trade.v3_entry_price and trade.v3_entry_price > 0:
                 # Entry slippage: (IB price - V3 price) / V3 price
                 entry_slip = (trade.entry_price - trade.v3_entry_price) / trade.v3_entry_price * 100
                 slippages.append(entry_slip)
@@ -573,6 +578,11 @@ class IBKRLiveTrader:
 
         ib = self.connector.ib
         parsed = self._parse_symbol(symbol)
+        contract = None
+        ticker = None
+
+        def is_valid(val):
+            return val is not None and not math.isnan(val) and val > 0
 
         try:
             contract = self.connector.create_contract(
@@ -580,48 +590,58 @@ class IBKRLiveTrader:
                 parsed['exchange'], parsed['currency']
             )
 
-            def is_valid(val):
-                return val is not None and not math.isnan(val) and val > 0
-
             # Try real-time first
             ib.reqMarketDataType(1)
             ticker = ib.reqMktData(contract, '', False, False)
-            ib.sleep(2)
+            try:
+                ib.sleep(2)
 
-            price = None
-            if is_valid(ticker.last):
-                price = ticker.last
-            elif is_valid(ticker.close):
-                price = ticker.close
-            elif is_valid(ticker.bid) and is_valid(ticker.ask):
-                price = (ticker.bid + ticker.ask) / 2
+                price = None
+                if is_valid(ticker.last):
+                    price = ticker.last
+                elif is_valid(ticker.close):
+                    price = ticker.close
+                elif is_valid(ticker.bid) and is_valid(ticker.ask):
+                    price = (ticker.bid + ticker.ask) / 2
 
-            ib.cancelMktData(contract)
-
-            if price:
-                return price, 'IB_REALTIME'
+                if price:
+                    return price, 'IB_REALTIME'
+            finally:
+                # Always cancel market data to prevent leaks
+                if contract:
+                    ib.cancelMktData(contract)
 
             # Try delayed
             ib.reqMarketDataType(3)
             ticker = ib.reqMktData(contract, '', False, False)
-            ib.sleep(3)
+            try:
+                ib.sleep(3)
 
-            if is_valid(ticker.last):
-                price = ticker.last
-            elif is_valid(ticker.close):
-                price = ticker.close
-            elif is_valid(ticker.bid) and is_valid(ticker.ask):
-                price = (ticker.bid + ticker.ask) / 2
+                price = None
+                if is_valid(ticker.last):
+                    price = ticker.last
+                elif is_valid(ticker.close):
+                    price = ticker.close
+                elif is_valid(ticker.bid) and is_valid(ticker.ask):
+                    price = (ticker.bid + ticker.ask) / 2
 
-            ib.cancelMktData(contract)
-
-            if price:
-                return price, 'IB_DELAYED'
+                if price:
+                    return price, 'IB_DELAYED'
+            finally:
+                # Always cancel market data to prevent leaks
+                if contract:
+                    ib.cancelMktData(contract)
 
             return None, 'ERROR'
 
         except Exception as e:
             logger.error(f"Error getting price for {symbol}: {e}")
+            # Final cleanup attempt in case of exception
+            if contract:
+                try:
+                    ib.cancelMktData(contract)
+                except Exception:
+                    pass
             return None, 'ERROR'
 
     def _get_historical_data(self, symbol: str, duration: str = '60 D', bar_size: str = '1 day') -> Optional[Any]:
@@ -1205,6 +1225,18 @@ class IBKRLiveTrader:
             return False
 
         try:
+            # Check if order is still active before modifying
+            status = self.order_manager.get_order_status(position.sl_order_id)
+            if not status:
+                logger.warning(f"SL order {position.sl_order_id} not found for {position.symbol}")
+                return False
+
+            # Only modify if order is still active (not filled/cancelled)
+            active_statuses = {'PreSubmitted', 'Submitted', 'PendingSubmit'}
+            if status.status not in active_statuses:
+                logger.warning(f"SL order {position.sl_order_id} is {status.status}, cannot modify")
+                return False
+
             # Use modify_order to change stop price
             success = self.order_manager.modify_order(
                 position.sl_order_id,
@@ -1393,6 +1425,16 @@ class IBKRLiveTrader:
             return
 
         try:
+            # Check account ID mismatch (could indicate wrong account)
+            current_account = self.connector.account_id
+            if self.state.account_id and self.state.account_id != current_account:
+                logger.warning("=" * 60)
+                logger.warning("ACCOUNT ID MISMATCH!")
+                logger.warning(f"  State file account: {self.state.account_id}")
+                logger.warning(f"  Current account:    {current_account}")
+                logger.warning("  This may indicate connecting to a different account!")
+                logger.warning("=" * 60)
+
             ib_positions = self.connector.get_positions()
             ib_symbols = {}
 
@@ -1544,12 +1586,31 @@ class IBKRLiveTrader:
     # CIRCUIT BREAKERS
     # =========================================================================
 
+    def _check_new_trading_day(self):
+        """
+        Check if it's a new trading day and reset daily P&L.
+
+        This prevents daily_pnl from accumulating indefinitely across days.
+        """
+        today = datetime.now().strftime('%Y-%m-%d')
+        if self.state.last_trading_day != today:
+            if self.state.last_trading_day:  # Not first run
+                logger.info(f"New trading day: {today}")
+                logger.info(f"  Previous day P&L: ${self.state.daily_pnl:+.2f}")
+            self.state.daily_pnl = 0.0
+            self.state.daily_loss_triggered = False
+            self.state.last_trading_day = today
+            self._save_state()
+
     def _check_circuit_breakers(self) -> bool:
         """
         Check if trading should be halted.
 
         Returns True if OK to trade, False if halted.
         """
+        # Check for new trading day first
+        self._check_new_trading_day()
+
         # Kill switch
         if STOP_TRADING_FILE.exists():
             logger.info("Kill switch active")

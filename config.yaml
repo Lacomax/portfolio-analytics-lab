@@ -91,6 +91,13 @@ exit:
     stock: 1.5              # ATR multiplier for stocks
     crypto: 2.0             # ATR multiplier for crypto
     leveraged: 2.5          # ATR multiplier for leveraged ETFs
+    # Tiered trailing - tightens as profit grows (protects gains)
+    tiered:
+      enabled: true
+      tier1_profit_pct: 1.5   # At +1.5% profit, use tier1 multiplier
+      tier1_multiplier: 1.0   # Tighter: 1.0x ATR instead of 1.5x
+      tier2_profit_pct: 3.0   # At +3% profit, use tier2 multiplier
+      tier2_multiplier: 0.75  # Even tighter: 0.75x ATR to protect gains
 
 # =============================================================================
 # SECTOR LIMITS (CONSERVATIVE portfolio only)
@@ -261,21 +268,27 @@ constants:
 # COMMISSION STRUCTURE
 # =============================================================================
 commissions:
+  # Based on actual IBKR Pro executions (2026-01-15)
+  # Finding: IB real costs ~0.005% for US stocks ($1 min on ~$20k)
+  # Spread/slippage essentially 0 for liquid stocks (AAPL, MSFT, GOOGL)
   crypto:
-    rate_pct: 0.0014        # 0.14% flat
+    rate_pct: 0.0014        # 0.14% flat (Coinbase Pro tier)
     min_usd: 0.50           # Minimum $0.50
   stocks:
-    per_share: 0.005        # $0.005 per share
-    min_usd: 1.00           # Minimum $1.00
+    per_share: 0.005        # $0.005 per share (IBKR Pro)
+    min_usd: 1.00           # Minimum $1.00 (confirmed via IB)
     max_pct: 0.01           # Maximum 1% of value
-    spread_pct: 0.0002      # 0.02% spread
-    slippage_pct: 0.0002    # 0.02% slippage
+    # Realistic spread: ~$0.01 on liquid stocks = ~0.01%
+    spread_pct: 0.0001      # 0.01% realistic (was 0.02%)
+    # Realistic slippage: market orders in liquid stocks ~0
+    slippage_pct: 0.0001    # 0.01% realistic (was 0.02%)
   leveraged_etfs:
     per_share: 0.005
     min_usd: 1.00
     max_pct: 0.01
-    spread_pct: 0.0004      # 0.04% spread (wider)
-    slippage_pct: 0.0003    # 0.03% slippage
+    # Leveraged ETFs: slightly wider but still liquid
+    spread_pct: 0.0002      # 0.02% (was 0.04%)
+    slippage_pct: 0.0002    # 0.02% (was 0.03%)
 
 # =============================================================================
 # TECHNICAL INDICATORS SETTINGS
@@ -582,7 +595,7 @@ api:
   # Simulation defaults (should match paper_trader_v3 for consistency)
   simulation_initial_capital: 10000
   simulation_commission_pct: 0.0014   # Match crypto commission (0.14%)
-  simulation_slippage_pct: 0.0002     # Match stock slippage
+  simulation_slippage_pct: 0.0002     # Realistic (spread + slippage combined)
 
 # =============================================================================
 # BACKTEST ENGINE SETTINGS
@@ -594,10 +607,10 @@ backtest:
   stop_loss_pct: 0.08             # Default stop loss (8%)
   take_profit_pct: 0.15           # Default take profit (15%)
   max_bars_held: 50               # Time-based exit after N bars
-  # Commission structure - should match paper_trader_v3
+  # Commission structure - realistic estimates based on IBKR data
   use_percentage_commission: true # Use % instead of flat fee
   commission_pct: 0.0014          # 0.14% (crypto rate as default)
-  slippage_pct: 0.0002            # 0.02%
+  slippage_pct: 0.0002            # 0.02% realistic (spread + slippage combined)
   pyramiding: 1                   # Max entries per symbol
 
 # =============================================================================

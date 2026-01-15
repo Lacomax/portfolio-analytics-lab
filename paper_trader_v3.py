@@ -60,7 +60,10 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
-from src.utils.notification_queue import add_entry_notification, add_exit_notification, add_cooling_notification, add_cooling_expired_notification
+from src.utils.notification_queue import (
+    add_entry_notification, add_exit_notification, add_cooling_notification,
+    add_cooling_expired_notification, add_partial_exit_notification, add_manual_close_notification
+)
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 from src.risk.circuit_breaker import CircuitBreakerManager, BreakerTrip
 
@@ -2788,7 +2791,7 @@ class PaperTraderV3:
                         position.stop_loss = position.entry_price
                         position.trailing_stop = position.entry_price
                         position.at_breakeven = True
-                        self.telegram.send(f"[V3-SMART] PARTIAL EXIT {symbol} +{pnl_pct:.1f}% - 50% closed, stop at breakeven")
+                        add_partial_exit_notification('SMART', symbol, pnl_pct)
                         self._log_decision('PARTIAL_EXIT', 'SMART', symbol,
                             pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             shares_closed=shares_to_close, shares_remaining=position.shares)
@@ -2836,7 +2839,7 @@ class PaperTraderV3:
                         position.stop_loss = position.entry_price
                         position.trailing_stop = position.entry_price
                         position.at_breakeven = True
-                        self.telegram.send(f"[V3-HYBRID] PARTIAL EXIT {symbol} +{pnl_pct:.1f}% - 50% closed, stop at breakeven")
+                        add_partial_exit_notification('HYBRID', symbol, pnl_pct)
                         self._log_decision('PARTIAL_EXIT', 'HYBRID', symbol,
                             pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             shares_closed=shares_to_close, shares_remaining=position.shares)
@@ -3170,7 +3173,7 @@ class PaperTraderV3:
                                 tag = self._get_portfolio_tag(portfolio)
                                 emoji = "WIN" if trade.pnl > 0 else "LOSS"
                                 logger.info(f"[{tag}] MANUAL CLOSE {symbol} - ${trade.pnl:+.2f} ({emoji})")
-                                self.telegram.send(f"[V3-{tag}] MANUAL CLOSE {symbol} ${trade.pnl:+.2f}")
+                                add_manual_close_notification(tag, symbol, trade.pnl)
                                 self._log_decision('EXIT', tag, symbol,
                                     reason="MANUAL_TELEGRAM", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                                     entry_price=trade.entry_price, exit_price=trade.exit_price)
