@@ -26,8 +26,8 @@ ib-async>=1.0.2
 # Alpaca Markets (alternative broker)
 alpaca-py>=0.10.0
 
-# Telegram notifications
-python-telegram-bot[async]>=20.7
+# Telegram notifications (job-queue includes async + APScheduler for scheduled jobs)
+python-telegram-bot[job-queue]>=20.7
 
 # Async & HTTP
 aiohttp>=3.8.5
