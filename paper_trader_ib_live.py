@@ -959,7 +959,7 @@ class IBKRLiveTrader:
                 current_stop=signal['stop_loss'],
                 target=signal['target'],
                 highest_price=fill_price if direction == 'long' else 0,
-                lowest_price=fill_price if direction == 'short' else float('inf'),
+                lowest_price=fill_price if direction == 'short' else 999999999.0,
                 signal_quality=signal['quality'],
                 signal_score=signal['score'],
                 price_source=signal['price_source'],
@@ -1361,6 +1361,84 @@ class IBKRLiveTrader:
         except Exception as e:
             logger.warning(f"Could not load state: {e}")
 
+    def _reconcile_ib_positions(self):
+        """
+        Reconcile state positions with actual IB positions.
+
+        This ensures we don't enter duplicate positions after restart.
+        - If state has position but IB doesn't → remove from state
+        - If IB has position but state doesn't → add to state
+        """
+        if self.dry_run or not self.connector:
+            return
+
+        try:
+            ib_positions = self.connector.get_positions()
+            ib_symbols = {}
+
+            for pos in ib_positions:
+                symbol = pos.get('symbol', '')
+                position = pos.get('position', 0)
+                avg_cost = pos.get('avg_cost', 0)
+                if position != 0:
+                    ib_symbols[symbol] = {
+                        'position': position,
+                        'avg_cost': avg_cost
+                    }
+
+            logger.info(f"Reconciling: State has {len(self.positions)} positions, IB has {len(ib_symbols)}")
+
+            # Check state positions that don't exist in IB
+            for symbol in list(self.positions.keys()):
+                if symbol not in ib_symbols:
+                    logger.warning(f"  State has {symbol} but IB doesn't - removing from state")
+                    del self.positions[symbol]
+
+            # Check IB positions that don't exist in state
+            for symbol, ib_data in ib_symbols.items():
+                if symbol not in self.positions:
+                    # Create a minimal position record for tracking
+                    direction = 'long' if ib_data['position'] > 0 else 'short'
+                    shares = abs(int(ib_data['position']))
+                    entry_price = ib_data['avg_cost']
+
+                    logger.warning(f"  IB has {symbol} {direction.upper()} {shares} shares - adding to state")
+
+                    # Create position with conservative defaults
+                    from datetime import datetime
+                    position = IBPosition(
+                        symbol=symbol,
+                        direction=direction,
+                        entry_price=entry_price,
+                        shares=shares,
+                        atr=entry_price * 0.02,  # Estimate 2% ATR
+                        parent_order_id=None,
+                        sl_order_id=None,
+                        tp_order_id=None,
+                        state='OPEN',
+                        entry_time=datetime.now(),
+                        initial_stop=entry_price * (0.95 if direction == 'long' else 1.05),
+                        current_stop=entry_price * (0.95 if direction == 'long' else 1.05),
+                        target=entry_price * (1.10 if direction == 'long' else 0.90),
+                        highest_price=entry_price if direction == 'long' else 0,
+                        lowest_price=entry_price if direction == 'short' else 999999999.0,
+                        at_breakeven=False,
+                        partial_exit_done=False,
+                        remaining_shares=shares,
+                        signal_quality='UNKNOWN',
+                        signal_score=0,
+                        price_source='IB_RECONCILE'
+                    )
+                    self.positions[symbol] = position
+
+            self._save_state()
+            logger.info(f"Reconciliation complete: {len(self.positions)} positions tracked")
+
+        except Exception as e:
+            logger.error(f"Error reconciling positions: {e}")
+            import traceback
+            traceback.print_exc()
+
     def _save_state(self):
         """Save state to file with atomic writes."""
         try:
@@ -1383,7 +1461,19 @@ class IBKRLiveTrader:
 
                 temp_file = IB_LIVE_STATE_FILE.with_suffix('.json.tmp')
                 with open(temp_file, 'w', encoding='utf-8') as f:
-                    json.dump(asdict(self.state), f, indent=2)
+                    # Custom JSON encoder for datetime and special floats
+                    def default_encoder(obj):
+                        if isinstance(obj, datetime):
+                            return obj.isoformat()
+                        if isinstance(obj, float):
+                            if obj == float('inf'):
+                                return 999999999.0
+                            if obj == float('-inf'):
+                                return -999999999.0
+                        if hasattr(obj, '__dict__'):
+                            return obj.__dict__
+                        return str(obj)
+                    json.dump(asdict(self.state), f, indent=2, default=default_encoder)
 
                 temp_file.replace(IB_LIVE_STATE_FILE)
 
@@ -1494,6 +1584,9 @@ class IBKRLiveTrader:
 
         # Load state
         self._load_state()
+
+        # Reconcile with actual IB positions
+        self._reconcile_ib_positions()
 
         # Load watchlist
         self.watchlist = self._load_watchlist()

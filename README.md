@@ -1,7 +1,6 @@
 # Trading Bot v3.0.0
 
-Autonomous trading bot with Claude AI integration via MCP (Model Context Protocol).
-**Paper Trading V3**: 5-portfolio comparison system with IBKR + Yahoo hybrid data.
+Paper trading bot with 5-portfolio comparison system and IBKR + Yahoo hybrid data.
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -11,7 +10,6 @@ Autonomous trading bot with Claude AI integration via MCP (Model Context Protoco
 ## Features
 
 - **V3 Multi-Portfolio System** - 5 portfolios with different strategies (AGG/CON/HYBRID/SMART/CARVER)
-- **Claude Opus 4.5 Integration** via MCP with 12+ trading tools
 - **HybridFetcher** - IBKR real-time primary + Yahoo fallback
 - **7 Strategy Ensemble** (SuperTrend, MACD Triple, Ichimoku, ADX, RSI-Bollinger, Linda Raschke, Gap)
 - **Telegram Bot** for mobile monitoring (/status, /positions, /signals, /regime)
@@ -119,7 +117,7 @@ data_source:
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                     USER INTERFACES                          │
-│   CLI Tools  │  Paper Trader V3  │  Telegram  │  MCP        │
+│      CLI Tools   │   Paper Trader V3   │   Telegram         │
 └──────────────────────────┬──────────────────────────────────┘
                            │
 ┌──────────────────────────▼──────────────────────────────────┐
@@ -225,7 +223,7 @@ pytest tests/ --cov=src --cov-report=html
 | Document | Description |
 |----------|-------------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, data flow, modules |
-| [CLAUDE.md](CLAUDE.md) | Complete guidelines, trading rules, MCP tools |
+| [CLAUDE.md](CLAUDE.md) | Complete guidelines, trading rules, config reference |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | Version history |
 | [docs/TODO_EXHAUSTIVO_STATUS.md](docs/TODO_EXHAUSTIVO_STATUS.md) | Implementation status |
 

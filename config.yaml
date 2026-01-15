@@ -601,18 +601,6 @@ backtest:
   pyramiding: 1                   # Max entries per symbol
 
 # =============================================================================
-# AUTONOMOUS TRADER SETTINGS
-# =============================================================================
-autonomous_trader:
-  target_pct: 0.12                # Default profit target (12%)
-  stop_loss_pct: 0.08             # Default stop loss (8%)
-  max_position_pct: 0.20          # Max 20% per position
-  max_positions: 5                # Max concurrent positions
-  check_interval_seconds: 300     # Scan interval (5 minutes)
-  initial_capital: 10000          # Default starting capital
-  max_daily_loss_pct: 0.03        # Daily loss circuit breaker (3%)
-
-# =============================================================================
 # ALLOCATOR SETTINGS (Multi-Strategy)
 # =============================================================================
 allocator:

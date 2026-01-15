@@ -2,7 +2,7 @@
 
 ## Overview
 
-Python trading bot with autonomous Claude AI integration via MCP (Model Context Protocol).
+Python paper trading bot with 5-portfolio comparison system.
 **Paper Trading V3**: 5-portfolio comparison system (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER).
 
 **Version:** 3.0.0
@@ -38,8 +38,8 @@ All portfolios share:
 ┌─────────────────────────────────────────────────────────────────────┐
 │                         USER INTERFACES                              │
 ├──────────────┬──────────────┬──────────────┬──────────────┬─────────┤
-│   CLI Tools  │ Paper Trader │   Telegram   │     MCP      │ Watchdog│
-│  (cli/*.py)  │    V3        │   (daemon)   │   (Claude)   │ (auto)  │
+│   CLI Tools  │ Paper Trader │   Telegram   │   IB Live    │ Watchdog│
+│  (cli/*.py)  │    V3        │   (daemon)   │   Trader     │ (auto)  │
 └──────┬───────┴──────┬───────┴──────┬───────┴──────┬───────┴────┬────┘
        │              │              │              │            │
        ▼              ▼              ▼              ▼            ▼

@@ -1130,6 +1130,10 @@ class PaperTraderV3:
                 er_ok = efficiency_ratio >= MIN_EFFICIENCY_RATIO
 
                 # Check entry criteria with ALL filters (explicit bool() to avoid numpy bool issues)
+                # SMART filters (calculated first, needed for HYBRID crypto)
+                vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
+                mom_ok = momentum_ok is True  # Must be explicitly True
+
                 # AGG: EXCELLENT only + score > 35 + common filters
                 agg_ok = bool(
                     quality == 'EXCELLENT' and
@@ -1142,21 +1146,23 @@ class PaperTraderV3:
                     abs(score) > CONSERVATIVE_MIN_SCORE and
                     rr_ok and er_ok and regime_ok
                 )
-                # HYBRID: EXCELLENT/GOOD + score > 40 + common filters
-                hybrid_ok = bool(
-                    quality in ['EXCELLENT', 'GOOD'] and
-                    abs(score) > HYBRID_MIN_SCORE and
-                    rr_ok and er_ok and regime_ok
-                )
                 # SMART: + momentum + volume filters
-                vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
-                mom_ok = momentum_ok is True  # Must be explicitly True
                 smart_ok = bool(
                     quality in ['EXCELLENT', 'GOOD'] and
                     abs(score) > SMART_MIN_SCORE and
                     rr_ok and er_ok and regime_ok and
                     mom_ok and vol_ok
                 )
+                # HYBRID: CARVER for stocks, SMART for crypto
+                # Crypto must pass SMART criteria (includes momentum + volume)
+                if is_crypto:
+                    hybrid_ok = smart_ok
+                else:
+                    hybrid_ok = bool(
+                        quality in ['EXCELLENT', 'GOOD'] and
+                        abs(score) > HYBRID_MIN_SCORE and
+                        rr_ok and er_ok and regime_ok
+                    )
                 # CARVER: same as CON
                 carver_ok = bool(
                     quality in ['EXCELLENT', 'GOOD'] and

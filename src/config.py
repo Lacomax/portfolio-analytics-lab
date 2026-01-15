@@ -368,7 +368,7 @@ class Config:
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
             # Advanced modules configuration
-            "analytics", "api", "backtest", "autonomous_trader",
+            "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",
             "breadth", "alerts"
         }

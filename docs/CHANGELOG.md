@@ -83,7 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **5 Portfolios**: AGG/CON/CRAZY/SMART/CARVER (was 4)
 - **Signal Flags**: Now A/C/Z/S/K (added K for CARVER)
-- **MCP Server**: All tools now show all 5 portfolios
 - **Daemon Watchdog**: Description shows all 5 portfolios
 - **Logging**: Noisy cycle logs changed from INFO to DEBUG
 
@@ -152,30 +151,6 @@ This major release adds autonomous trading capabilities inspired by the successf
 - Success rate tracking by symbol and strategy
 - Session management and outcome tracking
 
-#### MCP Server with 6 Trading Tools
-- **New**: `src/mcp_server/server.py` - TradingMCPServer class
-- `wait_and_check_time(seconds)` - Token efficiency between checks
-- `get_market_snapshot(symbols)` - Compact market data with signals
-- `find_similar_historical_setups(conditions, reasoning)` - Memory queries
-- `execute_trade(symbol, action, quantity, reasoning)` - Trading with risk checks
-- `get_portfolio_status()` - Portfolio summary
-- `save_decision_to_memory(trade_data)` - Decision logging
-
-#### Autonomous Trading Engine
-- **New**: `src/autonomous_trader.py` - AutonomousTrader class
-- Integration with Anthropic Claude API (Opus 4.5)
-- Conversation loop with tool execution
-- Circuit breakers and risk management
-- Session summary generation
-- Predefined strategies: Mean Reversion, Momentum, Scalping
-
-#### Configuration & Templates
-- **New**: `config/trading_config.yaml` - Autonomous trading parameters
-- **New**: `prompts/autonomous_trading.md` - Agent prompt template
-- Risk management configuration
-- Memory system settings
-- Model selection (Opus 4.5 primary)
-
 #### Documentation
 - **New**: `CLAUDE.md` - Claude Code guidelines for this project
 - **New**: `CHANGELOG.md` - This changelog
@@ -184,25 +159,8 @@ This major release adds autonomous trading capabilities inspired by the successf
 
 #### Testing
 - **New**: `tests/test_memory_manager.py` - 15+ tests for memory system
-- **New**: `tests/test_mcp_server.py` - Tests for all 6 MCP tools
-- **New**: `tests/test_autonomous_trader.py` - Integration tests
 
 ### Technical Details
-
-#### Memory System Architecture
-- SQLite database with 3 main tables:
-  - `trade_memory` - Trade decisions with embeddings
-  - `market_conditions_log` - Historical snapshots
-  - `trading_sessions` - Session tracking
-- 16-dimensional embedding vectors (8 market + 8 text features)
-- Cosine similarity for setup matching
-- Configurable similarity threshold (default 0.7)
-
-#### MCP Tools Design
-- All tools return compact JSON for token efficiency
-- Pre-flight risk checks on every trade
-- Automatic memory logging
-- Market status detection (OPEN, PRE_MARKET, POST_MARKET, etc.)
 
 #### Risk Management
 - Max 20% portfolio per position
