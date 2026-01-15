@@ -910,11 +910,11 @@ class IBKRLiveTrader:
                 logger.error(f"Order creation failed for {symbol}")
                 return None
 
-            # Wait for fill
+            # Wait for fill (use ib.sleep to process IB events during wait)
             fill_price = None
             commission = 0.0
             for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                time.sleep(1)
+                self.connector.ib.sleep(1)  # Process IB events while waiting
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
                     fill_price = status.avg_fill_price
@@ -1043,11 +1043,11 @@ class IBKRLiveTrader:
                 logger.error(f"Exit order failed for {symbol}")
                 return False
 
-            # Wait for fill
+            # Wait for fill (use ib.sleep to process IB events during wait)
             fill_price = None
             commission = 0.0
             for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                time.sleep(1)
+                self.connector.ib.sleep(1)  # Process IB events while waiting
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
                     fill_price = status.avg_fill_price
@@ -1066,7 +1066,8 @@ class IBKRLiveTrader:
 
             total_commission = position.entry_commission + commission
             net_pnl = gross_pnl - total_commission
-            pnl_pct = (net_pnl / (position.entry_price * position.shares)) * 100
+            # Use shares_to_close for accurate P&L% of the portion being closed
+            pnl_pct = (net_pnl / (position.entry_price * shares_to_close)) * 100
 
             # Create trade record
             trade = CompletedTrade(
@@ -1284,10 +1285,10 @@ class IBKRLiveTrader:
                 logger.error(f"Partial exit order failed for {symbol}")
                 return
 
-            # Wait for fill
+            # Wait for fill (use ib.sleep to process IB events during wait)
             fill_price = None
             for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                time.sleep(1)
+                self.connector.ib.sleep(1)  # Process IB events while waiting
                 status = self.order_manager.get_order_status(order_id)
                 if status and status.status == 'Filled':
                     fill_price = status.avg_fill_price
@@ -1303,7 +1304,26 @@ class IBKRLiveTrader:
                 # Move stop to breakeven
                 position.current_stop = position.entry_price
                 position.at_breakeven = True
-                self._modify_stop_order(position, position.entry_price)
+
+                # Update SL order for remaining shares (cancel and recreate)
+                if position.sl_order_id:
+                    # Cancel old SL
+                    self.order_manager.cancel_order(position.sl_order_id)
+                    logger.info(f"  Cancelled old SL order {position.sl_order_id}")
+
+                    # Create new SL for remaining shares at breakeven
+                    sl_action = 'SELL' if position.direction == 'long' else 'BUY'
+                    sl_request = OrderRequest(
+                        contract=contract,
+                        action=sl_action,
+                        quantity=int(position.remaining_shares),
+                        order_type=OrderType.STOP,
+                        stop_price=position.entry_price  # Breakeven
+                    )
+                    new_sl_id = self.order_manager.create_order(sl_request)
+                    if new_sl_id:
+                        position.sl_order_id = new_sl_id
+                        logger.info(f"  New SL order {new_sl_id} for {position.remaining_shares} shares @ breakeven")
 
                 # Update TP order for remaining shares
                 if position.tp_order_id:
@@ -1412,11 +1432,11 @@ class IBKRLiveTrader:
                         entry_price=entry_price,
                         shares=shares,
                         atr=entry_price * 0.02,  # Estimate 2% ATR
-                        parent_order_id=None,
-                        sl_order_id=None,
-                        tp_order_id=None,
+                        parent_order_id=0,  # Use 0 instead of None for int field
+                        sl_order_id=0,
+                        tp_order_id=0,
                         state='OPEN',
-                        entry_time=datetime.now(),
+                        entry_time=datetime.now().isoformat(),  # Use ISO string
                         initial_stop=entry_price * (0.95 if direction == 'long' else 1.05),
                         current_stop=entry_price * (0.95 if direction == 'long' else 1.05),
                         target=entry_price * (1.10 if direction == 'long' else 0.90),
