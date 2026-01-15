@@ -156,7 +156,34 @@ CARVER requires minimum 20 trades before using Kelly sizing (uses 2% default bef
 1. **Initial**: Stop at 2x ATR, target at 3x ATR
 2. **Breakeven**: At +0.75% profit, stop moves to entry + fees
 3. **Trailing**: After breakeven, stop follows price at 1.5-2.5x ATR
-4. **Exit**: Whichever hits first - trailing stop or target
+4. **Tiered Trailing**: Tightens as profit grows (see below)
+5. **Exit**: Whichever hits first - trailing stop or target
+
+### Tiered Trailing Stop (Profit Protection)
+
+As profit increases, the trailing stop tightens to protect gains:
+
+| Profit Level | ATR Multiplier | Effect |
+|--------------|----------------|--------|
+| < 1.5% | Base (1.5x stock, 2.0x crypto) | Normal trailing |
+| 1.5% - 3% | **1.0x ATR** | Tighter stop, protects gains |
+| > 3% | **0.75x ATR** | Tightest, locks in most profit |
+
+**Example** (stock at $100, ATR=$2):
+- At +1% profit: trail at $97 (1.5x ATR = $3)
+- At +2% profit: trail at $98 (1.0x ATR = $2) ← tightens
+- At +4% profit: trail at $98.50 (0.75x ATR = $1.50) ← tightest
+
+Config in `config.yaml`:
+```yaml
+trailing_stop:
+  tiered:
+    enabled: true
+    tier1_profit_pct: 1.5   # At +1.5%, use tier1
+    tier1_multiplier: 1.0   # 1.0x ATR
+    tier2_profit_pct: 3.0   # At +3%, use tier2
+    tier2_multiplier: 0.75  # 0.75x ATR
+```
 
 ### Commission Structure (Realistic)
 | Asset Type | Commission | Example ($2000) |
@@ -875,6 +902,13 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-15**: **V3 Code Review - 18 fixes applied** - Comprehensive code review by 3 Opus 4.5 agents found 120 issues. Key fixes: (1) Race condition in position entry - atomic operation with full rollback, (2) Class-level correlation cache - moved to instance with thread lock, (3) Shares/price validation - added `shares <= 0` and NaN/inf checks, (4) VIX caching - cycle-level cache prevents multiple fetches, (5) DataFrame caching - stored in signal dict (`_df`) to avoid re-fetches, (6) Rate limiting - correlation now uses HybridFetcher, (7) Type hints - added to 8+ key functions. Full report: `docs/v3_code_review_complete.md`.
+- **2026-01-15**: **Tiered Trailing Stop** - New feature that tightens trailing stops as profit grows. At +1.5% profit uses 1.0x ATR (vs base 1.5x), at +3%+ profit uses 0.75x ATR. Protects gains without exiting prematurely. Config: `exit.trailing_stop.tiered`. Applies to ALL portfolios.
+- **2026-01-15**: **IB Live position reconciliation** - Added `_reconcile_ib_positions()` that syncs state file with actual IB positions on startup. Prevents duplicate entries after restart. Reconciliation: (1) removes state positions not in IB, (2) adds IB positions not in state with conservative defaults. Called after `_load_state()` in `run()`.
+- **2026-01-15**: **IB Live virtual equity fix** - IB Live now uses `IBKR_INITIAL_EQUITY = 10000` (from config) for position sizing instead of actual IB account value (~$1M). Position sizes now match V3 HYBRID (~$2,000 per position at 20% max). Fixed duplicate position bug caused by not persisting state correctly.
+- **2026-01-15**: **IB Live state serialization fix** - Fixed `datetime` and `float('inf')` JSON serialization errors in `_save_state()`. Custom encoder converts datetime to ISO string and infinity to 999999999.0. State file now saves correctly to `data/paper_trading_ib_live.json`.
+- **2026-01-15**: **IB Live price rounding** - Added `round(price, 2)` for stop_loss, target, and trailing stop prices. Fixes IB Error 110 "price does not conform to minimum price variation" for prices like $320.2814285.
+- **2026-01-15**: **IB Live signal attribute fix** - Changed `signal.quality` to `signal.entry_quality` (lines 726, 732, 772). TradingSignal uses `entry_quality` not `quality`.
 - **2026-01-15**: **V3 Telegram notifications fix** - Added `load_dotenv()` to `paper_trader_v3.py` (lines 42-46). Previously ENTRY/EXIT notifications weren't sent because `.env` credentials weren't loaded. Now V3 sends notifications like `[V3-HYBRID] ENTER RWE.DE LONG @ $50.44`.
 - **2026-01-15**: **IB crypto AGGTRADES fix** - Added auto-detection in `ibkr/connector.py:get_historical_data()`. IB crypto requires `whatToShow='AGGTRADES'` instead of `'TRADES'` (Error 10299). Now auto-detects based on `security_type='CRYPTO'`.
 - **2026-01-15**: **IBKR Live Independent Trader** - New `paper_trader_ib_live.py` (~1600 lines). Fully independent trader using IB data + UnifiedScorer for signals. Features: bracket orders (entry+SL+TP), trailing stops via `modify_order()`, partial exits A1 for crypto, HYBRID strategy. Config: `ibkr_live:` section with `client_id: 11`. State: `data/paper_trading_ib_live.json`. Added to `daemon_watchdog.py`.

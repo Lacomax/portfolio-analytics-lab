@@ -152,6 +152,14 @@ ATR_TRAIL_STOCK = _cfg.exit.trailing_stop.stock
 ATR_TRAIL_CRYPTO = _cfg.exit.trailing_stop.crypto
 ATR_TRAIL_LEVERAGED = _cfg.exit.trailing_stop.leveraged
 
+# Tiered trailing stop config (tightens as profit grows)
+_tiered_cfg = _cfg._raw.get('exit', {}).get('trailing_stop', {}).get('tiered', {})
+TIERED_TRAILING_ENABLED = _tiered_cfg.get('enabled', False)
+TIERED_TIER1_PROFIT_PCT = _tiered_cfg.get('tier1_profit_pct', 1.5)
+TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
+TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
+TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
+
 # Sector limits (conservative only)
 MAX_PER_SECTOR = _cfg.sector_limits.max_per_sector
 MAX_QUANTUM = _cfg.sector_limits.max_quantum
@@ -565,6 +573,16 @@ class PaperTraderV3:
         self._data_fetcher: HybridFetcher = get_hybrid_fetcher()
         logger.info(f"Data source: {self._data_fetcher}")
 
+        # BUG FIX #2: Instance-level correlation cache (was class-level = memory leak + stale data)
+        # ARCH FIX #3: Thread-safe correlation cache with lock
+        import threading
+        self._correlation_cache: Dict[str, Tuple[pd.Series, float]] = {}
+        self._correlation_cache_lock = threading.Lock()
+        self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL  # from config
+
+        # PERF FIX #3: Cycle-level VIX cache (cleared at start of each cycle)
+        self._cycle_vix_cache: Optional[float] = None
+
         # Load previous state
         self._load_state()
 
@@ -603,7 +621,7 @@ class PaperTraderV3:
             logger.error(f"Error loading watchlist: {e}")
         return symbols
 
-    def _load_state(self):
+    def _load_state(self) -> None:
         """Load state from JSON file with validation and file locking."""
         try:
             if not STATE_FILE.exists():
@@ -717,6 +735,11 @@ class PaperTraderV3:
                 # Validate values
                 if p['entry_price'] <= 0 or p['shares'] <= 0:
                     logger.warning(f"Skipping position with invalid price/shares: {p['symbol']}")
+                    continue
+
+                # ARCH FIX #5: Validate NaN/inf in numeric fields
+                if not np.isfinite(float(p['entry_price'])) or not np.isfinite(float(p['shares'])):
+                    logger.warning(f"Skipping position with NaN/inf values: {p['symbol']}")
                     continue
 
                 if p['direction'] not in ['long', 'short']:
@@ -1083,8 +1106,11 @@ class PaperTraderV3:
                 momentum_ok = None  # None = no data
                 volume_mult = None
                 try:
-                    timeframe = self._get_timeframe(symbol)
-                    df = self._data_fetcher.fetch(symbol, interval=timeframe, period='5d')
+                    # PERF FIX #5: Use cached DataFrame from signal instead of re-fetching
+                    df = s.get('_df')
+                    if df is None:
+                        timeframe = self._get_timeframe(symbol)
+                        df = self._data_fetcher.fetch(symbol, interval=timeframe, period='5d')
                     if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
                         # A2: Momentum - N consecutive bars in direction
                         closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
@@ -1499,35 +1525,40 @@ class PaperTraderV3:
     # RISK MANAGEMENT (B1, B2, B3)
     # =========================================================================
 
-    # Class-level correlation cache with TTL (5 minutes)
-    _correlation_cache: Dict[str, Tuple[pd.Series, float]] = {}
-    _CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL  # from config
+    # NOTE: _correlation_cache is now initialized in __init__ as instance variable (BUG FIX #2)
 
     def _get_cached_price_data(self, symbol: str) -> Optional[pd.Series]:
         """
         Get price data from cache or fetch if expired/missing.
-        Uses threading with timeout to prevent blocking.
+        PERF FIX #4: Uses HybridFetcher with rate limiting instead of raw yfinance.
+        ARCH FIX #3: Thread-safe cache access with lock.
         """
         now = time.time()
-        if symbol in self._correlation_cache:
-            data, timestamp = self._correlation_cache[symbol]
-            if now - timestamp < self._CORRELATION_CACHE_TTL:
-                return data
 
-        # Fetch with timeout using threading
-        import concurrent.futures
-        try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(
-                    yf.download, symbol, period='1mo', progress=False
-                )
-                df = future.result(timeout=THREAD_TIMEOUT)
-                if df is not None and 'Close' in df.columns:
-                    data = df['Close']
-                    self._correlation_cache[symbol] = (data, now)
+        # ARCH FIX #3: Thread-safe cache read
+        with self._correlation_cache_lock:
+            if symbol in self._correlation_cache:
+                data, timestamp = self._correlation_cache[symbol]
+                if now - timestamp < self._CORRELATION_CACHE_TTL:
                     return data
-        except concurrent.futures.TimeoutError:
-            logger.warning(f"Timeout fetching correlation data for {symbol}")
+
+        # PERF FIX #4: Use HybridFetcher instead of raw yfinance (has rate limiting)
+        try:
+            df = self._data_fetcher.fetch(symbol, interval='1d', period='1mo')
+            if df is not None and 'close' in df.columns:
+                data = df['close']
+                # ARCH FIX #3: Thread-safe cache write
+                with self._correlation_cache_lock:
+                    self._correlation_cache[symbol] = (data, now)
+                return data
+            elif df is not None and 'Close' in df.columns:
+                # Fallback for different column naming
+                data = df['Close']
+                with self._correlation_cache_lock:
+                    self._correlation_cache[symbol] = (data, now)
+                return data
+        except (ConnectionError, TimeoutError) as e:
+            logger.warning(f"Timeout fetching correlation data for {symbol}: {e}")
         except Exception as e:
             logger.debug(f"Error fetching correlation data for {symbol}: {e}")
         return None
@@ -1648,7 +1679,13 @@ class PaperTraderV3:
         Get current VIX level for circuit breaker checks.
         Returns VIX value (default 20.0 on error - neutral level).
         Uses threading with timeout to prevent blocking.
+
+        PERF FIX #3: Uses cycle-level cache to avoid multiple fetches per cycle.
         """
+        # PERF FIX #3: Return cached value if available
+        if self._cycle_vix_cache is not None:
+            return self._cycle_vix_cache
+
         import concurrent.futures
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
@@ -1656,6 +1693,7 @@ class PaperTraderV3:
                 vix_data = future.result(timeout=THREAD_TIMEOUT)
 
             if vix_data is None or vix_data.empty:
+                self._cycle_vix_cache = 20.0
                 return 20.0
 
             if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
@@ -1663,13 +1701,17 @@ class PaperTraderV3:
             else:
                 vix = float(vix_data['Close'].iloc[-1])
 
-            return vix if not pd.isna(vix) else 20.0
+            result = vix if not pd.isna(vix) else 20.0
+            self._cycle_vix_cache = result
+            return result
 
         except concurrent.futures.TimeoutError:
             logger.warning("Timeout fetching VIX for circuit breaker")
+            self._cycle_vix_cache = 20.0
             return 20.0
         except Exception as e:
             logger.debug(f"Error fetching VIX: {e}")
+            self._cycle_vix_cache = 20.0
             return 20.0
 
     def _get_vix_adjustment(self) -> float:
@@ -2401,6 +2443,17 @@ class PaperTraderV3:
         symbol = signal['symbol']
         entry_price = signal['entry_price']
         shares = signal['shares']
+
+        # BUG FIX #3: Validate shares before proceeding
+        if shares <= 0:
+            logger.warning(f"Invalid shares for {symbol}: {shares}")
+            return None
+
+        # BUG FIX #3: Validate entry price
+        if entry_price <= 0:
+            logger.warning(f"Invalid entry price for {symbol}: {entry_price}")
+            return None
+
         direction = 'long' if signal.get('score', 0) > 0 else 'short'
 
         # A5: Dynamic position sizing for SMART portfolio
@@ -2448,17 +2501,30 @@ class PaperTraderV3:
             original_shares=shares,
         )
 
-        # ATOMIC: Add position to dict first, then deduct cash
-        # If position assignment fails, we don't lose cash
+        # BUG FIX #1: Atomic position entry with full rollback
+        # Store original values for rollback
+        original_cash = portfolio.cash
+        original_commissions = portfolio.total_commissions
+        position_added = False
+
         try:
+            # Step 1: Add position
             portfolio.positions[symbol] = position
+            position_added = True
+
+            # Step 2: Deduct cash (already validated total_cost <= cash above)
             portfolio.cash -= total_cost
+
+            # Step 3: Add commission
             portfolio.total_commissions += commission
+
         except Exception as e:
-            # Rollback: remove position if cash deduction fails
-            if symbol in portfolio.positions:
-                del portfolio.positions[symbol]
+            # Full rollback: restore ALL state to original
             logger.error(f"Error creating position for {symbol}: {e}")
+            if position_added and symbol in portfolio.positions:
+                del portfolio.positions[symbol]
+            portfolio.cash = original_cash
+            portfolio.total_commissions = original_commissions
             return None
 
         return position
@@ -2582,6 +2648,11 @@ class PaperTraderV3:
         )
 
         # Return cash
+        # BUG FIX #5 NOTE: Short position accounting model explanation:
+        # - Entry deducts: shares * entry_price (as "collateral placeholder")
+        # - Exit returns: shares * entry_price + gross_pnl (collateral ± P&L)
+        # - Net result is correct: gross_pnl - total_commissions = net_pnl
+        # This simplified model yields identical P&L to traditional margin accounts
         if position.direction == 'long':
             portfolio.cash += (position.shares * exit_price) - exit_commission
         else:
@@ -2625,6 +2696,16 @@ class PaperTraderV3:
 
         # F1: Apply adaptive ATR multiplier based on recent volatility
         atr_mult = get_adaptive_atr_multiplier(position.symbol, base_mult)
+
+        # Tiered trailing: tighten ATR multiplier as profit grows (protects gains)
+        if TIERED_TRAILING_ENABLED and position.at_breakeven:
+            if pnl_pct >= TIERED_TIER2_PROFIT_PCT:
+                # Tier 2: highest profit, tightest stop (e.g., 0.75x ATR at +3%)
+                atr_mult = min(atr_mult, TIERED_TIER2_MULTIPLIER)
+            elif pnl_pct >= TIERED_TIER1_PROFIT_PCT:
+                # Tier 1: moderate profit, tighter stop (e.g., 1.0x ATR at +1.5%)
+                atr_mult = min(atr_mult, TIERED_TIER1_MULTIPLIER)
+            # Below tier1: use original atr_mult (base multiplier)
 
         # Move to breakeven if profit > threshold (with epsilon tolerance to avoid toggling)
         # Dynamic breakeven: calculate based on actual costs per symbol
@@ -2829,6 +2910,11 @@ class PaperTraderV3:
                         logger.warning(f"Invalid score for {symbol}: {signal.score}")
                         continue
 
+                    # ARCH FIX #5: Validate NaN/inf in signal fields
+                    if not np.isfinite(signal.price) or not np.isfinite(signal.stop_loss) or not np.isfinite(signal.target):
+                        logger.warning(f"NaN/inf values in signal for {symbol}: price={signal.price}, stop={signal.stop_loss}, target={signal.target}")
+                        continue
+
                     # Calculate position size (guard against invalid price)
                     if signal.price <= 0:
                         logger.warning(f"Invalid price for {symbol}: {signal.price}")
@@ -2859,6 +2945,8 @@ class PaperTraderV3:
                         'efficiency_ratio': efficiency_ratio,  # Perry Kaufman ER
                         'timeframe': timeframe,
                         'vix_adjustment': vix_adjustment,  # Include for logging/debugging
+                        # PERF FIX #1: Store DataFrame to avoid re-fetching during entry checks
+                        '_df': df,
                     })
 
                 except (ConnectionError, TimeoutError) as e:
@@ -2874,8 +2962,11 @@ class PaperTraderV3:
     # MAIN CYCLE
     # =========================================================================
 
-    def run_cycle(self):
+    def run_cycle(self) -> None:
         """Run one trading cycle."""
+        # PERF FIX #3: Clear VIX cache at start of cycle
+        self._cycle_vix_cache = None
+
         # Update regime (SPY global)
         regime = self.regime_detector.get_full_regime()
         self.current_regime = regime.trend_regime.value  # BULL, BEAR, SIDEWAYS
@@ -2963,13 +3054,14 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'CON', symbol,
                     score=score, quality=quality, reason=reason_con)
 
-            # Fetch DataFrame for HYBRID, SMART, and CARVER (they all need it)
-            df = sig.get('df')  # May have been stored during scanning
+            # PERF FIX #1: Use cached DataFrame from scanning (stored as '_df')
+            df = sig.get('_df')
             if df is None:
+                # Fallback: fetch if not cached (shouldn't happen normally)
                 timeframe = sig.get('timeframe', '5m')
-                # FIX: Include '1h' timeframe for proper data period (Asian symbols use 1h)
                 period = "60d" if timeframe in ['4h', '1h'] else "5d"
                 df = self._fetch_data(symbol, period=period, interval=timeframe)
+                logger.debug(f"Had to re-fetch DataFrame for {symbol} - missing from signal cache")
 
             # Try HYBRID entry (CARVER for stocks, SMART for crypto)
             is_crypto = symbol.endswith('-USD')
@@ -3039,7 +3131,7 @@ class PaperTraderV3:
         """Get short tag for portfolio name."""
         return {"aggressive": "AGG", "conservative": "CON", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
 
-    def _process_close_requests(self):
+    def _process_close_requests(self) -> None:
         """Process manual close requests from Telegram with file locking."""
         close_file = Path(__file__).parent / "data" / "close_requests.json"
         if not close_file.exists():
@@ -3098,7 +3190,7 @@ class PaperTraderV3:
             else:
                 logger.error(f"Error processing close requests: {e}")
 
-    def _update_all_positions(self):
+    def _update_all_positions(self) -> None:
         """Update all positions in all portfolios."""
         # BUG FIX: Exclude self.smart and self.hybrid from first loop - they have dedicated processing below
         for portfolio in [self.aggressive, self.conservative, self.carver]:
@@ -3224,7 +3316,7 @@ class PaperTraderV3:
                         entry_price=trade.entry_price, exit_price=trade.exit_price,
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
-    def _close_us_positions(self):
+    def _close_us_positions(self) -> None:
         """Close US stock positions before market close - CONSERVATIVE and SMART."""
         # CONSERVATIVE and SMART use calendar-based exits
         for portfolio in [self.conservative, self.smart]:
@@ -3241,7 +3333,7 @@ class PaperTraderV3:
                             reason="US_MARKET_CLOSE", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price, exit_price=trade.exit_price)
 
-    def _check_sector_movements(self):
+    def _check_sector_movements(self) -> None:
         """Check for sector movements and exit early if needed.
 
         Uses HybridFetcher for consistent timeout handling.
@@ -3314,7 +3406,7 @@ class PaperTraderV3:
     # STATUS
     # =========================================================================
 
-    def print_status(self):
+    def print_status(self) -> None:
         """Print status of all portfolios."""
         print("\n" + "=" * 70)
         print("PAPER TRADER V3 - FIVE PORTFOLIO STATUS")
@@ -3341,7 +3433,7 @@ class PaperTraderV3:
     # MAIN LOOP
     # =========================================================================
 
-    def run(self, interval: int = 300):
+    def run(self, interval: int = 300) -> None:
         """Main trading loop with graceful shutdown handling."""
         # Global declarations for config hot-reload
         global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
@@ -3423,6 +3515,13 @@ class PaperTraderV3:
                         ATR_TRAIL_STOCK = _cfg.exit.trailing_stop.stock
                         ATR_TRAIL_CRYPTO = _cfg.exit.trailing_stop.crypto
                         ATR_TRAIL_LEVERAGED = _cfg.exit.trailing_stop.leveraged
+                        # Tiered trailing (hot-reload)
+                        _tiered_cfg = _cfg._raw.get('exit', {}).get('trailing_stop', {}).get('tiered', {})
+                        TIERED_TRAILING_ENABLED = _tiered_cfg.get('enabled', False)
+                        TIERED_TIER1_PROFIT_PCT = _tiered_cfg.get('tier1_profit_pct', 1.5)
+                        TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
+                        TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
+                        TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
                         # B4 & B5: Risk limits
                         DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct
                         EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct
