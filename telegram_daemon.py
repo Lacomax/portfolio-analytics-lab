@@ -7,10 +7,13 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import sys
 from datetime import datetime, time, timedelta
 from pathlib import Path
-from typing import Dict, Optional
+from html import escape as html_escape
+from logging.handlers import RotatingFileHandler
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     import pytz
@@ -56,6 +59,7 @@ except ImportError:
 
 try:
     from telegram import Update
+    from telegram.error import BadRequest, Forbidden, NetworkError, TimedOut
     from telegram.ext import (
         Application,
         CallbackQueryHandler,
@@ -64,6 +68,7 @@ try:
         MessageHandler,
         filters,
     )
+    TELEGRAM_ERRORS_AVAILABLE = True
 except ImportError:
     print("ERROR: pip install python-telegram-bot")
     sys.exit(1)
@@ -73,6 +78,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 # Load configuration from config.yaml
 from src.config import get_config
 _cfg = get_config()
+
+# A2 FIX: Validate config loaded successfully
+if _cfg is None:
+    print("FATAL: Could not load config.yaml")
+    sys.exit(1)
 
 # Entry thresholds from config
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
@@ -108,8 +118,10 @@ logger.setLevel(logging.INFO)
 for handler in logger.handlers[:]:
     logger.removeHandler(handler)
 
-# File handler with rotation-like behavior (truncate after 10MB)
-file_handler = logging.FileHandler(LOG_FILE, encoding='utf-8')
+# D4 FIX: File handler with actual rotation (10MB, keep 5 backups)
+file_handler = RotatingFileHandler(
+    LOG_FILE, maxBytes=10*1024*1024, backupCount=5, encoding='utf-8'
+)
 file_handler.setLevel(logging.INFO)
 file_handler.setFormatter(logging.Formatter(
     '%(asctime)s [%(levelname)s] %(message)s',
@@ -174,38 +186,42 @@ def _load_alert_state() -> Dict:
 
 
 def _save_alert_state(state: Dict):
-    """Save alert state to file."""
+    """Save alert state to file using atomic write (D1)."""
     try:
         ALERT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(ALERT_STATE_FILE, 'w', encoding='utf-8') as f:
-            json.dump(state, f, indent=2)
+        # D1 FIX: Use atomic write to prevent corruption
+        atomic_write_json(ALERT_STATE_FILE, state)
     except Exception as e:
         logger.warning(f"Could not save alert state: {e}")
 
 
-def check_ib_gateway() -> Dict:
-    """Check IB Gateway connection status using simple socket test."""
-    import socket
+# F5 FIX: Import socket at module level
+import socket
 
-    # FIX: Use config.yaml port (4002) instead of hardcoded 7497
-    host = os.environ.get('IB_HOST', _cfg.data_source.ibkr.host if _cfg else '127.0.0.1')
-    port = int(os.environ.get('IB_PORT', str(_cfg.data_source.ibkr.port if _cfg else 4002)))
+# Paper trading ports constant
+PAPER_TRADING_PORTS = [7497, 4002]
+
+
+def check_ib_gateway() -> Dict[str, Any]:
+    """Check IB Gateway connection status using simple socket test."""
+    host = os.environ.get('IB_HOST', _cfg.data_source.ibkr.host)
+    port = int(os.environ.get('IB_PORT', str(_cfg.data_source.ibkr.port)))
 
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(2)
-        result = sock.connect_ex((host, port))
-        sock.close()
+        # F4 FIX: Use context manager for socket
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(2)
+            result = sock.connect_ex((host, port))
 
-        if result == 0:
-            return {
-                'status': 'connected',
-                'host': host,
-                'port': port,
-                'type': 'PAPER' if port in [7497, 4002] else 'LIVE'
-            }
-        else:
-            return {'status': 'disconnected', 'host': host, 'port': port}
+            if result == 0:
+                return {
+                    'status': 'connected',
+                    'host': host,
+                    'port': port,
+                    'type': 'PAPER' if port in PAPER_TRADING_PORTS else 'LIVE'
+                }
+            else:
+                return {'status': 'disconnected', 'host': host, 'port': port}
     except Exception as e:
         return {'status': 'error', 'reason': str(e)[:30]}
 
@@ -229,12 +245,13 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
                 with open(file_path, encoding='utf-8') as f:
                     return json.load(f)
         except Exception as lock_err:
-            # Handle lock timeout or other errors
+            # A1 FIX: Don't read without lock - could get corrupted data
             if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):
-                logger.warning(f"Could not acquire lock for {file_path}")
-            # Try reading anyway (better than failing completely)
-            with open(file_path, encoding='utf-8') as f:
-                return json.load(f)
+                logger.warning(f"Could not acquire lock for {file_path}, returning None")
+                return None
+            # For non-timeout errors, log and return None
+            logger.error(f"Lock error for {file_path}: {lock_err}")
+            return None
 
     try:
         return await asyncio.to_thread(_read)
@@ -243,12 +260,53 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
         return None
 
 
+def atomic_write_json(file_path: Path, data: Dict) -> bool:
+    """Write JSON file atomically with file locking (D1).
+
+    Uses write-to-temp + rename pattern to prevent corruption if process
+    dies mid-write. Atomic on POSIX systems (rename is atomic).
+
+    Returns True if successful, False otherwise.
+    """
+    temp_file = file_path.with_suffix('.json.tmp')
+    lock_file = file_path.with_suffix('.json.lock')
+
+    try:
+        if FILE_LOCK_AVAILABLE:
+            lock = filelock.FileLock(lock_file, timeout=5)
+            with lock:
+                # Write to temp file first
+                temp_file.write_text(json.dumps(data, indent=2), encoding='utf-8')
+                # Atomic rename (on POSIX) / replace (on Windows)
+                temp_file.replace(file_path)
+        else:
+            # Fallback without locking
+            temp_file.write_text(json.dumps(data, indent=2), encoding='utf-8')
+            temp_file.replace(file_path)
+        return True
+    except Exception as e:
+        logger.error(f"Error writing {file_path}: {e}")
+        # Clean up temp file if it exists
+        if temp_file.exists():
+            try:
+                temp_file.unlink()
+            except Exception:
+                pass
+        return False
+
+
 class TradingTelegramBot:
+    """
+    Telegram bot for V3 Penta Portfolio trading system.
+
+    Provides commands for monitoring portfolio status, positions, trades,
+    signals, regime, and trading control.
+    """
     # Telegram message length limit
     MAX_MESSAGE_LENGTH = 4096
 
     # Rate limiting: min seconds between same command from same user (from config)
-    RATE_LIMIT_SECONDS = _cfg.telegram.rate_limit_seconds if _cfg else 2
+    RATE_LIMIT_SECONDS = _cfg.telegram.rate_limit_seconds
 
     # File operation timeout in seconds (from config)
     FILE_TIMEOUT_SECONDS = TG_FILE_TIMEOUT
@@ -256,13 +314,133 @@ class TradingTelegramBot:
     # Standard error message format
     ERROR_PREFIX = "[ERROR]"
 
-    def __init__(self):
+    # B1: State cache TTL in seconds
+    STATE_CACHE_TTL = 5
+
+    # F1: Rate limit cache cleanup interval (clean entries older than this)
+    RATE_LIMIT_CLEANUP_SECONDS = 3600
+
+    def __init__(self) -> None:
         self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
         self.chat_id = os.environ.get('TELEGRAM_CHAT_ID')
         if not self.token or not self.chat_id:
             raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID required")
+
         # Rate limiting: track last command time per user
         self._last_command_time: Dict[int, datetime] = {}
+
+        # B1: State cache for performance
+        self._state_cache: Optional[Dict[str, Any]] = None
+        self._state_cache_time: Optional[datetime] = None
+
+        # B3: Singleton instances for expensive objects
+        self._trading_calendar: Optional[TradingCalendar] = None
+        self._regime_detector: Optional[Any] = None
+        self._sector_detector: Optional[Any] = None
+
+        # State file path
+        self.v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        self.signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+
+    # =========================================================================
+    # B1: State Cache Methods
+    # =========================================================================
+
+    async def _get_cached_state(self) -> Optional[Dict[str, Any]]:
+        """Get state from cache if fresh, otherwise read from file."""
+        now = datetime.now()
+        if (self._state_cache is not None and
+            self._state_cache_time is not None and
+            (now - self._state_cache_time).total_seconds() < self.STATE_CACHE_TTL):
+            return self._state_cache
+
+        # Cache miss - read from file
+        self._state_cache = await async_read_json(self.v3_state_file)
+        self._state_cache_time = now
+        return self._state_cache
+
+    def _invalidate_state_cache(self) -> None:
+        """Invalidate the state cache (call after writes)."""
+        self._state_cache = None
+        self._state_cache_time = None
+
+    # =========================================================================
+    # B3: Singleton Getters
+    # =========================================================================
+
+    def _get_trading_calendar(self) -> TradingCalendar:
+        """Get or create TradingCalendar singleton."""
+        if self._trading_calendar is None:
+            self._trading_calendar = TradingCalendar()
+        return self._trading_calendar
+
+    def _get_regime_detector(self):
+        """Get or create MarketRegimeDetector singleton."""
+        if self._regime_detector is None and REGIME_AVAILABLE:
+            self._regime_detector = MarketRegimeDetector()
+        return self._regime_detector
+
+    def _get_sector_detector(self):
+        """Get or create SectorRegimeDetector singleton."""
+        if self._sector_detector is None and REGIME_AVAILABLE:
+            self._sector_detector = SectorRegimeDetector()
+        return self._sector_detector
+
+    # =========================================================================
+    # D3: External Operations with Timeouts
+    # =========================================================================
+
+    async def _fetch_prices_with_timeout(
+        self,
+        symbols: List[str],
+        timeout: float = 15.0
+    ) -> Dict[str, float]:
+        """Fetch live prices with explicit timeout (D3).
+
+        Prevents hangs when external data sources are slow or unresponsive.
+
+        Args:
+            symbols: List of symbols to fetch
+            timeout: Timeout in seconds (default 15)
+
+        Returns dict of symbol -> price, empty dict on timeout/error.
+        """
+        if not symbols:
+            return {}
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(fetch_live_prices, symbols),
+                timeout=timeout
+            )
+        except asyncio.TimeoutError:
+            logger.warning(f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s")
+            return {}
+        except Exception as e:
+            logger.error(f"Error fetching prices: {e}")
+            return {}
+
+    # =========================================================================
+    # F1: Rate Limit Cache Cleanup
+    # =========================================================================
+
+    def _cleanup_rate_limit_cache(self) -> None:
+        """Remove old entries from rate limit cache to prevent memory leak."""
+        now = datetime.now()
+        cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
+        # Create list of keys to remove (can't modify dict while iterating)
+        old_users = [
+            uid for uid, last_time in self._last_command_time.items()
+            if last_time < cutoff
+        ]
+        for uid in old_users:
+            del self._last_command_time[uid]
+        if old_users:
+            logger.debug(f"Cleaned up {len(old_users)} old rate limit entries")
+
+    # =========================================================================
+    # Message Formatting Helpers
+    # =========================================================================
 
     def _truncate_message(self, msg: str) -> str:
         """Truncate message to Telegram's 4096 char limit."""
@@ -290,9 +468,11 @@ class TradingTelegramBot:
         if not update.effective_user:
             return True
         if self._is_rate_limited(update.effective_user.id):
-            await update.message.reply_text(
-                f"Espera {self.RATE_LIMIT_SECONDS}s entre comandos."
-            )
+            # A3 FIX: Check if message exists before replying
+            if update.message:
+                await update.message.reply_text(
+                    f"Espera {self.RATE_LIMIT_SECONDS}s entre comandos."
+                )
             return False
         return True
 
@@ -315,6 +495,53 @@ class TradingTelegramBot:
             logger.warning("Received update with None message")
             return False
         return True
+
+    # =========================================================================
+    # C2: Safe Telegram Reply with Error Handling
+    # =========================================================================
+
+    async def _safe_reply(
+        self,
+        update: Update,
+        text: str,
+        parse_mode: str = 'HTML'
+    ) -> bool:
+        """Send reply with proper Telegram API error handling (C2).
+
+        Handles BadRequest (invalid message format), NetworkError, and other
+        Telegram API errors gracefully. Falls back to plain text if HTML fails.
+
+        Returns True if message sent successfully, False otherwise.
+        """
+        if not update.message:
+            return False
+
+        try:
+            await update.message.reply_text(text, parse_mode=parse_mode)
+            return True
+        except BadRequest as e:
+            # BadRequest often means malformed HTML - try without parse_mode
+            logger.warning(f"BadRequest sending message (trying plain text): {e}")
+            try:
+                # Strip HTML tags for fallback
+                import re
+                plain_text = re.sub(r'<[^>]+>', '', text)
+                await update.message.reply_text(plain_text[:self.MAX_MESSAGE_LENGTH])
+                return True
+            except Exception as inner_e:
+                logger.error(f"Failed to send plain text fallback: {inner_e}")
+                return False
+        except Forbidden as e:
+            # User blocked the bot or chat not found
+            logger.warning(f"Forbidden sending message (user may have blocked bot): {e}")
+            return False
+        except (NetworkError, TimedOut) as e:
+            # Network issues - log but don't crash
+            logger.warning(f"Network error sending message: {e}")
+            return False
+        except Exception as e:
+            logger.exception(f"Unexpected error sending message: {e}")
+            return False
 
     def start(self):
         app = Application.builder().token(self.token).build()
@@ -534,8 +761,8 @@ class TradingTelegramBot:
         if not await self._check_rate_limit(update):
             return
         try:
-            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-            state = await async_read_json(v3_state_file)
+            # B1 FIX: Use cached state for performance
+            state = await self._get_cached_state()
 
             if state is None:
                 await update.message.reply_text("V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py")
@@ -564,7 +791,7 @@ class TradingTelegramBot:
             for pos in portfolio.get('position_details', []):
                 if pos['symbol'] not in all_symbols:
                     all_symbols.append(pos['symbol'])
-        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
+        live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
         def calc_open_positions(positions):
@@ -676,9 +903,9 @@ class TradingTelegramBot:
                     all_positions[symbol] = {}
                 all_positions[symbol][pname] = pos
 
-        # Fetch live prices (run in thread to avoid blocking)
+        # Fetch live prices with timeout (D3)
         all_symbols = list(all_positions.keys())
-        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols) if all_symbols else {}
+        live_prices = await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
 
         # Calculate unrealized P&L for each position
         def calc_position_pnl(pos, live_price):
@@ -890,7 +1117,10 @@ class TradingTelegramBot:
             return "Regime detector not available"
 
         try:
-            detector = MarketRegimeDetector()
+            # B3 FIX: Use singleton instead of creating new instance
+            detector = self._get_regime_detector()
+            if detector is None:
+                return "Regime detector not available"
             regime, details = detector.detect_regime()
 
             msg = "<b>MARKET REGIME</b>\n\n"
@@ -950,7 +1180,7 @@ class TradingTelegramBot:
 
         # Fetch live prices (run in thread to avoid blocking)
         all_symbols = [p['symbol'] for p in positions]
-        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
+        live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # Calculate P&L
         def calc_pnl(positions_list):
@@ -1056,7 +1286,7 @@ class TradingTelegramBot:
         for pos in carver.get('position_details', []):
             if pos['symbol'] not in all_symbols:
                 all_symbols.append(pos['symbol'])
-        live_prices = await asyncio.to_thread(fetch_live_prices, all_symbols)
+        live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
         def calc_open_positions(positions):
@@ -1192,7 +1422,7 @@ class TradingTelegramBot:
 
         # Fetch live prices (run in thread to avoid blocking)
         all_symbols = [p['symbol'] for p in agg_positions + con_positions + hybrid_positions + smart_positions + carver_positions]
-        live_prices = await asyncio.to_thread(fetch_live_prices, list(set(all_symbols)))
+        live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
         def format_positions(positions: list, portfolio_name: str) -> str:
             if not positions:
@@ -1287,42 +1517,55 @@ class TradingTelegramBot:
 
         data = query.data
 
+        # F2 FIX: Wrap callback processing with timeout to prevent hangs
         try:
-            if data == "portfolio_aggressive":
-                msg = await self._format_portfolio_detail("aggressive")
-            elif data == "portfolio_conservative":
-                msg = await self._format_portfolio_detail("conservative")
-            elif data == "portfolio_hybrid":
-                msg = await self._format_portfolio_detail("hybrid")
-            elif data == "portfolio_smart":
-                msg = await self._format_portfolio_detail("smart")
-            elif data == "portfolio_carver":
-                msg = await self._format_portfolio_detail("carver")
-            elif data == "portfolio_all":
-                msg = await self._format_all_portfolios()
-            elif data == "positions":
-                msg = await self._format_positions_summary()
-            elif data == "trades":
-                msg = await self._format_trades_summary()
-            # Navigation buttons from new status view
-            elif data == "nav_signals":
-                msg = await self._format_signals_nav()
-            elif data == "nav_regime":
-                msg = await self._format_regime_nav()
-            elif data == "nav_sectors":
-                msg = await self._format_sectors_nav()
-            elif data == "nav_analytics":
-                msg = await self._format_analytics_nav()
-            else:
-                msg = "Accion desconocida"
-
+            msg = await asyncio.wait_for(
+                self._process_button_action(data),
+                timeout=30
+            )
             await query.edit_message_text(text=msg, parse_mode='HTML')
+        except asyncio.TimeoutError:
+            logger.warning(f"Button callback timed out for action: {data}")
+            try:
+                await query.edit_message_text(text="Timeout procesando solicitud.")
+            except Exception:
+                pass
         except Exception as e:
             logger.exception(f"Error in button_callback: {e}")
             try:
                 await query.edit_message_text(text="Error al procesar la solicitud.")
             except Exception as inner_e:
                 logger.error(f"Failed to send error response: {inner_e}")
+
+    async def _process_button_action(self, data: str) -> str:
+        """Process button action and return message. Separated for timeout wrapper (F2)."""
+        if data == "portfolio_aggressive":
+            return await self._format_portfolio_detail("aggressive")
+        elif data == "portfolio_conservative":
+            return await self._format_portfolio_detail("conservative")
+        elif data == "portfolio_hybrid":
+            return await self._format_portfolio_detail("hybrid")
+        elif data == "portfolio_smart":
+            return await self._format_portfolio_detail("smart")
+        elif data == "portfolio_carver":
+            return await self._format_portfolio_detail("carver")
+        elif data == "portfolio_all":
+            return await self._format_all_portfolios()
+        elif data == "positions":
+            return await self._format_positions_summary()
+        elif data == "trades":
+            return await self._format_trades_summary()
+        # Navigation buttons from new status view
+        elif data == "nav_signals":
+            return await self._format_signals_nav()
+        elif data == "nav_regime":
+            return await self._format_regime_nav()
+        elif data == "nav_sectors":
+            return await self._format_sectors_nav()
+        elif data == "nav_analytics":
+            return await self._format_analytics_nav()
+        else:
+            return "Accion desconocida"
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 positions for all portfolios."""
@@ -1356,7 +1599,7 @@ class TradingTelegramBot:
 
             # Fetch live prices (run in thread to avoid blocking)
             all_symbols = [p['symbol'] for p in agg_positions + con_positions + hybrid_positions + smart_positions + carver_positions]
-            live_prices = await asyncio.to_thread(fetch_live_prices, list(set(all_symbols)))
+            live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
             def format_positions(positions: list, portfolio_name: str) -> str:
                 if not positions:
@@ -1626,13 +1869,18 @@ class TradingTelegramBot:
             crypto_regime = data.get('crypto_regime', 'N/A')
 
             # Calculate age of scan
+            # A5 FIX: Handle timezone-aware vs naive datetime comparison
             age_str = ""
             try:
-                ts = datetime.fromisoformat(scan_time)
+                ts = datetime.fromisoformat(scan_time.replace('Z', '+00:00'))
+                # Normalize to naive datetime for comparison
+                if ts.tzinfo is not None:
+                    ts = ts.replace(tzinfo=None)
                 age_mins = (datetime.now() - ts).total_seconds() / 60
                 age_str = f" (hace {age_mins:.0f}m)"
-            except Exception:
-                pass
+            except (ValueError, AttributeError) as e:
+                # F3 FIX: Log error instead of silently passing
+                logger.debug(f"Could not parse scan time '{scan_time}': {e}")
 
             def get_market(symbol: str) -> str:
                 """Classify symbol by market for display grouping."""
@@ -1650,7 +1898,8 @@ class TradingTelegramBot:
                     return 'us'
 
             # Filter out signals from closed markets (except crypto which is 24/7)
-            cal = TradingCalendar()
+            # B3 FIX: Use singleton instead of creating new instance
+            cal = self._get_trading_calendar()
             closed_markets = set()
             filtered_signals = []
             for s in signals:
@@ -1849,8 +2098,13 @@ class TradingTelegramBot:
                 )
                 return
 
-            detector = MarketRegimeDetector()
-            sector_detector = SectorRegimeDetector()
+            # B3 FIX: Use singletons instead of creating new instances
+            detector = self._get_regime_detector()
+            sector_detector = self._get_sector_detector()
+
+            if detector is None or sector_detector is None:
+                await update.message.reply_text("Regime detector not initialized.")
+                return
 
             # Global regime
             global_state = detector.get_full_regime()
@@ -1912,7 +2166,8 @@ class TradingTelegramBot:
         if not self._has_message(update):
             return
         try:
-            cal = TradingCalendar()
+            # B3 FIX: Use singleton instead of creating new instance
+            cal = self._get_trading_calendar()
 
             # Get current time in Munich and ET
             if PYTZ_AVAILABLE and MUNICH_TZ and ET_TZ:
@@ -2551,6 +2806,64 @@ class TradingTelegramBot:
         except Exception as e:
             logger.debug(f"Failed to update heartbeat: {e}")
 
+    async def _send_with_retry(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        text: str,
+        parse_mode: str = 'HTML',
+        max_retries: int = 3
+    ) -> bool:
+        """Send message with exponential backoff retry (D2).
+
+        Retries on NetworkError and TimedOut. Falls back to plain text on BadRequest.
+
+        Args:
+            context: Telegram context
+            text: Message to send
+            parse_mode: HTML or None
+            max_retries: Maximum retry attempts
+
+        Returns True if sent successfully, False otherwise.
+        """
+        for attempt in range(max_retries):
+            try:
+                await context.bot.send_message(
+                    chat_id=self.chat_id,
+                    text=text,
+                    parse_mode=parse_mode
+                )
+                return True
+            except BadRequest as e:
+                # BadRequest often means malformed HTML - try without parse_mode
+                logger.warning(f"BadRequest (attempt {attempt + 1}), trying plain text: {e}")
+                try:
+                    import re
+                    plain_text = re.sub(r'<[^>]+>', '', text)
+                    await context.bot.send_message(
+                        chat_id=self.chat_id,
+                        text=plain_text[:self.MAX_MESSAGE_LENGTH]
+                    )
+                    return True
+                except Exception:
+                    return False
+            except Forbidden as e:
+                # User blocked bot - don't retry
+                logger.warning(f"Forbidden sending message: {e}")
+                return False
+            except (NetworkError, TimedOut) as e:
+                # Network issues - retry with backoff
+                wait_time = 2 ** attempt  # 1, 2, 4 seconds
+                logger.warning(f"Network error (attempt {attempt + 1}/{max_retries}), retrying in {wait_time}s: {e}")
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(wait_time)
+                else:
+                    logger.error(f"Failed to send message after {max_retries} attempts")
+                    return False
+            except Exception as e:
+                logger.exception(f"Unexpected error sending message: {e}")
+                return False
+        return False
+
     async def check_notifications(self, context: ContextTypes.DEFAULT_TYPE):
         """Check for pending notifications and send them (C1).
 
@@ -2568,12 +2881,12 @@ class TradingTelegramBot:
 
             for notif in pending:
                 msg = format_notification_message(notif)
-                await context.bot.send_message(
-                    chat_id=self.chat_id,
-                    text=msg,
-                    parse_mode='HTML'
-                )
-                logger.info(f"Sent notification: {notif.get('type')} {notif.get('symbol')}")
+                # D2 FIX: Use retry helper for resilient sending
+                success = await self._send_with_retry(context, msg)
+                if success:
+                    logger.info(f"Sent notification: {notif.get('type')} {notif.get('symbol')}")
+                else:
+                    logger.warning(f"Failed to send notification: {notif.get('type')} {notif.get('symbol')}")
 
         except Exception as e:
             logger.exception(f"Error in check_notifications: {e}")
@@ -2610,6 +2923,28 @@ def main():
     logger.info("=" * 50)
     logger.info("TELEGRAM BOT V3 STARTING")
     logger.info("=" * 50)
+
+    # C3 FIX: Signal handlers for graceful shutdown
+    shutdown_requested = False
+
+    def signal_handler(signum, frame):
+        nonlocal shutdown_requested
+        sig_name = signal.Signals(signum).name
+        if not shutdown_requested:
+            shutdown_requested = True
+            logger.info(f"Received {sig_name}, initiating graceful shutdown...")
+            print(f"\n{sig_name} received, shutting down...")
+        else:
+            logger.warning(f"Received {sig_name} again, forcing exit...")
+            sys.exit(1)
+
+    # Register signal handlers (SIGTERM for systemd/docker, SIGINT for Ctrl+C)
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    # Windows doesn't have SIGHUP, so only add if available
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, signal_handler)
+
     try:
         bot = TradingTelegramBot()
         bot.start()
