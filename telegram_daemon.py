@@ -421,6 +421,118 @@ class TradingTelegramBot:
             return {}
 
     # =========================================================================
+    # E1: Extracted P&L Calculation Methods
+    # =========================================================================
+
+    def _calc_position_pnl(
+        self,
+        pos: Dict[str, Any],
+        live_price: float
+    ) -> float:
+        """Calculate P&L for a single position (E1).
+
+        Args:
+            pos: Position dict with entry_price, shares, direction
+            live_price: Current market price
+
+        Returns: Gross P&L (price difference only, no fees)
+        """
+        entry = pos.get('entry_price', 0)
+        shares = pos.get('shares', 0)
+        direction = pos.get('direction', 'long').lower()
+
+        if direction == 'long':
+            return (live_price - entry) * shares
+        else:
+            return (entry - live_price) * shares
+
+    def _calc_portfolio_stats(
+        self,
+        pdata: Dict[str, Any],
+        live_prices: Dict[str, float]
+    ) -> Dict[str, Any]:
+        """Calculate comprehensive portfolio statistics (E1).
+
+        Extracts duplicated P&L calculation logic from multiple methods.
+
+        Args:
+            pdata: Portfolio data dict with position_details, trades_history
+            live_prices: Dict of symbol -> current price
+
+        Returns: Dict with equity, cash, realized, unrealized, fees, total,
+                 positions, trades, wins, losses, win_rate, avg_win, avg_loss, heat
+        """
+        positions = pdata.get('position_details', [])
+        trades = pdata.get('trades_history', [])
+
+        # Realized P&L GROSS = price diff only (add back fees that were deducted)
+        realized_gross = 0.0
+        closed_fees = 0.0
+        for t in trades:
+            net_pnl = t.get('pnl', 0)
+            entry_comm = t.get('entry_commission', 0)
+            exit_comm = t.get('exit_commission', 0)
+            realized_gross += net_pnl + entry_comm + exit_comm
+            closed_fees += entry_comm + exit_comm
+
+        # Unrealized P&L GROSS = price diff only
+        unrealized_gross = 0.0
+        open_entry_fees = 0.0
+        for pos in positions:
+            symbol = pos.get('symbol', '')
+            price = live_prices.get(symbol, pos.get('current_price', pos.get('entry_price', 0)))
+            unrealized_gross += self._calc_position_pnl(pos, price)
+            open_entry_fees += pos.get('entry_commission', 0)
+
+        # Estimated exit fees (same as entry)
+        open_exit_fees = open_entry_fees
+
+        # Total fees = closed fees + open entry fees + estimated exit fees
+        total_fees = closed_fees + open_entry_fees + open_exit_fees
+
+        # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
+        total_pnl = realized_gross + unrealized_gross - total_fees
+
+        # Win/Loss stats
+        wins = sum(1 for t in trades if t.get('pnl', 0) >= 0)
+        losses = len(trades) - wins
+        win_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) >= 0]
+        loss_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
+        avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
+        avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
+
+        # Read initial_capital from state
+        initial_cap = pdata.get('initial_capital', 10000)
+        equity = initial_cap + total_pnl
+
+        # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
+        total_risk = 0.0
+        for pos in positions:
+            entry = pos.get('entry_price', 0)
+            stop = pos.get('stop_loss', entry)
+            shares = pos.get('shares', 0)
+            risk_per_share = abs(entry - stop)
+            total_risk += risk_per_share * shares
+        heat_pct = (total_risk / equity * 100) if equity > 0 else 0
+
+        return {
+            'equity': equity,
+            'cash': pdata.get('cash', initial_cap),
+            'realized': realized_gross,
+            'unrealized': unrealized_gross,
+            'fees': total_fees,
+            'total': total_pnl,
+            'positions': pdata.get('open_positions', len(positions)),
+            'trades': len(trades),
+            'wins': wins,
+            'losses': losses,
+            'win_rate': (wins / len(trades) * 100) if trades else 0,
+            'avg_win': avg_win,
+            'avg_loss': avg_loss,
+            'heat': heat_pct,
+        }
+
+    # =========================================================================
     # F1: Rate Limit Cache Cleanup
     # =========================================================================
 
@@ -543,11 +655,17 @@ class TradingTelegramBot:
             logger.exception(f"Unexpected error sending message: {e}")
             return False
 
-    def start(self):
-        app = Application.builder().token(self.token).build()
+    def _register_handlers(self, app) -> None:
+        """Register all command and callback handlers (E2 refactor).
+
+        Args:
+            app: Telegram Application instance
+        """
+        # Core commands
         app.add_handler(CommandHandler("start", self.cmd_start))
         app.add_handler(CommandHandler("help", self.cmd_help))
-        # V3 commands (main)
+
+        # V3 portfolio commands
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
@@ -555,63 +673,100 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("regime", self.cmd_regime))
         app.add_handler(CommandHandler("sectors", self.cmd_sectors))
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
-        app.add_handler(CommandHandler("analyze", self.cmd_analyze))  # C5
-        # Analytics commands (E1)
+        app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
         app.add_handler(MessageHandler(filters.Regex(r'^/close\b'), self.cmd_close))
-        app.add_handler(CommandHandler("pause", self.cmd_pause))    # Pause trading
-        app.add_handler(CommandHandler("resume", self.cmd_resume))  # Resume trading
+        app.add_handler(CommandHandler("pause", self.cmd_pause))
+        app.add_handler(CommandHandler("resume", self.cmd_resume))
+
         # Aliases for backward compatibility
         app.add_handler(CommandHandler("statusv3", self.cmd_status))
         app.add_handler(CommandHandler("positionsv3", self.cmd_positions))
         app.add_handler(CommandHandler("tradesv3", self.cmd_trades))
         app.add_handler(CommandHandler("signalsv3", self.cmd_signals))
-        # Callback handler for inline keyboards (C6)
+
+        # Callback handler for inline keyboards
         app.add_handler(CallbackQueryHandler(self.button_callback))
 
         # Handle non-command messages with /help
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown))
 
-        # Schedule drawdown alert job (E2) - intervals from config.yaml
+    def _schedule_jobs(self, app) -> None:
+        """Schedule background jobs for alerts and notifications (E2 refactor).
+
+        Args:
+            app: Telegram Application instance
+        """
         job_queue = app.job_queue
-        if job_queue:
-            job_queue.run_repeating(
-                self.check_drawdown_alerts,
-                interval=TG_DRAWDOWN_CHECK_INTERVAL,
-                first=TG_DRAWDOWN_FIRST_CHECK,
-                name='drawdown_alerts'
-            )
-            logger.info(f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)")
+        if not job_queue:
+            logger.warning("Job queue not available - scheduled jobs disabled")
+            return
 
-            # C1: Proactive notifications - intervals from config.yaml
-            job_queue.run_repeating(
-                self.check_notifications,
-                interval=TG_NOTIFICATION_INTERVAL,
-                first=TG_NOTIFICATION_FIRST_CHECK,
-                name='notifications'
-            )
-            logger.info(f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)")
+        # Drawdown alerts (every 15 min)
+        job_queue.run_repeating(
+            self.check_drawdown_alerts,
+            interval=TG_DRAWDOWN_CHECK_INTERVAL,
+            first=TG_DRAWDOWN_FIRST_CHECK,
+            name='drawdown_alerts'
+        )
+        logger.info(f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)")
 
-            # Send status on startup (after 3 seconds to ensure bot is ready)
-            job_queue.run_once(
-                self.send_startup_status,
-                when=3,
-                name='startup_status'
-            )
-            logger.info("Startup status scheduled")
+        # Notification checker (every 30 sec)
+        job_queue.run_repeating(
+            self.check_notifications,
+            interval=TG_NOTIFICATION_INTERVAL,
+            first=TG_NOTIFICATION_FIRST_CHECK,
+            name='notifications'
+        )
+        logger.info(f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)")
 
-            # C1: Daily summary at configured hour (Munich time)
-            if PYTZ_AVAILABLE and MUNICH_TZ:
-                import datetime as dt
-                daily_time = dt.time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
-                job_queue.run_daily(
-                    self.send_daily_summary,
-                    time=daily_time,
-                    name='daily_summary'
-                )
-                logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
+        # Startup status (after 3 seconds)
+        job_queue.run_once(
+            self.send_startup_status,
+            when=3,
+            name='startup_status'
+        )
+        logger.info("Startup status scheduled")
+
+        # Daily summary at configured hour (Munich time)
+        if PYTZ_AVAILABLE and MUNICH_TZ:
+            import datetime as dt
+            daily_time = dt.time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
+            job_queue.run_daily(
+                self.send_daily_summary,
+                time=daily_time,
+                name='daily_summary'
+            )
+            logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
+
+    def start(self) -> None:
+        """Start the Telegram bot with all handlers and scheduled jobs (E5).
+
+        Initialization flow:
+        1. Build Application with bot token
+        2. Register command handlers (/status, /positions, /trades, etc.)
+        3. Register callback handler for inline keyboards
+        4. Schedule background jobs:
+           - Drawdown alerts (every 15 min)
+           - Notification checker (every 30 sec)
+           - Startup status (once, after 3 sec)
+           - Daily summary (at 18:00 Munich time)
+        5. Start polling loop (blocking)
+
+        This method blocks until the bot is stopped (Ctrl+C or SIGTERM).
+
+        Raises:
+            ValueError: If TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set
+            Exception: If run_polling() crashes
+        """
+        app = Application.builder().token(self.token).build()
+
+        # E2 FIX: Extracted into separate methods for clarity
+        self._register_handlers(app)
+        self._schedule_jobs(app)
 
         print("Telegram bot polling...")
         try:
@@ -907,93 +1062,13 @@ class TradingTelegramBot:
         all_symbols = list(all_positions.keys())
         live_prices = await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
 
-        # Calculate unrealized P&L for each position
-        def calc_position_pnl(pos, live_price):
-            entry = pos['entry_price']
-            shares = pos['shares']
-            if pos['direction'] == 'long':
-                return (live_price - entry) * shares
-            else:
-                return (entry - live_price) * shares
-
-        # Calculate portfolio stats
-        def calc_portfolio_stats(pdata):
-            positions = pdata.get('position_details', [])
-            trades = pdata.get('trades_history', [])
-
-            # Realized P&L GROSS = price diff only (add back the fees that were deducted)
-            realized_gross = 0.0
-            closed_fees = 0.0
-            for t in trades:
-                net_pnl = t.get('pnl', 0)
-                entry_comm = t.get('entry_commission', 0)
-                exit_comm = t.get('exit_commission', 0)
-                realized_gross += net_pnl + entry_comm + exit_comm  # Add back fees to get gross
-                closed_fees += entry_comm + exit_comm
-
-            # Unrealized P&L GROSS = price diff only
-            unrealized_gross = 0.0
-            open_entry_fees = 0.0
-            for pos in positions:
-                price = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                unrealized_gross += calc_position_pnl(pos, price)  # Pure price diff
-                open_entry_fees += pos.get('entry_commission', 0)
-
-            # Estimated exit fees (same as entry)
-            open_exit_fees = open_entry_fees
-
-            # Total fees = closed fees + open entry fees + estimated exit fees
-            total_fees = closed_fees + open_entry_fees + open_exit_fees
-
-            # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
-            total_pnl = realized_gross + unrealized_gross - total_fees
-
-            # Win/Loss stats
-            wins = sum(1 for t in trades if t.get('pnl', 0) >= 0)
-            losses = len(trades) - wins
-            win_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) >= 0]
-            loss_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
-            avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
-            avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
-
-            # FIX: Read initial_capital from state instead of hardcoding 10000
-            initial_cap = pdata.get('initial_capital', 10000)
-            equity = initial_cap + total_pnl
-
-            # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
-            # Formula: Sum(|entry - stop| * shares) / equity * 100
-            total_risk = 0.0
-            for pos in positions:
-                entry = pos.get('entry_price', 0)
-                stop = pos.get('stop_loss', entry)  # Default to entry if no stop
-                shares = pos.get('shares', 0)
-                risk_per_share = abs(entry - stop)
-                total_risk += risk_per_share * shares
-            heat_pct = (total_risk / equity * 100) if equity > 0 else 0
-
-            return {
-                'equity': equity,
-                'cash': pdata.get('cash', initial_cap),
-                'realized': realized_gross,
-                'unrealized': unrealized_gross,
-                'fees': total_fees,
-                'total': total_pnl,
-                'positions': pdata.get('open_positions', 0),
-                'trades': len(trades),
-                'wins': wins,
-                'losses': losses,
-                'win_rate': (wins / len(trades) * 100) if trades else 0,
-                'avg_win': avg_win,
-                'avg_loss': avg_loss,
-                'heat': heat_pct,  # Portfolio heat %
-            }
-
+        # E1 FIX: Use extracted class method instead of nested function
         stats = {
-            'AGG': calc_portfolio_stats(agg),
-            'CON': calc_portfolio_stats(con),
-            'HYB': calc_portfolio_stats(hybrid),
-            'SMRT': calc_portfolio_stats(smart),
-            'CRVR': calc_portfolio_stats(carver),
+            'AGG': self._calc_portfolio_stats(agg, live_prices),
+            'CON': self._calc_portfolio_stats(con, live_prices),
+            'HYB': self._calc_portfolio_stats(hybrid, live_prices),
+            'SMRT': self._calc_portfolio_stats(smart, live_prices),
+            'CRVR': self._calc_portfolio_stats(carver, live_prices),
         }
 
         # Helper for money formatting with proper spacing
@@ -1062,8 +1137,8 @@ class TradingTelegramBot:
                 for pname in ['AGG', 'CON', 'HYB', 'SMRT', 'CRVR']:
                     if pname in pos_data:
                         pos = pos_data[pname]
-                        price = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
-                        pnl = calc_position_pnl(pos, price)
+                        price = live_prices.get(symbol, pos.get('current_price', pos.get('entry_price', 0)))
+                        pnl = self._calc_position_pnl(pos, price)  # E1: Use extracted method
                         row += f"{pnl:>+7.0f} "
                     else:
                         row += f"{'-':>7} "
@@ -1176,46 +1251,25 @@ class TradingTelegramBot:
             return f"Portfolio {portfolio_name} no encontrado"
 
         positions = portfolio.get('position_details', [])
-        trades = portfolio.get('trades_history', [])
 
         # Fetch live prices (run in thread to avoid blocking)
         all_symbols = [p['symbol'] for p in positions]
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
-        # Calculate P&L
-        def calc_pnl(positions_list):
-            gross_pnl = 0.0
-            entry_fees = 0.0
-            for pos in positions_list:
-                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                entry = pos['entry_price']
-                shares = pos['shares']
-                entry_fees += pos.get('entry_commission', 0)
-                if pos['direction'] == 'long':
-                    gross_pnl += (current - entry) * shares
-                else:
-                    gross_pnl += (entry - current) * shares
-            return gross_pnl, entry_fees
+        # E1 FIX: Use extracted method for portfolio stats
+        stats = self._calc_portfolio_stats(portfolio, live_prices)
 
-        unrealized, open_entry = calc_pnl(positions)
-        realized = sum(t.get('pnl', 0) for t in trades)
-        total_pnl = realized + unrealized - open_entry * 2  # entry + expected exit
-
-        # FIX: Read initial_capital from state instead of hardcoding 10000
-        initial_cap = portfolio.get('initial_capital', 10000)
-        equity = initial_cap + total_pnl
-        cash = portfolio.get('cash', initial_cap)
-
-        # Win/Loss
-        wins = portfolio.get('wins', 0)
-        losses = portfolio.get('losses', 0)
-        win_rate = portfolio.get('win_rate', 0)
-
-        # Calculate averages
-        winning_trades = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) > 0]
-        losing_trades = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
-        avg_win = sum(winning_trades) / len(winning_trades) if winning_trades else 0
-        avg_loss = sum(losing_trades) / len(losing_trades) if losing_trades else 0
+        # Extract values from stats dict
+        equity = stats['equity']
+        cash = stats['cash']
+        realized = stats['realized']
+        unrealized = stats['unrealized']
+        total_pnl = stats['total']
+        wins = stats['wins']
+        losses = stats['losses']
+        win_rate = stats['win_rate']
+        avg_win = stats['avg_win']
+        avg_loss = stats['avg_loss']
 
         name_display = portfolio_name.upper()
         emoji_map = {'aggressive': 'A', 'conservative': 'C', 'hybrid': 'H', 'smart': 'S', 'carver': 'V'}
