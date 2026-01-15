@@ -742,23 +742,23 @@ class TradingTelegramBot:
         msg += f"{'':10}{'AGG':>7} {'CON':>7} {'HYB':>7} {'SMRT':>7} {'CRVR':>7}\n"
         msg += "=" * 51 + "\n"
 
-        # Helper for narrower formatting (5 portfolios)
+        # Helper for narrower formatting (5 portfolios) - NO $ prefix ($ in label)
         def fmt_eq5(val):
-            return f"${val:>6,.0f}"
+            return f"{val:>7,.0f}"
         def fmt_pnl5(val):
-            return f"${val:>+6,.0f}"
+            return f"{val:>+7,.0f}"
 
-        # Main stats
-        msg += f"{'Equity':<10}{fmt_eq5(stats['AGG']['equity'])} {fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['HYB']['equity'])} {fmt_eq5(stats['SMRT']['equity'])} {fmt_eq5(stats['CRVR']['equity'])}\n"
-        msg += f"{'Cash':<10}{fmt_eq5(stats['AGG']['cash'])} {fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['HYB']['cash'])} {fmt_eq5(stats['SMRT']['cash'])} {fmt_eq5(stats['CRVR']['cash'])}\n"
+        # Main stats - $ in row labels
+        msg += f"{'Equity $':<10}{fmt_eq5(stats['AGG']['equity'])} {fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['HYB']['equity'])} {fmt_eq5(stats['SMRT']['equity'])} {fmt_eq5(stats['CRVR']['equity'])}\n"
+        msg += f"{'Cash $':<10}{fmt_eq5(stats['AGG']['cash'])} {fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['HYB']['cash'])} {fmt_eq5(stats['SMRT']['cash'])} {fmt_eq5(stats['CRVR']['cash'])}\n"
         msg += "\n"
-        msg += f"{'Realized':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['HYB']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
-        msg += f"{'Unrealzd':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
+        msg += f"{'Realized $':<10}{fmt_pnl5(stats['AGG']['realized'])} {fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['HYB']['realized'])} {fmt_pnl5(stats['SMRT']['realized'])} {fmt_pnl5(stats['CRVR']['realized'])}\n"
+        msg += f"{'Unrealzd $':<10}{fmt_pnl5(stats['AGG']['unrealized'])} {fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMRT']['unrealized'])} {fmt_pnl5(stats['CRVR']['unrealized'])}\n"
         # All broker fees (shown as negative)
         def fmt_fees(val):
-            return f"${-val:>+6,.0f}"  # Show as negative
-        msg += f"{'Fees':<10}{fmt_fees(stats['AGG']['fees'])} {fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMRT']['fees'])} {fmt_fees(stats['CRVR']['fees'])}\n"
-        msg += f"{'Total':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
+            return f"{-val:>+7,.0f}"  # Show as negative, no $ prefix
+        msg += f"{'Fees $':<10}{fmt_fees(stats['AGG']['fees'])} {fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMRT']['fees'])} {fmt_fees(stats['CRVR']['fees'])}\n"
+        msg += f"{'Total $':<10}{fmt_pnl5(stats['AGG']['total'])} {fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMRT']['total'])} {fmt_pnl5(stats['CRVR']['total'])}\n"
         msg += "\n"
         msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['HYB']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
         msg += f"{'Trades':<10}{stats['AGG']['trades']:>7} {stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMRT']['trades']:>7} {stats['CRVR']['trades']:>7}\n"
@@ -1630,7 +1630,7 @@ class TradingTelegramBot:
                 momentum_ok = s.get('momentum_ok')  # None, True, or False
                 volume_mult = s.get('volume_mult')  # None or float
 
-                # DIR: Direction (L, L+, S, S+, N) - 2 chars
+                # DIR: Direction (L+, L, N, S, S+) - 2 chars fixed
                 dir_map = {
                     'STRONG_LONG': 'L+',
                     'LONG': 'L ',
@@ -1640,10 +1640,10 @@ class TradingTelegramBot:
                 }
                 dir_str = dir_map.get(direction, 'L ')
 
-                # REG: Regime match (OK or !!) - 2 chars
+                # REG: Regime match (OK or !!) - 2 chars fixed
                 reg_str = "OK" if regime_ok else "!!"
 
-                # MOM: Momentum (OK, !!, or --) - 2 chars
+                # MOM: Momentum (OK, !!, or --) - 2 chars fixed
                 if momentum_ok is None:
                     mom_str = "--"
                 elif momentum_ok:
@@ -1651,16 +1651,16 @@ class TradingTelegramBot:
                 else:
                     mom_str = "!!"
 
-                # VOL: Volume multiplier (x1.2 format) - 4 chars
+                # VOL: Volume multiplier (1.3 format) - 3 chars fixed, no x prefix
                 if volume_mult is None:
-                    vol_str = " -- "
+                    vol_str = "-- "
                 else:
-                    vol_str = f"x{volume_mult:.1f}"[:4].ljust(4)
+                    vol_str = f"{volume_mult:.1f}"[:3].ljust(3)  # e.g., "1.3" or "2.1"
 
-                # R:R (just the number, 3 chars)
-                rr_str = f"{rr:.1f}"
+                # R:R - 3 chars fixed width
+                rr_str = f"{rr:.1f}"[:3].rjust(3)
 
-                # Format symbol (max 7 chars to fit more columns)
+                # Format symbol (max 7 chars to fit columns)
                 sym = symbol[:7].ljust(7)
 
                 # Format score with sign (3 chars: +XX or -XX)
@@ -1669,8 +1669,8 @@ class TradingTelegramBot:
                 # Portfolio flags (compact) - 5 chars
                 flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
 
-                # Fixed width format: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(4) FLAGS(5)
-                return f"{sym} {dir_str} {scr} {rr_str} {reg_str} {mom_str} {vol_str}{flags}\n"
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(3) FLAGS(5)
+                return f"{sym} {dir_str} {scr} {rr_str} {reg_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -1710,13 +1710,15 @@ class TradingTelegramBot:
                     'asia': 'ASIA'
                 }
 
-                # Column header (shown once) - match format_signal_row widths
-                header = "SYMBOL  DIR SCR R:R REG MOM VOL ACHSK\n"
-                header += "------- --- --- --- --- --- ----=====\n"
+                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) REG(2) MOM(2) VOL(4) FLAGS(5)
+                header = "SYMBOL  DR SCR R:R RG MO VOL ACHSK\n"
+                header += "------- -- --- --- -- -- --- -----\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia']:
                     market_signals = markets[market_key]
                     if market_signals:
+                        # Sort by abs(score) descending so strongest signals (long OR short) appear first
+                        market_signals = sorted(market_signals, key=lambda x: abs(x.get('score', 0)), reverse=True)
                         msg += f"<b>{market_headers[market_key]}</b>\n<pre>"
                         msg += header
                         for s in market_signals[:TG_MAX_SIGNALS_PER_MARKET]:

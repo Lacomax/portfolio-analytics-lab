@@ -124,6 +124,7 @@ class HybridFetcher:
         """
         # Load config
         self.ibkr_config = {}
+        self.alpaca_config = {}
         self.fallback_enabled = True
         self.fallback_log = True
         self.yahoo_limiter = RateLimiter(max_per_minute=30, backoff_base=1.0)
@@ -142,6 +143,13 @@ class HybridFetcher:
                     'auto_reconnect': ds_cfg.ibkr.auto_reconnect,
                     'max_reconnect_attempts': ds_cfg.ibkr.max_reconnect_attempts,
                     'readonly': ds_cfg.ibkr.readonly
+                }
+                self.alpaca_config = {
+                    'enabled': ds_cfg.alpaca.enabled,
+                    'paper': ds_cfg.alpaca.paper,
+                    'timeout': ds_cfg.alpaca.timeout,
+                    'max_retries': ds_cfg.alpaca.max_retries,
+                    'data_feed': ds_cfg.alpaca.data_feed,
                 }
                 self.fallback_enabled = ds_cfg.fallback_enabled
                 self.fallback_log = ds_cfg.fallback_log
@@ -169,6 +177,12 @@ class HybridFetcher:
         self._ibkr_last_check = 0
         self._ibkr_check_interval = 60  # Retry IBKR every 60 seconds if failed
 
+        # Track Alpaca connection state
+        self._alpaca_connector = None
+        self._alpaca_connected = False
+        self._alpaca_last_check = 0
+        self._alpaca_check_interval = 60  # Retry Alpaca every 60 seconds if failed
+
     def _check_sources(self):
         """Check which data sources are available."""
         self.sources_available = {}
@@ -191,7 +205,20 @@ class HybridFetcher:
             self.sources_available['ibkr'] = False
             logger.info("IBKR connector not available")
 
-        logger.info(f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}")
+        # Check Alpaca
+        try:
+            from alpaca.connector import AlpacaConnector, ALPACA_AVAILABLE
+            # Alpaca is available if SDK installed AND enabled in config
+            self.sources_available['alpaca'] = ALPACA_AVAILABLE and self.alpaca_config.get('enabled', False)
+            if not ALPACA_AVAILABLE:
+                logger.info("alpaca-py not installed - Alpaca data unavailable")
+            elif not self.alpaca_config.get('enabled', False):
+                logger.info("Alpaca disabled in config")
+        except ImportError:
+            self.sources_available['alpaca'] = False
+            logger.info("Alpaca connector not available")
+
+        logger.info(f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}, Alpaca={self.sources_available.get('alpaca')}")
 
     def get_source_info(self) -> Dict[str, DataSourceInfo]:
         """Get information about available data sources."""
@@ -211,6 +238,14 @@ class HybridFetcher:
                 intervals=["1 sec", "5 secs", "1 min", "5 mins", "15 mins", "1 hour", "1 day"],
                 realtime=True,
                 available=self.sources_available.get('ibkr', False)
+            ),
+            'alpaca': DataSourceInfo(
+                name="Alpaca Markets",
+                delay="IEX: 15 min delay, SIP: Real-time",
+                cost="FREE (IEX) / $9/month (SIP)",
+                intervals=["1m", "5m", "15m", "30m", "1h", "4h", "1d"],
+                realtime=self.alpaca_config.get('data_feed', 'iex') == 'sip',
+                available=self.sources_available.get('alpaca', False)
             )
         }
 
@@ -255,6 +290,44 @@ class HybridFetcher:
             self._ibkr_connected = False
             return False
 
+    def is_alpaca_available(self) -> bool:
+        """Check if Alpaca is available and connected."""
+        if not self.sources_available.get('alpaca'):
+            return False
+
+        # Check if we have a connected connector
+        if self._alpaca_connector and self._alpaca_connected:
+            return True
+
+        # Rate-limit Alpaca connection checks
+        now = time.time()
+        if now - self._alpaca_last_check < self._alpaca_check_interval:
+            return False
+
+        self._alpaca_last_check = now
+
+        # Try to connect
+        try:
+            from alpaca.connector import AlpacaConnector
+
+            self._alpaca_connector = AlpacaConnector(
+                paper=self.alpaca_config.get('paper', True),
+                data_feed=self.alpaca_config.get('data_feed', 'iex')
+            )
+
+            if self._alpaca_connector.is_connected():
+                self._alpaca_connected = True
+                logger.info("Alpaca connected successfully")
+                return True
+            else:
+                self._alpaca_connected = False
+                return False
+
+        except Exception as e:
+            logger.debug(f"Alpaca connection check failed: {e}")
+            self._alpaca_connected = False
+            return False
+
     def fetch(
         self,
         symbol: str,
@@ -269,7 +342,7 @@ class HybridFetcher:
             symbol: Stock/crypto symbol (e.g., 'AAPL', 'BTC-USD')
             interval: Bar interval (1m, 5m, 15m, 1h, 1d)
             period: Lookback period (1d, 5d, 1mo, etc.)
-            source: Override source ('yahoo', 'ibkr')
+            source: Override source ('yahoo', 'ibkr', 'alpaca')
 
         Returns:
             DataFrame with OHLCV data (columns: open, high, low, close, volume)
@@ -278,9 +351,12 @@ class HybridFetcher:
         use_source = source or self.source.value
 
         if use_source == 'auto':
-            # Use IBKR if available, else Yahoo
+            # Priority: IBKR > Alpaca > Yahoo
             if self.is_ibkr_available():
                 use_source = 'ibkr'
+            elif self.is_alpaca_available() and not self._is_crypto(symbol):
+                # Alpaca only supports US stocks, not crypto
+                use_source = 'alpaca'
             else:
                 use_source = 'yahoo'
 
@@ -294,8 +370,25 @@ class HybridFetcher:
                     logger.info(f"IBKR failed for {symbol}, falling back to Yahoo")
                 return self._fetch_yahoo(symbol, interval, period)
             return None
+        elif use_source == 'alpaca':
+            # Alpaca only supports US stocks
+            if self._is_crypto(symbol):
+                logger.debug(f"Alpaca doesn't support crypto, using Yahoo for {symbol}")
+                return self._fetch_yahoo(symbol, interval, period)
+            df = self._fetch_alpaca(symbol, interval, period)
+            if df is not None:
+                return df
+            elif self.fallback_enabled:
+                if self.fallback_log:
+                    logger.info(f"Alpaca failed for {symbol}, falling back to Yahoo")
+                return self._fetch_yahoo(symbol, interval, period)
+            return None
         else:
             return self._fetch_yahoo(symbol, interval, period)
+
+    def _is_crypto(self, symbol: str) -> bool:
+        """Check if symbol is a cryptocurrency."""
+        return '-USD' in symbol.upper() or symbol.upper() in ['BTC', 'ETH', 'SOL', 'DOGE']
 
     def _fetch_yahoo(
         self,
@@ -470,8 +563,66 @@ class HybridFetcher:
             self._ibkr_connected = False  # Mark as disconnected
             return None
 
+    def _fetch_alpaca(
+        self,
+        symbol: str,
+        interval: str,
+        period: str
+    ) -> Optional[pd.DataFrame]:
+        """
+        Fetch from Alpaca Markets.
+
+        Note: Alpaca only supports US stocks, not crypto.
+        For crypto, use Yahoo Finance.
+        """
+        if not self._alpaca_connected or not self._alpaca_connector:
+            return None
+
+        try:
+            # Convert period to limit (number of bars)
+            period_to_limit = {
+                '1d': 78,       # ~6.5 hours of 5m bars
+                '2d': 156,
+                '5d': 390,
+                '10d': 780,
+                '30d': 2340,
+                '1mo': 2340,
+                '60d': 4680,
+                '3mo': 7020,
+                '6mo': 14000,
+                '1y': 28000
+            }
+            limit = period_to_limit.get(period, 500)
+
+            # Adjust limit based on interval
+            if interval in ['1d', '1D']:
+                limit = min(limit // 78, 365)  # Daily bars
+            elif interval in ['1h', '4h']:
+                limit = min(limit // 12, 1000)  # Hourly bars
+
+            df = self._alpaca_connector.get_bars(symbol, interval, limit)
+
+            if df is None or df.empty:
+                logger.warning(f"No data from Alpaca for {symbol}")
+                return None
+
+            # Ensure standard column names
+            df.columns = [c.lower() for c in df.columns]
+
+            # Keep only OHLCV
+            available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+            df = df[available_cols]
+
+            logger.debug(f"Alpaca: {len(df)} bars for {symbol} ({interval})")
+            return df
+
+        except Exception as e:
+            logger.error(f"Alpaca fetch error for {symbol}: {e}")
+            self._alpaca_connected = False  # Mark as disconnected
+            return None
+
     def disconnect(self):
-        """Disconnect from IBKR if connected."""
+        """Disconnect from IBKR and Alpaca if connected."""
         if self._ibkr_connector and self._ibkr_connected:
             try:
                 self._ibkr_connector.disconnect()
@@ -479,6 +630,14 @@ class HybridFetcher:
                 pass
             self._ibkr_connected = False
             self._ibkr_connector = None
+
+        if self._alpaca_connector and self._alpaca_connected:
+            try:
+                self._alpaca_connector.disconnect()
+            except Exception:
+                pass
+            self._alpaca_connected = False
+            self._alpaca_connector = None
 
     def get_current_price(self, symbol: str) -> Optional[float]:
         """Get current price for a symbol."""
@@ -493,7 +652,8 @@ class HybridFetcher:
 
     def __repr__(self):
         ibkr_status = "connected" if self._ibkr_connected else "disconnected"
-        return f"HybridFetcher(source={self.source.value}, ibkr={ibkr_status})"
+        alpaca_status = "connected" if self._alpaca_connected else "disconnected"
+        return f"HybridFetcher(source={self.source.value}, ibkr={ibkr_status}, alpaca={alpaca_status})"
 
 
 # Singleton for shared use

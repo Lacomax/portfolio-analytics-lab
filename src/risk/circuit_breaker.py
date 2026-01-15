@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""
+Circuit Breaker Manager
+=======================
+Unified risk protection system that consolidates all circuit breakers:
+- Daily loss limit
+- Weekly loss limit
+- Max drawdown from peak
+- VIX-based halt
+- Portfolio heat (total risk if all stops hit)
+
+All thresholds configured in config.yaml under circuit_breakers section.
+"""
+
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import Enum
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+
+class BreakerType(Enum):
+    """Types of circuit breakers."""
+    DAILY_LOSS = "daily_loss"
+    WEEKLY_LOSS = "weekly_loss"
+    MAX_DRAWDOWN = "max_drawdown"
+    VIX_HALT = "vix_halt"
+    PORTFOLIO_HEAT = "portfolio_heat"
+
+
+class BreakerState(Enum):
+    """Circuit breaker states."""
+    OK = "ok"                    # All clear, trading allowed
+    WARNING = "warning"          # Approaching limit
+    TRIPPED = "tripped"          # Limit exceeded, trading halted
+
+
+@dataclass
+class BreakerTrip:
+    """Record of a circuit breaker trip."""
+    breaker_type: BreakerType
+    value: float
+    threshold: float
+    timestamp: datetime
+    message: str
+    resume_time: Optional[datetime] = None
+
+
+@dataclass
+class CircuitBreakerState:
+    """Persistent state for circuit breakers."""
+    # Equity tracking
+    day_start_equity: float = 0.0
+    week_start_equity: float = 0.0
+    peak_equity: float = 0.0
+
+    # Timestamps for reset logic
+    day_start_timestamp: Optional[datetime] = None
+    week_start_timestamp: Optional[datetime] = None
+
+    # Current halt status
+    halted_until: Optional[datetime] = None
+    halt_reason: str = ""
+    halt_breaker: Optional[str] = None
+
+    # Trip history (for analytics)
+    trip_history: List[Dict] = field(default_factory=list)
+
+
+class CircuitBreakerManager:
+    """
+    Unified circuit breaker manager.
+
+    Consolidates all risk checks into a single point of control.
+    All thresholds loaded from config - no hardcoded values.
+
+    Usage:
+        from src.config import get_config
+        config = get_config()
+
+        cb = CircuitBreakerManager(
+            config=config.circuit_breakers,
+            initial_capital=10000,
+            state_file=Path("data/circuit_breaker_state.json")
+        )
+
+        # Check before any entry
+        can_trade, reason = cb.check_all(equity=9800, vix=25.0, positions=positions_dict)
+        if not can_trade:
+            logger.warning(f"Circuit breaker: {reason}")
+    """
+
+    def __init__(
+        self,
+        config: Any,  # CircuitBreakerConfig from src/config.py
+        initial_capital: float,
+        state_file: Optional[Path] = None,
+        on_trip: Optional[Callable[[BreakerTrip], None]] = None
+    ):
+        """
+        Initialize circuit breaker manager.
+
+        Args:
+            config: CircuitBreakerConfig with all thresholds from YAML
+            initial_capital: Starting equity for tracking
+            state_file: Path to persist state (optional)
+            on_trip: Callback when breaker trips (for Telegram alerts)
+        """
+        self.config = config
+        self.state_file = state_file
+        self.on_trip = on_trip
+
+        # Initialize or load state
+        self.state = CircuitBreakerState(
+            day_start_equity=initial_capital,
+            week_start_equity=initial_capital,
+            peak_equity=initial_capital,
+            day_start_timestamp=datetime.now(),
+            week_start_timestamp=datetime.now()
+        )
+
+        if config.persist_state and state_file:
+            self._load_state()
+
+        logger.info(
+            f"CircuitBreakerManager initialized: "
+            f"daily={config.daily_loss_pct}%, "
+            f"weekly={config.weekly_loss_pct}%, "
+            f"drawdown={config.max_drawdown_pct}%, "
+            f"vix={config.vix_halt_level}, "
+            f"heat={config.portfolio_heat_max_pct}%"
+        )
+
+    def check_all(
+        self,
+        equity: float,
+        vix: float,
+        positions: Dict[str, Dict],
+        current_time: Optional[datetime] = None
+    ) -> Tuple[bool, str]:
+        """
+        Master check - evaluates all circuit breakers.
+
+        Args:
+            equity: Current portfolio equity
+            vix: Current VIX level
+            positions: Dict of positions with entry_price, stop_loss, shares
+            current_time: Optional override for current time (for testing)
+
+        Returns:
+            Tuple of (can_trade: bool, reason: str)
+        """
+        if not self.config.enabled:
+            return True, "Circuit breakers disabled"
+
+        now = current_time or datetime.now()
+
+        # Check for timed halt expiry
+        if self.state.halted_until:
+            if now >= self.state.halted_until:
+                logger.info(f"Circuit breaker halt expired: {self.state.halt_reason}")
+                self._clear_halt()
+            else:
+                remaining = self.state.halted_until - now
+                return False, f"Halted: {self.state.halt_reason} (resumes in {remaining})"
+
+        # Update peak equity
+        if equity > self.state.peak_equity:
+            self.state.peak_equity = equity
+
+        # Check for daily/weekly reset
+        self._check_reset(now)
+
+        # 1. Daily loss check
+        if self.state.day_start_equity > 0:
+            daily_loss_pct = ((self.state.day_start_equity - equity) / self.state.day_start_equity) * 100
+            if daily_loss_pct >= self.config.daily_loss_pct:
+                return self._trip_breaker(
+                    BreakerType.DAILY_LOSS,
+                    daily_loss_pct,
+                    self.config.daily_loss_pct,
+                    self._get_next_daily_reset(now)
+                )
+
+        # 2. Weekly loss check
+        if self.state.week_start_equity > 0:
+            weekly_loss_pct = ((self.state.week_start_equity - equity) / self.state.week_start_equity) * 100
+            if weekly_loss_pct >= self.config.weekly_loss_pct:
+                return self._trip_breaker(
+                    BreakerType.WEEKLY_LOSS,
+                    weekly_loss_pct,
+                    self.config.weekly_loss_pct,
+                    self._get_next_weekly_reset(now)
+                )
+
+        # 3. Max drawdown check (from all-time peak)
+        if self.state.peak_equity > 0:
+            drawdown_pct = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
+            if drawdown_pct >= self.config.max_drawdown_pct:
+                return self._trip_breaker(
+                    BreakerType.MAX_DRAWDOWN,
+                    drawdown_pct,
+                    self.config.max_drawdown_pct,
+                    None  # Manual reset required
+                )
+
+        # 4. VIX check
+        if vix >= self.config.vix_halt_level:
+            # VIX halt is temporary - rechecked each cycle
+            return False, f"VIX halt: {vix:.1f} >= {self.config.vix_halt_level}"
+
+        # 5. Portfolio heat check
+        heat = self._calculate_portfolio_heat(equity, positions)
+        if heat >= self.config.portfolio_heat_max_pct:
+            # Portfolio heat is temporary - no new entries until heat decreases
+            return False, f"Portfolio heat: {heat:.1f}% >= {self.config.portfolio_heat_max_pct}%"
+
+        # Save state after all checks
+        if self.config.persist_state:
+            self._save_state()
+
+        return True, "OK"
+
+    def _calculate_portfolio_heat(self, equity: float, positions: Dict[str, Dict]) -> float:
+        """
+        Calculate total portfolio heat.
+
+        Portfolio Heat = Total $ at risk if ALL stops hit simultaneously.
+        Formula: Sum(|entry - stop| * shares) / equity * 100
+
+        This measures correlation risk - if market crashes, all positions
+        may hit stop loss at once.
+        """
+        if not positions or equity <= 0:
+            return 0.0
+
+        total_risk = 0.0
+        for symbol, pos in positions.items():
+            entry_price = pos.get('entry_price', 0)
+            stop_loss = pos.get('stop_loss', 0)
+            shares = pos.get('shares', 0)
+
+            if entry_price > 0 and stop_loss > 0 and shares > 0:
+                risk_per_share = abs(entry_price - stop_loss)
+                total_risk += risk_per_share * shares
+
+        return (total_risk / equity) * 100
+
+    def _trip_breaker(
+        self,
+        breaker_type: BreakerType,
+        value: float,
+        threshold: float,
+        resume_time: Optional[datetime]
+    ) -> Tuple[bool, str]:
+        """Trip a circuit breaker and record it."""
+        message = f"{breaker_type.value}: {value:.2f}% >= {threshold:.1f}%"
+
+        trip = BreakerTrip(
+            breaker_type=breaker_type,
+            value=value,
+            threshold=threshold,
+            timestamp=datetime.now(),
+            message=message,
+            resume_time=resume_time
+        )
+
+        # Set halt
+        self.state.halted_until = resume_time
+        self.state.halt_reason = message
+        self.state.halt_breaker = breaker_type.value
+
+        # Record in history
+        self.state.trip_history.append({
+            'type': breaker_type.value,
+            'value': value,
+            'threshold': threshold,
+            'timestamp': datetime.now().isoformat(),
+            'resume_time': resume_time.isoformat() if resume_time else None
+        })
+
+        # Limit history size
+        if len(self.state.trip_history) > 100:
+            self.state.trip_history = self.state.trip_history[-100:]
+
+        # Save state
+        if self.config.persist_state:
+            self._save_state()
+
+        # Callback for alerts
+        if self.on_trip:
+            try:
+                self.on_trip(trip)
+            except Exception as e:
+                logger.error(f"Error in on_trip callback: {e}")
+
+        if resume_time:
+            remaining = resume_time - datetime.now()
+            return False, f"{message} (resumes in {remaining})"
+        else:
+            return False, f"{message} (manual reset required)"
+
+    def _clear_halt(self) -> None:
+        """Clear the current halt state."""
+        self.state.halted_until = None
+        self.state.halt_reason = ""
+        self.state.halt_breaker = None
+
+    def _check_reset(self, now: datetime) -> None:
+        """Check and perform daily/weekly resets."""
+        # Daily reset
+        if self.state.day_start_timestamp:
+            reset_hour = self.config.daily_reset_hour_utc
+            if now.hour == reset_hour and now.date() > self.state.day_start_timestamp.date():
+                logger.info(f"Daily reset triggered at {now}")
+                # Don't reset day_start_equity here - it should be done with current equity
+
+        # Weekly reset (on configured day)
+        reset_day = self.config.weekly_reset_day
+        if self.state.week_start_timestamp:
+            if now.weekday() == reset_day and now.date() > self.state.week_start_timestamp.date():
+                week_diff = (now.date() - self.state.week_start_timestamp.date()).days
+                if week_diff >= 7:
+                    logger.info(f"Weekly reset triggered at {now}")
+                    # Don't reset week_start_equity here - it should be done with current equity
+
+    def _get_next_daily_reset(self, now: datetime) -> datetime:
+        """Calculate next daily reset time."""
+        reset_hour = self.config.daily_reset_hour_utc
+        tomorrow = now.date() + timedelta(days=1)
+        return datetime.combine(tomorrow, datetime.min.time().replace(hour=reset_hour))
+
+    def _get_next_weekly_reset(self, now: datetime) -> datetime:
+        """Calculate next weekly reset time (Monday)."""
+        reset_day = self.config.weekly_reset_day
+        reset_hour = self.config.daily_reset_hour_utc
+
+        days_until_reset = (reset_day - now.weekday()) % 7
+        if days_until_reset == 0:
+            days_until_reset = 7  # Next week
+
+        reset_date = now.date() + timedelta(days=days_until_reset)
+        return datetime.combine(reset_date, datetime.min.time().replace(hour=reset_hour))
+
+    def update_day_start(self, equity: float) -> None:
+        """Update day start equity (call at market open)."""
+        self.state.day_start_equity = equity
+        self.state.day_start_timestamp = datetime.now()
+        logger.info(f"Day start equity updated: ${equity:.2f}")
+
+        if self.config.persist_state:
+            self._save_state()
+
+    def update_week_start(self, equity: float) -> None:
+        """Update week start equity (call on Monday)."""
+        self.state.week_start_equity = equity
+        self.state.week_start_timestamp = datetime.now()
+        logger.info(f"Week start equity updated: ${equity:.2f}")
+
+        if self.config.persist_state:
+            self._save_state()
+
+    def manual_reset(self, equity: float) -> None:
+        """
+        Manually reset all circuit breakers.
+
+        Use after max drawdown halt or to clear any halt state.
+        """
+        self.state.day_start_equity = equity
+        self.state.week_start_equity = equity
+        self.state.peak_equity = equity
+        self.state.day_start_timestamp = datetime.now()
+        self.state.week_start_timestamp = datetime.now()
+        self._clear_halt()
+
+        logger.warning(f"Manual circuit breaker reset at equity ${equity:.2f}")
+
+        if self.config.persist_state:
+            self._save_state()
+
+    def get_status(self, equity: float, vix: float, positions: Dict[str, Dict]) -> Dict[str, Any]:
+        """Get comprehensive circuit breaker status."""
+        daily_loss = 0.0
+        if self.state.day_start_equity > 0:
+            daily_loss = ((self.state.day_start_equity - equity) / self.state.day_start_equity) * 100
+
+        weekly_loss = 0.0
+        if self.state.week_start_equity > 0:
+            weekly_loss = ((self.state.week_start_equity - equity) / self.state.week_start_equity) * 100
+
+        drawdown = 0.0
+        if self.state.peak_equity > 0:
+            drawdown = ((self.state.peak_equity - equity) / self.state.peak_equity) * 100
+
+        heat = self._calculate_portfolio_heat(equity, positions)
+
+        return {
+            'enabled': self.config.enabled,
+            'halted': self.state.halted_until is not None,
+            'halt_reason': self.state.halt_reason,
+            'halted_until': self.state.halted_until.isoformat() if self.state.halted_until else None,
+            'checks': {
+                'daily_loss': {
+                    'current': round(daily_loss, 2),
+                    'limit': self.config.daily_loss_pct,
+                    'ok': daily_loss < self.config.daily_loss_pct
+                },
+                'weekly_loss': {
+                    'current': round(weekly_loss, 2),
+                    'limit': self.config.weekly_loss_pct,
+                    'ok': weekly_loss < self.config.weekly_loss_pct
+                },
+                'drawdown': {
+                    'current': round(drawdown, 2),
+                    'limit': self.config.max_drawdown_pct,
+                    'ok': drawdown < self.config.max_drawdown_pct
+                },
+                'vix': {
+                    'current': round(vix, 1),
+                    'limit': self.config.vix_halt_level,
+                    'ok': vix < self.config.vix_halt_level
+                },
+                'heat': {
+                    'current': round(heat, 2),
+                    'limit': self.config.portfolio_heat_max_pct,
+                    'ok': heat < self.config.portfolio_heat_max_pct
+                }
+            },
+            'equity_tracking': {
+                'day_start': self.state.day_start_equity,
+                'week_start': self.state.week_start_equity,
+                'peak': self.state.peak_equity,
+                'current': equity
+            },
+            'trip_count': len(self.state.trip_history)
+        }
+
+    def _load_state(self) -> None:
+        """Load state from file."""
+        if not self.state_file or not self.state_file.exists():
+            return
+
+        try:
+            with open(self.state_file, 'r') as f:
+                data = json.load(f)
+
+            self.state.day_start_equity = data.get('day_start_equity', self.state.day_start_equity)
+            self.state.week_start_equity = data.get('week_start_equity', self.state.week_start_equity)
+            self.state.peak_equity = data.get('peak_equity', self.state.peak_equity)
+
+            if data.get('day_start_timestamp'):
+                self.state.day_start_timestamp = datetime.fromisoformat(data['day_start_timestamp'])
+            if data.get('week_start_timestamp'):
+                self.state.week_start_timestamp = datetime.fromisoformat(data['week_start_timestamp'])
+            if data.get('halted_until'):
+                self.state.halted_until = datetime.fromisoformat(data['halted_until'])
+
+            self.state.halt_reason = data.get('halt_reason', '')
+            self.state.halt_breaker = data.get('halt_breaker')
+            self.state.trip_history = data.get('trip_history', [])
+
+            logger.info(f"Circuit breaker state loaded from {self.state_file}")
+
+        except Exception as e:
+            logger.warning(f"Failed to load circuit breaker state: {e}")
+
+    def _save_state(self) -> None:
+        """Save state to file."""
+        if not self.state_file:
+            return
+
+        try:
+            # Ensure directory exists
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+
+            data = {
+                'day_start_equity': self.state.day_start_equity,
+                'week_start_equity': self.state.week_start_equity,
+                'peak_equity': self.state.peak_equity,
+                'day_start_timestamp': self.state.day_start_timestamp.isoformat() if self.state.day_start_timestamp else None,
+                'week_start_timestamp': self.state.week_start_timestamp.isoformat() if self.state.week_start_timestamp else None,
+                'halted_until': self.state.halted_until.isoformat() if self.state.halted_until else None,
+                'halt_reason': self.state.halt_reason,
+                'halt_breaker': self.state.halt_breaker,
+                'trip_history': self.state.trip_history,
+                'saved_at': datetime.now().isoformat()
+            }
+
+            with open(self.state_file, 'w') as f:
+                json.dump(data, f, indent=2)
+
+        except Exception as e:
+            logger.error(f"Failed to save circuit breaker state: {e}")
+
+
+if __name__ == "__main__":
+    # Quick test
+    from dataclasses import dataclass as dc
+
+    @dc
+    class MockConfig:
+        enabled: bool = True
+        daily_loss_pct: float = 2.0
+        weekly_loss_pct: float = 5.0
+        max_drawdown_pct: float = 10.0
+        vix_halt_level: float = 35.0
+        portfolio_heat_max_pct: float = 6.0
+        daily_reset_hour_utc: int = 14
+        weekly_reset_day: int = 0
+        persist_state: bool = False
+
+    print("Circuit Breaker Test")
+    print("=" * 50)
+
+    cb = CircuitBreakerManager(MockConfig(), initial_capital=10000)
+
+    # Test 1: Normal conditions
+    can_trade, reason = cb.check_all(equity=10000, vix=20.0, positions={})
+    print(f"1. Normal: can_trade={can_trade}, reason={reason}")
+
+    # Test 2: Daily loss
+    can_trade, reason = cb.check_all(equity=9750, vix=20.0, positions={})
+    print(f"2. Daily loss -2.5%: can_trade={can_trade}, reason={reason}")
+
+    # Test 3: VIX halt
+    cb.manual_reset(10000)
+    can_trade, reason = cb.check_all(equity=10000, vix=40.0, positions={})
+    print(f"3. VIX 40: can_trade={can_trade}, reason={reason}")
+
+    # Test 4: Portfolio heat
+    positions = {
+        'AAPL': {'entry_price': 100, 'stop_loss': 97, 'shares': 50},
+        'GOOGL': {'entry_price': 150, 'stop_loss': 145.5, 'shares': 33},
+        'MSFT': {'entry_price': 400, 'stop_loss': 388, 'shares': 13},
+    }
+    heat = cb._calculate_portfolio_heat(10000, positions)
+    print(f"4. Portfolio heat: {heat:.2f}%")
+
+    # Test 5: Status
+    status = cb.get_status(equity=9800, vix=25.0, positions=positions)
+    print(f"5. Status: {status['checks']}")

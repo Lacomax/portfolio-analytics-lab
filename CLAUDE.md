@@ -194,6 +194,19 @@ Equity    $10,015   ← 10000 + 15
 ```
 
 ### Circuit Breakers
+
+Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers:` section):
+
+| Breaker | Threshold | Action | Reset |
+|---------|-----------|--------|-------|
+| **Daily Loss** | -2% | Halt entries | Next trading day |
+| **Weekly Loss** | -5% | Halt entries | Monday |
+| **Max Drawdown** | -10% | Halt indefinitely | Manual review |
+| **VIX Halt** | > 35 | No new entries | When VIX < 35 |
+| **Portfolio Heat** | > 6% | No new entries | When heat < 6% |
+
+**Portfolio Heat** = Total $ at risk if ALL stops hit. Formula: `Sum(|entry - stop| * shares) / equity * 100`
+
 - **Kill Switch**: Create file `STOP_TRADING` in project root to halt all trading
 
 ### Sector Limits (CONSERVATIVE only)
@@ -679,6 +692,9 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-15**: **Circuit Breakers (unified risk protection)** - New `CircuitBreakerManager` in `src/risk/circuit_breaker.py` with 5 breakers: daily loss (-2%), weekly loss (-5%), max drawdown (-10%), VIX halt (>35), portfolio heat (>6%). Integrated into `_check_base_entry_criteria()`. Config in `config.yaml` under `circuit_breakers:`. Telegram notifications on trip.
+- **2026-01-15**: **Portfolio Heat calculation** - Answers "what's my max loss if ALL stops hit?" Formula: `Sum(|entry - stop| * shares) / equity * 100`. Max 6% default.
+- **2026-01-15**: **Alpaca Markets connector** - New `alpaca/` package with `connector.py`, `orders.py`, `positions.py`. $0 commissions alternative to IBKR. Integrated into HybridFetcher as 3rd data source. Config: `data_source.alpaca`. Requires `pip install alpaca-py` and env vars `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`.
 - **2026-01-14**: **IB Mirror state persistence fix** - Fixed critical bug where `prev_v3_positions` was lost on restart, causing positions opened during downtime to never be mirrored. Now persists to `paper_trading_ibkr.json`. Added `_reconcile_on_startup()` that compares V3 HYBRID vs IB positions and opens any missing positions. Added symbol format conversion (Yahoo ↔ IBKR) for European stocks (BP.L → BP., TEF.MC → TEF).
 - **2026-01-14**: **Full config.yaml refactor** - Moved all hardcoded values from `telegram_daemon.py`, `paper_trader_ib.py`, and `paper_trader_v3.py` to `config.yaml`. New sections: timing (file_lock, thread timeout, cache TTL), risk (correlation data points), indicators (volume_avg_bars, min_trend_bars), VIX multipliers, SMART score sizing thresholds, telegram display settings, IBKR mirror settings. Added comprehensive "Config.yaml Reference" section to CLAUDE.md.
 - **2026-01-14**: **`/signals` enhanced** - Added MOM (momentum OK/!!/--) and VOL (volume multiplier x1.3) columns. Header shows VOL≥1.3x requirement from config.

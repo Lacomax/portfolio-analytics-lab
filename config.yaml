@@ -168,6 +168,33 @@ risk:
   cooling_period_seconds: 7200        # 2 hours cooling period
 
 # =============================================================================
+# CIRCUIT BREAKERS - Unified Risk Protection System
+# =============================================================================
+# Consolidates daily, weekly, drawdown, VIX, and portfolio heat limits
+# All checks performed before any new entry
+circuit_breakers:
+  enabled: true                   # Master switch for circuit breakers
+
+  # Loss limits (percentage of equity)
+  daily_loss_pct: 2.0             # -2% daily loss -> halt until next day (9AM ET)
+  weekly_loss_pct: 5.0            # -5% weekly loss -> halt until Monday
+  max_drawdown_pct: 10.0          # -10% from peak -> halt indefinitely (manual reset)
+
+  # VIX-based halt (extreme fear)
+  vix_halt_level: 35.0            # VIX > 35 -> no new entries (positions managed)
+
+  # Portfolio Heat: Total $ at risk if ALL stops hit simultaneously
+  # Formula: Sum(|entry - stop| * shares) / equity * 100
+  portfolio_heat_max_pct: 6.0     # Max 6% total risk -> no new entries if exceeded
+
+  # Reset timing (UTC hours)
+  daily_reset_hour_utc: 14        # 14:00 UTC = 9:00 AM ET (US market open)
+  weekly_reset_day: 0             # 0 = Monday
+
+  # State persistence (survives restarts)
+  persist_state: true             # Save/restore circuit breaker state to JSON
+
+# =============================================================================
 # CRYPTO EVALUATION SETTINGS
 # =============================================================================
 crypto:
@@ -292,7 +319,7 @@ telegram:
   # Display limits
   max_signals_display: 10         # Max signals to show in /signals command
   max_signals_nav: 10             # Max signals in nav callback
-  max_signals_per_market: 5       # Max signals per market type (US/crypto/EU/Asia)
+  max_signals_per_market: 6       # Max signals per market type (US/crypto/EU/Asia)
   max_sectors_display: 10         # Max sectors in /sectors command
   max_positions_per_portfolio: 5  # Max positions to show per portfolio
   max_positions_summary: 3        # Max positions in summary view
@@ -438,7 +465,8 @@ market_hours:
 # IBKR requires TWS or IB Gateway running with API enabled
 data_source:
   # Primary source: 'ibkr' for real-time, 'yahoo' for free delayed, 'auto' for smart selection
-  primary: "auto"
+  # Changed to yahoo temporarily due to IB Gateway connectivity issues (2026-01-15)
+  primary: "yahoo"
 
   # IBKR Connection Settings (for TWS or IB Gateway)
   ibkr:
@@ -449,6 +477,18 @@ data_source:
     auto_reconnect: true    # Auto-reconnect on disconnect
     max_reconnect_attempts: 5
     readonly: false         # Set true to disable order placement
+
+  # Alpaca Connection Settings (alternative broker with $0 commissions)
+  alpaca:
+    enabled: false          # Set true to enable Alpaca data/trading
+    paper: true             # true for paper trading, false for live
+    # API keys loaded from environment: ALPACA_API_KEY, ALPACA_SECRET_KEY
+    # Or set directly (not recommended for security):
+    # api_key: ""
+    # secret_key: ""
+    timeout: 30             # API timeout in seconds
+    max_retries: 3          # Max retry attempts on failure
+    data_feed: "iex"        # 'iex' (free) or 'sip' (paid, real-time)
 
   # Fallback settings
   fallback:

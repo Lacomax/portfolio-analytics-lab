@@ -55,6 +55,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.notification_queue import add_entry_notification, add_exit_notification, add_cooling_notification, add_cooling_expired_notification
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
+from src.risk.circuit_breaker import CircuitBreakerManager, BreakerTrip
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -560,8 +561,19 @@ class PaperTraderV3:
         # Load previous state
         self._load_state()
 
+        # Circuit breaker manager (unified risk protection)
+        cb_config = _cfg.circuit_breakers
+        cb_state_file = Path(__file__).parent / "data" / "circuit_breaker_state.json"
+        self.circuit_breaker = CircuitBreakerManager(
+            config=cb_config,
+            initial_capital=initial_capital,
+            state_file=cb_state_file,
+            on_trip=self._on_circuit_breaker_trip
+        )
+
         logger.info(f"PaperTraderV3 initialized with ${initial_capital:,.2f} per portfolio")
         logger.info(f"Loaded {len(self.validated_symbols)} validated symbols")
+        logger.info(f"Circuit breakers: {'enabled' if cb_config.enabled else 'disabled'}")
 
     def _load_validated_symbols(self) -> Dict[str, str]:
         """Load validated symbols with their timeframes."""
@@ -892,6 +904,86 @@ class PaperTraderV3:
                 logger.critical(f"EMERGENCY HALT: {portfolio.name} drawdown {dd:.1f}% exceeds {EMERGENCY_DRAWDOWN_PCT}%")
                 return True
         return False
+
+    def _on_circuit_breaker_trip(self, trip: BreakerTrip) -> None:
+        """
+        Callback when a circuit breaker trips.
+        Sends Telegram notification with details.
+        """
+        # Map breaker types to display names
+        breaker_names = {
+            'DAILY_LOSS': 'Daily Loss Limit',
+            'WEEKLY_LOSS': 'Weekly Loss Limit',
+            'MAX_DRAWDOWN': 'Max Drawdown',
+            'VIX_HALT': 'VIX Fear Level',
+            'PORTFOLIO_HEAT': 'Portfolio Heat',
+        }
+        breaker_name = breaker_names.get(trip.breaker_type.name, trip.breaker_type.name)
+
+        # Format resume time if available
+        resume_str = ""
+        if trip.resume_time:
+            time_diff = trip.resume_time - datetime.now()
+            hours = int(time_diff.total_seconds() // 3600)
+            mins = int((time_diff.total_seconds() % 3600) // 60)
+            if hours > 0:
+                resume_str = f"\nResumes: {trip.resume_time.strftime('%Y-%m-%d %H:%M')} ({hours}h {mins}m)"
+            else:
+                resume_str = f"\nResumes: {trip.resume_time.strftime('%H:%M')} ({mins}m)"
+
+        # Send Telegram notification
+        self.telegram.send(
+            f"<b>CIRCUIT BREAKER TRIPPED</b>\n\n"
+            f"Type: {breaker_name}\n"
+            f"Value: {trip.value:.2f}%\n"
+            f"Threshold: {trip.threshold:.2f}%\n"
+            f"Message: {trip.message}"
+            f"{resume_str}"
+        )
+
+        logger.warning(f"Circuit breaker tripped: {trip.breaker_type.name} - {trip.message}")
+
+    def _check_circuit_breakers(self, portfolio: Portfolio) -> Tuple[bool, str]:
+        """
+        Check all circuit breakers for a portfolio.
+
+        Uses the unified CircuitBreakerManager to check:
+        - Daily loss limit
+        - Weekly loss limit
+        - Max drawdown
+        - VIX halt level
+        - Portfolio heat
+
+        Returns:
+            Tuple[bool, str]: (can_trade, reason)
+        """
+        # Skip if circuit breakers disabled
+        if not self.circuit_breaker.config.enabled:
+            return True, "OK"
+
+        # Get current VIX level
+        vix = self._get_vix_level()
+
+        # Build positions dict for portfolio heat calculation
+        positions_dict = {}
+        for symbol, pos in portfolio.positions.items():
+            positions_dict[symbol] = {
+                'entry_price': pos.entry_price,
+                'stop_loss': pos.stop_loss,
+                'shares': pos.shares,
+            }
+
+        # Check all circuit breakers
+        can_trade, reason = self.circuit_breaker.check_all(
+            equity=portfolio.equity,
+            vix=vix,
+            positions=positions_dict
+        )
+
+        if not can_trade:
+            logger.info(f"[{portfolio.name}] Circuit breaker blocked entry: {reason}")
+
+        return can_trade, reason
 
     def save_state(self) -> bool:
         """Save state to JSON file with backup and file locking."""
@@ -1605,6 +1697,7 @@ class PaperTraderV3:
     def _check_base_entry_criteria(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
         """
         Common entry checks for ALL portfolios:
+        - Circuit breakers (unified risk protection)
         - Cooling period (B2)
         - No existing position
         - Cooldown check
@@ -1614,6 +1707,11 @@ class PaperTraderV3:
         - Cash availability check
         """
         symbol = signal['symbol']
+
+        # Circuit breakers check (unified: daily/weekly loss, drawdown, VIX, heat)
+        can_trade, reason = self._check_circuit_breakers(portfolio)
+        if not can_trade:
+            return False, reason
 
         # B2: Cooling period check (after 3 consecutive losses)
         can_trade, reason = self._check_cooling_period(portfolio)

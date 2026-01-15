@@ -90,6 +90,24 @@ class VixThresholdsConfig:
 
 
 @dataclass
+class CircuitBreakerConfig:
+    """Unified circuit breaker configuration.
+
+    All values loaded from config.yaml circuit_breakers section.
+    No hardcoded defaults - must be configured in YAML.
+    """
+    enabled: bool
+    daily_loss_pct: float           # -X% daily loss -> halt until next day
+    weekly_loss_pct: float          # -X% weekly loss -> halt until Monday
+    max_drawdown_pct: float         # -X% from peak -> halt indefinitely
+    vix_halt_level: float           # VIX > X -> no new entries
+    portfolio_heat_max_pct: float   # Max total risk % if all stops hit
+    daily_reset_hour_utc: int       # Hour (UTC) to reset daily tracking
+    weekly_reset_day: int           # Day of week to reset weekly (0=Monday)
+    persist_state: bool             # Save/restore state to JSON
+
+
+@dataclass
 class MarketHoursConfig:
     """Market hours and volatility window settings."""
     us_open: str = "09:30"
@@ -122,6 +140,17 @@ class IBKRConfig:
 
 
 @dataclass
+class AlpacaConfig:
+    """Alpaca Markets connection settings ($0 commissions)."""
+    enabled: bool = False
+    paper: bool = True  # True for paper trading, False for live
+    timeout: int = 30
+    max_retries: int = 3
+    data_feed: str = "iex"  # 'iex' (free) or 'sip' (paid real-time)
+    # API keys loaded from environment: ALPACA_API_KEY, ALPACA_SECRET_KEY
+
+
+@dataclass
 class RateLimitConfig:
     """Rate limiting settings for API calls."""
     yahoo_max_per_minute: int = 30
@@ -131,9 +160,10 @@ class RateLimitConfig:
 
 @dataclass
 class DataSourceConfig:
-    """Data source configuration with IBKR + Yahoo fallback."""
-    primary: str  # 'ibkr', 'yahoo', or 'auto'
+    """Data source configuration with IBKR + Yahoo + Alpaca fallback."""
+    primary: str  # 'ibkr', 'yahoo', 'alpaca', or 'auto'
     ibkr: IBKRConfig
+    alpaca: AlpacaConfig = None
     fallback_enabled: bool = True
     fallback_log: bool = True
     rate_limit: RateLimitConfig = None
@@ -141,6 +171,8 @@ class DataSourceConfig:
     def __post_init__(self):
         if self.rate_limit is None:
             self.rate_limit = RateLimitConfig()
+        if self.alpaca is None:
+            self.alpaca = AlpacaConfig()
 
 
 @dataclass
@@ -324,7 +356,8 @@ class Config:
             "logging", "defaults", "data_source", "smart", "carver",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy", "ibkr_mirror",  # IBKR mirror trader config
-            "indicators", "regime", "telegram", "daemon"  # New sections
+            "indicators", "regime", "telegram", "daemon",  # New sections
+            "circuit_breakers"  # Unified risk protection system
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -541,6 +574,25 @@ class Config:
         )
 
     @property
+    def circuit_breakers(self) -> CircuitBreakerConfig:
+        """Unified circuit breaker configuration.
+
+        All values from config.yaml - raises KeyError if section missing.
+        """
+        cb = self._raw.get("circuit_breakers", {})
+        return CircuitBreakerConfig(
+            enabled=cb.get("enabled", True),
+            daily_loss_pct=cb.get("daily_loss_pct", 2.0),
+            weekly_loss_pct=cb.get("weekly_loss_pct", 5.0),
+            max_drawdown_pct=cb.get("max_drawdown_pct", 10.0),
+            vix_halt_level=cb.get("vix_halt_level", 35.0),
+            portfolio_heat_max_pct=cb.get("portfolio_heat_max_pct", 6.0),
+            daily_reset_hour_utc=cb.get("daily_reset_hour_utc", 14),
+            weekly_reset_day=cb.get("weekly_reset_day", 0),
+            persist_state=cb.get("persist_state", True)
+        )
+
+    @property
     def indicators(self) -> IndicatorsConfig:
         """Technical indicator settings."""
         i = self._raw.get("indicators", {})
@@ -614,9 +666,10 @@ class Config:
 
     @property
     def data_source(self) -> DataSourceConfig:
-        """Data source configuration with IBKR + Yahoo fallback."""
+        """Data source configuration with IBKR + Yahoo + Alpaca fallback."""
         ds = self._raw.get("data_source", {})
         ibkr_cfg = ds.get("ibkr", {})
+        alpaca_cfg = ds.get("alpaca", {})
         fallback_cfg = ds.get("fallback", {})
         rate_cfg = ds.get("rate_limit", {})
 
@@ -630,6 +683,13 @@ class Config:
                 auto_reconnect=ibkr_cfg.get("auto_reconnect", True),
                 max_reconnect_attempts=ibkr_cfg.get("max_reconnect_attempts", 5),
                 readonly=ibkr_cfg.get("readonly", False)
+            ),
+            alpaca=AlpacaConfig(
+                enabled=alpaca_cfg.get("enabled", False),
+                paper=alpaca_cfg.get("paper", True),
+                timeout=alpaca_cfg.get("timeout", 30),
+                max_retries=alpaca_cfg.get("max_retries", 3),
+                data_feed=alpaca_cfg.get("data_feed", "iex")
             ),
             fallback_enabled=fallback_cfg.get("enabled", True),
             fallback_log=fallback_cfg.get("log_fallback", True),

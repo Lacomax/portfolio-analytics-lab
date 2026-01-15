@@ -895,10 +895,10 @@ class UnifiedSignalScorer:
             # Also give more room to run in aligned trends
             target_multiplier *= 1.2
 
-        # Minimum stop distance: 5% to prevent premature stops on normal volatility
-        # Increased from 2% based on V2 backtest analysis (2026-01-08)
-        min_stop_pct = 0.05  # 5% minimum stop distance
-        min_stop_distance = price * min_stop_pct
+        # Minimum stop distance: ATR-relative to preserve R:R ratio
+        # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
+        # New formula: at least 2.5x ATR or 2% of price (whichever is larger)
+        min_stop_distance = max(2.5 * atr, price * 0.02)
 
         if composite_score > 0:  # Long setup
             stop_loss = price - (stop_multiplier * atr)
