@@ -1424,7 +1424,7 @@ class TradingTelegramBot:
                 msg = f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
 
                 def format_pos_line(p: dict, category: str = '') -> str:
-                    # Compact format: SYMBOL D P&L % HRS STAT (~35 chars)
+                    # Compact format: SYMBOL D P&L % HRS STAT [STOP_RISK]
                     sym = p['symbol'][:8].ljust(8)
                     dir_s = "L" if p['direction'] == 'LONG' else "S"
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
@@ -1434,10 +1434,15 @@ class TradingTelegramBot:
                     if category == 'secured':
                         stat = "SEC"
                     elif category == 'protected':
-                        stat = "BE"
+                        stat = "BE "
                     else:
-                        stat = ""
-                    return f"{sym} {dir_s} {pnl_s} {pct_s} {held_s} {stat}\n"
+                        stat = "   "
+                    # Stop risk: P&L if stop triggers (shows max loss/guaranteed profit)
+                    stop_risk = ""
+                    if p.get('pnl_at_stop') is not None:
+                        stop_val = p['pnl_at_stop']
+                        stop_risk = f"[${stop_val:+.0f}]"
+                    return f"{sym} {dir_s} {pnl_s} {pct_s} {held_s} {stat}{stop_risk}\n"
 
                 # Single <pre> block with all positions sorted by category
                 msg += "<pre>"
