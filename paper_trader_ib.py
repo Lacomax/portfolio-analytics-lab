@@ -20,6 +20,7 @@ Usage:
 
 import json
 import logging
+import math
 import os
 import shutil
 import sys
@@ -69,6 +70,8 @@ IBKR_CONNECT_TIMEOUT = _ibkr_cfg.get('connect_timeout', 15)
 IBKR_ORDER_FILL_TIMEOUT = _ibkr_cfg.get('order_fill_timeout', 30)
 IBKR_ERROR_SLEEP = _ibkr_cfg.get('error_sleep_seconds', 30)
 IBKR_FILE_LOCK_TIMEOUT = _ibkr_cfg.get('file_lock_timeout', 10)
+IBKR_ORDER_MAX_RETRIES = _ibkr_cfg.get('order_max_retries', 3)
+IBKR_ORDER_BACKOFF_BASE = _ibkr_cfg.get('order_backoff_base', 2)
 
 # IBKR connection settings (from data_source section)
 _ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
@@ -111,6 +114,8 @@ class PositionMapping:
     ib_order_id: int
     v3_stop_loss: float = 0.0
     v3_target: float = 0.0
+    price_source: str = ""  # 'IB_REALTIME', 'IB_DELAYED', or 'V3_ENTRY'
+    entry_latency_ms: float = 0.0  # Time from order submit to fill
 
 
 @dataclass
@@ -377,9 +382,9 @@ class IBKRHybridMirror:
             if suffix == 'L' and base_symbol in lse_period_symbols:
                 base_symbol = base_symbol + '.'
 
-            # Exchange mapping
+            # Exchange mapping (SMART routing for all European exchanges)
             exchange_map = {
-                'L': 'LSE',      # London
+                'L': 'SMART',    # London -> SMART routing (avoids Error 10311)
                 'MC': 'SMART',   # Madrid -> SMART routing
                 'PA': 'SMART',   # Paris -> SMART routing
                 'MI': 'SMART',   # Milan -> SMART routing
@@ -455,6 +460,168 @@ class IBKRHybridMirror:
         return max(1, ib_shares)  # Minimum 1 share
 
     # =========================================================================
+    # MARKET DATA WITH FALLBACK
+    # =========================================================================
+
+    def _get_price_with_fallback(
+        self,
+        symbol: str,
+        ib_symbol: str,
+        sec_type: str,
+        exchange: str,
+        currency: str,
+        v3_entry_price: float
+    ) -> Tuple[float, str]:
+        """
+        Get current price with fallback chain: IB Real-time → IB Delayed → V3 entry_price.
+
+        This is the key differentiator vs V3 - we test actual IB platform communication,
+        delays, and data quality.
+
+        Args:
+            symbol: Yahoo-style symbol (for logging)
+            ib_symbol: IBKR symbol
+            sec_type: Security type (STK, CRYPTO, etc.)
+            exchange: Exchange (SMART, LSE, etc.)
+            currency: Currency (USD, EUR, GBP, etc.)
+            v3_entry_price: Fallback price from V3 position
+
+        Returns:
+            Tuple of (price, source) where source is 'IB_REALTIME', 'IB_DELAYED', or 'V3_ENTRY'
+        """
+        if not self.connector or not self.connector.ib:
+            logger.warning(f"No IB connection for {symbol}, using V3 entry price")
+            return v3_entry_price, 'V3_ENTRY'
+
+        ib = self.connector.ib
+
+        try:
+            # Create contract
+            contract = self.connector.create_contract(ib_symbol, sec_type, exchange, currency)
+
+            # Helper to check if value is valid (not nan, not None, > 0)
+            def is_valid_price(val):
+                return val is not None and not math.isnan(val) and val > 0
+
+            # ─────────────────────────────────────────────────────────────
+            # STEP 1: Try real-time market data (Type 1)
+            # ─────────────────────────────────────────────────────────────
+            ib.reqMarketDataType(1)  # 1 = real-time
+            ticker = ib.reqMktData(contract, '', False, False)
+            ib.sleep(3)  # Wait for data
+
+            # Check if we got valid data (handle nan values from IB)
+            price = None
+            if is_valid_price(ticker.last):
+                price = ticker.last
+            elif is_valid_price(ticker.close):
+                price = ticker.close
+            elif is_valid_price(ticker.bid) and is_valid_price(ticker.ask):
+                price = (ticker.bid + ticker.ask) / 2  # Mid price
+
+            ib.cancelMktData(contract)
+
+            if price and price > 0:
+                logger.info(f"  IB REAL-TIME: {symbol} @ ${price:.2f}")
+                return price, 'IB_REALTIME'
+
+            # ─────────────────────────────────────────────────────────────
+            # STEP 2: Try delayed market data (Type 3)
+            # ─────────────────────────────────────────────────────────────
+            logger.info(f"  Real-time unavailable for {symbol}, trying delayed...")
+            ib.reqMarketDataType(3)  # 3 = delayed
+            ticker = ib.reqMktData(contract, '', False, False)
+            ib.sleep(5)  # Delayed data may take longer
+
+            price = None
+            if is_valid_price(ticker.last):
+                price = ticker.last
+            elif is_valid_price(ticker.close):
+                price = ticker.close
+            elif is_valid_price(ticker.bid) and is_valid_price(ticker.ask):
+                price = (ticker.bid + ticker.ask) / 2
+
+            ib.cancelMktData(contract)
+
+            if price and price > 0:
+                logger.info(f"  IB DELAYED: {symbol} @ ${price:.2f}")
+                return price, 'IB_DELAYED'
+
+            # ─────────────────────────────────────────────────────────────
+            # STEP 3: Fall back to V3 entry price
+            # ─────────────────────────────────────────────────────────────
+            logger.warning(f"  No IB data for {symbol}, using V3 entry price ${v3_entry_price:.2f}")
+            return v3_entry_price, 'V3_ENTRY'
+
+        except Exception as e:
+            logger.error(f"  Error getting IB price for {symbol}: {e}")
+            logger.warning(f"  Using V3 entry price ${v3_entry_price:.2f}")
+            return v3_entry_price, 'V3_ENTRY'
+
+    def _execute_order_with_retry(
+        self,
+        order_request: 'OrderRequest',
+        symbol: str,
+        max_retries: int = None,
+        backoff_base: int = None
+    ) -> Tuple[Optional[int], Optional[float], float, float]:
+        """
+        Execute order with exponential backoff retry.
+
+        Args:
+            order_request: The order request to execute
+            symbol: Symbol for logging
+            max_retries: Max retry attempts (from config if None)
+            backoff_base: Backoff base in seconds (from config if None)
+
+        Returns:
+            Tuple of (order_id, fill_price, latency_ms, commission)
+            Returns (None, None, 0, 0) if all retries exhausted
+        """
+        max_retries = max_retries or IBKR_ORDER_MAX_RETRIES
+        backoff_base = backoff_base or IBKR_ORDER_BACKOFF_BASE
+
+        for attempt in range(max_retries + 1):
+            if attempt > 0:
+                wait_time = backoff_base ** attempt
+                logger.info(f"  Retry {attempt}/{max_retries} for {symbol} after {wait_time}s...")
+                time.sleep(wait_time)
+
+            try:
+                start_time = time.time()
+                order_id = self.order_manager.create_order(order_request)
+
+                if not order_id:
+                    logger.warning(f"  Order creation failed for {symbol}, attempt {attempt + 1}")
+                    continue
+
+                # Wait for fill
+                fill_price = None
+                ib_commission = 0.0
+                for _ in range(IBKR_ORDER_FILL_TIMEOUT):
+                    time.sleep(1)
+                    status = self.order_manager.get_order_status(order_id)
+                    if status and status.status == 'Filled':
+                        fill_price = status.avg_fill_price
+                        ib_commission = status.commission or 0.0
+                        break
+
+                latency_ms = (time.time() - start_time) * 1000
+
+                if fill_price:
+                    return order_id, fill_price, latency_ms, ib_commission
+
+                # Order not filled, cancel and retry
+                logger.warning(f"  Order {order_id} not filled in {IBKR_ORDER_FILL_TIMEOUT}s, cancelling...")
+                self.order_manager.cancel_order(order_id)
+
+            except Exception as e:
+                logger.error(f"  Order execution error for {symbol}: {e}")
+
+        logger.error(f"  All {max_retries + 1} attempts exhausted for {symbol}")
+        return None, None, 0, 0
+
+    # =========================================================================
     # ENTRY LOGIC
     # =========================================================================
 
@@ -488,18 +655,27 @@ class IBKRHybridMirror:
 
             logger.debug(f"  Parsed: {symbol} -> {ib_symbol} ({sec_type}/{exchange}/{currency})")
 
-            # Get current price from IBKR
-            market_data = self.connector.get_market_data(ib_symbol, sec_type, exchange, currency)
-            if not market_data:
-                logger.error(f"Could not get market data for {symbol}")
+            # Get V3 entry price as fallback
+            v3_entry_price = v3_position.get('entry_price')
+            if not v3_entry_price:
+                logger.error(f"No entry_price in V3 position for {symbol}")
                 return False
 
-            current_price = market_data.get('last') or market_data.get('close')
-            if not current_price:
-                logger.error(f"No price available for {symbol}")
-                return False
+            # Get current IB price (with fallback chain: real-time → delayed → V3)
+            # This is the key purpose of the IB mirror: test actual IB platform communication,
+            # compare fees, delays, and connection errors
+            current_price, price_source = self._get_price_with_fallback(
+                symbol=symbol,
+                ib_symbol=ib_symbol,
+                sec_type=sec_type,
+                exchange=exchange,
+                currency=currency,
+                v3_entry_price=v3_entry_price
+            )
 
-            # Calculate shares
+            logger.info(f"  Price source: {price_source} @ ${current_price:.2f} (V3: ${v3_entry_price:.2f})")
+
+            # Calculate shares using current IB price (more accurate sizing)
             ib_shares = self._calculate_ib_shares(v3_position, current_price)
             if ib_shares < 1:
                 logger.error(f"Position size too small for {symbol}")
@@ -517,35 +693,17 @@ class IBKRHybridMirror:
                 order_type=OrderType.MARKET
             )
 
-            # Execute order
-            start_time = time.time()
-            order_id = self.order_manager.create_order(order_request)
-
-            if not order_id:
-                logger.error(f"Order failed for {symbol}")
-                return False
-
-            # Wait for fill
-            fill_price = None
-            ib_commission = 0.0
-            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                time.sleep(1)
-                status = self.order_manager.get_order_status(order_id)
-                if status and status.status == 'Filled':
-                    fill_price = status.avg_fill_price
-                    ib_commission = status.commission or 0.0
-                    break
-
-            latency_ms = (time.time() - start_time) * 1000
+            # Execute order with retry
+            order_id, fill_price, latency_ms, ib_commission = self._execute_order_with_retry(
+                order_request, symbol
+            )
 
             if not fill_price:
-                logger.warning(f"Order {order_id} not filled in time, cancelling")
-                self.order_manager.cancel_order(order_id)
+                logger.error(f"Order failed for {symbol} after all retries")
                 return False
 
-            # Calculate slippage
-            v3_entry = v3_position['entry_price']
-            slippage_pct = (fill_price - v3_entry) / v3_entry * 100
+            # Calculate slippage (vs V3 entry price)
+            slippage_pct = (fill_price - v3_entry_price) / v3_entry_price * 100
 
             # Create position mapping
             mapping = PositionMapping(
@@ -553,22 +711,24 @@ class IBKRHybridMirror:
                 direction=direction,
                 v3_shares=v3_position['shares'],
                 ib_shares=ib_shares,
-                v3_entry_price=v3_entry,
+                v3_entry_price=v3_entry_price,
                 ib_entry_price=fill_price,
                 entry_slippage_pct=slippage_pct,
                 v3_entry_time=v3_position['entry_time'],
                 ib_entry_time=datetime.now().isoformat(),
                 ib_order_id=order_id,
                 v3_stop_loss=v3_position.get('stop_loss', 0),
-                v3_target=v3_position.get('target', 0)
+                v3_target=v3_position.get('target', 0),
+                price_source=price_source,
+                entry_latency_ms=latency_ms
             )
 
             self.positions[symbol] = mapping
             self._save_state()
 
             logger.info(f"  FILLED: {action} {ib_shares} {symbol} @ ${fill_price:.2f}")
-            logger.info(f"  V3 price: ${v3_entry:.2f}, Slippage: {slippage_pct:+.3f}%")
-            logger.info(f"  Latency: {latency_ms:.0f}ms, Commission: ${ib_commission:.2f}")
+            logger.info(f"  V3 price: ${v3_entry_price:.2f}, Slippage: {slippage_pct:+.3f}%")
+            logger.info(f"  Price source: {price_source}, Latency: {latency_ms:.0f}ms, Commission: ${ib_commission:.2f}")
 
             return True
 
@@ -642,30 +802,13 @@ class IBKRHybridMirror:
                 order_type=OrderType.MARKET
             )
 
-            # Execute order
-            start_time = time.time()
-            order_id = self.order_manager.create_order(order_request)
-
-            if not order_id:
-                logger.error(f"Exit order failed for {symbol}")
-                return False
-
-            # Wait for fill
-            fill_price = None
-            ib_commission = 0.0
-            for _ in range(IBKR_ORDER_FILL_TIMEOUT):
-                time.sleep(1)
-                status = self.order_manager.get_order_status(order_id)
-                if status and status.status == 'Filled':
-                    fill_price = status.avg_fill_price
-                    ib_commission = status.commission or 0.0
-                    break
-
-            latency_ms = (time.time() - start_time) * 1000
+            # Execute order with retry
+            order_id, fill_price, latency_ms, ib_commission = self._execute_order_with_retry(
+                order_request, symbol
+            )
 
             if not fill_price:
-                logger.warning(f"Exit order {order_id} not filled, cancelling")
-                self.order_manager.cancel_order(order_id)
+                logger.error(f"Exit order failed for {symbol} after all retries")
                 return False
 
             # Calculate slippage and P&L
@@ -686,7 +829,7 @@ class IBKRHybridMirror:
                 v3_entry_price=mapping.v3_entry_price,
                 ib_entry_price=mapping.ib_entry_price,
                 entry_slippage_pct=mapping.entry_slippage_pct,
-                entry_latency_ms=0,  # Not tracked at entry time
+                entry_latency_ms=mapping.entry_latency_ms,
                 v3_exit_price=v3_exit_price,
                 ib_exit_price=fill_price,
                 exit_slippage_pct=exit_slippage_pct,
@@ -1135,6 +1278,8 @@ class IBKRHybridMirror:
             print(f"  {symbol}: {pos.ib_shares} shares @ ${pos.ib_entry_price:.2f}")
             print(f"    V3: {pos.v3_shares:.2f} @ ${pos.v3_entry_price:.2f}")
             print(f"    Entry slippage: {pos.entry_slippage_pct:+.3f}%")
+            if pos.price_source:
+                print(f"    Price source: {pos.price_source}")
 
         # Completed trades
         print(f"\nCompleted Trades: {len(self.trades)}")

@@ -700,8 +700,21 @@ class TradingTelegramBot:
 
             # FIX: Read initial_capital from state instead of hardcoding 10000
             initial_cap = pdata.get('initial_capital', 10000)
+            equity = initial_cap + total_pnl
+
+            # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
+            # Formula: Sum(|entry - stop| * shares) / equity * 100
+            total_risk = 0.0
+            for pos in positions:
+                entry = pos.get('entry_price', 0)
+                stop = pos.get('stop_loss', entry)  # Default to entry if no stop
+                shares = pos.get('shares', 0)
+                risk_per_share = abs(entry - stop)
+                total_risk += risk_per_share * shares
+            heat_pct = (total_risk / equity * 100) if equity > 0 else 0
+
             return {
-                'equity': initial_cap + total_pnl,
+                'equity': equity,
                 'cash': pdata.get('cash', initial_cap),
                 'realized': realized_gross,
                 'unrealized': unrealized_gross,
@@ -714,6 +727,7 @@ class TradingTelegramBot:
                 'win_rate': (wins / len(trades) * 100) if trades else 0,
                 'avg_win': avg_win,
                 'avg_loss': avg_loss,
+                'heat': heat_pct,  # Portfolio heat %
             }
 
         stats = {
@@ -763,6 +777,8 @@ class TradingTelegramBot:
         msg += f"{'Positions':<10}{stats['AGG']['positions']:>7} {stats['CON']['positions']:>7} {stats['HYB']['positions']:>7} {stats['SMRT']['positions']:>7} {stats['CRVR']['positions']:>7}\n"
         msg += f"{'Trades':<10}{stats['AGG']['trades']:>7} {stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMRT']['trades']:>7} {stats['CRVR']['trades']:>7}\n"
         msg += f"{'Win Rate':<10}{stats['AGG']['win_rate']:>6.0f}% {stats['CON']['win_rate']:>6.0f}% {stats['HYB']['win_rate']:>6.0f}% {stats['SMRT']['win_rate']:>6.0f}% {stats['CRVR']['win_rate']:>6.0f}%\n"
+        # Portfolio Heat row (risk if all stops hit)
+        msg += f"{'Heat %':<10}{stats['AGG']['heat']:>6.1f}% {stats['CON']['heat']:>6.1f}% {stats['HYB']['heat']:>6.1f}% {stats['SMRT']['heat']:>6.1f}% {stats['CRVR']['heat']:>6.1f}%\n"
 
         # Open positions table (if any)
         if all_positions:
@@ -1692,7 +1708,34 @@ class TradingTelegramBot:
 
             msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
-            msg += f"<code>R:R>={MIN_RISK_REWARD} VOL>={MIN_VOLUME_MULT}x (SMART/HYBRID)</code>\n\n"
+            msg += f"<code>R:R>={MIN_RISK_REWARD} VOL>={MIN_VOLUME_MULT}x (SMART/HYBRID)</code>\n"
+
+            # Check for calendar events affecting trading (CPI/NFP/FOMC)
+            event_warnings = []
+            if cal.is_fomc_day():
+                event_warnings.append("FOMC (CON bloqueado)")
+            if cal.is_cpi_day():
+                # Check if before 10 AM ET
+                if PYTZ_AVAILABLE and ET_TZ:
+                    now_et = datetime.now(ET_TZ)
+                    if now_et.hour < 10:
+                        event_warnings.append("CPI (CON espera 10:00 ET)")
+                    else:
+                        event_warnings.append("CPI (post-release)")
+                else:
+                    event_warnings.append("CPI dia")
+            if cal.is_nfp_day():
+                if PYTZ_AVAILABLE and ET_TZ:
+                    now_et = datetime.now(ET_TZ)
+                    if now_et.hour < 10:
+                        event_warnings.append("NFP (CON espera 10:00 ET)")
+                    else:
+                        event_warnings.append("NFP (post-release)")
+                else:
+                    event_warnings.append("NFP dia")
+            if event_warnings:
+                msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
+            msg += "\n"
 
             if not signals:
                 msg += "<i>No hay senales que cumplan criterios</i>"

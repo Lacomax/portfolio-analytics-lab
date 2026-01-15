@@ -522,3 +522,7 @@ ibkr_mirror:
   order_fill_timeout: 30          # Max seconds to wait for order fill
   error_sleep_seconds: 30         # Sleep duration on error/reconnect
   file_lock_timeout: 10           # File lock timeout for state file
+
+  # Order retry settings
+  order_max_retries: 3            # Max retry attempts on order failure
+  order_backoff_base: 2           # Exponential backoff base in seconds (2, 4, 8...)

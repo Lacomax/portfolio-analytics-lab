@@ -225,8 +225,12 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 - **Earnings**: No trades 3 days before/1 day after
 
 ### Sector Regime (CONSERVATIVE only)
-- **Stocks**: Global=SPY, Sector=ETF proxy (IONQ→SOXX, HOOD→XLF)
-- **Crypto**: Global=BTC, Sector=BTC (independent of SPY - different markets\!)
+- **Regional Global Proxies** (2026-01-15):
+  - **US stocks**: Global=SPY (S&P 500)
+  - **EU stocks**: Global=^STOXX50E (Euro Stoxx 50)
+  - **Asia stocks**: Global=^N225 (Nikkei 225)
+  - **Crypto**: Global=BTC-USD
+- **Sector Proxy**: ETF proxy (IONQ→SOXX, HOOD→XLF, BA.L→ITA)
 - **Sector VETO**: If sector BEAR, no LONG even if global BULL
 
 | Global | Sector | LONG | SHORT | Size |
@@ -487,8 +491,24 @@ ibkr_mirror:
 **How it works:**
 1. Reads V3 HYBRID portfolio state every `sync_interval` seconds
 2. Detects new entries/exits by comparing current vs previous snapshot
-3. Executes market orders on IBKR to mirror the trades
-4. Tracks slippage, latency, and commission for V3 vs real execution comparison
+3. Gets current price from IB (with fallback chain)
+4. Executes market orders on IBKR via SMART routing
+5. Tracks slippage, latency, and commission for V3 vs real execution comparison
+
+**Price Fetching (Fallback Chain):**
+```
+IB Real-time → IB Delayed → V3 entry_price
+```
+- **Step 1**: Try IB real-time market data (`reqMarketDataType(1)`)
+- **Step 2**: If no subscription (Error 354), try IB delayed data (`reqMarketDataType(3)`)
+- **Step 3**: If still no data, fall back to V3 entry_price
+
+This tests actual IB platform communication, delays, and data quality - the key purpose of the mirror trader.
+
+**Key Design Decisions:**
+- **IB price priority**: Prefers actual IB market data for accurate position sizing and slippage comparison.
+- **Graceful fallback**: V3 entry_price as last resort ensures trading continues even without data subscription.
+- **SMART routing for all**: European stocks (LSE, Euronext, XETRA) route via SMART to avoid Error 10311 (direct routing fees).
 
 **State Persistence:**
 - `prev_v3_positions` is now persisted to `data/paper_trading_ibkr.json`
@@ -496,15 +516,19 @@ ibkr_mirror:
 - Reconciliation compares V3 positions vs IB positions and opens any missing
 
 **Symbol Format Conversion:**
-| Yahoo Symbol | IBKR Symbol | Notes |
-|--------------|-------------|-------|
-| `BP.L` | `BP.` | LSE needs trailing period |
-| `BA.L` | `BA.` | BAE Systems |
-| `HSBA.L` | `HSBA` | Most LSE work directly |
-| `TEF.MC` | `TEF` | Madrid via SMART |
-| `ENEL.MI` | `ENEL` | Milan via SMART |
-| `RIO.L` | `RIO` | Rio Tinto |
-| `GFI` | `GFI` | US stocks unchanged |
+| Yahoo Symbol | IBKR Symbol | Exchange | Notes |
+|--------------|-------------|----------|-------|
+| `BP.L` | `BP.` | SMART | LSE needs trailing period |
+| `BA.L` | `BA.` | SMART | BAE Systems |
+| `HSBA.L` | `HSBA` | SMART | Most LSE work directly |
+| `RWE.DE` | `RWE` | SMART | Germany/XETRA |
+| `INGA.AS` | `INGA` | SMART | Amsterdam/Euronext |
+| `TEF.MC` | `TEF` | SMART | Madrid |
+| `ENEL.MI` | `ENEL` | SMART | Milan |
+| `RIO.L` | `RIO` | SMART | Rio Tinto |
+| `GFI` | `GFI` | SMART | US stocks unchanged |
+
+**Note:** All European stocks now route via SMART (IB's smart order routing) to avoid Error 10311 direct routing restrictions.
 
 **Commands:**
 ```bash
@@ -692,6 +716,12 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-15**: **Regional regime detection** - EU stocks now use ^STOXX50E (Euro Stoxx 50) as global regime instead of SPY. Asia stocks use ^N225 (Nikkei 225). US stocks still use SPY. Crypto uses BTC-USD. New helpers: `get_region()`, `is_european()`, `is_asian()`, `get_global_proxy_for_region()` in `sector_mapping.py`.
+- **2026-01-15**: **IB Mirror entry latency tracking** - Added `entry_latency_ms` field to `PositionMapping`. Now properly tracks order submit-to-fill time and stores it in `TradeComparison`.
+- **2026-01-15**: **IB Mirror order retry** - New `_execute_order_with_retry()` with exponential backoff (2s, 4s, 8s). Both entry and exit orders retry up to 3 times. Config: `order_max_retries`, `order_backoff_base`.
+- **2026-01-15**: **Portfolio Heat in /status** - Shows heat percentage (total risk if all stops hit) for each portfolio.
+- **2026-01-15**: **CPI/NFP visibility in /signals** - Shows calendar event warnings when FOMC/CPI/NFP days affect trading.
+- **2026-01-15**: **IB Mirror price fetching** - Implemented IB price fallback chain: IB Real-time → IB Delayed → V3 entry_price. Uses `reqMarketDataType(1)` for real-time, then `reqMarketDataType(3)` for delayed data. Falls back to V3 entry_price only if IB data unavailable. Purpose: test actual IB platform communication, delays, and data quality. SMART routing for all European exchanges (LSE, Euronext, XETRA) avoids Error 10311 direct routing restrictions.
 - **2026-01-15**: **Circuit Breakers (unified risk protection)** - New `CircuitBreakerManager` in `src/risk/circuit_breaker.py` with 5 breakers: daily loss (-2%), weekly loss (-5%), max drawdown (-10%), VIX halt (>35), portfolio heat (>6%). Integrated into `_check_base_entry_criteria()`. Config in `config.yaml` under `circuit_breakers:`. Telegram notifications on trip.
 - **2026-01-15**: **Portfolio Heat calculation** - Answers "what's my max loss if ALL stops hit?" Formula: `Sum(|entry - stop| * shares) / equity * 100`. Max 6% default.
 - **2026-01-15**: **Alpaca Markets connector** - New `alpaca/` package with `connector.py`, `orders.py`, `positions.py`. $0 commissions alternative to IBKR. Integrated into HybridFetcher as 3rd data source. Config: `data_source.alpaca`. Requires `pip install alpaca-py` and env vars `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`.

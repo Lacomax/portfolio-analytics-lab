@@ -435,6 +435,22 @@ class OrderManager:
             logger.warning(f"Order {order_id} not found")
             return None
 
+        # Extract submit_time and fill_time from trade log
+        submit_time = None
+        fill_time = None
+        if hasattr(trade, 'log') and trade.log:
+            # First log entry is typically the submit time
+            if len(trade.log) > 0:
+                submit_time = trade.log[0].time
+            # Look for Filled status in log for fill_time
+            for entry in trade.log:
+                if hasattr(entry, 'status') and entry.status == 'Filled':
+                    fill_time = entry.time
+                    break
+        # Fallback: use fills timestamp if available
+        if fill_time is None and trade.fills:
+            fill_time = trade.fills[-1].time if hasattr(trade.fills[-1], 'time') else None
+
         # Crear OrderInfo
         order_info = OrderInfo(
             order_id=trade.order.orderId,
@@ -450,8 +466,8 @@ class OrderManager:
             avg_fill_price=trade.orderStatus.avgFillPrice if trade.orderStatus.avgFillPrice > 0 else None,
             last_fill_price=trade.orderStatus.lastFillPrice if hasattr(trade.orderStatus, 'lastFillPrice') else None,
             commission=sum([fill.commissionReport.commission for fill in trade.fills if fill.commissionReport]) if trade.fills else None,
-            submit_time=None,  # TODO: Extract from trade log
-            fill_time=None
+            submit_time=submit_time,
+            fill_time=fill_time
         )
 
         return order_info

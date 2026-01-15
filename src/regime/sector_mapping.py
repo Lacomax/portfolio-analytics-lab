@@ -228,6 +228,54 @@ def is_crypto(symbol: str) -> bool:
     return symbol.endswith("-USD") or symbol.endswith("-USDT")
 
 
+def is_european(symbol: str) -> bool:
+    """Check if symbol is a European stock."""
+    sector = get_sector(symbol)
+    if sector is not None:
+        return sector.startswith("eu_")
+    # Fallback: check suffix for unmapped European symbols
+    return any(symbol.endswith(suffix) for suffix in [".L", ".MC", ".PA", ".MI", ".DE"])
+
+
+def is_asian(symbol: str) -> bool:
+    """Check if symbol is an Asian stock."""
+    sector = get_sector(symbol)
+    if sector is not None:
+        return sector.startswith("asia_")
+    # Fallback: check suffix for unmapped Asian symbols
+    return any(symbol.endswith(suffix) for suffix in [".T", ".HK", ".SI", ".NS"])
+
+
+def get_region(symbol: str) -> str:
+    """
+    Get the trading region for a symbol.
+
+    Returns: 'US', 'EU', 'ASIA', or 'CRYPTO'
+    """
+    if is_crypto(symbol):
+        return "CRYPTO"
+    elif is_european(symbol):
+        return "EU"
+    elif is_asian(symbol):
+        return "ASIA"
+    else:
+        return "US"
+
+
+# Regional global indices for regime detection
+REGIONAL_GLOBAL_PROXIES = {
+    "US": "SPY",           # S&P 500 ETF
+    "EU": "^STOXX50E",     # Euro Stoxx 50
+    "ASIA": "^N225",       # Nikkei 225 (most liquid Asian index)
+    "CRYPTO": "BTC-USD",   # Bitcoin as crypto global
+}
+
+
+def get_global_proxy_for_region(region: str) -> str:
+    """Get the global market proxy for a region."""
+    return REGIONAL_GLOBAL_PROXIES.get(region, "SPY")
+
+
 def get_all_proxies() -> Dict[str, str]:
     """Get all unique sector proxies for batch fetching."""
     proxies = {}
@@ -260,8 +308,10 @@ if __name__ == "__main__":
     print_sector_mapping()
 
     # Test lookups
-    test_symbols = ["IONQ", "BTC-USD", "BA.L", "VALE", "UNKNOWN"]
+    test_symbols = ["IONQ", "BTC-USD", "BA.L", "VALE", "9984.T", "D05.SI", "1810.HK", "UNKNOWN"]
     print("\nTest lookups:")
     for symbol in test_symbols:
         info = get_sector_info(symbol)
-        print(f"  {symbol}: proxy={info['proxy']}, sector={info['sector']}")
+        region = get_region(symbol)
+        global_proxy = get_global_proxy_for_region(region)
+        print(f"  {symbol}: region={region}, global={global_proxy}, sector_proxy={info['proxy']}, sector={info['sector']}")

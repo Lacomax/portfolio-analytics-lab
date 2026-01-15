@@ -410,8 +410,11 @@ class SectorRegimeDetector:
         """
         Get combined global + sector regime for a symbol.
 
-        For STOCKS: Global = SPY, Sector = sector ETF
-        For CRYPTO: Global = BTC, Sector = BTC (crypto is independent of SPY)
+        Regional Global Proxies:
+        - US stocks: SPY (S&P 500)
+        - EU stocks: ^STOXX50E (Euro Stoxx 50)
+        - Asia stocks: ^N225 (Nikkei 225)
+        - Crypto: BTC-USD
 
         Decision table (sector has VETO power):
         ┌────────┬────────┬──────────┬───────────┬────────────┐
@@ -429,19 +432,31 @@ class SectorRegimeDetector:
         └────────┴────────┴──────────┴───────────┴────────────┘
         """
         # Import here to avoid circular import: sector_mapping may import from this module
-        from src.regime.sector_mapping import get_sector_proxy, is_crypto
+        from src.regime.sector_mapping import (
+            get_sector_proxy, is_crypto, get_region, get_global_proxy_for_region
+        )
 
-        # For crypto: use BTC as global (crypto is independent of SPY)
-        # For stocks: use SPY as global
-        if is_crypto(symbol):
-            # Crypto uses BTC-USD as both global and sector
+        # Determine region and get appropriate global proxy
+        region = get_region(symbol)
+        global_proxy = get_global_proxy_for_region(region)
+
+        # For crypto: use BTC as both global and sector
+        if region == "CRYPTO":
             proxy = 'BTC-USD'
             global_regime, _ = self.get_sector_regime('BTC-USD')
             sector_regime = global_regime  # Same as global for crypto
         else:
-            # Stocks use SPY as global, sector ETF as sector
-            global_detector = MarketRegimeDetector()
-            global_regime, _ = global_detector.get_trend_regime()
+            # Use regional index as global (SPY for US, STOXX50E for EU, N225 for Asia)
+            if global_proxy == "SPY":
+                # For US, use MarketRegimeDetector which has extra breadth calculation
+                global_detector = MarketRegimeDetector()
+                global_regime, _ = global_detector.get_trend_regime()
+            else:
+                # For EU/Asia, use sector regime detector with regional index
+                global_regime, _ = self.get_sector_regime(global_proxy)
+                logger.debug(f"  Region {region}: using {global_proxy} as global proxy")
+
+            # Get sector-specific proxy
             proxy = get_sector_proxy(symbol)
             sector_regime, _ = self.get_sector_regime(proxy)
 
@@ -493,7 +508,7 @@ class SectorRegimeDetector:
             size_mult = 0.5
             reason_parts.append("SIDE+SIDE: both directions 50%")
 
-        reason = f"Global={g.value}, Sector({proxy})={s.value} | " + ", ".join(reason_parts)
+        reason = f"[{region}] Global({global_proxy})={g.value}, Sector({proxy})={s.value} | " + ", ".join(reason_parts)
 
         return CombinedRegimeState(
             symbol=symbol,
