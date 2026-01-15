@@ -822,96 +822,26 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
-- **2026-01-15**: **V3 Code Review - 18 fixes applied** - Comprehensive code review by 3 Opus 4.5 agents found 120 issues. Key fixes: (1) Race condition in position entry - atomic operation with full rollback, (2) Class-level correlation cache - moved to instance with thread lock, (3) Shares/price validation - added `shares <= 0` and NaN/inf checks, (4) VIX caching - cycle-level cache prevents multiple fetches, (5) DataFrame caching - stored in signal dict (`_df`) to avoid re-fetches, (6) Rate limiting - correlation now uses HybridFetcher, (7) Type hints - added to 8+ key functions. Full report: `docs/v3_code_review_complete.md`.
-- **2026-01-15**: **Tiered Trailing Stop** - New feature that tightens trailing stops as profit grows. At +1.5% profit uses 1.0x ATR (vs base 1.5x), at +3%+ profit uses 0.75x ATR. Protects gains without exiting prematurely. Config: `exit.trailing_stop.tiered`. Applies to ALL portfolios.
-- **2026-01-15**: **IB Live position reconciliation** - Added `_reconcile_ib_positions()` that syncs state file with actual IB positions on startup. Prevents duplicate entries after restart. Reconciliation: (1) removes state positions not in IB, (2) adds IB positions not in state with conservative defaults. Called after `_load_state()` in `run()`.
-- **2026-01-15**: **IB Live virtual equity fix** - IB Live now uses `IBKR_INITIAL_EQUITY = 10000` (from config) for position sizing instead of actual IB account value (~$1M). Position sizes now match V3 HYBRID (~$2,000 per position at 20% max). Fixed duplicate position bug caused by not persisting state correctly.
-- **2026-01-15**: **IB Live state serialization fix** - Fixed `datetime` and `float('inf')` JSON serialization errors in `_save_state()`. Custom encoder converts datetime to ISO string and infinity to 999999999.0. State file now saves correctly to `data/paper_trading_ib_live.json`.
-- **2026-01-15**: **IB Live price rounding** - Added `round(price, 2)` for stop_loss, target, and trailing stop prices. Fixes IB Error 110 "price does not conform to minimum price variation" for prices like $320.2814285.
-- **2026-01-15**: **IB Live signal attribute fix** - Changed `signal.quality` to `signal.entry_quality` (lines 726, 732, 772). TradingSignal uses `entry_quality` not `quality`.
-- **2026-01-15**: **V3 Telegram notifications fix** - Added `load_dotenv()` to `paper_trader_v3.py` (lines 42-46). Previously ENTRY/EXIT notifications weren't sent because `.env` credentials weren't loaded. Now V3 sends notifications like `[V3-HYBRID] ENTER RWE.DE LONG @ $50.44`.
-- **2026-01-15**: **IB crypto AGGTRADES fix** - Added auto-detection in `ibkr/connector.py:get_historical_data()`. IB crypto requires `whatToShow='AGGTRADES'` instead of `'TRADES'` (Error 10299). Now auto-detects based on `security_type='CRYPTO'`.
-- **2026-01-15**: **IBKR Live Independent Trader** - New `paper_trader_ib_live.py` (~1600 lines). Fully independent trader using IB data + UnifiedScorer for signals. Features: bracket orders (entry+SL+TP), trailing stops via `modify_order()`, partial exits A1 for crypto, HYBRID strategy. Config: `ibkr_live:` section with `client_id: 11`. State: `data/paper_trading_ib_live.json`. Added to `daemon_watchdog.py`.
-- **2026-01-15**: **FLAGS reflect ALL filters** - `/signals` FLAGS (ACHSK) now show which portfolios would accept the signal after ALL filters pass: R:R≥1.2, ER≥0.15, Regime OK, and for SMART: momentum+volume. Previously only checked quality/score.
-- **2026-01-15**: **ER column in /signals** - New Efficiency Ratio column shows Perry Kaufman ER value. `!0.1` prefix indicates below 0.15 threshold (choppy market). Header shows `ER>=0.15` requirement.
-- **2026-01-15**: **Timezone in volatility messages** - Calendar messages now include timezone: `Opening volatility (09:30-10:00 EST)` instead of ambiguous times. Supports EST, CET, GMT, JST, etc.
-- **2026-01-15**: **EMERGENTES market category** - New market grouping in `/signals` for Argentina (.BA), South Africa (.JO), Chile (.SN), Australia (.AX). Prevents confusing "US closed" message when emerging markets are closed.
-- **2026-01-15**: **Canada (.CA) market mapping** - Explicitly mapped to US market (same ET timezone and hours). Previously fell to US by default.
-- **2026-01-15**: **Circuit breaker refactored** - Disabled redundant daily/weekly/drawdown checks (B4 already handles per-portfolio). Only VIX halt (>35) and Portfolio Heat (>6%) remain active. New config toggles: `check_daily_loss`, `check_weekly_loss`, `check_max_drawdown`, `check_vix`, `check_heat`.
-- **2026-01-15**: **Single source of truth for config** - All hardcoded values in advanced modules now load from `config.yaml`. Updated files: `trade_analytics.py`, `backtest/engine.py`, `api_server.py`, `allocator.py`, `alpha_model.py`, `correlation/analyzer.py`, `breadth/analyzer.py`, `alert_manager.py`, `config.py`. New sections in config.yaml: `analytics`, `api`, `backtest`, `allocator`, `alpha_model`, `correlation_analyzer`, `breadth`, `alerts`. Pattern: `_cfg._raw.get('section', {}).get('param', default)`.
-- **2026-01-15**: **Regional regime detection** - EU stocks now use ^STOXX50E (Euro Stoxx 50) as global regime instead of SPY. Asia stocks use ^N225 (Nikkei 225). US stocks still use SPY. Crypto uses BTC-USD. New helpers: `get_region()`, `is_european()`, `is_asian()`, `get_global_proxy_for_region()` in `sector_mapping.py`.
-- **2026-01-15**: **IB Mirror entry latency tracking** - Added `entry_latency_ms` field to `PositionMapping`. Now properly tracks order submit-to-fill time and stores it in `TradeComparison`.
-- **2026-01-15**: **IB Mirror order retry** - New `_execute_order_with_retry()` with exponential backoff (2s, 4s, 8s). Both entry and exit orders retry up to 3 times. Config: `order_max_retries`, `order_backoff_base`.
-- **2026-01-15**: **Portfolio Heat in /status** - Shows heat percentage (total risk if all stops hit) for each portfolio.
-- **2026-01-15**: **CPI/NFP visibility in /signals** - Shows calendar event warnings when FOMC/CPI/NFP days affect trading.
-- **2026-01-15**: **IB Mirror price fetching** - Implemented IB price fallback chain: IB Real-time → IB Delayed → V3 entry_price. Uses `reqMarketDataType(1)` for real-time, then `reqMarketDataType(3)` for delayed data. Falls back to V3 entry_price only if IB data unavailable. Purpose: test actual IB platform communication, delays, and data quality. SMART routing for all European exchanges (LSE, Euronext, XETRA) avoids Error 10311 direct routing restrictions.
-- **2026-01-15**: **Circuit Breakers (unified risk protection)** - New `CircuitBreakerManager` in `src/risk/circuit_breaker.py` with 5 breakers: daily loss (-2%), weekly loss (-5%), max drawdown (-10%), VIX halt (>35), portfolio heat (>6%). Integrated into `_check_base_entry_criteria()`. Config in `config.yaml` under `circuit_breakers:`. Telegram notifications on trip.
-- **2026-01-15**: **Portfolio Heat calculation** - Answers "what's my max loss if ALL stops hit?" Formula: `Sum(|entry - stop| * shares) / equity * 100`. Max 6% default.
-- **2026-01-15**: **Alpaca Markets connector** - New `alpaca/` package with `connector.py`, `orders.py`, `positions.py`. $0 commissions alternative to IBKR. Integrated into HybridFetcher as 3rd data source. Config: `data_source.alpaca`. Requires `pip install alpaca-py` and env vars `ALPACA_API_KEY`, `ALPACA_SECRET_KEY`.
-- **2026-01-14**: **IB Mirror state persistence fix** - Fixed critical bug where `prev_v3_positions` was lost on restart, causing positions opened during downtime to never be mirrored. Now persists to `paper_trading_ibkr.json`. Added `_reconcile_on_startup()` that compares V3 HYBRID vs IB positions and opens any missing positions. Added symbol format conversion (Yahoo ↔ IBKR) for European stocks (BP.L → BP., TEF.MC → TEF).
-- **2026-01-14**: **Full config.yaml refactor** - Moved all hardcoded values from `telegram_daemon.py`, `paper_trader_ib.py`, and `paper_trader_v3.py` to `config.yaml`. New sections: timing (file_lock, thread timeout, cache TTL), risk (correlation data points), indicators (volume_avg_bars, min_trend_bars), VIX multipliers, SMART score sizing thresholds, telegram display settings, IBKR mirror settings. Added comprehensive "Config.yaml Reference" section to CLAUDE.md.
-- **2026-01-14**: **`/signals` enhanced** - Added MOM (momentum OK/!!/--) and VOL (volume multiplier x1.3) columns. Header shows VOL≥1.3x requirement from config.
-- **2026-01-14**: **`/calendar` redesigned** - New compact table format showing all markets with State (OPEN/WAIT/CLSD), Next event countdown, Start/Stop trading times in Munich TZ. Fits Telegram width (~37 chars).
-- **2026-01-14**: **daemon_watchdog async fix** - `restart_daemons()` and `get_daemon_status()` now use `asyncio.create_subprocess_exec()` instead of blocking `subprocess.run()`.
-- **2026-01-14**: **R:R threshold from config** - telegram_daemon.py now loads `min_risk_reward` from config.yaml instead of hardcoding. Both paper_trader_v3 and Telegram display use same value.
-- **2026-01-14**: **B5 R:R threshold relaxed to 1.2** - Changed from 1.5 to 1.2 to allow more trades. Previous threshold was blocking ~35% of signals including EXCELLENT quality setups.
-- **2026-01-13**: **IBKR Full Integration** - Complete HybridFetcher with IBKR primary + Yahoo fallback. Symbol mapping for LSE (BP., BA.), crypto exchanges (PAXOS vs ZEROHASH), Asian markets (TSEJ, SGX, SEHK, NSE). Port 4002 for IB Gateway Paper. See "Data Sources" section above.
-- **2026-01-13**: **ZEROHASH Crypto Support** - DOGE, SOL, ADA, XRP, AVAX, LINK, SUI now routed to ZEROHASH exchange (added by IBKR March-April 2025). BTC, ETH, LTC, BCH remain on PAXOS.
-- **2026-01-13**: **Dynamic Breakeven** - Per-symbol breakeven calculation based on actual round-trip costs instead of fixed 0.75%. Crypto ~0.34%, stocks vary by position size.
-- **2026-01-13**: **Sector Proxy Config** - Full sector→proxy mapping in config.yaml (IONQ→SOXX, MSTR→BTC-USD, etc.) with Python fallback in sector_mapping.py.
-- **2026-01-13**: **Unit Tests** - Added 28 tests covering Kelly fraction, Efficiency Ratio, dynamic breakeven, trailing stops, correlation filter, sector proxy, commissions.
-- **2026-01-13**: **Efficiency Ratio filter (Perry Kaufman)** - Rejects entries in choppy markets (ER < 0.15). ER measures price efficiency vs noise. Config: `entry.min_efficiency_ratio`.
-- **2026-01-13**: **Rate limiting for Yahoo Finance** - Exponential backoff with configurable max calls per minute (default 30). Prevents API bans during heavy scanning.
-- **2026-01-13**: **Per-portfolio symbol validation** - Weekly validator now validates each symbol for ALL 5 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER) with portfolio-specific criteria. New flags: `--summary` (show per-portfolio results), `--portfolio SMART` (filter by portfolio). Results stored in `validated_watchlist.json` under `per_portfolio` section.
-- **2026-01-13**: **`/calendar` improved** - FILTROS ACTIVOS compact format (`en 24m (16:00) open voltlty`), PROXIMO TRADING countdown first, CPI/NFP times in Munich timezone
-- **2026-01-13**: **Cooling notification** - Telegram notifies when B2 cooling period activates (3 consecutive losses = 2h pause)
-- **2026-01-13**: **B5 Risk:Reward filter** - Added R:R filter for entries (now 1.2 min). Fixes issue where low-volatility stocks had tiny targets but large stops
-- **2026-01-12**: **Notification format improved** - ENTRY shows direction (LONG/SHORT), EXIT shows direction, no emojis, cleaner format
-- **2026-01-12**: **Daily summary includes all 5 portfolios** - Tabular format with AGG/CON/HYBRID/SMART/CARVER
-- **2026-01-12**: **Shares formatting fixed** - Now handles decimals for crypto (0.02 BTC instead of "0 shares")
-- **2026-01-12**: **SMART momentum_bars reduced** - From 3 to 2 bars (was blocking too many EU stocks)
-- **2026-01-12**: **P&L calculation fixed** - Realized/Unrealized now show GROSS (price diff only), Fees shows all broker costs, Total = R + U - Fees
-- **2026-01-12**: **Volatility windows configurable** - Opening/closing volatility (30min) now in config.yaml
-- **2026-01-12**: **`/close` command fixed** - Regex handler for symbols with dots (ENEL.MI), close request processing added to paper_trader_v3
-- **2026-01-12**: **`/positions` shows shares** - Compact format: x119.2M, x25.9K, x215, x0.94
-- **2026-01-12**: **Kill switch now works** - `/pause` and `/resume` properly check STOP_TRADING file
-- **2026-01-12**: **EXIT notifications fixed** - Smart P&L formatting for small amounts, proper $ sign
-- **2026-01-12**: **CARVER portfolio** - 5th portfolio using Rob Carver's volatility targeting, ATR-based sizing, Half-Kelly criterion, regime transition multipliers
-- **2026-01-12**: **Crypto priority evaluation** - BTC/ETH evaluated first, memecoins last; 0.90 correlation threshold for crypto-crypto
-- **2026-01-12**: **Comprehensive bug fixes** - 18 CRITICAL, 29 HIGH, 11 MEDIUM, 8 LOW issues fixed across 12 files
-- **2026-01-12**: **Sharpe/Sortino formulas fixed** - Proper annualization (√252), correct semi-deviation for Sortino
-- **2026-01-12**: **Telegram /close fixed** - Command was completely broken (wrong data structure)
-- **2026-01-12**: **Indicator caching** - UnifiedScorer now caches calculations for ~30% performance boost
-- **2026-01-12**: **Rate limiting** - Telegram bot now has 2s cooldown between commands
-- **2026-01-12**: **Configurable constants** - Magic numbers moved to config.yaml (trading_days, sleep times)
-- **2026-01-12**: **Code quality** - Removed unused imports, sorted imports, IOError→OSError, f-string fixes
-- **2026-01-11**: **SMART portfolio** - New advanced strategy with A1-A5 features (partial exits, momentum, volume, time exit, dynamic sizing)
-- **2026-01-11**: **Risk Management B1-B3** - Correlation filter (0.70 threshold), cooling period (3 losses = 2h pause), dynamic stops
-- **2026-01-11**: **Analytics E1-E3** - Win rate tracking, drawdown alerts (2%/5%/10%), portfolio comparison
-- **2026-01-11**: **Telegram UX overhaul** - Redesigned /status with 4-column table, removed buttons, added /sectors and /analytics
-- **2026-01-11**: **Bug fixes** - Cash check prevents silent failures, FET-USD sector mapping, /regime duplicate fix
-- **2026-01-11**: **Signal flags** - Changed from "YA NC" to "A - Z S" format (letter=suitable, dash=not)
-- **2026-01-11**: Removed /compare command (redundant with /status)
-- **2026-01-11**: Fixed crypto regime - now uses BTC as global instead of SPY (independent markets)
-- **2026-01-11**: Parametric backtest engine (`backtests/backtest_parametric.py`)
-- **2026-01-11**: Quantum stocks excluded from CONSERVATIVE (backtest: 49% vs 64% WR)
-- **2026-01-11**: European symbols get +1 position slot (backtest: 70% WR, 1.5% DD)
-- **2026-01-10**: Major codebase cleanup: deleted 15+ obsolete files, archived 9 unused modules
-- **2026-01-10**: Fixed bugs: live_fetcher cache TTL, drawdown recovery calculation
-- **2026-01-10**: Documented VIX thresholds and commission assumptions in config.yaml
-- **2026-01-10**: Standardized signal scoring display (-100 to +100 range)
-- **2026-01-09**: `/calendar` command - market hours in Munich timezone, FOMC/CPI/NFP events
-- **2026-01-09**: V3 backtest engine (`backtests/backtest_v3_portfolios.py`)
-- **2026-01-09**: Documentation: Added full CLI options, Telegram aliases, CLI/Analysis tools
-- **2026-01-09**: Code quality refactor (exception handling, type hints, DI, price cache)
-- **2026-01-09**: Added config.yaml + src/config.py for centralized configuration
-- **2026-01-09**: Fixed commission structure (crypto 0.14%, stocks ~0.10%), breakeven 0.75%
-- **2026-01-09**: Sector regime for CONSERVATIVE (`src/regime/sector_mapping.py`)
-- **2026-01-09**: `/regime` command shows global + sector regimes
-- **2026-01-09**: Removed V1/V2 completely (files, telegram, data)
-- **2026-01-09**: Telegram commands simplified (/status instead of /statusv3)
-- **2026-01-09**: V3 - Triple portfolio (AGG/CON/HYBRID)
-- **2026-01-09**: Added decisions log (`v3_decisions.jsonl`)
-- **2026-01-09**: Fixed signal.price attribute bug
-- **2026-01-09**: Fixed TradingCalendar API (is_safe_to_trade)
-- **2026-01-09**: Fixed P&L calculation for SHORT positions in Telegram
+See `docs/CHANGELOG.md` for full history.
+
+**2026-01-15:**
+- **IB Live Code Review** - 19 fixes applied (5 CRITICAL, 7 HIGH). Report: `docs/ib_live_code_review_complete.md`
+- **V3 Code Review** - 18 fixes applied (120 issues found). Report: `docs/v3_code_review_complete.md`
+- **paper_trader_ib.py REMOVED** - Mirror trader deprecated, only `paper_trader_ib_live.py` remains
+- **Tiered Trailing Stop** - Tightens stops as profit grows (+1.5%→1.0x ATR, +3%→0.75x ATR)
+- **Circuit Breakers** - VIX halt (>35), Portfolio Heat (>6%). Config: `circuit_breakers:`
+- **Regional Regime** - EU uses ^STOXX50E, Asia uses ^N225, US uses SPY
+
+**2026-01-14:**
+- **Config refactor** - All hardcoded values moved to `config.yaml`
+- **`/calendar` redesigned** - Compact table with State/Next/Start/Stop columns
+- **R:R threshold** - Relaxed from 1.5 to 1.2
+
+**2026-01-13:**
+- **IBKR Full Integration** - HybridFetcher with IBKR primary + Yahoo fallback
+- **Efficiency Ratio** - Perry Kaufman ER filter (min 0.15)
+- **Unit Tests** - 28 tests for core functions
+
+**2026-01-12:**
+- **CARVER portfolio** - Volatility targeting, Half-Kelly, regime transitions
+- **Bug fixes** - 66 issues fixed across 12 files
