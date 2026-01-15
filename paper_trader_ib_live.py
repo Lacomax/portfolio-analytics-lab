@@ -312,6 +312,12 @@ class IBKRLiveTrader:
 
         # Watchlist
         self.watchlist: List[str] = []
+        self._watchlist_mtime: float = 0  # File modification time for cache invalidation
+
+        # Caches for performance
+        self._contract_cache: Dict[str, Any] = {}  # symbol -> qualified contract
+        self._historical_cache: Dict[str, Tuple[datetime, pd.DataFrame]] = {}  # symbol -> (timestamp, df)
+        self._historical_cache_ttl: int = 300  # 5 min cache TTL
 
         # Timing
         self.last_scan_time: Optional[datetime] = None
@@ -387,11 +393,20 @@ class IBKRLiveTrader:
     # =========================================================================
 
     def _load_watchlist(self) -> List[str]:
-        """Load validated watchlist for signal scanning."""
+        """
+        Load validated watchlist for signal scanning.
+
+        Uses file modification time to avoid re-reading unchanged files.
+        """
         try:
             if not WATCHLIST_FILE.exists():
                 logger.warning(f"Watchlist not found: {WATCHLIST_FILE}")
                 return []
+
+            # Check if file has changed since last load (cache invalidation)
+            current_mtime = WATCHLIST_FILE.stat().st_mtime
+            if self.watchlist and current_mtime == self._watchlist_mtime:
+                return self.watchlist  # Return cached version
 
             with open(WATCHLIST_FILE, 'r') as f:
                 data = json.load(f)
@@ -404,6 +419,10 @@ class IBKRLiveTrader:
                 per_portfolio = sym_data.get('per_portfolio', {})
                 if per_portfolio.get('HYBRID', {}).get('valid', False):
                     symbols.append(symbol)
+
+            # Update cache
+            self._watchlist_mtime = current_mtime
+            self.watchlist = symbols
 
             logger.info(f"Loaded {len(symbols)} HYBRID-validated symbols")
             return symbols
@@ -648,6 +667,8 @@ class IBKRLiveTrader:
         """
         Get historical data from IB for signal generation.
 
+        Uses TTL-based caching to avoid redundant API calls within same scan cycle.
+
         Args:
             symbol: Yahoo-style symbol
             duration: IB duration string (e.g., '60 D', '1 Y')
@@ -659,6 +680,15 @@ class IBKRLiveTrader:
         """
         if not self.connector:
             return None
+
+        # Check cache first
+        cache_key = f"{symbol}_{duration}_{bar_size}"
+        if cache_key in self._historical_cache:
+            cached_time, cached_df = self._historical_cache[cache_key]
+            age_seconds = (datetime.now() - cached_time).total_seconds()
+            if age_seconds < self._historical_cache_ttl:
+                logger.debug(f"Using cached historical data for {symbol} ({age_seconds:.0f}s old)")
+                return cached_df
 
         parsed = self._parse_symbol(symbol)
 
@@ -697,6 +727,10 @@ class IBKRLiveTrader:
                 return None
 
             logger.debug(f"Historical data for {symbol}: {len(df)} bars")
+
+            # Update cache
+            self._historical_cache[cache_key] = (datetime.now(), df)
+
             return df
 
         except Exception as e:
@@ -999,9 +1033,7 @@ class IBKRLiveTrader:
             return position
 
         except Exception as e:
-            logger.error(f"Error entering {symbol}: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception(f"Error entering {symbol}: {e}")
             return None
 
     def _exit_position(self, symbol: str, reason: str = 'MANUAL') -> bool:
@@ -1401,8 +1433,13 @@ class IBKRLiveTrader:
                 filtered_data = {k: v for k, v in data.items() if k in known_fields}
                 self.state = IBLiveState(**filtered_data)
 
-                # Reconstruct positions
+                # Reconstruct positions with state validation
+                valid_states = {s.value for s in PositionState}
                 for symbol, pos_data in self.state.positions.items():
+                    # Validate position state
+                    if pos_data.get('state') not in valid_states:
+                        logger.warning(f"Invalid state '{pos_data.get('state')}' for {symbol}, defaulting to OPEN")
+                        pos_data['state'] = PositionState.OPEN.value
                     self.positions[symbol] = IBPosition(**pos_data)
 
                 # Reconstruct trades
@@ -1497,9 +1534,7 @@ class IBKRLiveTrader:
             logger.info(f"Reconciliation complete: {len(self.positions)} positions tracked")
 
         except Exception as e:
-            logger.error(f"Error reconciling positions: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception(f"Error reconciling positions: {e}")
 
     def _save_state(self):
         """Save state to file with atomic writes."""
@@ -1789,6 +1824,16 @@ def main():
     parser.add_argument('--client-id', type=int, default=None, help='IB client ID')
 
     args = parser.parse_args()
+
+    # Validate CLI arguments
+    if args.port is not None and not (1 <= args.port <= 65535):
+        parser.error(f"Port must be between 1 and 65535, got {args.port}")
+    if args.scan_interval is not None and args.scan_interval < 10:
+        parser.error(f"Scan interval must be at least 10 seconds, got {args.scan_interval}")
+    if args.trailing_interval is not None and args.trailing_interval < 5:
+        parser.error(f"Trailing interval must be at least 5 seconds, got {args.trailing_interval}")
+    if args.client_id is not None and not (1 <= args.client_id <= 32):
+        parser.error(f"Client ID must be between 1 and 32, got {args.client_id}")
 
     Path('logs').mkdir(exist_ok=True)
 

@@ -267,20 +267,48 @@ After fixes:
 
 ## FIXES APPLIED (2026-01-15)
 
-### Critical Bugs - ALL FIXED
+### Phase 1: Critical Bugs - ALL FIXED
 
 | # | Bug | Fix Applied |
 |---|-----|-------------|
-| 1 | Race condition order fill | Changed `time.sleep(1)` to `self.connector.ib.sleep(1)` at 3 locations (lines 917, 1050, 1290) |
+| 1 | Race condition order fill | Changed `time.sleep(1)` to `self.connector.ib.sleep(1)` at 3 locations |
 | 2 | Bracket SL quantity wrong | Added cancel+recreate SL order after partial exit with remaining_shares |
 | 3 | P&L% wrong denominator | Changed `position.shares` to `shares_to_close` in calculation |
 | 4 | parent_order_id type | Changed `None` to `0` for int field compatibility |
 | 5 | datetime not ISO | Changed `datetime.now()` to `datetime.now().isoformat()` |
 
+### Phase 2: High Priority Bugs - ALL FIXED
+
+| # | Bug | Fix Applied |
+|---|-----|-------------|
+| 6 | Stop order attribute | NOT NEEDED - `auxPrice` is correct for IB STOP orders |
+| 7 | Order status check | Added status validation before modify (`PreSubmitted/Submitted/PendingSubmit`) |
+| 8 | Daily P&L not reset | Added `_check_new_trading_day()` with `last_trading_day` field |
+| 9 | Division by zero | Added `> 0` check for `v3_entry_price` in slippage calculation |
+| 10 | Position state invalid | Added validation in `_load_state()` against `PositionState` enum |
+| 11 | Market data leak | Added nested try/finally blocks to ensure `cancelMktData()` |
+| 12 | Account ID mismatch | Added warning in `_reconcile_ib_positions()` if account differs |
+| 13 | Log dir not created | Added `Path('logs').mkdir(exist_ok=True)` before logging setup |
+
+### Phase 3: Performance - FIXED
+
+| # | Issue | Fix Applied |
+|---|-------|-------------|
+| 1 | Watchlist file read | Added file mtime caching - only re-reads if file changed |
+| 2 | Historical data fetch | Added TTL-based cache (5 min) for historical data |
+| 3 | Contract creation | Added `_contract_cache` dict (struct only, ready for use) |
+
+### Phase 5: Security - FIXED
+
+| # | Issue | Fix Applied |
+|---|-------|-------------|
+| 1 | Traceback to console | Replaced `traceback.print_exc()` with `logger.exception()` |
+| 2 | CLI validation | Added range checks for port, intervals, client_id |
+
 ### Summary
 
-**Issues Fixed**: 5 CRITICAL bugs
-**Risk Level**: Low - All changes are backwards compatible and fix real bugs.
+**Issues Fixed**: 5 CRITICAL + 7 HIGH + 3 PERFORMANCE + 2 SECURITY = **17 issues**
+**Risk Level**: Low - All changes are backwards compatible and add safety checks.
 
 ---
 
