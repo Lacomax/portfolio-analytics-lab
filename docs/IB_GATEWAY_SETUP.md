@@ -68,17 +68,17 @@ ib.disconnect()
 "
 ```
 
-## Running Paper Trader with IB
+## Running IBKR Live Trader
 
 ```bash
-# Show account status
-python paper_trader_ib.py --status
+# Show status
+python paper_trader_ib_live.py --status
 
-# Auto-execute signals
-python paper_trader_ib.py --auto
+# Run the live trader (auto mode)
+python paper_trader_ib_live.py
 
 # With custom settings
-python paper_trader_ib.py --auto --min-score 50 --interval 120
+python paper_trader_ib_live.py --port 4002 --scan-interval 300 --trailing-interval 60
 ```
 
 ## Troubleshooting

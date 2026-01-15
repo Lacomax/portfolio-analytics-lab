@@ -20,11 +20,6 @@ python paper_trader_ib_live.py                 # Run independent IB trader (requ
 python paper_trader_ib_live.py --status        # Show IB Live status
 python paper_trader_ib_live.py --dry-run       # Log actions without executing orders
 
-# IB MIRROR (copies V3 HYBRID to IB)
-python paper_trader_ib.py                      # Run mirror daemon
-python paper_trader_ib.py --status             # Show mirror status
-python paper_trader_ib.py --comparison         # Show V3 vs IB comparison
-
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
 # Commands: /status, /positions, /trades, /signals, /regime, /sectors, /analytics, /help
@@ -295,7 +290,6 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 |------|---------|
 | `paper_trader_v3.py` | V3: 5-portfolio paper trader (AGG/CON/HYBRID/SMART/CARVER) |
 | `paper_trader_ib_live.py` | Independent IB trader with bracket orders + trailing stops |
-| `paper_trader_ib.py` | IB Mirror - copies V3 HYBRID positions to IB |
 | `telegram_daemon.py` | Telegram bot (V3 commands) |
 | `daemon_watchdog.py` | Auto-restart daemons |
 
@@ -602,71 +596,6 @@ alerts:
   max_alerts_per_hour: 100
 ```
 
-### IBKR Mirror Trading
-
-The IB mirror (`paper_trader_ib.py`) mirrors V3 HYBRID portfolio (stocks only) to Interactive Brokers for real execution comparison.
-
-```yaml
-ibkr_mirror:
-  enabled: false
-  client_id: 10
-  sync_interval: 10          # Seconds between syncs
-  connect_timeout: 15        # Connection timeout
-  order_fill_timeout: 30     # Wait for order fill
-  error_sleep_seconds: 30    # Sleep after error
-  file_lock_timeout: 10      # File lock timeout
-```
-
-**How it works:**
-1. Reads V3 HYBRID portfolio state every `sync_interval` seconds
-2. Detects new entries/exits by comparing current vs previous snapshot
-3. Gets current price from IB (with fallback chain)
-4. Executes market orders on IBKR via SMART routing
-5. Tracks slippage, latency, and commission for V3 vs real execution comparison
-
-**Price Fetching (Fallback Chain):**
-```
-IB Real-time → IB Delayed → V3 entry_price
-```
-- **Step 1**: Try IB real-time market data (`reqMarketDataType(1)`)
-- **Step 2**: If no subscription (Error 354), try IB delayed data (`reqMarketDataType(3)`)
-- **Step 3**: If still no data, fall back to V3 entry_price
-
-This tests actual IB platform communication, delays, and data quality - the key purpose of the mirror trader.
-
-**Key Design Decisions:**
-- **IB price priority**: Prefers actual IB market data for accurate position sizing and slippage comparison.
-- **Graceful fallback**: V3 entry_price as last resort ensures trading continues even without data subscription.
-- **SMART routing for all**: European stocks (LSE, Euronext, XETRA) route via SMART to avoid Error 10311 (direct routing fees).
-
-**State Persistence:**
-- `prev_v3_positions` is now persisted to `data/paper_trading_ibkr.json`
-- On restart, the mirror restores previous state and runs `_reconcile_on_startup()`
-- Reconciliation compares V3 positions vs IB positions and opens any missing
-
-**Symbol Format Conversion:**
-| Yahoo Symbol | IBKR Symbol | Exchange | Notes |
-|--------------|-------------|----------|-------|
-| `BP.L` | `BP.` | SMART | LSE needs trailing period |
-| `BA.L` | `BA.` | SMART | BAE Systems |
-| `HSBA.L` | `HSBA` | SMART | Most LSE work directly |
-| `RWE.DE` | `RWE` | SMART | Germany/XETRA |
-| `INGA.AS` | `INGA` | SMART | Amsterdam/Euronext |
-| `TEF.MC` | `TEF` | SMART | Madrid |
-| `ENEL.MI` | `ENEL` | SMART | Milan |
-| `RIO.L` | `RIO` | SMART | Rio Tinto |
-| `GFI` | `GFI` | SMART | US stocks unchanged |
-
-**Note:** All European stocks now route via SMART (IB's smart order routing) to avoid Error 10311 direct routing restrictions.
-
-**Commands:**
-```bash
-python paper_trader_ib.py              # Run mirror daemon
-python paper_trader_ib.py --status     # Show IBKR status
-python paper_trader_ib.py --comparison # Show V3 vs IBKR comparison
-python paper_trader_ib.py --dry-run    # Log actions without executing
-```
-
 ### IBKR Live Independent Trader
 
 The IB Live trader (`paper_trader_ib_live.py`) is a **fully independent** trader that:
@@ -699,15 +628,6 @@ ibkr_live:
 │  5. State Machine: PENDING → OPEN → PARTIAL → CLOSED         │
 └─────────────────────────────────────────────────────────────┘
 ```
-
-**Key Differences from Mirror:**
-| Feature | Mirror (`paper_trader_ib.py`) | Live (`paper_trader_ib_live.py`) |
-|---------|-------------------------------|----------------------------------|
-| Signal source | Reads V3 positions | Generates own signals from IB data |
-| Order type | Market orders only | Bracket orders (entry + SL + TP) |
-| Stop management | None (V3 manages) | Active trailing via `modify_order()` |
-| Partial exits | None | A1 for crypto (50% at +1.5%) |
-| Client ID | 10 | 11 |
 
 **IB Historical Data:**
 - Stocks: Uses `whatToShow='TRADES'`

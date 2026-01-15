@@ -78,8 +78,8 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 _cfg = get_config()
 _ibkr_cfg = _cfg._raw.get('ibkr_live', {})
 
-# IBKR Live settings from config (uses ibkr_live section, not ibkr_mirror)
-IBKR_CLIENT_ID = _ibkr_cfg.get('client_id', 11)  # Different from mirror (10)
+# IBKR Live settings from config (ibkr_live section)
+IBKR_CLIENT_ID = _ibkr_cfg.get('client_id', 11)  # Unique client ID for IB live
 IBKR_SCAN_INTERVAL = _ibkr_cfg.get('scan_interval', 300)  # 5 min between scans
 IBKR_TRAILING_INTERVAL = _ibkr_cfg.get('trailing_update_interval', 60)  # 1 min for trailing
 IBKR_MAX_POSITIONS = _ibkr_cfg.get('max_positions', 5)
@@ -87,19 +87,18 @@ IBKR_DAILY_LOSS_LIMIT = _ibkr_cfg.get('daily_loss_limit_pct', -3.0)
 IBKR_COMPARE_WITH_V3 = _ibkr_cfg.get('compare_with_v3', True)
 IBKR_INITIAL_EQUITY = _ibkr_cfg.get('initial_equity', 10000)  # Virtual equity for sizing (matches V3)
 
-# Connection settings (shared with ibkr_mirror)
+# Connection settings (from data_source.ibkr)
 _ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
 IBKR_DEFAULT_HOST = _ds_cfg.get('host', '127.0.0.1')
 IBKR_DEFAULT_PORT = _ds_cfg.get('port', 4002)
 
-# Order settings (from ibkr_mirror or defaults)
-_mirror_cfg = _cfg._raw.get('ibkr_mirror', {})
-IBKR_CONNECT_TIMEOUT = _mirror_cfg.get('connect_timeout', 15)
-IBKR_ORDER_FILL_TIMEOUT = _mirror_cfg.get('order_fill_timeout', 30)
-IBKR_ERROR_SLEEP = _mirror_cfg.get('error_sleep_seconds', 30)
-IBKR_FILE_LOCK_TIMEOUT = _mirror_cfg.get('file_lock_timeout', 10)
-IBKR_ORDER_MAX_RETRIES = _mirror_cfg.get('order_max_retries', 3)
-IBKR_ORDER_BACKOFF_BASE = _mirror_cfg.get('order_backoff_base', 2)
+# Order settings (from ibkr_live or defaults)
+IBKR_CONNECT_TIMEOUT = _ibkr_cfg.get('connect_timeout', 15)
+IBKR_ORDER_FILL_TIMEOUT = _ibkr_cfg.get('order_fill_timeout', 30)
+IBKR_ERROR_SLEEP = _ibkr_cfg.get('error_sleep_seconds', 30)
+IBKR_FILE_LOCK_TIMEOUT = _ibkr_cfg.get('file_lock_timeout', 10)
+IBKR_ORDER_MAX_RETRIES = _ibkr_cfg.get('order_max_retries', 3)
+IBKR_ORDER_BACKOFF_BASE = _ibkr_cfg.get('order_backoff_base', 2)
 
 # Position sizing (from entry config)
 _entry_cfg = _cfg._raw.get('entry', {})

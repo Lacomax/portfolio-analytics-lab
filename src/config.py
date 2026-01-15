@@ -363,7 +363,7 @@ class Config:
             "risk", "paths", "leveraged_etfs", "entry", "commissions",
             "logging", "defaults", "data_source", "smart", "carver",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
-            "sector_regime_proxy", "ibkr_mirror",  # IBKR mirror trader config
+            "sector_regime_proxy",  # Sector regime proxy mappings
             "indicators", "regime", "telegram", "daemon",  # Core sections
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
