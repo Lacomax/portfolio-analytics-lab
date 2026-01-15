@@ -200,7 +200,7 @@ class TestSignalGeneration:
         assert len(result.recommendation) > 0
 
     def test_compact_dict_format(self, ensemble, neutral_data):
-        """Should produce compact dict for MCP tools"""
+        """Should produce compact dict for API responses"""
         result = ensemble.get_ensemble_signal(neutral_data)
         compact = result.to_compact_dict()
 

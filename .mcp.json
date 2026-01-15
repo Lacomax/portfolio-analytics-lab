@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "trading": {
-      "command": "python",
-      "args": ["src/mcp_server/server_v3.py"]
-    }
-  }
-}

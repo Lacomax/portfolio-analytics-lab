@@ -25,7 +25,6 @@ from .strategy_ensemble import (
     StrategySignal,
     EnsembleSignal,
     StrategyPerformance,
-    create_ensemble_mcp_tools
 )
 
 from .scanner import SignalScanner, ScanResult
@@ -38,7 +37,6 @@ __all__ = [
     'StrategySignal',
     'EnsembleSignal',
     'StrategyPerformance',
-    'create_ensemble_mcp_tools',
     # Scanner
     'SignalScanner',
     'ScanResult',

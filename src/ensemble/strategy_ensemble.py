@@ -78,7 +78,7 @@ class EnsembleSignal:
     timestamp: datetime = field(default_factory=datetime.now)
 
     def to_compact_dict(self) -> Dict:
-        """Return compact representation for MCP tools"""
+        """Return compact representation for API responses"""
         return {
             "direction": self.direction,
             "signal": self.signal,
@@ -786,79 +786,6 @@ class StrategyEnsemble:
 
 
 # ==============================================================================
-# MCP Tool Interface
-# ==============================================================================
-
-def create_ensemble_mcp_tools(ensemble: StrategyEnsemble) -> List[Dict]:
-    """
-    Create MCP tool definitions for the ensemble system.
-
-    Args:
-        ensemble: StrategyEnsemble instance
-
-    Returns:
-        List of MCP tool definitions
-    """
-    return [
-        {
-            "name": "get_ensemble_signal",
-            "description": "Get aggregated trading signal from all 7 strategies with consensus analysis.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "include_details": {
-                        "type": "boolean",
-                        "description": "Include individual strategy signals (default: false for token efficiency)",
-                        "default": False
-                    }
-                },
-                "required": []
-            }
-        },
-        {
-            "name": "get_strategy_rankings",
-            "description": "Get strategies ranked by historical performance (win rate, returns).",
-            "input_schema": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        },
-        {
-            "name": "get_divergence_analysis",
-            "description": "Analyze divergence between trend-following and mean-reversion strategies.",
-            "input_schema": {
-                "type": "object",
-                "properties": {},
-                "required": []
-            }
-        },
-        {
-            "name": "update_strategy_performance",
-            "description": "Update strategy performance after trade outcome for adaptive weighting.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "strategy_name": {
-                        "type": "string",
-                        "description": "Name of the strategy"
-                    },
-                    "was_correct": {
-                        "type": "boolean",
-                        "description": "Whether the signal was correct"
-                    },
-                    "return_pct": {
-                        "type": "number",
-                        "description": "Actual return percentage"
-                    }
-                },
-                "required": ["strategy_name", "was_correct", "return_pct"]
-            }
-        }
-    ]
-
-
-# ==============================================================================
 # Test/Demo
 # ==============================================================================
 
@@ -912,9 +839,9 @@ if __name__ == "__main__":
     print(f"  Consensus: {ensemble_signal.agreeing_strategies}/{ensemble_signal.total_strategies}")
     print(f"  Recommendation: {ensemble_signal.recommendation}")
 
-    # Get compact format for MCP
+    # Get compact format for API
     print("\n" + "-" * 50)
-    print("Compact Format (for MCP):")
+    print("Compact Format (for API):")
     print("-" * 50)
     compact = ensemble_signal.to_compact_dict()
     print(f"  {json.dumps(compact, indent=2)}")

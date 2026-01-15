@@ -1,14 +1,14 @@
 """
 Tradebot Source Package
 =======================
-Trading bot with autonomous capabilities via Claude Code.
+Trading bot for paper trading with multiple portfolio strategies.
 
 Modules:
-- memory: Vector-based trade memory system
-- mcp_server: MCP server with 6 trading tools
-- autonomous_trader: Autonomous trading with Claude
-
-Inspired by Claude_Prophet's architecture.
+- signals: Unified signal scoring system
+- regime: Market and sector regime detection
+- calendar: Trading calendar with market hours
+- risk: Risk management and circuit breakers
+- ensemble: Strategy ensemble for signal aggregation
 """
 
-__version__ = '2.0.0'
+__version__ = '3.0.0'

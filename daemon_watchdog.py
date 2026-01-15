@@ -641,7 +641,7 @@ def main():
         return
 
     if args.restart_all:
-        # Restart all daemons (fast version - reduced delays for MCP compatibility)
+        # Restart all daemons (fast version - reduced delays)
         print("\nRestarting all daemons...")
         watchdog = DaemonWatchdog()
 

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Python trading bot with autonomous capabilities via Claude Code + MCP servers.
+Python trading bot for paper trading with 5 portfolio strategies.
 **Paper Trading V3**: 5 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER).
 
 ## Quick Commands
@@ -534,21 +534,6 @@ backtest:
   commission_pct: 0.0014
   slippage_pct: 0.0002
   pyramiding: 1
-
-# Autonomous Trader (src/autonomous_trader.py)
-autonomous_trader:
-  strategy:
-    target_pct: 0.12
-    stop_loss_pct: 0.08
-    max_position_pct: 0.20
-    max_positions: 3
-    check_interval_seconds: 300
-  session:
-    initial_capital: 100000.0
-    max_daily_loss_pct: 0.05
-    end_time: "16:01"
-    model: "claude-opus-4-5-20251101"
-    paper_trading: true
 
 # Multi-Strategy Allocator (src/allocator/allocator.py)
 allocator:

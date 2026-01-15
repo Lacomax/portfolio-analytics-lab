@@ -85,6 +85,7 @@ IBKR_TRAILING_INTERVAL = _ibkr_cfg.get('trailing_update_interval', 60)  # 1 min 
 IBKR_MAX_POSITIONS = _ibkr_cfg.get('max_positions', 5)
 IBKR_DAILY_LOSS_LIMIT = _ibkr_cfg.get('daily_loss_limit_pct', -3.0)
 IBKR_COMPARE_WITH_V3 = _ibkr_cfg.get('compare_with_v3', True)
+IBKR_INITIAL_EQUITY = _ibkr_cfg.get('initial_equity', 10000)  # Virtual equity for sizing (matches V3)
 
 # Connection settings (shared with ibkr_mirror)
 _ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
@@ -749,6 +750,10 @@ class IBKRLiveTrader:
                 stop = current_price + (2.0 * atr)
                 target = current_price - (3.0 * atr)
 
+            # Round prices to minimum tick (0.01 for US stocks)
+            stop = round(stop, 2)
+            target = round(target, 2)
+
             # Check R:R ratio
             risk = abs(current_price - stop)
             reward = abs(target - current_price)
@@ -763,7 +768,7 @@ class IBKRLiveTrader:
                 'score': signal.score,
                 'quality': signal.entry_quality,
                 'direction': direction,
-                'entry_price': current_price,
+                'entry_price': round(current_price, 2),
                 'stop_loss': stop,
                 'target': target,
                 'atr': atr,
@@ -808,19 +813,15 @@ class IBKRLiveTrader:
 
     def _calculate_position_size(self, signal: dict) -> int:
         """
-        Calculate position size based on equity and risk.
+        Calculate position size based on VIRTUAL equity ($10,000 like V3).
 
         Uses CARVER volatility targeting for stocks, SMART sizing for crypto.
+        Position sizes match V3 HYBRID for fair comparison.
         """
-        if not self.connector:
-            return 0
+        # Use virtual equity (matches V3's $10,000)
+        # This ensures we don't use the full IB paper account ($1M)
+        equity = IBKR_INITIAL_EQUITY
 
-        # Get current equity
-        account = self.connector.get_account_summary()
-        if not account:
-            return 0
-
-        equity = account.net_liquidation
         entry_price = signal['entry_price']
         atr = signal['atr']
         symbol = signal['symbol']
@@ -837,14 +838,14 @@ class IBKRLiveTrader:
 
         position_value = (equity * risk_pct) / risk_per_share * entry_price
 
-        # Cap at 20% of equity
+        # Cap at 20% of equity (like V3)
         max_position_value = equity * 0.20
         position_value = min(position_value, max_position_value)
 
         shares = int(position_value / entry_price)
 
-        logger.debug(f"Position size for {symbol}: {shares} shares "
-                    f"(${position_value:.0f}, {position_value/equity*100:.1f}% of equity)")
+        logger.info(f"Position size for {symbol}: {shares} shares "
+                    f"(${position_value:.0f}, {position_value/equity*100:.1f}% of ${equity:,.0f} virtual equity)")
 
         return max(1, shares)
 
@@ -1176,6 +1177,8 @@ class IBKRLiveTrader:
 
             # Modify SL order if new stop calculated
             if new_stop and new_stop != position.current_stop:
+                # Round to minimum tick (0.01)
+                new_stop = round(new_stop, 2)
                 if self._modify_stop_order(position, new_stop):
                     position.current_stop = new_stop
                     logger.info(f"{symbol}: Stop updated to ${new_stop:.2f}")

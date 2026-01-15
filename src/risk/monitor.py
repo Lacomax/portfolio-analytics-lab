@@ -105,7 +105,7 @@ class RiskAlert:
     timestamp: datetime = field(default_factory=datetime.now)
 
     def to_dict(self) -> Dict:
-        """Convert to dictionary for MCP response"""
+        """Convert to dictionary for API response"""
         return {
             "severity": self.severity.value,
             "category": self.category,
@@ -375,7 +375,7 @@ class RiskMonitor:
 
     def get_risk_summary(self) -> Dict:
         """
-        Get a compact risk summary for MCP response.
+        Get a compact risk summary for API response.
 
         Returns:
             Dict with risk summary suitable for autonomous trader
