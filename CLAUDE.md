@@ -15,6 +15,16 @@ python paper_trader_v3.py --capital 20000      # Custom initial capital (default
 python paper_trader_v3.py --interval 60        # Custom scan interval in seconds (default: 300)
 python paper_trader_v3.py --reset              # Reset all 5 portfolios to initial state
 
+# IB LIVE INDEPENDENT TRADER (bracket orders + trailing stops)
+python paper_trader_ib_live.py                 # Run independent IB trader (requires IB Gateway)
+python paper_trader_ib_live.py --status        # Show IB Live status
+python paper_trader_ib_live.py --dry-run       # Log actions without executing orders
+
+# IB MIRROR (copies V3 HYBRID to IB)
+python paper_trader_ib.py                      # Run mirror daemon
+python paper_trader_ib.py --status             # Show mirror status
+python paper_trader_ib.py --comparison         # Show V3 vs IB comparison
+
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
 # Commands: /status, /positions, /trades, /signals, /regime, /sectors, /analytics, /help
@@ -22,7 +32,7 @@ python telegram_daemon.py                      # Start Telegram bot
 # DAEMON MANAGEMENT
 python daemon_watchdog.py                      # Auto-restart crashed daemons (monitoring loop)
 python daemon_watchdog.py --status             # Check daemon status
-python daemon_watchdog.py --start <name>       # Start specific daemon (paper_trader_v3, telegram_daemon)
+python daemon_watchdog.py --start <name>       # Start daemon (paper_trader_v3, paper_trader_ib_live, telegram_daemon)
 python daemon_watchdog.py --stop <name>        # Stop specific daemon
 python daemon_watchdog.py --stop-all           # Stop all daemons
 python daemon_watchdog.py --restart <name>     # Restart specific daemon
@@ -256,7 +266,9 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 ### Main Executables
 | File | Purpose |
 |------|---------|
-| `paper_trader_v3.py` | V3: Triple portfolio paper trader |
+| `paper_trader_v3.py` | V3: 5-portfolio paper trader (AGG/CON/HYBRID/SMART/CARVER) |
+| `paper_trader_ib_live.py` | Independent IB trader with bracket orders + trailing stops |
+| `paper_trader_ib.py` | IB Mirror - copies V3 HYBRID positions to IB |
 | `telegram_daemon.py` | Telegram bot (V3 commands) |
 | `daemon_watchdog.py` | Auto-restart daemons |
 
@@ -270,11 +282,16 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 | File | Purpose |
 |------|---------|
 | `data/paper_trading_v3.json` | V3 portfolio state |
+| `data/paper_trading_ib_live.json` | IB Live trader state |
+| `data/paper_trading_ibkr.json` | IB Mirror state |
+| `data/ib_live_decisions.jsonl` | IB Live decisions log |
 | `data/v3_signals.json` | Real-time scanned signals |
-| `data/v3_decisions.jsonl` | Decisions log (SIGNAL/SKIP/ENTER/EXIT) |
+| `data/v3_decisions.jsonl` | V3 decisions log (SIGNAL/SKIP/ENTER/EXIT) |
 | `data/heartbeat_v3.json` | V3 daemon heartbeat |
+| `data/heartbeat_ib_live.json` | IB Live daemon heartbeat |
 | `data/validated_watchlist.json` | Validated symbols |
 | `logs/paper_trader_v3.log` | V3 trading logs |
+| `logs/paper_trader_ib_live.log` | IB Live trading logs |
 
 ### CLI Tools
 | Tool | Purpose |
@@ -873,6 +890,9 @@ print(f'Sources: {f.sources_available}')
 
 ## Recent Updates
 
+- **2026-01-15**: **V3 Telegram notifications fix** - Added `load_dotenv()` to `paper_trader_v3.py` (lines 42-46). Previously ENTRY/EXIT notifications weren't sent because `.env` credentials weren't loaded. Now V3 sends notifications like `[V3-HYBRID] ENTER RWE.DE LONG @ $50.44`.
+- **2026-01-15**: **IB crypto AGGTRADES fix** - Added auto-detection in `ibkr/connector.py:get_historical_data()`. IB crypto requires `whatToShow='AGGTRADES'` instead of `'TRADES'` (Error 10299). Now auto-detects based on `security_type='CRYPTO'`.
+- **2026-01-15**: **IBKR Live Independent Trader** - New `paper_trader_ib_live.py` (~1600 lines). Fully independent trader using IB data + UnifiedScorer for signals. Features: bracket orders (entry+SL+TP), trailing stops via `modify_order()`, partial exits A1 for crypto, HYBRID strategy. Config: `ibkr_live:` section with `client_id: 11`. State: `data/paper_trading_ib_live.json`. Added to `daemon_watchdog.py`.
 - **2026-01-15**: **FLAGS reflect ALL filters** - `/signals` FLAGS (ACHSK) now show which portfolios would accept the signal after ALL filters pass: R:R≥1.2, ER≥0.15, Regime OK, and for SMART: momentum+volume. Previously only checked quality/score.
 - **2026-01-15**: **ER column in /signals** - New Efficiency Ratio column shows Perry Kaufman ER value. `!0.1` prefix indicates below 0.15 threshold (choppy market). Header shows `ER>=0.15` requirement.
 - **2026-01-15**: **Timezone in volatility messages** - Calendar messages now include timezone: `Opening volatility (09:30-10:00 EST)` instead of ambiguous times. Supports EST, CET, GMT, JST, etc.

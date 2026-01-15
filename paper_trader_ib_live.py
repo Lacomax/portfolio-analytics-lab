@@ -661,26 +661,18 @@ class IBKRLiveTrader:
                 return None
 
             # Convert List[Dict] to DataFrame for UnifiedScorer
+            # NOTE: UnifiedScorer expects lowercase columns (open, high, low, close, volume)
             df = pd.DataFrame(bars)
-
-            # Rename columns to match UnifiedScorer expectations
-            df = df.rename(columns={
-                'open': 'Open',
-                'high': 'High',
-                'low': 'Low',
-                'close': 'Close',
-                'volume': 'Volume'
-            })
 
             # Convert time column to DatetimeIndex
             df['time'] = pd.to_datetime(df['time'])
             df = df.set_index('time')
             df.index.name = None
 
-            # Ensure required columns exist
-            required_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
+            # Ensure required columns exist (lowercase for UnifiedScorer)
+            required_cols = ['open', 'high', 'low', 'close', 'volume']
             if not all(col in df.columns for col in required_cols):
-                logger.error(f"Missing required columns for {symbol}")
+                logger.error(f"Missing required columns for {symbol}: {df.columns.tolist()}")
                 return None
 
             logger.debug(f"Historical data for {symbol}: {len(df)} bars")
@@ -723,13 +715,13 @@ class IBKRLiveTrader:
                 # SMART rules for crypto
                 if abs(signal.score) < 40:
                     return None
-                if signal.quality not in ['EXCELLENT', 'GOOD']:
+                if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
                     return None
             else:
                 # CARVER rules for stocks
                 if abs(signal.score) < 40:
                     return None
-                if signal.quality not in ['EXCELLENT', 'GOOD']:
+                if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
                     return None
 
             # Check efficiency ratio
@@ -769,7 +761,7 @@ class IBKRLiveTrader:
             return {
                 'symbol': symbol,
                 'score': signal.score,
-                'quality': signal.quality,
+                'quality': signal.entry_quality,
                 'direction': direction,
                 'entry_price': current_price,
                 'stop_loss': stop,
