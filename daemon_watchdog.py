@@ -70,7 +70,7 @@ HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
     'paper_trader_ib': Path(__file__).parent / 'data' / 'heartbeat_ibkr.json',
-    # telegram_daemon doesn't need heartbeat monitoring - it's stateless polling
+    'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
 }
 
 # Kill switch file
@@ -129,32 +129,42 @@ class DaemonWatchdog:
 
         if platform.system() == 'Windows':
             try:
-                # Get PIDs of matching processes, filtering to python.exe and excluding current PID
+                # Get PIDs of matching processes using WMI with timeout
                 result = subprocess.run(
                     ['powershell', '-Command',
                      f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script_name}%' AND Name = 'python.exe'\" | "
                      f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
                      "Select-Object -ExpandProperty ProcessId"],
                     capture_output=True,
-                    text=True
+                    text=True,
+                    timeout=15  # 15 second timeout to prevent hangs
                 )
                 pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
 
                 for pid in pids:
                     try:
-                        subprocess.run(['powershell', '-Command', f'Stop-Process -Id {pid} -Force'],
-                                       capture_output=True)
+                        subprocess.run(
+                            ['powershell', '-Command', f'Stop-Process -Id {pid} -Force'],
+                            capture_output=True,
+                            timeout=5
+                        )
                         logger.info(f"Killed existing instance of {script_name} (PID: {pid})")
                         killed += 1
+                    except subprocess.TimeoutExpired:
+                        logger.warning(f"Timeout killing PID {pid}")
                     except Exception as e:
                         logger.debug(f"Could not kill PID {pid}: {e}")
+            except subprocess.TimeoutExpired:
+                logger.warning(f"Timeout checking for existing instances of {script_name}")
             except Exception as e:
                 logger.warning(f"Error checking for existing instances: {e}")
         else:
             try:
-                result = subprocess.run(['pkill', '-f', script_name], capture_output=True)
+                result = subprocess.run(['pkill', '-f', script_name], capture_output=True, timeout=5)
                 if result.returncode == 0:
                     killed += 1
+            except subprocess.TimeoutExpired:
+                logger.warning(f"Timeout killing {script_name}")
             except Exception as e:
                 logger.debug(f"pkill failed for {script_name}: {e}")
 
@@ -525,17 +535,33 @@ def check_existing_processes() -> Dict[str, bool]:
         for name, config in DAEMONS.items():
             script = config['script']
             try:
-                # Use PowerShell instead of wmic (more reliable on modern Windows)
+                # Use tasklist which is faster than WMI
+                # tasklist /FI "IMAGENAME eq python.exe" /FO CSV /NH
                 result = subprocess.run(
-                    ['powershell', '-Command',
-                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
-                     "Select-Object -ExpandProperty ProcessId"],
+                    ['tasklist', '/FI', 'IMAGENAME eq python.exe', '/FO', 'CSV', '/NH'],
                     capture_output=True,
-                    text=True
+                    text=True,
+                    timeout=10  # 10 second timeout to prevent MCP hangs
                 )
-                # Check if any PIDs returned
-                pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
-                status[name] = len(pids) > 0
+                # Check if script name appears in any process command line
+                # Note: tasklist doesn't show command line, so we use a heuristic
+                # based on heartbeat files instead for more accurate status
+                heartbeat_file = HEARTBEAT_FILES.get(name)
+                if heartbeat_file and heartbeat_file.exists():
+                    try:
+                        with open(heartbeat_file) as f:
+                            data = json.load(f)
+                        last_beat = datetime.fromisoformat(data['timestamp'])
+                        age = (datetime.now() - last_beat).total_seconds()
+                        status[name] = age < HEARTBEAT_TIMEOUT
+                    except Exception:
+                        status[name] = False
+                else:
+                    # No heartbeat file - check if python.exe is running
+                    status[name] = 'python.exe' in result.stdout
+            except subprocess.TimeoutExpired:
+                logger.warning(f"Timeout checking process status for {name}")
+                status[name] = False
             except Exception:
                 status[name] = False
     else:
@@ -544,9 +570,12 @@ def check_existing_processes() -> Dict[str, bool]:
             try:
                 result = subprocess.run(
                     ['pgrep', '-f', script],
-                    capture_output=True
+                    capture_output=True,
+                    timeout=5
                 )
                 status[name] = result.returncode == 0
+            except subprocess.TimeoutExpired:
+                status[name] = False
             except Exception:
                 status[name] = False
 
@@ -588,14 +617,18 @@ def main():
         if platform.system() == 'Windows':
             for name, config in DAEMONS.items():
                 script = config['script']
-                # Use PowerShell instead of deprecated wmic
-                subprocess.run(
-                    ['powershell', '-Command',
-                     f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
-                     "ForEach-Object { $_.Terminate() }"],
-                    capture_output=True
-                )
-                print(f"Stopped: {name}")
+                try:
+                    # Use PowerShell with timeout to prevent hangs
+                    subprocess.run(
+                        ['powershell', '-Command',
+                         f"Get-WmiObject Win32_Process -Filter \"commandline like '%{script}%'\" | "
+                         "ForEach-Object { $_.Terminate() }"],
+                        capture_output=True,
+                        timeout=15
+                    )
+                    print(f"Stopped: {name}")
+                except subprocess.TimeoutExpired:
+                    print(f"Timeout stopping: {name}")
         else:
             for name, config in DAEMONS.items():
                 subprocess.run(['pkill', '-f', config['script']], capture_output=True)

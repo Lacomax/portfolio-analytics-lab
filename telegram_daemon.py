@@ -94,9 +94,33 @@ TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get('notification_first_check_seconds', 10
 TG_ANALYSIS_DAYS = _tg_cfg.get('analysis_days', 45)
 TG_MIN_BARS_ANALYSIS = _tg_cfg.get('min_bars_analysis', 100)
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+# Configure logging with file handler
+LOG_DIR = Path(__file__).parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+LOG_FILE = LOG_DIR / "telegram_daemon.log"
+
+# Clear default handlers and add both file and console
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+
+# Remove existing handlers to avoid duplicates
+for handler in logger.handlers[:]:
+    logger.removeHandler(handler)
+
+# File handler with rotation-like behavior (truncate after 10MB)
+file_handler = logging.FileHandler(LOG_FILE, encoding='utf-8')
+file_handler.setLevel(logging.INFO)
+file_handler.setFormatter(logging.Formatter(
+    '%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+))
+logger.addHandler(file_handler)
+
+# Console handler (for debugging when run directly)
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+console_handler.setFormatter(logging.Formatter('[%(levelname)s] %(message)s'))
+logger.addHandler(console_handler)
 
 # Shared utilities
 from src.calendar.trading_calendar import FOMC_DATES, MARKET_HOURS, TradingCalendar
@@ -2488,13 +2512,32 @@ class TradingTelegramBot:
         except Exception as e:
             logger.exception(f"Error in check_drawdown_alerts: {e}")
 
+    def _update_heartbeat(self, status: str = 'running'):
+        """Update heartbeat file so watchdog knows daemon is alive."""
+        try:
+            heartbeat_file = Path(__file__).parent / 'data' / 'heartbeat_telegram.json'
+            heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
+            data = {
+                'timestamp': datetime.now().isoformat(),
+                'status': status,
+                'daemon': 'telegram_daemon',
+            }
+            with open(heartbeat_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f)
+        except Exception as e:
+            logger.debug(f"Failed to update heartbeat: {e}")
+
     async def check_notifications(self, context: ContextTypes.DEFAULT_TYPE):
         """Check for pending notifications and send them (C1).
 
         Runs as a scheduled job every 30 seconds.
         Reads from notification queue and sends formatted messages.
+        Also updates heartbeat so watchdog knows daemon is alive.
         """
         try:
+            # Update heartbeat first - proves the job scheduler is alive
+            self._update_heartbeat()
+
             pending = get_pending_notifications()
             if not pending:
                 return

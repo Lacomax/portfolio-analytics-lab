@@ -457,33 +457,46 @@ async def restart_daemons(daemon: str = "all") -> dict:
 
 
 async def get_daemon_status() -> dict:
-    """Get status of all trading daemons (async to avoid blocking MCP event loop)."""
+    """Get status of all trading daemons by reading heartbeat files directly (fast, no subprocess)."""
+    from datetime import datetime
+
+    HEARTBEAT_TIMEOUT = 300  # 5 minutes
+
     try:
-        # Use sys.executable and async subprocess to avoid blocking the event loop
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(PROJECT_ROOT / "daemon_watchdog.py"), "--status",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=str(PROJECT_ROOT)
-        )
+        daemons = {}
+        heartbeat_files = {
+            'paper_trader_v3': DATA_DIR / 'heartbeat_v3.json',
+            'telegram_daemon': DATA_DIR / 'heartbeat_telegram.json',
+            'paper_trader_ib': DATA_DIR / 'heartbeat_ibkr.json',
+        }
 
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return {"error": "Status check timed out (30s)"}
+        for daemon_name, hb_file in heartbeat_files.items():
+            if hb_file.exists():
+                try:
+                    hb_data = read_json_file(hb_file)
+                    if hb_data:
+                        last_beat = datetime.fromisoformat(hb_data.get('timestamp', ''))
+                        age_seconds = (datetime.now() - last_beat).total_seconds()
+                        is_healthy = age_seconds < HEARTBEAT_TIMEOUT
+                        daemons[daemon_name] = {
+                            'status': 'running' if is_healthy else 'stale',
+                            'heartbeat_age_seconds': round(age_seconds, 1),
+                            'last_status': hb_data.get('status', 'unknown')
+                        }
+                    else:
+                        daemons[daemon_name] = {'status': 'unknown', 'error': 'empty heartbeat'}
+                except Exception as e:
+                    daemons[daemon_name] = {'status': 'error', 'error': str(e)}
+            else:
+                daemons[daemon_name] = {'status': 'no_heartbeat', 'error': 'heartbeat file not found'}
 
-        # Also check heartbeat
-        heartbeat_file = DATA_DIR / "heartbeat_v3.json"
-        heartbeat = read_json_file(heartbeat_file)
+        # Summary
+        all_healthy = all(d.get('status') == 'running' for d in daemons.values())
 
         return {
-            "status_output": stdout.decode(),
-            "heartbeat": heartbeat,
-            "daemons": {
-                "paper_trader_v3": "running" if heartbeat else "unknown",
-                "telegram_daemon": "check status_output"
-            }
+            "timestamp": datetime.now().isoformat(),
+            "all_healthy": all_healthy,
+            "daemons": daemons
         }
     except Exception as e:
         return {"error": f"Status error: {str(e)}"}
