@@ -157,20 +157,45 @@ class MarketRegimeDetector:
                 'JPM', 'BAC', 'WFC', 'GS', 'JNJ', 'PFE', 'UNH', 'MRK',
                 'XOM', 'CVX', 'COP', 'HD', 'WMT', 'COST', 'CAT', 'DE', 'BA',
             ]
-            above_sma50 = 0
-            total = 0
-            for symbol in symbols:
-                try:
-                    ticker = yf.Ticker(symbol)
-                    df = ticker.history(period="60d")
-                    if len(df) >= 50:
-                        sma50 = df['Close'].rolling(50).mean().iloc[-1]
-                        if df['Close'].iloc[-1] > sma50:
-                            above_sma50 += 1
-                        total += 1
-                except Exception:
-                    continue
-            return (above_sma50 / total) * 100 if total > 0 else 50.0
+
+            # PERF FIX: Batch download all symbols at once instead of sequential calls
+            # This reduces ~24 API calls to 1 batch call (~10x faster)
+            try:
+                data = yf.download(symbols, period="60d", progress=False, group_by='ticker')
+                above_sma50 = 0
+                total = 0
+
+                for symbol in symbols:
+                    try:
+                        # Access the symbol's Close prices from multi-index DataFrame
+                        if symbol in data.columns.get_level_values(0):
+                            close = data[symbol]['Close'].dropna()
+                            if len(close) >= 50:
+                                sma50 = close.rolling(50).mean().iloc[-1]
+                                if close.iloc[-1] > sma50:
+                                    above_sma50 += 1
+                                total += 1
+                    except Exception:
+                        continue
+
+                return (above_sma50 / total) * 100 if total > 0 else 50.0
+            except Exception as e:
+                logger.warning(f"Batch download failed, falling back to sequential: {e}")
+                # Fallback to sequential (slow but reliable)
+                above_sma50 = 0
+                total = 0
+                for symbol in symbols:
+                    try:
+                        ticker = yf.Ticker(symbol)
+                        df = ticker.history(period="60d")
+                        if len(df) >= 50:
+                            sma50 = df['Close'].rolling(50).mean().iloc[-1]
+                            if df['Close'].iloc[-1] > sma50:
+                                above_sma50 += 1
+                            total += 1
+                    except Exception:
+                        continue
+                return (above_sma50 / total) * 100 if total > 0 else 50.0
         except Exception as e:
             logger.error(f"Error calculating breadth: {e}")
             return 50.0

@@ -244,7 +244,7 @@ class DaemonWatchdog:
     def _kill_all_trading_processes(self) -> int:
         """Kill ALL Python processes related to trading scripts.
 
-        Uses WMIC for reliable process detection on Windows.
+        Uses PowerShell Get-CimInstance for reliable process detection on Windows 11.
         Kills any python.exe with 'tradebot' or our script names in command line.
 
         Returns:
@@ -256,42 +256,60 @@ class DaemonWatchdog:
 
         if platform.system() == 'Windows':
             try:
-                # Use WMIC - more reliable than PowerShell Get-CimInstance
+                # Use PowerShell Get-CimInstance (works on Windows 11, WMIC is deprecated)
+                ps_cmd = (
+                    "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+                    "Select-Object ProcessId, CommandLine | "
+                    "ConvertTo-Csv -NoTypeInformation"
+                )
                 result = subprocess.run(
-                    ['wmic', 'process', 'where', "name='python.exe'", 'get', 'processid,commandline', '/format:csv'],
+                    ['powershell', '-NoProfile', '-Command', ps_cmd],
                     capture_output=True,
                     text=True,
                     timeout=15
                 )
 
                 pids_to_kill = []
-                for line in result.stdout.strip().split('\n'):
-                    if not line.strip() or 'ProcessId' in line:
+                lines = result.stdout.strip().split('\n')
+                for line in lines[1:]:  # Skip header row
+                    if not line.strip():
                         continue
-                    # CSV format: Node,CommandLine,ProcessId
-                    parts = line.strip().split(',')
-                    if len(parts) < 3:
-                        continue
+                    # CSV format: "ProcessId","CommandLine"
+                    # Parse carefully - CommandLine may contain quotes and commas
+                    line = line.strip()
+                    if line.startswith('"'):
+                        # Find first field (ProcessId)
+                        first_quote_end = line.find('","')
+                        if first_quote_end == -1:
+                            continue
+                        pid_str = line[1:first_quote_end]
+                        cmdline = line[first_quote_end + 3:-1] if line.endswith('"') else line[first_quote_end + 3:]
+                    else:
+                        parts = line.split(',', 1)
+                        if len(parts) < 2:
+                            continue
+                        pid_str = parts[0].strip().strip('"')
+                        cmdline = parts[1].strip().strip('"')
 
                     try:
-                        pid = int(parts[-1].strip())
+                        pid = int(pid_str)
                     except ValueError:
                         continue
 
                     if pid == current_pid:
                         continue
 
-                    cmdline = ','.join(parts[1:-1]).lower()  # CommandLine may have commas
+                    cmdline_lower = cmdline.lower()
 
                     # Check if this is one of our trading processes
                     should_kill = False
                     for pattern in script_patterns:
-                        if pattern.lower() in cmdline:
+                        if pattern.lower() in cmdline_lower:
                             should_kill = True
                             break
-                    if not should_kill and 'tradebot' in cmdline:
+                    if not should_kill and 'tradebot' in cmdline_lower:
                         should_kill = True
-                    if not should_kill and '13_claude' in cmdline:
+                    if not should_kill and '13_claude' in cmdline_lower:
                         should_kill = True
 
                     if should_kill:
@@ -314,18 +332,6 @@ class DaemonWatchdog:
                 logger.warning("Timeout getting process list")
             except Exception as e:
                 logger.warning(f"Error killing processes: {e}")
-                # Fallback: try PowerShell if WMIC fails
-                try:
-                    result = subprocess.run(
-                        ['powershell', '-NoProfile', '-Command',
-                         "Get-Process python -ErrorAction SilentlyContinue | "
-                         "Where-Object {$_.CommandLine -match 'tradebot|paper_trader|telegram_daemon'} | "
-                         "ForEach-Object { Stop-Process -Id $_.Id -Force }"],
-                        capture_output=True,
-                        timeout=15
-                    )
-                except Exception:
-                    pass
         else:
             # Unix: use pkill
             for pattern in script_patterns:
@@ -383,7 +389,7 @@ class DaemonWatchdog:
     def _verify_all_stopped(self) -> bool:
         """Verify no trading processes are running.
 
-        Uses WMIC for reliable process detection on Windows.
+        Uses PowerShell Get-CimInstance for reliable process detection on Windows 11.
 
         Returns:
             True if all stopped, False if some still running
@@ -393,37 +399,54 @@ class DaemonWatchdog:
 
         if platform.system() == 'Windows':
             try:
-                # Use WMIC - same as _kill_all_trading_processes
+                # Use PowerShell Get-CimInstance (works on Windows 11, WMIC is deprecated)
+                ps_cmd = (
+                    "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+                    "Select-Object ProcessId, CommandLine | "
+                    "ConvertTo-Csv -NoTypeInformation"
+                )
                 result = subprocess.run(
-                    ['wmic', 'process', 'where', "name='python.exe'", 'get', 'processid,commandline', '/format:csv'],
+                    ['powershell', '-NoProfile', '-Command', ps_cmd],
                     capture_output=True,
                     text=True,
                     timeout=10
                 )
 
-                for line in result.stdout.strip().split('\n'):
-                    if not line.strip() or 'ProcessId' in line:
+                lines = result.stdout.strip().split('\n')
+                for line in lines[1:]:  # Skip header row
+                    if not line.strip():
                         continue
-                    parts = line.strip().split(',')
-                    if len(parts) < 3:
-                        continue
+                    # CSV format: "ProcessId","CommandLine"
+                    line = line.strip()
+                    if line.startswith('"'):
+                        first_quote_end = line.find('","')
+                        if first_quote_end == -1:
+                            continue
+                        pid_str = line[1:first_quote_end]
+                        cmdline = line[first_quote_end + 3:-1] if line.endswith('"') else line[first_quote_end + 3:]
+                    else:
+                        parts = line.split(',', 1)
+                        if len(parts) < 2:
+                            continue
+                        pid_str = parts[0].strip().strip('"')
+                        cmdline = parts[1].strip().strip('"')
 
                     try:
-                        pid = int(parts[-1].strip())
+                        pid = int(pid_str)
                     except ValueError:
                         continue
 
                     if pid == current_pid:
                         continue
 
-                    cmdline = ','.join(parts[1:-1]).lower()
+                    cmdline_lower = cmdline.lower()
 
                     # Check if this is one of our trading processes
                     for pattern in script_patterns:
-                        if pattern.lower() in cmdline:
+                        if pattern.lower() in cmdline_lower:
                             logger.debug(f"Found running: {pattern} (PID {pid})")
                             return False
-                    if 'tradebot' in cmdline:
+                    if 'tradebot' in cmdline_lower:
                         logger.debug(f"Found tradebot process (PID {pid})")
                         return False
 

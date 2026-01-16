@@ -439,19 +439,22 @@ class UnifiedSignalScorer:
         # Squaring amplifies the difference between trending and choppy markets
         sc = (efficiency_ratio * (fast_sc - slow_sc) + slow_sc) ** 2
 
-        # Initialize KAMA with first close value
-        kama = close.copy()
-        kama = kama.astype(float)
+        # PERF FIX: Use numpy arrays directly instead of pandas .iloc accessor
+        # This is ~10x faster for typical DataFrame sizes (200-500 rows)
+        close_values = close.values.astype(float)
+        sc_values = sc.values
+        kama_values = np.empty_like(close_values)
+        kama_values[0] = close_values[0]
 
-        # Calculate KAMA iteratively
+        # Calculate KAMA iteratively using numpy arrays
         # KAMA[i] = KAMA[i-1] + SC[i] * (Close[i] - KAMA[i-1])
-        for i in range(1, len(close)):
-            if not np.isnan(sc.iloc[i]):
-                kama.iloc[i] = kama.iloc[i-1] + sc.iloc[i] * (close.iloc[i] - kama.iloc[i-1])
+        for i in range(1, len(close_values)):
+            if not np.isnan(sc_values[i]):
+                kama_values[i] = kama_values[i-1] + sc_values[i] * (close_values[i] - kama_values[i-1])
             else:
-                kama.iloc[i] = kama.iloc[i-1]
+                kama_values[i] = kama_values[i-1]
 
-        return kama
+        return pd.Series(kama_values, index=close.index)
 
     def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict]:
         """

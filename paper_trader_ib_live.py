@@ -54,6 +54,8 @@ try:
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
+    import logging as _log
+    _log.critical("filelock not installed - state writes will NOT be atomic! Run: pip install filelock")
 
 # Load .env
 env_path = Path(__file__).parent / '.env'
@@ -414,9 +416,18 @@ class IBKRLiveTrader:
             symbols = []
             for sym_data in data.get('symbols', []):
                 symbol = sym_data.get('symbol', '')
-                # Check per_portfolio for HYBRID
+                # Check per_portfolio for HYBRID (supports both bool and dict formats)
                 per_portfolio = sym_data.get('per_portfolio', {})
-                if per_portfolio.get('HYBRID', {}).get('valid', False):
+                hybrid_flag = per_portfolio.get('HYBRID', False)
+                # Support boolean format: {"HYBRID": true}
+                # And dict format: {"HYBRID": {"valid": true}}
+                if isinstance(hybrid_flag, bool):
+                    is_hybrid_valid = hybrid_flag
+                elif isinstance(hybrid_flag, dict):
+                    is_hybrid_valid = hybrid_flag.get('valid', False)
+                else:
+                    is_hybrid_valid = False
+                if is_hybrid_valid:
                     symbols.append(symbol)
 
             # Update cache
@@ -622,7 +633,7 @@ class IBKRLiveTrader:
                 elif is_valid(ticker.bid) and is_valid(ticker.ask):
                     price = (ticker.bid + ticker.ask) / 2
 
-                if price:
+                if price is not None:
                     return price, 'IB_REALTIME'
             finally:
                 # Always cancel market data to prevent leaks
@@ -643,7 +654,7 @@ class IBKRLiveTrader:
                 elif is_valid(ticker.bid) and is_valid(ticker.ask):
                     price = (ticker.bid + ticker.ask) / 2
 
-                if price:
+                if price is not None:
                     return price, 'IB_DELAYED'
             finally:
                 # Always cancel market data to prevent leaks
@@ -784,11 +795,17 @@ class IBKRLiveTrader:
                     logger.debug(f"{symbol}: ER {signal.efficiency_ratio:.2f} < {MIN_EFFICIENCY_RATIO}")
                     return None
 
-            # Get current price
+            # Get current price (with historical fallback)
             current_price, price_source = self._get_current_price(symbol)
-            if not current_price:
-                logger.warning(f"No price available for {symbol}")
-                return None
+            if current_price is None:
+                # Fallback: use last close from historical data
+                if df is not None and len(df) > 0 and 'close' in df.columns:
+                    current_price = float(df['close'].iloc[-1])
+                    price_source = 'HIST_CLOSE'
+                    logger.info(f"{symbol}: Using historical close {current_price:.2f} (no real-time data)")
+                else:
+                    logger.warning(f"No price available for {symbol}")
+                    return None
 
             # Calculate ATR-based stops
             atr = signal.atr if hasattr(signal, 'atr') else (df['high'] - df['low']).rolling(14).mean().iloc[-1]
@@ -968,7 +985,8 @@ class IBKRLiveTrader:
                 parsed['exchange'], parsed['currency']
             )
 
-            # Create bracket order
+            # Create market order with bracket (SL + TP)
+            # Tick size rounding is applied in orders.py to avoid Error 110
             action = 'BUY' if direction == 'long' else 'SELL'
             order_request = OrderRequest(
                 contract=contract,
@@ -991,7 +1009,7 @@ class IBKRLiveTrader:
             fill_price, commission = self._wait_for_fill(order_id)
             latency_ms = (time.time() - start_time) * 1000
 
-            if not fill_price:
+            if fill_price is None:
                 logger.error(f"Order not filled for {symbol}, cancelling...")
                 self.order_manager.cancel_order(order_id)
                 return None
@@ -1081,7 +1099,7 @@ class IBKRLiveTrader:
 
             # Get current price for exit
             current_price, _ = self._get_current_price(symbol)
-            if not current_price:
+            if current_price is None:
                 logger.error(f"No price for exit of {symbol}")
                 return False
 
@@ -1112,7 +1130,7 @@ class IBKRLiveTrader:
             # Wait for fill using helper
             fill_price, commission = self._wait_for_fill(order_id)
 
-            if not fill_price:
+            if fill_price is None:
                 logger.error(f"Exit order not filled for {symbol}")
                 return False
 
@@ -1191,7 +1209,7 @@ class IBKRLiveTrader:
                 continue
 
             current_price, _ = self._get_current_price(symbol)
-            if not current_price:
+            if current_price is None:
                 continue
 
             atr_mult = self._get_atr_multiplier(symbol)
@@ -1306,7 +1324,7 @@ class IBKRLiveTrader:
                 continue
 
             current_price, _ = self._get_current_price(symbol)
-            if not current_price:
+            if current_price is None:
                 continue
 
             # Calculate profit %
@@ -1358,7 +1376,7 @@ class IBKRLiveTrader:
             # Wait for fill using helper
             fill_price, _ = self._wait_for_fill(order_id)
 
-            if fill_price:
+            if fill_price is not None:
                 position.partial_exit_done = True
                 position.partial_exit_price = fill_price
                 position.partial_exit_time = datetime.now().isoformat()
@@ -1781,10 +1799,10 @@ class IBKRLiveTrader:
         for symbol, pos in self.positions.items():
             current_price, _ = self._get_current_price(symbol) if connected else (None, 'N/A')
 
-            if current_price and pos.direction == 'long':
+            if current_price is not None and pos.direction == 'long':
                 pnl = (current_price - pos.entry_price) * pos.remaining_shares
                 pnl_pct = (current_price - pos.entry_price) / pos.entry_price * 100
-            elif current_price:
+            elif current_price is not None:
                 pnl = (pos.entry_price - current_price) * pos.remaining_shares
                 pnl_pct = (pos.entry_price - current_price) / pos.entry_price * 100
             else:

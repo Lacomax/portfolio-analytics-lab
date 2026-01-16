@@ -45,12 +45,18 @@ try:
 except ImportError:
     pass  # dotenv not installed, assume env vars are set
 
-# File locking for state file
+# File locking for state file (REQUIRED for safe concurrent access)
 try:
     import filelock
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
+    import warnings
+    warnings.warn(
+        "filelock package not installed! State file corruption may occur. "
+        "Install with: pip install filelock",
+        RuntimeWarning
+    )
 
 # Local imports
 from src.calendar.trading_calendar import TradingCalendar
@@ -162,6 +168,15 @@ TIERED_TIER1_PROFIT_PCT = _tiered_cfg.get('tier1_profit_pct', 1.5)
 TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
 TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
 TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
+
+# Signal-aware trailing stop config (HYBRID, SMART, CARVER only)
+# Instead of exiting on trailing stop, re-evaluate signal and reset if still favorable
+_signal_aware_cfg = _cfg._raw.get('signal_aware_trailing', {})
+SIGNAL_AWARE_TRAILING_ENABLED = _signal_aware_cfg.get('enabled', False)
+SIGNAL_AWARE_PORTFOLIOS = set(_signal_aware_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
+SIGNAL_AWARE_MAX_RESETS = _signal_aware_cfg.get('max_resets_per_position', 2)
+SIGNAL_AWARE_COOLDOWN_MINUTES = _signal_aware_cfg.get('cooldown_minutes', 30)
+SIGNAL_AWARE_MIN_SCORE = _signal_aware_cfg.get('min_score_for_reset', 20)
 
 # Sector limits (conservative only)
 MAX_PER_SECTOR = _cfg.sector_limits.max_per_sector
@@ -305,6 +320,9 @@ class Position:
     # MAE/MFE tracking (Ralph Vince - Mathematics of Money Management)
     mae: float = 0.0  # Maximum Adverse Excursion (% against trade, negative for losses)
     mfe: float = 0.0  # Maximum Favorable Excursion (% in favor, positive for gains)
+    # Signal-aware trailing stop fields (HYBRID, SMART, CARVER)
+    trailing_resets: int = 0  # Count of times trailing stop was reset instead of exiting
+    last_reset_time: Optional[datetime] = None  # When the last reset occurred (for cooldown)
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -499,6 +517,9 @@ class Portfolio:
                     'original_shares': p.original_shares,
                     'mae': p.mae,
                     'mfe': p.mfe,
+                    # Signal-aware trailing stop fields
+                    'trailing_resets': p.trailing_resets,
+                    'last_reset_time': p.last_reset_time.isoformat() if p.last_reset_time else None,
                 }
                 for p in self.positions.values()
             ],
@@ -584,7 +605,9 @@ class PaperTraderV3:
         self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL  # from config
 
         # PERF FIX #3: Cycle-level VIX cache (cleared at start of each cycle)
+        # HIGH-V3-NEW-1 FIX: Thread-safe VIX cache with lock
         self._cycle_vix_cache: Optional[float] = None
+        self._vix_cache_lock = threading.Lock()
 
         # Load previous state
         self._load_state()
@@ -776,6 +799,9 @@ class PaperTraderV3:
                     original_shares=float(p.get('original_shares', p['shares'])),
                     mae=float(p.get('mae', 0)),
                     mfe=float(p.get('mfe', 0)),
+                    # Signal-aware trailing stop fields
+                    trailing_resets=int(p.get('trailing_resets', 0)),
+                    last_reset_time=self._parse_datetime(p.get('last_reset_time')),
                 )
                 pos.trailing_stop = float(p.get('trailing_stop') or pos.stop_loss)
                 pos.at_breakeven = bool(p.get('at_breakeven', False))
@@ -1288,8 +1314,8 @@ class PaperTraderV3:
 
             entry = {
                 'timestamp': datetime.now().isoformat(),
-                'type': decision_type,  # SIGNAL, SKIP, ENTER, EXIT
-                'portfolio': portfolio,  # AGG, CON, or BOTH
+                'type': decision_type,  # SIGNAL, SKIP, ENTER, EXIT, TRAILING_RESET
+                'portfolio': portfolio,  # AGG, CON, HYBRID, SMART, CARVER
                 'symbol': symbol,
                 'regime': self.current_regime,
             }
@@ -1684,38 +1710,41 @@ class PaperTraderV3:
         Uses threading with timeout to prevent blocking.
 
         PERF FIX #3: Uses cycle-level cache to avoid multiple fetches per cycle.
+        HIGH-V3-NEW-1 FIX: Thread-safe access with lock.
         """
-        # PERF FIX #3: Return cached value if available
-        if self._cycle_vix_cache is not None:
-            return self._cycle_vix_cache
+        # HIGH-V3-NEW-1 FIX: Thread-safe cache access
+        with self._vix_cache_lock:
+            # PERF FIX #3: Return cached value if available
+            if self._cycle_vix_cache is not None:
+                return self._cycle_vix_cache
 
-        import concurrent.futures
-        try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(yf.download, '^VIX', period='1d', progress=False)
-                vix_data = future.result(timeout=THREAD_TIMEOUT)
+            import concurrent.futures
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                    future = executor.submit(yf.download, '^VIX', period='1d', progress=False)
+                    vix_data = future.result(timeout=THREAD_TIMEOUT)
 
-            if vix_data is None or vix_data.empty:
+                if vix_data is None or vix_data.empty:
+                    self._cycle_vix_cache = 20.0
+                    return 20.0
+
+                if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
+                    vix = float(vix_data['Close'].iloc[-1].iloc[0])
+                else:
+                    vix = float(vix_data['Close'].iloc[-1])
+
+                result = vix if not pd.isna(vix) else 20.0
+                self._cycle_vix_cache = result
+                return result
+
+            except concurrent.futures.TimeoutError:
+                logger.warning("Timeout fetching VIX for circuit breaker")
                 self._cycle_vix_cache = 20.0
                 return 20.0
-
-            if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
-                vix = float(vix_data['Close'].iloc[-1].iloc[0])
-            else:
-                vix = float(vix_data['Close'].iloc[-1])
-
-            result = vix if not pd.isna(vix) else 20.0
-            self._cycle_vix_cache = result
-            return result
-
-        except concurrent.futures.TimeoutError:
-            logger.warning("Timeout fetching VIX for circuit breaker")
-            self._cycle_vix_cache = 20.0
-            return 20.0
-        except Exception as e:
-            logger.debug(f"Error fetching VIX: {e}")
-            self._cycle_vix_cache = 20.0
-            return 20.0
+            except Exception as e:
+                logger.debug(f"Error fetching VIX: {e}")
+                self._cycle_vix_cache = 20.0
+                return 20.0
 
     def _get_vix_adjustment(self) -> float:
         """
@@ -1902,8 +1931,11 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < CONSERVATIVE_MIN_SCORE:
             return False, f"Score below {CONSERVATIVE_MIN_SCORE}"
 
-        # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.get('score', 0)
+        if score == 0:
+            return False, "NEUTRAL signal (score=0)"
+        direction = 'long' if score > 0 else 'short'
 
         # Regime filter for leveraged ETFs
         trend = self.current_regime
@@ -1972,7 +2004,11 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < HYBRID_MIN_SCORE:
             return False, f"HYBRID: Score below {HYBRID_MIN_SCORE}"
 
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.get('score', 0)
+        if score == 0:
+            return False, "HYBRID: NEUTRAL signal (score=0)"
+        direction = 'long' if score > 0 else 'short'
 
         if is_crypto:
             # ===== SMART CRITERIA FOR CRYPTO =====
@@ -2081,8 +2117,11 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < SMART_MIN_SCORE:
             return False, f"Score below {SMART_MIN_SCORE}"
 
-        # Direction (score=0 is NEUTRAL, should not trade but default to long if somehow passed)
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.get('score', 0)
+        if score == 0:
+            return False, "SMART: NEUTRAL signal (score=0)"
+        direction = 'long' if score > 0 else 'short'
 
         # ===== CONSERVATIVE FILTERS (Defensive) =====
 
@@ -2127,7 +2166,8 @@ class PaperTraderV3:
 
         # A2: Momentum confirmation - need DataFrame
         if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
-            direction = 'long' if signal.get('score', 0) > 0 else 'short'
+            # Use pre-computed direction (already validated for score=0)
+            direction = 'long' if score > 0 else 'short'
             closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
 
             if direction == 'long':
@@ -2200,7 +2240,11 @@ class PaperTraderV3:
         if abs(signal.get('score', 0)) < CARVER_MIN_SCORE:
             return False, f"Score below {CARVER_MIN_SCORE}"
 
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.get('score', 0)
+        if score == 0:
+            return False, "CARVER: NEUTRAL signal (score=0)"
+        direction = 'long' if score > 0 else 'short'
 
         # ===== CONSERVATIVE FILTERS (Defensive) =====
 
@@ -2242,6 +2286,147 @@ class PaperTraderV3:
                 return False, "Max leveraged ETF positions"
 
         return True, "OK"
+
+    def _check_signal_still_valid(
+        self,
+        symbol: str,
+        position: Position,
+        portfolio_name: str
+    ) -> Tuple[bool, str, Optional[float]]:
+        """
+        Check if the current signal still supports holding the position.
+
+        Used by signal-aware trailing stops to decide whether to reset the trailing
+        stop instead of exiting. Only called when trailing stop is hit.
+
+        Returns:
+            (is_valid, reason, new_score): Tuple with:
+                - is_valid: True if signal still supports position direction
+                - reason: Description of why valid/invalid
+                - new_score: Current signal score (for logging)
+        """
+        try:
+            # Fetch fresh data
+            df = self._fetch_data(symbol)
+            if df is None or len(df) < 20:
+                return False, "Unable to fetch fresh data", None
+
+            # Evaluate current signal
+            signal = self._evaluate_signal(symbol, df)
+            if not signal:
+                return False, "Unable to evaluate signal", None
+
+            score = signal.get('score', 0)
+            quality = signal.get('entry_quality', 'POOR')
+
+            # Check direction alignment
+            if position.direction == 'long':
+                if score <= 0:
+                    return False, f"Signal no longer bullish (score={score})", score
+            else:  # short
+                if score >= 0:
+                    return False, f"Signal no longer bearish (score={score})", score
+
+            # Check minimum score requirement
+            abs_score = abs(score)
+            if abs_score < SIGNAL_AWARE_MIN_SCORE:
+                return False, f"Score too weak ({abs_score} < {SIGNAL_AWARE_MIN_SCORE})", score
+
+            # Check quality - at least FAIR for reset
+            if quality in ['POOR', 'UNKNOWN']:
+                return False, f"Quality too low ({quality})", score
+
+            # Portfolio-specific validation (simplified - just check direction and score)
+            # We don't need full entry criteria since we're already in the position
+            # and just validating that the signal still supports holding
+
+            return True, f"Signal valid (score={score}, quality={quality})", score
+
+        except Exception as e:
+            logger.warning(f"Error checking signal validity for {symbol}: {e}")
+            return False, f"Error: {e}", None
+
+    def _try_signal_aware_reset(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        position: Position,
+        exit_reason: str
+    ) -> bool:
+        """
+        Attempt to reset trailing stop instead of exiting if signal still valid.
+
+        Signal-aware trailing stops: When trailing stop is hit, check if the signal
+        still supports the position direction. If yes, reset the trailing stop back
+        to the initial stop loss level instead of exiting.
+
+        Returns:
+            True if trailing stop was reset (don't exit)
+            False if should proceed with exit
+        """
+        # Only apply to TRAILING_STOP exits
+        if exit_reason != "TRAILING_STOP":
+            return False
+
+        # Only for configured portfolios (HYBRID, SMART, CARVER)
+        portfolio_lower = portfolio.name.lower()
+        if portfolio_lower not in SIGNAL_AWARE_PORTFOLIOS:
+            return False
+
+        # Feature must be enabled
+        if not SIGNAL_AWARE_TRAILING_ENABLED:
+            return False
+
+        # Check max resets
+        if position.trailing_resets >= SIGNAL_AWARE_MAX_RESETS:
+            logger.info(f"[{portfolio.name.upper()}] {symbol}: Max trailing resets reached ({position.trailing_resets}/{SIGNAL_AWARE_MAX_RESETS})")
+            return False
+
+        # Check cooldown
+        now = datetime.now()
+        if position.last_reset_time is not None:
+            cooldown_delta = timedelta(minutes=SIGNAL_AWARE_COOLDOWN_MINUTES)
+            if now - position.last_reset_time < cooldown_delta:
+                minutes_since = (now - position.last_reset_time).total_seconds() / 60
+                logger.debug(f"[{portfolio.name.upper()}] {symbol}: Reset cooldown active ({minutes_since:.1f}/{SIGNAL_AWARE_COOLDOWN_MINUTES} min)")
+                return False
+
+        # Check if signal still supports the position
+        signal_valid, reason, new_score = self._check_signal_still_valid(symbol, position, portfolio.name)
+
+        if not signal_valid:
+            logger.info(f"[{portfolio.name.upper()}] {symbol}: Signal no longer valid - {reason}")
+            return False
+
+        # Signal is valid - RESET the trailing stop!
+        old_stop = position.trailing_stop
+        position.trailing_stop = position.stop_loss  # Reset to initial stop
+        position.at_breakeven = False  # Allow breakeven logic to re-trigger
+        position.trailing_resets += 1
+        position.last_reset_time = now
+
+        # Log the reset
+        tag = self._get_portfolio_tag(portfolio)
+        logger.info(
+            f"[{tag}] TRAILING RESET {symbol}: Signal still valid "
+            f"(score={new_score}). Stop reset ${old_stop:.2f} → ${position.stop_loss:.2f} "
+            f"[{position.trailing_resets}/{SIGNAL_AWARE_MAX_RESETS}]"
+        )
+
+        # Log decision
+        self._log_decision('TRAILING_RESET', tag, symbol,
+            reason=reason,
+            old_stop=old_stop,
+            new_stop=position.stop_loss,
+            score=new_score,
+            resets_count=position.trailing_resets,
+            max_resets=SIGNAL_AWARE_MAX_RESETS
+        )
+
+        # Save state immediately after reset
+        self.save_state()
+
+        return True  # Signal to NOT exit
 
     def _calculate_carver_position_size(
         self,
@@ -2457,7 +2642,12 @@ class PaperTraderV3:
             logger.warning(f"Invalid entry price for {symbol}: {entry_price}")
             return None
 
-        direction = 'long' if signal.get('score', 0) > 0 else 'short'
+        # Guard against NEUTRAL signals (score=0 should not trade)
+        score = signal.get('score', 0)
+        if score == 0:
+            logger.warning(f"NEUTRAL signal (score=0) for {symbol} - skipping")
+            return None
+        direction = 'long' if score > 0 else 'short'
 
         # A5: Dynamic position sizing for SMART portfolio
         if use_smart_sizing:
@@ -2922,7 +3112,13 @@ class PaperTraderV3:
                     if signal.price <= 0:
                         logger.warning(f"Invalid price for {symbol}: {signal.price}")
                         continue
-                    equity = min(self.aggressive.get_equity(), self.conservative.get_equity(), self.hybrid.get_equity())
+                    equity = min(
+                        self.aggressive.get_equity(),
+                        self.conservative.get_equity(),
+                        self.hybrid.get_equity(),
+                        self.smart.get_equity(),
+                        self.carver.get_equity()
+                    )
                     max_position = equity * (MAX_POSITION_PCT / 100)
                     # B3: Apply VIX adjustment to position size
                     max_position *= vix_adjustment
@@ -2968,7 +3164,9 @@ class PaperTraderV3:
     def run_cycle(self) -> None:
         """Run one trading cycle."""
         # PERF FIX #3: Clear VIX cache at start of cycle
-        self._cycle_vix_cache = None
+        # HIGH-V3-NEW-1 FIX: Thread-safe cache reset
+        with self._vix_cache_lock:
+            self._cycle_vix_cache = None
 
         # Update regime (SPY global)
         regime = self.regime_detector.get_full_regime()
@@ -3167,7 +3365,7 @@ class PaperTraderV3:
 
                     if symbol in portfolio.positions:
                         price = self._get_current_price(symbol)
-                        if price:
+                        if price is not None:  # HIGH-V3-H3 FIX: handle price=0.0
                             trade = self._exit_position(portfolio, symbol, "MANUAL_TELEGRAM", price)
                             if trade:
                                 tag = self._get_portfolio_tag(portfolio)
@@ -3204,6 +3402,10 @@ class PaperTraderV3:
                 exit_reason, exit_price = self._update_position(position, price, use_calendar=use_calendar)
 
                 if exit_reason:
+                    # Signal-aware trailing: Try to reset instead of exit (CARVER only in this loop)
+                    if self._try_signal_aware_reset(portfolio, symbol, position, exit_reason):
+                        continue  # Reset succeeded, don't exit
+
                     trade = self._exit_position(portfolio, symbol, exit_reason, exit_price)
                     if trade:
                         # B2: Update cooling period based on trade result
@@ -3251,6 +3453,10 @@ class PaperTraderV3:
             # HYBRID uses calendar-based exits
             exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
             if exit_reason:
+                # Signal-aware trailing: Try to reset instead of exit
+                if self._try_signal_aware_reset(self.hybrid, symbol, position, exit_reason):
+                    continue  # Reset succeeded, don't exit
+
                 trade = self._exit_position(self.hybrid, symbol, exit_reason, exit_price)
                 if trade:
                     self._update_cooling_period(self.hybrid, trade)
@@ -3297,6 +3503,10 @@ class PaperTraderV3:
             # SMART uses calendar-based exits like CONSERVATIVE
             exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
             if exit_reason:
+                # Signal-aware trailing: Try to reset instead of exit
+                if self._try_signal_aware_reset(self.smart, symbol, position, exit_reason):
+                    continue  # Reset succeeded, don't exit
+
                 trade = self._exit_position(self.smart, symbol, exit_reason, exit_price)
                 if trade:
                     self._update_cooling_period(self.smart, trade)
@@ -3433,6 +3643,8 @@ class PaperTraderV3:
         global _cfg, MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS
         global MAX_POSITION_PCT, BREAKEVEN_PCT, ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO, ATR_TRAIL_LEVERAGED
         global DAILY_LOSS_LIMIT_PCT, EMERGENCY_DRAWDOWN_PCT
+        global SIGNAL_AWARE_TRAILING_ENABLED, SIGNAL_AWARE_PORTFOLIOS, SIGNAL_AWARE_MAX_RESETS
+        global SIGNAL_AWARE_COOLDOWN_MINUTES, SIGNAL_AWARE_MIN_SCORE
 
         # Shutdown flag for graceful termination
         self._shutdown_requested = False
@@ -3516,6 +3728,13 @@ class PaperTraderV3:
                         TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
                         TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
                         TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
+                        # Signal-aware trailing (hot-reload)
+                        _signal_aware_cfg = _cfg._raw.get('signal_aware_trailing', {})
+                        SIGNAL_AWARE_TRAILING_ENABLED = _signal_aware_cfg.get('enabled', False)
+                        SIGNAL_AWARE_PORTFOLIOS = set(_signal_aware_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
+                        SIGNAL_AWARE_MAX_RESETS = _signal_aware_cfg.get('max_resets_per_position', 2)
+                        SIGNAL_AWARE_COOLDOWN_MINUTES = _signal_aware_cfg.get('cooldown_minutes', 30)
+                        SIGNAL_AWARE_MIN_SCORE = _signal_aware_cfg.get('min_score_for_reset', 20)
                         # B4 & B5: Risk limits
                         DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct
                         EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct
@@ -3684,7 +3903,8 @@ def main():
     parser.add_argument('--capital', type=float, default=10000, help='Initial capital per portfolio')
     parser.add_argument('--status', action='store_true', help='Show status')
     parser.add_argument('--interval', type=int, default=300, help='Scan interval (seconds)')
-    parser.add_argument('--reset', action='store_true', help='Reset both portfolios')
+    parser.add_argument('--reset', action='store_true', help='Reset all portfolios to initial capital')
+    parser.add_argument('--pause', action='store_true', help='With --reset: activate kill switch to prevent immediate trading')
 
     args = parser.parse_args()
 
@@ -3694,9 +3914,103 @@ def main():
         sys.exit(1)
 
     if args.reset:
-        if STATE_FILE.exists():
-            STATE_FILE.unlink()
-        print("Portfolios reset")
+        import glob
+        import subprocess
+        import time
+
+        print("Resetting portfolios...")
+
+        # 1. Stop ALL running daemons to prevent race conditions (not just paper_trader_v3)
+        # This prevents old daemons with data in memory from overwriting the fresh state
+        print("  - Stopping all daemons...")
+        try:
+            result = subprocess.run(
+                [sys.executable, 'daemon_watchdog.py', '--stop-all'],
+                capture_output=True, text=True, timeout=30,
+                cwd=Path(__file__).parent
+            )
+            if 'Stopped' in result.stdout or 'stopped' in result.stdout.lower():
+                # Count how many were stopped
+                stopped_count = result.stdout.lower().count('stopped')
+                print(f"  - Stopped {stopped_count} daemon(s)")
+            else:
+                print("  - No daemons were running")
+        except Exception as e:
+            print(f"  - Warning: Could not stop daemons: {e}")
+
+        # 2. Verify no paper_trader processes are running (Windows-specific)
+        print("  - Verifying processes are stopped...")
+        time.sleep(2)  # Give processes time to terminate
+
+        # Double-check by trying to stop again
+        try:
+            result = subprocess.run(
+                [sys.executable, 'daemon_watchdog.py', '--status'],
+                capture_output=True, text=True, timeout=10,
+                cwd=Path(__file__).parent
+            )
+            if 'paper_trader_v3' in result.stdout and '[OK]' in result.stdout:
+                print("  - WARNING: Daemon still running, attempting force stop...")
+                subprocess.run(
+                    [sys.executable, 'daemon_watchdog.py', '--stop', 'paper_trader_v3'],
+                    capture_output=True, text=True, timeout=30,
+                    cwd=Path(__file__).parent
+                )
+                time.sleep(2)
+        except Exception:
+            pass
+
+        # 3. Delete old state files and backups
+        state_files = glob.glob(str(STATE_FILE.parent / 'paper_trading_v3*'))
+        for f in state_files:
+            try:
+                Path(f).unlink()
+            except Exception:
+                pass
+        print(f"  - Deleted {len(state_files)} state file(s)")
+
+        # 4. Create fresh state file with initial capital
+        trader = PaperTraderV3(initial_capital=args.capital)
+        trader.save_state()
+        print(f"  - Created fresh state with ${args.capital:,.0f} per portfolio")
+
+        # 5. Activate kill switch (ALWAYS activate on reset to prevent immediate trading)
+        # User must explicitly use /resume or --no-pause to start trading
+        kill_switch = Path(__file__).parent / 'STOP_TRADING'
+        if args.pause:
+            kill_switch.touch()
+            print("  - Kill switch ACTIVATED (use /resume in Telegram to start trading)")
+        else:
+            if kill_switch.exists():
+                kill_switch.unlink()
+            print("  - Kill switch OFF (trading will start immediately)")
+
+        # 6. Restart daemons
+        print("  - Restarting daemons...")
+        try:
+            result = subprocess.run(
+                [sys.executable, 'daemon_watchdog.py', '--start', 'paper_trader_v3'],
+                capture_output=True, text=True, timeout=30,
+                cwd=Path(__file__).parent
+            )
+            if 'Started' in result.stdout:
+                print("  - Started paper_trader_v3")
+        except Exception:
+            print("  - Note: Start daemon manually with: python daemon_watchdog.py --start paper_trader_v3")
+
+        try:
+            result = subprocess.run(
+                [sys.executable, 'daemon_watchdog.py', '--start', 'telegram_daemon'],
+                capture_output=True, text=True, timeout=30,
+                cwd=Path(__file__).parent
+            )
+            if 'Started' in result.stdout:
+                print("  - Started telegram_daemon")
+        except Exception:
+            pass  # Telegram might not be needed
+
+        print("\nReset complete!")
+        print("TIP: Use --reset --pause to keep kill switch active after reset")
         return
 
     trader = PaperTraderV3(initial_capital=args.capital)

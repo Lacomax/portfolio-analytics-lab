@@ -5,7 +5,7 @@
 # POSITION LIMITS
 # =============================================================================
 positions:
-  max_total: 5              # Maximum positions per portfolio
+  max_total: 6              # Maximum positions per portfolio
   max_stocks: 5             # Maximum stock positions (increased from 3)
   max_crypto: 3             # Maximum crypto positions
   max_position_pct: 0.20    # Maximum % of equity per position (20%)
@@ -366,12 +366,18 @@ telegram:
   min_bars_analysis: 100          # Minimum bars required for analysis
 
 # =============================================================================
-# DAEMON WATCHDOG SETTINGS
+# DAEMON SETTINGS (merged watchdog + daemon settings)
 # =============================================================================
 daemon:
+  # Watchdog settings
   check_interval_seconds: 30      # How often to check daemon health
   heartbeat_timeout_seconds: 120  # Consider daemon dead if no heartbeat
   restart_delay_seconds: 5        # Wait before restarting crashed daemon
+  # Paper trader daemon settings
+  cleanup_interval_seconds: 3600  # Periodic cleanup interval (1 hour)
+  cleanup_threshold_hours: 24     # Remove data older than this
+  scan_interval_seconds: 300      # Default scan interval (5 minutes)
+  heartbeat_interval_seconds: 60  # Heartbeat update interval
 
 # =============================================================================
 # FILE PATHS (relative to project root)
@@ -397,15 +403,6 @@ logging:
   backup_count: 3             # Number of backup files to keep
   decisions_max_size_mb: 10   # Rotate decisions.jsonl when it exceeds this size
   decisions_backups: 3        # Number of backup files to keep
-
-# =============================================================================
-# DAEMON SETTINGS
-# =============================================================================
-daemon:
-  cleanup_interval_seconds: 3600   # Periodic cleanup interval (1 hour)
-  cleanup_threshold_hours: 24      # Remove data older than this
-  scan_interval_seconds: 300       # Default scan interval (5 minutes)
-  heartbeat_interval_seconds: 60   # Heartbeat update interval
 
 # =============================================================================
 # DEFAULTS
@@ -627,6 +624,21 @@ breadth:
   overbought_threshold: 100       # Overbought level
   thrust_threshold: 0.8           # AD thrust threshold
   divergence_lookback: 20         # Divergence lookback period
+
+# =============================================================================
+# SIGNAL-AWARE TRAILING STOPS (HYBRID, SMART, CARVER only)
+# =============================================================================
+# Instead of immediate exit on trailing stop hit, re-evaluate the signal.
+# If signal still supports the position direction, reset the trailing stop.
+signal_aware_trailing:
+  enabled: true
+  portfolios:                     # Portfolios that use this feature
+    - hybrid
+    - smart
+    - carver
+  max_resets_per_position: 2      # Maximum times a trailing stop can be reset (prevents infinite loops)
+  cooldown_minutes: 30            # Minimum time between resets (prevents rapid resets)
+  min_score_for_reset: 20         # Minimum signal score to allow reset (was 15, raised for safety)
 
 # =============================================================================
 # ALERT MANAGER SETTINGS

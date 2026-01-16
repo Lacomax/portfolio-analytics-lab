@@ -33,6 +33,28 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def round_to_tick_size(price: float, tick_size: float = 0.01) -> float:
+    """
+    Round price to valid tick size for the exchange.
+
+    Most exchanges use 0.01 tick size for stocks > $1.
+    This ensures numpy float64 noise doesn't cause Error 110.
+
+    Args:
+        price: The price to round
+        tick_size: Minimum price increment (default 0.01)
+
+    Returns:
+        Price rounded to tick size
+    """
+    if price is None:
+        return None
+    # Convert to Python float first to avoid numpy precision issues
+    price = float(price)
+    # Round to tick size
+    return round(round(price / tick_size) * tick_size, 2)
+
+
 class OrderType(Enum):
     """Tipos de orden"""
     MARKET = "MKT"
@@ -287,27 +309,31 @@ class OrderManager:
         # Determinar acción opuesta
         opposite_action = 'SELL' if order_request.action == 'BUY' else 'BUY'
 
-        # Stop Loss
+        # Stop Loss (with tick size rounding to avoid Error 110)
         if order_request.stop_loss:
+            sl_price = round_to_tick_size(order_request.stop_loss)
             sl_order = StopOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
-                stopPrice=order_request.stop_loss
+                stopPrice=sl_price
             )
             sl_order.parentId = parent_order_id
             sl_order.transmit = False  # Will be set by caller
             bracket_orders.append(sl_order)
+            logger.debug(f"SL order: {order_request.stop_loss} -> {sl_price} (tick rounded)")
 
-        # Take Profit
+        # Take Profit (with tick size rounding to avoid Error 110)
         if order_request.take_profit:
+            tp_price = round_to_tick_size(order_request.take_profit)
             tp_order = LimitOrder(
                 action=opposite_action,
                 totalQuantity=order_request.quantity,
-                lmtPrice=order_request.take_profit
+                lmtPrice=tp_price
             )
             tp_order.parentId = parent_order_id
             tp_order.transmit = True  # Última orden transmite todas
             bracket_orders.append(tp_order)
+            logger.debug(f"TP order: {order_request.take_profit} -> {tp_price} (tick rounded)")
 
         return bracket_orders
 
