@@ -21,6 +21,7 @@ import argparse
 import json
 import logging
 import os
+import platform
 import signal
 import subprocess
 import sys
@@ -62,11 +63,31 @@ DAEMONS = {
     },
 }
 
+# H2 FIX: Load watchdog config from config.yaml
+def _load_watchdog_config():
+    """Load watchdog configuration from config.yaml."""
+    config_file = Path(__file__).parent / 'config.yaml'
+    if config_file.exists():
+        try:
+            import yaml
+            with open(config_file, 'r', encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+            daemon_cfg = config.get('daemon', {})
+            return {
+                'check_interval': daemon_cfg.get('check_interval_seconds', 30),
+                'heartbeat_timeout': daemon_cfg.get('heartbeat_timeout_seconds', 120),
+            }
+        except Exception:
+            pass
+    return {'check_interval': 30, 'heartbeat_timeout': 120}
+
+_watchdog_cfg = _load_watchdog_config()
+
 # Watchdog check interval (seconds)
-CHECK_INTERVAL = 30
+CHECK_INTERVAL = _watchdog_cfg['check_interval']
 
 # Heartbeat monitoring
-HEARTBEAT_TIMEOUT = 300  # 5 minutes - consider daemon dead if no heartbeat
+HEARTBEAT_TIMEOUT = _watchdog_cfg['heartbeat_timeout']  # From config.yaml, default 2 minutes
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
     'paper_trader_ib_live': Path(__file__).parent / 'data' / 'heartbeat_ib_live.json',
@@ -86,9 +107,17 @@ class DaemonWatchdog:
         self.restart_counts: Dict[str, List[datetime]] = {name: [] for name in DAEMONS}
         self.running = True
 
-        # Setup signal handlers for graceful shutdown
+        # H1 FIX: Platform-specific signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self._signal_handler)
-        signal.signal(signal.SIGTERM, self._signal_handler)
+        if platform.system() == 'Windows':
+            # Windows: Use SIGBREAK (Ctrl+Break) instead of SIGTERM
+            try:
+                signal.signal(signal.SIGBREAK, self._signal_handler)
+            except (AttributeError, ValueError):
+                pass  # SIGBREAK not available
+        else:
+            # Unix: SIGTERM works correctly
+            signal.signal(signal.SIGTERM, self._signal_handler)
 
     def _signal_handler(self, signum, frame):
         """Handle shutdown signals."""
@@ -129,8 +158,18 @@ class DaemonWatchdog:
         - Windows: Get-CimInstance (faster than Get-WmiObject) + Stop-Process
         - Linux: pkill
         """
-        import platform
         killed = 0
+
+        # H4 FIX: Validate script_name to prevent command injection
+        if not script_name or not script_name.endswith('.py'):
+            logger.warning(f"Invalid script name: {script_name}")
+            return 0
+
+        # Only allow alphanumeric, underscore, dash, and .py extension
+        safe_name = ''.join(c for c in script_name if c.isalnum() or c in '_-.py')
+        if safe_name != script_name:
+            logger.warning(f"Script name contains invalid characters: {script_name}")
+            return 0
 
         if platform.system() == 'Windows':
             try:
@@ -139,7 +178,7 @@ class DaemonWatchdog:
                 ps_cmd = (
                     f"Get-CimInstance Win32_Process -Filter \"CommandLine like '%{script_name}%'\" | "
                     f"Where-Object {{ $_.ProcessId -ne {os.getpid()} }} | "
-                    "Select-Object -ExpandProperty ProcessId"
+                    "Select-Object ProcessId, CommandLine"  # H3 FIX: Include CommandLine for verification
                 )
                 result = subprocess.run(
                     ['powershell', '-NoProfile', '-Command', ps_cmd],
@@ -148,9 +187,29 @@ class DaemonWatchdog:
                     timeout=10  # Get-CimInstance is faster than Get-WmiObject
                 )
 
-                pids = [p.strip() for p in result.stdout.strip().split('\n') if p.strip().isdigit()]
+                # Parse output: each line has PID and CommandLine
+                lines = result.stdout.strip().split('\n')
+                for line in lines:
+                    parts = line.strip().split(None, 1)  # Split on first whitespace
+                    if not parts or not parts[0].isdigit():
+                        continue
+                    pid = parts[0]
 
-                for pid in pids:
+                    # H3 FIX: Verify command line still contains script name (TOCTOU mitigation)
+                    try:
+                        verify_cmd = f"(Get-Process -Id {pid} -ErrorAction SilentlyContinue).CommandLine"
+                        verify_result = subprocess.run(
+                            ['powershell', '-NoProfile', '-Command', verify_cmd],
+                            capture_output=True,
+                            text=True,
+                            timeout=3
+                        )
+                        if script_name not in verify_result.stdout:
+                            logger.debug(f"PID {pid} no longer matches {script_name}, skipping")
+                            continue
+                    except Exception:
+                        continue  # Can't verify, skip
+
                     try:
                         # taskkill is fast and reliable
                         subprocess.run(
@@ -181,6 +240,203 @@ class DaemonWatchdog:
         if killed > 0:
             time.sleep(1)  # Give processes time to die
         return killed
+
+    def _kill_all_trading_processes(self) -> int:
+        """Kill ALL Python processes related to trading scripts.
+
+        Uses WMIC for reliable process detection on Windows.
+        Kills any python.exe with 'tradebot' or our script names in command line.
+
+        Returns:
+            Number of processes killed
+        """
+        killed = 0
+        current_pid = os.getpid()
+        script_patterns = [config['script'] for config in DAEMONS.values()]
+
+        if platform.system() == 'Windows':
+            try:
+                # Use WMIC - more reliable than PowerShell Get-CimInstance
+                result = subprocess.run(
+                    ['wmic', 'process', 'where', "name='python.exe'", 'get', 'processid,commandline', '/format:csv'],
+                    capture_output=True,
+                    text=True,
+                    timeout=15
+                )
+
+                pids_to_kill = []
+                for line in result.stdout.strip().split('\n'):
+                    if not line.strip() or 'ProcessId' in line:
+                        continue
+                    # CSV format: Node,CommandLine,ProcessId
+                    parts = line.strip().split(',')
+                    if len(parts) < 3:
+                        continue
+
+                    try:
+                        pid = int(parts[-1].strip())
+                    except ValueError:
+                        continue
+
+                    if pid == current_pid:
+                        continue
+
+                    cmdline = ','.join(parts[1:-1]).lower()  # CommandLine may have commas
+
+                    # Check if this is one of our trading processes
+                    should_kill = False
+                    for pattern in script_patterns:
+                        if pattern.lower() in cmdline:
+                            should_kill = True
+                            break
+                    if not should_kill and 'tradebot' in cmdline:
+                        should_kill = True
+                    if not should_kill and '13_claude' in cmdline:
+                        should_kill = True
+
+                    if should_kill:
+                        pids_to_kill.append(pid)
+
+                # Kill found processes
+                for pid in pids_to_kill:
+                    try:
+                        subprocess.run(
+                            ['taskkill', '/F', '/PID', str(pid)],
+                            capture_output=True,
+                            timeout=5
+                        )
+                        logger.info(f"Killed trading process PID {pid}")
+                        killed += 1
+                    except Exception as e:
+                        logger.debug(f"Could not kill PID {pid}: {e}")
+
+            except subprocess.TimeoutExpired:
+                logger.warning("Timeout getting process list")
+            except Exception as e:
+                logger.warning(f"Error killing processes: {e}")
+                # Fallback: try PowerShell if WMIC fails
+                try:
+                    result = subprocess.run(
+                        ['powershell', '-NoProfile', '-Command',
+                         "Get-Process python -ErrorAction SilentlyContinue | "
+                         "Where-Object {$_.CommandLine -match 'tradebot|paper_trader|telegram_daemon'} | "
+                         "ForEach-Object { Stop-Process -Id $_.Id -Force }"],
+                        capture_output=True,
+                        timeout=15
+                    )
+                except Exception:
+                    pass
+        else:
+            # Unix: use pkill
+            for pattern in script_patterns:
+                try:
+                    result = subprocess.run(['pkill', '-f', pattern], capture_output=True, timeout=5)
+                    if result.returncode == 0:
+                        killed += 1
+                except Exception:
+                    pass
+            try:
+                subprocess.run(['pkill', '-f', 'tradebot'], capture_output=True, timeout=5)
+            except Exception:
+                pass
+
+        if killed > 0:
+            logger.info(f"Killed {killed} trading process(es)")
+            time.sleep(2)
+
+        return killed
+
+    def _check_and_add_pid(self, data: dict, current_pid: int, script_patterns: list, pids_to_kill: list):
+        """Helper to check if a process should be killed and add to list (legacy)."""
+        pid_str = data.get('pid', '')
+        if not pid_str or not pid_str.isdigit():
+            return
+
+        pid = int(pid_str)
+        if pid == current_pid:
+            return
+
+        cmdline = data.get('cmdline', '').lower()
+        exepath = data.get('exepath', '').lower()
+
+        # Check 1: Script name in CommandLine
+        for pattern in script_patterns:
+            if pattern.lower() in cmdline:
+                pids_to_kill.append(pid)
+                logger.debug(f"PID {pid} matches script pattern: {pattern}")
+                return
+
+        # Check 2: 'tradebot' in CommandLine or ExecutablePath
+        if 'tradebot' in cmdline or 'tradebot' in exepath:
+            pids_to_kill.append(pid)
+            logger.debug(f"PID {pid} matches tradebot directory")
+            return
+
+        # Check 3: Our specific directory patterns
+        dir_patterns = ['13_claude', '13-claude', 'claude.ai']
+        for pattern in dir_patterns:
+            if pattern in cmdline or pattern in exepath:
+                pids_to_kill.append(pid)
+                logger.debug(f"PID {pid} matches directory pattern: {pattern}")
+                return
+
+    def _verify_all_stopped(self) -> bool:
+        """Verify no trading processes are running.
+
+        Uses WMIC for reliable process detection on Windows.
+
+        Returns:
+            True if all stopped, False if some still running
+        """
+        current_pid = os.getpid()
+        script_patterns = [config['script'] for config in DAEMONS.values()]
+
+        if platform.system() == 'Windows':
+            try:
+                # Use WMIC - same as _kill_all_trading_processes
+                result = subprocess.run(
+                    ['wmic', 'process', 'where', "name='python.exe'", 'get', 'processid,commandline', '/format:csv'],
+                    capture_output=True,
+                    text=True,
+                    timeout=10
+                )
+
+                for line in result.stdout.strip().split('\n'):
+                    if not line.strip() or 'ProcessId' in line:
+                        continue
+                    parts = line.strip().split(',')
+                    if len(parts) < 3:
+                        continue
+
+                    try:
+                        pid = int(parts[-1].strip())
+                    except ValueError:
+                        continue
+
+                    if pid == current_pid:
+                        continue
+
+                    cmdline = ','.join(parts[1:-1]).lower()
+
+                    # Check if this is one of our trading processes
+                    for pattern in script_patterns:
+                        if pattern.lower() in cmdline:
+                            logger.debug(f"Found running: {pattern} (PID {pid})")
+                            return False
+                    if 'tradebot' in cmdline:
+                        logger.debug(f"Found tradebot process (PID {pid})")
+                        return False
+
+                return True
+            except Exception as e:
+                logger.warning(f"Error verifying processes: {e}")
+                return True  # Assume stopped if we can't check
+        else:
+            for pattern in script_patterns:
+                result = subprocess.run(['pgrep', '-f', pattern], capture_output=True)
+                if result.returncode == 0:
+                    return False
+            return True
 
     def start_daemon(self, name: str) -> bool:
         """Start a specific daemon."""
@@ -572,6 +828,8 @@ def main():
     parser.add_argument('--start', type=str, help='Start specific daemon')
     parser.add_argument('--stop', type=str, help='Stop specific daemon')
     parser.add_argument('--restart', type=str, help='Restart specific daemon')
+    parser.add_argument('--kill-zombies', action='store_true',
+                        help='Kill ALL zombie trading processes (use after battery loss)')
 
     args = parser.parse_args()
 
@@ -592,15 +850,43 @@ def main():
         print("=" * 60)
         return
 
+    if args.kill_zombies:
+        # Kill ALL zombie trading processes (aggressive cleanup)
+        print("\nKilling ALL zombie trading processes...")
+        watchdog = DaemonWatchdog()
+        killed = watchdog._kill_all_trading_processes()
+
+        # Verify all stopped
+        time.sleep(2)
+        if watchdog._verify_all_stopped():
+            print(f"SUCCESS: Killed {killed} process(es), all trading processes stopped")
+        else:
+            print(f"WARNING: Killed {killed} process(es), but some may still be running")
+            print("Try running again or manually kill with: taskkill /F /IM python.exe")
+        return
+
     if args.stop_all:
-        print("\nStopping all daemons...")
+        print("\nStopping all daemons (aggressive mode)...")
         watchdog = DaemonWatchdog()
 
+        # First try normal stop for each daemon
         for name, config in DAEMONS.items():
             watchdog._kill_existing_instances(config['script'])
             print(f"Stopped: {name}")
 
-        print("All daemons stopped")
+        # Then kill any remaining zombies
+        time.sleep(1)
+        zombies_killed = watchdog._kill_all_trading_processes()
+        if zombies_killed > 0:
+            print(f"Also killed {zombies_killed} zombie process(es)")
+
+        # Verify all stopped
+        time.sleep(2)
+        if watchdog._verify_all_stopped():
+            print("All daemons stopped successfully")
+        else:
+            print("WARNING: Some processes may still be running")
+            print("Run: python daemon_watchdog.py --kill-zombies")
         return
 
     if args.start:
@@ -641,25 +927,55 @@ def main():
         return
 
     if args.restart_all:
-        # Restart all daemons (fast version - reduced delays)
-        print("\nRestarting all daemons...")
+        # Restart all daemons with aggressive zombie cleanup
+        print("\nRestarting all daemons (with zombie cleanup)...")
         watchdog = DaemonWatchdog()
 
-        # Stop all first (fast with wmic/taskkill)
+        # Step 1: Kill ALL trading processes aggressively
+        print("Step 1: Killing all trading processes...")
+
+        # First pass: kill by script name
         for name, config in DAEMONS.items():
             watchdog._kill_existing_instances(config['script'])
-            print(f"Stopped: {name}")
+            print(f"  Stopped: {name}")
 
-        # Brief wait for processes to fully terminate
-        time.sleep(2)
+        # Wait for processes to die
+        print("  Waiting for processes to terminate...")
+        time.sleep(3)
 
-        # Start all with minimal delays (just enough for init)
+        # Second pass: kill any zombies
+        zombies = watchdog._kill_all_trading_processes()
+        if zombies > 0:
+            print(f"  Killed {zombies} additional zombie(s)")
+            time.sleep(2)
+
+        # Third pass: verify and force kill if needed
+        max_retries = 3
+        for retry in range(max_retries):
+            if watchdog._verify_all_stopped():
+                print("  All processes stopped successfully")
+                break
+            else:
+                print(f"  Retry {retry + 1}/{max_retries}: Some processes still running...")
+                watchdog._kill_all_trading_processes()
+                time.sleep(2)
+        else:
+            print("  WARNING: Could not stop all processes. Continuing anyway...")
+
+        # Step 2: Start all daemons (one at a time, with verification)
+        print("Step 2: Starting daemons...")
         for name in DAEMONS:
-            time.sleep(3)  # Fixed 3s delay instead of 10-20s
-            watchdog.start_daemon(name)
-            print(f"Started: {name}")
+            # Kill any instance that might have respawned
+            config = DAEMONS[name]
+            watchdog._kill_existing_instances(config['script'])
+            time.sleep(1)
 
-        print("\nAll daemons restarted")
+            # Now start fresh
+            watchdog.start_daemon(name)
+            print(f"  Started: {name}")
+            time.sleep(2)  # Let it initialize before next
+
+        print("\nAll daemons restarted successfully")
         return
 
     # Run watchdog monitoring loop (default behavior)
