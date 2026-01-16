@@ -111,7 +111,7 @@ MARKET_HOURS = {
 INTERVALS = ["5m", "15m", "1h", "4h", "1d"]
 
 
-def test_symbol_data(symbol: str, name: str) -> Dict:
+def fetch_symbol_data(symbol: str, name: str) -> Dict:
     """Test data availability for a single symbol."""
     result = {
         "symbol": symbol,
@@ -217,7 +217,7 @@ def main():
         market_results = []
         for symbol, name in symbols:
             print(f"  Testing {symbol} ({name})...", end=" ", flush=True)
-            result = test_symbol_data(symbol, name)
+            result = fetch_symbol_data(symbol, name)
             market_results.append(result)
 
             if result["available"]:

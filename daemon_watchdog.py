@@ -853,6 +853,8 @@ def main():
     parser.add_argument('--restart', type=str, help='Restart specific daemon')
     parser.add_argument('--kill-zombies', action='store_true',
                         help='Kill ALL zombie trading processes (use after battery loss)')
+    parser.add_argument('--health-check', action='store_true',
+                        help='Run comprehensive health check (disk, memory, daemons)')
 
     args = parser.parse_args()
 
@@ -886,6 +888,125 @@ def main():
         else:
             print(f"WARNING: Killed {killed} process(es), but some may still be running")
             print("Try running again or manually kill with: taskkill /F /IM python.exe")
+        return
+
+    if args.health_check:
+        # Run comprehensive health check
+        print("\n" + "=" * 60)
+        print("COMPREHENSIVE HEALTH CHECK")
+        print("=" * 60)
+
+        issues = []
+        watchdog = DaemonWatchdog()
+
+        # 1. Check disk space
+        try:
+            import shutil
+            total, used, free = shutil.disk_usage(".")
+            free_gb = free / (1024**3)
+            print(f"\n[DISK] Free space: {free_gb:.1f} GB")
+            if free_gb < 1.0:
+                issues.append(f"Low disk space: {free_gb:.1f} GB free")
+                print("  WARNING: Low disk space!")
+            else:
+                print("  OK")
+        except Exception as e:
+            print(f"  Error checking disk: {e}")
+
+        # 2. Check memory usage
+        try:
+            import psutil
+            memory = psutil.virtual_memory()
+            used_pct = memory.percent
+            print(f"\n[MEMORY] Usage: {used_pct:.1f}%")
+            if used_pct > 80:
+                issues.append(f"High memory usage: {used_pct:.1f}%")
+                print("  WARNING: High memory usage!")
+            else:
+                print("  OK")
+        except ImportError:
+            print("\n[MEMORY] psutil not installed, skipping memory check")
+        except Exception as e:
+            print(f"\n[MEMORY] Error: {e}")
+
+        # 3. Check heartbeat files
+        print("\n[HEARTBEATS]")
+        for name, hb_file in HEARTBEAT_FILES.items():
+            if hb_file.exists():
+                try:
+                    with open(hb_file) as f:
+                        data = json.load(f)
+                    ts_str = data.get('timestamp', '')
+                    if ts_str:
+                        ts = datetime.fromisoformat(ts_str)
+                        if ts.tzinfo:
+                            ts = ts.replace(tzinfo=None)
+                        age_min = (datetime.now() - ts).total_seconds() / 60
+                        if age_min > 10:
+                            issues.append(f"{name} heartbeat stale ({age_min:.0f} min)")
+                            print(f"  {name}: STALE ({age_min:.0f} min old)")
+                        else:
+                            print(f"  {name}: OK ({age_min:.1f} min old)")
+                    else:
+                        print(f"  {name}: Missing timestamp")
+                except Exception as e:
+                    print(f"  {name}: Error - {e}")
+            else:
+                print(f"  {name}: Missing")
+
+        # 4. Check log file sizes
+        print("\n[LOG FILES]")
+        log_dir = Path(__file__).resolve().parent / 'logs'
+        if log_dir.exists():
+            for log_file in log_dir.glob('*.log'):
+                size_mb = log_file.stat().st_size / (1024**2)
+                if size_mb > 100:
+                    issues.append(f"Large log file: {log_file.name} ({size_mb:.1f} MB)")
+                    print(f"  {log_file.name}: WARNING {size_mb:.1f} MB")
+                else:
+                    print(f"  {log_file.name}: {size_mb:.1f} MB")
+
+        # 5. Check state files are valid JSON
+        print("\n[STATE FILES]")
+        data_dir = Path(__file__).resolve().parent / 'data'
+        for state_file in ['paper_trading_v3.json', 'paper_trading_ib_live.json', 'v3_signals.json']:
+            path = data_dir / state_file
+            if path.exists():
+                try:
+                    with open(path) as f:
+                        json.load(f)
+                    print(f"  {state_file}: Valid JSON")
+                except json.JSONDecodeError as e:
+                    issues.append(f"Corrupt JSON: {state_file}")
+                    print(f"  {state_file}: CORRUPT - {e}")
+            else:
+                print(f"  {state_file}: Missing (may be OK)")
+
+        # 6. Check daemon processes
+        print("\n[PROCESSES]")
+        for name, running in check_existing_processes().items():
+            status = "Running" if running else "Stopped"
+            print(f"  {name}: {status}")
+            if not running and DAEMONS[name].get('required', True):
+                issues.append(f"{name} not running")
+
+        # Summary
+        print("\n" + "=" * 60)
+        if issues:
+            print(f"HEALTH CHECK: {len(issues)} ISSUES FOUND")
+            print("=" * 60)
+            for issue in issues:
+                print(f"  - {issue}")
+
+            # Send Telegram alert
+            alert = f"<b>HEALTH CHECK ISSUES</b>\n\n"
+            for issue in issues:
+                alert += f"- {issue}\n"
+            watchdog.send_telegram_alert(alert)
+        else:
+            print("HEALTH CHECK: ALL OK")
+            print("=" * 60)
+
         return
 
     if args.stop_all:

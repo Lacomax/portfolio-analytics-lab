@@ -2426,6 +2426,18 @@ class PaperTraderV3:
         # Save state immediately after reset
         self.save_state()
 
+        # Send Telegram notification for trailing reset
+        try:
+            self.telegram.send(
+                f"🔄 <b>TRAILING RESET</b>\n"
+                f"<code>{symbol}</code> [{tag}]\n"
+                f"Signal still valid (score={new_score})\n"
+                f"Stop reset: ${old_stop:.2f} → ${position.stop_loss:.2f}\n"
+                f"Resets: {position.trailing_resets}/{SIGNAL_AWARE_MAX_RESETS}"
+            )
+        except Exception as e:
+            logger.debug(f"Failed to send trailing reset notification: {e}")
+
         return True  # Signal to NOT exit
 
     def _calculate_carver_position_size(

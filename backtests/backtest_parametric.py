@@ -9,6 +9,7 @@ Usage:
     python backtests/backtest_parametric.py --test B  # Trailing stop test
     python backtests/backtest_parametric.py --test C  # Symbol filter test
     python backtests/backtest_parametric.py --test D  # Region test
+    python backtests/backtest_parametric.py --test E  # Signal-aware trailing stop test
     python backtests/backtest_parametric.py --all     # All tests
 """
 
@@ -76,11 +77,18 @@ class TestConfig:
     interval: str  # '4h', '1h', '5m'
     agg_min_score: int = 35
     con_min_score: int = 40
-    crazy_min_score: int = 20
+    hybrid_min_score: int = 40
+    smart_min_score: int = 40
+    carver_min_score: int = 40
     atr_trail_stock: float = 1.5
     atr_trail_crypto: float = 2.0
     atr_trail_leveraged: float = 2.5
     months: int = 3
+    # Signal-aware trailing stop settings
+    signal_aware_trailing: bool = False
+    signal_aware_max_resets: int = 2
+    signal_aware_cooldown_bars: int = 6  # ~30 min at 5m interval, ~6 bars at 4h
+    signal_aware_min_score: int = 20
 
 
 # Test A: Score threshold comparison for AGG
@@ -161,6 +169,28 @@ TEST_D_EUROPE_ONLY = TestConfig(
     months=3
 )
 
+# Test E: Signal-aware trailing stop comparison
+TEST_E_WITHOUT_SIGNAL_AWARE = TestConfig(
+    name="E1_NoSignalAware",
+    description="Standard trailing stops (baseline)",
+    symbols=CRYPTO_SYMBOLS,
+    interval='4h',
+    signal_aware_trailing=False,
+    months=3
+)
+
+TEST_E_WITH_SIGNAL_AWARE = TestConfig(
+    name="E2_WithSignalAware",
+    description="Signal-aware trailing stops (re-evaluate signal before exit)",
+    symbols=CRYPTO_SYMBOLS,
+    interval='4h',
+    signal_aware_trailing=True,
+    signal_aware_max_resets=2,
+    signal_aware_cooldown_bars=6,
+    signal_aware_min_score=20,
+    months=3
+)
+
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
@@ -182,6 +212,9 @@ class Position:
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
+    # Signal-aware trailing stop fields
+    trailing_resets: int = 0
+    last_reset_bar: int = -999  # Bar index of last reset (for cooldown)
 
 
 @dataclass
@@ -225,11 +258,13 @@ class ParametricBacktester:
         self.symbols = config.symbols
         self.scorer = UnifiedSignalScorer()
 
-        # Entry thresholds from config
+        # Entry thresholds from config (5 portfolios)
         self.entry_thresholds = {
             'AGGRESSIVE': {'min_quality': ['EXCELLENT'], 'min_score': config.agg_min_score},
             'CONSERVATIVE': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': config.con_min_score},
-            'CRAZY': {'min_quality': ['EXCELLENT', 'GOOD', 'FAIR'], 'min_score': config.crazy_min_score}
+            'HYBRID': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': config.hybrid_min_score},
+            'SMART': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': config.smart_min_score},
+            'CARVER': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': config.carver_min_score}
         }
 
         # ATR multipliers from config
@@ -243,10 +278,12 @@ class ParametricBacktester:
         self.end_date = datetime.now()
         self.start_date = self.end_date - timedelta(days=config.months * 30)
 
-        # Portfolios
+        # Portfolios (5 portfolios matching V3)
         self.aggressive = Portfolio(name='AGGRESSIVE')
         self.conservative = Portfolio(name='CONSERVATIVE')
-        self.crazy = Portfolio(name='CRAZY')
+        self.hybrid = Portfolio(name='HYBRID')
+        self.smart = Portfolio(name='SMART')
+        self.carver = Portfolio(name='CARVER')
 
         # Data
         self.data: Dict[str, pd.DataFrame] = {}
@@ -433,6 +470,71 @@ class ParametricBacktester:
 
         return (None, None)
 
+    def _should_reset_trailing_stop(
+        self,
+        position: Position,
+        symbol: str,
+        df: pd.DataFrame,
+        bar_idx: int
+    ) -> Tuple[bool, Optional[float]]:
+        """
+        Check if trailing stop should be reset instead of exiting.
+
+        Signal-aware trailing stops: When a trailing stop is hit, re-evaluate
+        the current signal. If it still supports the position direction and
+        meets minimum score requirements, reset the trailing stop instead of exiting.
+
+        Returns:
+            (should_reset, new_score): True if stop should be reset, plus the new signal score
+        """
+        if not self.config.signal_aware_trailing:
+            return False, None
+
+        # Check max resets
+        if position.trailing_resets >= self.config.signal_aware_max_resets:
+            return False, None
+
+        # Check cooldown (bars since last reset)
+        bars_since_reset = bar_idx - position.last_reset_bar
+        if bars_since_reset < self.config.signal_aware_cooldown_bars:
+            return False, None
+
+        # Re-evaluate signal at current bar
+        try:
+            signal = self._generate_signal(symbol, df.iloc[:bar_idx+1])
+            if signal is None:
+                return False, None
+
+            new_score = signal['score']
+            new_direction = signal['direction']
+
+            # Check direction alignment
+            if position.direction == 'long' and new_score <= 0:
+                return False, new_score
+            if position.direction == 'short' and new_score >= 0:
+                return False, new_score
+
+            # Check minimum score
+            if abs(new_score) < self.config.signal_aware_min_score:
+                return False, new_score
+
+            # Signal still valid - should reset!
+            return True, new_score
+
+        except Exception:
+            return False, None
+
+    def _reset_trailing_stop(
+        self,
+        position: Position,
+        bar_idx: int
+    ) -> None:
+        """Reset trailing stop to initial stop loss level."""
+        position.trailing_stop = position.stop_loss
+        position.at_breakeven = False
+        position.trailing_resets += 1
+        position.last_reset_bar = bar_idx
+
     def _exit_position(self, portfolio: Portfolio, symbol: str, exit_price: float,
                        exit_reason: str, timestamp: datetime) -> Optional[Trade]:
         if symbol not in portfolio.positions:
@@ -493,14 +595,27 @@ class ParametricBacktester:
                 if timestamp in df.index:
                     self.current_prices[symbol] = float(df.loc[timestamp, 'Close'])
 
-            for portfolio in [self.aggressive, self.conservative, self.crazy]:
+            # Get current bar index for signal-aware trailing
+            bar_idx = len([t for t in timestamps if t <= timestamp]) - 1
+
+            for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
                 # Update positions
                 for symbol in list(portfolio.positions.keys()):
                     if symbol not in self.current_prices:
                         continue
                     price = self.current_prices[symbol]
-                    exit_reason, exit_price = self._update_position(portfolio.positions[symbol], price)
+                    position = portfolio.positions[symbol]
+                    exit_reason, exit_price = self._update_position(position, price)
                     if exit_reason:
+                        # Signal-aware trailing: Check if should reset instead of exit
+                        if exit_reason == 'TRAILING_STOP' and symbol in self.data:
+                            should_reset, new_score = self._should_reset_trailing_stop(
+                                position, symbol, self.data[symbol],
+                                self.data[symbol].index.get_loc(timestamp) if timestamp in self.data[symbol].index else -1
+                            )
+                            if should_reset:
+                                self._reset_trailing_stop(position, bar_idx)
+                                continue  # Don't exit, continue to next position
                         self._exit_position(portfolio, symbol, exit_price, exit_reason, timestamp)
 
                 # New signals
@@ -518,7 +633,7 @@ class ParametricBacktester:
                 portfolio.equity_curve.append(portfolio.get_equity(self.current_prices))
 
         # Close remaining
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol in self.current_prices:
                     self._exit_position(portfolio, symbol, self.current_prices[symbol],
@@ -530,7 +645,7 @@ class ParametricBacktester:
         """Calculate results."""
         results = {'config': self.config.name, 'description': self.config.description}
 
-        for portfolio in [self.aggressive, self.conservative, self.crazy]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
             trades = portfolio.trades
             wins = [t for t in trades if t.pnl >= 0]
             losses = [t for t in trades if t.pnl < 0]
@@ -578,7 +693,7 @@ def format_results(results: Dict) -> str:
     lines.append(f"  {results.get('description', '')}")
     lines.append(f"{'='*60}")
 
-    for name in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY']:
+    for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
         r = results.get(name, {})
         pnl = r.get('pnl', 0)
         pnl_pct = r.get('pnl_pct', 0)
@@ -623,7 +738,7 @@ def compare_results(results_a: Dict, results_b: Dict) -> str:
     lines.append(f"{'Portfolio':<12} | {name_a:^20} | {name_b:^20} | {'Winner':^12}")
     lines.append("-" * 70)
 
-    for portfolio in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY']:
+    for portfolio in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
         r_a = results_a.get(portfolio, {})
         r_b = results_b.get(portfolio, {})
 
@@ -637,8 +752,8 @@ def compare_results(results_a: Dict, results_b: Dict) -> str:
     lines.append("-" * 70)
 
     # Overall winner
-    total_a = sum(results_a.get(p, {}).get('pnl', 0) for p in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY'])
-    total_b = sum(results_b.get(p, {}).get('pnl', 0) for p in ['AGGRESSIVE', 'CONSERVATIVE', 'CRAZY'])
+    total_a = sum(results_a.get(p, {}).get('pnl', 0) for p in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER'])
+    total_b = sum(results_b.get(p, {}).get('pnl', 0) for p in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER'])
 
     overall_winner = name_a if total_a > total_b else name_b
     lines.append(f"{'TOTAL':<12} | ${total_a:>+8,.0f}               | ${total_b:>+8,.0f}               | {overall_winner}")
@@ -649,7 +764,7 @@ def compare_results(results_a: Dict, results_b: Dict) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description='Parametric Backtest Runner')
-    parser.add_argument('--test', type=str, choices=['A', 'B', 'C', 'D'], help='Run specific test')
+    parser.add_argument('--test', type=str, choices=['A', 'B', 'C', 'D', 'E'], help='Run specific test')
     parser.add_argument('--all', action='store_true', help='Run all tests')
     args = parser.parse_args()
 
@@ -706,21 +821,43 @@ def main():
         print(format_results(results_d3))
 
         # Comparison table
-        print(f"\n{'='*80}")
+        print(f"\n{'='*100}")
         print("REGION COMPARISON")
-        print(f"{'='*80}")
-        print(f"{'Region':<15} | {'AGG P&L':>12} | {'CON P&L':>12} | {'CRAZY P&L':>12} | {'Total':>12}")
-        print("-" * 80)
+        print(f"{'='*100}")
+        print(f"{'Region':<10} | {'AGG':>8} | {'CON':>8} | {'HYB':>8} | {'SMART':>8} | {'CARV':>8} | {'Total':>10}")
+        print("-" * 100)
 
         for name, results in [('US', results_d1), ('Crypto', results_d2), ('Europe', results_d3)]:
             agg = results.get('AGGRESSIVE', {}).get('pnl', 0)
             con = results.get('CONSERVATIVE', {}).get('pnl', 0)
-            crazy = results.get('CRAZY', {}).get('pnl', 0)
-            total = agg + con + crazy
-            print(f"{name:<15} | ${agg:>+10,.0f} | ${con:>+10,.0f} | ${crazy:>+10,.0f} | ${total:>+10,.0f}")
+            hyb = results.get('HYBRID', {}).get('pnl', 0)
+            smt = results.get('SMART', {}).get('pnl', 0)
+            crv = results.get('CARVER', {}).get('pnl', 0)
+            total = agg + con + hyb + smt + crv
+            print(f"{name:<10} | ${agg:>+6,.0f} | ${con:>+6,.0f} | ${hyb:>+6,.0f} | ${smt:>+6,.0f} | ${crv:>+6,.0f} | ${total:>+8,.0f}")
 
         print(f"{'='*80}")
         all_results.append(('D', results_d1, results_d2, results_d3))
+
+    if args.test == 'E' or args.all:
+        print("\n" + "=" * 70)
+        print("TEST E: Signal-Aware Trailing Stop Comparison")
+        print("=" * 70)
+        results_e1, results_e2 = run_test_pair(TEST_E_WITHOUT_SIGNAL_AWARE, TEST_E_WITH_SIGNAL_AWARE)
+        print(format_results(results_e1))
+        print(format_results(results_e2))
+        print(compare_results(results_e1, results_e2))
+
+        # Additional metrics for signal-aware trailing
+        print(f"\n{'='*70}")
+        print("SIGNAL-AWARE TRAILING ANALYSIS")
+        print(f"{'='*70}")
+        print("Note: Signal-aware trailing resets the trailing stop when the signal")
+        print("      still supports the position direction (score >= 20).")
+        print("      This can extend winning trades but also increase risk.")
+        print(f"{'='*70}")
+
+        all_results.append(('E', results_e1, results_e2))
 
     # Save results
     if all_results:

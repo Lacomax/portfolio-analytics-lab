@@ -33,6 +33,7 @@ python daemon_watchdog.py --stop-all           # Stop all daemons (aggressive, k
 python daemon_watchdog.py --restart <name>     # Restart specific daemon
 python daemon_watchdog.py --restart-all        # Restart all daemons (preferred after code changes)
 python daemon_watchdog.py --kill-zombies       # Kill ALL zombie trading processes (use after battery loss)
+python daemon_watchdog.py --health-check      # System health check (disk, memory, heartbeat, logs)
 
 # ANALYSIS & VALIDATION
 python validation/walk_forward_validate.py AAPL        # Validate single symbol
@@ -386,7 +387,30 @@ python backtests/backtest_parametric.py --test A   # Score threshold (35 vs 40)
 python backtests/backtest_parametric.py --test B   # Trailing stop (1.5x vs 2.0x ATR)
 python backtests/backtest_parametric.py --test C   # Quantum impact (with vs without)
 python backtests/backtest_parametric.py --test D   # Region comparison (US/Crypto/Europe)
+python backtests/backtest_parametric.py --test E   # Signal-aware trailing (with vs without)
 python backtests/backtest_parametric.py --all      # Run all tests
+```
+
+### Utility Scripts
+| Script | Purpose |
+|--------|---------|
+| `scripts/profile_performance.py` | Profile execution time of UnifiedScorer, HybridFetcher, I/O |
+| `scripts/analyze_trade_patterns.py` | Analyze win rate by hour, day, portfolio, asset type |
+| `scripts/optimize_parameters.py` | Test and recommend optimal trading parameters |
+| `scripts/backup_state.py` | Backup state files with automatic rotation (7 days) |
+| `scripts/generate_dashboard.py` | Generate HTML dashboard with equity curves |
+| `scripts/compare_paper_live.py` | Compare V3 paper trades with IB Live (slippage analysis) |
+| `scripts/multi_timeframe_analysis.py` | Analyze signals across 5m/15m/1h/4h timeframes |
+
+```bash
+# Utility script examples
+python scripts/profile_performance.py             # Profile system performance
+python scripts/analyze_trade_patterns.py          # Generate trade pattern analysis
+python scripts/backup_state.py --dry-run          # Preview backup without writing
+python scripts/backup_state.py --list             # List existing backups
+python scripts/generate_dashboard.py              # Generate HTML dashboard
+python scripts/compare_paper_live.py --summary    # Quick paper vs live comparison
+python scripts/multi_timeframe_analysis.py --crypto  # Multi-TF analysis for crypto
 ```
 
 ## Telegram Commands
@@ -871,6 +895,11 @@ See `docs/CHANGELOG.md` for full history.
 
 **2026-01-16:**
 - **Signal-Aware Trailing Stops** - HYBRID/SMART/CARVER re-evaluate signal before exit; reset stop if signal still valid
+- **Backtest Test E** - Parametric backtest for signal-aware trailing comparison
+- **21 New Unit Tests** - `tests/test_signal_aware_trailing.py` for trailing reset logic
+- **Health Check Command** - `daemon_watchdog.py --health-check` for disk, memory, heartbeat, logs
+- **Telegram Trailing Alerts** - Notifications when trailing stops are reset
+- **7 New Utility Scripts** - Dashboard, profiling, pattern analysis, backup, paper vs live, multi-TF
 - **Zombie Process Cleanup** - New `--kill-zombies` command for watchdog
 - **Reset Fix** - `--reset` now uses `--stop-all` to prevent race conditions
 - **Improved `--restart-all`** - 3-pass kill with verification before starting new daemons

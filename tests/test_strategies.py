@@ -198,7 +198,7 @@ def trend_pullback(data, row, prev, stop_mult, target_mult):
     return None
 
 
-def test_symbol(symbol, days=60, interval='5m'):
+def run_symbol_backtest(symbol, days=60, interval='5m'):
     """Test all strategies on a symbol."""
     print(f"\n{'='*60}")
     print(f"TESTING: {symbol}")
@@ -262,13 +262,13 @@ if __name__ == "__main__":
     # Test crypto
     crypto = ['BTC-USD', 'ETH-USD', 'SOL-USD']
     for sym in crypto:
-        results = test_symbol(sym)
+        results = run_symbol_backtest(sym)
         all_results.extend(results)
 
     # Test forex (24/5)
     forex = ['EURUSD=X', 'GBPUSD=X', 'USDJPY=X']
     for sym in forex:
-        results = test_symbol(sym, days=30, interval='15m')
+        results = run_symbol_backtest(sym, days=30, interval='15m')
         all_results.extend(results)
 
     # Summary
