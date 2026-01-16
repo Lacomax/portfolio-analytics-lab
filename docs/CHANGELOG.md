@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-01-16 - Telegram UI Overhaul
+
+### Changed
+- **`/trades`**: Added exit time (HH:MM), removed percentage, kept qty column
+- **`/positions`**: Replaced SEC/BE with P&L at stop `[+12]` or `[-15]`
+- **`/regime`**: Merged `/sectors` - now includes SECTOR MOMENTUM ranking
+- **`/analytics`**: Per-portfolio breakdown with Long/Short P&L, top symbols, best/worst trades
+- **`/analyze`**: Removed redundant "STRONG LONG entry..." text at bottom
+- **`/signals`**: Shows count per market (e.g., "CRYPTO (12)"), filters to flagged signals when >6
+- **`/status`**: Shows V3 paused/running and IB live/off status
+- **`/help`**: Removed `/sectors`, added `/help full` for detailed explanations
+
+### Added
+- **`/close ALL PORTFOLIO`**: Close all positions from a portfolio (e.g., `/close ALL AGG`)
+- **`signal_aware_trailing`** section added to config.py expected sections
+
+### Removed
+- **`/sectors` command**: Merged into `/regime`
+
+### Fixed
+- Zombie process issue: multiple Python processes running old code prevented changes from taking effect
+
+## [3.2.0] - 2026-01-16 - Zombie Process Cleanup & Reset Improvements
+
+### Added
+- **`--kill-zombies` command**: New watchdog command to aggressively kill ALL zombie trading processes
+  - Useful after laptop battery loss or unexpected shutdowns
+  - Searches for processes by script name, 'tradebot' in path, and directory patterns
+  - Usage: `python daemon_watchdog.py --kill-zombies`
+
+### Changed
+- **`--stop-all` now kills zombies**: After stopping named daemons, also runs zombie cleanup
+- **`--restart-all` improved**:
+  - 3-pass kill: named daemons → zombie cleanup → verification retry (up to 3x)
+  - Waits for processes to fully terminate before starting new ones
+  - Kills any respawned instances before starting each daemon
+- **`--reset` in paper_trader_v3.py**:
+  - Now uses `--stop-all` instead of single daemon stop
+  - Verifies processes are stopped before creating fresh state
+  - Added 2-second delay for process termination
+
+### Fixed
+- **Zombie process detection**: `_verify_all_stopped()` now correctly detects running processes
+  - Previous version used incorrect pattern matching on PowerShell output
+  - Now searches lowercase output for script patterns and 'tradebot' directory
+- **Race condition on reset**: Old daemons with data in memory no longer overwrite fresh state
+  - Root cause: `--stop paper_trader_v3` didn't kill all instances on Windows
+  - Fix: Aggressive multi-pass kill with verification before creating new state
+
+### Technical Details
+- New `_kill_all_trading_processes()` method in DaemonWatchdog class
+- New `_check_and_add_pid()` helper for pattern matching
+- Improved `_verify_all_stopped()` with reliable PowerShell output parsing
+
 ## [3.1.0] - 2026-01-15 - IB Mirror Price Fetching & Circuit Breakers
 
 ### Added

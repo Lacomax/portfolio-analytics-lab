@@ -30,6 +30,8 @@ try:
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
+    import logging as _log
+    _log.critical("filelock not installed - state file access will NOT be atomic! Run: pip install filelock")
 
 # Load .env using python-dotenv if available, fallback to manual parsing
 try:
@@ -329,9 +331,10 @@ class TradingTelegramBot:
         # Rate limiting: track last command time per user
         self._last_command_time: Dict[int, datetime] = {}
 
-        # B1: State cache for performance
+        # B1: State cache for performance (with async lock for thread safety)
         self._state_cache: Optional[Dict[str, Any]] = None
         self._state_cache_time: Optional[datetime] = None
+        self._state_cache_lock: asyncio.Lock = asyncio.Lock()
 
         # B3: Singleton instances for expensive objects
         self._trading_calendar: Optional[TradingCalendar] = None
@@ -347,22 +350,24 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _get_cached_state(self) -> Optional[Dict[str, Any]]:
-        """Get state from cache if fresh, otherwise read from file."""
-        now = datetime.now()
-        if (self._state_cache is not None and
-            self._state_cache_time is not None and
-            (now - self._state_cache_time).total_seconds() < self.STATE_CACHE_TTL):
+        """Get state from cache if fresh, otherwise read from file (thread-safe)."""
+        async with self._state_cache_lock:
+            now = datetime.now()
+            if (self._state_cache is not None and
+                self._state_cache_time is not None and
+                (now - self._state_cache_time).total_seconds() < self.STATE_CACHE_TTL):
+                return self._state_cache
+
+            # Cache miss - read from file
+            self._state_cache = await async_read_json(self.v3_state_file)
+            self._state_cache_time = now
             return self._state_cache
 
-        # Cache miss - read from file
-        self._state_cache = await async_read_json(self.v3_state_file)
-        self._state_cache_time = now
-        return self._state_cache
-
-    def _invalidate_state_cache(self) -> None:
-        """Invalidate the state cache (call after writes)."""
-        self._state_cache = None
-        self._state_cache_time = None
+    async def _invalidate_state_cache(self) -> None:
+        """Invalidate the state cache (call after writes) - thread-safe."""
+        async with self._state_cache_lock:
+            self._state_cache = None
+            self._state_cache_time = None
 
     # =========================================================================
     # B3: Singleton Getters
@@ -597,6 +602,27 @@ class TradingTelegramBot:
         """
         return f"{self.ERROR_PREFIX} Error al {context}. Intentalo de nuevo."
 
+    @staticmethod
+    def _format_shares(shares: float) -> str:
+        """Format shares/coins in compact format.
+
+        Examples:
+            0.02 → x0.02
+            0.945 → x0.95
+            215 → x215
+            1500 → x1.5K
+            25900 → x26K
+            1500000 → x1.5M
+        """
+        if shares < 1:
+            return f"x{shares:.2f}"
+        elif shares < 1000:
+            return f"x{shares:.0f}"
+        elif shares < 1000000:
+            return f"x{shares/1000:.1f}K"
+        else:
+            return f"x{shares/1000000:.1f}M"
+
     def _has_message(self, update: Update) -> bool:
         """Check if update has a valid message object.
 
@@ -605,6 +631,24 @@ class TradingTelegramBot:
         """
         if update.message is None:
             logger.warning("Received update with None message")
+            return False
+        return True
+
+    def _is_authorized(self, update: Update) -> bool:
+        """Check if the message sender is authorized (HIGH-SEC-1 fix).
+
+        Only allows commands from the configured TELEGRAM_CHAT_ID.
+        Logs unauthorized attempts for security monitoring.
+        """
+        if update.effective_chat is None:
+            return False
+
+        chat_id = str(update.effective_chat.id)
+        if chat_id != self.chat_id:
+            user_info = ""
+            if update.effective_user:
+                user_info = f" (user: {update.effective_user.username or update.effective_user.id})"
+            logger.warning(f"Unauthorized access attempt from chat_id={chat_id}{user_info}")
             return False
         return True
 
@@ -670,8 +714,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
-        app.add_handler(CommandHandler("regime", self.cmd_regime))
-        app.add_handler(CommandHandler("sectors", self.cmd_sectors))
+        app.add_handler(CommandHandler("regime", self.cmd_regime))  # includes sector momentum
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
@@ -742,6 +785,34 @@ class TradingTelegramBot:
             )
             logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
 
+        # F1: Rate limit cache cleanup (hourly to prevent memory leak)
+        job_queue.run_repeating(
+            lambda ctx: self._cleanup_rate_limit_cache(),
+            interval=3600,  # Every hour
+            first=3600,
+            name='rate_limit_cleanup'
+        )
+        logger.info("Rate limit cache cleanup scheduled (hourly)")
+
+    async def _global_error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Global error handler for unhandled exceptions in handlers.
+
+        This catches any exception not handled by individual handlers,
+        logs it properly, and prevents silent failures.
+        """
+        logger.exception(f"Unhandled exception in handler: {context.error}")
+
+        # Try to notify user if possible
+        try:
+            if update and hasattr(update, 'effective_chat') and update.effective_chat:
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="Error interno. Por favor intenta de nuevo.",
+                    parse_mode=None
+                )
+        except Exception:
+            pass  # Don't crash the error handler
+
     def start(self) -> None:
         """Start the Telegram bot with all handlers and scheduled jobs (E5).
 
@@ -768,6 +839,9 @@ class TradingTelegramBot:
         self._register_handlers(app)
         self._schedule_jobs(app)
 
+        # CRITICAL-TG-3: Register global error handler
+        app.add_error_handler(self._global_error_handler)
+
         print("Telegram bot polling...")
         try:
             app.run_polling(drop_pending_updates=True)
@@ -780,32 +854,103 @@ class TradingTelegramBot:
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not self._has_message(update):
             return
+        if not self._is_authorized(update):
+            return
         msg = (
             "<b>Trading Bot V3 - PENTA</b>\n\n"
             "<b>Status:</b>\n"
-            "/status - Portfolio status (AGG/CON/HYBRID/SMART/CARVER)\n"
-            "/positions - Open positions\n"
-            "/trades - Trade history\n"
-            "/signals - Latest signals\n"
-            "/regime - Market regime\n"
-            "/calendar - Market calendar status\n\n"
-            "<b>Analysis:</b>\n"
-            "/analyze SYMBOL - Analyze any symbol\n"
-            "/analytics - Trade performance analytics\n"
-            "/sectors - Sector momentum ranking\n\n"
+            "/status - 5 portfolios comparados\n"
+            "/positions - Posiciones abiertas\n"
+            "/trades - Historial de trades\n"
+            "/signals - Senales real-time\n"
+            "/regime - Regimen + sectores\n"
+            "/calendar - Horarios y eventos\n\n"
+            "<b>Analisis:</b>\n"
+            "/analyze SYM - Analizar simbolo\n"
+            "/analytics - Stats por portfolio\n\n"
             "<b>Control:</b>\n"
-            "/close SYMBOL [PORT] - Manual close\n"
-            "/pause - Pause all trading\n"
-            "/resume - Resume trading\n"
+            "/close SYM [PORT] - Cerrar pos\n"
+            "/close ALL PORT - Cerrar portfolio\n"
+            "/pause /resume - Pausar/reanudar\n\n"
+            "<code>/help full - Ver detalles</code>"
         )
         await update.message.reply_text(msg, parse_mode='HTML')
 
     async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        await self.cmd_start(update, context)
+        """Show help. /help full shows detailed explanations."""
+        if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
+            return
+
+        # Check for /help full
+        msg_text = update.message.text if update.message else ""
+        show_full = 'full' in msg_text.lower()
+
+        if not show_full:
+            await self.cmd_start(update, context)
+            return
+
+        # Detailed help message
+        msg = """<b>AYUDA DETALLADA</b>
+
+<b>/status</b>
+Muestra los 5 portfolios comparados:
+• AGG: Aggressive (score>35, sin filtros)
+• CON: Conservative (filtros estrictos)
+• HYB: Hybrid (CARVER stocks, SMART crypto)
+• SMART: A1-A5 features activos
+• CARVER: Volatility targeting
+
+<b>/positions</b>
+Posiciones abiertas con:
+• Qty: Shares/coins compacto
+• P&L y % cambio
+• Status: SEC=secured, BE=breakeven
+
+<b>/signals</b>
+Senales por mercado (US, Crypto, Europa...)
+• Score, R:R, ER (Efficiency Ratio)
+• Flags: ACHSK (A=AGG, C=CON, etc)
+• Si >6 senales, muestra solo con flags
+
+<b>/regime</b>
+Regimen actual SPY y BTC:
+• VIX level y position sizing
+• Sectores con indicador +/-/~
+• Implicaciones para trading
+
+<b>/analyze SYMBOL</b>
+Analisis completo de un simbolo:
+• Mercado, nombre completo
+• Score, R:R, componentes
+• Filtros entry (ER, Vol, R:R)
+• Posiciones abiertas en portfolios
+
+<b>/analytics</b>
+Stats detallados por portfolio:
+• Summary table: T, W/L, WR%, P&L, PF
+• Per portfolio: Long/Short P&L
+• Top symbols traded
+• Best/Worst trade per portfolio
+
+<b>/close SYMBOL [PORT]</b>
+<b>/close ALL PORT</b>
+Cerrar posiciones manualmente:
+• /close AAPL - de todos
+• /close AAPL AGG - solo AGG
+• /close ALL CON - todo CON
+
+<b>/pause /resume</b>
+Kill switch - para trading"""
+
+        await update.message.reply_text(msg, parse_mode='HTML')
 
     async def handle_unknown(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle non-command messages by showing help."""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         # Debug: log what messages are being caught here
         msg_text = update.message.text if update.message else "N/A"
@@ -821,6 +966,8 @@ class TradingTelegramBot:
     async def cmd_analyze(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Analyze a symbol: /analyze AAPL (C5)"""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         if not context.args:
             await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
@@ -840,32 +987,77 @@ class TradingTelegramBot:
         await update.message.reply_text(f"Analizando {symbol}...")
 
         try:
-            # Determine timeframe based on symbol type
+            # Determine market and timeframe based on symbol type
             is_crypto = symbol.endswith('-USD')
             is_europe = any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW'])
-            is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS'])
+            is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS'])
+            is_emerging = any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN'])
 
-            if is_crypto or is_europe or is_asia:
+            if is_crypto:
+                market = "CRYPTO"
+                interval = '4h'
+                days = TG_ANALYSIS_DAYS
+            elif is_europe:
+                market = "EUROPA"
+                interval = '4h'
+                days = TG_ANALYSIS_DAYS
+            elif is_asia:
+                market = "ASIA"
+                interval = '4h'
+                days = TG_ANALYSIS_DAYS
+            elif is_emerging:
+                market = "EMERGENTE"
                 interval = '4h'
                 days = TG_ANALYSIS_DAYS
             else:
+                market = "US"
                 interval = '5m'
                 days = 5
 
-            # Fetch data and generate signal
-            fetcher = LiveMarketFetcher()
-            df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
+            # Fetch data, signal, and stock info
+            def _fetch_and_score():
+                fetcher = LiveMarketFetcher()
+                df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
+                if df.empty or len(df) < TG_MIN_BARS_ANALYSIS:
+                    return None, None, None
 
-            if df.empty or len(df) < TG_MIN_BARS_ANALYSIS:
+                scorer = UnifiedSignalScorer()
+                signal = scorer.generate_signal(df, symbol)
+
+                # Try to get stock name
+                stock_name = symbol
+                try:
+                    import yfinance as yf
+                    ticker = yf.Ticker(symbol)
+                    info = ticker.info
+                    stock_name = info.get('shortName', info.get('longName', symbol))
+                    if stock_name and len(stock_name) > 40:
+                        stock_name = stock_name[:37] + "..."
+                except Exception:
+                    pass
+
+                return df, signal, stock_name
+
+            df, signal, stock_name = await asyncio.to_thread(_fetch_and_score)
+
+            if df is None or signal is None:
                 await update.message.reply_text(f"No hay suficientes datos para {symbol}")
                 return
 
-            scorer = UnifiedSignalScorer()
-            signal = scorer.generate_signal(df, symbol)
-
-            if not signal or signal.price == 0:
+            if signal.price == 0:
                 await update.message.reply_text(f"No se pudo analizar {symbol}")
                 return
+
+            # Check if symbol has position in any portfolio
+            state = await self._get_cached_state()
+            positions_in = []
+            if state:
+                for pf_name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
+                    pf_data = state.get(pf_name, {})
+                    for pos in pf_data.get('position_details', []):
+                        if pos.get('symbol') == symbol:
+                            pf_short = {'aggressive': 'AGG', 'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMART', 'carver': 'CARVER'}
+                            positions_in.append(pf_short.get(pf_name, pf_name.upper()))
 
             # Calculate percentages
             target_pct = ((signal.target / signal.price) - 1) * 100
@@ -877,32 +1069,68 @@ class TradingTelegramBot:
             volume_score = signal.components.get('volume', 0)
             volatility_score = signal.components.get('volatility', 0)
 
-            # Determine trend direction from recommendation
+            # New indicators
+            efficiency_ratio = getattr(signal, 'efficiency_ratio', None)
+            volume_mult = getattr(signal, 'volume_multiplier', None)
+            atr = getattr(signal, 'atr', None)
+
+            # Determine trend direction
             macd_bullish = momentum_score > 0
             trend_dir = "Alcista" if trend_score > 0 else "Bajista" if trend_score < 0 else "Neutral"
 
-            msg = f"""<b>Analisis: {symbol}</b>
+            # Build message
+            msg = f"<b>{symbol}</b> - {stock_name}\n"
+            msg += f"<code>{market} | {interval.upper()}</code>\n"
+            if positions_in:
+                msg += f"<b>POSICION EN:</b> {', '.join(positions_in)}\n"
+            msg += "\n"
 
-<b>Senal:</b> {signal.direction}
-<b>Score:</b> {signal.score:+.0f}/100
-<b>Calidad:</b> {signal.entry_quality}
-<b>Confianza:</b> {signal.confidence*100:.0f}%
+            msg += f"<b>SENAL</b>\n"
+            msg += f"<pre>Direccion: {signal.direction}\n"
+            msg += f"Score:     {signal.score:+.0f}/100\n"
+            msg += f"Calidad:   {signal.entry_quality}\n"
+            msg += f"Confianza: {signal.confidence*100:.0f}%</pre>\n\n"
 
-<b>Precio:</b> ${signal.price:.2f}
-<b>Target:</b> ${signal.target:.2f} ({target_pct:+.1f}%)
-<b>Stop:</b> ${signal.stop_loss:.2f} ({stop_pct:+.1f}%)
-<b>R:R:</b> {signal.risk_reward:.1f}x
+            msg += f"<b>NIVELES</b>\n"
+            if signal.price > 100:
+                msg += f"<pre>Precio:  ${signal.price:.0f}\n"
+                msg += f"Target:  ${signal.target:.0f} ({target_pct:+.1f}%)\n"
+                msg += f"Stop:    ${signal.stop_loss:.0f} ({stop_pct:+.1f}%)\n"
+            else:
+                msg += f"<pre>Precio:  ${signal.price:.2f}\n"
+                msg += f"Target:  ${signal.target:.2f} ({target_pct:+.1f}%)\n"
+                msg += f"Stop:    ${signal.stop_loss:.2f} ({stop_pct:+.1f}%)\n"
+            msg += f"R:R:     {signal.risk_reward:.2f}x</pre>\n\n"
 
-<b>Componentes:</b>
-<pre>
-  Trend:      {trend_score:+5.0f}  {trend_dir}
-  Momentum:   {momentum_score:+5.0f}  {'MACD+' if macd_bullish else 'MACD-'}
-  Volume:     {volume_score:+5.0f}
-  Volatility: {volatility_score:+5.0f}  {signal.volatility_regime}
-</pre>
+            msg += f"<b>COMPONENTES</b>\n"
+            msg += f"<pre>Trend:      {trend_score:+5.0f}  {trend_dir}\n"
+            msg += f"Momentum:   {momentum_score:+5.0f}  {'MACD+' if macd_bullish else 'MACD-'}\n"
+            msg += f"Volume:     {volume_score:+5.0f}\n"
+            msg += f"Volatility: {volatility_score:+5.0f}  {signal.volatility_regime}</pre>\n\n"
 
-<b>Timeframe:</b> {interval.upper()}
-<b>Recomendacion:</b> {signal.recommendation[:80]}"""
+            msg += f"<b>FILTROS ENTRY</b>\n<pre>"
+            # Efficiency Ratio
+            er_ok = efficiency_ratio is not None and efficiency_ratio >= MIN_EFFICIENCY_RATIO
+            er_str = f"{efficiency_ratio:.2f}" if efficiency_ratio else "N/A"
+            er_status = "OK" if er_ok else "!!"
+            msg += f"ER:     {er_str:>5} {er_status} (min {MIN_EFFICIENCY_RATIO})\n"
+
+            # Volume multiplier
+            vol_ok = volume_mult is not None and volume_mult >= MIN_VOLUME_MULT
+            vol_str = f"{volume_mult:.1f}x" if volume_mult else "N/A"
+            vol_status = "OK" if vol_ok else "!!"
+            msg += f"Vol:    {vol_str:>5} {vol_status} (min {MIN_VOLUME_MULT}x)\n"
+
+            # R:R
+            rr_ok = signal.risk_reward >= MIN_RISK_REWARD
+            rr_status = "OK" if rr_ok else "!!"
+            msg += f"R:R:    {signal.risk_reward:>5.2f} {rr_status} (min {MIN_RISK_REWARD})\n"
+
+            # ATR
+            if atr:
+                msg += f"ATR:    {atr:>5.2f}</pre>"
+            else:
+                msg += "</pre>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
@@ -912,6 +1140,8 @@ class TradingTelegramBot:
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 quad portfolio status with full stats."""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         if not await self._check_rate_limit(update):
             return
@@ -1157,7 +1387,41 @@ class TradingTelegramBot:
 
         spy_regime = shared.get('regime', 'N/A')
         crypto_regime = shared.get('crypto_regime', spy_regime)
-        msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}"
+        msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}\n"
+
+        # System status indicators
+        stop_file = Path(__file__).parent / "STOP_TRADING"
+        is_paused = stop_file.exists()
+
+        # Check IB live trader status (check heartbeat file or process)
+        ib_heartbeat = Path(__file__).parent / "data" / "heartbeat_ib_live.json"
+        ib_running = False
+        if ib_heartbeat.exists():
+            try:
+                import json
+                hb_data = json.loads(ib_heartbeat.read_text(encoding='utf-8'))
+                last_hb = datetime.fromisoformat(hb_data.get('timestamp', '').replace('Z', '+00:00'))
+                if last_hb.tzinfo:
+                    last_hb = last_hb.replace(tzinfo=None)
+                age_secs = (datetime.now() - last_hb).total_seconds()
+                ib_running = age_secs < 120  # Consider running if heartbeat < 2 min old
+            except Exception:
+                pass
+
+        status_line = ""
+        if is_paused:
+            status_line += "⏸️ V3 PAUSED"
+        else:
+            status_line += "▶️ V3 running"
+
+        status_line += " | "
+
+        if ib_running:
+            status_line += "🟢 IB live"
+        else:
+            status_line += "⚫ IB off"
+
+        msg += f"\n{status_line}"
 
         return msg
 
@@ -1196,7 +1460,8 @@ class TradingTelegramBot:
             detector = self._get_regime_detector()
             if detector is None:
                 return "Regime detector not available"
-            regime, details = detector.detect_regime()
+            # H2 FIX: Use to_thread for blocking regime detector call
+            regime, details = await asyncio.to_thread(detector.detect_regime)
 
             msg = "<b>MARKET REGIME</b>\n\n"
             msg += f"Global (SPY): <b>{regime}</b>\n"
@@ -1210,9 +1475,13 @@ class TradingTelegramBot:
     async def _format_sectors_nav(self) -> str:
         """Format sector ranking for navigation callback."""
         try:
-            from src.regime.sector_ranking import get_sector_ranker
-            ranker = get_sector_ranker()
-            ranking = ranker.get_sector_ranking()
+            # H2 FIX: Use to_thread for blocking sector ranking
+            def _get_ranking():
+                from src.regime.sector_ranking import get_sector_ranker
+                ranker = get_sector_ranker()
+                return ranker.get_sector_ranking()
+
+            ranking = await asyncio.to_thread(_get_ranking)
 
             msg = "<b>SECTOR MOMENTUM</b>\n\n<pre>"
             msg += f"{'Rank':<5}{'Sector':<18}{'Score':>8}\n"
@@ -1231,10 +1500,14 @@ class TradingTelegramBot:
             return "Trade analytics not available"
 
         try:
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
-            )
-            return analytics.format_analytics_report()
+            # H3 FIX: Use to_thread for blocking TradeAnalytics
+            def _get_analytics():
+                analytics = TradeAnalytics(
+                    state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+                )
+                return analytics.format_analytics_report()
+
+            return await asyncio.to_thread(_get_analytics)
         except Exception as e:
             return f"Error: {str(e)[:50]}"
 
@@ -1625,6 +1898,8 @@ class TradingTelegramBot:
         """Show V3 positions for all portfolios."""
         if not self._has_message(update):
             return
+        if not self._is_authorized(update):
+            return
         if not await self._check_rate_limit(update):
             return
         try:
@@ -1752,25 +2027,20 @@ class TradingTelegramBot:
                 msg = f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
 
                 def format_pos_line(p: dict, category: str = '') -> str:
-                    # Compact format: SYMBOL D P&L % HRS STAT [STOP_RISK]
-                    sym = p['symbol'][:8].ljust(8)
+                    # Compact format: SYMBOL D QTY P&L % HRS @STOP
+                    sym = p['symbol'][:7].ljust(7)
                     dir_s = "L" if p['direction'] == 'LONG' else "S"
+                    qty_s = TradingTelegramBot._format_shares(p['shares']).ljust(6)
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
                     pct_s = f"{p['pnl_pct']:+.1f}%".rjust(6)
                     held_s = p['held'].rjust(3)
-                    # Status: SEC=secured, BE=breakeven, blank=exposed
-                    if category == 'secured':
-                        stat = "SEC"
-                    elif category == 'protected':
-                        stat = "BE "
+                    # P&L at stop: positive = secured profit, negative = at risk
+                    pnl_at_stop = p.get('pnl_at_stop')
+                    if pnl_at_stop is not None:
+                        stop_s = f"[{pnl_at_stop:+.0f}]"
                     else:
-                        stat = "   "
-                    # Stop risk: P&L if stop triggers (shows max loss/guaranteed profit)
-                    stop_risk = ""
-                    if p.get('pnl_at_stop') is not None:
-                        stop_val = p['pnl_at_stop']
-                        stop_risk = f"[${stop_val:+.0f}]"
-                    return f"{sym} {dir_s} {pnl_s} {pct_s} {held_s} {stat}{stop_risk}\n"
+                        stop_s = ""
+                    return f"{sym} {dir_s} {qty_s}{pnl_s} {pct_s} {held_s} {stop_s}\n"
 
                 # Single <pre> block with all positions sorted by category
                 msg += "<pre>"
@@ -1800,6 +2070,8 @@ class TradingTelegramBot:
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 trade history for all portfolios."""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         if not await self._check_rate_limit(update):
             return
@@ -1861,10 +2133,11 @@ class TradingTelegramBot:
                 for trade in trades[-max_trades:]:
                     pnl = trade.get('pnl', 0)
                     pnl_pct = trade.get('pnl_pct', 0)
+                    shares = trade.get('shares', 0)
                     direction = "L" if trade['direction'].lower() == 'long' else "S"
                     exit_reason = short_exit(trade.get('exit_reason', ''))
 
-                    # Format exit time
+                    # Format exit time (day + time)
                     exit_time = trade.get('exit_time', '')
                     time_str = ""
                     if exit_time:
@@ -1874,11 +2147,11 @@ class TradingTelegramBot:
                         except (ValueError, TypeError):
                             time_str = ""
 
-                    symbol = trade['symbol'].ljust(10)
-                    pnl_str = f"${pnl:+.0f}".rjust(5)
-                    pct_str = f"{pnl_pct:+.1f}%".rjust(6)
+                    symbol = trade['symbol'][:7].ljust(7)
+                    qty_s = TradingTelegramBot._format_shares(shares).ljust(6)
+                    pnl_str = f"${pnl:+.0f}".rjust(6)
 
-                    msg += f"{symbol} {direction} {pnl_str} {pct_str} {exit_reason:<6} {time_str}\n"
+                    msg += f"{symbol} {direction} {qty_s}{pnl_str} {exit_reason:<5} {time_str}\n"
                 msg += "</pre>"
                 return msg
 
@@ -1906,6 +2179,8 @@ class TradingTelegramBot:
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show V3 real-time scanned signals grouped by market (filters closed markets)."""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         if not await self._check_rate_limit(update):
             return
@@ -2115,11 +2390,29 @@ class TradingTelegramBot:
                 for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
                     market_signals = markets[market_key]
                     if market_signals:
+                        total_count = len(market_signals)
                         # Sort by abs(score) descending so strongest signals (long OR short) appear first
                         market_signals = sorted(market_signals, key=lambda x: abs(x.get('score', 0)), reverse=True)
-                        msg += f"<b>{market_headers[market_key]}</b>\n<pre>"
+
+                        # If >6 signals, filter to only show those with at least one flag
+                        MAX_SIGNALS_DISPLAY = 6
+                        if total_count > MAX_SIGNALS_DISPLAY:
+                            # Filter to signals with at least one portfolio flag
+                            flagged = [s for s in market_signals if any([
+                                s.get('agg_ok', False),
+                                s.get('con_ok', False),
+                                s.get('hybrid_ok', False),
+                                s.get('smart_ok', False),
+                                s.get('carver_ok', False)
+                            ])]
+                            # Use flagged signals if any, else show top signals
+                            display_signals = flagged[:MAX_SIGNALS_DISPLAY] if flagged else market_signals[:MAX_SIGNALS_DISPLAY]
+                        else:
+                            display_signals = market_signals
+
+                        msg += f"<b>{market_headers[market_key]} ({total_count})</b>\n<pre>"
                         msg += header
-                        for s in market_signals[:TG_MAX_SIGNALS_PER_MARKET]:
+                        for s in display_signals:
                             msg += format_signal_row(s)
                         msg += "</pre>\n"
 
@@ -2141,6 +2434,8 @@ class TradingTelegramBot:
         """Get current market regime (global + sectors)."""
         if not self._has_message(update):
             return
+        if not self._is_authorized(update):
+            return
         if not await self._check_rate_limit(update):
             return
         try:
@@ -2160,64 +2455,121 @@ class TradingTelegramBot:
                 await update.message.reply_text("Regime detector not initialized.")
                 return
 
-            # Global regime
-            global_state = detector.get_full_regime()
-            global_regime = global_state.trend_regime.value
-
-            msg = "<b>REGIME STATUS</b>\n\n"
-            msg += f"<b>Global (SPY):</b> {global_regime}    VIX: {global_state.vix_level:.1f}\n\n"
-
-            # Crypto (treated independently)
-            msg += "<b>Crypto:</b>\n<pre>"
-            try:
-                crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
-                msg += f"  {'BTC-USD':<16} {crypto_regime.value}\n"
-            except Exception as e:
-                logger.debug(f"Error getting crypto regime: {e}")
-                msg += f"  {'BTC-USD':<16} N/A\n"
-            msg += "</pre>\n"
-
-            # Sector proxies (separate from crypto)
+            # H2 FIX: Wrap all blocking regime calls in to_thread
+            # Extended sector proxies for better market coverage
             sector_proxies = [
                 ("SOXX", "Semiconductors"),
                 ("XLF", "Financials"),
                 ("GDX", "Gold Miners"),
                 ("XBI", "Biotech"),
+                ("XLE", "Energy"),
+                ("XLK", "Technology"),
             ]
 
-            msg += "<b>Sectors:</b>\n<pre>"
-            for proxy, name in sector_proxies:
+            def _get_all_regimes():
+                """Fetch all regime data in one blocking call."""
+                global_state = detector.get_full_regime()
+                global_regime = global_state.trend_regime.value
+                vix_level = global_state.vix_level
+
+                # Crypto regime
                 try:
-                    regime, _ = sector_detector.get_sector_regime(proxy)
-                    msg += f"  {name:<16} {regime.value}\n"
-                except Exception as e:
-                    logger.debug(f"Error getting regime for {name}: {e}")
-                    msg += f"  {name:<16} N/A\n"
+                    crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
+                    crypto_value = crypto_regime.value
+                except Exception:
+                    crypto_value = "N/A"
+
+                # Sector regimes
+                sector_results = []
+                for proxy, name in sector_proxies:
+                    try:
+                        regime, _ = sector_detector.get_sector_regime(proxy)
+                        sector_results.append((name, regime.value))
+                    except Exception:
+                        sector_results.append((name, "N/A"))
+
+                return global_regime, vix_level, crypto_value, sector_results
+
+            global_regime, vix_level, crypto_value, sector_results = await asyncio.to_thread(_get_all_regimes)
+
+            # VIX interpretation
+            if vix_level < 15:
+                vix_status = "COMPLACENT"
+                vix_advice = "Full size"
+            elif vix_level < 20:
+                vix_status = "MILD"
+                vix_advice = "Normal"
+            elif vix_level < 25:
+                vix_status = "ELEVATED"
+                vix_advice = "50% size"
+            elif vix_level < 30:
+                vix_status = "HIGH"
+                vix_advice = "25% size"
+            else:
+                vix_status = "PANIC"
+                vix_advice = "No entry"
+
+            # Regime trading implications
+            regime_implication = {
+                'BULL': ('LONG allowed', 'No shorts'),
+                'BEAR': ('SHORT allowed', 'No longs'),
+                'SIDEWAYS': ('Both allowed', '50% size'),
+            }
+            regime_base = global_regime.split('_')[0] if '_' in global_regime else global_regime
+            impl = regime_implication.get(regime_base, ('Check', 'Check'))
+
+            msg = "<b>MARKET REGIME</b>\n\n"
+
+            # Global section with more detail
+            msg += "<b>GLOBAL (SPY)</b>\n"
+            msg += f"<pre>Regime:   {global_regime}\n"
+            msg += f"VIX:      {vix_level:.1f} ({vix_status})\n"
+            msg += f"Position: {vix_advice}\n"
+            msg += f"Trading:  {impl[0]}</pre>\n\n"
+
+            # Crypto section
+            msg += "<b>CRYPTO (BTC)</b>\n"
+            crypto_base = crypto_value.split('_')[0] if '_' in crypto_value else crypto_value
+            crypto_impl = regime_implication.get(crypto_base, ('Check', 'Check'))
+            msg += f"<pre>Regime:   {crypto_value}\n"
+            msg += f"Trading:  {crypto_impl[0]}</pre>\n\n"
+
+            # Sectors as compact table (regime)
+            msg += "<b>SECTORS REGIME</b>\n<pre>"
+            for name, regime_value in sector_results:
+                regime_short = regime_value[:4].upper() if regime_value != 'N/A' else 'N/A '
+                indicator = "+" if 'BULL' in regime_value else "-" if 'BEAR' in regime_value else "~"
+                msg += f"{name:<13} {regime_short} {indicator}\n"
             msg += "</pre>\n"
 
-            msg += "<i>AGG: sin filtro | CON/HYBRID/SMART/CARVER: usan régimen</i>"
+            # Sector momentum ranking (merged from /sectors)
+            try:
+                def _get_sector_ranking():
+                    from src.regime.sector_ranking import get_sector_ranker
+                    ranker = get_sector_ranker()
+                    return ranker.get_sector_ranking()
+
+                ranking = await asyncio.to_thread(_get_sector_ranking)
+                msg += "<b>SECTOR MOMENTUM</b>\n<pre>"
+                for i, (sector, score) in enumerate(ranking[:8], 1):
+                    trend = "↑" if score > 1 else ("↓" if score < -1 else "→")
+                    msg += f"{i}. {sector:<14}{score:>+5.1f}%{trend}\n"
+                msg += "</pre>\n"
+            except Exception:
+                pass  # Skip momentum if unavailable
+
+            msg += "<code>CON/HYB/SMART/CARVER: sector filter</code>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
             await update.message.reply_text(self._format_error("obtener regimen"))
 
-    async def cmd_sectors(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show sector momentum ranking."""
-        if not self._has_message(update):
-            return
-        if not await self._check_rate_limit(update):
-            return
-        try:
-            msg = await self._format_sectors_nav()
-            await update.message.reply_text(msg, parse_mode='HTML')
-        except Exception as e:
-            logger.exception(f"Error in cmd_sectors: {e}")
-            await update.message.reply_text(self._format_error("obtener sectores"))
-
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show market calendar with clear table of all markets."""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         try:
             # B3 FIX: Use singleton instead of creating new instance
@@ -2501,68 +2853,202 @@ class TradingTelegramBot:
             await update.message.reply_text(self._format_error("obtener calendario"))
 
     async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show trade analytics: /analytics (E1)"""
+        """Show trade analytics with per-portfolio breakdown: /analytics (E1)"""
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         if not await self._check_rate_limit(update):
             return
         try:
-            if not ANALYTICS_AVAILABLE:
-                await update.message.reply_text(
-                    "Trade analytics not available. Check import errors in logs."
-                )
+            # Load V3 state directly for per-portfolio analytics
+            state = await self._get_cached_state()
+            if state is None:
+                await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
-            )
-            msg = analytics.format_analytics_report()
+            portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']
+            pf_names = {'aggressive': 'AGG', 'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMART', 'carver': 'CARVER'}
+
+            def calc_portfolio_stats(pdata: dict) -> dict:
+                """Calculate detailed stats for a portfolio."""
+                trades = pdata.get('trades_history', [])
+                positions = pdata.get('position_details', [])
+
+                if not trades:
+                    return {
+                        'total': 0, 'wins': 0, 'losses': 0, 'win_rate': 0,
+                        'total_pnl': 0, 'avg_win': 0, 'avg_loss': 0,
+                        'best': 0, 'worst': 0, 'profit_factor': 0,
+                        'avg_hold_hrs': 0, 'open_pos': len(positions),
+                        'longs': 0, 'shorts': 0, 'long_pnl': 0, 'short_pnl': 0,
+                        'symbols': {}, 'best_trade': None, 'worst_trade': None
+                    }
+
+                wins = [t for t in trades if t.get('pnl', 0) > 0]
+                losses = [t for t in trades if t.get('pnl', 0) <= 0]
+                total_pnl = sum(t.get('pnl', 0) for t in trades)
+
+                gross_wins = sum(t.get('pnl', 0) for t in wins)
+                gross_losses = abs(sum(t.get('pnl', 0) for t in losses))
+
+                # Long/Short breakdown
+                long_trades = [t for t in trades if t.get('direction', '').lower() == 'long']
+                short_trades = [t for t in trades if t.get('direction', '').lower() == 'short']
+                long_pnl = sum(t.get('pnl', 0) for t in long_trades)
+                short_pnl = sum(t.get('pnl', 0) for t in short_trades)
+
+                # Symbol breakdown
+                symbols = {}
+                for t in trades:
+                    sym = t.get('symbol', 'UNK')
+                    if sym not in symbols:
+                        symbols[sym] = {'count': 0, 'pnl': 0}
+                    symbols[sym]['count'] += 1
+                    symbols[sym]['pnl'] += t.get('pnl', 0)
+
+                # Best/Worst trades
+                best_trade = max(trades, key=lambda x: x.get('pnl', 0))
+                worst_trade = min(trades, key=lambda x: x.get('pnl', 0))
+
+                # Calculate average hold time
+                hold_times = []
+                for t in trades:
+                    entry_time = t.get('entry_time')
+                    exit_time = t.get('exit_time')
+                    if entry_time and exit_time:
+                        try:
+                            entry = datetime.fromisoformat(entry_time.replace('Z', '+00:00'))
+                            exit = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
+                            hours = (exit - entry).total_seconds() / 3600
+                            hold_times.append(hours)
+                        except (ValueError, TypeError):
+                            pass
+
+                return {
+                    'total': len(trades),
+                    'wins': len(wins),
+                    'losses': len(losses),
+                    'win_rate': (len(wins) / len(trades) * 100) if trades else 0,
+                    'total_pnl': total_pnl,
+                    'avg_win': (gross_wins / len(wins)) if wins else 0,
+                    'avg_loss': (gross_losses / len(losses)) if losses else 0,
+                    'best': max((t.get('pnl', 0) for t in trades), default=0),
+                    'worst': min((t.get('pnl', 0) for t in trades), default=0),
+                    'profit_factor': (gross_wins / gross_losses) if gross_losses > 0 else 0,
+                    'avg_hold_hrs': (sum(hold_times) / len(hold_times)) if hold_times else 0,
+                    'open_pos': len(positions),
+                    'longs': len(long_trades),
+                    'shorts': len(short_trades),
+                    'long_pnl': long_pnl,
+                    'short_pnl': short_pnl,
+                    'symbols': symbols,
+                    'best_trade': best_trade,
+                    'worst_trade': worst_trade
+                }
+
+            msg = "<b>ANALYTICS</b>\n\n"
+
+            # Summary table
+            msg += "<pre>"
+            msg += "Port   T  W/L  WR%   P&L   PF\n"
+            msg += "------ -- ---- ---- ------ ---\n"
+
+            all_stats = {}
+            for pf in portfolios:
+                pdata = state.get(pf, {})
+                stats = calc_portfolio_stats(pdata)
+                all_stats[pf] = stats
+
+                name = pf_names[pf].ljust(6)
+                trades_str = f"{stats['total']:>2}"
+                wl = f"{stats['wins']}/{stats['losses']}"[:4].rjust(4)
+                wr = f"{stats['win_rate']:.0f}%".rjust(4)
+                pnl = f"${stats['total_pnl']:+,.0f}"[:6].rjust(6)
+                pf_val = f"{stats['profit_factor']:.1f}" if stats['profit_factor'] > 0 else "-"
+                pf_str = pf_val[:3].rjust(3)
+
+                msg += f"{name} {trades_str} {wl} {wr} {pnl} {pf_str}\n"
+            msg += "</pre>\n"
+
+            # Per-portfolio detailed stats
+            for pf in portfolios:
+                stats = all_stats[pf]
+                if stats['total'] == 0:
+                    continue
+
+                msg += f"<b>{pf_names[pf]}</b>\n<pre>"
+                # Direction breakdown
+                msg += f"Long:  {stats['longs']:>2}T ${stats['long_pnl']:>+6,.0f}\n"
+                msg += f"Short: {stats['shorts']:>2}T ${stats['short_pnl']:>+6,.0f}\n"
+
+                # Top symbols (by count)
+                top_syms = sorted(stats['symbols'].items(), key=lambda x: x[1]['count'], reverse=True)[:3]
+                if top_syms:
+                    sym_str = " ".join([f"{s[0][:5]}({s[1]['count']})" for s in top_syms])
+                    msg += f"Top:   {sym_str}\n"
+
+                # Best/Worst trade
+                if stats['best_trade']:
+                    bt = stats['best_trade']
+                    msg += f"Best:  {bt['symbol'][:6]} ${bt.get('pnl', 0):+.0f}\n"
+                if stats['worst_trade'] and stats['worst_trade'].get('pnl', 0) < 0:
+                    wt = stats['worst_trade']
+                    msg += f"Worst: {wt['symbol'][:6]} ${wt.get('pnl', 0):+.0f}\n"
+                msg += "</pre>\n"
+
+            # Totals
+            total_trades = sum(s['total'] for s in all_stats.values())
+            total_wins = sum(s['wins'] for s in all_stats.values())
+            total_pnl = sum(s['total_pnl'] for s in all_stats.values())
+            total_wr = (total_wins / total_trades * 100) if total_trades > 0 else 0
+            total_longs = sum(s['longs'] for s in all_stats.values())
+            total_shorts = sum(s['shorts'] for s in all_stats.values())
+
+            msg += f"<b>TOTAL</b>: {total_trades}T | {total_wins}W | {total_wr:.0f}% | ${total_pnl:+,.0f}\n"
+            msg += f"<code>{total_longs}L / {total_shorts}S</code>"
+
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text(self._format_error("obtener analytics"))
 
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Manual close position: /close SYMBOL [PORTFOLIO]
+        """Manual close position: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO
 
         Examples:
             /close AAPL           - Close AAPL from all portfolios
             /close AAPL AGG       - Close AAPL from AGGRESSIVE only
-            /close AAPL CON       - Close AAPL from CONSERVATIVE only
+            /close ALL AGG        - Close ALL positions from AGGRESSIVE
         """
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         # Debug: confirm handler is called
         msg_text = update.message.text if update.message else "N/A"
         logger.info(f"cmd_close handler called with message: '{msg_text}'")
         try:
             # Parse args manually (MessageHandler doesn't provide context.args)
-            # Format: /close SYMBOL [PORTFOLIO]
+            # Format: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO
             parts = msg_text.split() if msg_text else []
             args = parts[1:] if len(parts) > 1 else []  # Skip the /close command itself
             logger.info(f"cmd_close parsed args: {args}")
             if not args:
                 await update.message.reply_text(
                     "<b>Usage:</b>\n"
-                    "<code>/close SYMBOL [PORTFOLIO]</code>\n\n"
+                    "<code>/close SYMBOL [PORTFOLIO]</code>\n"
+                    "<code>/close ALL PORTFOLIO</code>\n\n"
                     "<b>Examples:</b>\n"
                     "<code>/close AAPL</code> - Close from all\n"
                     "<code>/close AAPL AGG</code> - Close from AGGRESSIVE\n"
-                    "<code>/close AAPL CON</code> - CONSERVATIVE\n"
-                    "<code>/close AAPL HYBRID</code> - HYBRID\n"
-                    "<code>/close AAPL SMART</code> - SMART\n"
-                    "<code>/close AAPL CARVER</code> - CARVER",
+                    "<code>/close ALL AGG</code> - Close ALL from AGGRESSIVE\n"
+                    "<code>/close ALL CON</code> - Close ALL from CONSERVATIVE",
                     parse_mode='HTML'
                 )
                 return
 
             symbol = args[0].upper()
-
-            # Validate symbol (1-15 chars, alphanumeric with . - allowed)
-            if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in '.-' for c in symbol):
-                await update.message.reply_text("Invalid symbol format.")
-                return
-
             portfolio_filter = args[1].upper() if len(args) > 1 else None
 
             # Map abbreviations
@@ -2573,6 +3059,107 @@ class TradingTelegramBot:
                 'SMART': 'smart',
                 'CARVER': 'carver', 'V': 'carver',
             }
+
+            # Handle /close ALL PORTFOLIO
+            if symbol == 'ALL':
+                if not portfolio_filter:
+                    await update.message.reply_text(
+                        "<b>Error:</b> Portfolio required for /close ALL\n"
+                        "<code>/close ALL AGG</code> - Close all from AGGRESSIVE",
+                        parse_mode='HTML'
+                    )
+                    return
+
+                target_portfolio = portfolio_map.get(portfolio_filter)
+                if not target_portfolio:
+                    await update.message.reply_text(f"Unknown portfolio: {portfolio_filter}")
+                    return
+
+                # Load state and get all positions from that portfolio
+                state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+                if not state_file.exists():
+                    await update.message.reply_text("No state file found.")
+                    return
+
+                state = await asyncio.wait_for(
+                    asyncio.to_thread(lambda: json.loads(state_file.read_text(encoding='utf-8'))),
+                    timeout=self.FILE_TIMEOUT_SECONDS
+                )
+
+                pdata = state.get(target_portfolio, {})
+                positions = pdata.get('position_details', [])
+
+                if not positions:
+                    await update.message.reply_text(f"No positions in {portfolio_filter}")
+                    return
+
+                # Create close requests for all positions
+                closed = []
+                for pos in positions:
+                    closed.append({
+                        'portfolio': target_portfolio.upper(),
+                        'symbol': pos.get('symbol'),
+                        'direction': pos.get('direction', 'long'),
+                        'shares': pos.get('shares', 0),
+                        'entry_price': pos.get('entry_price', 0),
+                    })
+
+                # Write close requests
+                close_request_file = Path(__file__).parent / "data" / "close_requests.json"
+
+                def write_bulk_close_requests():
+                    requests = []
+                    if FILE_LOCK_AVAILABLE:
+                        lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)
+                        with lock:
+                            if close_request_file.exists():
+                                try:
+                                    requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                                except json.JSONDecodeError:
+                                    requests = []
+
+                            for c in closed:
+                                requests.append({
+                                    'symbol': c['symbol'],
+                                    'portfolio': c['portfolio'].lower(),
+                                    'requested_at': datetime.now().isoformat(),
+                                    'reason': 'MANUAL_TELEGRAM_ALL',
+                                })
+
+                            close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                    else:
+                        if close_request_file.exists():
+                            try:
+                                requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                            except json.JSONDecodeError:
+                                requests = []
+
+                        for c in closed:
+                            requests.append({
+                                'symbol': c['symbol'],
+                                'portfolio': c['portfolio'].lower(),
+                                'requested_at': datetime.now().isoformat(),
+                                'reason': 'MANUAL_TELEGRAM_ALL',
+                            })
+
+                        close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+
+                await asyncio.to_thread(write_bulk_close_requests)
+
+                msg = f"<b>CLOSE ALL {portfolio_filter}</b>\n\n"
+                msg += f"Queued {len(closed)} positions for close:\n<pre>"
+                for c in closed:
+                    msg += f"  {c['symbol'][:10]:<10} {c['direction'][:5]}\n"
+                msg += "</pre>\n<i>Will be processed in next scan cycle.</i>"
+
+                await update.message.reply_text(msg, parse_mode='HTML')
+                return
+
+            # Original single-symbol close logic
+            # Validate symbol (1-15 chars, alphanumeric with . - allowed)
+            if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in '.-' for c in symbol):
+                await update.message.reply_text("Invalid symbol format.")
+                return
 
             # Load state (async-safe with try/except)
             state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
@@ -2695,6 +3282,8 @@ class TradingTelegramBot:
         """
         if not self._has_message(update):
             return
+        if not self._is_authorized(update):
+            return
         try:
             stop_file = Path(__file__).parent / "STOP_TRADING"
             stop_file.write_text(
@@ -2721,6 +3310,8 @@ class TradingTelegramBot:
         Removes STOP_TRADING file to allow new entries.
         """
         if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
             return
         try:
             stop_file = Path(__file__).parent / "STOP_TRADING"
@@ -2775,10 +3366,14 @@ class TradingTelegramBot:
             if not ANALYTICS_AVAILABLE:
                 return
 
-            analytics = TradeAnalytics(
-                state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
-            )
-            drawdown_status = analytics.get_drawdown_status()
+            # H3 FIX: Use to_thread for blocking TradeAnalytics
+            def _get_drawdown():
+                analytics = TradeAnalytics(
+                    state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+                )
+                return analytics.get_drawdown_status()
+
+            drawdown_status = await asyncio.to_thread(_get_drawdown)
 
             # Get thresholds from config (default [2, 5, 10])
             thresholds = _cfg.telegram.drawdown_alert_thresholds if _cfg else [2, 5, 10]
@@ -2929,7 +3524,8 @@ class TradingTelegramBot:
             # Update heartbeat first - proves the job scheduler is alive
             self._update_heartbeat()
 
-            pending = get_pending_notifications()
+            # H8 FIX: Use to_thread for blocking file I/O
+            pending = await asyncio.to_thread(get_pending_notifications)
             if not pending:
                 return
 
@@ -2952,7 +3548,8 @@ class TradingTelegramBot:
         """
         try:
             state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-            summary = get_daily_summary_data(state_file)
+            # H9 FIX: Use to_thread for blocking file I/O
+            summary = await asyncio.to_thread(get_daily_summary_data, state_file)
 
             if not summary:
                 logger.warning("Could not get daily summary data")

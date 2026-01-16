@@ -22,16 +22,17 @@ python paper_trader_ib_live.py --dry-run       # Log actions without executing o
 
 # TELEGRAM BOT
 python telegram_daemon.py                      # Start Telegram bot
-# Commands: /status, /positions, /trades, /signals, /regime, /sectors, /analytics, /help
+# Commands: /status, /positions, /trades, /signals, /regime, /analytics, /calendar, /help
 
 # DAEMON MANAGEMENT
 python daemon_watchdog.py                      # Auto-restart crashed daemons (monitoring loop)
 python daemon_watchdog.py --status             # Check daemon status
 python daemon_watchdog.py --start <name>       # Start daemon (paper_trader_v3, paper_trader_ib_live, telegram_daemon)
 python daemon_watchdog.py --stop <name>        # Stop specific daemon
-python daemon_watchdog.py --stop-all           # Stop all daemons
+python daemon_watchdog.py --stop-all           # Stop all daemons (aggressive, kills zombies)
 python daemon_watchdog.py --restart <name>     # Restart specific daemon
 python daemon_watchdog.py --restart-all        # Restart all daemons (preferred after code changes)
+python daemon_watchdog.py --kill-zombies       # Kill ALL zombie trading processes (use after battery loss)
 
 # ANALYSIS & VALIDATION
 python validation/walk_forward_validate.py AAPL        # Validate single symbol
@@ -178,6 +179,49 @@ trailing_stop:
     tier1_multiplier: 1.0   # 1.0x ATR
     tier2_profit_pct: 3.0   # At +3%, use tier2
     tier2_multiplier: 0.75  # 0.75x ATR
+```
+
+### Signal-Aware Trailing Stops (HYBRID, SMART, CARVER)
+
+Instead of immediately exiting when a trailing stop is hit, these portfolios **re-evaluate the signal**:
+
+```
+Trailing stop hit → Is signal still favorable?
+                    ├─ YES → Reset trailing stop, continue holding
+                    └─ NO → Exit as normal
+```
+
+**Why?** Prevents premature exits during temporary pullbacks in strong trends.
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `max_resets_per_position` | 2 | Max times trailing can reset (prevents infinite loops) |
+| `cooldown_minutes` | 30 | Minimum time between resets |
+| `min_score_for_reset` | 20 | Minimum signal score to allow reset |
+
+**Reset criteria:**
+- Signal direction matches position (bullish for long, bearish for short)
+- Signal score ≥ 20 (moderately strong)
+- Signal quality ≥ FAIR
+- Resets < 2 for this position
+- Last reset was > 30 minutes ago
+
+**NOT applied to:** AGGRESSIVE, CONSERVATIVE (they use pure price-based exits)
+
+Config in `config.yaml`:
+```yaml
+signal_aware_trailing:
+  enabled: true
+  portfolios: [hybrid, smart, carver]
+  max_resets_per_position: 2
+  cooldown_minutes: 30
+  min_score_for_reset: 20
+```
+
+**Monitoring:**
+```bash
+# View trailing resets
+grep '"type":"TRAILING_RESET"' data/v3_decisions.jsonl
 ```
 
 ### Commission Structure (Realistic)
@@ -349,16 +393,17 @@ python backtests/backtest_parametric.py --all      # Run all tests
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 5 portfolio comparison (AGG vs CON vs HYBRID vs SMART vs CARVER) with positions |
-| `/positions` | Open positions for all 5 portfolios |
-| `/trades` | Trade history for all 5 portfolios |
-| `/signals` | Real-time signals with acceptance flags (A/C/H/S/K or -) |
-| `/regime` | Current market regime (SPY + BTC) |
-| `/sectors` | Sector momentum ranking (D1) |
-| `/analytics` | Trade analytics and performance stats (E1-E3) |
+| `/status` | 5 portfolio comparison with V3 paused/IB status indicators |
+| `/positions` | Open positions with P&L at stop `[+12]` or `[-15]` |
+| `/trades` | Trade history with qty and exit time (HH:MM) |
+| `/signals` | Real-time signals with count per market, filters to flagged if >6 |
+| `/regime` | Market regime (SPY + BTC) + VIX level + SECTOR MOMENTUM ranking |
+| `/analytics` | Per-portfolio stats: Long/Short P&L, top symbols, best/worst trades |
+| `/analyze SYM` | Full symbol analysis with market, name, portfolio positions |
 | `/calendar` | Market hours & events for CON (Munich timezone) |
-| `/help` | Show available commands |
-| `/start` | Initialize bot |
+| `/close SYM` | Close position (or `/close ALL AGG` to close entire portfolio) |
+| `/pause` `/resume` | Kill switch - pause/resume trading |
+| `/help` | Show commands (`/help full` for detailed explanations) |
 
 ### Signal Flags in `/signals`
 - `A` = Suitable for AGGRESSIVE
@@ -823,6 +868,13 @@ print(f'Sources: {f.sources_available}')
 ## Recent Updates
 
 See `docs/CHANGELOG.md` for full history.
+
+**2026-01-16:**
+- **Signal-Aware Trailing Stops** - HYBRID/SMART/CARVER re-evaluate signal before exit; reset stop if signal still valid
+- **Zombie Process Cleanup** - New `--kill-zombies` command for watchdog
+- **Reset Fix** - `--reset` now uses `--stop-all` to prevent race conditions
+- **Improved `--restart-all`** - 3-pass kill with verification before starting new daemons
+- **Battery Loss Recovery** - Watchdog aggressively kills zombie processes after unexpected shutdown
 
 **2026-01-15:**
 - **IB Live Code Review** - 19 fixes applied (5 CRITICAL, 7 HIGH). Report: `docs/ib_live_code_review_complete.md`

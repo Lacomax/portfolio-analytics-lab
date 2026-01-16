@@ -367,6 +367,7 @@ class Config:
             "indicators", "regime", "telegram", "daemon",  # Core sections
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
+            "signal_aware_trailing",  # Signal-aware trailing stop config
             # Advanced modules configuration
             "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",
