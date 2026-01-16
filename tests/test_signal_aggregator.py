@@ -14,7 +14,7 @@ from src.signals.aggregator import (
     AggregatedSignal,
     StrategyPerformance,
     AggregationMethod,
-    SignalType
+    SignalLevel,  # Note: renamed from SignalType
 )
 
 

@@ -145,11 +145,14 @@ class TestBacktestConfig:
     """Tests for BacktestConfig"""
 
     def test_default_config(self):
-        """Default config values"""
+        """Default config values.
+
+        FIX: Updated to match config.yaml defaults (10000 capital, 20% position size, 5 positions)
+        """
         config = BacktestConfig()
 
-        assert config.initial_capital == 100000.0
-        assert config.position_size_pct == 0.10
+        assert config.initial_capital == 10000.0   # Updated from 100000
+        assert config.position_size_pct == 0.20    # Updated from 0.10
         assert config.stop_loss_pct == 0.08
         assert config.take_profit_pct == 0.15
         assert config.allow_shorting is True
@@ -180,17 +183,23 @@ class TestBacktestEngineBasics:
         return generate_test_data(100)
 
     def test_engine_initialization(self, engine):
-        """Engine initializes with default config"""
-        assert engine.config.initial_capital == 100000.0
+        """Engine initializes with default config.
+
+        FIX: Updated to match config.yaml default (10000)
+        """
+        assert engine.config.initial_capital == 10000.0  # Updated from 100000
         assert len(engine.trades) == 0
         assert len(engine.positions) == 0
 
     def test_run_with_momentum_strategy(self, engine, data):
-        """Run backtest with momentum strategy"""
+        """Run backtest with momentum strategy.
+
+        FIX: Updated to match config.yaml default (10000)
+        """
         result = engine.run(data, simple_momentum_strategy)
 
         assert isinstance(result, BacktestResult)
-        assert result.initial_capital == 100000.0
+        assert result.initial_capital == 10000.0  # Updated from 100000
         assert result.num_trades >= 0
 
     def test_run_with_no_signals(self, engine, data):

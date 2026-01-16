@@ -238,11 +238,14 @@ class TestBacktestConfig:
     """Tests for BacktestConfig dataclass."""
 
     def test_default_config(self):
-        """Test default configuration values."""
+        """Test default configuration values.
+
+        FIX: Updated to match config.yaml defaults (10000 capital, 20% position size, 5 positions)
+        """
         config = BacktestConfig()
-        assert config.initial_capital == 100000.0
-        assert config.position_size_pct == 0.10
-        assert config.max_positions == 3
+        assert config.initial_capital == 10000.0  # Updated from 100000
+        assert config.position_size_pct == 0.20   # Updated from 0.10
+        assert config.max_positions == 5          # Updated from 3
         assert config.stop_loss_pct == 0.08
         assert config.take_profit_pct == 0.15
         assert config.allow_shorting is True
@@ -345,9 +348,12 @@ class TestBacktestEngine:
     """Tests for BacktestEngine class."""
 
     def test_creation_default_config(self):
-        """Test engine creation with default config."""
+        """Test engine creation with default config.
+
+        FIX: Updated to match config.yaml default (10000)
+        """
         engine = BacktestEngine()
-        assert engine.config.initial_capital == 100000.0
+        assert engine.config.initial_capital == 10000.0  # Updated from 100000
 
     def test_creation_custom_config(self, sample_config):
         """Test engine creation with custom config."""

@@ -294,7 +294,8 @@ class PositionManager:
         # Use config default if actual portfolio value not available
         from src.config import get_config
         config = get_config()
-        portfolio_value = config.defaults.initial_capital if config.defaults.initial_capital > 0 else 10000
+        # FIX: Use config.default_initial_capital property
+        portfolio_value = config.default_initial_capital if config.default_initial_capital > 0 else 10000
 
         daily_loss_pct = abs(self.daily_pnl) / portfolio_value if self.daily_pnl < 0 and portfolio_value > 0 else 0
 

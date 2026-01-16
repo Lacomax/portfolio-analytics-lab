@@ -510,16 +510,19 @@ class TestExitReasons:
 
 
 class TestDailyLossLimit:
-    """Tests for daily loss limit circuit breaker"""
+    """Tests for daily loss limit circuit breaker.
+
+    FIX: Updated for new config default (10000 capital, 5% daily loss limit)
+    """
 
     def test_daily_loss_limit_not_hit(self):
         manager = PositionManager()
-        manager.daily_pnl = -1000.0  # -1% of 100k default
+        manager.daily_pnl = -100.0  # -1% of 10k default (below 5% limit)
         assert not manager._check_daily_loss_limit()
 
     def test_daily_loss_limit_hit(self):
         manager = PositionManager()
-        manager.daily_pnl = -5000.0  # -5% of 100k default
+        manager.daily_pnl = -600.0  # -6% of 10k default (above 5% limit)
         assert manager._check_daily_loss_limit()
         assert manager.daily_loss_limit_hit
 
