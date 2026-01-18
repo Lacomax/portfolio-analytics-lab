@@ -128,6 +128,14 @@ _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
 MIN_EFFICIENCY_RATIO = _cfg.min_efficiency_ratio  # Perry Kaufman ER - skip choppy markets
 
+# Crypto-specific filter overrides (relaxed for 24/7 market dynamics)
+_crypto_filters = _cfg._raw.get('crypto', {}).get('filters', {})
+CRYPTO_MIN_RR = _crypto_filters.get('min_rr_ratio', 0.8)
+CRYPTO_MOMENTUM_BARS = _crypto_filters.get('momentum_bars', 1)
+CRYPTO_VOLUME_MULTIPLIER = _crypto_filters.get('volume_multiplier', 0.8)
+CRYPTO_USE_REGIME_FILTER = _crypto_filters.get('use_regime_filter', False)
+CRYPTO_MIN_EFFICIENCY_RATIO = _crypto_filters.get('min_efficiency_ratio', 0.10)
+
 # SMART portfolio settings (A1-A5) - defaults match config.yaml
 _smart_cfg = _cfg._raw.get('smart', {})
 SMART_PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 2.5)
@@ -1134,15 +1142,17 @@ class PaperTraderV3:
                 # Calculate momentum and volume metrics for display
                 momentum_ok = None  # None = no data
                 volume_mult = None
+                is_crypto_symbol = self._is_crypto(symbol)  # Check early for filter selection
+                momentum_bars = CRYPTO_MOMENTUM_BARS if is_crypto_symbol else SMART_MOMENTUM_BARS
                 try:
                     # PERF FIX #5: Use cached DataFrame from signal instead of re-fetching
                     df = s.get('_df')
                     if df is None:
                         timeframe = self._get_timeframe(symbol)
                         df = self._data_fetcher.fetch(symbol, interval=timeframe, period='5d')
-                    if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
-                        # A2: Momentum - N consecutive bars in direction
-                        closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+                    if df is not None and len(df) >= momentum_bars + 1:
+                        # A2: Momentum - N consecutive bars in direction (1 for crypto, 2 for stocks)
+                        closes = df['close'].iloc[-(momentum_bars + 1):].values
                         is_long = direction in ['LONG', 'STRONG_LONG']
                         if is_long:
                             momentum_ok = all(closes[i] > closes[i-1] for i in range(1, len(closes)))
@@ -1167,7 +1177,8 @@ class PaperTraderV3:
                 efficiency_ratio = float(s.get('efficiency_ratio', 0))
 
                 # REG: Check if direction matches regime
-                is_crypto = self._is_crypto(symbol)
+                # is_crypto_symbol already calculated above for momentum/volume filters
+                is_crypto = is_crypto_symbol  # Reuse for consistency
                 regime = self.crypto_regime if is_crypto else self.current_regime
                 is_long = direction in ['LONG', 'STRONG_LONG']
                 is_short = direction in ['SHORT', 'STRONG_SHORT']
@@ -1175,18 +1186,28 @@ class PaperTraderV3:
                 # Regime match logic
                 if direction == 'NEUTRAL':
                     regime_ok = False  # Neutral signals shouldn't trade
+                elif is_crypto and not CRYPTO_USE_REGIME_FILTER:
+                    regime_ok = True  # Crypto: regime filter disabled (decoupled from SPY)
                 elif is_long:
                     regime_ok = regime in ['BULL', 'SIDEWAYS']  # LONG OK in BULL/SIDEWAYS
                 else:  # SHORT
                     regime_ok = regime in ['BEAR', 'SIDEWAYS']  # SHORT OK in BEAR/SIDEWAYS
 
-                # Common filters for all portfolios
-                rr_ok = risk_reward >= MIN_RISK_REWARD
-                er_ok = efficiency_ratio >= MIN_EFFICIENCY_RATIO
+                # Common filters - use crypto-specific values for crypto symbols
+                if is_crypto:
+                    rr_ok = risk_reward >= CRYPTO_MIN_RR
+                    er_ok = efficiency_ratio >= CRYPTO_MIN_EFFICIENCY_RATIO
+                else:
+                    rr_ok = risk_reward >= MIN_RISK_REWARD
+                    er_ok = efficiency_ratio >= MIN_EFFICIENCY_RATIO
 
                 # Check entry criteria with ALL filters (explicit bool() to avoid numpy bool issues)
                 # SMART filters (calculated first, needed for HYBRID crypto)
-                vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
+                # Use crypto-specific thresholds for crypto symbols
+                if is_crypto:
+                    vol_ok = volume_mult is None or volume_mult >= CRYPTO_VOLUME_MULTIPLIER
+                else:
+                    vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
                 mom_ok = momentum_ok is True  # Must be explicitly True
 
                 # AGG: EXCELLENT only + score > 35 + common filters
@@ -1850,15 +1871,18 @@ class PaperTraderV3:
         if should_close_eod:
             return False, f"EOD: {eod_reason}"
 
-        # Risk:Reward filter (Carver: minimum 1.5:1 for momentum trades)
+        # Risk:Reward filter - use relaxed thresholds for crypto
         risk_reward = signal.get('risk_reward', 0)
-        if risk_reward > 0 and risk_reward < MIN_RISK_REWARD:
-            return False, f"Poor R:R ({risk_reward:.2f} < {MIN_RISK_REWARD})"
+        is_crypto = self._is_crypto(symbol)
+        min_rr = CRYPTO_MIN_RR if is_crypto else MIN_RISK_REWARD
+        if risk_reward > 0 and risk_reward < min_rr:
+            return False, f"Poor R:R ({risk_reward:.2f} < {min_rr})"
 
-        # Efficiency Ratio filter (Perry Kaufman: skip choppy markets)
+        # Efficiency Ratio filter (Perry Kaufman: skip choppy markets) - relaxed for crypto
         efficiency_ratio = signal.get('efficiency_ratio', 0.5)
-        if efficiency_ratio < MIN_EFFICIENCY_RATIO:
-            return False, f"Choppy market (ER={efficiency_ratio:.2f} < {MIN_EFFICIENCY_RATIO})"
+        min_er = CRYPTO_MIN_EFFICIENCY_RATIO if is_crypto else MIN_EFFICIENCY_RATIO
+        if efficiency_ratio < min_er:
+            return False, f"Choppy market (ER={efficiency_ratio:.2f} < {min_er})"
 
         # Already have position
         if symbol in portfolio.positions:
@@ -2018,9 +2042,9 @@ class PaperTraderV3:
             if not can_trade:
                 return False, f"HYBRID: Sector: {sector_reason}"
 
-            # A2: Momentum confirmation - need DataFrame
-            if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
-                closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+            # A2: Momentum confirmation - use CRYPTO_MOMENTUM_BARS for crypto (relaxed: 1 bar vs 2)
+            if df is not None and len(df) >= CRYPTO_MOMENTUM_BARS + 1:
+                closes = df['close'].iloc[-(CRYPTO_MOMENTUM_BARS + 1):].values
 
                 if direction == 'long':
                     momentum_ok = all(closes[i] > closes[i-1] for i in range(1, len(closes)))
@@ -2028,16 +2052,16 @@ class PaperTraderV3:
                     momentum_ok = all(closes[i] < closes[i-1] for i in range(1, len(closes)))
 
                 if not momentum_ok:
-                    return False, f"HYBRID: No {SMART_MOMENTUM_BARS}-bar momentum (crypto)"
+                    return False, f"HYBRID: No {CRYPTO_MOMENTUM_BARS}-bar momentum (crypto)"
 
-            # A3: Volume filter - need DataFrame
+            # A3: Volume filter - use CRYPTO_VOLUME_MULTIPLIER for crypto (relaxed: 0.8x vs 1.3x)
             if df is not None and len(df) >= 21:
                 avg_volume = df['volume'].iloc[-VOLUME_AVG_BARS:-1].mean()
                 current_volume = df['volume'].iloc[-1]
                 volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
 
-                if volume_ratio < SMART_VOLUME_MULTIPLIER:
-                    return False, f"HYBRID: Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+                if volume_ratio < CRYPTO_VOLUME_MULTIPLIER:
+                    return False, f"HYBRID: Low volume ({volume_ratio:.1f}x < {CRYPTO_VOLUME_MULTIPLIER}x)"
 
                 # Store volume ratio for position tracking
                 signal['volume_ratio'] = volume_ratio
@@ -2163,12 +2187,16 @@ class PaperTraderV3:
                 return False, "Max leveraged ETF positions"
 
         # ===== SMART ADDITIONS (A2, A3) =====
+        # Use crypto-specific relaxed filters for crypto symbols
+        is_crypto = self._is_crypto(symbol)
+        momentum_bars = CRYPTO_MOMENTUM_BARS if is_crypto else SMART_MOMENTUM_BARS
+        volume_mult = CRYPTO_VOLUME_MULTIPLIER if is_crypto else SMART_VOLUME_MULTIPLIER
 
         # A2: Momentum confirmation - need DataFrame
-        if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
+        if df is not None and len(df) >= momentum_bars + 1:
             # Use pre-computed direction (already validated for score=0)
             direction = 'long' if score > 0 else 'short'
-            closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
+            closes = df['close'].iloc[-(momentum_bars + 1):].values
 
             if direction == 'long':
                 # All bars should close higher than previous
@@ -2178,7 +2206,7 @@ class PaperTraderV3:
                 momentum_ok = all(closes[i] < closes[i-1] for i in range(1, len(closes)))
 
             if not momentum_ok:
-                return False, f"No {SMART_MOMENTUM_BARS}-bar momentum"
+                return False, f"No {momentum_bars}-bar momentum"
 
         # A3: Volume filter - need DataFrame
         if df is not None and len(df) >= 21:
@@ -2186,8 +2214,8 @@ class PaperTraderV3:
             current_volume = df['volume'].iloc[-1]
             volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
 
-            if volume_ratio < SMART_VOLUME_MULTIPLIER:
-                return False, f"Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+            if volume_ratio < volume_mult:
+                return False, f"Low volume ({volume_ratio:.1f}x < {volume_mult}x)"
 
             # Store volume ratio for position tracking
             signal['volume_ratio'] = volume_ratio
