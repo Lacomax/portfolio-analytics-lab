@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Changed from capitalized ('High', 'Low', 'Close') to lowercase ('high', 'low', 'close')
   - paper_trader_v3 converts all yfinance columns to lowercase, causing "Missing required columns"
   - **CRITICAL**: This bug prevented ALL REDDIT entries from happening
+- **KeyError crash in _enter_position** (`paper_trader_v3.py`):
+  - Changed signal['entry_price'] → signal.get('entry_price') with validation
+  - REDDIT passed incomplete signal dict, causing KeyError every scan cycle
+  - **CRITICAL**: This crashed the ENTIRE BOT, preventing ALL portfolios from entering
+  - Fixed reddit_signal_dict to use sig.copy().update() instead of creating new dict
 - **REDDIT signal fallback** (`src/strategies/reddit_strategy.py`):
   - Added Market Structure fallback when ORB and SMA+MACD are neutral (score 0)
   - Uses structure bias (BULLISH/BEARISH) to generate direction with score ±25
