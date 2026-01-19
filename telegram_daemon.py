@@ -10,10 +10,9 @@ import os
 import signal
 import sys
 from datetime import datetime, time, timedelta
-from pathlib import Path
-from html import escape as html_escape
 from logging.handlers import RotatingFileHandler
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 try:
     import pytz
@@ -79,6 +78,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 # Load configuration from config.yaml
 from src.config import get_config
+
 _cfg = get_config()
 
 # A2 FIX: Validate config loaded successfully
@@ -1088,13 +1088,13 @@ Kill switch - para trading"""
                 msg += f"<b>POSICION EN:</b> {', '.join(positions_in)}\n"
             msg += "\n"
 
-            msg += f"<b>SENAL</b>\n"
+            msg += "<b>SENAL</b>\n"
             msg += f"<pre>Direccion: {signal.direction}\n"
             msg += f"Score:     {signal.score:+.0f}/100\n"
             msg += f"Calidad:   {signal.entry_quality}\n"
             msg += f"Confianza: {signal.confidence*100:.0f}%</pre>\n\n"
 
-            msg += f"<b>NIVELES</b>\n"
+            msg += "<b>NIVELES</b>\n"
             if signal.price > 100:
                 msg += f"<pre>Precio:  ${signal.price:.0f}\n"
                 msg += f"Target:  ${signal.target:.0f} ({target_pct:+.1f}%)\n"
@@ -1105,13 +1105,13 @@ Kill switch - para trading"""
                 msg += f"Stop:    ${signal.stop_loss:.2f} ({stop_pct:+.1f}%)\n"
             msg += f"R:R:     {signal.risk_reward:.2f}x</pre>\n\n"
 
-            msg += f"<b>COMPONENTES</b>\n"
+            msg += "<b>COMPONENTES</b>\n"
             msg += f"<pre>Trend:      {trend_score:+5.0f}  {trend_dir}\n"
             msg += f"Momentum:   {momentum_score:+5.0f}  {'MACD+' if macd_bullish else 'MACD-'}\n"
             msg += f"Volume:     {volume_score:+5.0f}\n"
             msg += f"Volatility: {volatility_score:+5.0f}  {signal.volatility_regime}</pre>\n\n"
 
-            msg += f"<b>FILTROS ENTRY</b>\n<pre>"
+            msg += "<b>FILTROS ENTRY</b>\n<pre>"
             # Efficiency Ratio
             er_ok = efficiency_ratio is not None and efficiency_ratio >= MIN_EFFICIENCY_RATIO
             er_str = f"{efficiency_ratio:.2f}" if efficiency_ratio else "N/A"
@@ -1904,6 +1904,10 @@ Kill switch - para trading"""
             return await self._format_portfolio_detail("smart")
         elif data == "portfolio_carver":
             return await self._format_portfolio_detail("carver")
+        # BUG FIX (2026-01-19): Added portfolio_reddit button callback
+        # Without this, clicking REDDIT button would return "Accion desconocida"
+        elif data == "portfolio_reddit":
+            return await self._format_portfolio_detail("reddit")
         elif data == "portfolio_all":
             return await self._format_all_portfolios()
         elif data == "positions":
@@ -2459,7 +2463,8 @@ Kill switch - para trading"""
             # Legend
             msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
-            msg += "<code>FLAGS(ACHSKR): letra=pasa filtros, -=no pasa</code>\n"
+            msg += "<code>FLAGS(ACHSKR): A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT</code>\n"
+            msg += "<code>  letra=pasa filtros, guion(-)=no pasa</code>\n"
 
             # Show closed markets notice
             if closed_markets:
@@ -3062,7 +3067,10 @@ Kill switch - para trading"""
         if not await self._check_rate_limit(update):
             return
         try:
-            from src.analytics.alpha_decay import check_all_portfolios, format_decay_alert
+            from src.analytics.alpha_decay import (
+                check_all_portfolios,
+                format_decay_alert,
+            )
 
             state = await self._get_cached_state()
             if state is None:
@@ -3133,8 +3141,8 @@ Kill switch - para trading"""
                 'AGG': 'aggressive', 'AGGRESSIVE': 'aggressive',
                 'CON': 'conservative', 'CONSERVATIVE': 'conservative',
                 'HYBRID': 'hybrid', 'HYB': 'hybrid',
-                'SMART': 'smart',
-                'CARVER': 'carver', 'V': 'carver',
+                'SMART': 'smart', 'SMT': 'smart',
+                'CARVER': 'carver', 'CVR': 'carver', 'V': 'carver',
                 'REDDIT': 'reddit', 'RDT': 'reddit', 'R': 'reddit',
             }
 

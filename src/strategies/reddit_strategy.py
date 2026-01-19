@@ -21,33 +21,28 @@ Exit rules:
 - Signal-aware trailing V2 (hold unless opposing signal exists)
 """
 
-import numpy as np
-import pandas as pd
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime
 from enum import Enum
 from typing import Dict, Optional, Tuple, Union
 
-from src.indicators import (
-    sma,
-    macd,
-    atr,
-    adx
+import numpy as np
+import pandas as pd
+
+from src.config import get_config
+from src.indicators import adx, atr, macd, sma
+from src.indicators.market_structure import (
+    MarketBias,
+    MarketStructureResult,
+    calculate_market_structure,
+    get_structure_multiplier,
+    structure_confirms_trade,
 )
 from src.indicators.opening_range import (
     OpeningRangeResult,
     calculate_opening_range,
     is_within_orb_window,
-    get_orb_risk_reward
 )
-from src.indicators.market_structure import (
-    MarketStructureResult,
-    MarketBias,
-    calculate_market_structure,
-    structure_confirms_trade,
-    get_structure_multiplier
-)
-from src.config import get_config
 
 ArrayLike = Union[np.ndarray, pd.Series]
 
@@ -263,6 +258,11 @@ class RedditStrategy:
         low = df['low'].values
         close = df['close'].values
         volume = df['volume'].values if 'volume' in df.columns else None
+
+        # BUG FIX (2026-01-19): Check if index is DatetimeIndex before using
+        # Without this check, calculate_opening_range could crash with TypeError
+        if not isinstance(df.index, pd.DatetimeIndex):
+            return self._invalid_signal("DataFrame index must be DatetimeIndex")
         timestamps = df.index
 
         current_price = close[-1]
@@ -352,11 +352,13 @@ class RedditStrategy:
         # If neither ORB nor SMA+MACD generated a signal, use structure alone
         if direction is None:
             # Use market structure to determine direction
-            if structure_result.bias == 'BULLISH':
+            # BUG FIX (2026-01-19): Use MarketBias enum instead of string comparison
+            # structure_result.bias is a MarketBias enum, not a string
+            if structure_result.bias == MarketBias.BULLISH:
                 direction = 'long'
                 best_signal = 25  # Moderate signal based on structure alone
                 source = SignalSource.SMA_MACD  # Use SMA_MACD as generic source
-            elif structure_result.bias == 'BEARISH':
+            elif structure_result.bias == MarketBias.BEARISH:
                 direction = 'short'
                 best_signal = -25
                 source = SignalSource.SMA_MACD
@@ -389,6 +391,10 @@ class RedditStrategy:
             reward = current_price - target
 
         rr_ratio = reward / risk if risk > 0 else 0
+
+        # BUG FIX (2026-01-19): Cap R:R ratio at 10:1 to prevent unrealistic values
+        # Extreme R:R ratios (e.g., 100:1) are often data errors and cause position sizing issues
+        rr_ratio = min(rr_ratio, 10.0)
 
         # ===============================
         # 7. Determine Quality
@@ -476,43 +482,43 @@ class RedditStrategy:
             Multi-line explanation string
         """
         lines = [
-            f"=== Reddit Strategy Signal ===",
+            "=== Reddit Strategy Signal ===",
             f"Direction: {signal.direction or 'NONE'}",
             f"Source: {signal.source.value}",
             f"Score: {signal.score} ({signal.quality})",
-            f"",
+            "",
             f"Entry: {signal.entry_price:.4f}",
             f"Stop: {signal.stop_loss:.4f}",
             f"Target: {signal.target:.4f}",
             f"R:R Ratio: {signal.risk_reward:.2f}",
             f"Size Mult: {signal.size_multiplier:.2f}x",
-            f""
+            ""
         ]
 
         if signal.orb_result and signal.orb_result.is_valid:
             lines.extend([
-                f"--- ORB Analysis ---",
+                "--- ORB Analysis ---",
                 f"Range: {signal.orb_result.range_low:.4f} - {signal.orb_result.range_high:.4f}",
                 f"Range Size: {signal.orb_result.range_size:.4f}",
                 f"Breakout: {signal.orb_result.breakout_direction or 'None'}",
-                f""
+                ""
             ])
 
         if signal.structure_result:
             lines.extend([
-                f"--- Market Structure ---",
+                "--- Market Structure ---",
                 f"Bias: {signal.structure_result.bias.value}",
                 f"Bullish count: {signal.structure_result.bullish_count}",
                 f"Bearish count: {signal.structure_result.bearish_count}",
                 f"Structure score: {signal.structure_result.structure_score}",
-                f""
+                ""
             ])
 
         if signal.sma_macd_signal is not None:
             lines.extend([
-                f"--- SMA10 + MACD ---",
+                "--- SMA10 + MACD ---",
                 f"Combined score: {signal.sma_macd_signal}",
-                f""
+                ""
             ])
 
         lines.append(f"Valid Entry: {'YES' if signal.is_valid else 'NO'}")

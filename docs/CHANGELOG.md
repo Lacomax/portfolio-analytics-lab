@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-01-19 - Critical Bug Fixes from 10-Agent Audit
+
+### Fixed (8 CRITICAL bugs)
+- **Undefined _evaluate_signal method** (`paper_trader_v3.py:2488`):
+  - Added method calling self.strategy.generate_signal()
+  - Prevents AttributeError crash in V1 signal-aware trailing
+- **Undefined _generate_fresh_signal method** (`paper_trader_v3.py:2665`):
+  - Added method that fetches data and generates signal
+  - Prevents AttributeError crash in V2 signal-aware trailing
+- **DataFrame Index type crash** (`reddit_strategy.py:266`):
+  - Added isinstance(df.index, pd.DatetimeIndex) check
+  - Prevents TypeError when index is RangeIndex
+- **R:R ratio uncapped** (`reddit_strategy.py:391`):
+  - Added cap: min(rr_ratio, 10.0)
+  - Prevents extreme ratios (20,000:1) from bad data
+- **Enum string comparison** (`reddit_strategy.py:355-362`):
+  - Changed 'BULLISH' → MarketBias.BULLISH
+  - Fixes Market Structure fallback (was always False)
+- **REDDIT missing from close_requests** (`paper_trader_v3.py:3705`):
+  - Added 'reddit': self.reddit to portfolio_map
+  - Fixes Telegram /close command for REDDIT
+- **Main loop no circuit breaker** (`paper_trader_v3.py:4120`):
+  - Added consecutive_errors counter, halt after 5
+  - Prevents infinite error loop on permanent failures
+  - Sends Telegram alert before halting
+- **REDDIT button callback missing** (`telegram_daemon.py:1905`):
+  - Added portfolio_reddit case to button handler
+  - Fixes "Accion desconocida" error when clicking REDDIT button
+
+### Fixed (MEDIUM priority)
+- **/close aliases** (`telegram_daemon.py:3140-3141`):
+  - Added 'SMT': 'smart' and 'CVR': 'carver'
+  - Now /close AAPL SMT works correctly
+- **Flags legend incomplete** (`telegram_daemon.py:2466`):
+  - Added explanation: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT
+  - Users now understand what each flag means
+
+### Audit Reports Generated (10 documents, ~5,000 lines)
+- paper_trader_v3_review_2026-01-19.md (6 issues)
+- telegram_daemon_review_2026-01-19.md (14 issues)
+- reddit_strategy_review_2026-01-19.md (5 issues)
+- error_handling_review_2026-01-19.md (7 issues)
+- test_coverage_review_2026-01-19.md (3 modules without tests)
+- new_modules_safety_review_2026-01-19.md (14 issues)
+- hardcoded_values_audit_2026-01-19.md (55+ values)
+- config_yaml_review_2026-01-19.md (95/100 rating)
+- e2e_workflow_analysis_2026-01-19.md (12 issues)
+- critical_bugs_fixed_2026-01-19.md (fix documentation)
+- AUDIT_SUMMARY_2026-01-19.md (this document)
+
 ## [3.6.0] - 2026-01-19 - Reddit Research Improvements
 
 ### Added

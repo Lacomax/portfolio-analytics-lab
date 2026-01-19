@@ -65,15 +65,19 @@ from src.config import get_config
 from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
+from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
+from src.strategies.reddit_strategy import RedditSignal, RedditStrategy
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.notification_queue import (
-    add_entry_notification, add_exit_notification, add_cooling_notification,
-    add_cooling_expired_notification, add_partial_exit_notification, add_manual_close_notification
+    add_cooling_expired_notification,
+    add_cooling_notification,
+    add_entry_notification,
+    add_exit_notification,
+    add_manual_close_notification,
+    add_partial_exit_notification,
 )
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
-from src.risk.circuit_breaker import CircuitBreakerManager, BreakerTrip
-from src.strategies.reddit_strategy import RedditStrategy, RedditSignal, SignalSource
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -697,9 +701,8 @@ class PaperTraderV3:
             from contextlib import nullcontext
             lock = filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
 
-            with lock:
-                with open(STATE_FILE, encoding='utf-8') as f:
-                    data = json.load(f)
+            with lock, open(STATE_FILE, encoding='utf-8') as f:
+                data = json.load(f)
 
             # Validate top-level structure
             if not isinstance(data, dict):
@@ -1492,6 +1495,71 @@ class PaperTraderV3:
 
         er = total_change / volatility
         return float(np.clip(er, 0, 1))
+
+    # =========================================================================
+    # SIGNAL EVALUATION HELPERS (BUG FIX 2026-01-19)
+    # =========================================================================
+
+    def _evaluate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+        """
+        Evaluate signal for a symbol using the UnifiedScorer strategy.
+
+        BUG FIX (2026-01-19): This method was missing, causing AttributeError
+        in _check_signal_still_valid() at line 2488.
+
+        Args:
+            symbol: Trading symbol
+            df: DataFrame with OHLCV data (lowercase columns)
+
+        Returns:
+            Dict with signal data (score, direction, entry_quality, etc.) or None if invalid
+        """
+        try:
+            signal = self.strategy.generate_signal(df, symbol)
+            if signal is None:
+                return None
+
+            # Convert TradingSignal dataclass to dict for compatibility
+            return {
+                'score': signal.score,
+                'direction': signal.direction,
+                'entry_quality': signal.entry_quality,
+                'confidence': signal.confidence,
+                'price': signal.price,
+                'stop_loss': signal.stop_loss,
+                'target': signal.target,
+                'risk_reward': signal.risk_reward,
+            }
+        except Exception as e:
+            logger.warning(f"Error evaluating signal for {symbol}: {e}")
+            return None
+
+    def _generate_fresh_signal(self, symbol: str) -> Optional[Dict]:
+        """
+        Fetch fresh data and generate a signal for a symbol.
+
+        BUG FIX (2026-01-19): This method was missing, causing AttributeError
+        in _try_signal_aware_hold_v2() at line 2665.
+
+        Used by signal-aware trailing V2 to check for opposing signals.
+
+        Args:
+            symbol: Trading symbol
+
+        Returns:
+            Dict with signal data (score, direction, etc.) or None if unable to generate
+        """
+        try:
+            # Fetch fresh data
+            df = self._fetch_data(symbol)
+            if df is None or len(df) < MIN_TREND_BARS:
+                return None
+
+            # Use the existing _evaluate_signal method
+            return self._evaluate_signal(symbol, df)
+        except Exception as e:
+            logger.warning(f"Error generating fresh signal for {symbol}: {e}")
+            return None
 
     # =========================================================================
     # COMMISSION CALCULATION
@@ -3702,12 +3770,15 @@ class PaperTraderV3:
                     return
 
                 processed = []
+                # BUG FIX (2026-01-19): Added 'reddit' to portfolio_map
+                # Without this, Telegram /close SYMBOL REDDIT would fail silently
                 portfolio_map = {
                     'aggressive': self.aggressive,
                     'conservative': self.conservative,
                     'hybrid': self.hybrid,
                     'smart': self.smart,
                     'carver': self.carver,
+                    'reddit': self.reddit,
                 }
 
                 for req in requests:
@@ -4050,6 +4121,11 @@ class PaperTraderV3:
         last_config_check = time.time()
         cycle_count = 0
 
+        # BUG FIX (2026-01-19): Circuit breaker for consecutive errors
+        # If too many errors occur in a row, halt and alert
+        consecutive_errors = 0
+        MAX_CONSECUTIVE_ERRORS = 5
+
         # F2: Initialize config watcher for hot-reload
         config_watcher = ConfigWatcher()
         CONFIG_CHECK_INTERVAL = _cfg.timing.config_check_interval_seconds  # From config.yaml
@@ -4117,8 +4193,25 @@ class PaperTraderV3:
                     logger.debug(f"Starting cycle {cycle_count}...")
                     self.run_cycle()
                     logger.debug(f"Cycle {cycle_count} completed")
+                    # Reset error counter on successful cycle
+                    consecutive_errors = 0
                 except Exception as e:
                     logger.error(f"Cycle error: {e}", exc_info=True)
+                    consecutive_errors += 1
+
+                    # BUG FIX (2026-01-19): Circuit breaker - halt after too many consecutive errors
+                    if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                        error_msg = (
+                            f"CRITICAL: {MAX_CONSECUTIVE_ERRORS} consecutive cycle errors detected!\n"
+                            f"Last error: {type(e).__name__}: {e}\n"
+                            f"Trading halted. Manual intervention required."
+                        )
+                        logger.critical(error_msg)
+                        self.telegram.send(f"<b>CRITICAL ERROR</b>\n\n{error_msg}")
+                        write_heartbeat("error_halt", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
+                        # Create kill switch file to prevent restart by watchdog
+                        KILL_SWITCH_FILE.touch()
+                        break  # Exit main loop
 
                 # Heartbeat
                 if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
