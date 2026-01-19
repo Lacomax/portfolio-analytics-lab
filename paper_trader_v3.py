@@ -2430,13 +2430,9 @@ class PaperTraderV3:
             return False, f"REDDIT: R:R {reddit_signal.risk_reward:.2f} below {REDDIT_MIN_RR}", None
 
         # B1: Correlation filter (same as other portfolios)
-        if portfolio.positions:
-            direction = reddit_signal.direction
-            max_corr, corr_reason = self._check_correlation(symbol, portfolio, direction)
-            if max_corr is not None:
-                threshold = 0.90 if is_crypto else 0.70
-                if max_corr > threshold:
-                    return False, f"REDDIT: Corr {max_corr:.2f} > {threshold} ({corr_reason})", None
+        can_trade, corr_reason = self._check_correlation(symbol, portfolio)
+        if not can_trade:
+            return False, f"REDDIT: {corr_reason}", None
 
         # Leveraged ETF limit (same as other portfolios)
         if symbol in LEVERAGED_ETFS:
