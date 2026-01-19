@@ -1396,7 +1396,7 @@ class PaperTraderV3:
             entry = {
                 'timestamp': datetime.now().isoformat(),
                 'type': decision_type,  # SIGNAL, SKIP, ENTER, EXIT, TRAILING_RESET
-                'portfolio': portfolio,  # AGG, CON, HYBRID, SMART, CARVER
+                'portfolio': portfolio,  # AGG, CON, HYBRID, SMART, CARVER, REDDIT
                 'symbol': symbol,
                 'regime': self.current_regime,
             }
@@ -3715,7 +3715,7 @@ class PaperTraderV3:
     def _update_all_positions(self) -> None:
         """Update all positions in all portfolios."""
         # BUG FIX: Exclude self.smart and self.hybrid from first loop - they have dedicated processing below
-        for portfolio in [self.aggressive, self.conservative, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.carver, self.reddit]:
             # ALL portfolios use calendar-based exits (EOD_CLOSE)
             use_calendar = True
             for symbol in list(portfolio.positions.keys()):
@@ -3855,9 +3855,9 @@ class PaperTraderV3:
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self) -> None:
-        """Close US stock positions before market close - CONSERVATIVE and SMART."""
-        # CONSERVATIVE and SMART use calendar-based exits
-        for portfolio in [self.conservative, self.smart]:
+        """Close US stock positions before market close - CONSERVATIVE, SMART, and REDDIT."""
+        # CONSERVATIVE, SMART, and REDDIT use calendar-based exits
+        for portfolio in [self.conservative, self.smart, self.reddit]:
             for symbol in list(portfolio.positions.keys()):
                 if self._is_us_stock(symbol):
                     trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
@@ -4009,7 +4009,7 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFive portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nSix portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT")
 
         # Initial heartbeat
         write_heartbeat("starting", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)

@@ -857,9 +857,9 @@ class TradingTelegramBot:
         if not self._is_authorized(update):
             return
         msg = (
-            "<b>Trading Bot V3 - PENTA</b>\n\n"
+            "<b>Trading Bot V3 - HEXA</b>\n\n"
             "<b>Status:</b>\n"
-            "/status - 5 portfolios comparados\n"
+            "/status - 6 portfolios comparados\n"
             "/positions - Posiciones abiertas\n"
             "/trades - Historial de trades\n"
             "/signals - Senales real-time\n"
