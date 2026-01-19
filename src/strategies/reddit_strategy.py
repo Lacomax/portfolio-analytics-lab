@@ -347,11 +347,26 @@ class RedditStrategy:
             direction = 'long' if sma_macd_signal > 0 else 'short'
 
         # ===============================
-        # 5. Calculate Entry/Stop/Target
+        # 5. Fallback: Use Market Structure if no clear signal
         # ===============================
+        # If neither ORB nor SMA+MACD generated a signal, use structure alone
         if direction is None:
-            return self._invalid_signal("No valid signal direction")
+            # Use market structure to determine direction
+            if structure_result.bias == 'BULLISH':
+                direction = 'long'
+                best_signal = 25  # Moderate signal based on structure alone
+                source = SignalSource.SMA_MACD  # Use SMA_MACD as generic source
+            elif structure_result.bias == 'BEARISH':
+                direction = 'short'
+                best_signal = -25
+                source = SignalSource.SMA_MACD
+            else:
+                # No clear direction even from structure
+                return self._invalid_signal("No valid signal direction")
 
+        # ===============================
+        # 6. Calculate Entry/Stop/Target
+        # ===============================
         if source == SignalSource.ORB and orb_result and orb_result.stop_loss:
             # Use ORB levels
             stop_loss = orb_result.stop_loss
@@ -376,7 +391,7 @@ class RedditStrategy:
         rr_ratio = reward / risk if risk > 0 else 0
 
         # ===============================
-        # 6. Determine Quality
+        # 7. Determine Quality
         # ===============================
         abs_score = abs(best_signal)
         if abs_score >= 60:
@@ -389,12 +404,12 @@ class RedditStrategy:
             quality = 'POOR'
 
         # ===============================
-        # 7. Size Multiplier from Structure
+        # 8. Size Multiplier from Structure
         # ===============================
         size_mult = get_structure_multiplier(structure_result, direction)
 
         # ===============================
-        # 8. Build Message
+        # 9. Build Message
         # ===============================
         msg_parts = [
             f"{source.value}: {direction.upper()} @ {current_price:.2f}",
@@ -405,7 +420,7 @@ class RedditStrategy:
         message = " | ".join(msg_parts)
 
         # ===============================
-        # 9. Validate Entry
+        # 10. Validate Entry
         # ===============================
         # Allow FAIR quality for backtesting; production may want stricter
         is_valid = (

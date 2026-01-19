@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Changed from capitalized ('High', 'Low', 'Close') to lowercase ('high', 'low', 'close')
   - paper_trader_v3 converts all yfinance columns to lowercase, causing "Missing required columns"
   - **CRITICAL**: This bug prevented ALL REDDIT entries from happening
+- **REDDIT signal fallback** (`src/strategies/reddit_strategy.py`):
+  - Added Market Structure fallback when ORB and SMA+MACD are neutral (score 0)
+  - Uses structure bias (BULLISH/BEARISH) to generate direction with score ±25
+  - Prevents "No valid signal direction" errors when indicators conflict
+  - Example: Price > SMA but MACD negative → use structure bias for direction
 - **REDDIT position updates** (`paper_trader_v3.py`):
   - Added REDDIT to `_update_all_positions` loop - positions weren't updating stops/trailing
   - Added REDDIT to `_close_us_positions` - US stocks weren't closing before EOD
