@@ -2417,8 +2417,8 @@ class PaperTraderV3:
         if not reddit_signal.is_valid:
             return False, f"REDDIT: {reddit_signal.message}", None
 
-        # Check quality threshold
-        if reddit_signal.quality not in ['EXCELLENT', 'GOOD']:
+        # Check quality threshold (includes FAIR unlike other portfolios)
+        if reddit_signal.quality not in ['EXCELLENT', 'GOOD', 'FAIR']:
             return False, f"REDDIT: Quality {reddit_signal.quality} not sufficient", None
 
         # Check score threshold
@@ -2926,8 +2926,13 @@ class PaperTraderV3:
     def _enter_position(self, portfolio: Portfolio, signal: Dict, use_smart_sizing: bool = False, use_carver_sizing: bool = False, df: Optional[pd.DataFrame] = None) -> Optional[Position]:
         """Enter a position in a portfolio."""
         symbol = signal['symbol']
-        entry_price = signal['entry_price']
-        shares = signal['shares']
+        entry_price = signal.get('entry_price')
+        shares = signal.get('shares')
+
+        # BUG FIX: Validate required fields exist
+        if entry_price is None or shares is None:
+            logger.error(f"Signal missing entry_price or shares for {symbol}. Keys: {list(signal.keys())}")
+            return None
 
         # BUG FIX #3: Validate shares before proceeding
         if shares <= 0:
@@ -3621,15 +3626,16 @@ class PaperTraderV3:
             # Uses completely separate evaluation from UnifiedScorer
             can_reddit, reason_reddit, reddit_sig = self._can_enter_reddit(sig, self.reddit, df)
             if can_reddit and reddit_sig:
-                # Create a synthetic signal dict from RedditSignal
-                reddit_signal_dict = {
-                    'symbol': symbol,
+                # Start with the original UnifiedScorer signal (has entry_price, shares, etc.)
+                # then override with RedditStrategy values
+                reddit_signal_dict = sig.copy()
+                reddit_signal_dict.update({
                     'score': reddit_sig.score,
                     'entry_quality': reddit_sig.quality,
                     'stop_loss': reddit_sig.stop_loss,
                     'target': reddit_sig.target,
                     'volume_ratio': 1.0 * reddit_sig.size_multiplier,  # Use structure multiplier
-                }
+                })
                 # Use SMART-style sizing (A5 dynamic sizing based on score)
                 pos = self._enter_position(self.reddit, reddit_signal_dict, use_smart_sizing=True, df=df)
                 if pos:
