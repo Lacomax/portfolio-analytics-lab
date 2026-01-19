@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **REDDIT quality filter** (`src/strategies/reddit_strategy.py`):
   - Changed from EXCELLENT/GOOD only to include FAIR (|score| 20-40)
   - Many valid signals were being rejected due to strict quality threshold
+- **REDDIT column names** (`src/strategies/reddit_strategy.py`):
+  - Changed from capitalized ('High', 'Low', 'Close') to lowercase ('high', 'low', 'close')
+  - paper_trader_v3 converts all yfinance columns to lowercase, causing "Missing required columns"
+  - **CRITICAL**: This bug prevented ALL REDDIT entries from happening
+- **REDDIT position updates** (`paper_trader_v3.py`):
+  - Added REDDIT to `_update_all_positions` loop - positions weren't updating stops/trailing
+  - Added REDDIT to `_close_us_positions` - US stocks weren't closing before EOD
+- **Telegram HEXA integration** (`telegram_daemon.py`):
+  - Updated all commands to show 6 portfolios (was showing 5)
+  - Added 'R' flag to `/signals` display (ACHSKR)
+  - Changed titles from PENTA to HEXA
 
 ### Changed
 - **Documentation updated**: CLAUDE.md now shows 6-portfolio backtest results

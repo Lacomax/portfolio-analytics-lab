@@ -254,15 +254,15 @@ class RedditStrategy:
         if df is None or len(df) < 50:
             return self._invalid_signal("Insufficient data")
 
-        # Ensure we have required columns
-        required_cols = ['High', 'Low', 'Close']
+        # Ensure we have required columns (lowercase - paper_trader_v3 converts to lowercase)
+        required_cols = ['high', 'low', 'close']
         if not all(col in df.columns for col in required_cols):
             return self._invalid_signal("Missing required columns")
 
-        high = df['High'].values
-        low = df['Low'].values
-        close = df['Close'].values
-        volume = df['Volume'].values if 'Volume' in df.columns else None
+        high = df['high'].values
+        low = df['low'].values
+        close = df['close'].values
+        volume = df['volume'].values if 'volume' in df.columns else None
         timestamps = df.index
 
         current_price = close[-1]
