@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2026-01-19 - Production Backtest & MACD Fix
+
+### Added
+- **`backtests/backtest_6portfolios.py`**: Simplified 6-portfolio comparison backtest
+- **`backtests/backtest_production_v2.py`**: Full production backtest with all features
+  - SMART A1-A5 (partial exits, momentum, volume, time exit, dynamic sizing)
+  - CARVER Half-Kelly sizing
+  - Regime filters
+  - Signal-aware trailing stops
+  - Tiered trailing (tightens at +1.5% and +3%)
+  - Combined crypto (4H) and stocks (1H) in single run
+- **`backtests/backtest_reddit.py`**: REDDIT vs UNIFIED direct comparison
+- **Backtest verification**: HYBRID crypto results verified to match SMART exactly
+
+### Fixed
+- **MACD histogram NaN bug** (`src/indicators/core.py`):
+  - Signal line EMA was returning NaN because it started from index 0
+  - Fixed to calculate EMA only from first valid MACD value (index 25 for default settings)
+  - Bug caused all MACD-based indicators to fail silently
+- **REDDIT quality filter** (`src/strategies/reddit_strategy.py`):
+  - Changed from EXCELLENT/GOOD only to include FAIR (|score| 20-40)
+  - Many valid signals were being rejected due to strict quality threshold
+
+### Changed
+- **Documentation updated**: CLAUDE.md now shows 6-portfolio backtest results
+- **Signal flags**: Added 'R' flag for REDDIT suitability in `/signals`
+
+### Backtest Results (2026-01-19)
+Full 6-portfolio production backtest (8 cryptos 4H + 9 stocks 1H, 3 months):
+| Portfolio | Trades | Win Rate | P&L |
+|-----------|--------|----------|-----|
+| REDDIT | 655 | 47.2% | +$2,076 |
+| SMART | 447 | 67.6% | +$1,874 |
+| HYBRID | 484 | 58.5% | +$1,348 |
+| CARVER | 469 | 43.5% | -$211 |
+| CONSERVATIVE | 602 | 44.4% | -$213 |
+| AGGRESSIVE | 595 | 44.0% | -$752 |
+
+Key finding: REDDIT's simple price-action (ORB + SMA10/MACD + Market Structure) outperformed complex multi-indicator approaches.
+
 ## [3.4.0] - 2026-01-16 - Comprehensive Audit & Test Cleanup
 
 ### Changed

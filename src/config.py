@@ -361,13 +361,15 @@ class Config:
         expected_sections = {
             "positions", "exit", "timing", "sector_limits", "constants",
             "risk", "paths", "leveraged_etfs", "entry", "commissions",
-            "logging", "defaults", "data_source", "smart", "carver",
+            "logging", "defaults", "data_source", "smart", "carver", "reddit",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy",  # Sector regime proxy mappings
             "indicators", "regime", "telegram", "daemon",  # Core sections
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
-            "signal_aware_trailing",  # Signal-aware trailing stop config
+            "signal_aware_trailing",  # Signal-aware trailing stop config (V1 - disabled)
+            "signal_aware_trailing_v2",  # Signal-aware trailing V2 (hold if no opposing signal)
+            "excluded_symbols",  # Symbols excluded from trading (quantum, poor performers)
             # Advanced modules configuration
             "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",

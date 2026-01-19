@@ -2,12 +2,13 @@
 """
 Paper Trader V3 - Multi-Portfolio Comparison
 
-Runs FIVE portfolios simultaneously with different entry strategies:
+Runs SIX portfolios simultaneously with different entry strategies:
 - AGGRESSIVE: EXCELLENT signals only, score > 35, minimal filters
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters
 - HYBRID: CARVER rules for stocks, SMART rules for crypto
 - SMART: Momentum-based entries with partial exits (A1-A5 features)
 - CARVER: Trend-following with position sizing rules
+- REDDIT: r/Daytrading techniques - ORB + SMA10+MACD + Market Structure
 
 All portfolios use identical:
 - Fee calculations (commission + spread + slippage)
@@ -72,6 +73,7 @@ from src.utils.notification_queue import (
 )
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
 from src.risk.circuit_breaker import CircuitBreakerManager, BreakerTrip
+from src.strategies.reddit_strategy import RedditStrategy, RedditSignal, SignalSource
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -125,8 +127,14 @@ _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
 _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
+_, REDDIT_MIN_SCORE = _cfg.get_entry_threshold('reddit')
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
 MIN_EFFICIENCY_RATIO = _cfg.min_efficiency_ratio  # Perry Kaufman ER - skip choppy markets
+
+# REDDIT portfolio settings (r/Daytrading techniques)
+_reddit_cfg = _cfg._raw.get('reddit', {})
+REDDIT_ENABLED = _reddit_cfg.get('enabled', True)
+REDDIT_MIN_RR = _reddit_cfg.get('min_rr_ratio', 1.5)
 
 # Crypto-specific filter overrides (relaxed for 24/7 market dynamics)
 _crypto_filters = _cfg._raw.get('crypto', {}).get('filters', {})
@@ -177,7 +185,7 @@ TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
 TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
 TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
 
-# Signal-aware trailing stop config (HYBRID, SMART, CARVER only)
+# Signal-aware trailing stop V1 config (HYBRID, SMART, CARVER only)
 # Instead of exiting on trailing stop, re-evaluate signal and reset if still favorable
 _signal_aware_cfg = _cfg._raw.get('signal_aware_trailing', {})
 SIGNAL_AWARE_TRAILING_ENABLED = _signal_aware_cfg.get('enabled', False)
@@ -185,6 +193,15 @@ SIGNAL_AWARE_PORTFOLIOS = set(_signal_aware_cfg.get('portfolios', ['hybrid', 'sm
 SIGNAL_AWARE_MAX_RESETS = _signal_aware_cfg.get('max_resets_per_position', 2)
 SIGNAL_AWARE_COOLDOWN_MINUTES = _signal_aware_cfg.get('cooldown_minutes', 30)
 SIGNAL_AWARE_MIN_SCORE = _signal_aware_cfg.get('min_score_for_reset', 20)
+
+# Signal-aware trailing stop V2 config (HYBRID, SMART, CARVER only)
+# Inverse logic: Hold position unless there's an OPPOSING signal (more defensive)
+_signal_aware_v2_cfg = _cfg._raw.get('signal_aware_trailing_v2', {})
+SIGNAL_AWARE_V2_ENABLED = _signal_aware_v2_cfg.get('enabled', False)
+SIGNAL_AWARE_V2_PORTFOLIOS = set(_signal_aware_v2_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
+SIGNAL_AWARE_V2_MAX_HOLDS = _signal_aware_v2_cfg.get('max_holds_per_position', 3)
+SIGNAL_AWARE_V2_COOLDOWN_MINUTES = _signal_aware_v2_cfg.get('cooldown_minutes', 30)
+SIGNAL_AWARE_V2_MIN_OPPOSING_SCORE = _signal_aware_v2_cfg.get('min_opposing_score', 25)
 
 # Sector limits (conservative only)
 MAX_PER_SECTOR = _cfg.sector_limits.max_per_sector
@@ -242,8 +259,14 @@ INVERSE_ETFS = {'TZA', 'SOXS', 'LABD', 'SPXS', 'SDOW', 'TECS', 'FAZ', 'ERY', 'YA
 BULL_ETFS = {'LABU', 'SOXL', 'TQQQ', 'SPXL', 'UDOW', 'TECL', 'FAS', 'YINN'}
 LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
 
-# Quantum symbols - excluded from CONSERVATIVE (backtest: 49% WR with vs 64% without)
-QUANTUM_SYMBOLS = {'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT'}
+# Excluded symbols from config (ALL portfolios) - based on backtest results
+_excluded_cfg = _cfg._raw.get('excluded_symbols', {})
+EXCLUDED_QUANTUM = set(_excluded_cfg.get('quantum', ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']))
+EXCLUDED_CRYPTO = set(_excluded_cfg.get('crypto', ['DOGE-USD', 'GALA-USD', 'ETC-USD']))
+EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
+
+# Legacy alias for backward compatibility
+QUANTUM_SYMBOLS = EXCLUDED_QUANTUM
 
 SECTOR_MAP = {
     'IONQ': 'quantum', 'RGTI': 'quantum', 'QBTS': 'quantum', 'ARQQ': 'quantum', 'QUBT': 'quantum',
@@ -329,8 +352,9 @@ class Position:
     mae: float = 0.0  # Maximum Adverse Excursion (% against trade, negative for losses)
     mfe: float = 0.0  # Maximum Favorable Excursion (% in favor, positive for gains)
     # Signal-aware trailing stop fields (HYBRID, SMART, CARVER)
-    trailing_resets: int = 0  # Count of times trailing stop was reset instead of exiting
-    last_reset_time: Optional[datetime] = None  # When the last reset occurred (for cooldown)
+    trailing_resets: int = 0  # V1: Count of times trailing stop was reset instead of exiting
+    trailing_holds: int = 0   # V2: Count of times trailing exit was held (no opposing signal)
+    last_reset_time: Optional[datetime] = None  # When the last reset/hold occurred (for cooldown)
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -527,6 +551,7 @@ class Portfolio:
                     'mfe': p.mfe,
                     # Signal-aware trailing stop fields
                     'trailing_resets': p.trailing_resets,
+                    'trailing_holds': p.trailing_holds,
                     'last_reset_time': p.last_reset_time.isoformat() if p.last_reset_time else None,
                 }
                 for p in self.positions.values()
@@ -566,7 +591,7 @@ class Portfolio:
 # =============================================================================
 
 class PaperTraderV3:
-    """Dual portfolio paper trader for strategy comparison."""
+    """Six-portfolio paper trader for strategy comparison."""
 
     def __init__(
         self,
@@ -574,15 +599,17 @@ class PaperTraderV3:
         strategy: Optional['UnifiedSignalScorer'] = None,
         notifier: Optional['TelegramNotifier'] = None
     ):
-        # Five portfolios
+        # Six portfolios (5 original + REDDIT experimental)
         self.aggressive = Portfolio("aggressive", initial_capital)
         self.conservative = Portfolio("conservative", initial_capital)
         self.hybrid = Portfolio("hybrid", initial_capital)  # CARVER for stocks, SMART for crypto
         self.smart = Portfolio("smart", initial_capital)  # Advanced trading (A1-A5)
         self.carver = Portfolio("carver", initial_capital)  # Volatility targeting + Kelly + Transitions
+        self.reddit = Portfolio("reddit", initial_capital)  # r/Daytrading: ORB + SMA+MACD + Structure
 
         # Shared components (dependency injection for testability)
         self.strategy = strategy or UnifiedSignalScorer()
+        self.reddit_strategy = RedditStrategy()  # Separate strategy for REDDIT portfolio
         self.regime_detector = MarketRegimeDetector()
         self.sector_regime = SectorRegimeDetector()
         self.calendar = TradingCalendar()
@@ -734,7 +761,18 @@ class PaperTraderV3:
                 self._load_daily_loss_state(self.carver, carver_data)
                 self._load_recently_closed(self.carver, carver_data)
 
-            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, HYBRID {len(self.hybrid.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos")
+            # Load reddit portfolio (experimental - r/Daytrading techniques)
+            reddit_data = data.get('reddit', {})
+            if isinstance(reddit_data, dict):
+                self.reddit.cash = float(reddit_data.get('cash', self.reddit.initial_capital))
+                self.reddit.total_commissions = float(reddit_data.get('total_commissions', 0))
+                self._load_positions(self.reddit, reddit_data.get('position_details', []))
+                self._load_trades(self.reddit, reddit_data.get('trades_history', []))
+                self._load_cooling_period(self.reddit, reddit_data)
+                self._load_daily_loss_state(self.reddit, reddit_data)
+                self._load_recently_closed(self.reddit, reddit_data)
+
+            logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, HYBRID {len(self.hybrid.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos, REDDIT {len(self.reddit.positions)} pos")
 
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in state file: {e}")
@@ -809,6 +847,7 @@ class PaperTraderV3:
                     mfe=float(p.get('mfe', 0)),
                     # Signal-aware trailing stop fields
                     trailing_resets=int(p.get('trailing_resets', 0)),
+                    trailing_holds=int(p.get('trailing_holds', 0)),
                     last_reset_time=self._parse_datetime(p.get('last_reset_time')),
                 )
                 pos.trailing_stop = float(p.get('trailing_stop') or pos.stop_loss)
@@ -948,7 +987,7 @@ class PaperTraderV3:
         Returns:
             bool: True if emergency halt was triggered
         """
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit]:
             dd = portfolio.get_drawdown()
             if dd > EMERGENCY_DRAWDOWN_PCT:
                 # Create kill switch file
@@ -1060,6 +1099,7 @@ class PaperTraderV3:
             'hybrid': self.hybrid.to_dict(),
             'smart': self.smart.to_dict(),
             'carver': self.carver.to_dict(),
+            'reddit': self.reddit.to_dict(),
             'shared': {
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
@@ -1128,7 +1168,7 @@ class PaperTraderV3:
         try:
             # Get all existing positions across all portfolios for correlation check
             all_positions = set()
-            for pf in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+            for pf in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit]:
                 all_positions.update(pf.positions.keys())
 
             # Determine which portfolios would accept each signal
@@ -1183,7 +1223,7 @@ class PaperTraderV3:
                 is_long = direction in ['LONG', 'STRONG_LONG']
                 is_short = direction in ['SHORT', 'STRONG_SHORT']
 
-                # Regime match logic
+                # Regime match logic (global regime - used by AGG only)
                 if direction == 'NEUTRAL':
                     regime_ok = False  # Neutral signals shouldn't trade
                 elif is_crypto and not CRYPTO_USE_REGIME_FILTER:
@@ -1192,6 +1232,18 @@ class PaperTraderV3:
                     regime_ok = regime in ['BULL', 'SIDEWAYS']  # LONG OK in BULL/SIDEWAYS
                 else:  # SHORT
                     regime_ok = regime in ['BEAR', 'SIDEWAYS']  # SHORT OK in BEAR/SIDEWAYS
+
+                # Sector regime check (used by CON/HYBRID/SMART/CARVER)
+                # This checks the specific sector proxy (e.g., BTC-USD for crypto)
+                sector_regime_ok = True  # Default to True
+                if direction != 'NEUTRAL' and self.sector_regime is not None:
+                    try:
+                        can_trade_sector, _, _ = self.sector_regime.should_trade_with_sector(
+                            symbol, 'long' if is_long else 'short'
+                        )
+                        sector_regime_ok = can_trade_sector
+                    except Exception:
+                        sector_regime_ok = True  # On error, allow trade
 
                 # Common filters - use crypto-specific values for crypto symbols
                 if is_crypto:
@@ -1210,40 +1262,40 @@ class PaperTraderV3:
                     vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
                 mom_ok = momentum_ok is True  # Must be explicitly True
 
-                # AGG: EXCELLENT only + score > 35 + common filters
+                # AGG: EXCELLENT only + score > 40 + common filters (NO sector regime)
                 agg_ok = bool(
                     quality == 'EXCELLENT' and
                     abs(score) > AGGRESSIVE_MIN_SCORE and
                     rr_ok and er_ok and regime_ok
                 )
-                # CON: EXCELLENT/GOOD + score > 40 + common filters
+                # CON: EXCELLENT/GOOD + score > 40 + common filters + SECTOR REGIME
                 con_ok = bool(
                     quality in ['EXCELLENT', 'GOOD'] and
                     abs(score) > CONSERVATIVE_MIN_SCORE and
-                    rr_ok and er_ok and regime_ok
+                    rr_ok and er_ok and regime_ok and sector_regime_ok
                 )
-                # SMART: + momentum + volume filters
+                # SMART: + momentum + volume filters + SECTOR REGIME
                 smart_ok = bool(
                     quality in ['EXCELLENT', 'GOOD'] and
                     abs(score) > SMART_MIN_SCORE and
-                    rr_ok and er_ok and regime_ok and
+                    rr_ok and er_ok and regime_ok and sector_regime_ok and
                     mom_ok and vol_ok
                 )
-                # HYBRID: CARVER for stocks, SMART for crypto
+                # HYBRID: CARVER for stocks, SMART for crypto + SECTOR REGIME
                 # Crypto must pass SMART criteria (includes momentum + volume)
                 if is_crypto:
-                    hybrid_ok = smart_ok
+                    hybrid_ok = smart_ok  # Already includes sector_regime_ok
                 else:
                     hybrid_ok = bool(
                         quality in ['EXCELLENT', 'GOOD'] and
                         abs(score) > HYBRID_MIN_SCORE and
-                        rr_ok and er_ok and regime_ok
+                        rr_ok and er_ok and regime_ok and sector_regime_ok
                     )
-                # CARVER: same as CON
+                # CARVER: same filters as CON + SECTOR REGIME
                 carver_ok = bool(
                     quality in ['EXCELLENT', 'GOOD'] and
                     abs(score) > CARVER_MIN_SCORE and
-                    rr_ok and er_ok and regime_ok
+                    rr_ok and er_ok and regime_ok and sector_regime_ok
                 )
 
                 # COR: Check for potential correlation conflicts
@@ -1280,6 +1332,7 @@ class PaperTraderV3:
                     'smart_ok': smart_ok,
                     'carver_ok': carver_ok,
                     'regime_ok': regime_ok,
+                    'sector_regime_ok': sector_regime_ok,  # Sector-specific regime check
                     'correlation_with': correlation_with,
                     'momentum_ok': momentum_ok,  # A2: True if N consecutive bars in direction
                     'volume_mult': volume_mult,  # A3: Current volume / 20-bar average
@@ -1922,11 +1975,17 @@ class PaperTraderV3:
         return True, "OK"
 
     def _can_enter_aggressive(self, signal: Dict, portfolio: Portfolio) -> Tuple[bool, str]:
-        """AGGRESSIVE: EXCELLENT only, score > 35, no filters."""
+        """AGGRESSIVE: EXCELLENT only, score > 35, excludes quantum/poor performers."""
         # Base checks (position limits, cooldown)
         can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
         if not can_enter:
             return False, reason
+
+        symbol = signal['symbol']
+
+        # Excluded symbols (quantum, poor performing crypto) - applies to ALL portfolios
+        if symbol in EXCLUDED_SYMBOLS:
+            return False, f"Symbol excluded ({symbol})"
 
         # Quality: EXCELLENT only
         if signal.get('entry_quality') != 'EXCELLENT':
@@ -2315,6 +2374,71 @@ class PaperTraderV3:
 
         return True, "OK"
 
+    def _can_enter_reddit(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str, Optional[RedditSignal]]:
+        """
+        REDDIT: r/Daytrading strategy using ORB + SMA+MACD + Market Structure.
+
+        Uses completely separate evaluation from UnifiedScorer.
+        Returns tuple with (can_enter, reason, reddit_signal).
+        """
+        # Check if REDDIT is enabled
+        if not REDDIT_ENABLED:
+            return False, "REDDIT portfolio disabled", None
+
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason, None
+
+        symbol = signal['symbol']
+
+        # Fetch fresh data if not provided
+        if df is None:
+            df = self._fetch_data(symbol)
+            if df is None or len(df) < 50:
+                return False, "Insufficient data", None
+
+        # Use RedditStrategy for evaluation (completely separate from UnifiedScorer)
+        is_crypto = self._is_crypto(symbol)
+        reddit_signal = self.reddit_strategy.evaluate(
+            symbol=symbol,
+            df=df,
+            current_time=datetime.now(),
+            is_crypto=is_crypto
+        )
+
+        if not reddit_signal.is_valid:
+            return False, f"REDDIT: {reddit_signal.message}", None
+
+        # Check quality threshold
+        if reddit_signal.quality not in ['EXCELLENT', 'GOOD']:
+            return False, f"REDDIT: Quality {reddit_signal.quality} not sufficient", None
+
+        # Check score threshold
+        if abs(reddit_signal.score) < REDDIT_MIN_SCORE:
+            return False, f"REDDIT: Score {reddit_signal.score} below {REDDIT_MIN_SCORE}", None
+
+        # Check R:R ratio
+        if reddit_signal.risk_reward < REDDIT_MIN_RR:
+            return False, f"REDDIT: R:R {reddit_signal.risk_reward:.2f} below {REDDIT_MIN_RR}", None
+
+        # B1: Correlation filter (same as other portfolios)
+        if portfolio.positions:
+            direction = reddit_signal.direction
+            max_corr, corr_reason = self._check_correlation(symbol, portfolio, direction)
+            if max_corr is not None:
+                threshold = 0.90 if is_crypto else 0.70
+                if max_corr > threshold:
+                    return False, f"REDDIT: Corr {max_corr:.2f} > {threshold} ({corr_reason})", None
+
+        # Leveraged ETF limit (same as other portfolios)
+        if symbol in LEVERAGED_ETFS:
+            lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
+            if lev_count >= MAX_LEVERAGED_ETFS:
+                return False, "REDDIT: Max leveraged ETF positions", None
+
+        return True, "OK", reddit_signal
+
     def _check_signal_still_valid(
         self,
         symbol: str,
@@ -2467,6 +2591,132 @@ class PaperTraderV3:
             logger.debug(f"Failed to send trailing reset notification: {e}")
 
         return True  # Signal to NOT exit
+
+    def _try_signal_aware_hold_v2(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        position: Position,
+        exit_reason: str
+    ) -> bool:
+        """
+        Signal-Aware V2: Hold position unless there's a clear OPPOSING signal.
+
+        Inverse logic from V1: Instead of resetting when signal supports,
+        we simply DON'T EXIT unless there's a confirmed reversal signal.
+
+        This is more defensive: "no clear signal = keep holding"
+
+        Returns:
+            True if should HOLD (don't exit)
+            False if should proceed with exit
+        """
+        # Only apply to TRAILING_STOP exits
+        if exit_reason != "TRAILING_STOP":
+            return False
+
+        # Only for configured portfolios (HYBRID, SMART, CARVER)
+        portfolio_lower = portfolio.name.lower()
+        if portfolio_lower not in SIGNAL_AWARE_V2_PORTFOLIOS:
+            return False
+
+        # Feature must be enabled
+        if not SIGNAL_AWARE_V2_ENABLED:
+            return False
+
+        # Check max holds
+        trailing_holds = getattr(position, 'trailing_holds', 0)
+        if trailing_holds >= SIGNAL_AWARE_V2_MAX_HOLDS:
+            logger.info(f"[{portfolio.name.upper()}] {symbol}: Max trailing holds reached ({trailing_holds}/{SIGNAL_AWARE_V2_MAX_HOLDS})")
+            return False
+
+        # Check cooldown using last_reset_time (shared with V1)
+        now = datetime.now()
+        if position.last_reset_time is not None:
+            cooldown_delta = timedelta(minutes=SIGNAL_AWARE_V2_COOLDOWN_MINUTES)
+            if now - position.last_reset_time < cooldown_delta:
+                minutes_since = (now - position.last_reset_time).total_seconds() / 60
+                logger.debug(f"[{portfolio.name.upper()}] {symbol}: Hold cooldown active ({minutes_since:.1f}/{SIGNAL_AWARE_V2_COOLDOWN_MINUTES} min)")
+                return False
+
+        # Get current signal
+        try:
+            signal = self._generate_fresh_signal(symbol)
+
+            if signal is None:
+                # No signal = no opposing signal = HOLD
+                logger.info(f"[{portfolio.name.upper()}] {symbol}: V2 HOLD - No signal (keeping position)")
+                self._record_v2_hold(portfolio, symbol, position, now, None, "No signal")
+                return True
+
+            score = signal.get('score', 0)
+            direction = signal.get('direction', 'NEUTRAL')
+
+            # Check for OPPOSING signal
+            # For LONG position: opposing = SHORT with strong negative score
+            # For SHORT position: opposing = LONG with strong positive score
+            min_opp = SIGNAL_AWARE_V2_MIN_OPPOSING_SCORE
+
+            if position.direction == 'long':
+                if score <= -min_opp:  # Strong short signal = OPPOSING
+                    logger.info(f"[{portfolio.name.upper()}] {symbol}: V2 EXIT - Opposing SHORT signal (score={score})")
+                    return False  # Exit - clear opposing signal
+                else:
+                    logger.info(f"[{portfolio.name.upper()}] {symbol}: V2 HOLD - No opposing signal (score={score})")
+                    self._record_v2_hold(portfolio, symbol, position, now, score, f"No opposing (score={score})")
+                    return True  # Hold - no clear opposing
+            else:  # short position
+                if score >= min_opp:  # Strong long signal = OPPOSING
+                    logger.info(f"[{portfolio.name.upper()}] {symbol}: V2 EXIT - Opposing LONG signal (score={score})")
+                    return False  # Exit - clear opposing signal
+                else:
+                    logger.info(f"[{portfolio.name.upper()}] {symbol}: V2 HOLD - No opposing signal (score={score})")
+                    self._record_v2_hold(portfolio, symbol, position, now, score, f"No opposing (score={score})")
+                    return True  # Hold - no clear opposing
+
+        except Exception as e:
+            logger.warning(f"Error in V2 hold check for {symbol}: {e}")
+            return False  # On error, default to exiting (safer)
+
+    def _record_v2_hold(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        position: Position,
+        now: datetime,
+        score: Optional[float],
+        reason: str
+    ):
+        """Record a V2 hold event and update position state."""
+        # Update position tracking
+        if not hasattr(position, 'trailing_holds'):
+            position.trailing_holds = 0
+        position.trailing_holds += 1
+        position.last_reset_time = now  # Use same cooldown as V1
+
+        # Log decision
+        tag = self._get_portfolio_tag(portfolio)
+        self._log_decision('TRAILING_HOLD_V2', tag, symbol,
+            reason=reason,
+            score=score,
+            holds_count=position.trailing_holds,
+            max_holds=SIGNAL_AWARE_V2_MAX_HOLDS
+        )
+
+        # Save state
+        self.save_state()
+
+        # Send Telegram notification
+        try:
+            self.telegram.send(
+                f"⏸️ <b>TRAILING HOLD (V2)</b>\n"
+                f"<code>{symbol}</code> [{tag}]\n"
+                f"No opposing signal - keeping position\n"
+                f"Score: {score if score is not None else 'N/A'}\n"
+                f"Holds: {position.trailing_holds}/{SIGNAL_AWARE_V2_MAX_HOLDS}"
+            )
+        except Exception as e:
+            logger.debug(f"Failed to send V2 hold notification: {e}")
 
     def _calculate_carver_position_size(
         self,
@@ -3360,13 +3610,41 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'CARVER', symbol,
                     score=score, quality=quality, reason=reason_carver)
 
+            # Try REDDIT entry (r/Daytrading: ORB + SMA+MACD + Structure)
+            # Uses completely separate evaluation from UnifiedScorer
+            can_reddit, reason_reddit, reddit_sig = self._can_enter_reddit(sig, self.reddit, df)
+            if can_reddit and reddit_sig:
+                # Create a synthetic signal dict from RedditSignal
+                reddit_signal_dict = {
+                    'symbol': symbol,
+                    'score': reddit_sig.score,
+                    'entry_quality': reddit_sig.quality,
+                    'stop_loss': reddit_sig.stop_loss,
+                    'target': reddit_sig.target,
+                    'volume_ratio': 1.0 * reddit_sig.size_multiplier,  # Use structure multiplier
+                }
+                # Use SMART-style sizing (A5 dynamic sizing based on score)
+                pos = self._enter_position(self.reddit, reddit_signal_dict, use_smart_sizing=True, df=df)
+                if pos:
+                    source = reddit_sig.source.value  # ORB or SMA_MACD
+                    logger.info(f"[REDDIT] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (source={source}, R:R={reddit_sig.risk_reward:.2f})")
+                    add_entry_notification('REDDIT', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
+                    self._log_decision('ENTER', 'REDDIT', symbol,
+                        score=reddit_sig.score, quality=reddit_sig.quality, direction=reddit_sig.direction,
+                        price=pos.entry_price, shares=pos.shares,
+                        stop_loss=pos.stop_loss, target=pos.target,
+                        signal_source=source, risk_reward=reddit_sig.risk_reward)
+            elif reason_reddit and 'disabled' not in reason_reddit.lower():
+                self._log_decision('SKIP', 'REDDIT', symbol,
+                    score=score, quality=quality, reason=reason_reddit)
+
         # Save state
         self.save_state()
         self.last_scan_time = datetime.now()
 
     def _get_portfolio_tag(self, portfolio: Portfolio) -> str:
         """Get short tag for portfolio name."""
-        return {"aggressive": "AGG", "conservative": "CON", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
+        return {"aggressive": "AGG", "conservative": "CON", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER", "reddit": "REDDIT"}.get(portfolio.name, portfolio.name.upper())
 
     def _process_close_requests(self) -> None:
         """Process manual close requests from Telegram with file locking."""
@@ -3442,9 +3720,12 @@ class PaperTraderV3:
                 exit_reason, exit_price = self._update_position(position, price, use_calendar=use_calendar)
 
                 if exit_reason:
-                    # Signal-aware trailing: Try to reset instead of exit (CARVER only in this loop)
+                    # Signal-aware trailing V1: Try to reset instead of exit
                     if self._try_signal_aware_reset(portfolio, symbol, position, exit_reason):
-                        continue  # Reset succeeded, don't exit
+                        continue  # V1 reset succeeded, don't exit
+                    # Signal-aware trailing V2: Try to hold (no opposing signal)
+                    if self._try_signal_aware_hold_v2(portfolio, symbol, position, exit_reason):
+                        continue  # V2 hold succeeded, don't exit
 
                     trade = self._exit_position(portfolio, symbol, exit_reason, exit_price)
                     if trade:
@@ -3493,9 +3774,12 @@ class PaperTraderV3:
             # HYBRID uses calendar-based exits
             exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
             if exit_reason:
-                # Signal-aware trailing: Try to reset instead of exit
+                # Signal-aware trailing V1: Try to reset instead of exit
                 if self._try_signal_aware_reset(self.hybrid, symbol, position, exit_reason):
-                    continue  # Reset succeeded, don't exit
+                    continue  # V1 reset succeeded, don't exit
+                # Signal-aware trailing V2: Try to hold (no opposing signal)
+                if self._try_signal_aware_hold_v2(self.hybrid, symbol, position, exit_reason):
+                    continue  # V2 hold succeeded, don't exit
 
                 trade = self._exit_position(self.hybrid, symbol, exit_reason, exit_price)
                 if trade:
@@ -3543,9 +3827,12 @@ class PaperTraderV3:
             # SMART uses calendar-based exits like CONSERVATIVE
             exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
             if exit_reason:
-                # Signal-aware trailing: Try to reset instead of exit
+                # Signal-aware trailing V1: Try to reset instead of exit
                 if self._try_signal_aware_reset(self.smart, symbol, position, exit_reason):
-                    continue  # Reset succeeded, don't exit
+                    continue  # V1 reset succeeded, don't exit
+                # Signal-aware trailing V2: Try to hold (no opposing signal)
+                if self._try_signal_aware_hold_v2(self.smart, symbol, position, exit_reason):
+                    continue  # V2 hold succeeded, don't exit
 
                 trade = self._exit_position(self.smart, symbol, exit_reason, exit_price)
                 if trade:
@@ -3585,7 +3872,7 @@ class PaperTraderV3:
         # Config: sector exit min profit (default 2.0%)
         sector_exit_min_profit = _cfg._raw.get('defaults', {}).get('sector_exit_min_profit_pct', 2.0)
 
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
                     continue
@@ -3653,12 +3940,12 @@ class PaperTraderV3:
     def print_status(self) -> None:
         """Print status of all portfolios."""
         print("\n" + "=" * 70)
-        print("PAPER TRADER V3 - FIVE PORTFOLIO STATUS")
+        print("PAPER TRADER V3 - SIX PORTFOLIO STATUS")
         print("=" * 70)
 
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit]:
             data = portfolio.to_dict()
-            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER"}.get(portfolio.name, portfolio.name.upper())
+            name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER", "reddit": "REDDIT"}.get(portfolio.name, portfolio.name.upper())
 
             print(f"\n[{name}]")
             print(f"  Equity: ${data['equity']:,.2f}")
@@ -3705,7 +3992,7 @@ class PaperTraderV3:
                 return
             logger.info("Atexit cleanup running...")
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
         atexit.register(cleanup)
 
         logger.info("=" * 50)
@@ -3718,7 +4005,7 @@ class PaperTraderV3:
         self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFive portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER")
 
         # Initial heartbeat
-        write_heartbeat("starting", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+        write_heartbeat("starting", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
 
         last_heartbeat = time.time()
         last_cleanup = time.time()
@@ -3736,14 +4023,14 @@ class PaperTraderV3:
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
-                    write_heartbeat("paused", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("paused", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
 
                 # B5: Emergency drawdown halt check
                 if self._check_emergency_halt():
                     logger.warning("Emergency halt triggered - waiting for manual intervention")
-                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("emergency_halt", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
                     time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
                     continue
 
@@ -3768,13 +4055,20 @@ class PaperTraderV3:
                         TIERED_TIER1_MULTIPLIER = _tiered_cfg.get('tier1_multiplier', 1.0)
                         TIERED_TIER2_PROFIT_PCT = _tiered_cfg.get('tier2_profit_pct', 3.0)
                         TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
-                        # Signal-aware trailing (hot-reload)
+                        # Signal-aware trailing V1 (hot-reload)
                         _signal_aware_cfg = _cfg._raw.get('signal_aware_trailing', {})
                         SIGNAL_AWARE_TRAILING_ENABLED = _signal_aware_cfg.get('enabled', False)
                         SIGNAL_AWARE_PORTFOLIOS = set(_signal_aware_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
                         SIGNAL_AWARE_MAX_RESETS = _signal_aware_cfg.get('max_resets_per_position', 2)
                         SIGNAL_AWARE_COOLDOWN_MINUTES = _signal_aware_cfg.get('cooldown_minutes', 30)
                         SIGNAL_AWARE_MIN_SCORE = _signal_aware_cfg.get('min_score_for_reset', 20)
+                        # Signal-aware trailing V2 (hot-reload)
+                        _signal_aware_v2_cfg = _cfg._raw.get('signal_aware_trailing_v2', {})
+                        SIGNAL_AWARE_V2_ENABLED = _signal_aware_v2_cfg.get('enabled', False)
+                        SIGNAL_AWARE_V2_PORTFOLIOS = set(_signal_aware_v2_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
+                        SIGNAL_AWARE_V2_MAX_HOLDS = _signal_aware_v2_cfg.get('max_holds_per_position', 3)
+                        SIGNAL_AWARE_V2_COOLDOWN_MINUTES = _signal_aware_v2_cfg.get('cooldown_minutes', 30)
+                        SIGNAL_AWARE_V2_MIN_OPPOSING_SCORE = _signal_aware_v2_cfg.get('min_opposing_score', 25)
                         # B4 & B5: Risk limits
                         DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct
                         EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct
@@ -3790,7 +4084,7 @@ class PaperTraderV3:
 
                 # Heartbeat
                 if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
-                    write_heartbeat("running", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("running", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
                     last_heartbeat = time.time()
 
                 # Periodic cleanup (configurable interval)
@@ -3807,7 +4101,8 @@ class PaperTraderV3:
                     hyb_eq = self.hybrid.get_equity()
                     smt_eq = self.smart.get_equity()
                     crv_eq = self.carver.get_equity()
-                    logger.info(f"Hourly: AGG=${agg_eq:,.2f} CON=${con_eq:,.2f} HYB=${hyb_eq:,.2f} SMT=${smt_eq:,.2f} CRV=${crv_eq:,.2f}")
+                    rdt_eq = self.reddit.get_equity()
+                    logger.info(f"Hourly: AGG=${agg_eq:,.2f} CON=${con_eq:,.2f} HYB=${hyb_eq:,.2f} SMT=${smt_eq:,.2f} CRV=${crv_eq:,.2f} RDT=${rdt_eq:,.2f}")
 
                 # Sleep in small increments to respond faster to shutdown
                 for _ in range(interval):
@@ -3822,7 +4117,7 @@ class PaperTraderV3:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
-            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver)
+            write_heartbeat("stopped", self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
             logger.info("Shutdown complete")
 
@@ -3836,7 +4131,7 @@ class PaperTraderV3:
         total_cleaned = 0
 
         # Clean up recently_closed entries older than configured hours
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver, self.reddit]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
                 if now - close_time > cleanup_threshold
@@ -3887,7 +4182,7 @@ class TelegramNotifier:
         return False
 
 
-def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, hybrid: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None) -> bool:
+def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio, hybrid: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None, reddit: Portfolio = None) -> bool:
     """Write heartbeat file. Returns True if successful."""
     try:
         data = {
@@ -3917,6 +4212,11 @@ def write_heartbeat(status: str, aggressive: Portfolio, conservative: Portfolio,
             data['carver'] = {
                 'positions': len(carver.positions),
                 'equity': carver.get_equity(),
+            }
+        if reddit:
+            data['reddit'] = {
+                'positions': len(reddit.positions),
+                'equity': reddit.get_equity(),
             }
         with open(HEARTBEAT_FILE, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)

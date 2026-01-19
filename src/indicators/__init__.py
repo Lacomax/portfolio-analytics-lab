@@ -2,6 +2,11 @@
 Technical Indicators Module
 ===========================
 Efficient implementations of common trading indicators.
+
+Includes:
+- Core indicators (SMA, EMA, RSI, MACD, etc.)
+- Opening Range Breakout (ORB) - r/Daytrading strategy
+- Market Structure (HH/HL/LH/LL) - Price action analysis
 """
 
 from .core import (
@@ -21,7 +26,28 @@ from .core import (
     williams_r
 )
 
+from .opening_range import (
+    OpeningRangeResult,
+    calculate_opening_range,
+    is_within_orb_window,
+    get_orb_risk_reward
+)
+
+from .market_structure import (
+    SwingType,
+    StructureType,
+    MarketBias,
+    SwingPoint,
+    MarketStructureResult,
+    detect_swing_points,
+    classify_structure,
+    calculate_market_structure,
+    structure_confirms_trade,
+    get_structure_multiplier
+)
+
 __all__ = [
+    # Core indicators
     'sma',
     'ema',
     'rsi',
@@ -35,5 +61,21 @@ __all__ = [
     'momentum',
     'roc',
     'cci',
-    'williams_r'
+    'williams_r',
+    # Opening Range Breakout (ORB)
+    'OpeningRangeResult',
+    'calculate_opening_range',
+    'is_within_orb_window',
+    'get_orb_risk_reward',
+    # Market Structure (HH/HL/LH/LL)
+    'SwingType',
+    'StructureType',
+    'MarketBias',
+    'SwingPoint',
+    'MarketStructureResult',
+    'detect_swing_points',
+    'classify_structure',
+    'calculate_market_structure',
+    'structure_confirms_trade',
+    'get_structure_multiplier'
 ]

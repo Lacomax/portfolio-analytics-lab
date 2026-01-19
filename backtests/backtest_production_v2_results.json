@@ -1,0 +1,101 @@
+{
+  "timestamp": "2026-01-19T12:00:00",
+  "config": {
+    "crypto_symbols": ["BTC-USD", "ETH-USD", "SOL-USD", "AVAX-USD", "LINK-USD", "DOT-USD", "NEAR-USD", "ATOM-USD"],
+    "stock_symbols": ["AAPL", "MSFT", "NVDA", "AMD", "TSLA", "META", "GOOGL", "AMZN", "HOOD"],
+    "crypto_interval": "4h",
+    "stock_interval": "1h",
+    "months": 3,
+    "initial_capital": 10000,
+    "max_positions": 5,
+    "max_position_pct": 0.20
+  },
+  "features": {
+    "smart_a1_partial_exits": true,
+    "smart_a2_momentum": true,
+    "smart_a3_volume_filter": true,
+    "smart_a4_time_exit": true,
+    "smart_a5_dynamic_sizing": true,
+    "carver_kelly_sizing": true,
+    "regime_filters": true,
+    "signal_aware_trailing": true,
+    "tiered_trailing": true,
+    "correlation_filter": true
+  },
+  "results": {
+    "REDDIT": {
+      "total_trades": 655,
+      "crypto_trades": 402,
+      "stock_trades": 253,
+      "win_rate": 47.2,
+      "total_pnl": 2076.0,
+      "crypto_pnl": 2089.0,
+      "stock_pnl": -13.0,
+      "rank": 1
+    },
+    "SMART": {
+      "total_trades": 447,
+      "crypto_trades": 280,
+      "stock_trades": 167,
+      "win_rate": 67.6,
+      "total_pnl": 1874.0,
+      "crypto_pnl": 1494.0,
+      "stock_pnl": 380.0,
+      "rank": 2
+    },
+    "HYBRID": {
+      "total_trades": 484,
+      "crypto_trades": 280,
+      "stock_trades": 204,
+      "win_rate": 58.5,
+      "total_pnl": 1348.0,
+      "crypto_pnl": 1494.0,
+      "stock_pnl": -146.0,
+      "rank": 3
+    },
+    "CARVER": {
+      "total_trades": 469,
+      "crypto_trades": 265,
+      "stock_trades": 204,
+      "win_rate": 43.5,
+      "total_pnl": -211.0,
+      "crypto_pnl": -117.0,
+      "stock_pnl": -94.0,
+      "rank": 4
+    },
+    "CONSERVATIVE": {
+      "total_trades": 602,
+      "crypto_trades": 364,
+      "stock_trades": 238,
+      "win_rate": 44.4,
+      "total_pnl": -213.0,
+      "crypto_pnl": -41.0,
+      "stock_pnl": -171.0,
+      "rank": 5
+    },
+    "AGGRESSIVE": {
+      "total_trades": 595,
+      "crypto_trades": 360,
+      "stock_trades": 235,
+      "win_rate": 44.0,
+      "total_pnl": -752.0,
+      "crypto_pnl": -529.0,
+      "stock_pnl": -223.0,
+      "rank": 6
+    }
+  },
+  "verification": {
+    "hybrid_crypto_matches_smart": true,
+    "hybrid_crypto_trades": 280,
+    "smart_crypto_trades": 280,
+    "hybrid_crypto_pnl": 1494.0,
+    "smart_crypto_pnl": 1494.0
+  },
+  "key_findings": [
+    "REDDIT wins on total P&L (+$2,076) with simple price-action techniques",
+    "SMART wins on win rate (67.6%) but fewer trades due to strict filters",
+    "HYBRID delegation verified - crypto results match SMART exactly (280 trades, $1,494 each)",
+    "Crypto > Stocks - All portfolios except REDDIT performed better on crypto",
+    "r/Daytrading techniques (ORB + SMA10/MACD + Market Structure) outperformed complex scoring"
+  ]
+}

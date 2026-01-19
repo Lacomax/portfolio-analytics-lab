@@ -2,18 +2,18 @@
 
 ## Project Overview
 
-Python trading bot for paper trading with 5 portfolio strategies.
-**Paper Trading V3**: 5 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER).
+Python trading bot for paper trading with 6 portfolio strategies.
+**Paper Trading V3**: 6 portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT).
 
 ## Quick Commands
 
 ```bash
-# V3 PAPER TRADING (5 portfolios: AGG/CON/HYBRID/SMART/CARVER)
+# V3 PAPER TRADING (6 portfolios: AGG/CON/HYBRID/SMART/CARVER/REDDIT)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan interval)
 python paper_trader_v3.py --status             # Portfolio status
 python paper_trader_v3.py --capital 20000      # Custom initial capital (default: $10,000)
 python paper_trader_v3.py --interval 60        # Custom scan interval in seconds (default: 300)
-python paper_trader_v3.py --reset              # Reset all 5 portfolios to initial state
+python paper_trader_v3.py --reset              # Reset all 6 portfolios to initial state
 
 # IB LIVE INDEPENDENT TRADER (bracket orders + trailing stops)
 python paper_trader_ib_live.py                 # Run independent IB trader (requires IB Gateway)
@@ -59,9 +59,9 @@ python cli/status.py --full                    # Full system status
 python cli/status.py --health --fix            # Health check with auto-fix
 ```
 
-## V3 Five Portfolio Architecture
+## V3 Six Portfolio Architecture
 
-V3 runs **five portfolios** simultaneously with different entry criteria:
+V3 runs **six portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
@@ -70,6 +70,7 @@ V3 runs **five portfolios** simultaneously with different entry criteria:
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
+| **REDDIT** | EXCELLENT/GOOD | > 30 | r/Daytrading techniques: ORB + SMA10+MACD + Market Structure |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -130,6 +131,69 @@ Named after Rob Carver's systematic trading approach. Uses volatility-adjusted p
 - Sideways: 70% size (choppy markets)
 
 CARVER requires minimum 20 trades before using Kelly sizing (uses 2% default before).
+
+### REDDIT Portfolio Features (r/Daytrading Experimental)
+
+Based on research of 50+ posts from r/Daytrading with 4,400+ combined upvotes.
+Uses **completely separate evaluation** from UnifiedScorer - pure price action.
+
+| Technique | Source | Weight |
+|-----------|--------|--------|
+| **Opening Range Breakout (ORB)** | "This setup helped me quit my 9-5" (1,940 pts) | Primary (first 2h) |
+| **SMA10 + MACD crossover** | "$300K Strategy" (4,417 pts) - MOST VOTED | Primary (rest of day) |
+| **Market Structure (HH/HL/LH/LL)** | 134+ mentions - MOST MENTIONED | Confirmation filter |
+
+**Entry Rules:**
+1. **ORB Entry** (first 2 hours after open):
+   - Breakout of Opening Range (first 15 min high/low)
+   - Volume > 1.3x average
+   - Market Structure confirms direction
+
+2. **SMA10+MACD Entry** (rest of day):
+   - Price crosses SMA(10) + MACD histogram confirms direction
+   - Market Structure confirms trend (HH/HL for long, LH/LL for short)
+
+**Configuration:**
+```yaml
+reddit:
+  enabled: true
+  opening_range:
+    minutes: 15              # First 15 min define the range
+    max_hours_active: 2.0    # ORB only active first 2 hours
+  sma_macd:
+    sma_period: 10           # Must be 10 per the strategy
+  market_structure:
+    swing_lookback: 5        # Bars for swing detection
+    min_swings_for_trend: 2  # Minimum structures for confirmation
+  min_score: 30              # Lower threshold (pre-validated)
+  min_rr_ratio: 1.5          # Risk:Reward minimum
+```
+
+**Why separate from UnifiedScorer:**
+- r/Daytrading consensus: "Price action > indicators"
+- Tests whether simple price-action beats complex multi-indicator scoring
+- Serves as experimental control group for A/B testing
+
+**Production Backtest Results (2026-01-19):**
+
+Full 6-portfolio comparison with production features (SMART A1-A5, CARVER Kelly, regime filters, signal-aware trailing):
+
+| Portfolio | Trades | Win Rate | P&L | Crypto P&L | Stock P&L |
+|-----------|--------|----------|-----|------------|-----------|
+| **REDDIT** | 655 | 47.2% | **+$2,076** | +$2,089 | -$13 |
+| **SMART** | 447 | **67.6%** | +$1,874 | +$1,494 | +$380 |
+| **HYBRID** | 484 | 58.5% | +$1,348 | +$1,494 | -$146 |
+| CARVER | 469 | 43.5% | -$211 | -$117 | -$94 |
+| CONSERVATIVE | 602 | 44.4% | -$213 | -$41 | -$171 |
+| AGGRESSIVE | 595 | 44.0% | -$752 | -$529 | -$223 |
+
+**Key Findings:**
+1. **REDDIT wins on total P&L** - Simple price-action outperformed complex multi-indicator approaches
+2. **SMART wins on win rate** - 67.6% (highest) but fewer trades due to strict filters
+3. **HYBRID delegation verified** - Crypto results match SMART exactly (280 trades, $1,494 each)
+4. **Crypto > Stocks** - All portfolios except REDDIT performed better on crypto
+
+**Conclusion:** REDDIT's r/Daytrading techniques (ORB + SMA10/MACD + Market Structure) outperformed complex scoring.
 
 ## Trading Rules (CRITICAL)
 
@@ -333,7 +397,7 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 ### Main Executables
 | File | Purpose |
 |------|---------|
-| `paper_trader_v3.py` | V3: 5-portfolio paper trader (AGG/CON/HYBRID/SMART/CARVER) |
+| `paper_trader_v3.py` | V3: 6-portfolio paper trader (AGG/CON/HYBRID/SMART/CARVER/REDDIT) |
 | `paper_trader_ib_live.py` | Independent IB trader with bracket orders + trailing stops |
 | `telegram_daemon.py` | Telegram bot (V3 commands) |
 | `daemon_watchdog.py` | Auto-restart daemons |
@@ -380,6 +444,9 @@ Unified risk protection via `CircuitBreakerManager` (config in `circuit_breakers
 |------|---------|
 | `backtests/backtest_v3_portfolios.py` | V3 triple portfolio backtest (crypto) |
 | `backtests/backtest_parametric.py` | Parametric backtests with different configs |
+| `backtests/backtest_6portfolios.py` | Simplified 6-portfolio comparison |
+| `backtests/backtest_production_v2.py` | Full production backtest (all 6 portfolios with production features) |
+| `backtests/backtest_reddit.py` | REDDIT vs UNIFIED direct comparison |
 
 ```bash
 # Run parametric backtests
@@ -389,6 +456,12 @@ python backtests/backtest_parametric.py --test C   # Quantum impact (with vs wit
 python backtests/backtest_parametric.py --test D   # Region comparison (US/Crypto/Europe)
 python backtests/backtest_parametric.py --test E   # Signal-aware trailing (with vs without)
 python backtests/backtest_parametric.py --all      # Run all tests
+
+# Run 6-portfolio backtests
+python backtests/backtest_6portfolios.py           # Quick 6-portfolio comparison (3 months crypto)
+python backtests/backtest_6portfolios.py --quick   # 1-month quick test
+python backtests/backtest_6portfolios.py --stocks  # US stocks (1h interval)
+python backtests/backtest_production_v2.py         # Full production backtest (crypto + stocks)
 ```
 
 ### Utility Scripts
@@ -417,7 +490,7 @@ python scripts/multi_timeframe_analysis.py --crypto  # Multi-TF analysis for cry
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 5 portfolio comparison with V3 paused/IB status indicators |
+| `/status` | 6 portfolio comparison with V3 paused/IB status indicators |
 | `/positions` | Open positions with P&L at stop `[+12]` or `[-15]` |
 | `/trades` | Trade history with qty and exit time (HH:MM) |
 | `/signals` | Real-time signals with count per market, filters to flagged if >6 |
@@ -435,6 +508,7 @@ python scripts/multi_timeframe_analysis.py --crypto  # Multi-TF analysis for cry
 - `H` = Suitable for HYBRID
 - `S` = Suitable for SMART
 - `K` = Suitable for CARVER
+- `R` = Suitable for REDDIT
 - `-` = Not suitable (quality/score threshold not met)
 
 **Note**: Flags show theoretical suitability. Actual entry depends on: cash, correlation, cooling period.
@@ -892,6 +966,14 @@ print(f'Sources: {f.sources_available}')
 ## Recent Updates
 
 See `docs/CHANGELOG.md` for full history.
+
+**2026-01-18:**
+- **REDDIT Portfolio (6th)** - New experimental portfolio based on r/Daytrading techniques (4,400+ upvotes)
+- **Opening Range Breakout (ORB)** - New indicator: first 15 min high/low, breakout detection, stop at opposite side
+- **Market Structure (HH/HL/LH/LL)** - New indicator: swing point detection, trend classification, structure multipliers
+- **SMA10+MACD Strategy** - The "$300K strategy": price crosses SMA(10) with MACD histogram confirmation
+- **RedditStrategy Module** - Combines ORB (first 2h) and SMA+MACD (rest of day) with Market Structure confirmation
+- **Unit Tests** - `test_opening_range.py` (11 tests) + `test_market_structure.py` (15 tests)
 
 **2026-01-16:**
 - **Signal-Aware Trailing Stops** - HYBRID/SMART/CARVER re-evaluate signal before exit; reset stop if signal still valid

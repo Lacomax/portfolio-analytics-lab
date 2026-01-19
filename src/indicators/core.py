@@ -274,12 +274,28 @@ def macd(
         Tuple of (MACD line, Signal line, Histogram)
     """
     arr = _to_numpy(data)
+    n = len(arr)
 
     fast_ema = ema(arr, fast_period)
     slow_ema = ema(arr, slow_period)
 
     macd_line = fast_ema - slow_ema
-    signal_line = ema(macd_line, signal_period)
+
+    # Calculate signal line EMA starting from first valid MACD value
+    # The slow EMA needs slow_period bars to become valid
+    signal_line = np.full(n, np.nan)
+    first_valid = slow_period - 1  # First non-NaN index in macd_line
+
+    if n > first_valid + signal_period:
+        # Calculate signal line only on valid portion
+        alpha = 2.0 / (signal_period + 1)
+        # Initialize with SMA of first signal_period valid MACD values
+        start_idx = first_valid + signal_period - 1
+        signal_line[start_idx] = np.mean(macd_line[first_valid:first_valid + signal_period])
+        # Continue EMA calculation
+        for i in range(start_idx + 1, n):
+            signal_line[i] = alpha * macd_line[i] + (1 - alpha) * signal_line[i-1]
+
     histogram = macd_line - signal_line
 
     return macd_line, signal_line, histogram
