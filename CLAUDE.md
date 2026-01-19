@@ -967,6 +967,15 @@ print(f'Sources: {f.sources_available}')
 
 See `docs/CHANGELOG.md` for full history.
 
+**2026-01-19:**
+- **Reddit Research** - 3-round investigation of 15 trading subreddits (130+ searches, 4,842 lines)
+- **Alpha Decay Detection** - Monitor strategy degradation (30d vs 6m Sharpe/WR/PF comparison)
+- **IBKR Exponential Backoff** - Retry with 1s, 2s, 4s, 8s delays (90% socket errors resolve)
+- **Non-Linear Slippage** - Quadratic model: slippage = base + (size_ratio)^2 * impact
+- **Multi-Timeframe Confirmation** - Validate 5m signals against 15m trend (±30% multiplier)
+- **Entry Notification Fix** - save_state() BEFORE notification (instant /status visibility)
+- **REDDIT Portfolio Fixes** - Column names lowercase, correlation args, KeyError crash, MTF fallback
+
 **2026-01-18:**
 - **REDDIT Portfolio (6th)** - New experimental portfolio based on r/Daytrading techniques (4,400+ upvotes)
 - **Opening Range Breakout (ORB)** - New indicator: first 15 min high/low, breakout detection, stop at opposite side

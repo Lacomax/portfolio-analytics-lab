@@ -1501,8 +1501,17 @@ class PaperTraderV3:
         """Calculate realistic commission including spread and slippage.
 
         BUG FIX: Uses config values from _cfg.get_commission_config() instead of hardcoded values.
+
+        IMPROVEMENT (Reddit research): Non-linear slippage model.
+        Reality: slippage = base + (position_size)^2 * impact_factor
+        Large positions have quadratically higher slippage.
         """
         value = shares * price
+
+        # Position size relative to typical retail trade ($2,000)
+        # Larger positions have quadratically higher slippage
+        typical_trade_size = 2000.0
+        size_ratio = value / typical_trade_size
 
         if symbol.endswith('-USD'):
             # Crypto: flat percentage (like Binance/IBKR crypto)
@@ -1511,28 +1520,37 @@ class PaperTraderV3:
             min_usd = crypto_cfg.min_usd or 0.50
             return max(min_usd, value * rate_pct)
         elif symbol in LEVERAGED_ETFS:
-            # Leveraged ETFs: IBKR rate + wider spread
+            # Leveraged ETFs: IBKR rate + wider spread + non-linear slippage
             lev_cfg = _cfg.get_commission_config('leveraged_etfs')
             per_share = lev_cfg.per_share or 0.005
             min_usd = lev_cfg.min_usd or 1.0
             max_pct = lev_cfg.max_pct or 0.01
             spread_pct = lev_cfg.spread_pct or 0.0004
-            slippage_pct = lev_cfg.slippage_pct or 0.0003
+            base_slippage_pct = lev_cfg.slippage_pct or 0.0003
+
             base = max(min_usd, min(shares * per_share, value * max_pct))
             spread = value * spread_pct
-            slippage = value * slippage_pct
+
+            # Non-linear slippage: base + quadratic impact
+            slippage = value * (base_slippage_pct + (size_ratio ** 2) * 0.0001)
+
             return base + spread + slippage
         else:
-            # Stocks: IBKR rate ($0.005/share, min $1, max 1%)
+            # Stocks: IBKR rate ($0.005/share, min $1, max 1%) + non-linear slippage
             stock_cfg = _cfg.get_commission_config('stocks')
             per_share = stock_cfg.per_share or 0.005
             min_usd = stock_cfg.min_usd or 1.0
             max_pct = stock_cfg.max_pct or 0.01
             spread_pct = stock_cfg.spread_pct or 0.0002
-            slippage_pct = stock_cfg.slippage_pct or 0.0002
+            base_slippage_pct = stock_cfg.slippage_pct or 0.0002
+
             base = max(min_usd, min(shares * per_share, value * max_pct))
             spread = value * spread_pct
-            slippage = value * slippage_pct
+
+            # Non-linear slippage: base + quadratic impact
+            # Larger trades relative to typical size have exponentially higher slippage
+            slippage = value * (base_slippage_pct + (size_ratio ** 2) * 0.0001)
+
             return base + spread + slippage
 
     def _calculate_dynamic_breakeven_pct(self, symbol: str, entry_price: float, shares: float) -> float:
