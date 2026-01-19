@@ -2292,6 +2292,7 @@ Kill switch - para trading"""
                 hybrid_ok = s.get('hybrid_ok', False)
                 smart_ok = s.get('smart_ok', False)
                 carver_ok = s.get('carver_ok', False)
+                reddit_ok = s.get('reddit_ok', False)
 
                 # Entry criteria fields
                 regime_ok = s.get('regime_ok', False)
@@ -2344,10 +2345,10 @@ Kill switch - para trading"""
                 # Format score with sign (3 chars: +XX or -XX)
                 scr = f"{score:+.0f}"[:3].rjust(3)
 
-                # Portfolio flags (compact) - 5 chars
-                flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
+                # Portfolio flags (compact) - 6 chars
+                flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'R' if reddit_ok else '-'}"
 
-                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(6)
                 return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
@@ -2419,9 +2420,9 @@ Kill switch - para trading"""
                     'emerging': 'EMERGENTES'  # Argentina, South Africa, Chile, Australia
                 }
 
-                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
-                header = "SYMBOL  DR SCR R:R ER   RG MO VOL ACHSK\n"
-                header += "------- -- --- --- ---- -- -- --- -----\n"
+                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(6)
+                header = "SYMBOL  DR SCR R:R ER   RG MO VOL ACHSKR\n"
+                header += "------- -- --- --- ---- -- -- --- ------\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
                     market_signals = markets[market_key]
@@ -2439,7 +2440,8 @@ Kill switch - para trading"""
                                 s.get('con_ok', False),
                                 s.get('hybrid_ok', False),
                                 s.get('smart_ok', False),
-                                s.get('carver_ok', False)
+                                s.get('carver_ok', False),
+                                s.get('reddit_ok', False)
                             ])]
                             # Use flagged signals if any, else show top signals
                             display_signals = flagged[:MAX_SIGNALS_DISPLAY] if flagged else market_signals[:MAX_SIGNALS_DISPLAY]
@@ -2455,7 +2457,7 @@ Kill switch - para trading"""
             # Legend
             msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
-            msg += "<code>FLAGS(ACHSK): letra=pasa filtros, -=no pasa</code>\n"
+            msg += "<code>FLAGS(ACHSKR): letra=pasa filtros, -=no pasa</code>\n"
 
             # Show closed markets notice
             if closed_markets:

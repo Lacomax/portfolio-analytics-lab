@@ -1297,6 +1297,12 @@ class PaperTraderV3:
                     abs(score) > CARVER_MIN_SCORE and
                     rr_ok and er_ok and regime_ok and sector_regime_ok
                 )
+                # REDDIT: Lower threshold (30) + includes FAIR quality
+                reddit_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD', 'FAIR'] and
+                    abs(score) > REDDIT_MIN_SCORE and
+                    rr_ok and er_ok
+                )
 
                 # COR: Check for potential correlation conflicts
                 correlation_with = None
@@ -1331,6 +1337,7 @@ class PaperTraderV3:
                     'hybrid_ok': hybrid_ok,
                     'smart_ok': smart_ok,
                     'carver_ok': carver_ok,
+                    'reddit_ok': reddit_ok,
                     'regime_ok': regime_ok,
                     'sector_regime_ok': sector_regime_ok,  # Sector-specific regime check
                     'correlation_with': correlation_with,
