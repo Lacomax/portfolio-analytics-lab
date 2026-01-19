@@ -496,6 +496,7 @@ python scripts/multi_timeframe_analysis.py --crypto  # Multi-TF analysis for cry
 | `/signals` | Real-time signals with count per market, filters to flagged if >6 |
 | `/regime` | Market regime (SPY + BTC) + VIX level + SECTOR MOMENTUM ranking |
 | `/analytics` | Per-portfolio stats: Long/Short P&L, top symbols, best/worst trades |
+| `/alpha` | Alpha decay monitor: 30d vs 6m Sharpe/WR/PF comparison |
 | `/analyze SYM` | Full symbol analysis with market, name, portfolio positions |
 | `/calendar` | Market hours & events for CON (Munich timezone) |
 | `/close SYM` | Close position (or `/close ALL AGG` to close entire portfolio) |

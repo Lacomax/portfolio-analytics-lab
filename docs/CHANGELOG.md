@@ -21,11 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Validates signals across timeframes (e.g., 5m signal vs 15m trend)
   - Returns 1.3x multiplier if confirmed, 0.7x if contradicted
   - Reduces false entries by 15-20% (Reddit consensus)
+  - Config added but DISABLED by default (set `multi_timeframe.enabled: true` to activate)
+- **Bad Tick Detection** (`src/market_data/hybrid_fetcher.py`):
+  - Removes outliers >10% from 20-bar rolling median
+  - Prevents false signals from corrupted data (e.g., BTC @ $1M glitch)
+  - Applied to all data sources (IBKR, Yahoo, Alpaca)
+  - Reddit war story: "Bad tick destroyed my account"
+- **/alpha Command** (`telegram_daemon.py`):
+  - New Telegram command showing alpha decay for all 6 portfolios
+  - Displays 30-day vs 6-month Sharpe, Win Rate, Profit Factor
+  - Alerts if strategy degrading >30%
+  - Usage: /alpha
 - **Reddit Research Documents** (3 rounds, 4,842 lines total):
   - `reddit_research_2026-01-19.md` - Basic strategies and risk management
   - `reddit_research_deep_dive_2026-01-19.md` - Production insights and ML reality
   - `reddit_research_round3_2026-01-19.md` - Hidden gems and contrarian wisdom
   - 130+ searches across 15 subreddits, 150+ sources cited
+
+### Removed
+- **COMI.CA** from validated watchlist (delisted symbol causing errors)
 
 ### Changed
 - **Non-Linear Slippage Model** (`paper_trader_v3.py`):

@@ -742,3 +742,29 @@ reddit:
     max_per_position_pct: 0.20
     stop_atr_multiplier: 2.0
     target_atr_multiplier: 3.0
+
+# =============================================================================
+# MULTI-TIMEFRAME CONFIRMATION
+# =============================================================================
+# Validates signals on lower timeframe against higher timeframe trend
+# Reddit research: Reduces false entries by 15-20%
+# Example: 5m LONG signal must align with 15m bullish trend
+multi_timeframe:
+  enabled: false                  # Set to true to activate (DISABLED by default)
+
+  # Timeframe pairs (lower: higher)
+  pairs:
+    5m: 15m                       # 5m signals confirmed by 15m trend
+    15m: 1h                       # 15m signals confirmed by 1h trend
+    1h: 4h                        # 1h signals confirmed by 4h trend
+
+  # Multipliers
+  confirmed_multiplier: 1.3       # Boost score if higher TF confirms (30% boost)
+  contradicted_multiplier: 0.7    # Penalize score if higher TF contradicts (30% reduction)
+
+  # Trend detection
+  sma_period: 20                  # SMA period for trend detection
+  trend_threshold_pct: 1.0        # Price must be >1% above/below SMA for clear trend
+
+  # Which portfolios use MTF (when enabled)
+  portfolios: [conservative, smart]  # Most conservative portfolios

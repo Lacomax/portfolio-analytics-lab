@@ -423,6 +423,9 @@ class HybridFetcher:
             available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
             df = df[available_cols]
 
+            # Clean bad ticks before returning
+            df = self._clean_bad_ticks(df, symbol)
+
             self.yahoo_limiter.reset_errors()
             logger.debug(f"Yahoo: {len(df)} bars for {symbol} ({interval})")
             return df
@@ -563,6 +566,9 @@ class HybridFetcher:
                 df.set_index('datetime', inplace=True)
             df = df[['open', 'high', 'low', 'close', 'volume']]
 
+            # Clean bad ticks before returning
+            df = self._clean_bad_ticks(df, symbol)
+
             logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
             return df
 
@@ -621,6 +627,9 @@ class HybridFetcher:
             available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
             df = df[available_cols]
 
+            # Clean bad ticks before returning
+            df = self._clean_bad_ticks(df, symbol)
+
             logger.debug(f"Alpaca: {len(df)} bars for {symbol} ({interval})")
             return df
 
@@ -628,6 +637,59 @@ class HybridFetcher:
             logger.error(f"Alpaca fetch error for {symbol}: {e}")
             self._alpaca_connected = False  # Mark as disconnected
             return None
+
+    def _clean_bad_ticks(self, df: pd.DataFrame, symbol: str) -> pd.DataFrame:
+        """
+        Remove bad ticks (outliers) from OHLCV data.
+
+        Bad ticks are corrupted data points that can trigger false signals.
+        Example: BTC reported at $1M due to API glitch.
+
+        Method: Remove bars where price deviates >10% from 20-bar rolling median.
+
+        Based on Reddit research: "Bad tick destroyed my account - bot bought
+        thinking it was a dip, it was a data error."
+
+        Args:
+            df: DataFrame with OHLC data
+            symbol: Symbol name (for logging)
+
+        Returns:
+            Cleaned DataFrame with bad ticks removed
+        """
+        if df is None or len(df) < 25:
+            return df
+
+        # Calculate rolling median (robust to outliers)
+        close = df['close']
+        rolling_median = close.rolling(window=20, center=False).median()
+
+        # Detect outliers: price deviates >10% from median
+        deviation_pct = abs(close - rolling_median) / rolling_median
+        outliers = deviation_pct > 0.10  # 10% threshold
+
+        # Count outliers
+        num_outliers = outliers.sum()
+        if num_outliers > 0:
+            logger.warning(
+                f"Bad tick detection: Removed {num_outliers} outlier(s) from {symbol} "
+                f"({num_outliers/len(df)*100:.1f}% of data)"
+            )
+
+            # Remove outlier rows
+            df_clean = df[~outliers].copy()
+
+            # If we removed >20% of data, return original (likely not bad ticks but real volatility)
+            if num_outliers / len(df) > 0.20:
+                logger.warning(
+                    f"Too many outliers ({num_outliers/len(df)*100:.1f}%) - "
+                    f"likely real volatility, keeping original data"
+                )
+                return df
+
+            return df_clean
+
+        return df
 
     def disconnect(self):
         """Disconnect from IBKR and Alpaca if connected."""

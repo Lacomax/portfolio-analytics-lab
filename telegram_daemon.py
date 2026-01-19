@@ -718,6 +718,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+        app.add_handler(CommandHandler("alpha", self.cmd_alpha))
 
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
@@ -867,7 +868,8 @@ class TradingTelegramBot:
             "/calendar - Horarios y eventos\n\n"
             "<b>Analisis:</b>\n"
             "/analyze SYM - Analizar simbolo\n"
-            "/analytics - Stats por portfolio\n\n"
+            "/analytics - Stats por portfolio\n"
+            "/alpha - Alpha decay monitor\n\n"
             "<b>Control:</b>\n"
             "/close SYM [PORT] - Cerrar pos\n"
             "/close ALL PORT - Cerrar portfolio\n"
@@ -3050,6 +3052,43 @@ Kill switch - para trading"""
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text(self._format_error("obtener analytics"))
+
+    async def cmd_alpha(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show alpha decay monitoring for all portfolios."""
+        if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
+            return
+        if not await self._check_rate_limit(update):
+            return
+        try:
+            from src.analytics.alpha_decay import check_all_portfolios, format_decay_alert
+
+            state = await self._get_cached_state()
+            if state is None:
+                await update.message.reply_text("V3 no ha iniciado aun")
+                return
+
+            # Check alpha decay for all portfolios
+            results = check_all_portfolios(state)
+
+            msg = "<b>ALPHA DECAY MONITORING</b>\n\n"
+            msg += "<i>Compara rendimiento 30d vs 6m</i>\n"
+            msg += "<i>Alerta si Sharpe cae >30%</i>\n\n"
+
+            for pf_name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']:
+                metrics = results.get(pf_name)
+                if metrics:
+                    msg += format_decay_alert(pf_name, metrics)
+                    msg += "\n"
+
+            msg += "\n<code>30d: últimos 30 días | 6m: últimos 6 meses</code>\n"
+            msg += "<code>Sharpe: ratio riesgo/retorno (>1.0 = bueno)</code>"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_alpha: {e}")
+            await update.message.reply_text(self._format_error("obtener alpha decay"))
 
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Manual close position: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO
