@@ -3527,7 +3527,8 @@ class PaperTraderV3:
                 pos = self._enter_position(self.aggressive, sig)
                 if pos:
                     logger.info(f"[AGG] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
-                    # Notification via queue (telegram_daemon picks it up)
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('AGGRESSIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'AGG', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3543,6 +3544,8 @@ class PaperTraderV3:
                 pos = self._enter_position(self.conservative, sig)
                 if pos:
                     logger.info(f"[CON] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f}")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('CONSERVATIVE', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CON', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3573,6 +3576,8 @@ class PaperTraderV3:
                 if pos:
                     sizing_type = "SMART" if is_crypto else "CARVER"
                     logger.info(f"[HYBRID] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} ({sizing_type})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('HYBRID', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'HYBRID', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3589,6 +3594,8 @@ class PaperTraderV3:
                 pos = self._enter_position(self.smart, sig, use_smart_sizing=True)
                 if pos:
                     logger.info(f"[SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (score={score})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('SMART', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'SMART', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3608,6 +3615,8 @@ class PaperTraderV3:
                     trans_state = self._get_regime_transition_state(df)
                     kelly = self._calculate_kelly_fraction(self.carver.trades)
                     logger.info(f"[CARVER] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f}, state={trans_state})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('CARVER', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'CARVER', symbol,
                         score=score, quality=quality, direction=direction,
@@ -3637,6 +3646,8 @@ class PaperTraderV3:
                 if pos:
                     source = reddit_sig.source.value  # ORB or SMA_MACD
                     logger.info(f"[REDDIT] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (source={source}, R:R={reddit_sig.risk_reward:.2f})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
                     add_entry_notification('REDDIT', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
                     self._log_decision('ENTER', 'REDDIT', symbol,
                         score=reddit_sig.score, quality=reddit_sig.quality, direction=reddit_sig.direction,

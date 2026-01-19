@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Documentation updated**: CLAUDE.md now shows 6-portfolio backtest results
 - **Signal flags**: Added 'R' flag for REDDIT suitability in `/signals`
+- **Entry notification timing** (`paper_trader_v3.py`):
+  - Now calls save_state() BEFORE add_entry_notification() for all portfolios
+  - Ensures /status shows new positions immediately when user receives notification
+  - Previously: notification sent → 30-60s delay → state saved (user saw stale data)
+  - Now: state saved → notification sent → /status is current
 
 ### Backtest Results (2026-01-19)
 Full 6-portfolio production backtest (8 cryptos 4H + 9 stocks 1H, 3 months):
