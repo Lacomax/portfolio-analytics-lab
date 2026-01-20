@@ -7,14 +7,15 @@ Detects classic patterns including reversal and continuation patterns,
 calculates price targets, and assesses pattern quality.
 """
 
-import numpy as np
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
 from scipy import stats
 from scipy.signal import argrelextrema
-import logging
 
 logger = logging.getLogger(__name__)
 

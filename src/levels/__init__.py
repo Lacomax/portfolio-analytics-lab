@@ -19,13 +19,13 @@ Usage:
 """
 
 from .detector import (
-    LevelDetector,
-    LevelAnalysis,
-    PriceLevel,
     EntryQuality,
-    LevelType,
+    LevelAnalysis,
+    LevelDetector,
     LevelStrength,
-    get_level_summary
+    LevelType,
+    PriceLevel,
+    get_level_summary,
 )
 
 __all__ = [

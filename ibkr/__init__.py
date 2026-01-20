@@ -5,9 +5,9 @@ Complete integration with Interactive Brokers using ib_async
 """
 
 from .connector import IBKRConnector
+from .data_feed import DataFeed
 from .orders import OrderManager
 from .positions import PositionManager
-from .data_feed import DataFeed
 
 __all__ = [
     'IBKRConnector',

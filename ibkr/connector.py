@@ -29,16 +29,25 @@ Usage:
         print(f"Net Liquidation: ${account_info['NetLiquidation']}")
 """
 
-import asyncio
-from typing import Optional, Dict, List, Callable
+import logging
 from dataclasses import dataclass
 from datetime import datetime
-import logging
 from enum import Enum
+from typing import Callable, Dict, List, Optional
 
 try:
-    from ib_async import IB, Contract, Stock, Future, Crypto, Order, MarketOrder, LimitOrder, StopOrder
-    from ib_async import util
+    from ib_async import (
+        IB,
+        Contract,
+        Crypto,
+        Future,
+        LimitOrder,
+        MarketOrder,
+        Order,
+        Stock,
+        StopOrder,
+        util,
+    )
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False

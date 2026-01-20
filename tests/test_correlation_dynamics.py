@@ -9,20 +9,21 @@ Tests cover:
 - CorrelationRiskAnalyzer
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
 from src.correlation_dynamics import (
-    CorrelationRegime,
     CorrelationBreakdown,
     CorrelationPair,
-    RollingCorrelation,
-    ExponentialCorrelation,
+    CorrelationRegime,
     CorrelationRegimeDetector,
-    DynamicCorrelationTracker,
     CorrelationRiskAnalyzer,
+    DynamicCorrelationTracker,
+    ExponentialCorrelation,
+    RollingCorrelation,
 )
-
 
 # ============================================================================
 # Fixtures

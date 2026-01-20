@@ -42,9 +42,10 @@ Fuente: 2025 study - "RSI + Bollinger Bands most reliable over 100 years data"
 €35k+ ganancia real en DAX 2024
 """
 
-import pandas as pd
-import numpy as np
 from typing import Dict, Tuple
+
+import numpy as np
+import pandas as pd
 
 
 class RSIBollingerStrategy:
@@ -331,8 +332,8 @@ if __name__ == "__main__":
     print("   Ideal for: Mean-reverting markets like DAX\n")
 
     # Generar datos de prueba
-    import pandas as pd
     import numpy as np
+    import pandas as pd
 
     np.random.seed(42)
     n = 1000
@@ -370,21 +371,21 @@ if __name__ == "__main__":
     long_signals = (df_with_signals['signal_rsi_bb'] == 1).sum()
     short_signals = (df_with_signals['signal_rsi_bb'] == -1).sum()
 
-    print(f"📊 Señales generadas:")
+    print("📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
     print(f"   SHORT: {short_signals}")
     print(f"   Total: {long_signals + short_signals}")
 
     # Estadísticas de RSI
     avg_rsi = df_with_signals['rsi'].mean()
-    print(f"\n📈 Estadísticas RSI:")
+    print("\n📈 Estadísticas RSI:")
     print(f"   Average: {avg_rsi:.1f}")
     print(f"   Oversold signals: {(df_with_signals['rsi'] < 30).sum()}")
     print(f"   Overbought signals: {(df_with_signals['rsi'] > 70).sum()}")
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
-    print(f"\n🎯 Señal actual:")
+    print("\n🎯 Señal actual:")
     print(f"   Signal: {current_signal['signal']}")
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")
@@ -392,7 +393,7 @@ if __name__ == "__main__":
     print(f"   RSI: {current_signal['rsi']:.1f}")
     print(f"   BB Position: {current_signal['bb_position']:.2%}")
     print(f"   Band Zone: {current_signal['band_zone']}")
-    print(f"\n   Distances:")
+    print("\n   Distances:")
     print(f"   - To upper band: {current_signal['distance_to_upper']:+.2f}%")
     print(f"   - To middle: {current_signal['distance_to_middle']:+.2f}%")
     print(f"   - From lower band: {current_signal['distance_to_lower']:+.2f}%")

@@ -21,13 +21,13 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
-    import pandas as pd
     import numpy as np
+    import pandas as pd
     import yfinance as yf
     DEPS_AVAILABLE = True
 except ImportError:
@@ -469,7 +469,7 @@ def scan_volatility(symbols: List[str], min_atr: float = 0, sort_by: str = 'atr'
     # Hot opportunities
     hot = [r for r in results if r['vol_level'] in ['VERY_HIGH', 'HIGH'] and r['vol_trend'] == 'EXPANDING']
     if hot:
-        print(f"\nHot Opportunities:")
+        print("\nHot Opportunities:")
         for h in hot[:3]:
             print(f"  {h['symbol']}: {h['atr_pct']:.2f}% ATR, expanding")
 

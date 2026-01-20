@@ -8,8 +8,8 @@ from .analyzer import (
     CorrelationAnalyzer,
     CorrelationMatrix,
     CorrelationPair,
+    DiversificationScore,
     RollingCorrelation,
-    DiversificationScore
 )
 
 __all__ = [

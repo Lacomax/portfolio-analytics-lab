@@ -14,12 +14,14 @@ Walk-forward analysis:
 This prevents overfitting and validates strategy robustness.
 """
 
-import numpy as np
-import pandas as pd
-from typing import Dict, List, Tuple, Optional
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import json
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
 try:
     import matplotlib.pyplot as plt
     HAS_MATPLOTLIB = True
@@ -112,7 +114,7 @@ class WalkForwardAnalyzer:
             print(f"Train bars: {len(train_data):,} | Test bars: {len(test_data):,}")
 
             # Optimize on training data
-            print(f"\n🔬 Optimizing on training period...")
+            print("\n🔬 Optimizing on training period...")
             best_params = self._optimize(
                 train_data,
                 parameter_space,
@@ -121,13 +123,13 @@ class WalkForwardAnalyzer:
             )
 
             # Evaluate on training data (in-sample)
-            print(f"\n📊 In-sample performance:")
+            print("\n📊 In-sample performance:")
             train_results = strategy_func(train_data, best_params)
             train_metrics = fitness_func(train_results)
             self._print_metrics(train_metrics)
 
             # Test on out-of-sample data
-            print(f"\n📊 Out-of-sample performance:")
+            print("\n📊 Out-of-sample performance:")
             test_results = strategy_func(test_data, best_params)
             test_metrics = fitness_func(test_results)
             self._print_metrics(test_metrics)
@@ -344,7 +346,7 @@ class WalkForwardAnalyzer:
         print(f"   Average win rate:      {results['avg_win_rate']:.1%}")
         print(f"   Total trades:          {results['total_trades']}")
         print(f"   Avg trades/window:     {results['avg_trades_per_window']:.1f}")
-        print(f"\n⚠️ DEGRADATION (Train → Test)")
+        print("\n⚠️ DEGRADATION (Train → Test)")
         print(f"   Return degradation:    {results['avg_return_degradation']:+.1f}%")
         print(f"   Sharpe degradation:    {results['avg_sharpe_degradation']:+.1f}%")
         print(f"\n🎯 CONSISTENCY SCORE:     {results['consistency_score']:.1f}/100")

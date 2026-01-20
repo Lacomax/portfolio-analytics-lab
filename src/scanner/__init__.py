@@ -3,12 +3,12 @@ Market Scanner module for finding trading opportunities across symbols.
 """
 
 from .scanner import (
-    MarketScanner,
-    ScanResult,
-    ScanFilter,
     FilterType,
-    SetupType,
+    MarketScanner,
+    ScanFilter,
     ScannerConfig,
+    ScanResult,
+    SetupType,
 )
 
 __all__ = [

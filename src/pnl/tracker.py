@@ -5,12 +5,11 @@ Real-Time P&L Tracker
 Tracks portfolio P&L in real-time with detailed breakdowns.
 """
 
-import logging
-from typing import Dict, List, Optional, Tuple, Any
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, date
-from enum import Enum
 import json
+import logging
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 

@@ -4,18 +4,18 @@ Tests for Execution Analyzer
 Comprehensive tests for trade execution analysis.
 """
 
+from datetime import datetime, timedelta
+
 import pytest
-import numpy as np
-from datetime import datetime, timedelta, time
 
 from src.execution.analyzer import (
     ExecutionAnalyzer,
     ExecutionRecord,
     ExecutionStats,
-    SlippageReport,
-    OrderType,
+    FillStatus,
     OrderSide,
-    FillStatus
+    OrderType,
+    SlippageReport,
 )
 
 

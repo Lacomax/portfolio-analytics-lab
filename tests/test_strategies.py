@@ -2,9 +2,9 @@
 """
 Test multiple trading strategies on crypto to find profitable ones.
 """
-import yfinance as yf
 import pandas as pd
-import numpy as np
+import yfinance as yf
+
 
 def calculate_indicators(df):
     """Calculate all indicators."""

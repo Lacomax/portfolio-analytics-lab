@@ -2,19 +2,18 @@
 Comprehensive tests for the Trade Journal module.
 """
 
-import pytest
-import numpy as np
 import json
-from datetime import datetime, timedelta, date
-from unittest.mock import Mock
+from datetime import datetime, timedelta
+
+import pytest
 
 from src.journal import (
-    TradeJournal,
+    JournalEntry,
     Trade,
-    TradeStatus,
+    TradeJournal,
     TradeSide,
     TradeStats,
-    JournalEntry,
+    TradeStatus,
 )
 
 

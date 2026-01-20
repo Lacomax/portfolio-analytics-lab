@@ -24,19 +24,20 @@ Usage:
 
 import argparse
 import logging
-import pandas as pd
-import numpy as np
-from datetime import datetime
-from typing import List, Dict, Optional, Tuple
-from dataclasses import dataclass
-from pathlib import Path
 import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from src.ensemble.strategy_ensemble import StrategyEnsemble, EnsembleSignal
+from src.ensemble.strategy_ensemble import StrategyEnsemble
 from src.regime.detector import RegimeDetector
 
 
@@ -309,7 +310,7 @@ class SignalScanner:
         # Top opportunities
         strong_signals = [r for r in actionable if r.strength_score >= 0.4]
         if strong_signals:
-            print(f"\nTOP OPPORTUNITIES:")
+            print("\nTOP OPPORTUNITIES:")
             for i, r in enumerate(strong_signals[:3], 1):
                 print(f"  {i}. {r.symbol} - {r.direction} "
                       f"(Strength: {r.strength_score:.2f}, Confidence: {r.confidence:.0%})")

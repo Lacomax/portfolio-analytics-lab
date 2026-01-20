@@ -5,21 +5,21 @@ Tests for Position Manager
 Comprehensive tests for automated stop-loss and take-profit management.
 """
 
-import pytest
-import asyncio
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import pytest
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.position_manager import (
-    PositionManager,
+    ExitReason,
     ManagedPosition,
+    PositionManager,
     PositionManagerConfig,
     PositionSide,
-    ExitReason
 )
 
 

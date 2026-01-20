@@ -4,19 +4,16 @@ Tests for Position Sizer
 Comprehensive tests for position sizing calculations.
 """
 
+
 import pytest
-import pandas as pd
-import numpy as np
-from datetime import datetime
 
 from src.sizing import (
-    PositionSizer,
-    SizingMethod,
-    PositionSize,
     PortfolioAllocation,
-    SizingConstraints
+    PositionSize,
+    PositionSizer,
+    SizingConstraints,
+    SizingMethod,
 )
-
 
 # ==================== Fixtures ====================
 

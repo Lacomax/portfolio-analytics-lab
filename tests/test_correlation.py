@@ -2,20 +2,19 @@
 Comprehensive tests for the Correlation Analysis module.
 """
 
-import pytest
+from datetime import datetime, timedelta
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
-from unittest.mock import Mock, patch
+import pytest
 
 from src.correlation import (
     CorrelationAnalyzer,
     CorrelationMatrix,
     CorrelationPair,
-    RollingCorrelation,
     DiversificationScore,
+    RollingCorrelation,
 )
-
 
 # ============================================================================
 # Fixtures

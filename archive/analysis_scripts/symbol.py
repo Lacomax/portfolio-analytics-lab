@@ -19,14 +19,14 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
-    import yfinance as yf
-    import pandas as pd
     import numpy as np
+    import pandas as pd
+    import yfinance as yf
     YFINANCE_AVAILABLE = True
 except ImportError:
     yf = None
@@ -378,7 +378,7 @@ def show_correlation_matrix(symbols: List[str] = None, days: int = 60,
     print("=" * 70)
 
     # Print header
-    header = "        " + "".join(f"{s:>8}" for s in returns_data.keys())
+    header = "        " + "".join(f"{s:>8}" for s in returns_data)
     print(header)
     print("-" * len(header))
 
@@ -433,7 +433,7 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
 
     if result['price_data']:
         pd_data = result['price_data']
-        print(f"\nPRICE DATA:")
+        print("\nPRICE DATA:")
         print(f"  Current: ${pd_data.get('current_price', 0):.2f}")
         print(f"  Change (1d): {pd_data.get('change_1d', 0):+.2f}%")
         print(f"  Volume: {pd_data.get('volume', 0):,}")
@@ -447,7 +447,7 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
         print(f"  Long WR: {stats['long_win_rate']:.1f}% | Short WR: {stats['short_win_rate']:.1f}%")
 
     if signals:
-        print(f"\nRECENT SIGNALS:")
+        print("\nRECENT SIGNALS:")
         for sig in signals[:5]:
             score = sig.get('score', 0)
             ts = sig.get('timestamp', '')[:16]

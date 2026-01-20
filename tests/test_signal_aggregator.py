@@ -4,17 +4,15 @@ Tests for Signal Aggregator
 Comprehensive tests for multi-strategy signal aggregation.
 """
 
+
 import pytest
-import numpy as np
-from datetime import datetime, timedelta
 
 from src.signals.aggregator import (
-    SignalAggregator,
-    StrategySignal,
     AggregatedSignal,
-    StrategyPerformance,
     AggregationMethod,
-    SignalLevel,  # Note: renamed from SignalType
+    SignalAggregator,
+    StrategyPerformance,
+    StrategySignal,
 )
 
 

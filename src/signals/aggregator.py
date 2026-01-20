@@ -10,12 +10,13 @@ Provides:
 - Automatic weight adjustment based on historical performance
 """
 
-import numpy as np
+import logging
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 from enum import Enum
-import logging
+from typing import Dict, List, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 

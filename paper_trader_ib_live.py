@@ -31,6 +31,7 @@ Usage:
     python paper_trader_ib_live.py --scan-only  # Only scan signals, no trades
 """
 
+import argparse
 import json
 import logging
 import math
@@ -38,13 +39,12 @@ import os
 import shutil
 import sys
 import time
-import argparse
 from contextlib import nullcontext
-from pathlib import Path
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple, Any
-from dataclasses import dataclass, field, asdict
 from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -71,7 +71,7 @@ if env_path.exists():
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
+from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
 from ibkr.orders import OrderManager, OrderRequest, OrderType
 from src.config import get_config
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -369,7 +369,7 @@ class IBKRLiveTrader:
             if account_info:
                 self.state.equity = account_info.net_liquidation
 
-            logger.info(f"Connected to IB Gateway")
+            logger.info("Connected to IB Gateway")
             logger.info(f"  Account: {self.connector.account_id}")
             logger.info(f"  Equity: ${self.state.equity:,.2f}")
 
@@ -409,7 +409,7 @@ class IBKRLiveTrader:
             if self.watchlist and current_mtime == self._watchlist_mtime:
                 return self.watchlist  # Return cached version
 
-            with open(WATCHLIST_FILE, 'r') as f:
+            with open(WATCHLIST_FILE) as f:
                 data = json.load(f)
 
             # Get validated symbols suitable for HYBRID
@@ -459,7 +459,7 @@ class IBKRLiveTrader:
             if not V3_SIGNALS_FILE.exists():
                 return None
 
-            with open(V3_SIGNALS_FILE, 'r') as f:
+            with open(V3_SIGNALS_FILE) as f:
                 data = json.load(f)
 
             for signal in data.get('signals', []):
@@ -573,12 +573,14 @@ class IBKRLiveTrader:
 
     def _is_crypto(self, symbol: str) -> bool:
         """Check if symbol is a cryptocurrency."""
-        return symbol.endswith('-USD')
+        # HIGH-6 FIX (2026-01-20): Use centralized utility
+        from src.utils.symbol_utils import is_crypto
+        return is_crypto(symbol)
 
     def _is_leveraged_etf(self, symbol: str) -> bool:
         """Check if symbol is a leveraged ETF."""
-        leveraged_etfs = {'SOXL', 'SOXS', 'LABU', 'LABD', 'TNA', 'TZA',
-                         'TQQQ', 'SQQQ', 'UPRO', 'SPXU', 'UVXY', 'SVXY'}
+        # HIGH-5 FIX (2026-01-20): Load from config.yaml as single source of truth
+        leveraged_etfs = set(_cfg.leveraged_etfs)
         return symbol in leveraged_etfs
 
     def _get_atr_multiplier(self, symbol: str) -> float:
@@ -669,8 +671,9 @@ class IBKRLiveTrader:
             if contract:
                 try:
                     ib.cancelMktData(contract)
-                except Exception:
-                    pass
+                except Exception as cancel_err:
+                    # M3 FIX (2026-01-20): Log cancel order error instead of silent pass
+                    logger.debug(f"Could not cancel market data for {symbol}: {cancel_err}")
             return None, 'ERROR'
 
     def _get_historical_data(self, symbol: str, duration: str = '60 D', bar_size: str = '1 day') -> Optional[Any]:
@@ -1443,7 +1446,7 @@ class IBKRLiveTrader:
         """Load state from file."""
         try:
             if IB_LIVE_STATE_FILE.exists():
-                with open(IB_LIVE_STATE_FILE, 'r') as f:
+                with open(IB_LIVE_STATE_FILE) as f:
                     data = json.load(f)
 
                 # Load state
@@ -1823,7 +1826,7 @@ class IBKRLiveTrader:
         if IBKR_COMPARE_WITH_V3:
             comparison = self._calculate_v3_comparison()
             if comparison.get('trades_with_v3_comparison', 0) > 0:
-                print(f"\nV3 Comparison:")
+                print("\nV3 Comparison:")
                 print(f"  Trades with comparison: {comparison['trades_with_v3_comparison']}")
                 print(f"  Avg Entry Slippage: {comparison['avg_entry_slippage_pct']:+.3f}%")
 

@@ -4,26 +4,24 @@ Tests for Portfolio Stress Testing Module
 Comprehensive tests for stress scenarios and portfolio analysis.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
-from datetime import datetime, date
 from typing import Dict
 
+import pandas as pd
+import pytest
+
 from src.stress import (
-    StressTester,
-    StressScenario,
-    ScenarioType,
-    StressResult,
+    FactorShock,
     HistoricalScenario,
     HypotheticalScenario,
-    FactorShock,
-    ReverseStressTest,
-    StressTestConfig,
     PortfolioStressReport,
+    ReverseStressTest,
+    ScenarioType,
+    StressResult,
+    StressScenario,
+    StressTestConfig,
+    StressTester,
 )
 from src.stress.tester import MarketRegime
-
 
 # =============================================================================
 # Fixtures

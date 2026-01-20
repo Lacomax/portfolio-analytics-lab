@@ -19,14 +19,14 @@ Modes:
 """
 
 import argparse
+import json
 import os
+import signal
 import sys
 import time
-import signal
-import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Dict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -197,8 +197,8 @@ def is_us_market_open() -> bool:
 
 def run_daemon(args):
     """Run 24/7 daemon scanner."""
-    from src.signals.unified_scorer import scan_with_unified_scorer
     from src.persistence.signal_store import SignalStore
+    from src.signals.unified_scorer import scan_with_unified_scorer
 
     print("\n" + "=" * 60)
     print("TRADER DAEMON - 24/7 Market Scanner")
@@ -227,9 +227,9 @@ def run_daemon(args):
     if args.profile in ['crypto_4h', '24_7']:
         crypto_interval = 14400  # 4 hours in seconds
         crypto_timeframe = '4h'
-        print(f"Crypto Timeframe: 4H (validated: 61-80% WR)")
+        print("Crypto Timeframe: 4H (validated: 61-80% WR)")
     else:
-        print(f"Crypto Timeframe: 5m")
+        print("Crypto Timeframe: 5m")
 
     print("=" * 60)
     print(f"Crypto symbols: {len(crypto_symbols)} (scan every {crypto_interval//60}min)")
@@ -306,9 +306,9 @@ def run_daemon(args):
 
 def run_autotrader(args):
     """Run auto-trader with paper portfolio."""
+    from src.market_data.live_fetcher import LiveMarketFetcher
     from src.paper_trading.portfolio import PaperPortfolio
     from src.signals.unified_scorer import UnifiedSignalScorer
-    from src.market_data.live_fetcher import LiveMarketFetcher
 
     print("\n" + "=" * 60)
     print("AUTO-TRADER - Paper Portfolio")
@@ -409,7 +409,7 @@ def run_ibkr(args):
     watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
     if watchlist_path.exists():
         try:
-            with open(watchlist_path, 'r') as f:
+            with open(watchlist_path) as f:
                 symbols = json.load(f)
             print(f"Loaded watchlist: {sum(len(v) for v in symbols.values() if isinstance(v, list))} symbols")
         except Exception as e:

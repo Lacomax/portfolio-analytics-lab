@@ -10,11 +10,11 @@ Key differences from trend-following:
 - Tighter stops, smaller targets
 """
 
-import numpy as np
-import pandas as pd
 from dataclasses import dataclass
-from typing import Optional, Tuple
 from enum import Enum
+from typing import Optional, Tuple
+
+import pandas as pd
 
 
 class SignalType(Enum):
@@ -372,7 +372,7 @@ if __name__ == "__main__":
     strategy = MeanReversionStrategy()
     results = backtest_mean_reversion(df, strategy, min_score=30)
 
-    print(f"\nResults:")
+    print("\nResults:")
     print(f"  Total Trades: {results['total_trades']}")
     print(f"  Win Rate: {results['win_rate']:.1f}%")
     print(f"  Profit Factor: {results['profit_factor']:.2f}")

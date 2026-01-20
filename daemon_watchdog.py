@@ -70,7 +70,7 @@ def _load_watchdog_config():
     if config_file.exists():
         try:
             import yaml
-            with open(config_file, 'r', encoding='utf-8') as f:
+            with open(config_file, encoding='utf-8') as f:
                 config = yaml.safe_load(f)
             daemon_cfg = config.get('daemon', {})
             return {
@@ -999,7 +999,7 @@ def main():
                 print(f"  - {issue}")
 
             # Send Telegram alert
-            alert = f"<b>HEALTH CHECK ISSUES</b>\n\n"
+            alert = "<b>HEALTH CHECK ISSUES</b>\n\n"
             for issue in issues:
                 alert += f"- {issue}\n"
             watchdog.send_telegram_alert(alert)

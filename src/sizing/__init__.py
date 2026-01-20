@@ -5,11 +5,11 @@ Tools for calculating optimal position sizes.
 """
 
 from .sizer import (
-    PositionSizer,
-    SizingMethod,
-    PositionSize,
     PortfolioAllocation,
-    SizingConstraints
+    PositionSize,
+    PositionSizer,
+    SizingConstraints,
+    SizingMethod,
 )
 
 __all__ = [

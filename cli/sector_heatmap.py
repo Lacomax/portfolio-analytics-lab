@@ -20,9 +20,9 @@ Usage:
 """
 
 import argparse
-from datetime import datetime
-from typing import Dict, List, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from typing import Dict, Optional
 
 # Try to import yfinance
 try:
@@ -116,7 +116,7 @@ class SectorHeatmap:
         with ThreadPoolExecutor(max_workers=12) as executor:
             futures = {
                 executor.submit(self.get_sector_data, symbol): symbol
-                for symbol in SECTORS.keys()
+                for symbol in SECTORS
             }
 
             for future in as_completed(futures):

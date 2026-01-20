@@ -12,13 +12,11 @@ Extends the base ExecutionAnalyzer with advanced analytics:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, time
+from datetime import datetime, time
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any, Union
-import numpy as np
-import pandas as pd
+from typing import Dict, List, Optional
 
-from .analyzer import ExecutionRecord, ExecutionAnalyzer, OrderSide, OrderType
+import numpy as np
 
 
 class BenchmarkType(Enum):

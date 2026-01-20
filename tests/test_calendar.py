@@ -2,21 +2,19 @@
 Tests for Event Calendar module.
 """
 
+from datetime import datetime, time, timedelta
+
 import pytest
-import numpy as np
-from datetime import datetime, timedelta, time
-from typing import List, Dict
 
 from src.calendar import (
-    EventCalendar,
-    EconomicEvent,
-    EventType,
-    EventImpact,
-    EventFilter,
     CalendarConfig,
+    EconomicEvent,
+    EventCalendar,
+    EventFilter,
+    EventImpact,
+    EventType,
     MarketSchedule,
 )
-
 
 # =============================================================================
 # Fixtures

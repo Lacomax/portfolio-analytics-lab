@@ -4,35 +4,34 @@ Tests for Backtesting Visualization Module
 Comprehensive tests for charts, dashboards, and export functionality.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
+import json
 from datetime import datetime, timedelta
 from typing import List
-import json
+
+import numpy as np
+import pandas as pd
+import pytest
 
 from src.visualization import (
     BacktestVisualizer,
-    ChartStyle,
     ChartConfig,
-    EquityCurveChart,
+    ChartStyle,
     DrawdownChart,
-    TradeChart,
-    ReturnHeatmap,
-    TradeDistributionChart,
+    EquityCurveChart,
     MonthlyReturnsChart,
     PerformanceDashboard,
-    export_chart,
+    ReturnHeatmap,
+    TradeChart,
+    TradeDistributionChart,
     create_report,
+    export_chart,
 )
 from src.visualization.charts import (
-    ColorPalette,
-    ChartFormat,
-    TradeData,
     BacktestData,
-    ChartBase,
+    ChartFormat,
+    ColorPalette,
+    TradeData,
 )
-
 
 # =============================================================================
 # Fixtures

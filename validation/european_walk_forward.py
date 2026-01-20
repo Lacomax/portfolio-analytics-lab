@@ -16,10 +16,9 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import pandas as pd
-import numpy as np
 import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -27,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # NOTE: WalkForwardValidator was removed from codebase
 # These are stub implementations until the module is recreated
 from dataclasses import dataclass
-from typing import Callable, List
+
 
 @dataclass
 class WindowResult:
@@ -65,7 +64,7 @@ class WalkForwardValidator:
 
     def validate(self, df: pd.DataFrame, signal_generator: Callable, symbol: str) -> WalkForwardResult:
         """Run walk-forward validation (stub - returns empty result)."""
-        print(f"[WARNING] WalkForwardValidator is a stub implementation")
+        print("[WARNING] WalkForwardValidator is a stub implementation")
         return WalkForwardResult(symbol=symbol)
 
 def print_walk_forward_result(result: WalkForwardResult):
@@ -76,7 +75,6 @@ def print_walk_forward_result(result: WalkForwardResult):
     print(f"  Passed: {result.passed}")
 
 from src.signals.unified_scorer import UnifiedSignalScorer
-
 
 # European symbols validated from backtest analysis
 EUROPEAN_VALIDATED = {
@@ -202,7 +200,7 @@ def validate_symbol(
     df = fetch_historical_data(symbol)
     if df is None or len(df) < 500:
         if verbose:
-            print(f"  [SKIP] Insufficient data")
+            print("  [SKIP] Insufficient data")
         return None
 
     if verbose:
@@ -263,14 +261,14 @@ def validate_all(
 
     # Summary
     print(f"\n{'='*70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'='*70}")
     print(f"  Passed: {len(passed)} symbols")
     print(f"  Failed: {len(failed)} symbols")
     print(f"  Skipped: {len(skipped)} symbols (insufficient data)")
 
     if passed:
-        print(f"\n  VALIDATED EUROPEAN SYMBOLS:")
+        print("\n  VALIDATED EUROPEAN SYMBOLS:")
         for s in passed:
             info = EUROPEAN_VALIDATED.get(s, {})
             r = results[s]

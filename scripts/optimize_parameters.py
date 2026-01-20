@@ -15,8 +15,7 @@ import argparse
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Tuple
-from itertools import product
+from typing import Dict
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

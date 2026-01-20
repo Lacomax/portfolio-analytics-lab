@@ -10,19 +10,20 @@ Tests cover:
 - RiskMonitor class
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
-from src.risk import (
-    RiskLevel,
-    TradeRecord,
-    RiskMetrics,
-    RiskAnalyzer,
-    PositionSizer,
-    RiskMonitor,
-    RiskConfig
-)
 
+import numpy as np
+import pytest
+
+from src.risk import (
+    PositionSizer,
+    RiskAnalyzer,
+    RiskConfig,
+    RiskLevel,
+    RiskMetrics,
+    RiskMonitor,
+    TradeRecord,
+)
 
 # ============================================================================
 # Fixtures

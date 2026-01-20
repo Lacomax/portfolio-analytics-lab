@@ -4,24 +4,23 @@ Tests for Portfolio Construction Module
 Comprehensive tests for portfolio optimization methods.
 """
 
-import pytest
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
+import pytest
 
 from src.construction import (
-    OptimizationMethod,
-    PortfolioConstraints,
-    OptimizationResult,
-    MeanVarianceOptimizer,
-    RiskParityOptimizer,
     BlackLittermanModel,
     HierarchicalRiskParity,
     MaxDiversificationOptimizer,
+    MeanVarianceOptimizer,
     MinVarianceOptimizer,
+    OptimizationMethod,
+    OptimizationResult,
+    PortfolioConstraints,
     PortfolioConstructor,
+    RiskParityOptimizer,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -814,13 +813,6 @@ class TestModuleImports:
         from src.construction import (
             OptimizationMethod,
             PortfolioConstraints,
-            OptimizationResult,
-            MeanVarianceOptimizer,
-            RiskParityOptimizer,
-            BlackLittermanModel,
-            HierarchicalRiskParity,
-            MaxDiversificationOptimizer,
-            MinVarianceOptimizer,
             PortfolioConstructor,
         )
 

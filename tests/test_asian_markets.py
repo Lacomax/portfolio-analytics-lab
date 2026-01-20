@@ -6,11 +6,11 @@ Tests data availability for major Asian market symbols including:
 - South Korea (.KS), Singapore (.SI), India (.NS)
 """
 
-import yfinance as yf
-from datetime import datetime, timedelta
-import pandas as pd
-from typing import Dict, List, Tuple, Optional
 import time
+from datetime import datetime
+from typing import Dict
+
+import yfinance as yf
 
 # Asian Market Symbols to Test
 ASIAN_SYMBOLS = {

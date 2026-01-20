@@ -18,18 +18,18 @@ The goal is to validate that the ensemble approach actually
 improves trading performance compared to individual strategies.
 """
 
-import pandas as pd
-import numpy as np
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
-from datetime import datetime, timedelta
-import json
-from pathlib import Path
 import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from src.ensemble.strategy_ensemble import StrategyEnsemble, EnsembleSignal
+from src.ensemble.strategy_ensemble import StrategyEnsemble
 
 
 @dataclass
@@ -336,11 +336,7 @@ class EnsembleBacktester:
 
                     # BLOCK ALL trades in ranging/sideways markets
                     # Ranging markets cause massive losses due to whipsaws
-                    if is_ranging or trend_regime == "sideways":
-                        signal_direction = "NEUTRAL"
-                        confidence = 0
-                    # Block longs in bearish
-                    elif trend_regime == "bearish" and signal_direction == "LONG":
+                    if is_ranging or trend_regime == "sideways" or trend_regime == "bearish" and signal_direction == "LONG":
                         signal_direction = "NEUTRAL"
                         confidence = 0
 
@@ -489,7 +485,7 @@ class EnsembleBacktester:
         results = {}
 
         # Backtest ensemble
-        print(f"  Running ensemble backtest...")
+        print("  Running ensemble backtest...")
         results["Ensemble"] = self.run_backtest(df, source="ensemble")
 
         # Backtest individual strategies
@@ -598,13 +594,13 @@ def run_full_backtest():
     print("=" * 80)
 
     ensemble_total = 0
-    individual_totals = {name: 0 for name in backtester.ensemble.strategies.keys()}
+    individual_totals = dict.fromkeys(backtester.ensemble.strategies.keys(), 0)
 
     for market_type, results in all_results.items():
         if "Ensemble" in results:
             ensemble_total += results["Ensemble"].total_pnl
 
-        for name in individual_totals.keys():
+        for name in individual_totals:
             if name in results:
                 individual_totals[name] += results[name].total_pnl
 

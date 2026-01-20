@@ -4,16 +4,16 @@ Tests for Market Scanner
 Comprehensive tests for multi-symbol market scanning.
 """
 
-import pytest
+from datetime import datetime, timedelta
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
+import pytest
 
 from src.scanner.market_scanner import (
     MarketScanner,
     ScanResult,
-    ScanFilter,
-    SignalStrength
+    SignalStrength,
 )
 
 

@@ -19,10 +19,8 @@ Usage:
 
 import argparse
 import sqlite3
-from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
-from collections import defaultdict
+from typing import Dict, List, Optional
 
 
 class EquityCurveVisualizer:
@@ -292,7 +290,7 @@ class EquityCurveVisualizer:
         total_pnl = equity - initial
         total_pnl_pct = (total_pnl / initial) * 100
 
-        print(f"\nPortfolio Summary:")
+        print("\nPortfolio Summary:")
         print(f"  Initial Capital: ${initial:,.2f}")
         print(f"  Current Equity:  ${equity:,.2f}")
         print(f"  Total P&L:       ${total_pnl:+,.2f} ({total_pnl_pct:+.1f}%)")

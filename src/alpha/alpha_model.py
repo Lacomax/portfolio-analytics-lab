@@ -11,12 +11,13 @@ Features:
 - Dynamic weight adjustment
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Callable, Any
+from typing import Callable, Dict, List, Optional, Tuple
+
 import numpy as np
-from collections import defaultdict
 
 from src.config import get_config
 

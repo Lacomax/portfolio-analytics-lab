@@ -21,10 +21,9 @@ Usage:
 import argparse
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any
-import time
+from typing import Dict, List, Optional
 
 # Check dependencies
 try:
@@ -259,7 +258,7 @@ class MorningRoutine:
                 """).fetchall()
 
                 if signals:
-                    result['details'].append(f"Top signals (last 4h):")
+                    result['details'].append("Top signals (last 4h):")
                     for s in signals:
                         signal = dict(s)
                         symbol = signal.get('symbol', '')

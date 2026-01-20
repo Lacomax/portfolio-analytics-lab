@@ -19,8 +19,7 @@ import random
 import sqlite3
 import statistics
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -371,27 +370,27 @@ def show_trade_risk(risk: TradeRisk, portfolio_value: float, as_json: bool = Fal
     print(f"  Stop Loss:     ${risk.stop_price:.2f}")
     print(f"  Target:        ${risk.target_price:.2f}")
 
-    print(f"\nRISK/REWARD:")
+    print("\nRISK/REWARD:")
     print("-" * 60)
     print(f"  Risk per Share:   ${risk.risk_per_share:.2f}")
     print(f"  Reward per Share: ${risk.reward_per_share:.2f}")
     print(f"  R:R Ratio:        1:{risk.risk_reward_ratio:.2f}")
 
-    print(f"\nPOSITION SIZING:")
+    print("\nPOSITION SIZING:")
     print("-" * 60)
     print(f"  Shares:         {risk.shares}")
     print(f"  Position Value: ${risk.position_value:,.2f}")
     print(f"  Dollar Risk:    ${risk.dollar_risk:.2f}")
     print(f"  Dollar Reward:  ${risk.dollar_reward:.2f}")
 
-    print(f"\nPORTFOLIO IMPACT:")
+    print("\nPORTFOLIO IMPACT:")
     print("-" * 60)
     print(f"  Portfolio:      ${portfolio_value:,.2f}")
     print(f"  Risk %:         {risk.portfolio_risk_pct:.2f}%")
     print(f"  Exposure %:     {risk.portfolio_exposure_pct:.1f}%")
     print(f"  Breakeven WR:   {risk.breakeven_winrate:.1f}%")
 
-    print(f"\nASSESSMENT:")
+    print("\nASSESSMENT:")
     print("-" * 60)
 
     if risk.risk_reward_ratio >= 2:
@@ -535,7 +534,7 @@ def show_portfolio_risk(risk: PortfolioRisk, as_json: bool = False) -> Dict:
     print(f"  Cash:       ${risk.cash:,.2f}")
     print(f"  Exposure:   ${risk.total_exposure:,.2f} ({risk.exposure_pct:.1f}%)")
 
-    print(f"\nRISK METRICS:")
+    print("\nRISK METRICS:")
     print("-" * 60)
     print(f"  Risk at Stops:   ${risk.total_risk_at_stops:,.2f} ({risk.risk_pct_at_stops:.1f}%)")
     print(f"  Max Daily Loss:  ${risk.max_daily_loss:,.2f} ({MAX_DAILY_LOSS_PCT}%)")
@@ -550,12 +549,12 @@ def show_portfolio_risk(risk: PortfolioRisk, as_json: bool = False) -> Dict:
         print("\n  No open positions")
 
     if risk.warning_messages:
-        print(f"\nWARNINGS:")
+        print("\nWARNINGS:")
         print("-" * 60)
         for w in risk.warning_messages:
             print(f"  [!] {w}")
     else:
-        print(f"\n  [OK] Portfolio risk within limits")
+        print("\n  [OK] Portfolio risk within limits")
 
     print("=" * 60)
     return result
@@ -778,7 +777,7 @@ def show_monte_carlo(analysis: MonteCarloAnalysis):
     print("MONTE CARLO SIMULATION")
     print("=" * 70)
 
-    print(f"\nPARAMETERS:")
+    print("\nPARAMETERS:")
     print(f"  Simulations:    {analysis.num_simulations:,}")
     print(f"  Trades/Sim:     {analysis.trades_per_sim}")
     print(f"  Capital:        ${analysis.starting_capital:,.2f}")
@@ -792,7 +791,7 @@ def show_monte_carlo(analysis: MonteCarloAnalysis):
     print(f"  Avg Loss:       -{analysis.historical_avg_loss:.2f}%")
     print(f"  Expectancy:     {analysis.historical_expectancy:+.2f}%/trade")
 
-    print(f"\nPROBABILITIES:")
+    print("\nPROBABILITIES:")
     print("-" * 70)
 
     def bar(pct, w=30):
@@ -802,7 +801,7 @@ def show_monte_carlo(analysis: MonteCarloAnalysis):
     print(f"  P(Target):      {analysis.prob_target:5.1f}% {bar(analysis.prob_target)}")
     print(f"  P(Ruin):        {analysis.prob_ruin:5.1f}% {bar(analysis.prob_ruin)}")
 
-    print(f"\nRETURN DISTRIBUTION:")
+    print("\nRETURN DISTRIBUTION:")
     print("-" * 70)
     print(f"  Worst:          {analysis.worst_case:+.1f}%")
     print(f"  5th %ile:       {analysis.percentile_5:+.1f}%")
@@ -810,17 +809,17 @@ def show_monte_carlo(analysis: MonteCarloAnalysis):
     print(f"  95th %ile:      {analysis.percentile_95:+.1f}%")
     print(f"  Best:           {analysis.best_case:+.1f}%")
 
-    print(f"\nDRAWDOWN:")
+    print("\nDRAWDOWN:")
     print("-" * 70)
     print(f"  Avg Max DD:     {analysis.avg_max_drawdown:.1f}%")
     print(f"  Worst DD:       {analysis.worst_drawdown:.1f}%")
 
-    print(f"\nRECOMMENDATIONS:")
+    print("\nRECOMMENDATIONS:")
     print("-" * 70)
     for i, rec in enumerate(analysis.recommendations, 1):
         print(f"  {i}. {rec}")
 
-    print(f"\nASSESSMENT:")
+    print("\nASSESSMENT:")
     print("-" * 70)
     if analysis.prob_ruin > 25:
         print("  [XX] HIGH RISK - Not ready for live")
@@ -1000,7 +999,7 @@ Examples:
                 risk = calculate_trade_risk(symbol, entry, stop, target, direction, args.risk_pct, portfolio_value)
                 show_trade_risk(risk, portfolio_value, args.json)
             else:
-                print(f"Signal missing price data")
+                print("Signal missing price data")
         else:
             print(f"No signal for {symbol}")
         return

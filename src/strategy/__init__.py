@@ -1,13 +1,13 @@
 """Strategy Module"""
-from .trend_pullback import TrendPullbackStrategy, TrendPullbackSignal, SignalStrength
 from .base import (
-    Strategy,
-    StrategyConfig,
-    StrategyState,
+    MeanReversionStrategy,
     Signal,
     SignalType,
+    Strategy,
+    StrategyConfig,
     StrategyMode,
+    StrategyState,
     TrendFollowingStrategy,
-    MeanReversionStrategy,
 )
-from .registry import StrategyRegistry, StrategyInfo, RunningStrategy, register_strategy
+from .registry import RunningStrategy, StrategyInfo, StrategyRegistry, register_strategy
+from .trend_pullback import SignalStrength, TrendPullbackSignal, TrendPullbackStrategy

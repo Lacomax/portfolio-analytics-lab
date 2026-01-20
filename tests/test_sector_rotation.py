@@ -4,18 +4,20 @@ Tests for Sector Rotation Analysis Module
 Comprehensive tests for sector performance and rotation analysis.
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
 from src.sector_rotation import (
-    Sector,
-    SectorPerformance,
-    RotationSignal,
-    SectorRanking,
+    BusinessCycleTracker,
     RelativeStrengthRanker,
     RotationMomentum,
+    RotationSignal,
+    Sector,
     SectorBreadth,
-    BusinessCycleTracker,
+    SectorPerformance,
+    SectorRanking,
     SectorRotationAnalyzer,
 )
 from src.sector_rotation.analyzer import BusinessCycle

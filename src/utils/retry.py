@@ -5,13 +5,13 @@ Retry Utilities
 Provides robust retry logic with exponential backoff and circuit breaker pattern.
 """
 
-import time
 import logging
-from functools import wraps
-from typing import Callable, Optional, Type, Tuple, Any
+import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
+from functools import wraps
 from threading import Lock
+from typing import Any, Callable, Optional, Tuple, Type
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +176,7 @@ class CircuitBreaker:
                 result = func(*args, **kwargs)
                 self.record_success()
                 return result
-            except Exception as e:
+            except Exception:
                 self.record_failure()
                 raise
 

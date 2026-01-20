@@ -15,14 +15,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.signals.unified_scorer import UnifiedSignalScorer
-
 
 # All European symbols to validate
 EUROPEAN_SYMBOLS = {
@@ -315,7 +314,7 @@ def validate_all(
     print(f"\n{'='*70}")
     print(f"EUROPEAN OUT-OF-SAMPLE VALIDATION ({interval})")
     print(f"{'='*70}")
-    print(f"Method: 70% train / 30% test temporal split")
+    print("Method: 70% train / 30% test temporal split")
     print(f"Symbols: {len(symbols)}")
 
     for symbol in symbols:
@@ -335,7 +334,7 @@ def validate_all(
 
     # Summary
     print(f"\n{'='*70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'='*70}")
     print(f"  Passed: {len(results['passed'])}")
     print(f"  Failed: {len(results['failed'])}")

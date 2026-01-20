@@ -6,9 +6,9 @@ Advanced portfolio construction and optimization methods.
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 from scipy import optimize
@@ -730,7 +730,7 @@ class PortfolioConstructor:
 
         if method == OptimizationMethod.BLACK_LITTERMAN:
             market_weights = kwargs.get('market_weights', {})
-            views = kwargs.get('views', None)
+            views = kwargs.get('views')
             bl = BlackLittermanModel(self.risk_free_rate)
             return bl.optimize(returns, market_weights, views, constraints)
 
@@ -746,7 +746,7 @@ class PortfolioConstructor:
                          OptimizationMethod.MAX_DIVERSIFICATION]:
                 return optimizer.optimize(returns, constraints)
             elif method == OptimizationMethod.RISK_PARITY:
-                risk_budget = kwargs.get('risk_budget', None)
+                risk_budget = kwargs.get('risk_budget')
                 return optimizer.optimize(returns, risk_budget)
             else:
                 return optimizer.optimize(returns)
@@ -758,7 +758,7 @@ class PortfolioConstructor:
         assets = list(returns.columns)
         n_assets = len(assets)
 
-        weights = {a: 1.0 / n_assets for a in assets}
+        weights = dict.fromkeys(assets, 1.0 / n_assets)
 
         cov = returns.cov().values * 252
         mu = returns.mean().values * 252

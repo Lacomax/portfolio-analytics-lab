@@ -2,17 +2,18 @@
 Tests for the Unified Signal Scorer.
 """
 
-import pytest
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
 import sys
+from datetime import datetime
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
 
 # Add project to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.signals.unified_scorer import UnifiedSignalScorer, TradingSignal
+from src.signals.unified_scorer import TradingSignal, UnifiedSignalScorer
 
 
 @pytest.fixture

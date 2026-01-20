@@ -4,17 +4,18 @@ Tests for Data Quality Checker
 Comprehensive tests for OHLCV data validation.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
 from datetime import datetime, timedelta
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from src.data.quality import (
-    DataQualityChecker,
-    QualityReport,
     DataIssue,
+    DataQualityChecker,
+    IssueSeverity,
     IssueType,
-    IssueSeverity
+    QualityReport,
 )
 
 

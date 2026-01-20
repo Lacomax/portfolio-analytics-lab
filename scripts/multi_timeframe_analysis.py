@@ -16,8 +16,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-from collections import defaultdict
+from typing import Dict, List, Optional
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -45,7 +44,7 @@ def load_watchlist() -> List[str]:
     if not watchlist_file.exists():
         return DEFAULT_STOCKS + DEFAULT_CRYPTO
 
-    with open(watchlist_file, 'r') as f:
+    with open(watchlist_file) as f:
         data = json.load(f)
         # Handle different watchlist formats
         symbols = []

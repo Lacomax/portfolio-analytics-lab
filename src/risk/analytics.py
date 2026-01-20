@@ -12,12 +12,13 @@ Provides:
 - Position sizing based on Kelly Criterion
 """
 
-import numpy as np
-from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Tuple
-from datetime import datetime, timedelta
-from enum import Enum
 import logging
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from typing import Dict, List, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +182,8 @@ class RiskAnalyzer:
         # P&L stats
         gross_profit = sum(t.pnl for t in winners) if winners else 0
         gross_loss = abs(sum(t.pnl for t in losers)) if losers else 0
-        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+        # EC4 FIX (2026-01-20): Cap profit factor immediately to avoid infinity propagation
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else 999.99
 
         avg_win = gross_profit / winning_trades if winning_trades > 0 else 0
         avg_loss = gross_loss / losing_trades if losing_trades > 0 else 0
@@ -200,6 +202,8 @@ class RiskAnalyzer:
             last_date = max(t.exit_date for t in trades)
             trading_days = max((last_date - first_date).days, 1)
             years = trading_days / 365
+            # LOW FIX (EC8): Minimum years to avoid extreme annualized returns (1-2 day periods)
+            years = max(years, 0.05)  # At least ~18 days for meaningful annualization
         else:
             years = 1
 
@@ -283,6 +287,8 @@ class RiskAnalyzer:
         # Cumulative return
         total_return = np.prod(1 + returns) - 1
         years = len(returns) / 252
+        # LOW FIX (EC8): Minimum years to avoid extreme annualized returns
+        years = max(years, 0.05)  # At least ~13 trading days
         annualized_return = (1 + total_return) ** (1/years) - 1 if years > 0 else 0
 
         # Volatility
@@ -352,6 +358,10 @@ class RiskAnalyzer:
 
         # Drawdown series
         drawdowns = (cumulative - running_max) / running_max
+
+        # LOW FIX (EC3): Check for NaN in drawdowns before min
+        if np.any(np.isnan(drawdowns)):
+            return 0, 0
 
         # Max drawdown
         max_dd = np.min(drawdowns)

@@ -4,19 +4,22 @@ Tests for Paper Trader V3.
 Run with: pytest tests/test_paper_trader_v3.py -v
 """
 
-import json
-import pytest
-from pathlib import Path
+import sys
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-import sys
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from paper_trader_v3 import (
-    Portfolio, Position, Trade, PaperTraderV3,
-    MAX_POSITIONS, MAX_STOCK_POSITIONS, MAX_CRYPTO_POSITIONS,
-    BREAKEVEN_PCT, TelegramNotifier
+    MAX_POSITIONS,
+    PaperTraderV3,
+    Portfolio,
+    Position,
+    TelegramNotifier,
+    Trade,
 )
 
 
@@ -40,7 +43,7 @@ class TestPortfolio:
     def test_portfolio_count_by_type(self):
         """Test counting positions by type."""
         portfolio = Portfolio("test", 10000.0)
-        
+
         # Add a crypto position
         portfolio.positions["BTC-USD"] = Position(
             symbol="BTC-USD", direction="long", entry_price=50000,
@@ -54,7 +57,7 @@ class TestPortfolio:
             shares=10, stop_loss=140, target=170, entry_time=datetime.now(),
             entry_commission=1.5
         )
-        
+
         counts = portfolio.count_by_type()
         assert counts["crypto"] == 1
         assert counts["stock"] == 1
@@ -70,11 +73,11 @@ class TestPosition:
             shares=10, stop_loss=90, target=120, entry_time=datetime.now(),
             entry_commission=1.5
         )
-        
+
         # Price goes up
         pnl = pos.get_pnl(110)
         assert pnl == 100.0  # (110-100) * 10
-        
+
         # Price goes down
         pnl = pos.get_pnl(95)
         assert pnl == -50.0  # (95-100) * 10
@@ -86,11 +89,11 @@ class TestPosition:
             shares=10, stop_loss=110, target=80, entry_time=datetime.now(),
             entry_commission=1.5
         )
-        
+
         # Price goes down (profit for short)
         pnl = pos.get_pnl(90)
         assert pnl == 100.0  # (100-90) * 10
-        
+
         # Price goes up (loss for short)
         pnl = pos.get_pnl(105)
         assert pnl == -50.0  # (100-105) * 10
@@ -103,7 +106,7 @@ class TestCommissions:
         """Test crypto commission is 0.14% flat."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
         # Note: _price_fetcher is not needed for these tests
-        
+
         # 000 crypto trade should be ~.80
         commission = trader._calculate_commission(1000, 2.0, "BTC-USD")
         expected = max(0.50, 2000 * 0.0014)  # 0.14%
@@ -184,12 +187,12 @@ class TestStateValidation:
         """Test that position loading validates required fields."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
         trader.aggressive = Portfolio("aggressive", 10000)
-        
+
         # Position missing required field
         invalid_positions = [{"symbol": "AAPL"}]  # Missing direction, price, etc.
-        
+
         trader._load_positions(trader.aggressive, invalid_positions)
-        
+
         # Should not load invalid position
         assert len(trader.aggressive.positions) == 0
 
@@ -197,7 +200,7 @@ class TestStateValidation:
         """Test that position loading validates field values."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
         trader.aggressive = Portfolio("aggressive", 10000)
-        
+
         # Position with invalid direction
         invalid_positions = [{
             "symbol": "AAPL",
@@ -206,9 +209,9 @@ class TestStateValidation:
             "shares": 10,
             "entry_time": datetime.now().isoformat()
         }]
-        
+
         trader._load_positions(trader.aggressive, invalid_positions)
-        
+
         # Should not load invalid position
         assert len(trader.aggressive.positions) == 0
 
@@ -263,8 +266,8 @@ class TestEfficiencyRatio:
 
     def test_efficiency_ratio_strong_trend(self):
         """Test ER calculation for strong uptrend."""
-        import pandas as pd
         import numpy as np
+        import pandas as pd
 
         # Create strong uptrend data (price goes 100 -> 110)
         close = np.linspace(100, 110, 20)  # Linear increase
@@ -279,7 +282,6 @@ class TestEfficiencyRatio:
     def test_efficiency_ratio_choppy_market(self):
         """Test ER calculation for choppy market."""
         import pandas as pd
-        import numpy as np
 
         # Create choppy data (alternating up/down)
         close = [100 + (i % 2) * 2 for i in range(20)]  # 100, 102, 100, 102, ...

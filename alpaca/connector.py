@@ -19,10 +19,10 @@ logger = logging.getLogger(__name__)
 
 # Try to import alpaca-py SDK
 try:
-    from alpaca.trading.client import TradingClient
     from alpaca.data.historical import StockHistoricalDataClient
     from alpaca.data.requests import StockBarsRequest, StockLatestQuoteRequest
     from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+    from alpaca.trading.client import TradingClient
     ALPACA_AVAILABLE = True
 except ImportError:
     logger.warning("alpaca-py not installed. Run: pip install alpaca-py")

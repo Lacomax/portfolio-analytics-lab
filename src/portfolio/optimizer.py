@@ -13,11 +13,12 @@ Provides:
 Requires scipy for optimization.
 """
 
-import numpy as np
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple, Union
-from enum import Enum
 import logging
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Dict, List, Optional, Tuple, Union
+
+import numpy as np
 
 try:
     from scipy.optimize import minimize

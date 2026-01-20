@@ -13,17 +13,17 @@ Features:
 """
 
 from .model import (
-    Factor,
-    FactorType,
-    FactorExposure,
-    FactorReturn,
-    FactorModel,
-    FamaFrench3Factor,
-    FamaFrench5Factor,
     CustomFactorModel,
-    FactorRiskAttribution,
+    Factor,
+    FactorExposure,
+    FactorModel,
     FactorPortfolioOptimizer,
     FactorReport,
+    FactorReturn,
+    FactorRiskAttribution,
+    FactorType,
+    FamaFrench3Factor,
+    FamaFrench5Factor,
 )
 
 __all__ = [

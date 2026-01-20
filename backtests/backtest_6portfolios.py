@@ -11,26 +11,25 @@ Usage:
 """
 
 import argparse
+import json
 import sys
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-import json
-import warnings
 
 warnings.filterwarnings('ignore')
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.strategies.reddit_strategy import RedditStrategy
-from src.signals.unified_scorer import UnifiedSignalScorer
 from src.indicators.core import atr as calculate_atr
+from src.signals.unified_scorer import UnifiedSignalScorer
+from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
 # CONFIGURATION
@@ -171,7 +170,7 @@ class SixPortfolioBacktester:
         }
 
         # Equity per portfolio
-        self.equity = {name: INITIAL_CAPITAL for name in self.results.keys()}
+        self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
 
     def _fetch_data(self, symbol: str) -> Optional[pd.DataFrame]:
         try:
@@ -298,14 +297,14 @@ class SixPortfolioBacktester:
             unified_result = None
             try:
                 unified_result = self.unified_scorer.generate_signal(df_slice, symbol)
-            except:
+            except Exception:
                 pass
 
             # Generate reddit signal
             reddit_signal = None
             try:
                 reddit_signal = self.reddit_strategy.evaluate(symbol, df_slice, is_crypto=is_crypto)
-            except:
+            except Exception:
                 pass
 
             # Try entries for each portfolio
@@ -376,7 +375,7 @@ class SixPortfolioBacktester:
     def run(self):
         """Run full backtest."""
         print(f"\n{'='*70}")
-        print(f"6-PORTFOLIO COMPARISON BACKTEST")
+        print("6-PORTFOLIO COMPARISON BACKTEST")
         print(f"{'='*70}")
         print(f"Symbols: {len(self.symbols)} | Interval: {self.interval} | Period: {self.months} months")
         print(f"{'='*70}\n")
@@ -391,7 +390,7 @@ class SixPortfolioBacktester:
     def print_results(self):
         """Print comparison table."""
         print(f"\n{'='*90}")
-        print(f"RESULTS: 6-PORTFOLIO COMPARISON")
+        print("RESULTS: 6-PORTFOLIO COMPARISON")
         print(f"{'='*90}\n")
 
         # Header

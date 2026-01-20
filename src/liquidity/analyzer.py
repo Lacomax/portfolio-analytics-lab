@@ -4,12 +4,13 @@ Liquidity Analysis Implementation
 Market liquidity metrics and execution quality analysis.
 """
 
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Optional, List, Dict, Tuple, Any
+from typing import Any, Dict, List, Optional
+
 import numpy as np
-from collections import deque
 
 
 class LiquidityLevel(Enum):

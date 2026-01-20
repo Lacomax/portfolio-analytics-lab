@@ -33,9 +33,10 @@ Fuentes:
 - 2024-2025 DAX trading research
 """
 
-import pandas as pd
-import numpy as np
 from typing import Dict, Tuple
+
+import numpy as np
+import pandas as pd
 
 
 class MACDTripleStrategy:
@@ -283,8 +284,8 @@ if __name__ == "__main__":
     print("="*70)
 
     # Generar datos de prueba
-    import pandas as pd
     import numpy as np
+    import pandas as pd
 
     np.random.seed(42)
     n = 1000
@@ -313,14 +314,14 @@ if __name__ == "__main__":
     long_signals = (df_with_signals['signal_macd_triple'] == 1).sum()
     short_signals = (df_with_signals['signal_macd_triple'] == -1).sum()
 
-    print(f"\n📊 Señales generadas:")
+    print("\n📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
     print(f"   SHORT: {short_signals}")
     print(f"   Total: {long_signals + short_signals}")
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
-    print(f"\n🎯 Señal actual:")
+    print("\n🎯 Señal actual:")
     print(f"   Signal: {current_signal['signal']}")
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")

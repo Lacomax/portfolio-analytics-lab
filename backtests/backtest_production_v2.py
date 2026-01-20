@@ -11,12 +11,11 @@ This is the correct way to test HYBRID.
 
 import argparse
 import sys
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-import json
-import warnings
 
 warnings.filterwarnings('ignore')
 
@@ -26,9 +25,10 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.strategies.reddit_strategy import RedditStrategy
+from src.indicators.core import atr as calculate_atr
+from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.indicators.core import atr as calculate_atr, sma
+from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
 # CONSTANTS
@@ -194,7 +194,7 @@ class ProductionBacktesterV2:
             name: {} for name in self.results.keys()
         }
 
-        self.equity = {name: INITIAL_CAPITAL for name in self.results.keys()}
+        self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
 
         # CARVER Kelly tracking
         self.carver_wins = 0
@@ -202,8 +202,8 @@ class ProductionBacktesterV2:
         self.carver_avg_win = 0.0
         self.carver_avg_loss = 0.0
 
-        self.cooling_until = {name: 0 for name in self.results.keys()}
-        self.consecutive_losses = {name: 0 for name in self.results.keys()}
+        self.cooling_until = dict.fromkeys(self.results.keys(), 0)
+        self.consecutive_losses = dict.fromkeys(self.results.keys(), 0)
 
     def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
         try:
@@ -213,7 +213,7 @@ class ProductionBacktesterV2:
             if df.empty or len(df) < 60:
                 return None
             return df
-        except:
+        except Exception:
             return None
 
     def _get_commission(self, symbol: str) -> float:
@@ -480,11 +480,11 @@ class ProductionBacktesterV2:
             reddit_signal = None
             try:
                 unified_signal = self.unified.generate_signal(df_slice, symbol)
-            except:
+            except Exception:
                 pass
             try:
                 reddit_signal = self.reddit.evaluate(symbol, df_slice, is_crypto=is_crypto)
-            except:
+            except Exception:
                 pass
 
             # Check exits
@@ -553,7 +553,7 @@ class ProductionBacktesterV2:
 
     def run(self):
         print(f"\n{'='*90}")
-        print(f"PRODUCTION BACKTEST V2 - COMBINED CRYPTO + STOCKS")
+        print("PRODUCTION BACKTEST V2 - COMBINED CRYPTO + STOCKS")
         print(f"{'='*90}")
         print(f"Crypto: {len(CRYPTO_SYMBOLS)} symbols (4h) | Stocks: {len(STOCK_SYMBOLS)} symbols (1h)")
         print(f"Period: {self.months} months | HYBRID properly delegates to SMART/CARVER")
@@ -597,11 +597,11 @@ class ProductionBacktesterV2:
         smart = self.results['SMART']
         carver = self.results['CARVER']
 
-        print(f"\nCRYPTO comparison (HYBRID should use SMART logic):")
+        print("\nCRYPTO comparison (HYBRID should use SMART logic):")
         print(f"  HYBRID crypto: {len(hybrid.crypto_trades)} trades, ${hybrid.crypto_pnl:,.0f} P&L")
         print(f"  SMART crypto:  {len(smart.crypto_trades)} trades, ${smart.crypto_pnl:,.0f} P&L")
 
-        print(f"\nSTOCKS comparison (HYBRID should use CARVER logic):")
+        print("\nSTOCKS comparison (HYBRID should use CARVER logic):")
         print(f"  HYBRID stocks: {len(hybrid.stock_trades)} trades, ${hybrid.stock_pnl:,.0f} P&L")
         print(f"  CARVER stocks: {len(carver.stock_trades)} trades, ${carver.stock_pnl:,.0f} P&L")
 

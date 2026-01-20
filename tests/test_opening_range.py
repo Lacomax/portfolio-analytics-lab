@@ -4,16 +4,17 @@ Unit tests for Opening Range Breakout (ORB) indicator.
 Tests the key functionality from r/Daytrading strategies.
 """
 
+from datetime import datetime, time, timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
-from datetime import datetime, time, timedelta
 
 from src.indicators.opening_range import (
+    OpeningRangeResult,
     calculate_opening_range,
-    is_within_orb_window,
     get_orb_risk_reward,
-    OpeningRangeResult
+    is_within_orb_window,
 )
 
 

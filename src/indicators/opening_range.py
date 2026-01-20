@@ -13,11 +13,12 @@ Methodology (from "This setup helped me quit my 9-5" - 1,940 pts):
 This is ONE OF THE MOST CONSISTENTLY mentioned strategies by profitable traders.
 """
 
-import numpy as np
-import pandas as pd
 from dataclasses import dataclass
 from datetime import datetime, time
-from typing import Optional, Tuple, Union
+from typing import Optional, Union
+
+import numpy as np
+import pandas as pd
 
 ArrayLike = Union[np.ndarray, pd.Series]
 

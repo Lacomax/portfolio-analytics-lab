@@ -25,9 +25,8 @@ Usage:
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
 from enum import Enum
-import numpy as np
+from typing import Dict, List, Optional
 
 
 class AlertSeverity(Enum):
@@ -487,7 +486,7 @@ if __name__ == "__main__":
 
     # Get summary
     summary = monitor.get_risk_summary()
-    print(f"\nRisk Summary:")
+    print("\nRisk Summary:")
     print(f"  Status: {summary['status']}")
     print(f"  Action: {summary['action']}")
     print(f"  Alerts: {summary['alerts']}")

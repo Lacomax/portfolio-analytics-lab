@@ -20,12 +20,12 @@ Usage:
 """
 
 from .trailing_manager import (
-    TrailingStopManager,
     PositionStop,
-    StopUpdate,
-    StopMethod,
     StopAction,
-    calculate_optimal_initial_stop
+    StopMethod,
+    StopUpdate,
+    TrailingStopManager,
+    calculate_optimal_initial_stop,
 )
 
 __all__ = [

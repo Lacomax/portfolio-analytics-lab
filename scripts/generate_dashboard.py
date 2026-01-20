@@ -17,7 +17,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,8 +30,8 @@ REPORTS_DIR = Path(__file__).resolve().parent.parent / 'reports'
 try:
     import matplotlib
     matplotlib.use('Agg')  # Non-interactive backend
-    import matplotlib.pyplot as plt
     import matplotlib.dates as mdates
+    import matplotlib.pyplot as plt
     HAS_MATPLOTLIB = True
 except ImportError:
     HAS_MATPLOTLIB = False
@@ -45,7 +45,7 @@ def load_portfolio_state() -> Optional[Dict]:
         print(f"State file not found: {state_file}")
         return None
 
-    with open(state_file, 'r') as f:
+    with open(state_file) as f:
         return json.load(f)
 
 
@@ -55,7 +55,7 @@ def load_signals() -> List[Dict]:
     if not signals_file.exists():
         return []
 
-    with open(signals_file, 'r') as f:
+    with open(signals_file) as f:
         data = json.load(f)
         return data.get('signals', [])
 
@@ -67,7 +67,7 @@ def load_decisions(limit: int = 100) -> List[Dict]:
         return []
 
     decisions = []
-    with open(decisions_file, 'r') as f:
+    with open(decisions_file) as f:
         for line in f:
             if line.strip():
                 try:

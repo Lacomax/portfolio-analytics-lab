@@ -2,20 +2,19 @@
 Comprehensive tests for Data Loader module.
 """
 
-import pytest
+from datetime import datetime, timedelta
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
-from pathlib import Path
-import tempfile
-import os
+import pytest
+
 from src.data.loader import (
-    DataLoader,
+    DataCache,
     DataConfig,
+    DataInfo,
+    DataLoader,
     DataSource,
     Interval,
-    DataInfo,
-    DataCache,
 )
 
 

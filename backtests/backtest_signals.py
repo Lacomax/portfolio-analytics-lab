@@ -22,10 +22,11 @@ Usage:
 
 import argparse
 import sys
-from datetime import datetime, timedelta
-from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Tuple
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
 import numpy as np
 import polars as pl
 import yfinance as yf
@@ -242,9 +243,7 @@ class SignalBacktester:
 
         htf_trend = self.get_htf_trend(timestamp)
 
-        if direction == "LONG" and htf_trend == "BULLISH":
-            return True
-        elif direction == "SHORT" and htf_trend == "BEARISH":
+        if direction == "LONG" and htf_trend == "BULLISH" or direction == "SHORT" and htf_trend == "BEARISH":
             return True
         else:
             return False
@@ -305,8 +304,9 @@ class SignalBacktester:
         Generate signal from pre-calculated indicators (fast path).
         Skips indicator calculation since they're already computed.
         """
-        from src.signals.unified_scorer import TradingSignal
         from datetime import datetime
+
+        from src.signals.unified_scorer import TradingSignal
 
         if len(df_with_indicators) < 100:
             return TradingSignal(
@@ -352,14 +352,10 @@ class SignalBacktester:
 
         # Apply trend filter
         if major_trend_strength > 0.1:
-            if major_trend_up and composite_score < 0:
-                composite_score *= 0.5
-            elif not major_trend_up and composite_score > 0:
+            if major_trend_up and composite_score < 0 or not major_trend_up and composite_score > 0:
                 composite_score *= 0.5
         if major_trend_strength > 0.2:
-            if major_trend_up and composite_score > 0:
-                composite_score *= 1.15
-            elif not major_trend_up and composite_score < 0:
+            if major_trend_up and composite_score > 0 or not major_trend_up and composite_score < 0:
                 composite_score *= 1.15
 
         # Reduce signal in choppy markets

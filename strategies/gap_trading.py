@@ -53,10 +53,10 @@ RESULTADOS ESPERADOS:
 Fuente: 2024 DAX research - "Gap trading works better on DAX than S&P 500"
 """
 
-import pandas as pd
+from typing import Dict, Tuple
+
 import numpy as np
-from typing import Dict, Tuple, Optional
-from datetime import time
+import pandas as pd
 
 
 class GapTradingStrategy:
@@ -381,9 +381,10 @@ if __name__ == "__main__":
     print("   Risk/Reward: Excellent (often >2R)\n")
 
     # Generar datos de prueba con gaps
-    import pandas as pd
-    import numpy as np
     from datetime import datetime, timedelta
+
+    import numpy as np
+    import pandas as pd
 
     np.random.seed(42)
 
@@ -429,7 +430,7 @@ if __name__ == "__main__":
     short_signals = (df_with_signals['signal_gap'] == -1).sum()
     gaps_detected = (df_with_signals['gap_type'] != "NO_GAP").any()
 
-    print(f"📊 Resultados:")
+    print("📊 Resultados:")
     print(f"   LONG signals:  {long_signals}")
     print(f"   SHORT signals: {short_signals}")
     print(f"   Total signals: {long_signals + short_signals}")
@@ -438,19 +439,19 @@ if __name__ == "__main__":
     # Mostrar gaps detectados
     gap_days = df_with_signals[df_with_signals['gap_type'] != "NO_GAP"].groupby('date').first()
     if len(gap_days) > 0:
-        print(f"\n📈 Gaps detectados por día:")
+        print("\n📈 Gaps detectados por día:")
         for date, row in gap_days.iterrows():
             print(f"   {date}: {row['gap_type']} - {row['gap_size_points']:.0f} pts (€{row['gap_size_eur']:,.0f})")
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
-    print(f"\n🎯 Señal actual:")
+    print("\n🎯 Señal actual:")
     print(f"   Signal: {current_signal['signal']}")
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")
 
     if current_signal['signal'] != 0:
-        print(f"\n   Trade Parameters:")
+        print("\n   Trade Parameters:")
         print(f"   - Entry: €{current_signal['entry']:.2f}")
         print(f"   - Target: €{current_signal['target']:.2f}")
         print(f"   - Stop Loss: €{current_signal['stop_loss']:.2f}")

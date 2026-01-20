@@ -4,20 +4,20 @@ Tests for Backtest Engine Module
 Comprehensive tests for the backtesting engine.
 """
 
-import pytest
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
+import pytest
 
 from src.backtest import (
-    BacktestEngine,
     BacktestConfig,
+    BacktestEngine,
     BacktestResult,
     Trade,
     TradeType,
 )
 from src.backtest.engine import ExitReason, Position
-
 
 # =============================================================================
 # Fixtures
@@ -675,8 +675,8 @@ class TestModuleImports:
     def test_all_imports(self):
         """Test all exports from module."""
         from src.backtest import (
-            BacktestEngine,
             BacktestConfig,
+            BacktestEngine,
             BacktestResult,
             Trade,
             TradeType,

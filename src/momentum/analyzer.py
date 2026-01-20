@@ -7,12 +7,13 @@ Provides comprehensive momentum analysis for identifying trend strength,
 overbought/oversold conditions, and momentum-based trading signals.
 """
 
-import numpy as np
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Union
-import logging
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 

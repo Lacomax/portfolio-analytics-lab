@@ -14,17 +14,17 @@ Features:
 """
 
 from .detector import (
-    PatternType,
-    PatternDirection,
-    PatternStatus,
-    PivotPoint,
-    TrendLine,
-    SupportResistance,
     ChartPattern,
-    PivotDetector,
-    TrendLineDetector,
     PatternDetector,
+    PatternDirection,
     PatternScanner,
+    PatternStatus,
+    PatternType,
+    PivotDetector,
+    PivotPoint,
+    SupportResistance,
+    TrendLine,
+    TrendLineDetector,
 )
 
 __all__ = [

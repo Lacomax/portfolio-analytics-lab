@@ -9,13 +9,12 @@ Feature: When trailing stop is hit, check if signal still supports
 the position direction. If yes, reset the trailing stop instead of exiting.
 """
 
-import pytest
-from datetime import datetime, timedelta
-from unittest.mock import Mock, patch, MagicMock
-import pandas as pd
-import numpy as np
 from dataclasses import dataclass
+from datetime import datetime
 
+import numpy as np
+import pandas as pd
+import pytest
 
 # Test fixtures
 
@@ -267,7 +266,6 @@ class TestBacktestParametricSignalAware:
         sys.path.insert(0, str(Path(__file__).parent.parent / 'backtests'))
 
         from backtest_parametric import Position
-        from datetime import datetime
 
         position = Position(
             symbol='BTC-USD',

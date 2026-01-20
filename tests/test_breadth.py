@@ -13,21 +13,22 @@ Tests cover:
 - BreadthSignalGenerator class
 """
 
-import pytest
-import numpy as np
-from datetime import datetime, timedelta
-from src.breadth import (
-    BreadthIndicatorType,
-    MarketBreadthSignal,
-    BreadthReading,
-    DivergenceType,
-    BreadthDivergence,
-    MarketBreadthAnalyzer,
-    AdvanceDeclineCalculator,
-    McClellanCalculator,
-    BreadthSignalGenerator,
-)
+from datetime import datetime
 
+import numpy as np
+import pytest
+
+from src.breadth import (
+    AdvanceDeclineCalculator,
+    BreadthDivergence,
+    BreadthIndicatorType,
+    BreadthReading,
+    BreadthSignalGenerator,
+    DivergenceType,
+    MarketBreadthAnalyzer,
+    MarketBreadthSignal,
+    McClellanCalculator,
+)
 
 # ============================================================================
 # Fixtures

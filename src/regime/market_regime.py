@@ -492,7 +492,9 @@ class SectorRegimeDetector:
         """
         # Import here to avoid circular import: sector_mapping may import from this module
         from src.regime.sector_mapping import (
-            get_sector_proxy, is_crypto, get_region, get_global_proxy_for_region
+            get_global_proxy_for_region,
+            get_region,
+            get_sector_proxy,
         )
 
         # Determine region and get appropriate global proxy

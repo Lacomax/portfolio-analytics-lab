@@ -2,19 +2,20 @@
 Comprehensive tests for the Market Regime Detector module.
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 
+import numpy as np
+import pytest
+
 from src.regime import (
-    RegimeDetector,
+    MarketPhase,
     Regime,
+    RegimeChange,
+    RegimeDetector,
     RegimeType,
     TrendRegime,
     VolatilityRegime,
-    MarketPhase,
-    RegimeChange,
 )
 
 

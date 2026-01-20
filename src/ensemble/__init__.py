@@ -20,16 +20,14 @@ Usage:
     opportunities = scanner.get_top_opportunities()
 """
 
+from .backtester import BacktestResult, EnsembleBacktester
+from .scanner import ScanResult, SignalScanner
 from .strategy_ensemble import (
-    StrategyEnsemble,
-    StrategySignal,
     EnsembleSignal,
+    StrategyEnsemble,
     StrategyPerformance,
+    StrategySignal,
 )
-
-from .scanner import SignalScanner, ScanResult
-
-from .backtester import EnsembleBacktester, BacktestResult
 
 __all__ = [
     # Core ensemble

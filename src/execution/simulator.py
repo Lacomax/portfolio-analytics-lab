@@ -5,12 +5,13 @@ Trade Execution Simulator
 Simulates trade execution with realistic slippage and fill models.
 """
 
-import random
 import logging
-from typing import Dict, List, Optional, Tuple, Any
+import random
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Any, Dict, List, Optional
+
 import numpy as np
 
 logger = logging.getLogger(__name__)

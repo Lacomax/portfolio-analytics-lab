@@ -4,9 +4,9 @@ Quick script to close specific IB positions.
 Usage: python scripts/close_positions.py AAPL MSFT GOOGL
 """
 
+import logging
 import sys
 import time
-import logging
 from pathlib import Path
 
 # Add parent to path
@@ -80,7 +80,7 @@ def close_positions(symbols: list):
                     fill_price = trade.orderStatus.avgFillPrice if hasattr(trade, 'orderStatus') else 0
                     logger.info(f"  Status: {status}, Fill: ${fill_price:.2f}")
                 else:
-                    logger.info(f"  Order completed")
+                    logger.info("  Order completed")
             else:
                 logger.error(f"  ❌ Order failed for {symbol}")
 

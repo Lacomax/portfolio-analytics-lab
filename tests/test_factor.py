@@ -4,25 +4,25 @@ Tests for Factor Model Module
 Comprehensive tests for multi-factor analysis.
 """
 
-import pytest
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
+import pytest
 
 from src.factor import (
-    Factor,
-    FactorType,
-    FactorExposure,
-    FactorReturn,
-    FactorModel,
-    FamaFrench3Factor,
-    FamaFrench5Factor,
     CustomFactorModel,
-    FactorRiskAttribution,
+    Factor,
+    FactorExposure,
+    FactorModel,
     FactorPortfolioOptimizer,
     FactorReport,
+    FactorReturn,
+    FactorRiskAttribution,
+    FactorType,
+    FamaFrench3Factor,
+    FamaFrench5Factor,
 )
-
 
 # =============================================================================
 # Fixtures
@@ -906,16 +906,10 @@ class TestModuleImports:
         """Test all exports from module."""
         from src.factor import (
             Factor,
-            FactorType,
-            FactorExposure,
-            FactorReturn,
             FactorModel,
+            FactorType,
             FamaFrench3Factor,
             FamaFrench5Factor,
-            CustomFactorModel,
-            FactorRiskAttribution,
-            FactorPortfolioOptimizer,
-            FactorReport,
         )
 
         assert Factor is not None

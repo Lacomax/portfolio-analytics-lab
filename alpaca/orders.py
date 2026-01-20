@@ -15,18 +15,18 @@ logger = logging.getLogger(__name__)
 
 # Try to import alpaca-py SDK
 try:
-    from alpaca.trading.requests import (
-        MarketOrderRequest,
-        LimitOrderRequest,
-        StopOrderRequest,
-        StopLimitOrderRequest,
-        GetOrdersRequest,
-    )
     from alpaca.trading.enums import (
         OrderSide,
         OrderStatus,
-        TimeInForce,
         QueryOrderStatus,
+        TimeInForce,
+    )
+    from alpaca.trading.requests import (
+        GetOrdersRequest,
+        LimitOrderRequest,
+        MarketOrderRequest,
+        StopLimitOrderRequest,
+        StopOrderRequest,
     )
     ALPACA_AVAILABLE = True
 except ImportError:

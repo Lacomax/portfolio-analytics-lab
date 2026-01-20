@@ -10,26 +10,27 @@ Tests the complete r/Daytrading-based trading system with:
 This is the largest test module (40-50 tests) due to the complexity of the strategy.
 """
 
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
-from datetime import datetime, time, timedelta
-import sys
-from pathlib import Path
 
 # Add project to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from src.indicators.market_structure import (
+    MarketBias,
+)
 from src.strategies.reddit_strategy import (
-    RedditStrategy,
     RedditSignal,
+    RedditStrategy,
     SignalSource,
     _calculate_sma_macd_signal,
     _to_numpy,
 )
-from src.indicators.market_structure import MarketBias, StructureType, MarketStructureResult
-from src.indicators.opening_range import OpeningRangeResult
-
 
 # =============================================================================
 # FIXTURES

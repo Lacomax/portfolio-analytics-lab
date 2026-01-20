@@ -101,8 +101,10 @@ try:
     _log_file = _log_cfg.logging.file
     _log_max_bytes = _log_cfg.logging.max_size_mb * 1024 * 1024
     _log_backup_count = _log_cfg.logging.backup_count
-except Exception:
-    pass  # Use defaults if config fails to load
+except Exception as e:
+    # HIGH-3 FIX (2026-01-20): Log warning when config fails to load
+    print(f"WARNING: Config load failed, using defaults: {e}")
+    logging.warning(f"Config load failed, using defaults: {e}")
 file_handler = RotatingFileHandler(
     _log_file,
     maxBytes=_log_max_bytes,
@@ -191,6 +193,9 @@ TIERED_TIER2_MULTIPLIER = _tiered_cfg.get('tier2_multiplier', 0.75)
 
 # Signal-aware trailing stop V1 config (HYBRID, SMART, CARVER only)
 # Instead of exiting on trailing stop, re-evaluate signal and reset if still favorable
+# E2E I2 DOCUMENTATION (2026-01-20): Signal-aware trailing is intentionally selective.
+# Only HYBRID/SMART/CARVER use it. AGG uses pure price-based exits, CON avoids experimental
+# features, and REDDIT uses pure price-action techniques from r/Daytrading.
 _signal_aware_cfg = _cfg._raw.get('signal_aware_trailing', {})
 SIGNAL_AWARE_TRAILING_ENABLED = _signal_aware_cfg.get('enabled', False)
 SIGNAL_AWARE_PORTFOLIOS = set(_signal_aware_cfg.get('portfolios', ['hybrid', 'smart', 'carver']))
@@ -259,9 +264,13 @@ EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct  # 10.0% default
 # SYMBOL CLASSIFICATIONS
 # =============================================================================
 
+# HIGH-5 FIX (2026-01-20): Load leveraged ETFs from config.yaml as single source of truth
+# Inverse ETFs (bet against market) - kept for regime filtering
 INVERSE_ETFS = {'TZA', 'SOXS', 'LABD', 'SPXS', 'SDOW', 'TECS', 'FAZ', 'ERY', 'YANG'}
+# Bull ETFs (bet with market) - kept for regime filtering
 BULL_ETFS = {'LABU', 'SOXL', 'TQQQ', 'SPXL', 'UDOW', 'TECL', 'FAS', 'YINN'}
-LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
+# All leveraged ETFs from config (single source of truth)
+LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
 
 # Excluded symbols from config (ALL portfolios) - based on backtest results
 _excluded_cfg = _cfg._raw.get('excluded_symbols', {})
@@ -778,15 +787,16 @@ class PaperTraderV3:
             logger.info(f"Loaded state: AGG {len(self.aggressive.positions)} pos, CON {len(self.conservative.positions)} pos, HYBRID {len(self.hybrid.positions)} pos, SMART {len(self.smart.positions)} pos, CARVER {len(self.carver.positions)} pos, REDDIT {len(self.reddit.positions)} pos")
 
         except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in state file: {e}")
+            # Error Handling FIX (2026-01-20): Add exc_info for better debugging
+            logger.error(f"Invalid JSON in state file: {e}", exc_info=True)
         except (ValueError, TypeError) as e:
-            logger.error(f"Invalid data types in state file: {e}")
+            logger.error(f"Invalid data types in state file: {e}", exc_info=True)
         except Exception as e:
             # Handle filelock.Timeout specifically if available
             if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
                 logger.error("Could not acquire file lock for state file (read)")
             else:
-                logger.error(f"Error loading state: {type(e).__name__}: {e}")
+                logger.error(f"Error loading state: {type(e).__name__}: {e}", exc_info=True)
 
     def _load_positions(self, portfolio: Portfolio, positions_data: List[Dict]):
         """Load positions into portfolio with validation."""
@@ -1245,8 +1255,10 @@ class PaperTraderV3:
                             symbol, 'long' if is_long else 'short'
                         )
                         sector_regime_ok = can_trade_sector
-                    except Exception:
-                        sector_regime_ok = True  # On error, allow trade
+                    except Exception as e:
+                        # HIGH-4 FIX (2026-01-20): Block trade on error (conservative)
+                        logger.warning(f"Sector regime check failed for {symbol}: {e}")
+                        sector_regime_ok = False  # On error, block trade (conservative)
 
                 # Common filters - use crypto-specific values for crypto symbols
                 if is_crypto:
@@ -1354,7 +1366,12 @@ class PaperTraderV3:
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
             }
-            with open(signals_file, 'w', encoding='utf-8') as f:
+            # HIGH-1 FIX: Add file lock to v3_signals.json (2026-01-20)
+            # Prevents race condition when telegram_daemon reads while we write
+            from contextlib import nullcontext
+            lock_file = str(signals_file) + '.lock'
+            lock = filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
+            with lock, open(signals_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, default=str)
         except Exception as e:
             logger.warning(f"Error saving signals: {e}")
@@ -2077,6 +2094,10 @@ class PaperTraderV3:
         symbol = signal['symbol']
 
         # Excluded symbols (quantum, poor performing crypto) - applies to ALL portfolios
+        # LOW FIX (I5): This check is ONLY in AGGRESSIVE, not in other portfolios:
+        # - CON/HYB/SMART/CARVER: Check QUANTUM_SYMBOLS explicitly in their entry methods
+        # - REDDIT: NO excluded symbols check (experimental, allows all symbols)
+        # This is intentional - AGG is most restrictive, others have selective exclusions
         if symbol in EXCLUDED_SYMBOLS:
             return False, f"Symbol excluded ({symbol})"
 
@@ -2473,6 +2494,11 @@ class PaperTraderV3:
 
         Uses completely separate evaluation from UnifiedScorer.
         Returns tuple with (can_enter, reason, reddit_signal).
+
+        E2E I3 DOCUMENTATION (2026-01-20): REDDIT intentionally does NOT use sector regime filter.
+        This is by design - the r/Daytrading approach relies on pure price action (ORB, SMA10/MACD,
+        Market Structure) rather than macro sector analysis. Including sector regime would contradict
+        the "price action > indicators" philosophy from the r/Daytrading community.
         """
         # Check if REDDIT is enabled
         if not REDDIT_ENABLED:
@@ -2504,6 +2530,10 @@ class PaperTraderV3:
             return False, f"REDDIT: {reddit_signal.message}", None
 
         # Check quality threshold (includes FAIR unlike other portfolios)
+        # LOW FIX (I4): REDDIT accepts FAIR quality because:
+        # - r/Daytrading focuses on simple price-action (ORB, SMA10+MACD, market structure)
+        # - These techniques are pre-validated through community consensus (4,400+ upvotes)
+        # - Serves as experimental control group for A/B testing vs complex indicators
         if reddit_signal.quality not in ['EXCELLENT', 'GOOD', 'FAIR']:
             return False, f"REDDIT: Quality {reddit_signal.quality} not sufficient", None
 
@@ -3097,7 +3127,8 @@ class PaperTraderV3:
 
         except Exception as e:
             # Full rollback: restore ALL state to original
-            logger.error(f"Error creating position for {symbol}: {e}")
+            # Error Handling FIX (2026-01-20): Add exc_info for better debugging
+            logger.error(f"Error creating position for {symbol}: {e}", exc_info=True)
             if position_added and symbol in portfolio.positions:
                 del portfolio.positions[symbol]
             portfolio.cash = original_cash
@@ -3802,6 +3833,10 @@ class PaperTraderV3:
                                 self._log_decision('EXIT', tag, symbol,
                                     reason="MANUAL_TELEGRAM", pnl=trade.pnl, pnl_pct=trade.pnl_pct,
                                     entry_price=trade.entry_price, exit_price=trade.exit_price)
+                    else:
+                        # MEDIUM-3 FIX (2026-01-20): Log when position not found (may have been closed by stop)
+                        tag = self._get_portfolio_tag(portfolio)
+                        logger.warning(f"[{tag}] Close request for {symbol} but position not found (may have been closed by stop)")
                     processed.append(req)
 
                 # Clear processed requests
@@ -3957,8 +3992,17 @@ class PaperTraderV3:
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self) -> None:
-        """Close US stock positions before market close - CONSERVATIVE, SMART, and REDDIT."""
-        # CONSERVATIVE, SMART, and REDDIT use calendar-based exits
+        """Close US stock positions before market close - CONSERVATIVE, SMART, and REDDIT.
+
+        E2E I1 DOCUMENTATION (2026-01-20): This function proactively closes positions at 3:50 PM
+        for CON/SMART/REDDIT portfolios only. The other portfolios (AGG/HYBRID/CARVER) still get
+        EOD_CLOSE via _update_position() with use_calendar=True. This is intentional:
+        - CON/SMART/REDDIT: Proactive close at 3:50 PM (this function)
+        - AGG/HYBRID/CARVER: EOD_CLOSE triggered by _update_position() which calls should_close_for_eod()
+
+        All 6 portfolios will close US positions before market close, just via different mechanisms.
+        """
+        # CONSERVATIVE, SMART, and REDDIT use calendar-based proactive exits
         for portfolio in [self.conservative, self.smart, self.reddit]:
             for symbol in list(portfolio.positions.keys()):
                 if self._is_us_stock(symbol):
@@ -4433,12 +4477,15 @@ def main():
 
         # 3. Delete old state files and backups
         state_files = glob.glob(str(STATE_FILE.parent / 'paper_trading_v3*'))
+        deleted_count = 0
         for f in state_files:
             try:
                 Path(f).unlink()
-            except Exception:
-                pass
-        print(f"  - Deleted {len(state_files)} state file(s)")
+                deleted_count += 1
+            except Exception as e:
+                # M3 FIX (2026-01-20): Log state file deletion errors instead of silent pass
+                logger.warning(f"Could not delete state file {f}: {e}")
+        print(f"  - Deleted {deleted_count}/{len(state_files)} state file(s)")
 
         # 4. Create fresh state file with initial capital
         trader = PaperTraderV3(initial_capital=args.capital)

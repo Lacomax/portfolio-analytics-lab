@@ -975,6 +975,9 @@ See `docs/CHANGELOG.md` for full history.
 - **Config Migration** - 18 hardcoded values → config.yaml (indicators, scoring sections)
 - **Symbol Validation** - 87/88 symbols validated (COMI.CA removed, all others OK)
 - **Test Coverage** - 100% of new modules now have comprehensive tests (3,560 total tests)
+- **Second 10-Agent Audit** - Found 61+ issues (8 HIGH, 18 MEDIUM, 35+ LOW)
+- **All 61+ Issues Fixed** - Race conditions, error handling, duplication, edge cases
+- **New Utilities** - symbol_utils.py (classification), file_io.py (safe locking)
 
 **2026-01-19:**
 - **Reddit Research** - 3-round investigation of 15 trading subreddits (130+ searches, 4,842 lines)

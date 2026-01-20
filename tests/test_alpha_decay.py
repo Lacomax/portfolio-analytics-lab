@@ -5,20 +5,21 @@ Tests for monitoring strategy performance degradation over time.
 Based on the Reddit research that strategies degrade 5-10% annually.
 """
 
+from datetime import datetime, timedelta
+from typing import Dict, List
+
 import numpy as np
 import pytest
-from datetime import datetime, timedelta
-from typing import List, Dict
 
 from src.analytics.alpha_decay import (
+    AlphaDecayMetrics,
+    calculate_profit_factor,
     calculate_sharpe,
     calculate_win_rate,
-    calculate_profit_factor,
-    filter_trades_by_days,
-    detect_alpha_decay,
     check_all_portfolios,
+    detect_alpha_decay,
+    filter_trades_by_days,
     format_decay_alert,
-    AlphaDecayMetrics
 )
 
 

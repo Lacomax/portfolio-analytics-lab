@@ -19,7 +19,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -161,14 +161,14 @@ def quick_status(as_json: bool = False) -> Dict[str, Any]:
     m = result['market']
     if 'error' not in m:
         us = m.get('us_equity', {})
-        print(f"\nMARKET:")
+        print("\nMARKET:")
         print(f"  US Equity: {'OPEN' if us.get('open') else 'CLOSED'} ({us.get('session', 'unknown')})")
         print(f"  Crypto: {'OPEN' if m.get('crypto', {}).get('open') else 'CLOSED'}")
 
     # Paper Trading
     pt = result['paper_trading']
     if 'error' not in pt:
-        print(f"\nPAPER TRADING:")
+        print("\nPAPER TRADING:")
         print(f"  Portfolio: ${pt['equity']:,.2f}")
         print(f"  Cash: ${pt['cash']:,.2f}")
         print(f"  Positions: {pt['positions']}")
@@ -178,7 +178,7 @@ def quick_status(as_json: bool = False) -> Dict[str, Any]:
     # Signals
     sig = result['signals']
     if 'error' not in sig:
-        print(f"\nSIGNALS (24h):")
+        print("\nSIGNALS (24h):")
         print(f"  Total: {sig['total_24h']}")
         print(f"  Actionable: {sig['actionable']}")
         if sig['best']:
@@ -186,7 +186,7 @@ def quick_status(as_json: bool = False) -> Dict[str, Any]:
 
     # Databases
     db = result['databases']
-    print(f"\nDATABASES:")
+    print("\nDATABASES:")
     for name, info in db.items():
         status = f"OK ({info['size']})" if info['ok'] else "MISSING"
         print(f"  {name}: {status}")
@@ -365,7 +365,7 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
     m = result['market']
     if 'error' not in m:
         us = m.get('us_equity', {})
-        print(f"\nMARKET STATUS:")
+        print("\nMARKET STATUS:")
         print(f"  US: {'OPEN' if us.get('open') else 'CLOSED'} ({us.get('session', '')})")
         print(f"  Crypto: {'OPEN' if m.get('crypto', {}).get('open') else 'CLOSED'}")
 

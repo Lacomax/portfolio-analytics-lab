@@ -2,21 +2,19 @@
 Tests for Alpha Model module.
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
-from typing import List, Dict
+
+import numpy as np
+import pytest
 
 from src.alpha import (
-    AlphaModel,
-    AlphaSignal,
-    AlphaScore,
-    SignalWeight,
-    CombinationMethod,
     AlphaConfig,
-    SignalMetrics,
+    AlphaModel,
+    AlphaScore,
+    AlphaSignal,
+    CombinationMethod,
+    SignalWeight,
 )
-
 
 # =============================================================================
 # Fixtures

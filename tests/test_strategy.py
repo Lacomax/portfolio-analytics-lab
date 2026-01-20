@@ -4,24 +4,24 @@ Tests for Strategy Framework
 Comprehensive tests for strategy base classes and registry.
 """
 
-import pytest
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, Optional
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from src.strategy import (
-    Strategy,
-    StrategyConfig,
-    StrategyState,
     Signal,
     SignalType,
+    Strategy,
+    StrategyConfig,
     StrategyMode,
-    StrategyRegistry
+    StrategyRegistry,
+    StrategyState,
 )
-from src.strategy.base import TrendFollowingStrategy, MeanReversionStrategy
-from src.strategy.registry import StrategyInfo, RunningStrategy, register_strategy
-
+from src.strategy.base import MeanReversionStrategy, TrendFollowingStrategy
+from src.strategy.registry import RunningStrategy, StrategyInfo, register_strategy
 
 # ==================== Fixtures ====================
 

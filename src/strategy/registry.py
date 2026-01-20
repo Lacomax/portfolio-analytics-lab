@@ -10,13 +10,14 @@ Features:
 - Strategy performance comparison
 """
 
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional, Type, Callable, Any
-import threading
+from typing import Callable, Dict, List, Optional, Type
+
 import pandas as pd
 
-from .base import Strategy, StrategyConfig, StrategyMode, Signal
+from .base import Signal, Strategy, StrategyConfig, StrategyMode
 
 
 @dataclass

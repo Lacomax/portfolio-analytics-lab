@@ -17,7 +17,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import pandas as pd
 import yfinance as yf
@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # NOTE: WalkForwardValidator was removed from codebase
 # These are stub implementations until the module is recreated
 from dataclasses import dataclass
-from typing import Callable, List
+
 
 @dataclass
 class WindowResult:
@@ -65,7 +65,7 @@ class WalkForwardValidator:
 
     def validate(self, df: pd.DataFrame, signal_generator: Callable, symbol: str) -> WalkForwardResult:
         """Run walk-forward validation (stub - returns empty result)."""
-        print(f"[WARNING] WalkForwardValidator is a stub implementation")
+        print("[WARNING] WalkForwardValidator is a stub implementation")
         return WalkForwardResult(symbol=symbol)
 
 def print_walk_forward_result(result: WalkForwardResult):
@@ -83,7 +83,7 @@ def load_validated_symbols() -> Dict[str, str]:
     watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
     symbols = {}
     try:
-        with open(watchlist_path, 'r') as f:
+        with open(watchlist_path) as f:
             data = json.load(f)
             for s in data.get('validated', []):
                 symbols[s] = '5m'
@@ -303,7 +303,7 @@ def validate_all_symbols(
 
     # Summary
     print(f"\n{'='*70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'='*70}")
     print(f"  Passed: {len(passed)} symbols")
     print(f"  Failed: {len(failed)} symbols")

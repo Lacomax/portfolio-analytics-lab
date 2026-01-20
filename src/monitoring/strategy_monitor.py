@@ -17,11 +17,11 @@ Auto-reduce size (50%):
 - VIX spike > 20%
 """
 
-from datetime import datetime, timedelta
-from typing import Dict, List, Tuple, Optional
-from dataclasses import dataclass
-from enum import Enum
 import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -360,7 +360,7 @@ def print_health_status(health: StrategyHealth):
     if health.pause_reason:
         print(f"\n  PAUSE REASON: {health.pause_reason}")
 
-    print(f"\n[METRICS]")
+    print("\n[METRICS]")
     print(f"  Consecutive Losses: {health.consecutive_losses}")
     print(f"  Consecutive Wins: {health.consecutive_wins}")
     print(f"  Recent Win Rate: {health.recent_win_rate:.1f}%")
@@ -370,7 +370,7 @@ def print_health_status(health: StrategyHealth):
     print(f"  Days Losing: {health.days_losing}")
 
     if health.warnings:
-        print(f"\n[WARNINGS]")
+        print("\n[WARNINGS]")
         for w in health.warnings:
             print(f"  - {w}")
 

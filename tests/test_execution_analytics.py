@@ -13,27 +13,25 @@ Tests cover:
 - Execution reports
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
-from typing import List
+
+import pytest
 
 from src.execution.analytics import (
     AdvancedExecutionAnalyzer,
-    TradeExecution,
-    ImplementationShortfall,
     BenchmarkComparison,
-    ExecutionQualityScore,
-    ExecutionQuality,
-    TradeCostAnalysis,
-    SlippageAnalysis,
-    MarketImpactAnalysis,
-    FillAnalysis,
-    ExecutionMetrics,
-    ExecutionReport,
     BenchmarkType,
+    ExecutionMetrics,
+    ExecutionQuality,
+    ExecutionQualityScore,
+    ExecutionReport,
+    FillAnalysis,
+    ImplementationShortfall,
+    MarketImpactAnalysis,
+    SlippageAnalysis,
+    TradeCostAnalysis,
+    TradeExecution,
 )
-
 
 # =============================================================================
 # Fixtures

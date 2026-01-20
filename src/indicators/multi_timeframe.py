@@ -21,9 +21,11 @@ Rules:
 Impact: Reduces false entries by 15-20% (Reddit consensus)
 """
 
+from typing import Optional
+
 import numpy as np
 import pandas as pd
-from typing import Optional
+
 from src.indicators.core import sma
 
 
@@ -100,18 +102,14 @@ def check_mtf_confirmation(
     # Confirmation rules
     if signal_dir == 'long':
         # LONG signal: higher TF should be bullish (or neutral if allowed)
-        if higher_trend == 'bullish':
-            return True
-        elif higher_trend == 'neutral' and allow_neutral:
+        if higher_trend == 'bullish' or higher_trend == 'neutral' and allow_neutral:
             return True
         else:
             return False  # Higher TF is bearish, contradicts LONG signal
 
     elif signal_dir == 'short':
         # SHORT signal: higher TF should be bearish (or neutral if allowed)
-        if higher_trend == 'bearish':
-            return True
-        elif higher_trend == 'neutral' and allow_neutral:
+        if higher_trend == 'bearish' or higher_trend == 'neutral' and allow_neutral:
             return True
         else:
             return False  # Higher TF is bullish, contradicts SHORT signal

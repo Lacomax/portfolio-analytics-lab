@@ -12,9 +12,10 @@ Features:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 
@@ -845,12 +846,12 @@ class PerformanceAttribution:
             Formatted string summary
         """
         lines = [
-            f"Performance Attribution Summary",
-            f"=" * 40,
+            "Performance Attribution Summary",
+            "=" * 40,
             f"Total Return:     {result.total_return*100:+.2f}%",
             f"Benchmark Return: {result.benchmark_return*100:+.2f}%",
             f"Active Return:    {result.active_return*100:+.2f}%",
-            f"",
+            "",
             f"Decomposition ({result.method.value}):",
             f"  Allocation:     {result.allocation_effect*100:+.2f}%",
             f"  Selection:      {result.selection_effect*100:+.2f}%",

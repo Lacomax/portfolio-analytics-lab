@@ -28,11 +28,10 @@ Usage:
     print(f"New stop: ${update.new_stop}, Reason: {update.reason}")
 """
 
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
-from enum import Enum
+from dataclasses import dataclass
 from datetime import datetime
-import numpy as np
+from enum import Enum
+from typing import Dict, List, Optional, Tuple
 
 
 class StopMethod(Enum):
@@ -431,8 +430,23 @@ class TrailingStopManager:
         position: PositionStop,
         current_high: float,
         current_low: float
-    ) -> Tuple[float, str]:
-        """ATR-based trailing stop."""
+    ) -> Tuple[Optional[float], str]:
+        """ATR-based trailing stop.
+
+        HIGH-8 FIX (2026-01-20): Added ATR <= 0 guard to prevent immediate exits.
+        If ATR is zero, the stop would equal the highest/lowest price, causing exit.
+
+        Returns:
+            Tuple of (new_stop, reason). Returns (None, reason) if ATR is invalid.
+        """
+        # HIGH-8 FIX: Validate ATR is positive to prevent immediate exits
+        if position.atr is None or position.atr <= 0:
+            import logging
+            logging.getLogger(__name__).warning(
+                f"Invalid ATR ({position.atr}) for {position.symbol}, skipping ATR trail"
+            )
+            return None, f"Invalid ATR ({position.atr}), cannot calculate trail"
+
         atr_distance = position.atr * position.atr_multiplier
 
         if position.direction == "LONG":
@@ -450,10 +464,10 @@ class TrailingStopManager:
 
         if position.direction == "LONG":
             new_stop = position.highest_price - atr_distance
-            return new_stop, f"Chandelier Exit (high - 3xATR)"
+            return new_stop, "Chandelier Exit (high - 3xATR)"
         else:
             new_stop = position.lowest_price + atr_distance
-            return new_stop, f"Chandelier Exit (low + 3xATR)"
+            return new_stop, "Chandelier Exit (low + 3xATR)"
 
     def _parabolic_trail(
         self,
@@ -516,10 +530,17 @@ class TrailingStopManager:
         current_high: float,
         current_low: float,
         support_level: Optional[float]
-    ) -> Tuple[float, str]:
+    ) -> Tuple[Optional[float], str]:
         """Hybrid approach: use best of ATR and support-based."""
         # Get ATR stop
-        atr_stop, _ = self._atr_trail(position, current_high, current_low)
+        atr_stop, atr_reason = self._atr_trail(position, current_high, current_low)
+
+        # HIGH-8 FIX: Handle case where ATR is invalid
+        if atr_stop is None:
+            # Fall back to support-based or return None
+            if support_level is not None:
+                return self._support_trail(position, support_level)
+            return None, atr_reason
 
         # Get support stop if available
         if support_level is not None:

@@ -10,24 +10,25 @@ Tests cover:
 - MomentumAnalyzer
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+
 from src.momentum import (
+    MACDCalculator,
+    MACDReading,
+    MomentumAnalyzer,
     MomentumIndicator,
     MomentumSignal,
     MomentumStrength,
-    RSIReading,
-    MACDReading,
-    StochasticReading,
-    MomentumAnalyzer,
-    RSICalculator,
-    MACDCalculator,
-    StochasticCalculator,
-    RelativeStrengthCalculator,
     MultiTimeframeMomentum,
+    RelativeStrengthCalculator,
+    RSICalculator,
+    RSIReading,
+    StochasticCalculator,
+    StochasticReading,
 )
-
 
 # ============================================================================
 # Fixtures

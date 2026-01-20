@@ -14,9 +14,10 @@ Usage:
     entry_quality = detector.evaluate_entry(price=500.50, direction="LONG", levels=levels)
 """
 
-from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Tuple
+from dataclasses import dataclass
 from enum import Enum
+from typing import Dict, List, Optional
+
 import numpy as np
 import pandas as pd
 
@@ -530,7 +531,7 @@ class LevelDetector:
                 reasons.append(f"Major support at ${support.price:.2f}")
             elif support.strength == LevelStrength.STRONG:
                 score += 10
-                reasons.append(f"Strong support below")
+                reasons.append("Strong support below")
 
         # Score based on resistance distance (room to run)
         if resistance:
@@ -629,7 +630,7 @@ class LevelDetector:
                 reasons.append(f"Major resistance at ${resistance.price:.2f}")
             elif resistance.strength == LevelStrength.STRONG:
                 score += 10
-                reasons.append(f"Strong resistance above")
+                reasons.append("Strong resistance above")
 
         # Score based on support distance (room to run)
         if support:

@@ -13,11 +13,12 @@ Methodology (from "Best Strategy After 3 Years" - 774 pts):
 Key insight: "Price action tells you what IS happening, indicators tell you what WAS happening"
 """
 
-import numpy as np
-import pandas as pd
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional, Tuple, Union
+
+import numpy as np
+import pandas as pd
 
 ArrayLike = Union[np.ndarray, pd.Series]
 

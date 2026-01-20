@@ -17,7 +17,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -31,7 +31,7 @@ def get_portfolio():
     try:
         from src.paper_trading.portfolio import PaperPortfolio
         return PaperPortfolio()
-    except Exception as e:
+    except Exception:
         return None
 
 
@@ -59,8 +59,8 @@ def get_current_price(symbol: str) -> Optional[float]:
 def get_signal(symbol: str) -> Optional[Dict]:
     """Get trading signal for symbol."""
     try:
-        from src.signals.unified_scorer import UnifiedSignalScorer
         from src.market_data.live_fetcher import LiveMarketFetcher
+        from src.signals.unified_scorer import UnifiedSignalScorer
 
         fetcher = LiveMarketFetcher()
         df = fetcher.get_intraday_data(symbol, interval='1h', days=60)

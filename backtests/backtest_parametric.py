@@ -15,12 +15,12 @@ Usage:
 """
 
 import argparse
+import json
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-import json
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -29,7 +29,11 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from src.config import get_config
 from src.signals.unified_scorer import UnifiedSignalScorer
+
+# HIGH-5 FIX (2026-01-20): Load config for leveraged ETFs
+_cfg = get_config()
 
 # =============================================================================
 # BASE CONFIGURATION
@@ -380,10 +384,13 @@ class ParametricBacktester:
         return float(np.mean(tr[-period:]))
 
     def _is_crypto(self, symbol: str) -> bool:
-        return '-USD' in symbol
+        # HIGH-6 FIX (2026-01-20): Use centralized utility
+        from src.utils.symbol_utils import is_crypto
+        return is_crypto(symbol)
 
     def _is_leveraged(self, symbol: str) -> bool:
-        leveraged = ['SOXS', 'SOXL', 'LABD', 'LABU', 'TZA', 'BOIL', 'JDST', 'DUST']
+        # HIGH-5 FIX (2026-01-20): Load from config.yaml as single source of truth
+        leveraged = set(_cfg.leveraged_etfs)
         return symbol in leveraged
 
     def _generate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
@@ -1103,17 +1110,17 @@ def main():
         print("TEST D: Region Comparison (US vs Crypto vs Europe)")
         print("=" * 70)
 
-        print(f"\n[D1] US Only")
+        print("\n[D1] US Only")
         bt_d1 = ParametricBacktester(TEST_D_US_ONLY)
         results_d1 = bt_d1.run()
         print(format_results(results_d1))
 
-        print(f"\n[D2] Crypto Only")
+        print("\n[D2] Crypto Only")
         bt_d2 = ParametricBacktester(TEST_D_CRYPTO_ONLY)
         results_d2 = bt_d2.run()
         print(format_results(results_d2))
 
-        print(f"\n[D3] Europe Only")
+        print("\n[D3] Europe Only")
         bt_d3 = ParametricBacktester(TEST_D_EUROPE_ONLY)
         results_d3 = bt_d3.run()
         print(format_results(results_d3))

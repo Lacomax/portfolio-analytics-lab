@@ -17,10 +17,10 @@ Usage:
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Optional
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -208,7 +208,10 @@ def scan_simple(
         symbols = CORE_WATCHLIST
 
     try:
-        from src.signals.unified_scorer import scan_with_unified_scorer, print_scan_results
+        from src.signals.unified_scorer import (
+            print_scan_results,
+            scan_with_unified_scorer,
+        )
 
         if not as_json:
             print(f"\nSimple scan of {len(symbols)} symbols...")
@@ -271,9 +274,7 @@ def scan_gaps(
 
             # Check if filled
             filled = False
-            if gap_pct > 0 and today_low <= prev_close:
-                filled = True
-            elif gap_pct < 0 and today_high >= prev_close:
+            if gap_pct > 0 and today_low <= prev_close or gap_pct < 0 and today_high >= prev_close:
                 filled = True
 
             # Gap size

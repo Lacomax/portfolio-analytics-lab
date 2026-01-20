@@ -5,9 +5,10 @@ Usage: python scripts/close_ib_positions.py
 """
 import sys
 import time
+
 sys.path.insert(0, '.')
 
-from ib_insync import IB, Stock, MarketOrder
+from ib_insync import IB, MarketOrder, Stock
 
 # Config
 HOST = "127.0.0.1"
@@ -91,7 +92,7 @@ def main():
     import json
     state_file = "data/paper_trading_ib_live.json"
     try:
-        with open(state_file, 'r') as f:
+        with open(state_file) as f:
             state = json.load(f)
         state['positions'] = {}
         with open(state_file, 'w') as f:

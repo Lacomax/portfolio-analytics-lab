@@ -453,7 +453,7 @@ class CircuitBreakerManager:
             return
 
         try:
-            with open(self.state_file, 'r') as f:
+            with open(self.state_file) as f:
                 data = json.load(f)
 
             self.state.day_start_equity = data.get('day_start_equity', self.state.day_start_equity)

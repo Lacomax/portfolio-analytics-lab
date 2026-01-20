@@ -8,16 +8,16 @@ import numpy as np
 import pytest
 
 from src.indicators.market_structure import (
-    detect_swing_points,
-    classify_structure,
-    calculate_market_structure,
-    structure_confirms_trade,
-    get_structure_multiplier,
-    SwingType,
-    StructureType,
     MarketBias,
+    MarketStructureResult,
+    StructureType,
     SwingPoint,
-    MarketStructureResult
+    SwingType,
+    calculate_market_structure,
+    classify_structure,
+    detect_swing_points,
+    get_structure_multiplier,
+    structure_confirms_trade,
 )
 
 

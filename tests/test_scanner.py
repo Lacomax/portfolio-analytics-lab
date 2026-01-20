@@ -2,18 +2,17 @@
 Comprehensive tests for the Market Scanner module.
 """
 
-import pytest
+
 import numpy as np
-from datetime import datetime, timedelta
-from unittest.mock import Mock
+import pytest
 
 from src.scanner import (
-    MarketScanner,
-    ScanResult,
-    ScanFilter,
     FilterType,
-    SetupType,
+    MarketScanner,
+    ScanFilter,
     ScannerConfig,
+    ScanResult,
+    SetupType,
 )
 
 

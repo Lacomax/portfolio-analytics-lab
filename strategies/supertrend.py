@@ -31,9 +31,10 @@ Ideal para:
 - Trading de breakouts
 """
 
-import pandas as pd
-import numpy as np
 from typing import Dict, Tuple
+
+import numpy as np
+import pandas as pd
 
 
 class SuperTrendStrategy:
@@ -300,8 +301,8 @@ if __name__ == "__main__":
     print("="*70)
 
     # Generar datos de prueba con cambios de tendencia
-    import pandas as pd
     import numpy as np
+    import pandas as pd
 
     np.random.seed(42)
     n = 500
@@ -345,14 +346,14 @@ if __name__ == "__main__":
     short_signals = ((df_with_signals['signal_supertrend'] == -1) &
                      (df_with_signals['trend_changed'] == True)).sum()
 
-    print(f"\n📊 Señales generadas:")
+    print("\n📊 Señales generadas:")
     print(f"   Trend changes: {trend_changes}")
     print(f"   LONG entries:  {long_signals}")
     print(f"   SHORT entries: {short_signals}")
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
-    print(f"\n🎯 Señal actual:")
+    print("\n🎯 Señal actual:")
     print(f"   Signal: {current_signal['signal']}")
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")

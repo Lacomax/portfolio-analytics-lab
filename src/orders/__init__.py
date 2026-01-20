@@ -5,13 +5,13 @@ Tools for managing order lifecycle in trading.
 """
 
 from .manager import (
-    OrderManager,
+    Fill,
     Order,
-    OrderType,
+    OrderBook,
+    OrderManager,
     OrderSide,
     OrderStatus,
-    Fill,
-    OrderBook
+    OrderType,
 )
 
 __all__ = [

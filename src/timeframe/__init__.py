@@ -19,7 +19,7 @@ from .analyzer import (
     TimeframeAlignment,
     TimeframeTrend,
     Trend,
-    resample_to_timeframe
+    resample_to_timeframe,
 )
 
 __all__ = [

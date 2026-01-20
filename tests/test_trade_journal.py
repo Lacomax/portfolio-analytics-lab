@@ -4,19 +4,20 @@ Tests for Trade Journal
 Comprehensive tests for trade logging and analysis.
 """
 
-import pytest
 import json
 import os
 import tempfile
 from datetime import datetime, timedelta
 
+import pytest
+
 from src.journal.trade_journal import (
+    TradeFilter,
     TradeJournal,
     TradeRecord,
-    TradeStats,
-    TradeFilter,
     TradeSide,
-    TradeStatus
+    TradeStats,
+    TradeStatus,
 )
 
 
@@ -527,7 +528,7 @@ class TestTradeJournalExport:
         try:
             populated_journal.export_json(filepath)
 
-            with open(filepath, 'r') as f:
+            with open(filepath) as f:
                 data = json.load(f)
 
             assert "trades" in data
@@ -544,7 +545,7 @@ class TestTradeJournalExport:
         try:
             populated_journal.export_csv(filepath)
 
-            with open(filepath, 'r') as f:
+            with open(filepath) as f:
                 lines = f.readlines()
 
             assert len(lines) == 6  # Header + 5 trades

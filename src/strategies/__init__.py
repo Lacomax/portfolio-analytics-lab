@@ -7,11 +7,7 @@ Strategies:
 - RedditStrategy: Based on r/Daytrading top posts and discussions
 """
 
-from .reddit_strategy import (
-    RedditStrategy,
-    RedditSignal,
-    SignalSource
-)
+from .reddit_strategy import RedditSignal, RedditStrategy, SignalSource
 
 __all__ = [
     'RedditStrategy',

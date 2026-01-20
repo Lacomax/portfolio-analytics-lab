@@ -5,21 +5,22 @@ Tests for Risk Analytics Module
 Comprehensive tests for risk metrics, position sizing, and monitoring.
 """
 
-import pytest
-import numpy as np
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import numpy as np
+import pytest
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.risk.analytics import (
+    PositionSizer,
     RiskAnalyzer,
     RiskMetrics,
+    RiskMonitor,
     TradeRecord,
-    PositionSizer,
-    RiskMonitor
 )
 
 

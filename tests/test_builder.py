@@ -12,31 +12,30 @@ Tests cover:
 - Backtest metrics
 """
 
-import pytest
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, time, timedelta
+import pytest
 
 from src.builder import (
-    StrategyBuilder,
-    Indicator,
-    IndicatorType,
     Condition,
     ConditionGroup,
+    Indicator,
+    IndicatorType,
+    PositionSizer,
+    RiskManager,
     Signal,
     SignalType,
-    TimeFilter,
-    VolatilityFilter,
-    TrendFilter,
-    PositionSizer,
     SizingMethod,
-    RiskManager,
-    Strategy,
+    StrategyBuilder,
     StrategyResult,
+    TimeFilter,
     Trade,
+    TrendFilter,
+    VolatilityFilter,
 )
-from src.builder.strategy_builder import ComparisonOp, ConditionBuilder
-
+from src.builder.strategy_builder import ComparisonOp
 
 # =============================================================================
 # Fixtures

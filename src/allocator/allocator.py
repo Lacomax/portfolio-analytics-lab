@@ -12,9 +12,10 @@ Features:
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Dict, List, Optional, Callable, Tuple
-import numpy as np
 from threading import Lock
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
 
 from src.config import get_config
 
@@ -514,7 +515,7 @@ class StrategyAllocator:
         """Equal weight allocation."""
         n = len(strategies)
         allocation = 1.0 / n if n > 0 else 0.0
-        allocations = {sid: allocation for sid in strategies}
+        allocations = dict.fromkeys(strategies, allocation)
         return allocations, f"Equal weight: {allocation:.2%} each across {n} strategies"
 
     def _risk_parity_allocation(

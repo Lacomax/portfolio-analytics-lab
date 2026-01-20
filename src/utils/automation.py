@@ -7,8 +7,8 @@ F2: Config Hot-Reload - Watches config.yaml for changes and reloads without rest
 
 import hashlib
 import logging
+import threading
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 import yfinance as yf
@@ -95,6 +95,8 @@ class ConfigWatcher:
     def __init__(self, config_path: str = 'config.yaml'):
         self.config_path = Path(config_path)
         self._last_hash = self._get_hash()
+        # MEDIUM-5 FIX (2026-01-20): Add thread lock for multi-threaded environments
+        self._lock = threading.Lock()
         logger.info(f"ConfigWatcher initialized for {self.config_path}")
 
     def _get_hash(self) -> str:
@@ -112,13 +114,16 @@ class ConfigWatcher:
 
         Returns:
             True if config was reloaded, False otherwise
+
+        Note: Thread-safe via internal lock (MEDIUM-5 FIX 2026-01-20)
         """
-        current_hash = self._get_hash()
-        if current_hash and current_hash != self._last_hash:
-            self._last_hash = current_hash
-            self._reload_config()
-            return True
-        return False
+        with self._lock:
+            current_hash = self._get_hash()
+            if current_hash and current_hash != self._last_hash:
+                self._last_hash = current_hash
+                self._reload_config()
+                return True
+            return False
 
     def _reload_config(self) -> None:
         """Reload configuration from disk."""

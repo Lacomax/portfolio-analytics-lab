@@ -4,21 +4,21 @@ Tests for Order Manager Module
 Comprehensive tests for order lifecycle management.
 """
 
-import pytest
 from datetime import datetime, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
+
+import pytest
 
 from src.orders import (
-    OrderManager,
+    Fill,
     Order,
-    OrderType,
+    OrderBook,
+    OrderManager,
     OrderSide,
     OrderStatus,
-    Fill,
-    OrderBook
+    OrderType,
 )
 from src.orders.manager import TimeInForce
-
 
 # ==================== Enum Tests ====================
 

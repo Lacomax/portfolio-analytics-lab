@@ -6,10 +6,10 @@ Protects portfolio from excessive drawdowns with circuit breakers.
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple, Callable, Any
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 

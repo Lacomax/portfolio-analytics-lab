@@ -28,8 +28,9 @@ Usage:
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
 from enum import Enum
+from typing import Dict, List, Optional
+
 import numpy as np
 import pandas as pd
 
@@ -335,9 +336,7 @@ class MultiTimeframeAnalyzer:
             m5_trend = timeframes["5m"].trend
 
             # Warn if 5m is fighting the daily trend
-            if daily_trend in [Trend.UP, Trend.STRONG_UP] and m5_trend in [Trend.DOWN, Trend.STRONG_DOWN]:
-                warnings.append("5m trend opposes daily trend - counter-trend trade risk")
-            elif daily_trend in [Trend.DOWN, Trend.STRONG_DOWN] and m5_trend in [Trend.UP, Trend.STRONG_UP]:
+            if daily_trend in [Trend.UP, Trend.STRONG_UP] and m5_trend in [Trend.DOWN, Trend.STRONG_DOWN] or daily_trend in [Trend.DOWN, Trend.STRONG_DOWN] and m5_trend in [Trend.UP, Trend.STRONG_UP]:
                 warnings.append("5m trend opposes daily trend - counter-trend trade risk")
 
         # Warn about extreme positions

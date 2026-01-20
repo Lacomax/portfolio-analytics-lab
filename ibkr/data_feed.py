@@ -5,10 +5,9 @@ DATA FEED - Interactive Brokers Real-Time Data Feed
 Streaming de datos en tiempo real desde IB
 """
 
-from typing import Optional, Dict, List, Callable
-from datetime import datetime
 import logging
-import asyncio
+from datetime import datetime
+from typing import Callable, Dict, List, Optional
 
 try:
     from ib_async import IB, Contract

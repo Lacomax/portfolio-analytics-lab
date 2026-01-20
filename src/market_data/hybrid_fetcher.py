@@ -21,16 +21,21 @@ Usage:
     df = fetcher.fetch('AAPL', interval='5m', period='1d')
 """
 
+import logging
 import time
-from functools import wraps
-from typing import Optional, Dict, List, Callable
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from enum import Enum
-import pandas as pd
-import logging
+from functools import wraps
+from typing import Callable, Dict, List, Optional
 
-from src.utils.retry import retry_with_backoff, RetryConfig
+import pandas as pd
+
+from src.utils.retry import RetryConfig, retry_with_backoff
+
+# HIGH-2 FIX (2026-01-20): Timeout for yfinance calls to prevent infinite hangs
+YAHOO_FETCH_TIMEOUT = 30  # seconds
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +98,7 @@ def rate_limited(limiter: RateLimiter):
                 result = func(*args, **kwargs)
                 limiter.reset_errors()
                 return result
-            except Exception as e:
+            except Exception:
                 limiter.backoff_wait()
                 raise
         return wrapper
@@ -199,7 +204,7 @@ class HybridFetcher:
 
         # Check IBKR
         try:
-            from ibkr.connector import IBKRConnector, IB_ASYNC_AVAILABLE
+            from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
             self.sources_available['ibkr'] = IB_ASYNC_AVAILABLE
             if not IB_ASYNC_AVAILABLE:
                 logger.info("ib-async not installed - IBKR data unavailable")
@@ -209,7 +214,7 @@ class HybridFetcher:
 
         # Check Alpaca
         try:
-            from alpaca.connector import AlpacaConnector, ALPACA_AVAILABLE
+            from alpaca.connector import ALPACA_AVAILABLE, AlpacaConnector
             # Alpaca is available if SDK installed AND enabled in config
             self.sources_available['alpaca'] = ALPACA_AVAILABLE and self.alpaca_config.get('enabled', False)
             if not ALPACA_AVAILABLE:
@@ -390,7 +395,9 @@ class HybridFetcher:
 
     def _is_crypto(self, symbol: str) -> bool:
         """Check if symbol is a cryptocurrency."""
-        return '-USD' in symbol.upper() or symbol.upper() in ['BTC', 'ETH', 'SOL', 'DOGE']
+        # HIGH-6 FIX (2026-01-20): Use centralized utility
+        from src.utils.symbol_utils import is_crypto
+        return is_crypto(symbol)
 
     def _fetch_yahoo(
         self,
@@ -398,15 +405,27 @@ class HybridFetcher:
         interval: str,
         period: str
     ) -> Optional[pd.DataFrame]:
-        """Fetch from Yahoo Finance with rate limiting."""
+        """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
             import yfinance as yf
 
             # Apply rate limiting
             self.yahoo_limiter.wait_if_needed()
 
-            ticker = yf.Ticker(symbol)
-            df = ticker.history(period=period, interval=interval)
+            # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
+            # yfinance can hang indefinitely on network issues
+            def fetch_with_timeout():
+                ticker = yf.Ticker(symbol)
+                return ticker.history(period=period, interval=interval)
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(fetch_with_timeout)
+                try:
+                    df = future.result(timeout=YAHOO_FETCH_TIMEOUT)
+                except FuturesTimeoutError:
+                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
+                    self.yahoo_limiter.backoff_wait()
+                    return None
 
             if df.empty:
                 logger.warning(f"No data from Yahoo for {symbol}")

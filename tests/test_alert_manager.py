@@ -4,17 +4,18 @@ Tests for Alert Manager
 Comprehensive tests for trading alerts.
 """
 
-import pytest
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 
+import pytest
+
 from src.alerts.alert_manager import (
-    AlertManager,
     Alert,
     AlertCondition,
-    AlertType,
+    AlertManager,
     AlertStatus,
-    AlertTrigger
+    AlertTrigger,
+    AlertType,
 )
 
 

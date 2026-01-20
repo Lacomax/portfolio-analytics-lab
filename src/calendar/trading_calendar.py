@@ -19,10 +19,10 @@ Key checks:
 - Dangerous hours (opening, closing, lunch)
 """
 
-from datetime import datetime, timedelta, time
-from typing import Tuple, Optional, List, Dict
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from typing import Dict, List, Optional, Tuple
 
 # Load config for volatility windows
 try:
@@ -732,12 +732,12 @@ def print_calendar_status():
         lunch = f" (Lunch: {status['lunch']})" if status.get('lunch') else ""
         print(f"  {market:6} {symbol:10} {is_open:12} | {status['local_time']:15} | Hours: {status.get('hours', 'N/A')}{lunch}")
 
-    print(f"\nTODAY:")
+    print("\nTODAY:")
     print(f"  FOMC: {'YES!' if cal.is_fomc_day() else 'No'}")
     print(f"  CPI:  {'YES!' if cal.is_cpi_day() else 'No'}")
     print(f"  NFP:  {'YES!' if cal.is_nfp_day() else 'No'}")
 
-    print(f"\nUPCOMING EVENTS (7 days):")
+    print("\nUPCOMING EVENTS (7 days):")
     events = cal.get_upcoming_events(7)
     if events:
         for e in events:
@@ -745,7 +745,7 @@ def print_calendar_status():
     else:
         print("  No major events")
 
-    print(f"\nTRADING WINDOW CHECK:")
+    print("\nTRADING WINDOW CHECK:")
     print("-" * 70)
     for symbol, market in test_symbols:
         asset_type = 'crypto' if market == 'CRYPTO' else 'stocks'

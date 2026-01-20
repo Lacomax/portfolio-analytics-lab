@@ -4,17 +4,16 @@ Tests for Portfolio Optimizer
 Comprehensive tests for Modern Portfolio Theory implementations.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
 from typing import List, Tuple
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from src.portfolio.optimizer import (
-    PortfolioOptimizer,
+    SCIPY_AVAILABLE,
     OptimizationMethod,
-    PortfolioWeights,
-    EfficientFrontier,
-    SCIPY_AVAILABLE
+    PortfolioOptimizer,
 )
 
 # Skip all tests if scipy is not available

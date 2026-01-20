@@ -1,11 +1,11 @@
 """Trading Calendar Module"""
-from .trading_calendar import TradingCalendar, TradingWindow
 from .event_calendar import (
-    EventCalendar,
-    EventType,
-    EventImpact,
     CalendarConfig,
     EconomicEvent,
+    EventCalendar,
     EventFilter,
+    EventImpact,
+    EventType,
     MarketSchedule,
 )
+from .trading_calendar import TradingCalendar, TradingWindow

@@ -11,11 +11,11 @@ Features:
 - Alert history tracking
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Callable, Any
-import uuid
+from typing import Callable, Dict, List, Optional
 
 from src.config import get_config
 

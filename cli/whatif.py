@@ -19,11 +19,10 @@ Usage:
 
 import argparse
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
-from dataclasses import dataclass
-from collections import defaultdict
+from typing import Dict, List
 
 
 @dataclass
@@ -347,7 +346,7 @@ class WhatIfSimulator:
 
                     result = self.run_scenario(signals, custom, actual_pnl)
 
-                    print(f"\n  Result:")
+                    print("\n  Result:")
                     print(f"    Trades: {result.estimated_trades}")
                     print(f"    Win Rate: {result.win_rate:.1f}%")
                     print(f"    Est P&L: ${result.estimated_pnl:+,.0f}")

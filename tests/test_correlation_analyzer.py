@@ -4,18 +4,19 @@ Tests for Correlation Analyzer
 Comprehensive tests for correlation analysis.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
 from datetime import datetime, timedelta
 from typing import Dict
+
+import numpy as np
+import pandas as pd
+import pytest
 
 from src.correlation.analyzer import (
     CorrelationAnalyzer,
     CorrelationMatrix,
     CorrelationPair,
+    DiversificationScore,
     RollingCorrelation,
-    DiversificationScore
 )
 
 

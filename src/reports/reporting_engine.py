@@ -10,13 +10,14 @@ Features:
 - Scheduled report generation
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from enum import Enum
-from typing import Dict, List, Optional, Any, Callable, Union
-import numpy as np
-from collections import defaultdict
 import json
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional
+
+import numpy as np
 
 
 class ReportFormat(Enum):

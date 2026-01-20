@@ -10,11 +10,12 @@ Features:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Callable, Tuple, Set
-import numpy as np
 from threading import Lock
+from typing import Callable, Dict, List, Optional, Set, Tuple
+
+import numpy as np
 
 
 class FilterType(Enum):

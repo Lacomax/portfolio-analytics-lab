@@ -12,22 +12,21 @@ Usage:
 """
 
 import argparse
-import time
-import statistics
 import json
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Callable
+import statistics
 import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Dict
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 # Only import what we need for profiling
-from src.config import get_config
 
 
 def timeit(func: Callable, iterations: int = 10, warmup: int = 2) -> Dict:
@@ -51,7 +50,7 @@ def timeit(func: Callable, iterations: int = 10, warmup: int = 2) -> Dict:
         try:
             func()
             success = True
-        except Exception as e:
+        except Exception:
             success = False
         end = time.perf_counter()
 
@@ -183,7 +182,7 @@ def profile_file_io() -> Dict:
             print(f"  Testing read: {name}...")
 
             def read_file():
-                with open(file_path, 'r') as f:
+                with open(file_path) as f:
                     if file_path.suffix == '.json':
                         return json.load(f)
                     else:
@@ -204,7 +203,7 @@ def profile_file_io() -> Dict:
     with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
         temp_path = f.name
 
-    print(f"  Testing write: temp file...")
+    print("  Testing write: temp file...")
 
     def write_json():
         with open(temp_path, 'w') as f:
@@ -276,8 +275,8 @@ def save_results(results: Dict, output_path: Path) -> None:
                 if "error" in data:
                     f.write(f"**Error:** {data['error']}\n\n")
                 elif "mean_ms" in data:
-                    f.write(f"| Metric | Value |\n")
-                    f.write(f"|--------|-------|\n")
+                    f.write("| Metric | Value |\n")
+                    f.write("|--------|-------|\n")
                     f.write(f"| Mean | {data['mean_ms']:.2f}ms |\n")
                     f.write(f"| Median | {data['median_ms']:.2f}ms |\n")
                     f.write(f"| Min | {data['min_ms']:.2f}ms |\n")

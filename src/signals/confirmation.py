@@ -6,10 +6,10 @@ Confirms trading signals using multiple independent factors.
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple, Any
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -527,7 +527,7 @@ if __name__ == "__main__":
     print(f"Confirmed: {result.confirmed}")
     print(f"Action: {result.action}")
     print(f"Confidence: {result.confidence:.2f}")
-    print(f"\nFactor Details:")
+    print("\nFactor Details:")
     for f in result.factors:
         status = "OK" if f.confirms else "X"
         print(f"  [{status}] {f.factor.value}: {f.score:.0f} - {f.details}")

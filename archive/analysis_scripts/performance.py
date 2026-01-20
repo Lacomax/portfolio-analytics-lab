@@ -21,10 +21,9 @@ import json
 import sqlite3
 import sys
 from collections import defaultdict
-from dataclasses import dataclass, asdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -569,20 +568,20 @@ def full_analysis(days: int = 90, as_json: bool = False) -> Dict:
     print(f"FULL PERFORMANCE ANALYSIS ({days} days)")
     print("=" * 70)
 
-    print(f"\nOVERALL STATISTICS:")
+    print("\nOVERALL STATISTICS:")
     print(f"  Trades: {stats['total_trades']} ({stats['winners']}W / {stats['losers']}L)")
     print(f"  Win Rate: {stats['win_rate']:.1f}%")
     print(f"  Total P&L: ${stats['total_pnl']:,.2f}")
     print(f"  Profit Factor: {stats['profit_factor']:.2f}")
     print(f"  Expectancy: ${stats['expectancy']:.2f}")
 
-    print(f"\nBY SYMBOL (Top 5):")
+    print("\nBY SYMBOL (Top 5):")
     for symbol, sym_stats in sorted(result['by_symbol'].items(),
                                      key=lambda x: -x[1].get('total_pnl', 0))[:5]:
         print(f"  {symbol}: {sym_stats['total_trades']} trades, "
               f"{sym_stats['win_rate']:.1f}% WR, ${sym_stats['total_pnl']:+.2f}")
 
-    print(f"\nBY DIRECTION:")
+    print("\nBY DIRECTION:")
     for direction, dir_stats in result['by_direction'].items():
         print(f"  {direction.upper()}: {dir_stats['total_trades']} trades, "
               f"{dir_stats['win_rate']:.1f}% WR, ${dir_stats['total_pnl']:+.2f}")

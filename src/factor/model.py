@@ -7,7 +7,8 @@ Multi-factor analysis for portfolio returns and risk attribution.
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -577,13 +578,13 @@ class FactorRiskAttribution:
         aligned = pd.concat([self.portfolio_returns, factor_data], axis=1).dropna()
 
         if len(aligned) < 2:
-            return {name: 0.0 for name in self.model.factors.keys()}
+            return dict.fromkeys(self.model.factors.keys(), 0.0)
 
         factor_cov = aligned.iloc[:, 1:].cov()
         total_var = self.total_variance
 
         if total_var == 0:
-            return {name: 0.0 for name in self.model.factors.keys()}
+            return dict.fromkeys(self.model.factors.keys(), 0.0)
 
         contributions = {}
         factor_names = list(factor_cov.columns)
@@ -782,7 +783,7 @@ class FactorPortfolioOptimizer:
         if factors_to_neutralize is None:
             factors_to_neutralize = list(self.model.factors.keys())
 
-        target_betas = {f: 0.0 for f in factors_to_neutralize}
+        target_betas = dict.fromkeys(factors_to_neutralize, 0.0)
         return self.target_exposure(target_betas, asset_returns)
 
 

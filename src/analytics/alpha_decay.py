@@ -19,10 +19,11 @@ Based on Reddit research: Strategies degrade 5-10% annually.
 Early detection allows rebalancing before major losses.
 """
 
-import numpy as np
-from datetime import datetime, timedelta
-from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Dict, List
+
+import numpy as np
 
 
 @dataclass
@@ -266,11 +267,11 @@ def format_decay_alert(portfolio: str, metrics: AlphaDecayMetrics) -> str:
         msg += f"<code>{metrics.message}</code>"
         return msg
 
-    msg += f"<pre>"
+    msg += "<pre>"
     msg += f"Sharpe:  {metrics.sharpe_30d:>5.2f} (30d) vs {metrics.sharpe_6m:>5.2f} (6m)\n"
     msg += f"Win Rate: {metrics.win_rate_30d:>4.1f}% (30d) vs {metrics.win_rate_6m:>4.1f}% (6m)\n"
     msg += f"PF:      {metrics.profit_factor_30d:>5.2f} (30d) vs {metrics.profit_factor_6m:>5.2f} (6m)\n"
-    msg += f"</pre>"
+    msg += "</pre>"
 
     if metrics.is_degrading:
         msg += f"\n<b>⚠️ DEGRADATION DETECTED</b>\n<code>{metrics.message}</code>"

@@ -57,9 +57,10 @@ Fuente: Linda Raschke - Industry standard for intraday MACD
 Research 2024: "3-10-16 outperforms 12-26-9 for intraday"
 """
 
-import pandas as pd
-import numpy as np
 from typing import Dict, Tuple
+
+import numpy as np
+import pandas as pd
 
 
 class LindaRaschkeMACDStrategy:
@@ -363,8 +364,8 @@ if __name__ == "__main__":
     print("   Expected Win Rate: 55-60%\n")
 
     # Generar datos de prueba
-    import pandas as pd
     import numpy as np
+    import pandas as pd
 
     np.random.seed(42)
     n = 500
@@ -405,7 +406,7 @@ if __name__ == "__main__":
     long_signals = (df_with_signals['signal_lr_macd'] == 1).sum()
     short_signals = (df_with_signals['signal_lr_macd'] == -1).sum()
 
-    print(f"📊 Señales generadas:")
+    print("📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
     print(f"   SHORT: {short_signals}")
     print(f"   Total: {long_signals + short_signals}")
@@ -415,13 +416,13 @@ if __name__ == "__main__":
     avg_hist = df_with_signals['macd_hist'].mean()
     crossovers = (df_with_signals['macd_cross_up'] | df_with_signals['macd_cross_down']).sum()
 
-    print(f"\n📈 Estadísticas MACD:")
+    print("\n📈 Estadísticas MACD:")
     print(f"   Average histogram: {avg_hist:.2f}")
     print(f"   Total crossovers: {crossovers}")
 
     # Obtener señal actual
     current_signal = strategy.get_current_signal(df)
-    print(f"\n🎯 Señal actual:")
+    print("\n🎯 Señal actual:")
     print(f"   Signal: {current_signal['signal']}")
     print(f"   Confidence: {current_signal['confidence']:.2%}")
     print(f"   Reason: {current_signal['reason']}")

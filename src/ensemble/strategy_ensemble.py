@@ -29,26 +29,28 @@ Usage:
     print(f"Consensus: {signal['direction']} ({signal['confidence']:.0%})")
 """
 
-import pandas as pd
-import numpy as np
-from typing import Dict, List, Optional, Tuple, Any
-from dataclasses import dataclass, field, asdict
-from datetime import datetime
-import logging
 import json
-from pathlib import Path
+import logging
 
 # Import all strategies
 import sys
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+import numpy as np
+import pandas as pd
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from strategies.supertrend import SuperTrendStrategy
-from strategies.macd_triple import MACDTripleStrategy
-from strategies.ichimoku import IchimokuStrategy
 from strategies.adx_trend import ADXTrendStrategy
-from strategies.rsi_bollinger import RSIBollingerStrategy
-from strategies.linda_raschke_macd import LindaRaschkeMACDStrategy
 from strategies.gap_trading import GapTradingStrategy
+from strategies.ichimoku import IchimokuStrategy
+from strategies.linda_raschke_macd import LindaRaschkeMACDStrategy
+from strategies.macd_triple import MACDTripleStrategy
+from strategies.rsi_bollinger import RSIBollingerStrategy
+from strategies.supertrend import SuperTrendStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -445,9 +447,7 @@ class StrategyEnsemble:
         """
         # Get regime weights (default to neutral if unknown)
         regime_key = trend_regime.lower().replace("_", "_")
-        regime_weights = self.REGIME_STRATEGY_WEIGHTS.get(regime_key, {
-            s: 1.0 for s in self.strategies.keys()
-        })
+        regime_weights = self.REGIME_STRATEGY_WEIGHTS.get(regime_key, dict.fromkeys(self.strategies.keys(), 1.0))
         position_multiplier = self.REGIME_POSITION_MULTIPLIER.get(regime_key, 0.5)
 
         # Get all individual signals
@@ -748,7 +748,7 @@ class StrategyEnsemble:
             return
 
         try:
-            with open(self.performance_file, 'r') as f:
+            with open(self.performance_file) as f:
                 data = json.load(f)
 
             for name, perf_data in data.items():

@@ -7,17 +7,16 @@ Checks: existence, data availability, volume, price quality
 
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
-from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
-import pandas as pd
+from typing import Tuple
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.market_data.hybrid_fetcher import HybridFetcher
 from src.config import get_config
+from src.market_data.hybrid_fetcher import HybridFetcher
 
 # Constants
 MIN_BARS_REQUIRED = 50
@@ -142,7 +141,7 @@ class SymbolValidator:
         """Validate all symbols in watchlist"""
 
         # Load watchlist
-        with open(watchlist_path, 'r') as f:
+        with open(watchlist_path) as f:
             watchlist = json.load(f)
 
         symbols_list = watchlist.get("symbols", [])
@@ -177,7 +176,7 @@ class SymbolValidator:
         total = len(self.results["passed"]) + len(self.results["failed"]) + len(self.results["warnings"])
 
         print(f"\n{'='*80}")
-        print(f"VALIDATION SUMMARY")
+        print("VALIDATION SUMMARY")
         print(f"{'='*80}")
         print(f"[PASSED]   {len(self.results['passed'])} / {total}")
         print(f"[WARNINGS] {len(self.results['warnings'])} / {total}")
@@ -307,7 +306,7 @@ class SymbolValidator:
             return
 
         # Load current watchlist
-        with open(watchlist_path, 'r') as f:
+        with open(watchlist_path) as f:
             watchlist = json.load(f)
 
         failed_symbols = {item['symbol'] for item in self.results['failed']}

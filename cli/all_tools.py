@@ -95,7 +95,7 @@ def print_category(category_name: str):
 
     print(f"Category '{category_name}' not found.")
     print("Available categories:")
-    for cat in TOOLS.keys():
+    for cat in TOOLS:
         print(f"  - {cat}")
 
 

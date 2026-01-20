@@ -23,21 +23,20 @@ yfinance suffixes:
 - .SW = Swiss
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 import json
+import sys
 import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.signals.unified_scorer import UnifiedSignalScorer
-
 
 # =============================================================================
 # EUROPEAN SYMBOLS DATABASE
@@ -358,7 +357,7 @@ def run_simple_backtest(
                 stop_loss = signal.stop_loss
                 target = signal.target
 
-            except Exception as e:
+            except Exception:
                 continue
 
     # Calculate metrics
@@ -475,7 +474,7 @@ def analyze_european_market(
         # Run backtest
         if run_backtest and df is not None:
             if verbose:
-                print(f"  Running backtest...")
+                print("  Running backtest...")
 
             bt_result = run_simple_backtest(df, symbol, scorer, verbose=False)
             results['backtests'][symbol] = bt_result
@@ -505,17 +504,17 @@ def analyze_european_market(
         results['summary']['by_status'][status] = count
 
     print(f"\n{'='*70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'='*70}")
     print(f"  Total tested: {results['summary']['total_tested']}")
     print(f"  Data OK: {results['summary']['data_ok']}")
     print(f"  Validated: {results['summary']['validated']}")
-    print(f"\n  By status:")
+    print("\n  By status:")
     for status, count in results['summary']['by_status'].items():
         print(f"    {status}: {count}")
 
     if results['validated']:
-        print(f"\n  Validated symbols:")
+        print("\n  Validated symbols:")
         for s in results['validated']:
             bt = results['backtests'][s]
             print(f"    {s}: WR={bt['win_rate']:.1f}%, PF={bt['profit_factor']:.2f}")

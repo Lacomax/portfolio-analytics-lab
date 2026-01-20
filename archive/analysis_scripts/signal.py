@@ -19,10 +19,10 @@ import json
 import sqlite3
 import sys
 from collections import defaultdict
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -481,7 +481,7 @@ def score_signal(symbol: str, raw_score: float, hour: int = None) -> SignalScore
     direction = "LONG" if raw_score > 0 else "SHORT"
     if flt.preferred_direction != "BOTH" and direction != flt.preferred_direction:
         adjusted *= 0.8
-        reasons.append(f"Non-preferred direction")
+        reasons.append("Non-preferred direction")
 
     if hour is not None:
         if hour in flt.best_hours:
@@ -532,7 +532,7 @@ def show_score(result: SignalScore, as_json: bool = False) -> Dict:
     print(f"Adjusted: {result.adjusted_score:.0f}")
     print(f"Pass: {result.pass_filter}")
     print(f"Recommendation: {result.recommendation}")
-    print(f"Reasons:")
+    print("Reasons:")
     for r in result.reasons:
         print(f"  - {r}")
 

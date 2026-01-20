@@ -2,21 +2,20 @@
 Tests for Strategy Optimizer module.
 """
 
-import pytest
+from typing import Any, Dict
+
 import numpy as np
-from datetime import datetime
-from typing import Dict, Any
+import pytest
 
 from src.optimizer import (
-    StrategyOptimizer,
-    ParameterSpace,
-    OptimizationResult,
-    WalkForwardResult,
     ObjectiveFunction,
     OptimizationMethod,
+    OptimizationResult,
     OptimizerConfig,
+    ParameterSpace,
+    StrategyOptimizer,
+    WalkForwardResult,
 )
-
 
 # =============================================================================
 # Fixtures

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import sys
 from datetime import datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
@@ -197,10 +198,8 @@ def _save_alert_state(state: Dict):
         logger.warning(f"Could not save alert state: {e}")
 
 
-# F5 FIX: Import socket at module level
-import socket
-
 # Paper trading ports constant
+# LOW FIX (IO-1): socket import moved to top of file (line 11)
 PAPER_TRADING_PORTS = [7497, 4002]
 
 
@@ -329,7 +328,9 @@ class TradingTelegramBot:
             raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID required")
 
         # Rate limiting: track last command time per user
+        # HIGH-7 FIX (2026-01-20): Add async lock for thread-safe access
         self._last_command_time: Dict[int, datetime] = {}
+        self._rate_limit_lock: asyncio.Lock = asyncio.Lock()
 
         # B1: State cache for performance (with async lock for thread safety)
         self._state_cache: Optional[Dict[str, Any]] = None
@@ -571,20 +572,24 @@ class TradingTelegramBot:
             truncated = truncated[:last_nl]
         return truncated + "\n\n<i>... (truncated)</i>"
 
-    def _is_rate_limited(self, user_id: int) -> bool:
-        """Check if user is rate limited. Returns True if command should be blocked."""
-        now = datetime.now()
-        last_time = self._last_command_time.get(user_id)
-        if last_time and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS:
-            return True
-        self._last_command_time[user_id] = now
-        return False
+    async def _is_rate_limited(self, user_id: int) -> bool:
+        """Check if user is rate limited. Returns True if command should be blocked.
+
+        HIGH-7 FIX (2026-01-20): Made async with lock for thread-safe access.
+        """
+        async with self._rate_limit_lock:
+            now = datetime.now()
+            last_time = self._last_command_time.get(user_id)
+            if last_time and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS:
+                return True
+            self._last_command_time[user_id] = now
+            return False
 
     async def _check_rate_limit(self, update: Update) -> bool:
         """Check rate limit and send message if limited. Returns True if should proceed."""
         if not update.effective_user:
             return True
-        if self._is_rate_limited(update.effective_user.id):
+        if await self._is_rate_limited(update.effective_user.id):
             # A3 FIX: Check if message exists before replying
             if update.message:
                 await update.message.reply_text(
@@ -1416,8 +1421,9 @@ Kill switch - para trading"""
                     last_hb = last_hb.replace(tzinfo=None)
                 age_secs = (datetime.now() - last_hb).total_seconds()
                 ib_running = age_secs < 120  # Consider running if heartbeat < 2 min old
-            except Exception:
-                pass
+            except Exception as e:
+                # M3 FIX (2026-01-20): Log IB heartbeat parse error instead of silent pass
+                logger.debug(f"Could not parse IB heartbeat: {e}")
 
         status_line = ""
         if is_paused:
@@ -3347,6 +3353,10 @@ Kill switch - para trading"""
                     close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
 
             await asyncio.to_thread(write_close_requests)
+
+            # MEDIUM-1 FIX (2026-01-20): Invalidate state cache after close request
+            # This ensures /positions shows up-to-date info immediately
+            await self._invalidate_state_cache()
 
             msg = "<b>Close request queued</b>\n\n"
             for c in closed:

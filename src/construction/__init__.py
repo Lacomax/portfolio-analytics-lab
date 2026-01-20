@@ -13,16 +13,16 @@ Features:
 """
 
 from .optimizer import (
-    OptimizationMethod,
-    PortfolioConstraints,
-    OptimizationResult,
-    MeanVarianceOptimizer,
-    RiskParityOptimizer,
     BlackLittermanModel,
     HierarchicalRiskParity,
     MaxDiversificationOptimizer,
+    MeanVarianceOptimizer,
     MinVarianceOptimizer,
+    OptimizationMethod,
+    OptimizationResult,
+    PortfolioConstraints,
     PortfolioConstructor,
+    RiskParityOptimizer,
 )
 
 __all__ = [

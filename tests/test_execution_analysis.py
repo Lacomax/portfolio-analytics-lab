@@ -4,26 +4,26 @@ Tests for Trade Execution Analysis Module
 Comprehensive tests for execution quality analysis.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
 from datetime import datetime, timedelta
 
-from src.execution_analysis import (
-    ExecutionSide,
-    ExecutionBenchmark,
-    Trade,
-    ExecutionFill,
-    SlippageAnalysis,
-    MarketImpactModel,
-    VWAPCalculator,
-    TWAPCalculator,
-    ImplementationShortfall,
-    ExecutionQualityMetrics,
-    TransactionCostAnalyzer,
-    ExecutionReport,
-)
+import numpy as np
+import pandas as pd
+import pytest
 
+from src.execution_analysis import (
+    ExecutionBenchmark,
+    ExecutionFill,
+    ExecutionQualityMetrics,
+    ExecutionReport,
+    ExecutionSide,
+    ImplementationShortfall,
+    MarketImpactModel,
+    SlippageAnalysis,
+    Trade,
+    TransactionCostAnalyzer,
+    TWAPCalculator,
+    VWAPCalculator,
+)
 
 # =============================================================================
 # Fixtures
@@ -878,18 +878,10 @@ class TestModuleImports:
     def test_all_imports(self):
         """Test all exports from module."""
         from src.execution_analysis import (
-            ExecutionSide,
-            ExecutionBenchmark,
-            Trade,
-            ExecutionFill,
-            SlippageAnalysis,
-            MarketImpactModel,
-            VWAPCalculator,
-            TWAPCalculator,
-            ImplementationShortfall,
-            ExecutionQualityMetrics,
-            TransactionCostAnalyzer,
             ExecutionReport,
+            ExecutionSide,
+            Trade,
+            TransactionCostAnalyzer,
         )
 
         assert ExecutionSide is not None

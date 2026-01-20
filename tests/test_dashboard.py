@@ -2,18 +2,17 @@
 Comprehensive tests for the Risk Dashboard module.
 """
 
-import pytest
+
 import numpy as np
-from datetime import datetime, timedelta
-from unittest.mock import Mock
+import pytest
 
 from src.dashboard import (
-    RiskDashboard,
-    RiskMetrics,
-    RiskLevel,
     AlertType,
-    RiskAlert,
     DashboardConfig,
+    RiskAlert,
+    RiskDashboard,
+    RiskLevel,
+    RiskMetrics,
 )
 
 

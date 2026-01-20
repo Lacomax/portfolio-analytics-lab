@@ -6,12 +6,11 @@ Tracks positions, P&L, and performance metrics.
 """
 
 import sqlite3
-import json
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import List, Optional, Dict, Any
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class PositionStatus(Enum):
@@ -460,7 +459,7 @@ class PaperPortfolio:
 
             # Final check - never go negative
             if total_deduction > cash:
-                print(f"Cannot open position: would result in negative cash")
+                print("Cannot open position: would result in negative cash")
                 return None
 
         if shares <= 0:
@@ -717,7 +716,7 @@ class PaperPortfolio:
                         alerts.append({
                             'type': 'SKIP_CLOSE_SAME_SIGNAL',
                             'symbol': pos.symbol,
-                            'message': f'Skipped trailing stop - LONG signal pending',
+                            'message': 'Skipped trailing stop - LONG signal pending',
                         })
                         continue
                     reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
@@ -794,7 +793,7 @@ class PaperPortfolio:
                         alerts.append({
                             'type': 'SKIP_CLOSE_SAME_SIGNAL',
                             'symbol': pos.symbol,
-                            'message': f'Skipped trailing stop - SHORT signal pending',
+                            'message': 'Skipped trailing stop - SHORT signal pending',
                         })
                         continue
                     reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")

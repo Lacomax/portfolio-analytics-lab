@@ -7,11 +7,11 @@ Requires scipy for optimization.
 """
 
 from .optimizer import (
-    PortfolioOptimizer,
-    OptimizationMethod,
-    PortfolioWeights,
+    SCIPY_AVAILABLE,
     EfficientFrontier,
-    SCIPY_AVAILABLE
+    OptimizationMethod,
+    PortfolioOptimizer,
+    PortfolioWeights,
 )
 
 __all__ = [

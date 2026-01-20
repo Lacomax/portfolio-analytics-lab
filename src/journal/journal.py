@@ -9,13 +9,14 @@ Features:
 - Export capabilities
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, date
-from enum import Enum
-from typing import Dict, List, Optional, Callable, Tuple, Any
-import numpy as np
-from threading import Lock
 import json
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from enum import Enum
+from threading import Lock
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
 
 
 class TradeStatus(Enum):

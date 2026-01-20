@@ -7,12 +7,13 @@ Market breadth measures the strength of market moves by analyzing how many
 stocks participate in the move, providing insights into market health.
 """
 
-import numpy as np
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Union
-import logging
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
 
 from src.config import get_config
 

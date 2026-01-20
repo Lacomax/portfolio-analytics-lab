@@ -15,8 +15,7 @@ import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
-from collections import defaultdict
+from typing import Dict, List, Optional
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -38,7 +37,7 @@ def load_v3_state() -> Optional[Dict]:
     state_file = DATA_DIR / 'paper_trading_v3.json'
     if not state_file.exists():
         return None
-    with open(state_file, 'r') as f:
+    with open(state_file) as f:
         return json.load(f)
 
 
@@ -47,7 +46,7 @@ def load_ib_live_state() -> Optional[Dict]:
     state_file = DATA_DIR / 'paper_trading_ib_live.json'
     if not state_file.exists():
         return None
-    with open(state_file, 'r') as f:
+    with open(state_file) as f:
         return json.load(f)
 
 
@@ -58,7 +57,7 @@ def load_v3_decisions() -> List[Dict]:
         return []
 
     decisions = []
-    with open(decisions_file, 'r') as f:
+    with open(decisions_file) as f:
         for line in f:
             if line.strip():
                 try:
@@ -75,7 +74,7 @@ def load_ib_live_decisions() -> List[Dict]:
         return []
 
     decisions = []
-    with open(decisions_file, 'r') as f:
+    with open(decisions_file) as f:
         for line in f:
             if line.strip():
                 try:
@@ -417,7 +416,7 @@ Compares signal scores between V3 and IB Live for matched trades.
     else:
         report += "- Insufficient data for correlation analysis\n"
 
-    report += f"""
+    report += """
 ---
 
 ## Current Position Comparison
@@ -444,7 +443,7 @@ Comparing open positions between V3 HYBRID and IB Live.
     if not position_comparisons:
         report += "| - | - | - | - | - | - | - | - | - |\n"
 
-    report += f"""
+    report += """
 ---
 
 ## Matched Trade Details
@@ -467,7 +466,7 @@ Comparing open positions between V3 HYBRID and IB Live.
     else:
         report += "No matched trades found.\n"
 
-    report += f"""
+    report += """
 ---
 
 ## Recommendations

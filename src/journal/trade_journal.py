@@ -12,10 +12,11 @@ Features:
 """
 
 import json
-from dataclasses import dataclass, field, asdict
-from datetime import datetime, date, timedelta
+from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Callable, Any, Tuple
+from typing import Dict, List, Optional, Tuple
+
 import numpy as np
 
 
@@ -745,7 +746,7 @@ class TradeJournal:
 
     def import_json(self, filepath: str):
         """Import trades from JSON file"""
-        with open(filepath, 'r') as f:
+        with open(filepath) as f:
             data = json.load(f)
 
         if "initial_capital" in data:

@@ -3,12 +3,12 @@ Risk Dashboard module for aggregating portfolio risk metrics.
 """
 
 from .risk_dashboard import (
-    RiskDashboard,
-    RiskMetrics,
-    RiskLevel,
     AlertType,
-    RiskAlert,
     DashboardConfig,
+    RiskAlert,
+    RiskDashboard,
+    RiskLevel,
+    RiskMetrics,
 )
 
 __all__ = [

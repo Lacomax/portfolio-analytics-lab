@@ -12,9 +12,10 @@ Features:
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Dict, List, Optional, Callable, Tuple
-import numpy as np
 from threading import Lock
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
 
 
 class TrendRegime(Enum):
@@ -117,18 +118,18 @@ class RegimeDetector:
         trend_ma_period: int = 200,
         adx_period: int = 14,
         adx_threshold: float = 25.0,
-        
+
         # Volatility parameters
         atr_period: int = 14,
         volatility_lookback: int = 100,
         vol_low_percentile: float = 25.0,
         vol_high_percentile: float = 75.0,
         vol_extreme_percentile: float = 95.0,
-        
+
         # Phase detection
         phase_lookback: int = 50,
         volume_ma_period: int = 20,
-        
+
         # General
         min_confidence: float = 0.5,
         smoothing_period: int = 3,
@@ -173,16 +174,16 @@ class RegimeDetector:
         self._low_data: Dict[str, List[float]] = {}
         self._volume_data: Dict[str, List[float]] = {}
         self._timestamps: Dict[str, List[datetime]] = {}
-        
+
         # Current regimes
         self._current_trend: Dict[str, Regime] = {}
         self._current_volatility: Dict[str, Regime] = {}
         self._current_phase: Dict[str, Regime] = {}
-        
+
         # History
         self._regime_history: Dict[str, List[Regime]] = {}
         self._change_history: Dict[str, List[RegimeChange]] = {}
-        
+
         # Callbacks
         self._callbacks: List[Callable] = []
         self._lock = Lock()
@@ -383,7 +384,7 @@ class RegimeDetector:
         # Calculate moving averages
         fast_ma = self._moving_average(prices, self._fast_ma_period)
         slow_ma = self._moving_average(prices, self._slow_ma_period)
-        
+
         trend_ma = None
         if len(prices) >= self._trend_ma_period:
             trend_ma = self._moving_average(prices, self._trend_ma_period)
@@ -434,7 +435,7 @@ class RegimeDetector:
             if old_regime:
                 old_regime.end_time = timestamp
                 old_regime.duration = timestamp - old_regime.start_time
-                
+
                 change = RegimeChange(
                     timestamp=timestamp,
                     regime_type=RegimeType.TREND,
@@ -495,7 +496,7 @@ class RegimeDetector:
 
         # Determine volatility regime
         current_vol = np.std(prices[-self._atr_period:]) / np.mean(prices[-self._atr_period:]) * 100
-        
+
         low_threshold = np.percentile(historical_atrs, self._vol_low_pct)
         high_threshold = np.percentile(historical_atrs, self._vol_high_pct)
         extreme_threshold = np.percentile(historical_atrs, self._vol_extreme_pct)
@@ -519,7 +520,7 @@ class RegimeDetector:
             if old_regime:
                 old_regime.end_time = timestamp
                 old_regime.duration = timestamp - old_regime.start_time
-                
+
                 change = RegimeChange(
                     timestamp=timestamp,
                     regime_type=RegimeType.VOLATILITY,
@@ -619,7 +620,7 @@ class RegimeDetector:
             if old_regime:
                 old_regime.end_time = timestamp
                 old_regime.duration = timestamp - old_regime.start_time
-                
+
                 change = RegimeChange(
                     timestamp=timestamp,
                     regime_type=RegimeType.PHASE,
@@ -694,10 +695,10 @@ class RegimeDetector:
             limit: Maximum entries to return
         """
         history = self._regime_history.get(symbol, [])
-        
+
         if regime_type:
             history = [r for r in history if r.regime_type == regime_type]
-        
+
         return history[-limit:]
 
     def get_change_history(
@@ -715,10 +716,10 @@ class RegimeDetector:
             limit: Maximum entries to return
         """
         history = self._change_history.get(symbol, [])
-        
+
         if regime_type:
             history = [c for c in history if c.regime_type == regime_type]
-        
+
         return history[-limit:]
 
     def is_trending(self, symbol: str) -> bool:
@@ -842,12 +843,16 @@ class RegimeDetector:
             symbol: Optional specific symbol (returns all if None)
         """
         if symbol:
+            # M1 FIX (2026-01-20): Use safe .get() pattern to avoid AttributeError on None
+            trend_obj = self._current_trend.get(symbol)
+            volatility_obj = self._current_volatility.get(symbol)
+            phase_obj = self._current_phase.get(symbol)
             return {
                 "symbol": symbol,
                 "current_regime": {
-                    "trend": self._current_trend.get(symbol).to_dict() if self._current_trend.get(symbol) else None,
-                    "volatility": self._current_volatility.get(symbol).to_dict() if self._current_volatility.get(symbol) else None,
-                    "phase": self._current_phase.get(symbol).to_dict() if self._current_phase.get(symbol) else None,
+                    "trend": trend_obj.to_dict() if trend_obj else None,
+                    "volatility": volatility_obj.to_dict() if volatility_obj else None,
+                    "phase": phase_obj.to_dict() if phase_obj else None,
                 },
                 "composite_score": self.get_composite_score(symbol),
                 "data_points": len(self._price_data.get(symbol, [])),

@@ -3,13 +3,13 @@ Smart Order Router module for intelligent order execution.
 """
 
 from .order_router import (
-    SmartOrderRouter,
-    OrderSlice,
     ExecutionPlan,
-    SlicingAlgorithm,
-    RoutingStrategy,
     ExecutionReport,
+    OrderSlice,
     RouterConfig,
+    RoutingStrategy,
+    SlicingAlgorithm,
+    SmartOrderRouter,
 )
 
 __all__ = [

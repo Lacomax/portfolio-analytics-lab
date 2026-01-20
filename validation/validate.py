@@ -19,13 +19,13 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Set
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
-    import pandas as pd
     import numpy as np
+    import pandas as pd
     import yfinance as yf
 except ImportError:
     pd = None
@@ -586,7 +586,7 @@ def validate_oos(symbols: List[str], days: int = 60, as_json: bool = False) -> D
 
     if not as_json:
         print(f"\n{'='*70}")
-        print(f"OUT-OF-SAMPLE VALIDATION")
+        print("OUT-OF-SAMPLE VALIDATION")
         print(f"{'='*70}")
         print(f"Date: {datetime.now().strftime('%Y-%m-%d')}")
         print(f"Testing {len(symbols)} symbols")

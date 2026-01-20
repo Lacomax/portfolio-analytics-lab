@@ -7,9 +7,10 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
+from typing import Tuple, Union
+
 import numpy as np
 import pandas as pd
-from typing import Tuple, Union, Optional
 
 ArrayLike = Union[np.ndarray, pd.Series]
 

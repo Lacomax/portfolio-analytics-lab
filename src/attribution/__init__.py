@@ -5,11 +5,11 @@ Tools for analyzing what factors drove portfolio returns.
 """
 
 from .analyzer import (
-    PerformanceAttribution,
+    AttributionMethod,
     AttributionResult,
     FactorContribution,
+    PerformanceAttribution,
     TimeSeriesAttribution,
-    AttributionMethod
 )
 
 __all__ = [

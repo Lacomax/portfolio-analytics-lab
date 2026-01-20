@@ -16,15 +16,23 @@ Requires:
     pip install ib-async
 """
 
-from typing import Optional, Dict, List, Callable
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-import logging
+from typing import Callable, Dict, List, Optional
 
 try:
-    from ib_async import IB, Contract, Order, MarketOrder, LimitOrder, StopOrder
-    from ib_async import Trade, OrderStatus
+    from ib_async import (
+        IB,
+        Contract,
+        LimitOrder,
+        MarketOrder,
+        Order,
+        OrderStatus,
+        StopOrder,
+        Trade,
+    )
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False

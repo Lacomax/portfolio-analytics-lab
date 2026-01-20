@@ -8,10 +8,15 @@ Thread-safe implementation with TTL-based caching.
 
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+# HIGH-2 FIX (2026-01-20): Timeout for yfinance calls to prevent infinite hangs
+YAHOO_FETCH_TIMEOUT = 30  # seconds
 
 # Try to import yfinance
 try:
@@ -48,7 +53,7 @@ class PriceFetcher:
         self.cache_ttl = cache_ttl_seconds
         self._cache: Dict[str, Tuple[float, datetime]] = {}
         self._lock = threading.RLock()  # Reentrant lock for nested calls
-    
+
     def get_price(self, symbol: str) -> Optional[float]:
         """
         Get current price for a single symbol.
@@ -70,9 +75,20 @@ class PriceFetcher:
                     return cached_price
 
         # Fetch from yfinance (outside lock to allow concurrent fetches)
+        # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
         try:
-            ticker = yf.Ticker(symbol)
-            hist = ticker.history(period="1d", interval="1m")
+            def fetch_with_timeout():
+                ticker = yf.Ticker(symbol)
+                return ticker.history(period="1d", interval="1m")
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(fetch_with_timeout)
+                try:
+                    hist = future.result(timeout=YAHOO_FETCH_TIMEOUT)
+                except FuturesTimeoutError:
+                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
+                    return None
+
             if not hist.empty:
                 price = float(hist["Close"].iloc[-1])
                 # Update cache (thread-safe)

@@ -19,13 +19,14 @@ Exit:
 - Trailing stop after +2%
 """
 
-import pandas as pd
-import numpy as np
-from datetime import datetime
-from typing import Dict, Optional, Tuple, List
-from dataclasses import dataclass
-from enum import Enum
 import logging
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -383,9 +384,7 @@ class TrendPullbackStrategy:
 
         # RSI positioning (ideal pullback zone)
         rsi = last['rsi']
-        if direction == "long" and 40 <= rsi <= 50:
-            score += 10
-        elif direction == "short" and 50 <= rsi <= 60:
+        if direction == "long" and 40 <= rsi <= 50 or direction == "short" and 50 <= rsi <= 60:
             score += 10
 
         # Calculate stops and targets
@@ -494,7 +493,7 @@ if __name__ == "__main__":
     signal = strategy.generate_signal(df, "TEST")
 
     if signal:
-        print(f"\nSignal Found!")
+        print("\nSignal Found!")
         print(f"  Direction: {signal.direction}")
         print(f"  Strength: {signal.strength.value}")
         print(f"  Score: {signal.score}")

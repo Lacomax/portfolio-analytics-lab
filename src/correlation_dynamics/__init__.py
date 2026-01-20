@@ -13,14 +13,14 @@ Features:
 """
 
 from .tracker import (
-    CorrelationRegime,
     CorrelationBreakdown,
     CorrelationPair,
-    RollingCorrelation,
-    ExponentialCorrelation,
+    CorrelationRegime,
     CorrelationRegimeDetector,
-    DynamicCorrelationTracker,
     CorrelationRiskAnalyzer,
+    DynamicCorrelationTracker,
+    ExponentialCorrelation,
+    RollingCorrelation,
 )
 
 __all__ = [

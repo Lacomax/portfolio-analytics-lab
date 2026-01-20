@@ -18,13 +18,13 @@ Usage:
 """
 
 import argparse
+import json
 import sys
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-import json
-import warnings
 
 warnings.filterwarnings('ignore')
 
@@ -34,9 +34,10 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.strategies.reddit_strategy import RedditStrategy
+from src.indicators.core import atr as calculate_atr
+from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.indicators.core import atr as calculate_atr, sma, rsi
+from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
 # PRODUCTION CONSTANTS (from config.yaml and paper_trader_v3.py)
@@ -223,7 +224,7 @@ class ProductionBacktester:
         }
 
         # Equity
-        self.equity = {name: INITIAL_CAPITAL for name in self.results.keys()}
+        self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
 
         # Win/loss tracking for Kelly (CARVER)
         self.carver_wins = 0
@@ -232,8 +233,8 @@ class ProductionBacktester:
         self.carver_avg_loss = 0.0
 
         # Consecutive losses tracking (B2 cooling)
-        self.consecutive_losses = {name: 0 for name in self.results.keys()}
-        self.cooling_until = {name: 0 for name in self.results.keys()}
+        self.consecutive_losses = dict.fromkeys(self.results.keys(), 0)
+        self.cooling_until = dict.fromkeys(self.results.keys(), 0)
 
     def _fetch_data(self, symbol: str) -> Optional[pd.DataFrame]:
         try:
@@ -604,11 +605,11 @@ class ProductionBacktester:
             reddit_signal = None
             try:
                 unified_signal = self.unified.generate_signal(df_slice, symbol)
-            except:
+            except Exception:
                 pass
             try:
                 reddit_signal = self.reddit.evaluate(symbol, df_slice, is_crypto=is_crypto)
-            except:
+            except Exception:
                 pass
 
             # Check exits
@@ -707,7 +708,7 @@ class ProductionBacktester:
         print(f"PRODUCTION BACKTEST - 6 PORTFOLIOS ({asset_type})")
         print(f"{'='*80}")
         print(f"Symbols: {len(self.symbols)} | Interval: {self.interval} | Period: {self.months} months")
-        print(f"Features: Partial exits, Signal-aware trailing, Kelly sizing, Regime filters")
+        print("Features: Partial exits, Signal-aware trailing, Kelly sizing, Regime filters")
         print(f"{'='*80}\n")
 
         for symbol in self.symbols:
@@ -719,7 +720,7 @@ class ProductionBacktester:
     def print_results(self):
         """Print detailed results."""
         print(f"\n{'='*100}")
-        print(f"PRODUCTION BACKTEST RESULTS")
+        print("PRODUCTION BACKTEST RESULTS")
         print(f"{'='*100}\n")
 
         # Main table

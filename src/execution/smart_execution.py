@@ -12,11 +12,11 @@ Features:
 - VWAP tracking
 """
 
-from datetime import datetime, timedelta
-from typing import Dict, List, Tuple, Optional
-from dataclasses import dataclass
-from enum import Enum
 import logging
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -513,7 +513,7 @@ def print_execution_example():
         target=160.00
     )
 
-    print(f"\n[EXECUTION PLAN]")
+    print("\n[EXECUTION PLAN]")
     print(f"  Symbol: {plan.symbol}")
     print(f"  Direction: {plan.direction}")
     print(f"  Total Shares: {plan.total_shares}")
@@ -524,7 +524,7 @@ def print_execution_example():
     print(f"  Target 2 (full exit): ${plan.target_2:.2f}")
 
     # Simulate execution
-    print(f"\n[SIMULATION]")
+    print("\n[SIMULATION]")
 
     # 1. Initial entry
     state = executor.start_execution(plan)
@@ -541,13 +541,13 @@ def print_execution_example():
 
     # 4. Full exit
     success, total_pnl = executor.complete_execution("AAPL", 160.00)
-    print(f"  4. Full exit: remaining @ $160.00")
-    print(f"\n[RESULT]")
+    print("  4. Full exit: remaining @ $160.00")
+    print("\n[RESULT]")
     print(f"  Total P&L: ${total_pnl:.2f}")
 
     # Stats
     stats = executor.get_execution_stats()
-    print(f"\n[EXECUTION STATS]")
+    print("\n[EXECUTION STATS]")
     print(f"  Avg Slippage: {stats['avg_slippage']:.3f}%")
     print(f"  Max Slippage: {stats['max_slippage']:.3f}%")
 

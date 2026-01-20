@@ -4,16 +4,15 @@ Tests for Multi-Timeframe Confirmation Module
 Comprehensive tests for multi-timeframe trend detection and signal confirmation.
 """
 
-import pytest
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.indicators.multi_timeframe import (
-    detect_trend,
     check_mtf_confirmation,
+    detect_trend,
     get_mtf_multiplier,
 )
-
 
 # =============================================================================
 # Fixtures

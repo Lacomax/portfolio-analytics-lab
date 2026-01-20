@@ -4,13 +4,7 @@ Backtesting module.
 Provides strategy backtesting against historical data.
 """
 
-from .engine import (
-    BacktestEngine,
-    BacktestConfig,
-    BacktestResult,
-    Trade,
-    TradeType
-)
+from .engine import BacktestConfig, BacktestEngine, BacktestResult, Trade, TradeType
 
 __all__ = [
     'BacktestEngine',

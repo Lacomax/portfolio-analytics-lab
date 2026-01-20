@@ -4,10 +4,10 @@ Portfolio Rebalancing module for maintaining target allocations.
 
 from .rebalancer import (
     PortfolioRebalancer,
+    RebalanceConfig,
     RebalanceOrder,
     RebalanceResult,
     RebalanceStrategy,
-    RebalanceConfig,
     TriggerType,
 )
 

@@ -5,9 +5,9 @@ POSITION MANAGER - Interactive Brokers Position Management
 Gestión de posiciones abiertas con IB
 """
 
-from typing import List, Dict, Optional
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
+from typing import Dict, List, Optional
 
 try:
     from ib_async import IB

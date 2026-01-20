@@ -12,12 +12,12 @@ Key principles:
 5. Keep minimum 20% cash always
 """
 
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-from typing import Dict, List, Tuple, Optional
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Dict, List, Tuple
+
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +131,11 @@ class CorrelationManager:
         if len(returns) < 20:
             return 0.0
 
-        return returns[symbol1].corr(returns[symbol2])
+        # EC2 FIX (2026-01-20): Handle NaN correlation when std=0 (flat price)
+        corr = returns[symbol1].corr(returns[symbol2])
+        if pd.isna(corr):
+            return 0.0
+        return corr
 
     def calculate_portfolio_correlation(
         self,
@@ -288,6 +292,13 @@ class DynamicPositionSizer:
         Returns:
             PositionSizeResult with sizing details
         """
+        # M2 FIX (2026-01-20): Guard against invalid entry_price at function start
+        if entry_price <= 0:
+            return PositionSizeResult(
+                shares=0, position_value=0, risk_amount=0,
+                risk_pct=0, size_multiplier=0, reason="Invalid entry price (<=0)"
+            )
+
         # Get risk multiplier
         risk_mult, reason = self.get_risk_multiplier(
             recent_trades, current_drawdown, volatility_multiplier
@@ -503,7 +514,7 @@ def print_portfolio_risk():
     print(f"  Total Risk: ${risk.total_risk:,.0f} ({risk.risk_pct:.1f}%)")
     print(f"  Cash: {risk.cash_pct:.1f}%")
     print(f"  Positions: {risk.positions_count}")
-    print(f"\n  Sector Exposure:")
+    print("\n  Sector Exposure:")
     for sector, pct in risk.sector_exposure.items():
         print(f"    {sector}: {pct:.1f}%")
     print(f"\n  Can Add Position: {risk.can_add_position}")

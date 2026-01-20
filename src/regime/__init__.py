@@ -1,17 +1,17 @@
 """Market Regime Detection Module"""
-from .market_regime import MarketRegimeDetector, MarketRegimeState
 from .detector import (
-    RegimeDetector,
+    MarketPhase,
     Regime,
+    RegimeChange,
+    RegimeDetector,
     RegimeType,
     TrendRegime,
     VolatilityRegime,
-    MarketPhase,
-    RegimeChange,
 )
+from .market_regime import MarketRegimeDetector, MarketRegimeState
 from .sector_ranking import (
+    SECTOR_CATEGORY_MAP,
+    SECTOR_ETFS,
     SectorMomentumRanker,
     get_sector_ranker,
-    SECTOR_ETFS,
-    SECTOR_CATEGORY_MAP,
 )

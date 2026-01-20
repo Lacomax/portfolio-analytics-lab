@@ -10,23 +10,24 @@ Tests cover:
 - PatternScanner
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
-from src.patterns import (
-    PatternType,
-    PatternDirection,
-    PatternStatus,
-    PivotPoint,
-    TrendLine,
-    SupportResistance,
-    ChartPattern,
-    PivotDetector,
-    TrendLineDetector,
-    PatternDetector,
-    PatternScanner,
-)
 
+import numpy as np
+import pytest
+
+from src.patterns import (
+    ChartPattern,
+    PatternDetector,
+    PatternDirection,
+    PatternScanner,
+    PatternStatus,
+    PatternType,
+    PivotDetector,
+    PivotPoint,
+    SupportResistance,
+    TrendLine,
+    TrendLineDetector,
+)
 
 # ============================================================================
 # Fixtures

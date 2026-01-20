@@ -6,22 +6,21 @@ Comprehensive tests for the ensemble system that aggregates
 signals from all 7 trading strategies.
 """
 
-import pytest
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
 import sys
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.ensemble import (
-    StrategyEnsemble,
-    StrategySignal,
     EnsembleSignal,
-    StrategyPerformance
+    StrategyEnsemble,
+    StrategyPerformance,
+    StrategySignal,
 )
-
 
 # ==============================================================================
 # Test Data Fixtures

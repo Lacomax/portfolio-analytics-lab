@@ -11,13 +11,14 @@ Features:
 - Robustness testing
 """
 
+import itertools
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Callable, Any, Union
-import numpy as np
 from threading import Lock
-import itertools
+from typing import Any, Callable, Dict, List, Optional
+
+import numpy as np
 
 
 class OptimizationMethod(Enum):

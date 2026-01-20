@@ -8,21 +8,20 @@ The 5m strategy showed high win rates but low profit factors for EU stocks.
 This tests if 4H timeframe captures better moves like it did for crypto.
 """
 
-import sys
-from pathlib import Path
-from datetime import datetime
-from typing import Dict, List, Optional
 import json
+import sys
 import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.signals.unified_scorer import UnifiedSignalScorer
-
 
 # European symbols to test on 4H
 EUROPEAN_SYMBOLS_4H = [
@@ -175,7 +174,7 @@ def run_4h_backtest(
                 stop_loss = signal.stop_loss
                 target = signal.target
 
-            except Exception as e:
+            except Exception:
                 continue
 
     # Calculate metrics
@@ -302,23 +301,23 @@ def analyze_4h_european(
         results['summary']['by_status'][status] = count
 
     print(f"\n{'='*70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'='*70}")
     print(f"  Total tested: {results['summary']['total_tested']}")
     print(f"  Validated: {results['summary']['validated']}")
-    print(f"\n  By status:")
+    print("\n  By status:")
     for status, count in results['summary']['by_status'].items():
         print(f"    {status}: {count}")
 
     if results['validated']:
-        print(f"\n  VALIDATED SYMBOLS (4H):")
+        print("\n  VALIDATED SYMBOLS (4H):")
         for s in results['validated']:
             bt = results['backtests'][s]
             print(f"    {s}: WR={bt['win_rate']:.1f}%, PF={bt['profit_factor']:.2f}, Return={bt['total_return']:.1f}%")
 
     # Compare with 5m results
-    print(f"\n  Comparison 5m vs 4H:")
-    print(f"    5m validated: ~16 symbols (60-69% WR, but low PF on walk-forward)")
+    print("\n  Comparison 5m vs 4H:")
+    print("    5m validated: ~16 symbols (60-69% WR, but low PF on walk-forward)")
     print(f"    4H validated: {len(results['validated'])} symbols")
 
     if save_results:

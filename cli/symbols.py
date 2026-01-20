@@ -28,18 +28,18 @@ Discovery uses REAL backtests with:
 
 import argparse
 import json
-import sys
 import sqlite3
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
-    import pandas as pd
     import numpy as np
+    import pandas as pd
     import yfinance as yf
     DEPS_AVAILABLE = True
 except ImportError:
@@ -143,7 +143,7 @@ def load_all_params() -> dict:
     PARAMS_FILE.parent.mkdir(parents=True, exist_ok=True)
     if PARAMS_FILE.exists():
         try:
-            with open(PARAMS_FILE, 'r') as f:
+            with open(PARAMS_FILE) as f:
                 return json.load(f)
         except Exception:
             pass
@@ -373,7 +373,7 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
             'backtest': True,
         }
 
-    except Exception as e:
+    except Exception:
         # Fall back to quick analysis if backtest fails
         return analyze_symbol_quick(symbol, days)
 
@@ -435,7 +435,7 @@ def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90,
                     print(rating_symbol, end='', flush=True)
                 else:
                     print('x', end='', flush=True)
-            except Exception as e:
+            except Exception:
                 print('!', end='', flush=True)
 
     print()
@@ -593,7 +593,7 @@ def cmd_discover(args):
         avg_pf = sum(r.get('profit_factor', 0) for r in results) / len(results)
         total_trades = sum(r.get('trades', 0) for r in results)
 
-        print(f"\n" + "-" * 74)
+        print("\n" + "-" * 74)
         print(f"Averages:   {' '*10} {avg_win_rate:>6.1f}%  {avg_alpha:>6.1f}%  {avg_pf:>5.2f}  {' '*7} {total_trades:>5}")
 
     # Save to watchlist if requested
@@ -691,9 +691,9 @@ def cmd_list(args):
     elif args.watchlist:
         # Show current watchlist
         if WATCHLIST_PATH.exists():
-            with open(WATCHLIST_PATH, 'r') as f:
+            with open(WATCHLIST_PATH) as f:
                 watchlist = json.load(f)
-            print(f"\nCurrent Watchlist:")
+            print("\nCurrent Watchlist:")
             print(f"Last updated: {watchlist.get('last_updated', 'unknown')}")
             print("-" * 40)
             for key, value in watchlist.items():

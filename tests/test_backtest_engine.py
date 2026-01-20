@@ -4,18 +4,19 @@ Tests for Backtesting Engine
 Comprehensive tests for the backtesting framework.
 """
 
-import pytest
-import numpy as np
-import pandas as pd
 from datetime import datetime, timedelta
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from src.backtest.engine import (
-    BacktestEngine,
     BacktestConfig,
+    BacktestEngine,
     BacktestResult,
+    ExitReason,
     Trade,
     TradeType,
-    ExitReason
 )
 
 

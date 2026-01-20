@@ -12,11 +12,11 @@ Usage:
 
 import argparse
 import json
+import sys
+from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-from collections import defaultdict
-import sys
+from typing import Dict, List
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -33,7 +33,7 @@ def load_decisions(days: int = 90) -> List[Dict]:
     cutoff = datetime.now() - timedelta(days=days)
     decisions = []
 
-    with open(decisions_path, 'r') as f:
+    with open(decisions_path) as f:
         for line in f:
             try:
                 decision = json.loads(line.strip())
@@ -60,7 +60,7 @@ def load_portfolio_state() -> Dict:
     if not state_path.exists():
         return {}
 
-    with open(state_path, 'r') as f:
+    with open(state_path) as f:
         return json.load(f)
 
 
@@ -337,8 +337,8 @@ def save_results(results: Dict, output_path: Path) -> None:
         if 'hold_time' in results:
             f.write("## Hold Time Analysis\n\n")
             ht = results['hold_time']
-            f.write(f"| Metric | Winners | Losers |\n")
-            f.write(f"|--------|---------|--------|\n")
+            f.write("| Metric | Winners | Losers |\n")
+            f.write("|--------|---------|--------|\n")
             f.write(f"| Count | {ht['total_winners']} | {ht['total_losers']} |\n")
             f.write(f"| Avg Hold (hours) | {ht['avg_hold_winners_hours']:.1f} | {ht['avg_hold_losers_hours']:.1f} |\n")
             f.write(f"| Median Hold (hours) | {ht['median_hold_winners_hours']:.1f} | {ht['median_hold_losers_hours']:.1f} |\n")

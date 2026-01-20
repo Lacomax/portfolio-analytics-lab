@@ -13,26 +13,25 @@ Usage:
 """
 
 import argparse
+import json
 import sys
+import warnings
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-import json
-import warnings
 
 warnings.filterwarnings('ignore')
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.strategies.reddit_strategy import RedditStrategy, RedditSignal, SignalSource
-from src.signals.unified_scorer import UnifiedSignalScorer
 from src.indicators.core import atr as calculate_atr
+from src.signals.unified_scorer import UnifiedSignalScorer
+from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
 # CONFIGURATION
@@ -372,9 +371,7 @@ class RedditBacktester:
                     # Only enter if we have a valid direction and sufficient score
                     should_enter = False
                     if reddit_signal is not None and reddit_signal.direction is not None:
-                        if reddit_signal.direction == 'long' and reddit_signal.score >= 25:
-                            should_enter = True
-                        elif reddit_signal.direction == 'short' and reddit_signal.score <= -25:
+                        if reddit_signal.direction == 'long' and reddit_signal.score >= 25 or reddit_signal.direction == 'short' and reddit_signal.score <= -25:
                             should_enter = True
 
                     if should_enter:
@@ -403,7 +400,7 @@ class RedditBacktester:
                             signal_source=reddit_signal.source.value if reddit_signal.source else None,
                             trailing_stop=stop_loss
                         )
-                except Exception as e:
+                except Exception:
                     pass  # Skip on errors
 
             # UNIFIED Strategy
@@ -440,7 +437,7 @@ class RedditBacktester:
                             strategy='UNIFIED',
                             trailing_stop=stop_loss
                         )
-                except Exception as e:
+                except Exception:
                     pass  # Skip on errors
 
         # Close any remaining positions at end
@@ -462,7 +459,7 @@ class RedditBacktester:
     def run(self) -> Tuple[PortfolioResult, PortfolioResult]:
         """Run the full backtest."""
         print(f"\n{'='*60}")
-        print(f"REDDIT Strategy Backtest")
+        print("REDDIT Strategy Backtest")
         print(f"{'='*60}")
         print(f"Symbols: {len(self.symbols)}")
         print(f"Interval: {self.interval}")
@@ -482,7 +479,7 @@ class RedditBacktester:
     def print_results(self) -> None:
         """Print comparison results."""
         print(f"\n{'='*70}")
-        print(f"BACKTEST RESULTS COMPARISON")
+        print("BACKTEST RESULTS COMPARISON")
         print(f"{'='*70}\n")
 
         # Table header

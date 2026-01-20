@@ -11,16 +11,13 @@ Provides HTTP endpoints for:
 - System health
 """
 
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any, Callable
-from datetime import datetime, timedelta
-from enum import Enum
-import json
 import hashlib
-import hmac
 import secrets
 import time
-from functools import wraps
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Optional
 
 from src.config import get_config
 

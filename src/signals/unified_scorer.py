@@ -836,9 +836,7 @@ class UnifiedSignalScorer:
 
         # Also boost score when aligned with major trend
         if major_trend_strength > 0.2:
-            if major_trend_up and composite_score > 0:
-                composite_score *= 1.15
-            elif not major_trend_up and composite_score < 0:
+            if major_trend_up and composite_score > 0 or not major_trend_up and composite_score < 0:
                 composite_score *= 1.15
 
         # Reduce signal strength in choppy markets (trendiness < 40)

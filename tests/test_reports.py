@@ -2,23 +2,22 @@
 Tests for Reporting Engine module.
 """
 
-import pytest
-import numpy as np
 import json
 from datetime import datetime, timedelta
-from typing import List, Dict
+
+import numpy as np
+import pytest
 
 from src.reports import (
-    ReportingEngine,
-    Report,
-    ReportSection,
-    ReportFormat,
     PerformanceReport,
-    TradeReport,
-    RiskReport,
+    Report,
     ReportConfig,
+    ReportFormat,
+    ReportingEngine,
+    ReportSection,
+    RiskReport,
+    TradeReport,
 )
-
 
 # =============================================================================
 # Fixtures

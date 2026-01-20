@@ -20,16 +20,15 @@ Usage:
 """
 
 import argparse
+import logging
 import os
 import sqlite3
 import time
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Optional, Any, Set
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
-import json
-import logging
+from pathlib import Path
+from typing import Dict, List, Optional, Set
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(message)s')
 logger = logging.getLogger(__name__)

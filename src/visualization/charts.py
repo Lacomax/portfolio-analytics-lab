@@ -13,17 +13,16 @@ Features:
 - Export to multiple formats (PNG, SVG, PDF, HTML)
 """
 
-import numpy as np
-import pandas as pd
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Union, Tuple, Any, Callable
-from datetime import datetime, timedelta
-from enum import Enum
-from abc import ABC, abstractmethod
-import io
-import base64
 import json
 import logging
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Optional, Union
+
+import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 

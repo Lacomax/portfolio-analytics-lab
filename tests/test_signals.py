@@ -2,19 +2,20 @@
 Comprehensive tests for the Signal Generator module.
 """
 
-import pytest
-import numpy as np
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 
+import numpy as np
+import pytest
+
 from src.signals import (
-    SignalGenerator,
-    Signal,
-    SignalType,
-    SignalStrength,
     Indicator,
     IndicatorType,
+    Signal,
     SignalConfig,
+    SignalGenerator,
+    SignalStrength,
+    SignalType,
 )
 
 

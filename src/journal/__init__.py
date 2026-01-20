@@ -3,12 +3,12 @@ Trade Journal module for tracking and analyzing past trades.
 """
 
 from .journal import (
-    TradeJournal,
+    JournalEntry,
     Trade,
-    TradeStatus,
+    TradeJournal,
     TradeSide,
     TradeStats,
-    JournalEntry,
+    TradeStatus,
 )
 
 __all__ = [

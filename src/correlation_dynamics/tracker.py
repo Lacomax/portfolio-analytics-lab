@@ -10,12 +10,13 @@ Understanding how correlations change over time is crucial for:
 - Regime-aware allocation
 """
 
-import numpy as np
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Union
-import logging
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -624,7 +625,7 @@ class CorrelationRiskAnalyzer:
 
         # Get volatilities (assuming equal for simplicity)
         # In practice, would use actual volatilities
-        vols = {a: 0.20 for a in assets}  # 20% assumed
+        vols = dict.fromkeys(assets, 0.2)  # 20% assumed
 
         # Weighted average volatility
         wavg_vol = sum(weights[a] * vols[a] for a in assets)
@@ -711,7 +712,7 @@ class CorrelationRiskAnalyzer:
         from scipy import stats
 
         assets = list(weights.keys())
-        vols = {a: 0.20 for a in assets}
+        vols = dict.fromkeys(assets, 0.2)
 
         # Normal correlation VaR
         corr_matrix = self.tracker.get_correlation_matrix()

@@ -156,7 +156,7 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
         return []
 
     try:
-        with open(filepath, 'r', encoding='utf-8') as f:
+        with open(filepath, encoding='utf-8') as f:
             data = json.load(f)
     except Exception as e:
         print(f"[Error] Reading {filepath}: {e}")
@@ -865,7 +865,7 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
         return 0
 
     try:
-        with open(filepath, 'r', encoding='utf-8') as f:
+        with open(filepath, encoding='utf-8') as f:
             data = json.load(f)
     except Exception as e:
         print(f"[Error] Reading {filepath}: {e}")
@@ -916,7 +916,7 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
 def update_validated_watchlist(results: List[ValidationResult]) -> None:
     """Update the main validated_watchlist.json with new results."""
     try:
-        with open(VALIDATED_WATCHLIST, 'r', encoding='utf-8') as f:
+        with open(VALIDATED_WATCHLIST, encoding='utf-8') as f:
             watchlist = json.load(f)
     except Exception:
         watchlist = {}
@@ -1178,7 +1178,7 @@ async def send_telegram_notification(report: ValidationReport) -> bool:
 def print_portfolio_summary() -> None:
     """Print current per-portfolio validation summary from watchlist."""
     try:
-        with open(VALIDATED_WATCHLIST, 'r', encoding='utf-8') as f:
+        with open(VALIDATED_WATCHLIST, encoding='utf-8') as f:
             watchlist = json.load(f)
     except Exception as e:
         print(f"[Error] Reading watchlist: {e}")

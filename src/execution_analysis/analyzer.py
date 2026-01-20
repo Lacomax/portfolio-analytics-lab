@@ -4,10 +4,11 @@ Trade Execution Analysis Implementation
 Comprehensive trade execution quality analysis.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
 import pandas as pd
 
@@ -757,9 +758,7 @@ class TransactionCostAnalyzer:
         # Count wins vs VWAP (buys want negative, sells want positive)
         vwap_wins = 0
         for m in metrics_list:
-            if m.side == ExecutionSide.BUY and m.vs_vwap_bps < 0:
-                vwap_wins += 1
-            elif m.side == ExecutionSide.SELL and m.vs_vwap_bps > 0:
+            if m.side == ExecutionSide.BUY and m.vs_vwap_bps < 0 or m.side == ExecutionSide.SELL and m.vs_vwap_bps > 0:
                 vwap_wins += 1
 
         return {

@@ -4,12 +4,13 @@ Sector Rotation Analysis Implementation
 Sector performance tracking and rotation strategy support.
 """
 
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Optional, List, Dict, Tuple, Any
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
-from collections import deque
 
 
 class Sector(Enum):

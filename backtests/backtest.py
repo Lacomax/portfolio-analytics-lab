@@ -18,9 +18,8 @@ import argparse
 import json
 import sys
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -78,8 +77,8 @@ def run_signal_backtest(symbol: str, days: int = 60, score_threshold: int = 25,
         return None
 
     try:
-        from src.signals.unified_scorer import UnifiedSignalScorer
         from src.market_data.live_fetcher import LiveMarketFetcher
+        from src.signals.unified_scorer import UnifiedSignalScorer
     except ImportError:
         print("Error: src modules not available")
         return None
