@@ -1,0 +1,1000 @@
+# Troubleshooting Guide - Trading Bot
+
+## Quick Diagnosis
+
+### Is the bot running?
+
+```bash
+# Check daemon status
+python daemon_watchdog.py --status
+
+# Expected output:
+# [OK] paper_trader_v3: Paper Trader V3
+# [OK] telegram_daemon: Telegram Bot
+
+# If shows [DEAD]:
+python daemon_watchdog.py --restart-all
+```
+
+### Why isn't it entering trades?
+
+```bash
+# Check recent skip reasons
+grep '"type":"SKIP"' data/v3_decisions.jsonl | tail -20
+
+# Common skip reasons:
+# - "Max positions (5/5)" → Portfolio full
+# - "Correlation with X (0.85 > 0.70)" → B1 filter
+# - "Cooling period active" → B2 filter (3 losses)
+# - "Sector regime veto" → Sector BEAR blocks LONG
+# - "Daily loss limit" → Circuit breaker triggered
+```
+
+### Performance issues?
+
+```bash
+# Check current status
+python paper_trader_v3.py --status
+
+# Or via Telegram
+/status
+```
+
+---
+
+## Common Issues & Solutions
+
+### Issue #1: Bot Not Entering Trades
+
+**Symptoms**:
+- Signals shown in `/signals`
+- But no entries in `/positions`
+- Skip reasons in decision log
+
+**Diagnostic Flowchart**:
+```
+1. Check max positions → cat data/paper_trading_v3.json
+   └─ 5/5 positions? → Wait for exit or close manually
+
+2. Check correlation → grep '"type":"SKIP"' data/v3_decisions.jsonl
+   └─ "Correlation with X"? → Different crypto has high correlation
+
+3. Check cooling period → grep "cooling" data/paper_trading_v3.json
+   └─ "cooling_until" timestamp? → Wait 2 hours after 3 losses
+
+4. Check circuit breakers → /status (check circuit breaker section)
+   └─ Any RED? → Daily loss, VIX halt, or portfolio heat triggered
+
+5. Check cash → cat data/paper_trading_v3.json | grep "equity"
+   └─ Equity < $2,000? → Not enough cash for 20% position
+
+6. Check sector regime (CON only) → /regime
+   └─ Global BULL, Sector BEAR? → LONG blocked by sector veto
+```
+
+**Solutions**:
+
+**If Max Positions**:
+```bash
+# Close worst performer manually
+/close <SYMBOL> <PORTFOLIO>
+
+# Or wait for natural exit
+```
+
+**If Correlation Block**:
+- **Crypto**: Only 1 crypto position allowed typically (0.90 threshold)
+- **Stocks**: Lower threshold (0.70), can have 2-3 stocks
+- **Solution**: Wait for current position to exit
+
+**If Cooling Period**:
+- Triggered after 3 consecutive losses
+- Lasts 2 hours
+- **Solution**: Wait or disable in config (`circuit_breakers.cooling_period_hours: 0`)
+
+**If Circuit Breaker**:
+- Daily loss (-2%), weekly loss (-5%), VIX > 35, portfolio heat > 6%
+- **Solution**: Wait for reset (next day, Monday, VIX drop) or adjust thresholds
+
+---
+
+### Issue #2: IBKR Connection Failed
+
+**Symptoms**:
+```
+ERROR - IBKR connection failed: [Errno 10061] No connection
+WARNING - IBKR failed for AAPL, falling back to Yahoo
+```
+
+**Causes**:
+1. IB Gateway not running
+2. Wrong port in config.yaml
+3. Client ID conflict
+4. Network firewall blocking
+
+**Solutions**:
+
+**Check IB Gateway Running**:
+```bash
+# Windows
+tasklist | findstr "ibgateway"
+
+# If not running, start IB Gateway manually
+```
+
+**Verify Port**:
+```yaml
+# config.yaml
+data_source:
+  ibkr:
+    port: 4002  # 4002=Gateway Paper, 7497=TWS Paper
+```
+
+**Check Client ID**:
+- Each connection needs unique client_id (1-32)
+- If you have multiple bots, use different IDs
+- paper_trader_v3: client_id=1
+- paper_trader_ib_live: client_id=11
+
+**Test Connection**:
+```bash
+python -c "
+from src.market_data.hybrid_fetcher import HybridFetcher
+f = HybridFetcher()
+print(f'IBKR available: {f.is_ibkr_available()}')
+"
+```
+
+---
+
+### Issue #3: Zombie Processes After Battery Loss
+
+**Symptoms**:
+- Bot says "already running" but not actually working
+- Multiple Python processes in Task Manager
+- Daemon won't start
+
+**Cause**: Laptop battery died, Python processes didn't exit cleanly
+
+**Solution**:
+```bash
+# Nuclear option - kill ALL zombie trading processes
+python daemon_watchdog.py --kill-zombies
+
+# This kills:
+# - paper_trader_v3.py
+# - paper_trader_ib_live.py
+# - telegram_daemon.py
+# - Any orphaned Python trading processes
+
+# Then restart
+python daemon_watchdog.py --restart-all
+```
+
+**Verification**:
+```bash
+# Check no zombies remain
+python daemon_watchdog.py --status
+
+# Should show:
+# [OK] paper_trader_v3: Paper Trader V3
+# [OK] telegram_daemon: Telegram Bot
+```
+
+---
+
+### Issue #4: State File Corrupted
+
+**Symptoms**:
+```
+ERROR - Failed to load state: Expecting property name
+ERROR - json.decoder.JSONDecodeError: Unterminated string
+```
+
+**Cause**: Bot crashed during JSON write, file is corrupted
+
+**Solution**:
+
+**Option 1: Restore from Backup**
+```bash
+# Check if backup exists
+ls -la data/paper_trading_v3.json.bak
+
+# Restore
+cp data/paper_trading_v3.json.bak data/paper_trading_v3.json
+
+# Restart
+python daemon_watchdog.py --restart paper_trader_v3
+```
+
+**Option 2: Restore from Automated Backup**
+```bash
+# List backups
+ls -la backups/
+
+# Restore specific backup
+cp backups/v3_20260120_143000.json data/paper_trading_v3.json
+```
+
+**Option 3: Reset to Initial State**
+```bash
+# WARNING: Loses all trade history
+python paper_trader_v3.py --reset
+
+# Confirm with 'yes'
+```
+
+---
+
+### Issue #5: Telegram Not Responding
+
+**Symptoms**:
+- `/status` command timeout
+- No notifications received
+
+**Diagnostic**:
+```bash
+# Check daemon status
+python daemon_watchdog.py --status
+
+# Check logs
+tail -50 logs/telegram_daemon.log | grep ERROR
+
+# Check heartbeat
+cat data/heartbeat_telegram.json
+```
+
+**Common Causes**:
+
+**Daemon Crashed**:
+```bash
+# Restart
+python daemon_watchdog.py --restart telegram_daemon
+
+# Check logs for crash reason
+tail -100 logs/telegram_daemon.log
+```
+
+**Rate Limit Hit**:
+```
+WARNING - Rate limit: Please wait 2.0 seconds between commands
+```
+**Solution**: Wait 2 seconds between commands (configured in `telegram.command_cooldown`)
+
+**State File Lock**:
+```
+WARNING - Timeout acquiring lock for data/paper_trading_v3.json
+```
+**Solution**: V3 daemon might be doing heavy I/O, retry in 10 seconds
+
+---
+
+### Issue #6: "No data" for Symbol
+
+**Symptoms**:
+```
+WARNING - Failed to fetch data for AAPL: No data returned
+WARNING - AAPL: Insufficient bars (got 20, need 50)
+```
+
+**Causes**:
+1. Symbol delisted/invalid
+2. Market closed (no recent data)
+3. Data source error (IBKR/Yahoo)
+
+**Solutions**:
+
+**Check Symbol Validity**:
+```bash
+# Validate symbol
+python scripts/weekly_symbol_validator.py --symbol AAPL
+
+# Expected: "✅ AAPL: PASSED"
+```
+
+**Check Market Hours**:
+```bash
+/calendar
+
+# If market closed, data might be stale
+```
+
+**Check Data Source**:
+```bash
+# Test Yahoo fallback
+python -c "
+from src.market_data.hybrid_fetcher import HybridFetcher
+f = HybridFetcher()
+df = f.fetch_data('AAPL', '5m', 100)
+print(f'Got {len(df)} bars from {f.last_source_used}')
+"
+```
+
+---
+
+### Issue #7: High Fees Eating Profits
+
+**Symptoms**:
+- Positive unrealized P&L
+- But total P&L is negative
+- Fees seem too high
+
+**Diagnostic**:
+```bash
+# Check fee calculation
+/status
+
+# Example:
+# Realized  $   +50
+# Unrealzd  $   +20
+# Fees      $   -85  ← Too high?
+# ─────────────────────
+# Total     $   -15
+```
+
+**Causes**:
+1. Too many small trades (commission > profit)
+2. Wrong commission config for broker
+3. Estimated exit fees included
+
+**Solutions**:
+
+**Check Commission Config**:
+```yaml
+# config.yaml
+commissions:
+  crypto:
+    percentage: 0.0014  # 0.14% - verify with your broker
+  stock:
+    per_share: 0.005    # $0.005/share - IBKR Pro rate
+```
+
+**Verify Fee Calculation**:
+```python
+# Quick check
+from src.fees import calculate_commission
+
+# Crypto trade $2,000
+fee_crypto = calculate_commission(2000, 'crypto', shares=1)
+print(f"Crypto fee: ${fee_crypto:.2f}")  # Should be ~$2.80
+
+# Stock trade 100 shares @ $20 = $2,000
+fee_stock = calculate_commission(2000, 'stock', shares=100)
+print(f"Stock fee: ${fee_stock:.2f}")  # Should be ~$1.80
+```
+
+**Understand "Total" includes estimated exit fees**:
+- `Unrealized` is GROSS (price diff only)
+- `Total` includes estimated exit fees for open positions
+- This is intentional - shows realistic P&L if you closed now
+
+---
+
+### Issue #8: Position Sizes Too Small
+
+**Symptoms**:
+- Position size is 5% instead of expected 20%
+- Shares calculation seems wrong
+
+**Causes**:
+1. VIX elevated → Position size reduced
+2. Volatility regime → Position multiplier applied
+3. CARVER portfolio → ATR risk sizing
+4. Regime transition → Bull Late = 50% size
+
+**Diagnostic**:
+```bash
+# Check VIX level
+/regime
+
+# Example output:
+# VIX: 26.5 (ELEVATED)
+# Position multiplier: 50%  ← This reduces size
+```
+
+**Solutions**:
+
+**If VIX Elevated**:
+- VIX 20-25: Normal
+- VIX 25-30: 50% size (by design)
+- VIX > 30: No entries
+
+**If Not Desired**:
+```yaml
+# config.yaml - Disable VIX position sizing
+vix_thresholds:
+  elevated_position_mult: 1.0  # Was 0.50
+  high_position_mult: 1.0      # Was 0.25
+```
+
+**If CARVER Portfolio**:
+- CARVER uses ATR risk sizing (1% equity risk per trade)
+- Lower ATR = larger position
+- Higher ATR = smaller position
+- This is intentional (volatility targeting)
+
+---
+
+### Issue #9: Trailing Stop Reset Too Often
+
+**Symptoms**:
+```
+INFO - TRAILING_RESET: ETH-USD stop reset from $2,200 to $2,250
+INFO - TRAILING_RESET: ETH-USD stop reset from $2,250 to $2,280
+```
+
+**Cause**: Signal-aware trailing V1 or V2 enabled for HYBRID/SMART/CARVER
+
+**Check Current Config**:
+```yaml
+# config.yaml
+signal_aware_trailing:
+  enabled: true
+  max_resets_per_position: 2   # Max 2 resets
+  cooldown_minutes: 30         # Min 30 min between resets
+```
+
+**If Unwanted**:
+```yaml
+# Disable signal-aware trailing
+signal_aware_trailing:
+  enabled: false
+```
+
+**Or Tighten Reset Criteria**:
+```yaml
+signal_aware_trailing:
+  min_score_for_reset: 35      # Higher score required (was 20)
+  cooldown_minutes: 60         # Longer cooldown (was 30)
+```
+
+---
+
+### Issue #10: JSON "Permission Denied" Error
+
+**Symptoms**:
+```
+ERROR - [Errno 13] Permission denied: 'data/paper_trading_v3.json'
+```
+
+**Cause**: File lock held by another process
+
+**Solution**:
+```bash
+# Kill zombies holding locks
+python daemon_watchdog.py --kill-zombies
+
+# Remove stale lock files
+rm data/*.lock
+
+# Restart
+python daemon_watchdog.py --restart-all
+```
+
+**Prevention**:
+- Always use `daemon_watchdog.py --stop-all` before manual restarts
+- Don't kill processes with Task Manager (use watchdog)
+
+---
+
+### Issue #11: Decision Log Too Large
+
+**Symptoms**:
+- `data/v3_decisions.jsonl` is > 50 MB
+- Git pushes are slow
+- Disk space warning
+
+**Cause**: JSONL grows ~5-10 MB/month with append-only pattern
+
+**Solution**:
+
+**Archive Old Decisions**:
+```bash
+# Create archive directory
+mkdir -p archive/decisions
+
+# Archive decisions older than 1 month
+# (Manual - need to parse timestamps)
+mv data/v3_decisions.jsonl archive/decisions/v3_decisions_$(date +%Y%m).jsonl
+
+# Or compress
+gzip data/v3_decisions.jsonl
+mv data/v3_decisions.jsonl.gz archive/decisions/
+```
+
+**Automated Rotation** (if needed):
+```bash
+# Add to crontab (monthly)
+0 0 1 * * cd ~/tradebot && mv data/v3_decisions.jsonl archive/decisions/v3_$(date +%Y%m).jsonl
+```
+
+---
+
+### Issue #12: Telegram Notifications Delayed
+
+**Symptoms**:
+- Entry notification arrives 5+ minutes late
+- `/status` doesn't show position immediately after "ENTRY" notification
+
+**Cause**: Notification sent before `save_state()` completed, then scan crashed
+
+**Diagnostic**:
+```bash
+# Check logs for crashes after ENTER
+grep -A 5 '"type":"ENTER"' logs/paper_trader_v3.log | grep ERROR
+```
+
+**Solution**:
+- **Already fixed** (Jan 19): `save_state()` called BEFORE notification
+- If still happening, restart daemons:
+```bash
+python daemon_watchdog.py --restart-all
+```
+
+---
+
+### Issue #13: Symbol Validation Failed
+
+**Symptoms**:
+```
+❌ COMI.CA: FAILED - Only 28 bars (need 50)
+⚠️ SHIB-USD: WARNING - Very low price ($0.000012)
+```
+
+**Cause**: Symbol delisted, low liquidity, or data quality issues
+
+**Solution**:
+
+**Remove Failed Symbol**:
+```bash
+# Automatically remove failed symbols
+python scripts/weekly_symbol_validator.py --update-watchlist
+
+# Or manually edit
+nano data/validated_watchlist.json
+# Remove symbol from appropriate list
+```
+
+**Re-validate After Removal**:
+```bash
+python scripts/weekly_symbol_validator.py --summary
+```
+
+---
+
+### Issue #14: "KeyError: 'entry_price'" Crash
+
+**Symptoms**:
+```
+ERROR - KeyError: 'entry_price'
+Traceback: File "paper_trader_v3.py", line 2450, in _enter_position
+```
+
+**Cause**: Signal dict missing required fields
+
+**Diagnostic**:
+```bash
+# Check recent signals
+cat data/v3_signals.json | python -m json.tool | grep -A 10 "entry_price"
+```
+
+**Solution**:
+- **Already fixed** (Jan 19): REDDIT now uses `sig.copy()` to preserve all fields
+- If still happening:
+```bash
+# Restart with fresh signal generation
+python daemon_watchdog.py --restart paper_trader_v3
+```
+
+---
+
+### Issue #15: Config Changes Not Applied
+
+**Symptoms**:
+- Changed `config.yaml` value
+- Bot still uses old value
+
+**Cause**: Config loaded at startup only (no hot-reload for most values)
+
+**Solution**:
+```bash
+# Restart daemons to reload config
+python daemon_watchdog.py --restart-all
+
+# Verify config loaded
+grep "Config loaded" logs/paper_trader_v3.log | tail -1
+```
+
+**Exception**: ConfigWatcher supports hot-reload for some values
+```python
+# Check if hot-reload is enabled
+from src.utils.automation import ConfigWatcher
+watcher = ConfigWatcher()
+print(f"Hot-reload enabled: {watcher.is_watching()}")
+```
+
+---
+
+### Issue #16: Tests Failing After Code Change
+
+**Symptoms**:
+```
+FAILED tests/test_reddit_strategy.py::test_orb_breakout - AssertionError
+```
+
+**Diagnostic**:
+```bash
+# Run failed test with verbose
+pytest tests/test_reddit_strategy.py::test_orb_breakout -vvs
+
+# Show locals on failure
+pytest tests/test_reddit_strategy.py::test_orb_breakout --showlocals
+```
+
+**Common Causes**:
+
+**Changed Default Value**:
+- Test expects old default
+- **Solution**: Update test to use new default
+
+**Changed Return Type**:
+- Test expects dict, now returns object
+- **Solution**: Update test assertions
+
+**Changed Logic**:
+- Test is now invalid
+- **Solution**: Update test logic or fix code
+
+**Run All Tests**:
+```bash
+# After fix, run all tests
+pytest
+
+# Expected: 3560 passed in ~2-5 minutes
+```
+
+---
+
+### Issue #17: Equity Mismatch Between Portfolios
+
+**Symptoms**:
+- HYBRID equity differs from expected
+- Delegation to SMART/CARVER not working
+
+**Diagnostic**:
+```bash
+# Check HYBRID positions
+cat data/paper_trading_v3.json | python -c "
+import json, sys
+state = json.load(sys.stdin)
+hybrid = state['hybrid']['positions']
+for p in hybrid:
+    print(f\"{p['symbol']:10} {p['direction']:5} {p['shares']}  delegated_to: ???\")
+"
+```
+
+**Solution**:
+- HYBRID doesn't store "delegated_to" flag in position
+- HYBRID uses SMART for crypto, CARVER for stocks
+- Check if crypto position uses SMART logic:
+  - Partial exit (A1) at +1.5%?
+  - Time-based exit (A4) at 48h?
+
+**Verify Delegation**:
+```bash
+# Compare HYBRID crypto results with SMART
+grep '"portfolio":"hybrid".*crypto' data/v3_decisions.jsonl | wc -l
+grep '"portfolio":"smart".*crypto' data/v3_decisions.jsonl | wc -l
+
+# Counts should be similar (HYBRID delegates to SMART for crypto)
+```
+
+---
+
+### Issue #18: ORB Not Generating Signals
+
+**Symptoms**:
+- Time is 10:00 AM (within 2h window)
+- Stock showing signals
+- But no ORB signals for REDDIT
+
+**Diagnostic**:
+```bash
+# Check recent REDDIT signals
+grep '"portfolio":"reddit"' data/v3_decisions.jsonl | tail -10
+
+# Look for "ORB" vs "SMA+MACD"
+```
+
+**Causes**:
+
+**Outside ORB Window**:
+- ORB only active first 2 hours (09:30-11:30 ET)
+- After 11:30, REDDIT uses SMA10+MACD only
+
+**No Breakout**:
+- Price must break Opening Range high/low
+- If price inside range, no ORB signal
+
+**Volume Too Low**:
+- Requires volume > 1.3x average
+- Check: `grep "volume_confirmed" logs/paper_trader_v3.log`
+
+**Crypto Symbol**:
+- ORB disabled for crypto (no "market open")
+- Crypto uses SMA10+MACD + Market Structure only
+
+---
+
+### Issue #19: Backtest Results Don't Match Production
+
+**Symptoms**:
+- Backtest shows +$2,000 P&L
+- Live trading shows -$500 P&L
+- Same portfolio, same symbols
+
+**Causes**:
+1. **Forward-looking bias** in backtest
+2. **Data quality** differences (backtest vs live)
+3. **Timing differences** (scan interval, fill delays)
+4. **Slippage model** too optimistic
+
+**Diagnostic**:
+
+**Check Backtest Configuration**:
+```python
+# Was backtest using realistic fees?
+# backtests/backtest_production_v2.py
+COMMISSION_PCT = 0.0014  # Should match config.yaml
+SLIPPAGE_PCT = 0.0002    # Should match config.yaml
+```
+
+**Compare Decision Logs**:
+```bash
+# Backtest decisions
+cat backtests/output/decisions_backtest.jsonl | grep '"type":"ENTER"' | wc -l
+
+# Live decisions
+cat data/v3_decisions.jsonl | grep '"type":"ENTER"' | wc -l
+
+# If backtest has 2x more entries → Overfitting or forward-looking bias
+```
+
+**Solution**:
+- Run walk-forward validation: `python validation/walk_forward_validate.py --all`
+- Check for overfitting (in-sample vs out-of-sample)
+- Adjust expectations (backtests are optimistic)
+
+---
+
+### Issue #20: Circuit Breaker Won't Reset
+
+**Symptoms**:
+- Daily loss triggered yesterday
+- New day started but still halted
+
+**Diagnostic**:
+```bash
+# Check circuit breaker state
+cat data/paper_trading_v3.json | python -c "
+import json, sys
+state = json.load(sys.stdin)
+cb = state['circuit_breakers']
+for key, val in cb.items():
+    print(f'{key}: {val}')
+"
+```
+
+**Causes**:
+
+**Timestamp Not Updated**:
+- Circuit breaker uses timestamps to check "next day"
+- If system clock wrong, reset won't trigger
+
+**Manual Reset**:
+```python
+# Reset circuit breaker manually
+import json
+from pathlib import Path
+
+state_file = Path('data/paper_trading_v3.json')
+state = json.loads(state_file.read_text())
+
+# Reset all breakers
+state['circuit_breakers'] = {
+    'daily_loss': False,
+    'weekly_loss': False,
+    'max_drawdown': False,
+    'vix_halt': False,
+    'portfolio_heat': False
+}
+
+state_file.write_text(json.dumps(state, indent=2))
+```
+
+**Verify Reset**:
+```bash
+python paper_trader_v3.py --status
+# Should show: Circuit Breakers: ✅ All OK
+```
+
+---
+
+## Error Message Reference
+
+### Common ERROR Messages
+
+| Error Message | Meaning | Solution |
+|---------------|---------|----------|
+| `No connection could be made (10061)` | IBKR not running | Start IB Gateway |
+| `JSON decode error: Expecting property name` | Corrupted JSON | Restore from backup |
+| `Permission denied` | File lock held | Kill zombies |
+| `Insufficient bars (got 20, need 50)` | Not enough data | Check symbol validity |
+| `Max positions (5/5)` | Portfolio full | Wait for exit or close manually |
+| `Correlation with X (0.85 > 0.70)` | B1 filter triggered | Wait for position to close |
+| `Cooling period active until HH:MM` | B2 filter after 3 losses | Wait or disable cooling |
+| `Daily loss limit (-2.0%)` | Circuit breaker | Wait until next day |
+| `VIX halt threshold (35.2 > 35)` | Market panic | Wait for VIX to drop |
+
+### Common WARNING Messages
+
+| Warning Message | Meaning | Action |
+|-----------------|---------|--------|
+| `IBKR failed for X, falling back to Yahoo` | IBKR unavailable | Normal - Yahoo used |
+| `Bad tick detected: price $X` | Outlier removed | Normal - data cleaning |
+| `Rate limit: wait 2.0s` | Too many Telegram commands | Wait 2 seconds |
+| `Timeout acquiring lock` | File I/O contention | Retry in 10s |
+| `Heartbeat age 305s (>300s)` | Daemon might be dead | Check daemon status |
+| `Symbol X not in validated watchlist` | Symbol not validated | Run validator |
+
+---
+
+## Recovery Procedures
+
+### Full System Recovery (After Crash/Battery Loss)
+
+```bash
+# Step 1: Kill all zombie processes
+python daemon_watchdog.py --kill-zombies
+
+# Step 2: Check state file integrity
+cat data/paper_trading_v3.json | python -m json.tool
+# If error, restore from backup
+
+# Step 3: Remove stale lock files
+rm data/*.lock
+
+# Step 4: Check heartbeat files
+ls -la data/heartbeat*.json
+# If timestamps > 5 min old, safe to restart
+
+# Step 5: Restart all daemons
+python daemon_watchdog.py --restart-all
+
+# Step 6: Verify health
+python daemon_watchdog.py --health-check
+
+# Step 7: Monitor for 10 minutes
+tail -f logs/paper_trader_v3.log
+```
+
+### State Corruption Recovery
+
+```bash
+# Step 1: Stop all daemons
+python daemon_watchdog.py --stop-all
+
+# Step 2: Backup current state (even if corrupted)
+cp data/paper_trading_v3.json data/corrupted_$(date +%Y%m%d_%H%M%S).json
+
+# Step 3: Try to restore from .bak
+cp data/paper_trading_v3.json.bak data/paper_trading_v3.json
+
+# Step 4: If no .bak, restore from automated backup
+ls -la backups/
+cp backups/v3_LATEST.json data/paper_trading_v3.json
+
+# Step 5: If no backups, reset
+python paper_trader_v3.py --reset
+
+# Step 6: Restart
+python daemon_watchdog.py --restart-all
+```
+
+---
+
+## Diagnostic Commands Reference
+
+### Quick Health Check
+
+```bash
+# One-liner full health check
+python daemon_watchdog.py --health-check
+
+# Checks:
+# - Daemon status (running/dead)
+# - Heartbeat age (<5 min)
+# - Disk space (>1 GB free)
+# - Memory usage (<80%)
+# - Log file errors (last 100 lines)
+```
+
+### State Inspection
+
+```bash
+# View equity for all portfolios
+cat data/paper_trading_v3.json | python -c "
+import json, sys
+state = json.load(sys.stdin)
+for p in ['aggressive','conservative','hybrid','smart','carver','reddit']:
+    print(f'{p:12} ${state[p][\"equity\"]:,.2f}')
+"
+
+# Count open positions
+cat data/paper_trading_v3.json | python -c "
+import json, sys
+state = json.load(sys.stdin)
+for p in ['aggressive','conservative','hybrid','smart','carver','reddit']:
+    print(f'{p:12} {len(state[p][\"positions\"])} positions')
+"
+```
+
+### Recent Activity
+
+```bash
+# Last 10 trades (any portfolio)
+grep '"type":"EXIT"' data/v3_decisions.jsonl | tail -10 | python -m json.tool
+
+# Last 10 entries
+grep '"type":"ENTER"' data/v3_decisions.jsonl | tail -10 | python -m json.tool
+
+# Skip reasons today
+grep '"type":"SKIP"' data/v3_decisions.jsonl | grep "$(date +%Y-%m-%d)" | grep -o '"reason":"[^"]*"' | sort | uniq -c
+```
+
+---
+
+## Performance Debugging
+
+### Slow Scan Cycles
+
+**Symptoms**:
+```
+INFO - ========== SCAN CYCLE END (45.2s) ==========
+WARNING - Scan took longer than interval (45s > 30s expected)
+```
+
+**Diagnostic**:
+```bash
+# Profile performance
+python scripts/profile_performance.py
+
+# Shows breakdown:
+# - UnifiedScorer: 15.2s (34%)
+# - HybridFetcher: 25.8s (57%)
+# - File I/O: 4.2s (9%)
+```
+
+**Solutions**:
+
+**If HybridFetcher Slow**:
+- Enable caching: `market_data_cache.enabled: true`
+- Reduce symbols scanned
+- Use Yahoo only (faster than IBKR)
+
+**If UnifiedScorer Slow**:
+- Too many indicators enabled
+- Reduce indicator calculations (profile shows which)
+
+**If File I/O Slow**:
+- Decision log too large → Archive
+- Too many backups → Clean old backups
+
+---
+
+## Related Documentation
+
+- `docs/STATE_MANAGEMENT.md` - State file recovery
+- `docs/TESTING_GUIDE.md` - Test debugging
+- `docs/DEPLOYMENT.md` - Production issues
+- `CLAUDE.md` - Quick diagnostics commands

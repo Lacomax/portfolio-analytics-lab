@@ -1,20 +1,23 @@
-# Trading Bot v3.0.0
+# Trading Bot v3.9.0
 
-Paper trading bot with 5-portfolio comparison system and IBKR + Yahoo hybrid data.
+Paper trading bot with **6-portfolio HEXA comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Tests: 3560](https://img.shields.io/badge/tests-3560%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
 
 ---
 
 ## Features
 
-- **V3 Multi-Portfolio System** - 5 portfolios with different strategies (AGG/CON/HYBRID/SMART/CARVER)
-- **HybridFetcher** - IBKR real-time primary + Yahoo fallback
-- **7 Strategy Ensemble** (SuperTrend, MACD Triple, Ichimoku, ADX, RSI-Bollinger, Linda Raschke, Gap)
-- **Telegram Bot** for mobile monitoring (/status, /positions, /signals, /regime)
-- **Risk Management** - Correlation filter, trailing stops, circuit breakers, regime detection
+- **V3 HEXA Portfolio System** - 6 portfolios with different strategies (AGG/CON/HYBRID/SMART/CARVER/REDDIT)
+- **REDDIT Portfolio** - r/Daytrading techniques (ORB + SMA10+MACD + Market Structure)
+- **HybridFetcher** - IBKR real-time primary + Yahoo fallback with exponential backoff
+- **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
+- **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
+- **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **58 Validated Symbols** - US, European, Asian stocks + Crypto
+- **3,560 Tests** - 100% pass rate, comprehensive coverage
 
 ---
 
@@ -39,7 +42,7 @@ cp .env.example .env
 ### 3. Start V3 Paper Trading
 
 ```bash
-# Start V3 paper trader (5 portfolios, 5min intervals)
+# Start V3 paper trader (6 portfolios: AGG/CON/HYB/SMT/CVR/RDT, 5min intervals)
 python paper_trader_v3.py
 
 # Or with custom settings
@@ -69,17 +72,18 @@ python daemon_watchdog.py --restart-all
 
 ---
 
-## V3 Five Portfolio System
+## V3 HEXA Portfolio System
 
-V3 runs **five portfolios simultaneously** to compare different trading strategies:
+V3 runs **six portfolios simultaneously** to compare different trading strategies:
 
 | Portfolio | Entry Criteria | Key Features |
 |-----------|----------------|--------------|
 | **AGGRESSIVE** | EXCELLENT signals, score > 35 | Correlation filter only |
-| **CONSERVATIVE** | EXCELLENT/GOOD, score > 40 | + Regime + Calendar + Sector limits |
+| **CONSERVATIVE** | EXCELLENT/GOOD, score > 40 | + Regime + Calendar + Sector limits + No Quantum |
 | **HYBRID** | EXCELLENT/GOOD, score >= 40 | CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD, score > 40 | All CON + partial exits + momentum |
-| **CARVER** | EXCELLENT/GOOD, score > 40 | ATR volatility targeting + Half-Kelly |
+| **SMART** | EXCELLENT/GOOD, score > 40 | All CON + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD, score > 40 | ATR volatility targeting + Half-Kelly + Regime transitions |
+| **REDDIT** | EXCELLENT/GOOD/FAIR, score > 30 | r/Daytrading: ORB + SMA10+MACD + Market Structure |
 
 All portfolios:
 - Start with $10,000 capital
