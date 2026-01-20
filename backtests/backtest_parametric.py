@@ -9,7 +9,8 @@ Usage:
     python backtests/backtest_parametric.py --test B  # Trailing stop test
     python backtests/backtest_parametric.py --test C  # Symbol filter test
     python backtests/backtest_parametric.py --test D  # Region test
-    python backtests/backtest_parametric.py --test E  # Signal-aware trailing stop test
+    python backtests/backtest_parametric.py --test E  # Signal-aware trailing V1 test
+    python backtests/backtest_parametric.py --test F  # Signal-aware trailing V2 test
     python backtests/backtest_parametric.py --all     # All tests
 """
 
@@ -42,6 +43,22 @@ MAX_POSITION_PCT = 0.20
 BREAKEVEN_PCT = 0.75
 COMMISSION_CRYPTO = 0.0014
 COMMISSION_STOCK = 0.001
+
+# SMART A1-A5 constants
+SMART_PARTIAL_EXIT_PCT = 2.5     # A1: Take 50% profit at +2.5%
+SMART_MOMENTUM_BARS = 2          # A2: Require 2 confirming bars
+SMART_VOLUME_MULTIPLIER = 1.3   # A3: Volume > 1.3x average
+SMART_MAX_HOLD_BARS = 12        # A4: Max bars before time exit (~48h at 4h)
+SMART_SCORE_EXCELLENT = 80       # A5: 100% size if score >= 80
+SMART_SCORE_GOOD = 60            # A5: 75% size if score >= 60
+
+# CARVER constants
+CARVER_ATR_RISK_PCT = 1.0        # Risk 1% per trade
+CARVER_ATR_MULTIPLIER = 1.5      # Tighter stops (1.5x ATR vs 2.0x)
+CARVER_MAX_POSITION_PCT = 0.15   # Max 15% per position (lower than 20%)
+
+# Excluded symbols (quantum + poor performers)
+EXCLUDED_SYMBOLS = {'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT', 'DOGE-USD', 'GALA-USD', 'ETC-USD'}
 
 # Symbol lists by category
 CRYPTO_SYMBOLS = [
@@ -84,28 +101,40 @@ class TestConfig:
     atr_trail_crypto: float = 2.0
     atr_trail_leveraged: float = 2.5
     months: int = 3
-    # Signal-aware trailing stop settings
+    # Signal-aware trailing stop V1 settings (reset if signal supports position)
     signal_aware_trailing: bool = False
     signal_aware_max_resets: int = 2
     signal_aware_cooldown_bars: int = 6  # ~30 min at 5m interval, ~6 bars at 4h
     signal_aware_min_score: int = 20
+    # Signal-aware trailing stop V2 settings (hold if NO opposing signal)
+    signal_aware_v2: bool = False
+    signal_aware_v2_max_holds: int = 3
+    signal_aware_v2_min_opposing_score: int = 25
 
 
-# Test A: Score threshold comparison for AGG
+# Test A: Score threshold comparison for ALL portfolios (not just AGG)
 TEST_A_BASELINE = TestConfig(
-    name="A1_AGG_Score35",
-    description="AGG with score >= 35 (baseline)",
+    name="A1_AllScore35",
+    description="ALL portfolios with score >= 35 (more trades)",
     symbols=CRYPTO_SYMBOLS,
     interval='4h',
-    agg_min_score=35
+    agg_min_score=35,
+    con_min_score=35,
+    hybrid_min_score=35,
+    smart_min_score=35,
+    carver_min_score=35
 )
 
 TEST_A_VARIANT = TestConfig(
-    name="A2_AGG_Score40",
-    description="AGG with score >= 40 (stricter)",
+    name="A2_AllScore40",
+    description="ALL portfolios with score >= 40 (stricter, fewer trades)",
     symbols=CRYPTO_SYMBOLS,
     interval='4h',
-    agg_min_score=40
+    agg_min_score=40,
+    con_min_score=40,
+    hybrid_min_score=40,
+    smart_min_score=40,
+    carver_min_score=40
 )
 
 # Test B: Trailing stop multiplier comparison
@@ -191,6 +220,27 @@ TEST_E_WITH_SIGNAL_AWARE = TestConfig(
     months=3
 )
 
+# Test F: Signal-aware V2 (hold if NO opposing signal)
+TEST_F_WITHOUT_SIGNAL_AWARE_V2 = TestConfig(
+    name="F1_NoSignalAwareV2",
+    description="Standard trailing stops (baseline for V2)",
+    symbols=CRYPTO_SYMBOLS,
+    interval='4h',
+    signal_aware_v2=False,
+    months=3
+)
+
+TEST_F_WITH_SIGNAL_AWARE_V2 = TestConfig(
+    name="F2_WithSignalAwareV2",
+    description="Signal-aware V2: hold unless OPPOSING signal exists",
+    symbols=CRYPTO_SYMBOLS,
+    interval='4h',
+    signal_aware_v2=True,
+    signal_aware_v2_max_holds=3,
+    signal_aware_v2_min_opposing_score=25,
+    months=3
+)
+
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
@@ -212,9 +262,15 @@ class Position:
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
-    # Signal-aware trailing stop fields
-    trailing_resets: int = 0
-    last_reset_bar: int = -999  # Bar index of last reset (for cooldown)
+    # Signal-aware trailing stop fields (V1 and V2)
+    trailing_resets: int = 0      # V1: count of resets
+    trailing_holds: int = 0       # V2: count of holds (no exit because no opposing signal)
+    last_reset_bar: int = -999    # Bar index of last reset/hold (for cooldown)
+    # SMART A1-A5 fields
+    partial_exit_done: bool = False  # A1: Track if 50% taken
+    original_shares: float = 0.0     # Track original size for partial exits
+    entry_bar: int = 0               # A4: Track entry bar for time-based exit
+    entry_volume_ratio: float = 1.0  # A3: Volume at entry vs average
 
 
 @dataclass
@@ -358,14 +414,16 @@ class ParametricBacktester:
         except Exception:
             return None
 
-    def _can_enter(self, portfolio: Portfolio, signal: Dict) -> bool:
-        if signal['symbol'] in portfolio.positions:
+    def _can_enter(self, portfolio: Portfolio, signal: Dict, df: Optional[pd.DataFrame] = None) -> bool:
+        symbol = signal['symbol']
+
+        if symbol in portfolio.positions:
             return False
         if len(portfolio.positions) >= MAX_POSITIONS:
             return False
 
         crypto_count = sum(1 for s in portfolio.positions if '-USD' in s)
-        if '-USD' in signal['symbol'] and crypto_count >= MAX_CRYPTO:
+        if '-USD' in symbol and crypto_count >= MAX_CRYPTO:
             return False
 
         thresholds = self.entry_thresholds[portfolio.name]
@@ -374,21 +432,105 @@ class ParametricBacktester:
         if abs(signal['score']) < thresholds['min_score']:
             return False
 
+        # Portfolio-specific entry filters
+        if portfolio.name == 'AGGRESSIVE':
+            # AGGRESSIVE: Exclude quantum/poor performers (2026-01-18)
+            if symbol in EXCLUDED_SYMBOLS:
+                return False
+
+        elif portfolio.name == 'CONSERVATIVE':
+            # CONSERVATIVE: Exclude quantum/poor performers
+            if symbol in EXCLUDED_SYMBOLS:
+                return False
+
+        elif portfolio.name == 'SMART':
+            # SMART: Exclude + A3 volume filter
+            if symbol in EXCLUDED_SYMBOLS:
+                return False
+            # A3: Volume filter (needs DataFrame)
+            if df is not None and len(df) > 21:
+                avg_vol = df['Volume'].iloc[-21:].mean()
+                current_vol = df['Volume'].iloc[-1]
+                if avg_vol > 0 and current_vol < avg_vol * SMART_VOLUME_MULTIPLIER:
+                    return False  # Insufficient volume
+
+        elif portfolio.name == 'CARVER':
+            # CARVER: Exclude quantum/poor performers
+            if symbol in EXCLUDED_SYMBOLS:
+                return False
+
+        elif portfolio.name == 'HYBRID':
+            # HYBRID: Exclude + different logic for stocks vs crypto
+            if symbol in EXCLUDED_SYMBOLS:
+                return False
+            is_crypto = '-USD' in symbol
+            if is_crypto:
+                # Use SMART logic for crypto (A3 volume filter)
+                if df is not None and len(df) > 21:
+                    avg_vol = df['Volume'].iloc[-21:].mean()
+                    current_vol = df['Volume'].iloc[-1]
+                    if avg_vol > 0 and current_vol < avg_vol * SMART_VOLUME_MULTIPLIER:
+                        return False
+            # For stocks, use CARVER logic (no extra filter needed here, sizing differs)
+
         return True
 
-    def _enter_position(self, portfolio: Portfolio, signal: Dict, timestamp: datetime) -> Optional[Position]:
+    def _enter_position(self, portfolio: Portfolio, signal: Dict, timestamp: datetime,
+                        bar_idx: int = 0, df: Optional[pd.DataFrame] = None) -> Optional[Position]:
         equity = portfolio.cash + sum(p.shares * p.entry_price for p in portfolio.positions.values())
-        position_value = min(equity * MAX_POSITION_PCT, portfolio.cash)
+        symbol = signal['symbol']
+        is_crypto = self._is_crypto(symbol)
 
-        commission = position_value * (COMMISSION_CRYPTO if self._is_crypto(signal['symbol']) else COMMISSION_STOCK)
+        # Portfolio-specific position sizing
+        if portfolio.name == 'CARVER':
+            # CARVER: ATR-based volatility targeting (max 15%)
+            max_pct = CARVER_MAX_POSITION_PCT
+            position_value = min(equity * max_pct, portfolio.cash)
+        elif portfolio.name == 'HYBRID' and not is_crypto:
+            # HYBRID for stocks: Use CARVER sizing
+            max_pct = CARVER_MAX_POSITION_PCT
+            position_value = min(equity * max_pct, portfolio.cash)
+        elif portfolio.name == 'SMART':
+            # SMART A5: Dynamic sizing based on score
+            score = abs(signal['score'])
+            if score >= SMART_SCORE_EXCELLENT:
+                size_mult = 1.0  # 100%
+            elif score >= SMART_SCORE_GOOD:
+                size_mult = 0.75  # 75%
+            else:
+                size_mult = 0.50  # 50%
+            position_value = min(equity * MAX_POSITION_PCT * size_mult, portfolio.cash)
+        elif portfolio.name == 'HYBRID' and is_crypto:
+            # HYBRID for crypto: Use SMART sizing
+            score = abs(signal['score'])
+            if score >= SMART_SCORE_EXCELLENT:
+                size_mult = 1.0
+            elif score >= SMART_SCORE_GOOD:
+                size_mult = 0.75
+            else:
+                size_mult = 0.50
+            position_value = min(equity * MAX_POSITION_PCT * size_mult, portfolio.cash)
+        else:
+            # AGGRESSIVE/CONSERVATIVE: Standard sizing
+            position_value = min(equity * MAX_POSITION_PCT, portfolio.cash)
+
+        commission = position_value * (COMMISSION_CRYPTO if is_crypto else COMMISSION_STOCK)
         available = position_value - commission
         if available <= 0:
             return None
 
         shares = available / signal['price']
 
+        # Calculate volume ratio for A3 tracking
+        volume_ratio = 1.0
+        if df is not None and len(df) > 21:
+            avg_vol = df['Volume'].iloc[-21:].mean()
+            current_vol = df['Volume'].iloc[-1]
+            if avg_vol > 0:
+                volume_ratio = current_vol / avg_vol
+
         position = Position(
-            symbol=signal['symbol'],
+            symbol=symbol,
             direction=signal['direction'],
             entry_price=signal['price'],
             shares=shares,
@@ -400,15 +542,19 @@ class ParametricBacktester:
             highest_price=signal['price'],
             lowest_price=signal['price'],
             signal_quality=signal['quality'],
-            signal_score=signal['score']
+            signal_score=signal['score'],
+            original_shares=shares,  # Track for partial exits
+            entry_bar=bar_idx,       # Track for time-based exit
+            entry_volume_ratio=volume_ratio
         )
 
         portfolio.cash -= (shares * signal['price'] + commission)
         portfolio.total_commissions += commission
-        portfolio.positions[signal['symbol']] = position
+        portfolio.positions[symbol] = position
         return position
 
-    def _update_position(self, position: Position, price: float) -> Tuple[Optional[str], Optional[float]]:
+    def _update_position(self, position: Position, price: float,
+                         portfolio_name: str = '', bar_idx: int = 0) -> Tuple[Optional[str], Optional[float]]:
         if price > position.highest_price:
             position.highest_price = price
         if price < position.lowest_price:
@@ -418,6 +564,14 @@ class ParametricBacktester:
             pnl_pct = ((price - position.entry_price) / position.entry_price) * 100
         else:
             pnl_pct = ((position.entry_price - price) / position.entry_price) * 100
+
+        # SMART/HYBRID A4: Time-based exit (max hold bars)
+        if portfolio_name in ['SMART', 'HYBRID']:
+            bars_held = bar_idx - position.entry_bar
+            if bars_held >= SMART_MAX_HOLD_BARS:
+                # Only exit if profitable or at loss
+                if pnl_pct > 1.0 or pnl_pct < -1.0:  # Exit after max bars if meaningful P&L
+                    return ('TIME_EXIT', price)
 
         # Breakeven
         if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
@@ -467,6 +621,12 @@ class ParametricBacktester:
             return ('TARGET', position.target)
         if position.direction == 'short' and price <= position.target:
             return ('TARGET', position.target)
+
+        # SMART/HYBRID A1: Partial exit at threshold
+        if portfolio_name in ['SMART', 'HYBRID'] and not position.partial_exit_done:
+            if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
+                position.partial_exit_done = True
+                return ('PARTIAL_EXIT', price)
 
         return (None, None)
 
@@ -535,6 +695,73 @@ class ParametricBacktester:
         position.trailing_resets += 1
         position.last_reset_bar = bar_idx
 
+    def _should_hold_trailing_stop_v2(
+        self,
+        position: Position,
+        symbol: str,
+        df: pd.DataFrame,
+        bar_idx: int
+    ) -> Tuple[bool, Optional[float]]:
+        """
+        Signal-Aware Trailing V2: Hold if NO opposing signal.
+
+        Inverse logic from V1: Instead of resetting when signal supports,
+        we HOLD (don't exit) unless there's a clear opposing signal.
+
+        Returns:
+            (should_hold, opposing_score): True if should NOT exit, plus the opposing score if any
+        """
+        if not self.config.signal_aware_v2:
+            return False, None
+
+        # Check max holds
+        if position.trailing_holds >= self.config.signal_aware_v2_max_holds:
+            return False, None
+
+        # Check cooldown (bars since last hold)
+        bars_since_hold = bar_idx - position.last_reset_bar
+        if bars_since_hold < self.config.signal_aware_cooldown_bars:
+            return False, None
+
+        # Re-evaluate signal at current bar
+        try:
+            signal = self._generate_signal(symbol, df.iloc[:bar_idx+1])
+            if signal is None:
+                # No signal = no opposing signal = HOLD
+                return True, None
+
+            new_score = signal['score']
+            new_direction = signal['direction']
+
+            # Check for OPPOSING signal (not just neutral)
+            # For LONG position: opposing = SHORT with score < -min_opposing_score
+            # For SHORT position: opposing = LONG with score > +min_opposing_score
+            min_opp = self.config.signal_aware_v2_min_opposing_score
+
+            if position.direction == 'long':
+                if new_score <= -min_opp:  # Strong short signal = opposing
+                    return False, new_score  # Exit - clear opposing signal
+                else:
+                    return True, new_score  # Hold - no clear opposing
+            else:  # short position
+                if new_score >= min_opp:  # Strong long signal = opposing
+                    return False, new_score  # Exit - clear opposing signal
+                else:
+                    return True, new_score  # Hold - no clear opposing
+
+        except Exception:
+            # On error, default to exiting (safer)
+            return False, None
+
+    def _hold_trailing_stop_v2(
+        self,
+        position: Position,
+        bar_idx: int
+    ) -> None:
+        """Record that we held instead of exiting (V2)."""
+        position.trailing_holds += 1
+        position.last_reset_bar = bar_idx
+
     def _exit_position(self, portfolio: Portfolio, symbol: str, exit_price: float,
                        exit_reason: str, timestamp: datetime) -> Optional[Trade]:
         if symbol not in portfolio.positions:
@@ -577,6 +804,62 @@ class ParametricBacktester:
         del portfolio.positions[symbol]
         return trade
 
+    def _partial_exit(self, portfolio: Portfolio, symbol: str, exit_price: float,
+                      timestamp: datetime) -> None:
+        """A1: Take 50% profit on partial exit."""
+        if symbol not in portfolio.positions:
+            return
+
+        position = portfolio.positions[symbol]
+
+        # Calculate 50% of position
+        exit_shares = position.shares / 2
+        remaining_shares = position.shares - exit_shares
+
+        # Calculate P&L for partial exit
+        exit_commission = (exit_shares * exit_price) * (
+            COMMISSION_CRYPTO if self._is_crypto(symbol) else COMMISSION_STOCK
+        )
+
+        if position.direction == 'long':
+            gross_pnl = (exit_price - position.entry_price) * exit_shares
+            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100
+        else:
+            gross_pnl = (position.entry_price - exit_price) * exit_shares
+            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100
+
+        # Proportional entry commission
+        entry_comm_portion = position.entry_commission / 2
+        net_pnl = gross_pnl - entry_comm_portion - exit_commission
+
+        # Record partial trade
+        trade = Trade(
+            symbol=symbol,
+            direction=position.direction,
+            entry_price=position.entry_price,
+            exit_price=exit_price,
+            shares=exit_shares,
+            entry_time=position.entry_time,
+            exit_time=timestamp,
+            pnl=net_pnl,
+            pnl_pct=pnl_pct,
+            exit_reason='PARTIAL_EXIT'
+        )
+        portfolio.trades.append(trade)
+
+        # Update position
+        position.shares = remaining_shares
+        position.entry_commission = entry_comm_portion  # Half the original commission
+
+        # Return cash from partial exit
+        if position.direction == 'long':
+            portfolio.cash += (exit_shares * exit_price) - exit_commission
+        else:
+            portion_gross_pnl = gross_pnl
+            portfolio.cash += (exit_shares * position.entry_price) + portion_gross_pnl - exit_commission
+
+        portfolio.total_commissions += exit_commission
+
     def run(self) -> Dict:
         """Run backtest."""
         if not self.load_data():
@@ -605,16 +888,31 @@ class ParametricBacktester:
                         continue
                     price = self.current_prices[symbol]
                     position = portfolio.positions[symbol]
-                    exit_reason, exit_price = self._update_position(position, price)
+                    exit_reason, exit_price = self._update_position(
+                        position, price, portfolio.name, bar_idx
+                    )
                     if exit_reason:
-                        # Signal-aware trailing: Check if should reset instead of exit
+                        # PARTIAL_EXIT: Reduce shares by 50% instead of full exit
+                        if exit_reason == 'PARTIAL_EXIT':
+                            self._partial_exit(portfolio, symbol, exit_price, timestamp)
+                            continue
+
+                        # Signal-aware trailing V1: Check if should reset instead of exit
                         if exit_reason == 'TRAILING_STOP' and symbol in self.data:
+                            data_bar_idx = self.data[symbol].index.get_loc(timestamp) if timestamp in self.data[symbol].index else -1
+                            # V1: Reset if signal supports position
                             should_reset, new_score = self._should_reset_trailing_stop(
-                                position, symbol, self.data[symbol],
-                                self.data[symbol].index.get_loc(timestamp) if timestamp in self.data[symbol].index else -1
+                                position, symbol, self.data[symbol], data_bar_idx
                             )
                             if should_reset:
                                 self._reset_trailing_stop(position, bar_idx)
+                                continue  # Don't exit, continue to next position
+                            # V2: Hold if no opposing signal (only if V1 didn't apply)
+                            should_hold, opp_score = self._should_hold_trailing_stop_v2(
+                                position, symbol, self.data[symbol], data_bar_idx
+                            )
+                            if should_hold:
+                                self._hold_trailing_stop_v2(position, bar_idx)
                                 continue  # Don't exit, continue to next position
                         self._exit_position(portfolio, symbol, exit_price, exit_reason, timestamp)
 
@@ -626,8 +924,8 @@ class ParametricBacktester:
                     if idx < 50:
                         continue
                     signal = self._generate_signal(symbol, df.iloc[:idx+1])
-                    if signal and self._can_enter(portfolio, signal):
-                        self._enter_position(portfolio, signal, timestamp)
+                    if signal and self._can_enter(portfolio, signal, df.iloc[:idx+1]):
+                        self._enter_position(portfolio, signal, timestamp, bar_idx, df.iloc[:idx+1])
 
                 # Record equity
                 portfolio.equity_curve.append(portfolio.get_equity(self.current_prices))
@@ -764,7 +1062,7 @@ def compare_results(results_a: Dict, results_b: Dict) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description='Parametric Backtest Runner')
-    parser.add_argument('--test', type=str, choices=['A', 'B', 'C', 'D', 'E'], help='Run specific test')
+    parser.add_argument('--test', type=str, choices=['A', 'B', 'C', 'D', 'E', 'F'], help='Run specific test')
     parser.add_argument('--all', action='store_true', help='Run all tests')
     args = parser.parse_args()
 
@@ -858,6 +1156,27 @@ def main():
         print(f"{'='*70}")
 
         all_results.append(('E', results_e1, results_e2))
+
+    if args.test == 'F' or args.all:
+        print("\n" + "=" * 70)
+        print("TEST F: Signal-Aware Trailing V2 (Hold if NO opposing signal)")
+        print("=" * 70)
+        results_f1, results_f2 = run_test_pair(TEST_F_WITHOUT_SIGNAL_AWARE_V2, TEST_F_WITH_SIGNAL_AWARE_V2)
+        print(format_results(results_f1))
+        print(format_results(results_f2))
+        print(compare_results(results_f1, results_f2))
+
+        # Additional metrics for signal-aware V2
+        print(f"\n{'='*70}")
+        print("SIGNAL-AWARE TRAILING V2 ANALYSIS")
+        print(f"{'='*70}")
+        print("Note: V2 uses INVERSE logic from V1:")
+        print("  V1: Reset trailing if signal SUPPORTS position (destructive: -$4k)")
+        print("  V2: Hold position unless OPPOSING signal exists (more defensive)")
+        print("      Only exits when there's a confirmed reversal signal (score >= 25).")
+        print(f"{'='*70}")
+
+        all_results.append(('F', results_f1, results_f2))
 
     # Save results
     if all_results:

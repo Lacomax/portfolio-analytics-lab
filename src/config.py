@@ -186,12 +186,66 @@ class DataSourceConfig:
 @dataclass
 class IndicatorsConfig:
     """Technical indicator settings."""
+    # Standard periods
     atr_period: int = 14
     efficiency_ratio_period: int = 10
     rsi_period: int = 14
     sma_fast: int = 20
     sma_medium: int = 50
     sma_slow: int = 200
+    volume_avg_bars: int = 21
+    min_trend_bars: int = 50
+    # EMA periods for unified scorer
+    ema_fast: int = 9
+    ema_medium: int = 21
+    ema_trend: int = 50
+    # MACD settings
+    macd_fast: int = 12
+    macd_slow: int = 26
+    macd_signal: int = 9
+    # Bollinger Bands settings
+    bollinger_period: int = 20
+    bollinger_std: float = 2.0
+    # Rate of Change periods
+    roc_short: int = 5
+    roc_medium: int = 10
+    roc_long: int = 20
+    # OBV settings
+    obv_ema_period: int = 20
+    # KAMA settings
+    kama_fast: int = 2
+    kama_slow: int = 30
+    kama_slope_bars: int = 5
+    # ADX threshold
+    adx_trend_threshold: int = 30
+
+
+@dataclass
+class ScoringWeightsConfig:
+    """Score component weights (must sum to 1.0)."""
+    trend: float = 0.35
+    momentum: float = 0.30
+    volatility: float = 0.15
+    volume: float = 0.15
+    reversion: float = 0.05
+
+
+@dataclass
+class ScoringConfig:
+    """Signal scoring configuration."""
+    weights_trending: ScoringWeightsConfig = None
+    weights_ranging: ScoringWeightsConfig = None
+    quality_excellent: int = 60
+    quality_good: int = 40
+    quality_fair: int = 20
+
+    def __post_init__(self):
+        if self.weights_trending is None:
+            self.weights_trending = ScoringWeightsConfig()
+        if self.weights_ranging is None:
+            self.weights_ranging = ScoringWeightsConfig(
+                trend=0.25, momentum=0.25, volatility=0.15, volume=0.15, reversion=0.20
+            )
 
 
 @dataclass
@@ -365,11 +419,13 @@ class Config:
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy",  # Sector regime proxy mappings
             "indicators", "regime", "telegram", "daemon",  # Core sections
+            "scoring",  # Scoring weights for unified scorer
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
             "signal_aware_trailing",  # Signal-aware trailing stop config (V1 - disabled)
             "signal_aware_trailing_v2",  # Signal-aware trailing V2 (hold if no opposing signal)
             "excluded_symbols",  # Symbols excluded from trading (quantum, poor performers)
+            "multi_timeframe",  # Multi-timeframe confirmation settings
             # Advanced modules configuration
             "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",
@@ -613,12 +669,64 @@ class Config:
         """Technical indicator settings."""
         i = self._raw.get("indicators", {})
         return IndicatorsConfig(
+            # Standard periods
             atr_period=i.get("atr_period", 14),
             efficiency_ratio_period=i.get("efficiency_ratio_period", 10),
             rsi_period=i.get("rsi_period", 14),
             sma_fast=i.get("sma_fast", 20),
             sma_medium=i.get("sma_medium", 50),
-            sma_slow=i.get("sma_slow", 200)
+            sma_slow=i.get("sma_slow", 200),
+            volume_avg_bars=i.get("volume_avg_bars", 21),
+            min_trend_bars=i.get("min_trend_bars", 50),
+            # EMA periods for unified scorer
+            ema_fast=i.get("ema_fast", 9),
+            ema_medium=i.get("ema_medium", 21),
+            ema_trend=i.get("ema_trend", 50),
+            # MACD settings
+            macd_fast=i.get("macd_fast", 12),
+            macd_slow=i.get("macd_slow", 26),
+            macd_signal=i.get("macd_signal", 9),
+            # Bollinger Bands settings
+            bollinger_period=i.get("bollinger_period", 20),
+            bollinger_std=i.get("bollinger_std", 2.0),
+            # Rate of Change periods
+            roc_short=i.get("roc_short", 5),
+            roc_medium=i.get("roc_medium", 10),
+            roc_long=i.get("roc_long", 20),
+            # OBV settings
+            obv_ema_period=i.get("obv_ema_period", 20),
+            # KAMA settings
+            kama_fast=i.get("kama_fast", 2),
+            kama_slow=i.get("kama_slow", 30),
+            kama_slope_bars=i.get("kama_slope_bars", 5),
+            # ADX threshold
+            adx_trend_threshold=i.get("adx_trend_threshold", 30)
+        )
+
+    @property
+    def scoring(self) -> ScoringConfig:
+        """Signal scoring configuration."""
+        s = self._raw.get("scoring", {})
+        wt = s.get("weights_trending", {})
+        wr = s.get("weights_ranging", {})
+        return ScoringConfig(
+            weights_trending=ScoringWeightsConfig(
+                trend=wt.get("trend", 0.35),
+                momentum=wt.get("momentum", 0.30),
+                volatility=wt.get("volatility", 0.15),
+                volume=wt.get("volume", 0.15),
+                reversion=wt.get("reversion", 0.05)
+            ),
+            weights_ranging=ScoringWeightsConfig(
+                trend=wr.get("trend", 0.25),
+                momentum=wr.get("momentum", 0.25),
+                volatility=wr.get("volatility", 0.15),
+                volume=wr.get("volume", 0.15),
+                reversion=wr.get("reversion", 0.20)
+            ),
+            quality_excellent=s.get("quality_excellent", 60),
+            quality_good=s.get("quality_good", 40),
+            quality_fair=s.get("quality_fair", 20)
         )
 
     @property

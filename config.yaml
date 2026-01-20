@@ -323,6 +323,7 @@ commissions:
 # TECHNICAL INDICATORS SETTINGS
 # =============================================================================
 indicators:
+  # Standard periods (used by multiple modules)
   atr_period: 14                  # ATR calculation period (standard)
   efficiency_ratio_period: 10     # Perry Kaufman ER period
   rsi_period: 14                  # RSI calculation period
@@ -331,6 +332,66 @@ indicators:
   sma_slow: 200                   # Slow SMA for long-term trend
   volume_avg_bars: 21             # Bars for volume average calculation (A3 filter)
   min_trend_bars: 50              # Minimum bars for trend/transition analysis
+
+  # EMA periods for unified scorer
+  ema_fast: 9                     # Fast EMA period
+  ema_medium: 21                  # Medium EMA period (was ema_slow in scorer)
+  ema_trend: 50                   # Long-term trend EMA
+
+  # MACD settings (industry standard 12/26/9)
+  macd_fast: 12                   # MACD fast EMA period
+  macd_slow: 26                   # MACD slow EMA period
+  macd_signal: 9                  # MACD signal line period
+
+  # Bollinger Bands settings
+  bollinger_period: 20            # BB moving average period
+  bollinger_std: 2.0              # BB standard deviation multiplier
+
+  # Rate of Change periods
+  roc_short: 5                    # Short-term ROC period
+  roc_medium: 10                  # Medium-term ROC period
+  roc_long: 20                    # Long-term ROC period
+
+  # OBV (On-Balance Volume) settings
+  obv_ema_period: 20              # OBV smoothing EMA period
+
+  # KAMA (Kaufman Adaptive Moving Average) settings
+  kama_fast: 2                    # KAMA fast period (trending markets)
+  kama_slow: 30                   # KAMA slow period (choppy markets)
+  kama_slope_bars: 5              # Bars for KAMA slope calculation
+
+  # ADX threshold for trending vs ranging market detection
+  adx_trend_threshold: 30         # ADX > 30 = trending, use trending weights
+
+# =============================================================================
+# SCORING WEIGHTS (UnifiedSignalScorer component weights)
+# =============================================================================
+# Weights for combining score components (must sum to 1.0)
+# Different weights for trending vs ranging markets
+scoring:
+  # Weights for trending markets (ADX > 30)
+  # In trends: prioritize trend and momentum, minimize mean reversion
+  weights_trending:
+    trend: 0.35                   # Trend component weight (35%)
+    momentum: 0.30                # Momentum component weight (30%)
+    volatility: 0.15              # Volatility component weight (15%)
+    volume: 0.15                  # Volume component weight (15%)
+    reversion: 0.05               # Mean reversion weight (5% - minimized in trends)
+
+  # Weights for ranging/sideways markets (ADX <= 30)
+  # In ranges: increase mean reversion weight for bounce trades
+  weights_ranging:
+    trend: 0.25                   # Trend component weight (25%)
+    momentum: 0.25                # Momentum component weight (25%)
+    volatility: 0.15              # Volatility component weight (15%)
+    volume: 0.15                  # Volume component weight (15%)
+    reversion: 0.20               # Mean reversion weight (20% - increased for ranges)
+
+  # Signal quality thresholds (based on absolute score)
+  quality_excellent: 60           # Score >= 60: EXCELLENT quality
+  quality_good: 40                # Score >= 40: GOOD quality
+  quality_fair: 20                # Score >= 20: FAIR quality
+  # Score < 20: POOR quality (implicit)
 
 # =============================================================================
 # MARKET REGIME DETECTION SETTINGS
@@ -721,6 +782,14 @@ reddit:
     macd_fast: 12                 # MACD fast period
     macd_slow: 26                 # MACD slow period
     macd_signal: 9                # MACD signal line period
+    # Scoring values for price vs SMA position
+    price_above_score: 15         # Score added when price > SMA
+    price_below_score: -15        # Score subtracted when price < SMA
+    crossover_bonus: 15           # Extra score for fresh SMA crossover
+    # Scoring values for MACD histogram
+    hist_positive_score: 15       # Score added when histogram > 0
+    hist_negative_score: -15      # Score subtracted when histogram < 0
+    hist_turn_bonus: 15           # Extra score when histogram turns positive/negative
 
   # Market Structure (HH/HL/LH/LL) - MOST MENTIONED (134+ times)
   # Based on "Best Strategy After 3 Years" (774 pts)
@@ -728,11 +797,28 @@ reddit:
     swing_lookback: 5             # Bars on each side for swing detection
     min_swings_for_trend: 2       # Minimum structures for trend confirmation
     min_adx_for_structure: 20     # Disable in choppy markets (ADX < 20)
+    # Score multipliers when structure confirms/contradicts signal
+    confirm_boost: 1.3            # Multiply score by 1.3x when structure confirms
+    contradict_penalty: 0.6       # Multiply score by 0.6x when structure contradicts (ORB)
+    weak_penalty: 0.7             # Multiply score by 0.7x when structure weakly contradicts (SMA+MACD)
+    # Fallback structure scores (when no other signal available)
+    fallback_bullish_score: 25    # Score when only bullish structure (no ORB/MACD)
+    fallback_bearish_score: -25   # Score when only bearish structure
 
   # Entry thresholds
   min_score: 30                   # Minimum combined score for entry
   min_rr_ratio: 1.5               # Minimum Risk:Reward ratio
   min_quality: "GOOD"             # Minimum quality: EXCELLENT or GOOD
+  min_data_bars: 50               # Minimum bars of data for evaluation
+
+  # Quality thresholds (based on absolute score)
+  quality_excellent: 60           # Score >= 60: EXCELLENT
+  quality_good: 40                # Score >= 40: GOOD
+  quality_fair: 20                # Score >= 20: FAIR
+  # Score < 20: POOR (implicit)
+
+  # Cap R:R ratio to prevent data errors
+  max_rr_ratio: 10.0              # Cap R:R at 10:1 to prevent unrealistic values
 
   # Position limits (same as other portfolios)
   position:
@@ -740,8 +826,9 @@ reddit:
     max_stocks: 3
     max_crypto: 3
     max_per_position_pct: 0.20
-    stop_atr_multiplier: 2.0
-    target_atr_multiplier: 3.0
+    # ATR-based stop/target multipliers (used when ORB levels not available)
+    stop_atr_multiplier: 2.0      # Stop loss at 2x ATR from entry
+    target_atr_multiplier: 3.0    # Take profit at 3x ATR from entry
 
 # =============================================================================
 # MULTI-TIMEFRAME CONFIRMATION

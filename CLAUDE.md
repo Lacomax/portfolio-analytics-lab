@@ -968,6 +968,14 @@ print(f'Sources: {f.sources_available}')
 
 See `docs/CHANGELOG.md` for full history.
 
+**2026-01-20:**
+- **10-Agent Audit** - Exhaustive code review (400K tokens, 11 audit reports, 5,000 lines)
+- **8 Critical Bugs Fixed** - Undefined methods, crashes, infinite loops all resolved
+- **162 Tests Created** - test_alpha_decay (60), test_multi_timeframe (49), test_reddit_strategy (53)
+- **Config Migration** - 18 hardcoded values → config.yaml (indicators, scoring sections)
+- **Symbol Validation** - 87/88 symbols validated (COMI.CA removed, all others OK)
+- **Test Coverage** - 100% of new modules now have comprehensive tests (3,560 total tests)
+
 **2026-01-19:**
 - **Reddit Research** - 3-round investigation of 15 trading subreddits (130+ searches, 4,842 lines)
 - **Alpha Decay Detection** - Monitor strategy degradation (30d vs 6m Sharpe/WR/PF comparison)

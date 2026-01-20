@@ -89,6 +89,20 @@ def _to_numpy(data: ArrayLike) -> np.ndarray:
     return np.asarray(data)
 
 
+# Load config for SMA+MACD scoring values
+_cfg = get_config()
+_reddit_cfg = _cfg._raw.get('reddit', {})
+_sma_macd_cfg = _reddit_cfg.get('sma_macd', {})
+
+# Score values from config.yaml reddit.sma_macd section
+_PRICE_ABOVE_SCORE = _sma_macd_cfg.get('price_above_score', 15)
+_PRICE_BELOW_SCORE = _sma_macd_cfg.get('price_below_score', -15)
+_CROSSOVER_BONUS = _sma_macd_cfg.get('crossover_bonus', 15)
+_HIST_POSITIVE_SCORE = _sma_macd_cfg.get('hist_positive_score', 15)
+_HIST_NEGATIVE_SCORE = _sma_macd_cfg.get('hist_negative_score', -15)
+_HIST_TURN_BONUS = _sma_macd_cfg.get('hist_turn_bonus', 15)
+
+
 def _calculate_sma_macd_signal(
     close: ArrayLike,
     sma_period: int = 10,
@@ -150,32 +164,32 @@ def _calculate_sma_macd_signal(
     score = 0
     msg_parts = []
 
-    # Price vs SMA
+    # Price vs SMA - scores from config.yaml
     if current_close > current_sma:
-        score += 15
+        score += _PRICE_ABOVE_SCORE
         msg_parts.append("Price > SMA10")
         if crossed_above_sma:
-            score += 15  # Fresh crossover
+            score += _CROSSOVER_BONUS  # Fresh crossover
             msg_parts.append("(CROSS)")
     else:
-        score -= 15
+        score += _PRICE_BELOW_SCORE  # Negative score
         msg_parts.append("Price < SMA10")
         if crossed_below_sma:
-            score -= 15
+            score -= _CROSSOVER_BONUS
             msg_parts.append("(CROSS)")
 
-    # MACD histogram
+    # MACD histogram - scores from config.yaml
     if hist_positive:
-        score += 15
+        score += _HIST_POSITIVE_SCORE
         msg_parts.append("MACD hist+")
         if hist_turning_positive:
-            score += 15
+            score += _HIST_TURN_BONUS
             msg_parts.append("(TURN)")
     else:
-        score -= 15
+        score += _HIST_NEGATIVE_SCORE  # Negative score
         msg_parts.append("MACD hist-")
         if hist_turning_negative:
-            score -= 15
+            score -= _HIST_TURN_BONUS
             msg_parts.append("(TURN)")
 
     # Clamp score
@@ -218,14 +232,34 @@ class RedditStrategy:
         self.macd_slow = sma_macd_cfg.get('macd_slow', 26)
         self.macd_signal = sma_macd_cfg.get('macd_signal', 9)
 
-        # Market structure settings
+        # Market structure settings - loaded from config.yaml
         struct_cfg = config.get('market_structure', {})
         self.swing_lookback = struct_cfg.get('swing_lookback', 5)
         self.min_swings_for_trend = struct_cfg.get('min_swings_for_trend', 2)
+        self.min_adx_for_structure = struct_cfg.get('min_adx_for_structure', 20.0)
+        # Structure score multipliers - from config.yaml reddit.market_structure section
+        self.structure_confirm_boost = struct_cfg.get('confirm_boost', 1.3)
+        self.structure_contradict_penalty = struct_cfg.get('contradict_penalty', 0.6)
+        self.structure_weak_penalty = struct_cfg.get('weak_penalty', 0.7)
+        # Fallback structure scores
+        self.fallback_bullish_score = struct_cfg.get('fallback_bullish_score', 25)
+        self.fallback_bearish_score = struct_cfg.get('fallback_bearish_score', -25)
 
-        # Entry thresholds
+        # Entry thresholds - from config.yaml reddit section
         self.min_score = config.get('min_score', 30)
         self.min_rr_ratio = config.get('min_rr_ratio', 1.5)
+        self.min_data_bars = config.get('min_data_bars', 50)
+        self.max_rr_ratio = config.get('max_rr_ratio', 10.0)
+
+        # Quality thresholds - from config.yaml reddit section
+        self.quality_excellent = config.get('quality_excellent', 60)
+        self.quality_good = config.get('quality_good', 40)
+        self.quality_fair = config.get('quality_fair', 20)
+
+        # ATR multipliers for stop/target - from config.yaml reddit.position section
+        pos_cfg = config.get('position', {})
+        self.stop_atr_multiplier = pos_cfg.get('stop_atr_multiplier', 2.0)
+        self.target_atr_multiplier = pos_cfg.get('target_atr_multiplier', 3.0)
 
     def evaluate(
         self,
@@ -246,8 +280,8 @@ class RedditStrategy:
         Returns:
             RedditSignal with entry decision
         """
-        if df is None or len(df) < 50:
-            return self._invalid_signal("Insufficient data")
+        if df is None or len(df) < self.min_data_bars:
+            return self._invalid_signal(f"Insufficient data (need {self.min_data_bars} bars)")
 
         # Ensure we have required columns (lowercase - paper_trader_v3 converts to lowercase)
         required_cols = ['high', 'low', 'close']
@@ -284,7 +318,7 @@ class RedditStrategy:
             swing_lookback=self.swing_lookback,
             min_swings_for_trend=self.min_swings_for_trend,
             adx_value=current_adx,
-            min_adx_for_structure=20.0
+            min_adx_for_structure=self.min_adx_for_structure
         )
 
         # ===============================
@@ -305,11 +339,11 @@ class RedditStrategy:
             if orb_result.is_valid and orb_result.breakout_direction:
                 orb_signal = orb_result.signal_strength
 
-                # Check if structure confirms ORB direction
+                # Check if structure confirms ORB direction - multipliers from config
                 if structure_confirms_trade(structure_result, orb_result.breakout_direction):
-                    orb_signal = int(orb_signal * 1.3)  # Boost for confirmation
+                    orb_signal = int(orb_signal * self.structure_confirm_boost)
                 else:
-                    orb_signal = int(orb_signal * 0.6)  # Penalize contradiction
+                    orb_signal = int(orb_signal * self.structure_contradict_penalty)
 
         # ===============================
         # 3. SMA10 + MACD Signal
@@ -322,12 +356,12 @@ class RedditStrategy:
             self.macd_signal
         )
 
-        # Apply structure confirmation to SMA+MACD
+        # Apply structure confirmation to SMA+MACD - multipliers from config
         sma_macd_direction = 'long' if sma_macd_signal > 0 else 'short' if sma_macd_signal < 0 else None
         if sma_macd_direction and structure_confirms_trade(structure_result, sma_macd_direction):
-            sma_macd_signal = int(sma_macd_signal * 1.3)
+            sma_macd_signal = int(sma_macd_signal * self.structure_confirm_boost)
         elif sma_macd_direction:
-            sma_macd_signal = int(sma_macd_signal * 0.7)
+            sma_macd_signal = int(sma_macd_signal * self.structure_weak_penalty)
 
         # ===============================
         # 4. Select Best Signal
@@ -351,16 +385,16 @@ class RedditStrategy:
         # ===============================
         # If neither ORB nor SMA+MACD generated a signal, use structure alone
         if direction is None:
-            # Use market structure to determine direction
+            # Use market structure to determine direction - fallback scores from config
             # BUG FIX (2026-01-19): Use MarketBias enum instead of string comparison
             # structure_result.bias is a MarketBias enum, not a string
             if structure_result.bias == MarketBias.BULLISH:
                 direction = 'long'
-                best_signal = 25  # Moderate signal based on structure alone
+                best_signal = self.fallback_bullish_score
                 source = SignalSource.SMA_MACD  # Use SMA_MACD as generic source
             elif structure_result.bias == MarketBias.BEARISH:
                 direction = 'short'
-                best_signal = -25
+                best_signal = self.fallback_bearish_score
                 source = SignalSource.SMA_MACD
             else:
                 # No clear direction even from structure
@@ -374,13 +408,13 @@ class RedditStrategy:
             stop_loss = orb_result.stop_loss
             target = orb_result.target_1
         else:
-            # Use ATR-based levels
+            # Use ATR-based levels - multipliers from config
             if direction == 'long':
-                stop_loss = current_price - (2.0 * current_atr)
-                target = current_price + (3.0 * current_atr)
+                stop_loss = current_price - (self.stop_atr_multiplier * current_atr)
+                target = current_price + (self.target_atr_multiplier * current_atr)
             else:
-                stop_loss = current_price + (2.0 * current_atr)
-                target = current_price - (3.0 * current_atr)
+                stop_loss = current_price + (self.stop_atr_multiplier * current_atr)
+                target = current_price - (self.target_atr_multiplier * current_atr)
 
         # Calculate R:R
         if direction == 'long':
@@ -392,19 +426,19 @@ class RedditStrategy:
 
         rr_ratio = reward / risk if risk > 0 else 0
 
-        # BUG FIX (2026-01-19): Cap R:R ratio at 10:1 to prevent unrealistic values
+        # BUG FIX (2026-01-19): Cap R:R ratio to prevent unrealistic values - threshold from config
         # Extreme R:R ratios (e.g., 100:1) are often data errors and cause position sizing issues
-        rr_ratio = min(rr_ratio, 10.0)
+        rr_ratio = min(rr_ratio, self.max_rr_ratio)
 
         # ===============================
-        # 7. Determine Quality
+        # 7. Determine Quality - thresholds from config.yaml
         # ===============================
         abs_score = abs(best_signal)
-        if abs_score >= 60:
+        if abs_score >= self.quality_excellent:
             quality = 'EXCELLENT'
-        elif abs_score >= 40:
+        elif abs_score >= self.quality_good:
             quality = 'GOOD'
-        elif abs_score >= 20:
+        elif abs_score >= self.quality_fair:
             quality = 'FAIR'
         else:
             quality = 'POOR'

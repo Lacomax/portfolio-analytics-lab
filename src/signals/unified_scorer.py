@@ -36,21 +36,22 @@ logger = logging.getLogger(__name__)
 # Load config values
 _cfg = get_config()
 _ind_cfg = _cfg._raw.get('indicators', {})
+_scoring_cfg = _cfg._raw.get('scoring', {})
 
 # =============================================================================
-# INDICATOR PERIOD CONSTANTS
+# INDICATOR PERIOD CONSTANTS - ALL LOADED FROM config.yaml
 # =============================================================================
 # Values loaded from config.yaml, with fallbacks to standard TA values
 
-# EMA periods (standard values, not typically configured)
-DEFAULT_EMA_FAST = 9
-DEFAULT_EMA_SLOW = 21
-DEFAULT_EMA_TREND = 50
+# EMA periods - from config.yaml indicators section
+DEFAULT_EMA_FAST = _ind_cfg.get('ema_fast', 9)
+DEFAULT_EMA_SLOW = _ind_cfg.get('ema_medium', 21)  # Note: config uses ema_medium
+DEFAULT_EMA_TREND = _ind_cfg.get('ema_trend', 50)
 
-# MACD periods (industry standard)
-MACD_FAST = 12
-MACD_SLOW = 26
-MACD_SIGNAL = 9
+# MACD periods - from config.yaml indicators section
+MACD_FAST = _ind_cfg.get('macd_fast', 12)
+MACD_SLOW = _ind_cfg.get('macd_slow', 26)
+MACD_SIGNAL = _ind_cfg.get('macd_signal', 9)
 
 # RSI period - from config.yaml
 DEFAULT_RSI_PERIOD = _ind_cfg.get('rsi_period', 14)
@@ -61,57 +62,59 @@ DEFAULT_ATR_PERIOD = _ind_cfg.get('atr_period', 14)
 # ADX period (uses same as ATR by default)
 DEFAULT_ADX_PERIOD = _ind_cfg.get('atr_period', 14)
 
-# Bollinger Bands (standard values)
-DEFAULT_BB_PERIOD = 20
-DEFAULT_BB_STD = 2.0
+# Bollinger Bands - from config.yaml indicators section
+DEFAULT_BB_PERIOD = _ind_cfg.get('bollinger_period', 20)
+DEFAULT_BB_STD = _ind_cfg.get('bollinger_std', 2.0)
 
-# Rate of Change periods (standard values)
-ROC_SHORT = 5
-ROC_MEDIUM = 10
-ROC_LONG = 20
+# Rate of Change periods - from config.yaml indicators section
+ROC_SHORT = _ind_cfg.get('roc_short', 5)
+ROC_MEDIUM = _ind_cfg.get('roc_medium', 10)
+ROC_LONG = _ind_cfg.get('roc_long', 20)
 
 # Volume averaging period - from config.yaml
 VOLUME_SMA_PERIOD = _ind_cfg.get('volume_avg_bars', 21)
 
-# OBV EMA period
-OBV_EMA_PERIOD = 20
+# OBV EMA period - from config.yaml indicators section
+OBV_EMA_PERIOD = _ind_cfg.get('obv_ema_period', 20)
 
 # Efficiency Ratio period (Kaufman) - from config.yaml
 ER_PERIOD = _ind_cfg.get('efficiency_ratio_period', 10)
 
-# KAMA periods (standard values)
-KAMA_FAST_PERIOD = 2
-KAMA_SLOW_PERIOD = 30
+# KAMA periods - from config.yaml indicators section
+KAMA_FAST_PERIOD = _ind_cfg.get('kama_fast', 2)
+KAMA_SLOW_PERIOD = _ind_cfg.get('kama_slow', 30)
 
-# KAMA slope lookback
-KAMA_SLOPE_BARS = 5
+# KAMA slope lookback - from config.yaml indicators section
+KAMA_SLOPE_BARS = _ind_cfg.get('kama_slope_bars', 5)
 
 # Minimum bars required for signal generation - from config.yaml
 MIN_BARS_REQUIRED = _ind_cfg.get('min_trend_bars', 50)
 
 # =============================================================================
-# SCORE WEIGHT DEFAULTS
+# SCORE WEIGHT DEFAULTS - LOADED FROM config.yaml scoring section
 # =============================================================================
 # Weights for combining component scores (must sum to 1.0)
 
+_wt = _scoring_cfg.get('weights_trending', {})
 DEFAULT_WEIGHTS_TRENDING = {
-    'trend': 0.35,
-    'momentum': 0.30,
-    'volatility': 0.15,
-    'volume': 0.15,
-    'reversion': 0.05
+    'trend': _wt.get('trend', 0.35),
+    'momentum': _wt.get('momentum', 0.30),
+    'volatility': _wt.get('volatility', 0.15),
+    'volume': _wt.get('volume', 0.15),
+    'reversion': _wt.get('reversion', 0.05)
 }
 
+_wr = _scoring_cfg.get('weights_ranging', {})
 DEFAULT_WEIGHTS_RANGING = {
-    'trend': 0.25,
-    'momentum': 0.25,
-    'volatility': 0.15,
-    'volume': 0.15,
-    'reversion': 0.20
+    'trend': _wr.get('trend', 0.25),
+    'momentum': _wr.get('momentum', 0.25),
+    'volatility': _wr.get('volatility', 0.15),
+    'volume': _wr.get('volume', 0.15),
+    'reversion': _wr.get('reversion', 0.20)
 }
 
-# ADX threshold for trending vs ranging market
-ADX_TREND_THRESHOLD = 30
+# ADX threshold for trending vs ranging market - from config.yaml indicators section
+ADX_TREND_THRESHOLD = _ind_cfg.get('adx_trend_threshold', 30)
 
 
 @dataclass
