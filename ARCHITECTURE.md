@@ -2,26 +2,28 @@
 
 ## Overview
 
-Python paper trading bot with 5-portfolio comparison system.
-**Paper Trading V3**: 5-portfolio comparison system (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER).
+Python paper trading bot with **6-portfolio comparison system**.
+**Paper Trading V3**: HEXA portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT).
 
-**Version:** 3.0.0
+**Version:** 3.9.0
 **Python:** 3.8+
 **License:** MIT
+**Tests:** 3,560 (100% pass rate)
 
 ---
 
-## V3 Five Portfolio Architecture
+## V3 Six Portfolio Architecture (HEXA)
 
-V3 runs **five portfolios** simultaneously with different entry criteria:
+V3 runs **six portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Key Features |
 |-----------|---------|-------|--------------|
 | **AGGRESSIVE** | EXCELLENT only | > 35 | Basic + Correlation filter |
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly |
+| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly + Regime transitions |
+| **REDDIT** | EXCELLENT/GOOD/FAIR | > 30 | r/Daytrading: ORB + SMA10+MACD + Market Structure |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -29,6 +31,7 @@ All portfolios share:
 - Same ATR-based trailing stops
 - B1 Correlation filter (0.70 stocks, 0.90 crypto)
 - B2 Cooling period (3 losses = 2h pause)
+- Circuit breakers (daily loss, VIX halt, portfolio heat)
 
 ---
 
