@@ -5,8 +5,8 @@
 # POSITION LIMITS
 # =============================================================================
 positions:
-  max_total: 8              # Maximum positions per portfolio (was 7)
-  max_stocks: 7             # Maximum stock positions (was 6)
+  max_total: 10              # Maximum positions per portfolio (was 7)
+  max_stocks: 8             # Maximum stock positions (was 6)
   max_crypto: 3             # Maximum crypto positions
   max_position_pct: 0.20    # Maximum % of equity per position (20%)
 
@@ -30,7 +30,7 @@ entry:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
   reddit:
-    min_quality: "GOOD"      # Uses Reddit strategy's own scoring (ORB + SMA+MACD + Structure)
+    min_quality: "EXCELLENT"      # Uses Reddit strategy's own scoring (ORB + SMA+MACD + Structure)
     min_score: 30            # Lower threshold since signals are pre-validated
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.1        # Minimum Risk:Reward ratio to enter trade (was 1.2, then 1.0)
@@ -863,7 +863,7 @@ reddit:
   # Based on "This setup helped me quit my 9-5" (1,940 pts)
   opening_range:
     minutes: 15                   # First N minutes define the range
-    volume_multiplier: 1.3        # Minimum volume for valid breakout
+    volume_multiplier: 1.5        # OPTIMIZED: Was 1.3 → Stricter volume confirmation (2026-01-20)
     max_hours_active: 2.0         # ORB only active first 2 hours
     target_multiplier_1: 1.5      # First target = 1.5x range
     target_multiplier_2: 2.0      # Second target = 2x range
@@ -899,9 +899,9 @@ reddit:
     fallback_bearish_score: -25   # Score when only bearish structure
 
   # Entry thresholds
-  min_score: 30                   # Minimum combined score for entry
+  min_score: 35                   # OPTIMIZED: Was 30 → Match AGGRESSIVE (2026-01-20)
   min_rr_ratio: 1.5               # Minimum Risk:Reward ratio
-  min_quality: "GOOD"             # Minimum quality: EXCELLENT or GOOD
+  min_quality: "GOOD"             # Minimum quality: EXCELLENT or GOOD (enforced in code)
   min_data_bars: 50               # Minimum bars of data for evaluation
 
   # Quality thresholds (based on absolute score)

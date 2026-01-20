@@ -133,14 +133,16 @@ _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
 _, SMART_MIN_SCORE = _cfg.get_entry_threshold('smart')
 _, CARVER_MIN_SCORE = _cfg.get_entry_threshold('carver')
-_, REDDIT_MIN_SCORE = _cfg.get_entry_threshold('reddit')
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Minimum R:R ratio (Carver: >= 1.5)
 MIN_EFFICIENCY_RATIO = _cfg.min_efficiency_ratio  # Perry Kaufman ER - skip choppy markets
 
 # REDDIT portfolio settings (r/Daytrading techniques)
+# OPTIMIZATION (2026-01-20): Load directly from reddit section (not entry.reddit)
 _reddit_cfg = _cfg._raw.get('reddit', {})
 REDDIT_ENABLED = _reddit_cfg.get('enabled', True)
+REDDIT_MIN_SCORE = _reddit_cfg.get('min_score', 30)  # Changed: Now from reddit section
 REDDIT_MIN_RR = _reddit_cfg.get('min_rr_ratio', 1.5)
+REDDIT_MIN_QUALITY = _reddit_cfg.get('min_quality', 'GOOD')  # New: Quality threshold from config
 
 # Crypto-specific filter overrides (relaxed for 24/7 market dynamics)
 _crypto_filters = _cfg._raw.get('crypto', {}).get('filters', {})
@@ -2667,13 +2669,19 @@ class PaperTraderV3:
         if not reddit_signal.is_valid:
             return False, f"REDDIT: {reddit_signal.message}", None
 
-        # Check quality threshold (includes FAIR unlike other portfolios)
-        # LOW FIX (I4): REDDIT accepts FAIR quality because:
-        # - r/Daytrading focuses on simple price-action (ORB, SMA10+MACD, market structure)
-        # - These techniques are pre-validated through community consensus (4,400+ upvotes)
-        # - Serves as experimental control group for A/B testing vs complex indicators
-        if reddit_signal.quality not in ['EXCELLENT', 'GOOD', 'FAIR']:
-            return False, f"REDDIT: Quality {reddit_signal.quality} not sufficient", None
+        # Check quality threshold - Now uses config.yaml min_quality
+        # OPTIMIZATION (2026-01-20): Changed from hardcoded FAIR acceptance to config-driven
+        # Analysis: Accepting FAIR led to 42.9% WR. Config now enforces GOOD minimum.
+        # Build acceptable quality list based on REDDIT_MIN_QUALITY (loaded from config above)
+        if REDDIT_MIN_QUALITY == 'EXCELLENT':
+            acceptable_qualities = ['EXCELLENT']
+        elif REDDIT_MIN_QUALITY == 'GOOD':
+            acceptable_qualities = ['EXCELLENT', 'GOOD']
+        else:  # FAIR or lower
+            acceptable_qualities = ['EXCELLENT', 'GOOD', 'FAIR']
+
+        if reddit_signal.quality not in acceptable_qualities:
+            return False, f"REDDIT: Quality {reddit_signal.quality} not sufficient (need {REDDIT_MIN_QUALITY}+)", None
 
         # Check score threshold
         if abs(reddit_signal.score) < REDDIT_MIN_SCORE:
