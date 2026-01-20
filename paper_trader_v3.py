@@ -645,6 +645,16 @@ class PaperTraderV3:
         self._data_fetcher: HybridFetcher = get_hybrid_fetcher()
         logger.info(f"Data source: {self._data_fetcher}")
 
+        # IMPROVEMENT (2026-01-20): Signal store for intelligent signal caching
+        # Used to cache signals for 4h/1d timeframes (reduces 98% recalculation)
+        try:
+            from src.persistence.signal_store import SignalStore
+            self.signal_store = SignalStore()
+            logger.info("Signal store initialized for smart caching")
+        except Exception as e:
+            logger.warning(f"Could not initialize signal store: {e}")
+            self.signal_store = None
+
         # BUG FIX #2: Instance-level correlation cache (was class-level = memory leak + stale data)
         # ARCH FIX #3: Thread-safe correlation cache with lock
         import threading
@@ -1551,17 +1561,20 @@ class PaperTraderV3:
             logger.warning(f"Error evaluating signal for {symbol}: {e}")
             return None
 
-    def _generate_fresh_signal(self, symbol: str) -> Optional[Dict]:
+    def _generate_fresh_signal(self, symbol: str, save_to_store: bool = True) -> Optional[Dict]:
         """
         Fetch fresh data and generate a signal for a symbol.
 
         BUG FIX (2026-01-19): This method was missing, causing AttributeError
         in _try_signal_aware_hold_v2() at line 2665.
 
+        IMPROVEMENT (2026-01-20): Optionally save to signal_store for caching
+
         Used by signal-aware trailing V2 to check for opposing signals.
 
         Args:
             symbol: Trading symbol
+            save_to_store: If True, save signal to SignalStore for reuse
 
         Returns:
             Dict with signal data (score, direction, etc.) or None if unable to generate
@@ -1572,11 +1585,136 @@ class PaperTraderV3:
             if df is None or len(df) < MIN_TREND_BARS:
                 return None
 
-            # Use the existing _evaluate_signal method
-            return self._evaluate_signal(symbol, df)
+            # Generate signal using strategy
+            signal_obj = self.strategy.generate_signal(df, symbol)
+            if signal_obj is None:
+                return None
+
+            # Save to signal store for future reuse (if enabled)
+            if save_to_store and self.signal_store:
+                try:
+                    # Extract components if available
+                    components = getattr(signal_obj, 'components', None)
+                    self.signal_store.save_signal(signal_obj, components=components)
+                except Exception as e:
+                    logger.debug(f"Could not save signal to store: {e}")
+
+            # Convert to dict for compatibility
+            signal_dict = {
+                'score': signal_obj.score,
+                'direction': signal_obj.direction,
+                'entry_quality': signal_obj.entry_quality,
+                'confidence': signal_obj.confidence,
+                'price': signal_obj.price,
+                'stop_loss': signal_obj.stop_loss,
+                'target': signal_obj.target,
+                'risk_reward': signal_obj.risk_reward,
+            }
+
+            return signal_dict
+
         except Exception as e:
             logger.warning(f"Error generating fresh signal for {symbol}: {e}")
             return None
+
+    def _get_signal_smart(self, symbol: str, interval: str = '5m') -> Optional[Dict]:
+        """
+        Get signal with intelligent caching (hybrid approach).
+
+        IMPROVEMENT (2026-01-20): Timeframe-aware signal caching
+        - For 5m/15m/1h: Always generate fresh (bars change every scan)
+        - For 4h/1d: Reuse cached signal if still fresh (same bar, many scans)
+        - TTL based on signal quality (EXCELLENT lasts longer)
+
+        Why this matters:
+          Crypto 4h scans every 5 min, but bars update every 4 hours
+          48 scans per bar × same calculation = 98% waste!
+
+          With caching: 1 calculation per bar (98% CPU savings)
+
+        Args:
+            symbol: Trading symbol
+            interval: Timeframe interval (5m, 4h, 1d, etc.)
+
+        Returns:
+            Dict with signal data or None
+        """
+        # Load signal caching config
+        cache_cfg = _cfg._raw.get('signal_caching', {})
+        cache_enabled = cache_cfg.get('enabled', True)  # Default enabled
+        apply_to = cache_cfg.get('apply_to_intervals', ['4h', '1d'])
+        ttl_by_quality = cache_cfg.get('ttl_by_quality', {
+            'EXCELLENT': 180,
+            'GOOD': 90,
+            'FAIR': 30,
+            'POOR': 0
+        })
+        max_ttl = cache_cfg.get('max_ttl_minutes', 240)
+        log_hits = cache_cfg.get('log_cache_hits', True)
+        log_misses = cache_cfg.get('log_cache_misses', True)
+
+        # For short timeframes: always fresh (bars change every scan)
+        if not cache_enabled or interval not in apply_to:
+            if log_misses and interval in apply_to:
+                logger.debug(f"Signal cache disabled, generating fresh: {symbol}")
+            return self._generate_fresh_signal(symbol)
+
+        # For long timeframes: check cache first
+        try:
+            # Try to get latest cached signal from SignalStore
+            if hasattr(self, 'signal_store') and self.signal_store:
+                cached = self.signal_store.get_latest_signal(symbol)
+
+                if cached:
+                    # Calculate age
+                    from datetime import datetime
+                    cached_ts = datetime.fromisoformat(cached['timestamp']) if isinstance(cached['timestamp'], str) else cached['timestamp']
+                    age_seconds = (datetime.now() - cached_ts).total_seconds()
+                    age_minutes = age_seconds / 60
+
+                    # Determine TTL based on quality
+                    quality = cached.get('entry_quality', 'UNKNOWN')
+                    ttl_minutes = ttl_by_quality.get(quality, 0)
+
+                    # Safety: never exceed max TTL
+                    ttl_minutes = min(ttl_minutes, max_ttl)
+
+                    # Check if still fresh
+                    if age_minutes < ttl_minutes:
+                        if log_hits:
+                            logger.info(
+                                f"[SIGNAL_CACHE_HIT] {symbol} ({quality}, age={age_minutes:.1f}m, "
+                                f"TTL={ttl_minutes}m) - Saved {interval} recalculation"
+                            )
+
+                        # Return cached signal as dict
+                        return {
+                            'score': cached.get('score'),
+                            'direction': cached.get('direction'),
+                            'entry_quality': quality,
+                            'confidence': cached.get('confidence'),
+                            'price': cached.get('price'),
+                            'stop_loss': cached.get('stop_loss'),
+                            'target': cached.get('target'),
+                            'risk_reward': cached.get('risk_reward'),
+                            'cached': True,  # Mark as cached
+                            'cache_age_minutes': age_minutes
+                        }
+                    else:
+                        if log_misses:
+                            logger.debug(
+                                f"[SIGNAL_CACHE_MISS] {symbol} - Stale "
+                                f"(age={age_minutes:.1f}m > TTL={ttl_minutes}m)"
+                            )
+
+        except Exception as e:
+            logger.warning(f"Error checking signal cache for {symbol}: {e}")
+
+        # Cache miss or error: generate fresh
+        if log_misses:
+            logger.debug(f"[SIGNAL_CACHE_MISS] {symbol} - Generating fresh signal")
+
+        return self._generate_fresh_signal(symbol)
 
     # =========================================================================
     # COMMISSION CALCULATION
@@ -3497,7 +3635,19 @@ class PaperTraderV3:
                     if df is None or len(df) < MIN_TREND_BARS:
                         continue
 
-                    signal = self.strategy.generate_signal(df, symbol)
+                    # IMPROVEMENT (2026-01-20): Use smart signal caching
+                    # For 4h/1d: Reuse cached signals (98% CPU savings)
+                    # For 5m/15m/1h: Always fresh (bars change rapidly)
+                    signal_dict = self._get_signal_smart(symbol, interval=timeframe)
+
+                    # If we got a cached signal (dict), convert it to TradingSignal format
+                    if signal_dict and signal_dict.get('cached', False):
+                        # Cached signal already in dict format
+                        signal = type('obj', (object,), signal_dict)()  # Convert dict to object with attributes
+                    else:
+                        # Fresh signal: generate using strategy
+                        signal = self.strategy.generate_signal(df, symbol)
+
                     if signal is None:
                         continue
 

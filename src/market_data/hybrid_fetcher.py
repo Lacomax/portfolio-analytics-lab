@@ -136,6 +136,10 @@ class HybridFetcher:
         self.fallback_log = True
         self.yahoo_limiter = RateLimiter(max_per_minute=30, backoff_base=1.0)
 
+        # Market data cache (SQLite persistent cache)
+        self.cache_enabled = False
+        self.cache_store = None
+
         if use_config:
             try:
                 from src.config import get_config
@@ -164,6 +168,21 @@ class HybridFetcher:
                     max_per_minute=ds_cfg.rate_limit.yahoo_max_per_minute,
                     backoff_base=ds_cfg.rate_limit.backoff_base_seconds
                 )
+
+                # Initialize market data cache if enabled
+                cache_cfg = cfg._raw.get('market_data_cache', {})
+                self.cache_enabled = cache_cfg.get('enabled', False)
+                if self.cache_enabled:
+                    try:
+                        from src.persistence.market_data_store import MarketDataStore
+                        self.cache_store = MarketDataStore(
+                            db_path=cache_cfg.get('db_path'),
+                            config=cache_cfg
+                        )
+                        logger.info("✅ Market data cache enabled")
+                    except Exception as cache_err:
+                        logger.warning(f"⚠️ Failed to initialize cache: {cache_err}")
+                        self.cache_enabled = False
 
                 # Use source from config if not overridden
                 if source is None:
@@ -340,20 +359,44 @@ class HybridFetcher:
         symbol: str,
         interval: str = '5m',
         period: str = '1d',
-        source: Optional[str] = None
+        source: Optional[str] = None,
+        use_cache: Optional[bool] = None
     ) -> Optional[pd.DataFrame]:
         """
-        Fetch market data with automatic fallback.
+        Fetch market data with automatic fallback and caching.
 
         Args:
             symbol: Stock/crypto symbol (e.g., 'AAPL', 'BTC-USD')
             interval: Bar interval (1m, 5m, 15m, 1h, 1d)
             period: Lookback period (1d, 5d, 1mo, etc.)
             source: Override source ('yahoo', 'ibkr', 'alpaca')
+            use_cache: Override cache setting (None = use config)
 
         Returns:
             DataFrame with OHLCV data (columns: open, high, low, close, volume)
         """
+        # Determine if cache should be used
+        cache_enabled = self.cache_enabled if use_cache is None else use_cache
+
+        # Try cache first if enabled
+        if cache_enabled and self.cache_store:
+            try:
+                # Check if cached data is fresh
+                if self.cache_store.is_data_fresh(symbol, interval):
+                    # Parse period to determine how much data we need
+                    period_days = self._period_to_days(period)
+
+                    # Get cached data
+                    df = self.cache_store.get_ohlcv(symbol, interval, period_days=period_days)
+                    if df is not None and not df.empty:
+                        logger.debug(f"📦 CACHE HIT: {symbol} {interval} (saved API call)")
+                        return df
+                    logger.debug(f"💾 Cache hit but empty: {symbol} {interval}")
+                else:
+                    logger.debug(f"⏰ Cache stale: {symbol} {interval}")
+            except Exception as e:
+                logger.warning(f"⚠️ Cache read error for {symbol}: {e}")
+
         # Determine source
         use_source = source or self.source.value
 
@@ -368,36 +411,77 @@ class HybridFetcher:
                 use_source = 'yahoo'
 
         # Fetch from selected source
+        df = None
         if use_source == 'ibkr':
             df = self._fetch_ibkr(symbol, interval, period)
-            if df is not None:
-                return df
-            elif self.fallback_enabled:
+            if df is None and self.fallback_enabled:
                 if self.fallback_log:
                     logger.info(f"IBKR failed for {symbol}, falling back to Yahoo")
-                return self._fetch_yahoo(symbol, interval, period)
-            return None
+                df = self._fetch_yahoo(symbol, interval, period)
         elif use_source == 'alpaca':
             # Alpaca only supports US stocks
             if self._is_crypto(symbol):
                 logger.debug(f"Alpaca doesn't support crypto, using Yahoo for {symbol}")
-                return self._fetch_yahoo(symbol, interval, period)
-            df = self._fetch_alpaca(symbol, interval, period)
-            if df is not None:
-                return df
-            elif self.fallback_enabled:
-                if self.fallback_log:
-                    logger.info(f"Alpaca failed for {symbol}, falling back to Yahoo")
-                return self._fetch_yahoo(symbol, interval, period)
-            return None
+                df = self._fetch_yahoo(symbol, interval, period)
+            else:
+                df = self._fetch_alpaca(symbol, interval, period)
+                if df is None and self.fallback_enabled:
+                    if self.fallback_log:
+                        logger.info(f"Alpaca failed for {symbol}, falling back to Yahoo")
+                    df = self._fetch_yahoo(symbol, interval, period)
         else:
-            return self._fetch_yahoo(symbol, interval, period)
+            df = self._fetch_yahoo(symbol, interval, period)
+
+        # Store in cache if successful fetch and cache enabled
+        if df is not None and not df.empty and cache_enabled and self.cache_store:
+            try:
+                self.cache_store.store_ohlcv(symbol, interval, df)
+                logger.debug(f"💾 Cached: {symbol} {interval} ({len(df)} bars)")
+            except Exception as e:
+                logger.warning(f"⚠️ Cache write error for {symbol}: {e}")
+
+        return df
 
     def _is_crypto(self, symbol: str) -> bool:
         """Check if symbol is a cryptocurrency."""
         # HIGH-6 FIX (2026-01-20): Use centralized utility
         from src.utils.symbol_utils import is_crypto
         return is_crypto(symbol)
+
+    def _period_to_days(self, period: str) -> int:
+        """
+        Convert period string to days.
+
+        Args:
+            period: Period string (e.g., '1d', '5d', '1mo', '3mo', '1y')
+
+        Returns:
+            Number of days
+        """
+        period = period.lower().strip()
+
+        # Parse the number and unit
+        import re
+        match = re.match(r'(\d+)([a-z]+)', period)
+        if not match:
+            logger.warning(f"Invalid period format: {period}, defaulting to 1 day")
+            return 1
+
+        num = int(match.group(1))
+        unit = match.group(2)
+
+        # Convert to days
+        if unit in ['d', 'day', 'days']:
+            return num
+        elif unit in ['w', 'wk', 'week', 'weeks']:
+            return num * 7
+        elif unit in ['mo', 'month', 'months']:
+            return num * 30  # Approximate
+        elif unit in ['y', 'yr', 'year', 'years']:
+            return num * 365
+        else:
+            logger.warning(f"Unknown period unit: {unit}, defaulting to {num} days")
+            return num
 
     def _fetch_yahoo(
         self,

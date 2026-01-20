@@ -288,6 +288,36 @@ timing:
   correlation_cache_seconds: 300  # Cache TTL for correlation calculations (5 min)
 
 # =============================================================================
+# SIGNAL CACHING (Intelligent Signal Reuse - 2026-01-20)
+# =============================================================================
+# For crypto 4h: Bot scans every 5min but bars update every 4h (240min)
+# This means 48 scans calculate the SAME signal (waste!)
+# Solution: Cache signals with TTL based on quality + timeframe
+signal_caching:
+  enabled: true                   # Feature flag (set false to disable)
+
+  # TTL by signal quality (minutes)
+  # EXCELLENT signals are more reliable → longer TTL
+  # POOR signals should regenerate quickly
+  ttl_by_quality:
+    EXCELLENT: 180                # 3 hours (high confidence)
+    GOOD: 90                      # 1.5 hours (medium confidence)
+    FAIR: 30                      # 30 minutes (low confidence)
+    POOR: 0                       # Always regenerate (no confidence)
+
+  # Only apply to these intervals (where bars update slowly)
+  # 5m, 15m, 1h: Always fresh (bars change every scan)
+  # 4h, 1d: Cache (same bar for many scans)
+  apply_to_intervals: ['4h', '1d']
+
+  # Max age regardless of quality (safety limit)
+  max_ttl_minutes: 240            # Never use signal > 4 hours old
+
+  # Stats tracking
+  log_cache_hits: true            # Log when cached signal is used
+  log_cache_misses: true          # Log when new signal generated
+
+# =============================================================================
 # TRADING CONSTANTS
 # =============================================================================
 constants:
@@ -610,6 +640,31 @@ data_source:
     backoff_base_seconds: 1       # Exponential backoff base (1, 2, 4, 8, 16...)
 
 # =============================================================================
+# MARKET DATA CACHE (SQLite persistent cache - reduces API requests 50-70%)
+# =============================================================================
+market_data_cache:
+  enabled: true               # Feature flag - ENABLED (2026-01-20) for 50-70% API reduction
+  db_path: "data/market_data.db"  # SQLite database path
+
+  # TTL (Time-To-Live) for different data types (seconds)
+  ttl_seconds:
+    ohlcv_intraday: 300       # 5 min TTL for 5m/15m/1h data
+    ohlcv_daily: 3600         # 1 hour TTL for daily data
+    vix: 900                  # 15 min TTL for VIX (market fear index)
+    spy: 900                  # 15 min TTL for SPY (market regime)
+    breadth: 3600             # 1 hour TTL for market breadth
+
+  # Data retention policies (days)
+  retention_days:
+    intraday: 7               # Keep 7 days of intraday bars (5m, 15m, 1h)
+    daily: 365                # Keep 1 year of daily bars (1d, 4h)
+
+  # Maintenance settings
+  cleanup_schedule: "03:00"   # Daily cleanup at 3 AM (HH:MM format)
+  max_db_size_mb: 500         # Alert if DB exceeds this size
+  auto_vacuum: true           # Auto-reclaim space after cleanup
+
+# =============================================================================
 # IBKR LIVE SETTINGS (paper_trader_ib_live.py - independent IB trader)
 # =============================================================================
 # Independent trader using HYBRID strategy with IB Gateway for execution
@@ -671,11 +726,49 @@ backtest:
   stop_loss_pct: 0.08             # Default stop loss (8%)
   take_profit_pct: 0.15           # Default take profit (15%)
   max_bars_held: 50               # Time-based exit after N bars
+
   # Commission structure - realistic estimates based on IBKR data
   use_percentage_commission: true # Use % instead of flat fee
   commission_pct: 0.0014          # 0.14% (crypto rate as default)
-  slippage_pct: 0.0002            # 0.02% realistic (spread + slippage combined)
+  slippage_pct: 0.0002            # 0.02% realistic (spread + slippage combined - used if slippage.model='fixed')
   pyramiding: 1                   # Max entries per symbol
+
+  # =============================================================================
+  # BACKTEST ENHANCEMENTS (2026-01-20)
+  # =============================================================================
+
+  # Decision Logging (mirrors live trader JSONL format)
+  decision_logging:
+    enabled: true                 # Enable JSONL decision logging
+    output_dir: "backtests/logs"  # Output directory for logs
+    max_size_mb: 100              # Max size per log file
+
+  # Non-Linear Slippage Model (more realistic than fixed)
+  slippage:
+    model: "non_linear"           # 'fixed', 'linear', 'non_linear'
+    base_pct: 0.0002              # Base slippage (0.02% - spread)
+    impact_multiplier: 0.1        # Market impact multiplier for non-linear
+    size_threshold: 0.01          # Apply impact if order > 1% of daily volume
+    crypto_penalty: 0.0002        # +0.02% for crypto (wider spreads)
+    leveraged_penalty: 0.0001     # +0.01% for leveraged ETFs
+    max_slippage_pct: 0.01        # Cap at 1%
+
+  # Monte Carlo Risk Analysis
+  monte_carlo:
+    enabled: true                 # Run Monte Carlo after backtest
+    num_simulations: 5000         # Number of simulation paths
+    confidence_level: 0.95        # 95% confidence intervals
+    min_trades_required: 10       # Minimum trades to run MC
+
+  # Walk-Forward Validation
+  walk_forward:
+    enabled: false                # Enable walk-forward validation (manual use)
+    train_months: 3               # Training window (months)
+    test_months: 1                # Test window (months)
+    step_months: 1                # Step size (rolling window)
+    min_train_trades: 20          # Minimum trades in train window
+    min_test_trades: 10           # Minimum trades in test window
+    max_overfitting_pct: 20       # Max acceptable degradation (20%)
 
 # =============================================================================
 # ALLOCATOR SETTINGS (Multi-Strategy)

@@ -347,35 +347,109 @@ class OrderManager:
 
     def _validate_order_request(self, order_request: OrderRequest) -> bool:
         """
-        Valida un order request antes de enviar
+        Validate order request before submission.
+
+        Improvement (2026-01-20):
+            - Buying power validation
+            - Price validation (positive, reasonable)
+            - Symbol format validation
+            - Better error messages with custom exceptions
 
         Returns:
-            True si válido, False si no
+            True if valid, False if invalid
+
+        Raises:
+            IBKROrderValidationError: If validation fails with details
         """
-        # Validar cantidad
+        from ibkr.exceptions import IBKROrderValidationError, IBKRInsufficientFundsError
+
+        validation_errors = []
+
+        # Validate quantity
         if order_request.quantity <= 0:
-            logger.error(f"Invalid quantity: {order_request.quantity}")
-            return False
+            validation_errors.append(f"Quantity must be positive: {order_request.quantity}")
 
-        # Validar acción
+        # Validate action
         if order_request.action not in ['BUY', 'SELL']:
-            logger.error(f"Invalid action: {order_request.action}")
-            return False
+            validation_errors.append(f"Invalid action: {order_request.action}")
 
-        # Validar limit price si es orden LIMIT
-        if order_request.order_type == OrderType.LIMIT and not order_request.limit_price:
-            logger.error("Limit price required for LIMIT order")
-            return False
+        # Validate limit price for LIMIT orders
+        if order_request.order_type == OrderType.LIMIT:
+            if not order_request.limit_price:
+                validation_errors.append("Limit price required for LIMIT order")
+            elif order_request.limit_price <= 0:
+                validation_errors.append(f"Limit price must be positive: {order_request.limit_price}")
 
-        # Validar stop price si es orden STOP
-        if order_request.order_type == OrderType.STOP and not order_request.stop_price:
-            logger.error("Stop price required for STOP order")
-            return False
+        # Validate stop price for STOP orders
+        if order_request.order_type == OrderType.STOP:
+            if not order_request.stop_price:
+                validation_errors.append("Stop price required for STOP order")
+            elif order_request.stop_price <= 0:
+                validation_errors.append(f"Stop price must be positive: {order_request.stop_price}")
 
-        # Validar trailing amount si es TRAILING_STOP
-        if order_request.order_type == OrderType.TRAILING_STOP and not order_request.trailing_amount:
-            logger.error("Trailing amount required for TRAILING_STOP")
-            return False
+        # Validate trailing amount for TRAILING_STOP
+        if order_request.order_type == OrderType.TRAILING_STOP:
+            if not order_request.trailing_amount:
+                validation_errors.append("Trailing amount required for TRAILING_STOP")
+            elif order_request.trailing_amount <= 0:
+                validation_errors.append(f"Trailing amount must be positive: {order_request.trailing_amount}")
+
+        # Validate symbol format (basic check)
+        if hasattr(order_request.contract, 'symbol'):
+            symbol = order_request.contract.symbol
+            if not symbol or len(symbol.strip()) == 0:
+                validation_errors.append("Symbol cannot be empty")
+
+        # Check buying power (only for BUY orders)
+        if order_request.action == 'BUY' and order_request.order_type in [OrderType.MARKET, OrderType.LIMIT]:
+            try:
+                # Get account values
+                account_values = self.ib.accountValues(self.account_id)
+                buying_power = next(
+                    (float(v.value) for v in account_values if v.tag == 'BuyingPower'),
+                    None
+                )
+
+                if buying_power is not None:
+                    # Estimate order cost
+                    if order_request.order_type == OrderType.LIMIT:
+                        estimated_price = order_request.limit_price
+                    else:
+                        # For market orders, we can't know exact price
+                        # Skip buying power check (IBKR will reject if insufficient)
+                        estimated_price = None
+
+                    if estimated_price:
+                        estimated_cost = estimated_price * order_request.quantity
+
+                        # Check if we have enough (use 95% threshold for safety)
+                        if estimated_cost > buying_power * 0.95:
+                            logger.error(
+                                f"Insufficient buying power: "
+                                f"Need ${estimated_cost:.2f}, Available ${buying_power:.2f}"
+                            )
+                            raise IBKRInsufficientFundsError(
+                                "Insufficient buying power",
+                                required=estimated_cost,
+                                available=buying_power,
+                                symbol=getattr(order_request.contract, 'symbol', 'Unknown')
+                            )
+
+            except IBKRInsufficientFundsError:
+                raise  # Re-raise insufficient funds
+            except Exception as e:
+                logger.warning(f"Could not check buying power: {e}")
+                # Don't fail validation, let IBKR reject if insufficient
+
+        # If we have validation errors, raise exception
+        if validation_errors:
+            error_msg = "; ".join(validation_errors)
+            logger.error(f"Order validation failed: {error_msg}")
+            raise IBKROrderValidationError(
+                error_msg,
+                validation_errors=validation_errors,
+                symbol=getattr(order_request.contract, 'symbol', 'Unknown')
+            )
 
         return True
 
