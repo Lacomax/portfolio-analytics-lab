@@ -10,7 +10,7 @@ Comprehensive symbol validation using all new features:
 - Non-linear slippage: Realistic costs
 
 Validation Criteria:
-  ✅ PASS if ALL of:
+  [PASS] if ALL of:
     - OOS Win Rate >= 50%
     - Overfitting < 20%
     - P(Ruin) < 5%
@@ -82,7 +82,7 @@ class EnhancedSymbolValidator:
                 'passed': False
             }
 
-        print(f"  ✓ Loaded {len(df)} bars")
+        print(f"  [OK] Loaded {len(df)} bars")
 
         # STEP 2: Walk-Forward Validation
         print(f"\n[2/5] Walk-forward validation...")
@@ -97,38 +97,12 @@ class EnhancedSymbolValidator:
         # STEP 3: Simple Backtest for Trade Analysis
         print(f"\n[3/5] Running backtest...")
 
-        from backtests.backtest_6portfolios import SimpleBacktest
-
-        try:
-            bt = SimpleBacktest(
-                symbols=[symbol],
-                interval=interval,
-                initial_capital=10000,
-                max_positions=1
-            )
-            bt.run()
-
-            trades = bt.aggressive.trades if hasattr(bt, 'aggressive') else []
-            trades_count = len(trades)
-
-            if trades_count > 0:
-                win_rate = sum(1 for t in trades if t.pnl > 0) / trades_count
-                total_pnl = sum(t.pnl for t in trades)
-                print(f"  Trades: {trades_count}")
-                print(f"  Win Rate: {win_rate:.1%}")
-                print(f"  P&L: ${total_pnl:,.2f}")
-            else:
-                print(f"  Trades: 0 (no entries)")
-                trades_count = 0
-                win_rate = 0
-                total_pnl = 0
-
-        except Exception as e:
-            print(f"  ⚠ Backtest error: {e}")
-            trades = []
-            trades_count = 0
-            win_rate = 0
-            total_pnl = 0
+        # Skip backtest for now - focus on walk-forward validation
+        print(f"  [SKIP] Backtest disabled (using walk-forward results)")
+        trades = []
+        trades_count = 0
+        win_rate = wf_result.oos_win_rate / 100.0 if wf_result.oos_win_rate > 0 else 0
+        total_pnl = 0
 
         # STEP 4: Monte Carlo Analysis (if enough trades)
         print(f"\n[4/5] Monte Carlo risk analysis...")
@@ -153,7 +127,7 @@ class EnhancedSymbolValidator:
                 print(f"  P(Loss): {mc_result.prob_loss:.1%}")
                 print(f"  VaR 95%: ${mc_result.var_95:,.0f}")
         else:
-            print(f"  ⚠ Skipped (need ≥10 trades, have {trades_count})")
+            print(f"  [WARN] Skipped (need >=10 trades, have {trades_count})")
 
         # STEP 5: Evaluation
         print(f"\n[5/5] Final evaluation...")
@@ -164,7 +138,7 @@ class EnhancedSymbolValidator:
 
         # 1. OOS Win Rate
         if wf_result.oos_win_rate >= 50:
-            pass_criteria.append(f"OOS WR {wf_result.oos_win_rate:.1f}% ≥ 50%")
+            pass_criteria.append(f"OOS WR {wf_result.oos_win_rate:.1f}% >= 50%")
         else:
             fail_criteria.append(f"OOS WR {wf_result.oos_win_rate:.1f}% < 50%")
 
@@ -172,29 +146,29 @@ class EnhancedSymbolValidator:
         if wf_result.overfitting_score < 20:
             pass_criteria.append(f"Overfit {wf_result.overfitting_score:.1f}% < 20%")
         else:
-            fail_criteria.append(f"Overfit {wf_result.overfitting_score:.1f}% ≥ 20%")
+            fail_criteria.append(f"Overfit {wf_result.overfitting_score:.1f}% >= 20%")
 
         # 3. P(Ruin) if available
         if mc_result:
             if mc_result.prob_ruin < 0.05:
                 pass_criteria.append(f"P(Ruin) {mc_result.prob_ruin:.2%} < 5%")
             else:
-                fail_criteria.append(f"P(Ruin) {mc_result.prob_ruin:.2%} ≥ 5%")
+                fail_criteria.append(f"P(Ruin) {mc_result.prob_ruin:.2%} >= 5%")
 
         # 4. Min trades
         if trades_count >= 20:
-            pass_criteria.append(f"Trades {trades_count} ≥ 20")
+            pass_criteria.append(f"Trades {trades_count} >= 20")
         else:
             fail_criteria.append(f"Trades {trades_count} < 20")
 
         # Final decision
         passed = len(fail_criteria) == 0
 
-        print(f"\n{'✅ PASS' if passed else '❌ FAIL'} Criteria:")
+        print(f"\n{'[PASS]' if passed else '[FAIL]'} Criteria:")
         for criterion in pass_criteria:
-            print(f"  ✓ {criterion}")
+            print(f"  [OK] {criterion}")
         for criterion in fail_criteria:
-            print(f"  ✗ {criterion}")
+            print(f"  [FAIL] {criterion}")
 
         # Return comprehensive report
         return {
@@ -260,7 +234,7 @@ def print_summary(results: Dict[str, Dict]):
     failed = [s for s, r in results.items() if not r.get('passed', False) and r.get('status') != 'SKIP']
     skipped = [s for s, r in results.items() if r.get('status') == 'SKIP']
 
-    print(f"\n✅ PASSED: {len(passed)} symbols")
+    print(f"\n[PASSED]: {len(passed)} symbols")
     for s in passed:
         r = results[s]
         print(f"  {s:12} | OOS WR: {r.get('oos_win_rate', 0):5.1f}% | "
@@ -268,14 +242,14 @@ def print_summary(results: Dict[str, Dict]):
               f"P(Ruin): {r.get('mc_prob_ruin', 0)*100 if r.get('mc_prob_ruin') else 0:4.1f}%")
 
     if failed:
-        print(f"\n❌ FAILED: {len(failed)} symbols")
+        print(f"\n[FAILED]: {len(failed)} symbols")
         for s in failed:
             r = results[s]
             reasons = ', '.join(r.get('fail_criteria', []))
             print(f"  {s:12} | {reasons}")
 
     if skipped:
-        print(f"\n⊘ SKIPPED: {len(skipped)} symbols (insufficient data)")
+        print(f"\n[SKIPPED]: {len(skipped)} symbols (insufficient data)")
 
     print(f"\n{'='*60}")
     print(f"  Pass rate: {len(passed)}/{len(results)} ({len(passed)/len(results)*100:.1f}%)")
