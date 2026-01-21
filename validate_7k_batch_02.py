@@ -52,8 +52,12 @@ def validate_symbol(symbol: str, scorer: UnifiedSignalScorer, fetcher: HybridFet
             return {
                 "symbol": symbol,
                 "passed": False,
+                "score": 0.0,
+                "quality": "POOR",
+                "direction": "NEUTRAL",
                 "reason": "Insufficient data",
-                "asset_type": asset_type
+                "asset_type": asset_type,
+                "interval": interval
             }
 
         # Score signal
@@ -66,10 +70,10 @@ def validate_symbol(symbol: str, scorer: UnifiedSignalScorer, fetcher: HybridFet
 
         return {
             "symbol": symbol,
-            "passed": passed,
-            "score": signal.score,
-            "quality": signal.entry_quality,
-            "direction": signal.direction,
+            "passed": bool(passed),
+            "score": float(signal.score),
+            "quality": str(signal.entry_quality),
+            "direction": str(signal.direction),
             "asset_type": asset_type,
             "interval": interval,
             "reason": None if passed else f"Quality: {signal.entry_quality}, Score: {signal.score:.1f}"
@@ -79,8 +83,12 @@ def validate_symbol(symbol: str, scorer: UnifiedSignalScorer, fetcher: HybridFet
         return {
             "symbol": symbol,
             "passed": False,
+            "score": 0.0,
+            "quality": "POOR",
+            "direction": "NEUTRAL",
             "reason": f"Error: {str(e)[:60]}",
-            "asset_type": "unknown"
+            "asset_type": "unknown",
+            "interval": "unknown"
         }
 
 def main():

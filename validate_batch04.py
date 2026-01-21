@@ -66,10 +66,10 @@ def validate_symbol(symbol: str, scorer: UnifiedSignalScorer, fetcher: HybridFet
 
         return {
             "symbol": symbol,
-            "passed": passed,
-            "score": signal.score,
-            "quality": signal.entry_quality,
-            "direction": signal.direction,
+            "passed": bool(passed),
+            "score": float(signal.score),
+            "quality": str(signal.entry_quality),
+            "direction": str(signal.direction),
             "asset_type": asset_type,
             "reason": None if passed else f"Quality: {signal.entry_quality}, Score: {signal.score}"
         }
@@ -169,7 +169,7 @@ def main():
         "total": len(results),
         "passed": len(passed),
         "failed": len(failed),
-        "pass_rate": len(passed) / len(results) * 100,
+        "pass_rate": float(len(passed) / len(results) * 100) if len(results) > 0 else 0.0,
         "results": results,
         "passed_symbols": [r["symbol"] for r in passed],
         "failed_symbols": [r["symbol"] for r in failed]

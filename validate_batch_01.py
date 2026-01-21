@@ -60,14 +60,14 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
             return False, {'symbol': symbol, 'reason': 'insufficient_data', 'bars': len(df) if df is not None else 0}
 
         # Generate signal
-        signal_data = scorer.score(df)
+        signal_data = scorer.generate_signal(df)
 
         if not signal_data:
             return False, {'symbol': symbol, 'reason': 'signal_error'}
 
-        # Extract quality and score
-        quality = signal_data.get('quality', 'POOR')
-        score = signal_data.get('score', 0)
+        # Extract quality and score (TradingSignal dataclass)
+        quality = signal_data.entry_quality
+        score = signal_data.score
 
         # Check pass criteria: Quality in [EXCELLENT, GOOD] AND |score| >= 40
         passed = (quality in ['EXCELLENT', 'GOOD']) and (abs(score) >= 40)
@@ -76,7 +76,7 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
             'symbol': symbol,
             'quality': quality,
             'score': score,
-            'signal': signal_data.get('signal', 'NEUTRAL'),
+            'signal': signal_data.direction,
             'bars': len(df),
             'passed': passed
         }

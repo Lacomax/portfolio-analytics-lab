@@ -1756,11 +1756,30 @@ class IBKRLiveTrader:
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 60)
 
-        # Connect to IB
+        # Connect to IB (retry indefinitely with random client_id to avoid conflicts)
         if not self.dry_run:
-            if not self.connect():
-                logger.error("Could not connect to IB, exiting")
-                return
+            import random
+            retry_count = 0
+            base_client_id = self.client_id
+
+            while not self.connect():
+                retry_count += 1
+
+                # After 3 failed attempts, try random client_id to avoid conflicts
+                if retry_count >= 3:
+                    # Use random client_id between 20-100 (avoid low numbers that might be in use)
+                    self.client_id = random.randint(20, 100)
+                    logger.warning(f"Persistent connection issues, trying random client_id={self.client_id}")
+
+                wait_time = min(60, 15 + (retry_count % 4) * 10)  # 15s, 25s, 35s, 45s cycle
+                logger.warning(f"Could not connect to IB (attempt {retry_count}), retrying in {wait_time}s...")
+                if retry_count <= 3:
+                    logger.warning("Tip: Check if IB Gateway is running, or restart Gateway to clear zombie connections")
+                time.sleep(wait_time)
+
+            logger.info(f"✅ Successfully connected to IB (client_id={self.client_id}) after {retry_count + 1} attempt(s)")
+            if self.client_id != base_client_id:
+                logger.info(f"   Using client_id {self.client_id} (changed from {base_client_id} to avoid conflicts)")
 
         # Load state
         self._load_state()
@@ -1783,12 +1802,22 @@ class IBKRLiveTrader:
                     time.sleep(IBKR_ERROR_SLEEP)
                     continue
 
-                # Ensure connected
+                # Ensure connected (with retry if needed)
                 if not self.dry_run and not self.is_connected():
-                    logger.warning("Disconnected, reconnecting...")
-                    if not self.connect():
+                    logger.warning("Disconnected during execution, reconnecting...")
+                    reconnect_attempts = 0
+                    while not self.connect() and reconnect_attempts < 10:
+                        reconnect_attempts += 1
+                        wait = min(30, reconnect_attempts * 5)
+                        logger.warning(f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s...")
+                        time.sleep(wait)
+
+                    if not self.is_connected():
+                        logger.error("Failed to reconnect after 10 attempts, skipping this cycle")
                         time.sleep(IBKR_ERROR_SLEEP)
                         continue
+
+                    logger.info("✅ Reconnected successfully")
 
                 now = datetime.now()
 
