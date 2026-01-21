@@ -294,7 +294,7 @@ timing:
 # This means 48 scans calculate the SAME signal (waste!)
 # Solution: Cache signals with TTL based on quality + timeframe
 signal_caching:
-  enabled: true                   # Feature flag (set false to disable)
+  enabled: false                  # DISABLED (2026-01-21): Hardcoded R:R=1.5 issue, need proper volatility-aware recalc
 
   # TTL by signal quality (minutes)
   # EXCELLENT signals are more reliable → longer TTL
