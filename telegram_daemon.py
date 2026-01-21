@@ -2291,6 +2291,35 @@ Kill switch - para trading"""
                         closed_markets.add(market.upper())
             signals = filtered_signals
 
+            # FIX (2026-01-21): Load actual positions to override flags + direction
+            # Scanned signals may be stale due to cache bypasses/recalculations
+            # Show flags and direction based on REAL positions, not scan predictions
+            try:
+                state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+                state_data = await async_read_json(state_file)
+                actual_positions = {}  # {symbol: set(['AGG', 'CON', 'HYB', ...])}
+                actual_directions = {}  # {symbol: 'long' or 'short'}
+                if state_data:
+                    for portfolio_name, portfolio_key in [
+                        ('AGG', 'aggressive'), ('CON', 'conservative'), ('HYB', 'hybrid'),
+                        ('SMT', 'smart'), ('CVR', 'carver'), ('RDT', 'reddit')
+                    ]:
+                        if portfolio_key in state_data:
+                            positions = state_data[portfolio_key].get('position_details', [])
+                            for pos in positions:
+                                sym = pos.get('symbol')
+                                if sym:
+                                    if sym not in actual_positions:
+                                        actual_positions[sym] = set()
+                                        # Use first portfolio's direction (all should match)
+                                        actual_directions[sym] = pos.get('direction', 'long')
+                                    actual_positions[sym].add(portfolio_name)
+                logger.debug(f"Loaded {len(actual_positions)} symbols with actual positions")
+            except Exception as e:
+                logger.warning(f"Could not load actual positions for /signals: {e}")
+                actual_positions = {}
+                actual_directions = {}
+
             def format_signal_row(s: dict) -> str:
                 """Format a single signal row with full entry criteria."""
                 symbol = s['symbol']
@@ -2298,17 +2327,44 @@ Kill switch - para trading"""
                 direction = s.get('direction', 'LONG')
                 rr = s.get('risk_reward', 0)
 
-                # Portfolio flags
-                agg_ok = s.get('agg_ok', False)
-                con_ok = s.get('con_ok', False)
-                hybrid_ok = s.get('hybrid_ok', False)
-                smart_ok = s.get('smart_ok', False)
-                carver_ok = s.get('carver_ok', False)
-                reddit_ok = s.get('reddit_ok', False)
+                # FIX (2026-01-21): Override direction with actual position direction if exists
+                # Prevents showing SHORT when portfolio holds LONG (cache bypass issue)
+                if symbol in actual_directions:
+                    actual_dir = actual_directions[symbol]  # 'long' or 'short'
+                    # Convert to STRONG_LONG/LONG/SHORT/STRONG_SHORT format
+                    if actual_dir == 'long':
+                        direction = 'STRONG_LONG' if abs(score) >= 40 else 'LONG'
+                    else:
+                        direction = 'STRONG_SHORT' if abs(score) >= 40 else 'SHORT'
+
+                # Portfolio flags - FIX (2026-01-21): Use ACTUAL positions if available
+                if symbol in actual_positions:
+                    # Override with real position data
+                    portfolios = actual_positions[symbol]
+                    agg_ok = 'AGG' in portfolios
+                    con_ok = 'CON' in portfolios
+                    hybrid_ok = 'HYB' in portfolios
+                    smart_ok = 'SMT' in portfolios
+                    carver_ok = 'CVR' in portfolios
+                    reddit_ok = 'RDT' in portfolios
+                else:
+                    # Fallback to scanned flags
+                    agg_ok = s.get('agg_ok', False)
+                    con_ok = s.get('con_ok', False)
+                    hybrid_ok = s.get('hybrid_ok', False)
+                    smart_ok = s.get('smart_ok', False)
+                    carver_ok = s.get('carver_ok', False)
+                    reddit_ok = s.get('reddit_ok', False)
 
                 # Entry criteria fields
                 regime_ok = s.get('regime_ok', False)
                 sector_regime_ok = s.get('sector_regime_ok', True)  # Default True for backwards compat
+
+                # FIX (2026-01-21): If symbol has actual position, regime MUST have been OK
+                # Override regime flags to show reality (position exists = passed all filters)
+                if symbol in actual_positions:
+                    regime_ok = True  # If entered, regime was OK
+                    sector_regime_ok = True  # If entered, sector regime was OK
                 momentum_ok = s.get('momentum_ok')  # None, True, or False
                 volume_mult = s.get('volume_mult')  # None or float
                 efficiency_ratio = s.get('efficiency_ratio', 0)  # Perry Kaufman ER
