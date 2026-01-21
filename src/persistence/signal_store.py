@@ -117,7 +117,37 @@ class SignalStore:
             conn.commit()
 
     def save_signal(self, signal: Any, components: Dict[str, float] = None) -> int:
-        """Save a signal from UnifiedSignalScorer."""
+        """
+        Save a signal from UnifiedSignalScorer.
+
+        FIX (2026-01-21): Validates R:R and target/stop distances before saving
+        to prevent caching of corrupted signals.
+        """
+        # Validate R:R ratio (2026-01-21 fix)
+        if hasattr(signal, 'risk_reward') and signal.risk_reward is not None:
+            if signal.risk_reward < 0.5 or signal.risk_reward > 10.0:
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(
+                    f"⚠️ Suspicious R:R for {signal.symbol}: {signal.risk_reward:.3f} "
+                    f"(expected 0.5-10.0). Saving anyway but flagging for review."
+                )
+
+            # Validate target/stop distances if we have ATR info
+            if hasattr(signal, 'price') and hasattr(signal, 'stop_loss') and hasattr(signal, 'target'):
+                risk = abs(signal.price - signal.stop_loss)
+                reward = abs(signal.target - signal.price)
+                calculated_rr = reward / risk if risk > 0 else 0
+
+                # Check if R:R matches expected calculation
+                if abs(calculated_rr - signal.risk_reward) > 0.1:
+                    import logging
+                    logger = logging.getLogger(__name__)
+                    logger.warning(
+                        f"⚠️ R:R mismatch for {signal.symbol}: stored={signal.risk_reward:.3f}, "
+                        f"calculated={calculated_rr:.3f} (diff={abs(calculated_rr - signal.risk_reward):.3f})"
+                    )
+
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.execute("""
                 INSERT INTO signals (

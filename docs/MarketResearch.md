@@ -1,6 +1,6 @@
 # Algorithmic Trading Bot Improvement: Complete TODO List
 
-**Bottom line:** Your $10K Python trading bot needs three critical upgrades immediately: **Alpaca migration** for commission-free stocks (saving ~$200/year in fees), **López de Prado validation methods** to verify your edge isn't overfit, and **circuit breakers** protecting against catastrophic losses. The remaining optimizations—multi-market strategies, cloud deployment, advanced position sizing—can be phased in over 8-12 weeks as the foundation solidifies.
+**Bottom line:** Your $10K Python trading bot needs three critical upgrades immediately: **López de Prado validation methods** to verify your edge isn't overfit, and **circuit breakers** protecting against catastrophic losses. The remaining optimizations—multi-market strategies, cloud deployment, advanced position sizing—can be phased in over 8-12 weeks as the foundation solidifies.
 
 ---
 
@@ -14,22 +14,17 @@ Your current IBKR setup works, but a multi-broker architecture reduces single-po
 
 | Role | Broker | Why | Monthly Cost |
 |------|--------|-----|--------------|
-| Stocks primary | **Alpaca** | $0 commission, excellent Python SDK (`alpaca-py`), paper trading with $1M virtual | $0 |
-| Stocks backup | **IBKR Pro** | Better execution, 160 global markets, required for margin loans | ~$10 data |
+| Stocks primary | **IBKR Pro** | Best execution, 160 global markets, Python API support | ~$10 data |
 | Crypto | **Kraken** | Best US-regulated option, 0.16%/0.26% fees, never lost customer funds | $0 |
 | Futures | **Tradovate** | Modern WebSocket API, $40 micro margins, TradingView integration | $0-99 |
 
 **Critical:** IBKR Lite does NOT support API access—Pro is mandatory for algorithmic trading. Your current IBKR integration needs Pro tier verification.
 
-**Action item:** Create Alpaca paper account today. Port your existing IBKR strategy to `alpaca-py` for stocks. Keep IBKR as failover.
-
 ```python
-# Alpaca SDK basic setup
-from alpaca.trading.client import TradingClient
-from alpaca.trading.requests import MarketOrderRequest
-from alpaca.trading.enums import OrderSide, TimeInForce
+# IBKR SDK basic setup
+from ibkr.connector import IBKRConnector
 
-client = TradingClient(api_key='PAPER_KEY', secret_key='PAPER_SECRET', paper=True)
+client = IBKRConnector()
 
 # Simple order with proper error handling
 def place_order_safe(symbol, qty, side):
@@ -597,7 +592,7 @@ This applies to: CME futures, SPX options, VIX options, Bitcoin futures (CME).
 
 | Week | Focus | Key Deliverables |
 |------|-------|------------------|
-| 1-2 | Infrastructure | Alpaca integration, circuit breakers, multi-source data |
+| 1-2 | Infrastructure | Circuit breakers, multi-source data |
 | 3-4 | Validation | Purged K-Fold, DSR calculation, PBO < 30% verification |
 | 5-6 | Position sizing | Correlation-adjusted Kelly, portfolio heat monitor |
 | 7-8 | Strategies | Sector rotation, pairs trading setup |
@@ -608,7 +603,6 @@ This applies to: CME futures, SPX options, VIX options, Bitcoin futures (CME).
 
 | Improvement | Estimated Impact |
 |-------------|------------------|
-| Commission savings (Alpaca) | +$200-500/year |
 | Circuit breakers | Prevents 80%+ catastrophic losses |
 | Proper validation | Eliminates overfit strategies |
 | Multi-market diversification | +0.2-0.4 Sharpe improvement |

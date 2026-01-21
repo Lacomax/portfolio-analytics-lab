@@ -616,18 +616,6 @@ data_source:
     max_reconnect_attempts: 5
     readonly: false         # Set true to disable order placement
 
-  # Alpaca Connection Settings (alternative broker with $0 commissions)
-  alpaca:
-    enabled: false          # Set true to enable Alpaca data/trading
-    paper: true             # true for paper trading, false for live
-    # API keys loaded from environment: ALPACA_API_KEY, ALPACA_SECRET_KEY
-    # Or set directly (not recommended for security):
-    # api_key: ""
-    # secret_key: ""
-    timeout: 30             # API timeout in seconds
-    max_retries: 3          # Max retry attempts on failure
-    data_feed: "iex"        # 'iex' (free) or 'sip' (paid, real-time)
-
   # Fallback settings
   fallback:
     enabled: true           # If primary fails, fallback to Yahoo

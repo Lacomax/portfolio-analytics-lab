@@ -12,7 +12,6 @@
 | Core Trading (5 portfolios) | 100% | - |
 | Risk Management | 100% | - |
 | IBKR Integration | 100% | - |
-| Alpaca Connector | 100% | - |
 | Circuit Breakers | 100% | - |
 | Telegram Bot | 100% | - |
 | IB Live Trader | 100% | - |
@@ -34,7 +33,6 @@
 ### Esta Semana
 - [x] Regional regime detection (EU→STOXX50E, Asia→N225, US→SPY, Crypto→BTC)
 - [x] IB Mirror con persistencia de estado y reconciliación al inicio
-- [x] Alpaca Markets connector (`src/alpaca/`)
 - [x] Circuit Breakers unificados con Portfolio Heat
 - [x] Centralización de config - todos los valores en config.yaml
 - [x] 17 bugs críticos corregidos (análisis de 8 agentes)
@@ -96,14 +94,12 @@ Cooling (B2):       3 losses → 2h pause
 ```
 Primary:   IBKR (real-time, requires subscription)
 Secondary: Yahoo Finance (15-min delay stocks, real-time crypto)
-Tertiary:  Alpaca (commission-free, US stocks only)
 ```
 
 ### Brokers Configurados
 | Broker | Uso | Estado |
 |--------|-----|--------|
 | IBKR Gateway | Mirror + Live trader | ✅ Operativo |
-| Alpaca | Backup US stocks | ✅ Connector listo |
 | Yahoo | Data fallback | ✅ Operativo |
 
 ---

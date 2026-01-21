@@ -1619,7 +1619,7 @@ class PaperTraderV3:
             logger.warning(f"Error generating fresh signal for {symbol}: {e}")
             return None
 
-    def _get_signal_smart(self, symbol: str, interval: str = '5m') -> Optional[Dict]:
+    def _get_signal_smart(self, symbol: str, interval: str = '5m', df: pd.DataFrame = None) -> Optional[Dict]:
         """
         Get signal with intelligent caching (hybrid approach).
 
@@ -1637,6 +1637,7 @@ class PaperTraderV3:
         Args:
             symbol: Trading symbol
             interval: Timeframe interval (5m, 4h, 1d, etc.)
+            df: Optional DataFrame with current price data for recalculation
 
         Returns:
             Dict with signal data or None
@@ -1689,19 +1690,56 @@ class PaperTraderV3:
                                 f"TTL={ttl_minutes}m) - Saved {interval} recalculation"
                             )
 
-                        # Return cached signal as dict
-                        return {
-                            'score': cached.get('score'),
-                            'direction': cached.get('direction'),
-                            'entry_quality': quality,
-                            'confidence': cached.get('confidence'),
-                            'price': cached.get('price'),
-                            'stop_loss': cached.get('stop_loss'),
-                            'target': cached.get('target'),
-                            'risk_reward': cached.get('risk_reward'),
-                            'cached': True,  # Mark as cached
-                            'cache_age_minutes': age_minutes
-                        }
+                        # FIX (2026-01-21): Recalculate price/stop/target dynamically using current data
+                        # Cache stores stable values (score/direction/quality)
+                        # Recalculate volatile values (price/stop/target) from df parameter
+                        if df is not None and len(df) > 0:
+                            try:
+                                current_price = df['close'].iloc[-1]
+                                current_atr = df['atr'].iloc[-1] if 'atr' in df.columns else current_price * 0.02
+
+                                # Use same multipliers as unified_scorer
+                                # Normal volatility: 2.0x stop, 3.0x target
+                                stop_multiplier = 2.0
+                                target_multiplier = 3.0
+
+                                direction = cached.get('direction', '')
+                                if 'LONG' in direction:
+                                    stop_loss = current_price - (stop_multiplier * current_atr)
+                                    target = current_price + (target_multiplier * current_atr)
+                                else:  # SHORT
+                                    stop_loss = current_price + (stop_multiplier * current_atr)
+                                    target = current_price - (target_multiplier * current_atr)
+
+                                risk = abs(current_price - stop_loss)
+                                reward = abs(target - current_price)
+                                risk_reward = reward / risk if risk > 0 else 0
+
+                                logger.debug(
+                                    f"[CACHE_RECALC] {symbol}: price=${current_price:.2f}, "
+                                    f"stop=${stop_loss:.2f}, target=${target:.2f}, RR={risk_reward:.3f}"
+                                )
+
+                                # Return cached signal with recalculated price/stop/target
+                                return {
+                                    'score': cached.get('score'),
+                                    'direction': cached.get('direction'),
+                                    'entry_quality': quality,
+                                    'confidence': cached.get('confidence'),
+                                    'price': current_price,
+                                    'stop_loss': stop_loss,
+                                    'target': target,
+                                    'risk_reward': risk_reward,
+                                    'cached': True,
+                                    'cache_age_minutes': age_minutes
+                                }
+                            except Exception as e:
+                                logger.warning(f"Error recalculating {symbol} from cache: {e}, generating fresh")
+                                return self._generate_fresh_signal(symbol)
+                        else:
+                            # No df provided: generate fresh signal
+                            logger.debug(f"[CACHE_BYPASS] {symbol} - No df provided, generating fresh")
+                            return self._generate_fresh_signal(symbol)
                     else:
                         if log_misses:
                             logger.debug(
@@ -3646,7 +3684,8 @@ class PaperTraderV3:
                     # IMPROVEMENT (2026-01-20): Use smart signal caching
                     # For 4h/1d: Reuse cached signals (98% CPU savings)
                     # For 5m/15m/1h: Always fresh (bars change rapidly)
-                    signal_dict = self._get_signal_smart(symbol, interval=timeframe)
+                    # FIX (2026-01-21): Pass df for dynamic recalculation
+                    signal_dict = self._get_signal_smart(symbol, interval=timeframe, df=df)
 
                     # If we got a cached signal (dict), convert it to TradingSignal format
                     if signal_dict and signal_dict.get('cached', False):

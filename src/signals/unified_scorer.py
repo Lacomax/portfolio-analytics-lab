@@ -904,6 +904,9 @@ class UnifiedSignalScorer:
             # Also give more room to run in aligned trends
             target_multiplier *= 1.2
 
+        # DEBUG: Log multipliers for diagnosis (2026-01-21)
+        logger.debug(f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}")
+
         # Minimum stop distance: ATR-relative to preserve R:R ratio
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
         # New formula: at least 2.5x ATR or 2% of price (whichever is larger)
@@ -923,6 +926,11 @@ class UnifiedSignalScorer:
         risk = abs(price - stop_loss)
         reward = abs(target - price)
         risk_reward = reward / risk if risk > 0 else 0
+
+        # DEBUG: Log final stop/target calculation (2026-01-21)
+        stop_dist_atr = abs(price - stop_loss) / atr if atr > 0 else 0
+        target_dist_atr = abs(target - price) / atr if atr > 0 else 0
+        logger.debug(f"{symbol} FINAL: price=${price:.2f}, stop=${stop_loss:.2f} ({stop_dist_atr:.2f}x), target=${target:.2f} ({target_dist_atr:.2f}x), RR={risk_reward:.3f}")
 
         recommendation = self._generate_recommendation(
             direction, entry_quality, confidence, composite_score,

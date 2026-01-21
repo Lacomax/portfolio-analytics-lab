@@ -148,17 +148,6 @@ class IBKRConfig:
 
 
 @dataclass
-class AlpacaConfig:
-    """Alpaca Markets connection settings ($0 commissions)."""
-    enabled: bool = False
-    paper: bool = True  # True for paper trading, False for live
-    timeout: int = 30
-    max_retries: int = 3
-    data_feed: str = "iex"  # 'iex' (free) or 'sip' (paid real-time)
-    # API keys loaded from environment: ALPACA_API_KEY, ALPACA_SECRET_KEY
-
-
-@dataclass
 class RateLimitConfig:
     """Rate limiting settings for API calls."""
     yahoo_max_per_minute: int = 30
@@ -168,10 +157,9 @@ class RateLimitConfig:
 
 @dataclass
 class DataSourceConfig:
-    """Data source configuration with IBKR + Yahoo + Alpaca fallback."""
-    primary: str  # 'ibkr', 'yahoo', 'alpaca', or 'auto'
+    """Data source configuration with IBKR + Yahoo fallback."""
+    primary: str  # 'ibkr', 'yahoo', or 'auto'
     ibkr: IBKRConfig
-    alpaca: AlpacaConfig = None
     fallback_enabled: bool = True
     fallback_log: bool = True
     rate_limit: RateLimitConfig = None
@@ -179,8 +167,6 @@ class DataSourceConfig:
     def __post_init__(self):
         if self.rate_limit is None:
             self.rate_limit = RateLimitConfig()
-        if self.alpaca is None:
-            self.alpaca = AlpacaConfig()
 
 
 @dataclass
@@ -429,7 +415,7 @@ class Config:
             # Advanced modules configuration
             "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",
-            "breadth", "alerts"
+            "breadth", "alerts", "signal_caching", "market_data_cache"
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -790,10 +776,9 @@ class Config:
 
     @property
     def data_source(self) -> DataSourceConfig:
-        """Data source configuration with IBKR + Yahoo + Alpaca fallback."""
+        """Data source configuration with IBKR + Yahoo fallback."""
         ds = self._raw.get("data_source", {})
         ibkr_cfg = ds.get("ibkr", {})
-        alpaca_cfg = ds.get("alpaca", {})
         fallback_cfg = ds.get("fallback", {})
         rate_cfg = ds.get("rate_limit", {})
 
@@ -807,13 +792,6 @@ class Config:
                 auto_reconnect=ibkr_cfg.get("auto_reconnect", True),
                 max_reconnect_attempts=ibkr_cfg.get("max_reconnect_attempts", 5),
                 readonly=ibkr_cfg.get("readonly", False)
-            ),
-            alpaca=AlpacaConfig(
-                enabled=alpaca_cfg.get("enabled", False),
-                paper=alpaca_cfg.get("paper", True),
-                timeout=alpaca_cfg.get("timeout", 30),
-                max_retries=alpaca_cfg.get("max_retries", 3),
-                data_feed=alpaca_cfg.get("data_feed", "iex")
             ),
             fallback_enabled=fallback_cfg.get("enabled", True),
             fallback_log=fallback_cfg.get("log_fallback", True),

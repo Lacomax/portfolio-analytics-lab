@@ -23,9 +23,6 @@ pytz>=2021.3
 # Interactive Brokers
 ib-async>=1.0.2
 
-# Alpaca Markets (alternative broker)
-alpaca-py>=0.10.0
-
 # Telegram notifications (job-queue includes async + APScheduler for scheduled jobs)
 python-telegram-bot[job-queue]>=20.7
 
