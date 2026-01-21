@@ -2993,14 +2993,17 @@ Kill switch - para trading"""
                         'breakevens': 0
                     }
 
-                wins = [t for t in trades if t.get('pnl', 0) > 0]
-                losses = [t for t in trades if t.get('pnl', 0) < 0]
-                # Breakevens: trades with P&L between -1 and +1 (inclusive of 0)
+                # FIX (2026-01-21): Separate wins/losses/breakevens properly
+                # Breakevens: -$1 to +$1 (scratch trades, don't affect win rate)
+                # Wins: > +$1 (real gains)
+                # Losses: < -$1 (real losses)
                 breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]
+                wins = [t for t in trades if t.get('pnl', 0) > 1]
+                losses = [t for t in trades if t.get('pnl', 0) < -1]
                 total_pnl = sum(t.get('pnl', 0) for t in trades)
 
                 gross_wins = sum(t.get('pnl', 0) for t in wins)
-                gross_losses = abs(sum(t.get('pnl', 0) for t in losses))
+                gross_losses = sum(t.get('pnl', 0) for t in losses)  # Keep negative (it's a loss!)
 
                 # Long/Short breakdown
                 long_trades = [t for t in trades if t.get('direction', '').lower() == 'long']
@@ -3035,18 +3038,25 @@ Kill switch - para trading"""
                         except (ValueError, TypeError):
                             pass
 
+                # Win rate excludes breakevens (only wins vs losses)
+                decisive_trades = len(wins) + len(losses)
+                win_rate = (len(wins) / decisive_trades * 100) if decisive_trades > 0 else 0
+
+                # Profit factor: gross_wins / abs(gross_losses)
+                profit_factor = (gross_wins / abs(gross_losses)) if gross_losses < 0 else 0
+
                 return {
                     'total': len(trades),
                     'wins': len(wins),
                     'losses': len(losses),
                     'breakevens': len(breakevens),
-                    'win_rate': (len(wins) / len(trades) * 100) if trades else 0,
+                    'win_rate': win_rate,
                     'total_pnl': total_pnl,
                     'avg_win': (gross_wins / len(wins)) if wins else 0,
-                    'avg_loss': (gross_losses / len(losses)) if losses else 0,
+                    'avg_loss': (gross_losses / len(losses)) if losses else 0,  # Negative (it's a loss!)
                     'best': max((t.get('pnl', 0) for t in trades), default=0),
                     'worst': min((t.get('pnl', 0) for t in trades), default=0),
-                    'profit_factor': (gross_wins / gross_losses) if gross_losses > 0 else 0,
+                    'profit_factor': profit_factor,
                     'avg_hold_hrs': (sum(hold_times) / len(hold_times)) if hold_times else 0,
                     'open_pos': len(positions),
                     'longs': len(long_trades),

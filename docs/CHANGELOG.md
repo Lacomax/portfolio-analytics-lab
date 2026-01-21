@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.3] - 2026-01-21 - Analytics Win/Loss/Breakeven Calculation Fix
+
+### Fixed
+**Bug**: /analytics showing incorrect avg loss (positive instead of negative) and breakevens counted as losses
+
+**Issues Found by User**:
+1. `Avg Loss: $+8` - Should be negative (it's a loss!)
+2. Breakevens counted in losses - Should be separate category
+3. Win rate included breakevens in denominator - Should only count decisive trades
+
+**Root Cause**:
+- `telegram_daemon.py:3003-3006` - Used `abs()` on gross_losses, making avg positive
+- `telegram_daemon.py:2997` - Losses defined as `<= 0` included breakevens
+- `telegram_daemon.py:3046` - Win rate used total trades instead of wins+losses
+
+**Fix**: Proper separation and calculation:
+```python
+# Separate categories (no overlap)
+breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]  # Scratch trades
+wins = [t for t in trades if t.get('pnl', 0) > 1]               # Real gains
+losses = [t for t in trades if t.get('pnl', 0) < -1]            # Real losses
+
+# Keep losses negative
+gross_losses = sum(t.get('pnl', 0) for t in losses)  # Negative value
+
+# Win rate excludes breakevens
+win_rate = wins / (wins + losses) * 100  # Only decisive trades
+```
+
+**Impact**:
+- Avg loss now correctly displays as negative (e.g., `Avg: $-32`)
+- Breakevens are separate category (don't inflate loss count)
+- Win rate accurately reflects winning % of decisive trades only
+- Example output:
+  ```
+  Wins:  11T  Avg: $+15  ← Real wins (>$1)
+  Loss:   6T  Avg: $-32  ← Real losses (<-$1), correctly negative
+  B/E:    4T  (-$1 to +$1)  ← Scratch trades, don't affect win rate
+  ```
+
+**Trading Significance**:
+- Breakevens consume time but don't produce profit - tracking separately helps identify strategy efficiency
+- Win rate of 60% now means 60% of **decisive** trades won (not including scratches)
+- Avg loss magnitude shows risk control effectiveness
+
+### Technical Details
+**File**: `telegram_daemon.py`
+**Lines**: 2996-3069 (calc_portfolio_stats function)
+**Changes**:
+- Redefined wins/losses/breakevens boundaries (>1, <-1, [-1,+1])
+- Removed abs() from gross_losses calculation
+- Updated win_rate to use only wins+losses denominator
+- Fixed profit_factor calculation to handle negative gross_losses
+
 ## [3.9.2] - 2026-01-21 - Telegram & Volume Filter Improvements
 
 ### Fixed
