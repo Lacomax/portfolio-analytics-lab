@@ -465,7 +465,7 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
 
     for bar in range(20, len(df)):
         current_price = df['close'].iloc[bar]
-        current_atr = atr_series.iloc[bar] if not pd.isna(atr_series.iloc[bar]) else 0
+        current_atr = atr_series[bar] if not np.isnan(atr_series[bar]) else 0
 
         if current_atr == 0:
             continue
@@ -576,6 +576,12 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
     print(f"  {pf} - PROFESSIONAL METRICS")
     print(f"{'='*70}")
 
+    # Check if any trades
+    if metrics['total_trades'] == 0:
+        print("\n[!] No trades executed for this portfolio")
+        print(f"{'='*70}\n")
+        return
+
     # Basic stats
     print(f"\nTrades: {metrics['total_trades']}T  |  " +
           f"Wins: {metrics['wins']}  |  " +
@@ -591,12 +597,12 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
 
     # 1. Expectancy
     exp = metrics['expectancy']
-    exp_status = "✅" if exp > 0 else "❌"
+    exp_status = "[OK]" if exp > 0 else "[FAIL]"
     print(f"1. Expectancy:      ${exp:+.2f} {exp_status}  (avg $ per trade)")
 
     # 2. R-Multiples
     avg_r = metrics['avg_r']
-    r_status = "✅" if avg_r > 0.5 else "⚠️" if avg_r > 0 else "❌"
+    r_status = "[OK]" if avg_r > 0.5 else "[WARN]" if avg_r > 0 else "[FAIL]"
     print(f"2. Avg R-multiple:  {avg_r:+.2f}R {r_status}  (return / risk)")
 
     # 3. MAE/MFE
@@ -607,7 +613,7 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
 
     # 4. Consecutive Losses
     streak = metrics['max_streak']
-    streak_status = "⚠️" if streak >= 5 else "✅"
+    streak_status = "[WARN]" if streak >= 5 else "[OK]"
     print(f"4. Max Loss Streak: {streak}L {streak_status}")
 
     # 5. Exit Reasons
@@ -620,7 +626,7 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
 
     # 6. Kelly
     kelly = metrics['kelly']
-    kelly_status = "⚠️ high" if kelly > 25 else "low edge" if kelly < 10 else "✅"
+    kelly_status = "[WARN] high" if kelly > 25 else "low edge" if kelly < 10 else "[OK]"
     print(f"6. Kelly Criterion: {kelly:.1f}%  {kelly_status}")
 
     # Avg Win/Loss
@@ -706,19 +712,22 @@ def main():
                 },
                 'metrics': all_metrics
             }, f, indent=2)
-        print(f"\n✅ Metrics saved to: {output_path}")
+        print(f"\n[OK] Metrics saved to: {output_path}")
 
     # Summary ranking
     print(f"\n{'='*70}")
     print("  PORTFOLIO RANKING BY EXPECTANCY")
     print(f"{'='*70}")
-    ranked = sorted(all_metrics, key=lambda x: x['expectancy'], reverse=True)
+    ranked = sorted(all_metrics, key=lambda x: x.get('expectancy', 0), reverse=True)
     for i, m in enumerate(ranked, 1):
-        exp_status = "✅" if m['expectancy'] > 0 else "❌"
-        print(f"{i}. {m['portfolio']:3s}  Exp: ${m['expectancy']:+6.2f} {exp_status}  |  " +
-              f"R: {m['avg_r']:+.2f}R  |  " +
-              f"WR: {m['win_rate']:4.1f}%  |  " +
-              f"Trades: {m['total_trades']:3d}T")
+        if m['total_trades'] == 0:
+            print(f"{i}. {m['portfolio']:3s}  No trades")
+        else:
+            exp_status = "[OK]" if m['expectancy'] > 0 else "[FAIL]"
+            print(f"{i}. {m['portfolio']:3s}  Exp: ${m['expectancy']:+6.2f} {exp_status}  |  " +
+                  f"R: {m['avg_r']:+.2f}R  |  " +
+                  f"WR: {m['win_rate']:4.1f}%  |  " +
+                  f"Trades: {m['total_trades']:3d}T")
 
     print(f"{'='*70}\n")
 
