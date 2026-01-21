@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.1] - 2026-01-21 - Heartbeat Interval Bug Fix
+
+### Fixed
+**Critical**: Heartbeat interval configuration bug causing false [STOPPED] reports
+
+**Issue**: daemon_watchdog.py incorrectly reported paper_trader_v3 as [STOPPED] even when running normally.
+
+**Root Cause**:
+- `paper_trader_v3.py:233` used `_cfg.timing.scan_interval_seconds` (300s) instead of `_cfg.daemon.heartbeat_interval_seconds` (60s)
+- Heartbeat was updating every 5 minutes, but watchdog timeout was 2 minutes
+- Result: Process appeared [STOPPED] for 3 out of every 5 minutes despite functioning correctly
+
+**Fix**: Changed line 233 to use correct config value:
+```python
+# Before
+HEARTBEAT_INTERVAL = _cfg.timing.scan_interval_seconds  # 300s ❌
+
+# After
+HEARTBEAT_INTERVAL = _cfg.daemon.heartbeat_interval_seconds  # 60s ✅
+```
+
+**Impact**:
+- Watchdog now correctly reports [OK] status consistently
+- Heartbeat updates every 60s (well within 120s timeout)
+- No more false alarms or confusing status reports
+
+**Additional Fixes**:
+- Added explanatory comment documenting the bug and fix
+- European EOD position closes verified working correctly (all UK/EU positions closed at 17:35 UTC)
+- Zombie process cleanup procedure documented (`daemon_watchdog.py --kill-zombies`)
+
+### Technical Details
+- **File**: `paper_trader_v3.py`
+- **Lines**: 233-236
+- **Config Key**: `daemon.heartbeat_interval_seconds` (60)
+- **Watchdog Timeout**: 120 seconds (from `daemon.heartbeat_timeout_seconds`)
+- **Update Frequency**: Now 60s < 120s timeout ✅
+
 ## [3.9.0] - 2026-01-20 - Complete Audit Fixes (61+ Issues)
 
 ### Overview

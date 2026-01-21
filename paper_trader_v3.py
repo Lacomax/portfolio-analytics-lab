@@ -230,7 +230,10 @@ EMERGENCY_HALT_SLEEP_SECONDS = _cfg.timing.emergency_halt_sleep_seconds
 TRADING_DAYS_PER_YEAR = _cfg.constants.trading_days_per_year
 
 # Paths from config
-HEARTBEAT_INTERVAL = _cfg.timing.scan_interval_seconds
+# BUG FIX (2026-01-21): Use heartbeat_interval_seconds (60s) instead of scan_interval_seconds (300s)
+# Previously used scan_interval_seconds which caused watchdog to report [STOPPED] incorrectly
+# because heartbeat updates (every 5min) exceeded watchdog timeout (2min)
+HEARTBEAT_INTERVAL = _cfg.daemon.heartbeat_interval_seconds
 HEARTBEAT_FILE = _cfg.paths.heartbeat_file
 STATE_FILE = _cfg.paths.state_file
 KILL_SWITCH_FILE = _cfg.paths.kill_switch_file
