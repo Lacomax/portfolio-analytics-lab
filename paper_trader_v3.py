@@ -3656,6 +3656,12 @@ class PaperTraderV3:
         """Scan all validated symbols for signals."""
         signals = []
 
+        # HEARTBEAT FIX (2026-01-21): Track last heartbeat time during long scans
+        # The scan can take 60+ minutes for thousands of symbols, which exceeds
+        # the watchdog timeout. Update heartbeat periodically during the scan.
+        scan_heartbeat_time = time.time()
+        scan_heartbeat_interval = HEARTBEAT_INTERVAL  # 60 seconds
+
         # B3: Get VIX adjustment for position sizing (fetch once per scan cycle)
         vix_adjustment = self._get_vix_adjustment()
 
@@ -3674,6 +3680,13 @@ class PaperTraderV3:
             period = "60d" if timeframe in ['4h', '1h'] else "5d"
 
             for symbol in symbols:
+                # HEARTBEAT FIX (2026-01-21): Update heartbeat during long scans
+                # Without this, watchdog reports [STOPPED] because scan takes 60+ min
+                if time.time() - scan_heartbeat_time >= scan_heartbeat_interval:
+                    write_heartbeat("scanning", self.aggressive, self.conservative,
+                                    self.hybrid, self.smart, self.carver, self.reddit)
+                    scan_heartbeat_time = time.time()
+
                 # Check market hours per symbol
                 # - Crypto (4h): Always scan (24/7)
                 # - US stocks (5m): Check US market hours

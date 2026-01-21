@@ -924,11 +924,13 @@ Senales por mercado (US, Crypto, Europa...)
 • Flags: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT
 • Si >6 senales, muestra solo con flags
 
-<b>/regime</b>
-Regimen actual SPY y BTC:
-• VIX level y position sizing
-• Sectores con indicador +/-/~
-• Implicaciones para trading
+<b>/regime</b> o <b>/regime SYMBOL</b>
+Sin símbolo: Regimen global (SPY/BTC) + sectores
+Con símbolo: Info específica del símbolo
+• Region y sector proxy
+• Global + sector regime
+• Decision (allowed/blocked)
+• Mapping tier (override/built-in/auto)
 
 <b>/analyze SYMBOL</b>
 Analisis completo de un simbolo:
@@ -2551,7 +2553,12 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("obtener senales"))
 
     async def cmd_regime(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Get current market regime (global + sectors)."""
+        """Get current market regime (global + sectors) or symbol-specific regime.
+
+        Usage:
+            /regime - Show global + sector regime overview
+            /regime SYMBOL - Show regime info for specific symbol
+        """
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -2573,6 +2580,14 @@ Kill switch - para trading"""
 
             if detector is None or sector_detector is None:
                 await update.message.reply_text("Regime detector not initialized.")
+                return
+
+            # Check if symbol argument provided
+            symbol = context.args[0].upper() if context.args else None
+
+            if symbol:
+                # Show symbol-specific regime
+                await self._show_symbol_regime(update, symbol, detector, sector_detector)
                 return
 
             # H2 FIX: Wrap all blocking regime calls in to_thread
@@ -2684,6 +2699,121 @@ Kill switch - para trading"""
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
             await update.message.reply_text(self._format_error("obtener regimen"))
+
+    async def _show_symbol_regime(self, update: Update, symbol: str, detector, sector_detector):
+        """Show regime information for a specific symbol."""
+        try:
+            from src.regime.sector_mapping import (
+                get_sector_proxy,
+                get_region,
+                get_global_proxy_for_region,
+                get_sector_info
+            )
+
+            def _get_symbol_regime_data():
+                """Fetch regime data for symbol (blocking call)."""
+                # Get symbol's region and proxies
+                region = get_region(symbol)
+                global_proxy = get_global_proxy_for_region(region)
+                sector_proxy = get_sector_proxy(symbol)
+                sector_info = get_sector_info(symbol)
+
+                # Get regimes
+                global_state = detector.get_full_regime()
+                global_regime = global_state.trend_regime.value
+                vix_level = global_state.vix_level
+
+                # Get sector regime
+                try:
+                    sector_regime_obj, _ = sector_detector.get_sector_regime(sector_proxy)
+                    sector_regime = sector_regime_obj.value
+                except Exception:
+                    sector_regime = "N/A"
+
+                # Get global proxy regime (if different from sector)
+                if global_proxy != sector_proxy:
+                    try:
+                        global_proxy_regime_obj, _ = sector_detector.get_sector_regime(global_proxy)
+                        global_proxy_regime = global_proxy_regime_obj.value
+                    except Exception:
+                        global_proxy_regime = "N/A"
+                else:
+                    global_proxy_regime = sector_regime
+
+                return {
+                    "region": region,
+                    "global_proxy": global_proxy,
+                    "sector_proxy": sector_proxy,
+                    "sector_name": sector_info["sector"],
+                    "global_regime": global_regime,
+                    "global_proxy_regime": global_proxy_regime,
+                    "sector_regime": sector_regime,
+                    "vix_level": vix_level
+                }
+
+            data = await asyncio.to_thread(_get_symbol_regime_data)
+
+            # Determine trading decision
+            global_allowed = "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
+            sector_allowed = "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
+
+            if global_allowed and sector_allowed:
+                decision = "✅ ALLOWED"
+                decision_detail = "Both global and sector regimes support entry"
+            elif not sector_allowed:
+                decision = "❌ BLOCKED"
+                decision_detail = f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
+            elif not global_allowed:
+                decision = "❌ BLOCKED"
+                decision_detail = f"Global veto ({data['global_proxy']} {data['global_regime']})"
+            else:
+                decision = "⚠️ CHECK"
+                decision_detail = "Verify regime conditions"
+
+            # Format message
+            msg = f"<b>REGIME INFO: {symbol}</b>\n\n"
+
+            msg += "<b>CLASSIFICATION</b>\n"
+            msg += f"<pre>Region:       {data['region']}\n"
+            msg += f"Sector:       {data['sector_name']}</pre>\n\n"
+
+            msg += "<b>GLOBAL REGIME</b>\n"
+            msg += f"<pre>Proxy:        {data['global_proxy']}\n"
+            msg += f"Regime:       {data['global_proxy_regime']}\n"
+            msg += f"VIX:          {data['vix_level']:.1f}</pre>\n\n"
+
+            msg += "<b>SECTOR REGIME</b>\n"
+            msg += f"<pre>Proxy:        {data['sector_proxy']}\n"
+            msg += f"Regime:       {data['sector_regime']}</pre>\n\n"
+
+            msg += f"<b>TRADING DECISION</b>\n"
+            msg += f"<pre>{decision}\n"
+            msg += f"{decision_detail}</pre>\n\n"
+
+            # Show mapping tier
+            from src.config import get_config
+            cfg = get_config()
+            overrides = cfg._raw.get('sector_regime', {}).get('overrides', {})
+
+            if symbol in overrides:
+                tier = "Tier 1: Config Override"
+            elif data['sector_name'] != "general":
+                tier = "Tier 2: Built-in Mapping"
+            elif data['sector_proxy'] != data['global_proxy']:
+                tier = "Tier 3: Auto-mapped (yfinance)"
+            else:
+                tier = "Tier 4: Regional Fallback"
+
+            msg += f"<code>Mapping: {tier}</code>"
+
+            await update.message.reply_text(msg, parse_mode='HTML')
+
+        except Exception as e:
+            logger.exception(f"Error in _show_symbol_regime: {e}")
+            await update.message.reply_text(
+                f"❌ Error getting regime for {symbol}\n"
+                f"Make sure the symbol is valid."
+            )
 
     async def cmd_calendar(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show market calendar with clear table of all markets."""

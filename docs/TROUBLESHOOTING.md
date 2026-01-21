@@ -1,5 +1,54 @@
 # Troubleshooting Guide - Trading Bot
 
+## 🔴 CRITICAL: Daemon Shows [STOPPED] (SOLVED v3.10.2)
+
+### Symptoms
+```bash
+python daemon_watchdog.py --status
+# [STOPPED] paper_trader_v3  ← Shows STOPPED repeatedly
+# [OK] telegram_daemon
+```
+
+### The Problem (Now Fixed)
+**Root Cause**: Heartbeat only updated AFTER scan completed, but scan takes 60+ minutes while timeout is 6 minutes.
+
+**Definitive Fix (v3.10.2)**: Heartbeat now updates every 60s **DURING** scan:
+```python
+# Now in scan_for_signals() loop:
+if time.time() - scan_heartbeat_time >= 60:
+    write_heartbeat("scanning", ...)  # Updates during scan!
+```
+
+### Verification It's Working
+```bash
+# 1. Check heartbeat updates frequently
+cat data/heartbeat_v3.json
+# Should show recent timestamp + "status": "scanning"
+
+# 2. Watchdog should consistently show OK
+python daemon_watchdog.py --status
+# [OK] paper_trader_v3 ✅
+```
+
+### If Still Shows [STOPPED] After v3.10.2
+
+```bash
+# 1. Process may have actually crashed - check logs
+tail -50 logs/paper_trader_v3.log
+
+# 2. Check heartbeat age
+cat data/heartbeat_v3.json
+# If timestamp >6 minutes old → process crashed
+
+# 3. Kill zombies and restart
+python daemon_watchdog.py --kill-zombies
+python daemon_watchdog.py --restart paper_trader_v3
+```
+
+**Research**: See [3.10.2] in CHANGELOG.md for full technical details and sources.
+
+---
+
 ## Quick Diagnosis
 
 ### Is the bot running?
