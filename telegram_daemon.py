@@ -723,6 +723,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+        app.add_handler(CommandHandler("metrics", self.cmd_metrics))
         app.add_handler(CommandHandler("alpha", self.cmd_alpha))
 
         # Trading control commands
@@ -874,6 +875,7 @@ class TradingTelegramBot:
             "<b>Analisis:</b>\n"
             "/analyze SYM - Analizar simbolo\n"
             "/analytics - Stats por portfolio\n"
+            "/metrics [PORT] - Metricas avanzadas\n"
             "/alpha - Alpha decay monitor\n\n"
             "<b>Control:</b>\n"
             "/close SYM [PORT] - Cerrar pos\n"
@@ -938,9 +940,20 @@ Analisis completo de un simbolo:
 <b>/analytics</b>
 Stats detallados por portfolio:
 • Summary table: T, W/L, WR%, P&L, PF
-• Per portfolio: Long/Short P&L
+• Per portfolio: Long/Short P&L, Avg Win/Loss
+• Breakevens (-$1 to +$1)
 • Top symbols traded
 • Best/Worst trade per portfolio
+
+<b>/metrics [PORTFOLIO]</b>
+Metricas profesionales avanzadas:
+• Expectancy: $ promedio por trade
+• R-multiples: P&L / Risk inicial
+• MAE/MFE: Max adverse/favorable excursion
+• Consecutive losses: Racha maxima
+• Exit reasons: Breakdown de salidas
+• Kelly%: Optimal position sizing
+Uso: /metrics (todos) o /metrics AGG (uno)
 
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
@@ -3128,6 +3141,172 @@ Kill switch - para trading"""
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text(self._format_error("obtener analytics"))
+
+    async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show advanced trading metrics: Expectancy, R-multiples, MAE/MFE, Exit Analysis, etc."""
+        if not self._has_message(update):
+            return
+        if not self._is_authorized(update):
+            return
+        if not await self._check_rate_limit(update):
+            return
+        try:
+            # Get portfolio argument or default to all
+            portfolio_arg = context.args[0].upper() if context.args else None
+            valid_portfolios = {'AGG': 'aggressive', 'CON': 'conservative', 'HYB': 'hybrid',
+                              'SMT': 'smart', 'CVR': 'carver', 'RDT': 'reddit'}
+
+            if portfolio_arg and portfolio_arg not in valid_portfolios:
+                await update.message.reply_text(
+                    f"Portfolio inválido. Usa: AGG, CON, HYB, SMT, CVR, RDT\n"
+                    f"O sin argumento para ver todos."
+                )
+                return
+
+            state = await self._get_cached_state()
+            if state is None:
+                await update.message.reply_text("V3 no ha iniciado aun")
+                return
+
+            # Select portfolios to analyze
+            if portfolio_arg:
+                portfolios_to_analyze = {portfolio_arg: valid_portfolios[portfolio_arg]}
+            else:
+                portfolios_to_analyze = valid_portfolios
+
+            msg = "<b>ADVANCED METRICS</b>\n\n"
+
+            for pf_short, pf_key in portfolios_to_analyze.items():
+                pdata = state.get(pf_key, {})
+                trades = pdata.get('trades_history', [])
+
+                if not trades:
+                    continue
+
+                # Separate wins/losses/breakevens
+                breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]
+                wins = [t for t in trades if t.get('pnl', 0) > 1]
+                losses = [t for t in trades if t.get('pnl', 0) < -1]
+
+                if not wins and not losses:
+                    continue
+
+                # === 1. EXPECTANCY ===
+                win_rate = len(wins) / (len(wins) + len(losses)) if (wins or losses) else 0
+                avg_win = sum(t['pnl'] for t in wins) / len(wins) if wins else 0
+                avg_loss = sum(t['pnl'] for t in losses) / len(losses) if losses else 0
+                expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
+
+                # === 2. R-MULTIPLES ===
+                # Calculate initial risk from entry_price and stop_loss (if available)
+                r_multiples = []
+                for t in trades:
+                    # Try to get stop_loss from trade (future enhancement)
+                    # For now, estimate from MAE/MFE
+                    pnl = t.get('pnl', 0)
+                    mae = abs(t.get('mae', 0))  # Max adverse excursion (%)
+
+                    # Estimate initial risk as max of: MAE or 2% (conservative default)
+                    initial_risk_pct = max(mae, 2.0) if mae > 0 else 2.0
+
+                    # R-multiple = pnl% / initial_risk%
+                    pnl_pct = t.get('pnl_pct', 0)
+                    if initial_risk_pct > 0:
+                        r_mult = pnl_pct / initial_risk_pct
+                        r_multiples.append(r_mult)
+
+                avg_r = sum(r_multiples) / len(r_multiples) if r_multiples else 0
+
+                # === 3. MAE/MFE ===
+                mae_values = [abs(t.get('mae', 0)) for t in trades if 'mae' in t]
+                mfe_values = [abs(t.get('mfe', 0)) for t in trades if 'mfe' in t]
+                avg_mae = sum(mae_values) / len(mae_values) if mae_values else 0
+                avg_mfe = sum(mfe_values) / len(mfe_values) if mfe_values else 0
+
+                # Calculate "money left on table" - MFE vs actual exit
+                money_left = []
+                for t in trades:
+                    mfe_pct = abs(t.get('mfe', 0))
+                    exit_pct = abs(t.get('pnl_pct', 0))
+                    if mfe_pct > exit_pct:
+                        money_left.append(mfe_pct - exit_pct)
+                avg_money_left = sum(money_left) / len(money_left) if money_left else 0
+
+                # === 4. CONSECUTIVE LOSSES ===
+                max_consecutive_losses = 0
+                current_streak = 0
+                for t in sorted(trades, key=lambda x: x.get('exit_time', '')):
+                    if t.get('pnl', 0) < -1:
+                        current_streak += 1
+                        max_consecutive_losses = max(max_consecutive_losses, current_streak)
+                    else:
+                        current_streak = 0
+
+                # === 5. EXIT REASON BREAKDOWN ===
+                exit_reasons = {}
+                for t in trades:
+                    reason = t.get('exit_reason', 'UNKNOWN')
+                    # Extract main reason (before parenthesis)
+                    main_reason = reason.split('(')[0].strip()
+                    exit_reasons[main_reason] = exit_reasons.get(main_reason, 0) + 1
+
+                # === 6. KELLY CRITERION ===
+                # Kelly% = (Win Rate × Avg R) - Loss Rate / Avg R
+                if avg_r > 0:
+                    loss_rate = 1 - win_rate
+                    kelly_pct = ((win_rate * avg_r) - loss_rate) / avg_r * 100
+                    kelly_pct = max(0, min(kelly_pct, 100))  # Clamp to 0-100%
+                else:
+                    kelly_pct = 0
+
+                # === Display Portfolio Metrics ===
+                msg += f"<b>{pf_short}</b> ({len(trades)}T)\n<pre>"
+
+                # 1. Expectancy
+                exp_symbol = "✅" if expectancy > 0 else "❌"
+                msg += f"Expectancy:  ${expectancy:+.2f} {exp_symbol}\n"
+
+                # 2. R-Multiples
+                msg += f"Avg R-mult:  {avg_r:+.2f}R\n"
+
+                # 3. MAE/MFE
+                msg += f"Avg MAE:     {avg_mae:.2f}%  (max adverse)\n"
+                msg += f"Avg MFE:     {avg_mfe:.2f}%  (max favorable)\n"
+                if avg_money_left > 0:
+                    msg += f"Left $:      {avg_money_left:.2f}%  (on table)\n"
+
+                # 4. Consecutive Losses
+                streak_symbol = "⚠️" if max_consecutive_losses >= 5 else "✅"
+                msg += f"Max Streak:  {max_consecutive_losses}L {streak_symbol}\n"
+
+                # 5. Exit Reasons (top 3)
+                msg += f"\nExits:\n"
+                sorted_exits = sorted(exit_reasons.items(), key=lambda x: x[1], reverse=True)[:3]
+                for reason, count in sorted_exits:
+                    pct = count / len(trades) * 100
+                    reason_short = reason[:12].ljust(12)
+                    msg += f"  {reason_short} {count:>2}T {pct:>4.0f}%\n"
+
+                # 6. Kelly Criterion
+                msg += f"\nKelly%:      {kelly_pct:.1f}%"
+                if kelly_pct > 25:
+                    msg += " ⚠️ high"
+                elif kelly_pct < 10:
+                    msg += " (low edge)"
+
+                msg += "</pre>\n\n"
+
+            # Legend
+            msg += "<code>Expectancy: Avg $ per trade (must be >0)</code>\n"
+            msg += "<code>R-mult: P&L / Initial Risk (>1 = good)</code>\n"
+            msg += "<code>MAE: Max drawdown during trade</code>\n"
+            msg += "<code>MFE: Max profit during trade</code>\n"
+            msg += "<code>Kelly%: Optimal position size</code>"
+
+            await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
+        except Exception as e:
+            logger.exception(f"Error in cmd_metrics: {e}")
+            await update.message.reply_text(self._format_error("calcular metrics"))
 
     async def cmd_alpha(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show alpha decay monitoring for all portfolios."""

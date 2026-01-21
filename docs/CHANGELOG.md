@@ -5,6 +5,161 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0] - 2026-01-21 - Professional Trading Metrics (/metrics Command)
+
+### Added
+**New Command**: `/metrics [PORTFOLIO]` - 8 advanced professional trading metrics
+
+**Motivation**: Transition from retail metrics (win rate, total P&L) to professional analytics that reveal **true edge** and system quality. These metrics are used by institutional traders and quant funds.
+
+#### 1. **EXPECTANCY** ⭐⭐⭐ (Most Important)
+**Formula**: `(Win Rate × Avg Win) + (Loss Rate × Avg Loss)`
+
+**What it shows**: Average $ expected per trade over long run
+- Must be **> $0** for profitable system
+- Example: 70% WR but Expectancy -$2 = losing money!
+- Display: `Expectancy: $+3.45 ✅` or `Expectancy: $-1.20 ❌`
+
+**Why critical**:
+- Win rate alone is vanity metric
+- 45% WR + Expectancy +$8 > 70% WR + Expectancy -$2
+
+#### 2. **R-MULTIPLES** ⭐⭐⭐
+**Formula**: `P&L% / Initial Risk%`
+
+**What it shows**: Normalized return per unit of risk
+- 1R = Made exactly what you risked (1:1)
+- 3R = Made 3× what you risked (3:1)
+- -0.5R = Lost half of initial risk
+
+**Why critical**:
+- Normalizes trades of different sizes
+- Avg R-mult > 1.0 = good risk/reward
+- Display: `Avg R-mult: +2.3R` (positive = profitable)
+
+**Implementation**: Uses MAE (max adverse excursion) as proxy for initial risk
+
+#### 3. **MAE/MFE** (Max Adverse/Favorable Excursion) ⭐⭐
+**What it shows**:
+- **MAE**: Worst drawdown during trade (how much it moved against you)
+- **MFE**: Best profit during trade (max gain before exit)
+- **Left $**: MFE - Exit = Money left on table
+
+**Why critical**:
+- MAE analysis: Stop too tight if many trades hit -2% then close +5%
+- MFE analysis: Leaving $ on table if MFE +15% but exit +5%
+- Display:
+  ```
+  Avg MAE:  2.3%  (max adverse)
+  Avg MFE:  5.8%  (max favorable)
+  Left $:   1.2%  (on table)
+  ```
+
+**Already tracked**: MAE/MFE saved in every trade ✅
+
+#### 4. **CONSECUTIVE LOSSES** ⭐⭐⭐
+**What it shows**: Maximum losing streak encountered
+
+**Why critical**:
+- **Risk of Ruin** calculation depends on max streak
+- 5+ consecutive losses = warning signal
+- Used to calculate proper position sizing
+- Display: `Max Streak: 3L ✅` or `Max Streak: 6L ⚠️`
+
+**Threshold**: Alert if >= 5 consecutive losses
+
+#### 5. **EXIT REASON BREAKDOWN** ⭐⭐
+**What it shows**: How each trade exited (top 3 reasons)
+
+**Categories**:
+- `STOP_LOSS` - Hit stop (needs review if >40%)
+- `TARGET` - Hit target (ideal outcome)
+- `TRAILING_STOP` - Trailing activated (strategy working)
+- `TIME_EXIT` - A4 SMART max hold time
+- `EOD_CLOSE` - Regional market close
+- `SIGNAL_REVERSAL` - Signal-aware exit
+
+**Why critical**:
+```
+Exit breakdown showing issues:
+  STOP_LOSS     15T  45%  ← Too many stops hit
+  TRAILING_STO   8T  24%
+  TARGET         5T  15%  ← Few reaching target
+```
+
+**Already tracked**: exit_reason in every trade ✅
+
+#### 6. **KELLY CRITERION** ⭐
+**Formula**: `((Win Rate × Avg R) - Loss Rate) / Avg R × 100%`
+
+**What it shows**: Optimal position size %
+- 20% Kelly = 20% of capital per trade
+- Current system: Fixed 20% max
+- Kelly helps validate position sizing
+
+**Why useful**:
+```
+Portfolio showing low edge:
+  Kelly%: 8.5% (low edge)
+  → Reduce position size or improve strategy
+
+Portfolio showing strong edge:
+  Kelly%: 32% ⚠️ high
+  → Strong but risky, use Half-Kelly (16%)
+```
+
+**Display**: `Kelly%: 15.2%` with warnings if >25% or <10%
+
+### Technical Implementation
+
+**New Command**: `/metrics [PORTFOLIO]`
+- Usage: `/metrics` (all portfolios) or `/metrics AGG` (specific)
+- Shows 6 core metrics per portfolio
+- Uses existing MAE/MFE and exit_reason data ✅
+- R-multiples calculated from MAE as risk proxy
+
+**Files Modified**:
+1. `telegram_daemon.py` - New `cmd_metrics()` function (lines 3132-3296)
+2. `telegram_daemon.py` - Registered handler (line 726)
+3. `telegram_daemon.py` - Updated /help (lines 878, 948-956)
+
+**Data Sources**:
+- trades_history: pnl, pnl_pct, mae, mfe, exit_reason ✅
+- Calculated: expectancy, r_multiples, kelly%
+- No new data collection needed
+
+### Future Enhancements (Noted for V3.11)
+
+7. **DRAWDOWN METRICS** (requires equity time series)
+   - Max Drawdown %, Avg Drawdown %
+   - Recovery Time (days to recover from DD)
+   - Recovery Factor = Total Return / Max DD
+   - Ulcer Index (depth × duration)
+
+8. **REGIME PERFORMANCE** (requires regime tagging in trades)
+   - Performance by regime: BULL/BEAR/SIDEWAYS
+   - Performance by VIX level: COMPLACENT/ELEVATED/PANIC
+   - Identify which conditions strategy thrives in
+
+### Professional Impact
+
+**Before**: Retail metrics (win rate, total P&L)
+```
+AGG: 70% WR, +$500 total  ← Looks great!
+```
+
+**After**: Professional metrics reveal truth
+```
+AGG: 70% WR, +$500 total
+  Expectancy: -$1.20 ❌     ← Losing $ per trade!
+  Avg R-mult: -0.3R         ← Poor risk/reward
+  Max Streak: 7L ⚠️         ← Dangerous losing streaks
+  Exits: 50% STOP_LOSS      ← Stop too tight
+  Kelly%: 6% (low edge)     ← Weak edge
+```
+
+**Key Insight**: Win rate is vanity, expectancy is sanity. A 45% win rate system with +$5 expectancy beats a 70% win rate system with -$2 expectancy every time.
+
 ## [3.9.3] - 2026-01-21 - Analytics Win/Loss/Breakeven Calculation Fix
 
 ### Fixed
