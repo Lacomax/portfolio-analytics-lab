@@ -572,6 +572,40 @@ vix_thresholds:
 # Regimes: BULL, BEAR, SIDEWAYS
 
 # =============================================================================
+# SECTOR REGIME SYSTEM (Multi-Regime Detection for 408 Symbols)
+# =============================================================================
+# Added: 2026-01-21
+# Purpose: Extend sector-aware regime detection beyond 87 manually-mapped symbols
+#          to all 408 symbols using 3-tier lookup (manual → built-in → auto-map)
+sector_regime:
+  # Feature flag: Enable/disable sector-aware regime detection
+  # Set to false to rollback to SPY-only regime for all US stocks
+  enabled: true
+
+  # Auto-mapping: Use yfinance metadata to map unmapped symbols to sector proxies
+  # Set to false to disable auto-mapping (only use manual + built-in mappings)
+  auto_mapping_enabled: true
+
+  # Manual symbol → proxy overrides (for special cases)
+  # These override both built-in mappings and auto-mapping
+  overrides:
+    # Crypto-related stocks: Follow BTC not tech sector
+    MSTR: BTC-USD
+    COIN: BTC-USD
+    MARA: BTC-USD
+    RIOT: BTC-USD
+    CLSK: BTC-USD
+
+    # Gold mining stocks: Follow GDX not materials
+    GOLD: GDX
+    GFI: GDX
+    HMY: GDX
+
+    # Space/speculative: Follow small-cap proxy
+    SPCE: IWM
+    RBLX: IWM
+
+# =============================================================================
 # SIGNAL SCORING THRESHOLDS
 # =============================================================================
 # Score range: -100 to +100

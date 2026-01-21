@@ -521,6 +521,9 @@ class SectorRegimeDetector:
             proxy = get_sector_proxy(symbol)
             sector_regime, _ = self.get_sector_regime(proxy)
 
+            # Log sector proxy assignment (INFO level for visibility)
+            logger.info(f"[REGIME] {symbol}: region={region}, global={global_proxy}({global_regime.value}), sector={proxy}({sector_regime.value})")
+
         # Decision logic
         g = global_regime
         s = sector_regime
@@ -570,6 +573,15 @@ class SectorRegimeDetector:
             reason_parts.append("SIDE+SIDE: both directions 50%")
 
         reason = f"[{region}] Global({global_proxy})={g.value}, Sector({proxy})={s.value} | " + ", ".join(reason_parts)
+
+        # Log decision outcome (especially important for veto/blocked cases)
+        if size_mult == 0.0:
+            logger.info(f"[REGIME VETO] {symbol}: {reason} → BLOCKED")
+        elif can_long or can_short:
+            action = "LONG" if can_long else "SHORT"
+            logger.info(f"[REGIME OK] {symbol}: {reason} → {action} allowed at {size_mult:.0%} size")
+        else:
+            logger.warning(f"[REGIME UNKNOWN] {symbol}: {reason} → No action allowed")
 
         return CombinedRegimeState(
             symbol=symbol,

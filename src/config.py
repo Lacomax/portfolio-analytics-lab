@@ -404,6 +404,7 @@ class Config:
             "logging", "defaults", "data_source", "smart", "carver", "reddit",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy",  # Sector regime proxy mappings
+            "sector_regime",  # Multi-regime detection (auto-mapping for 408 symbols)
             "indicators", "regime", "telegram", "daemon",  # Core sections
             "scoring",  # Scoring weights for unified scorer
             "circuit_breakers",  # Unified risk protection system

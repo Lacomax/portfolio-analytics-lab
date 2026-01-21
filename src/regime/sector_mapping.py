@@ -178,26 +178,77 @@ def get_sector_proxy(symbol: str) -> str:
     """
     Get the proxy ETF/index for a symbol's sector.
 
-    Priority:
-    1. config.yaml sector_regime_proxy (user overrides)
-    2. SECTOR_CONFIG (built-in Python mapping)
-    3. SPY (default fallback)
+    Enhanced 3-Tier Lookup System (2026-01-21):
+    1. config.yaml override (manual special cases)
+    2. Built-in SECTOR_CONFIG mapping (87 symbols)
+    3. Auto-mapping via yfinance (NEW - for unmapped symbols)
+    4. Regional fallback (SPY/STOXX/N225/BTC)
+
+    Args:
+        symbol: Stock/crypto symbol (e.g., "NVDA", "ABBV")
+
+    Returns:
+        Sector proxy ETF symbol (e.g., "SOXX", "XLV", "SPY")
+
+    Examples:
+        >>> get_sector_proxy("IONQ")  # Built-in mapping
+        'SOXX'
+
+        >>> get_sector_proxy("NVDA")  # Auto-mapped (semiconductor)
+        'SOXX'
+
+        >>> get_sector_proxy("ABBV")  # Auto-mapped (healthcare)
+        'XLV'
+
+        >>> get_sector_proxy("MSTR")  # Config override
+        'BTC-USD'
     """
-    # First check config.yaml for user overrides
+    # Tier 1: config.yaml override (manual special cases)
     try:
         from src.config import get_config
         cfg = get_config()
-        proxy = cfg.get_sector_proxy(symbol)
-        if proxy and proxy != "SPY":  # If config has specific mapping (not just default)
-            return proxy
-    except Exception:
-        pass  # Config not available, use built-in mapping
 
-    # Fall back to built-in Python mapping
+        # Check if sector_regime is enabled
+        sector_regime_cfg = cfg._raw.get('sector_regime', {})
+        if not sector_regime_cfg.get('enabled', True):
+            # Sector regime disabled, skip to regional fallback
+            region = get_region(symbol)
+            return get_global_proxy_for_region(region)
+
+        # Check manual overrides
+        overrides = sector_regime_cfg.get('overrides', {})
+        if symbol in overrides:
+            return overrides[symbol]
+
+    except Exception:
+        pass  # Config not available, continue with other tiers
+
+    # Tier 2: Built-in SECTOR_CONFIG mapping (87 symbols)
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
         return SECTOR_CONFIG[sector]["proxy"]
-    return "SPY"  # Default fallback
+
+    # Tier 3: Auto-map via yfinance (NEW - for unmapped symbols)
+    try:
+        from src.config import get_config
+        cfg = get_config()
+        sector_regime_cfg = cfg._raw.get('sector_regime', {})
+
+        # Check if auto-mapping is enabled
+        if sector_regime_cfg.get('auto_mapping_enabled', True):
+            from src.regime.auto_sector_mapper import auto_map_sector
+            auto_proxy = auto_map_sector(symbol)
+            if auto_proxy:
+                return auto_proxy
+
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug(f"Auto-mapping unavailable for {symbol}: {e}")
+
+    # Tier 4: Regional fallback (always safe)
+    region = get_region(symbol)
+    return get_global_proxy_for_region(region)
 
 
 def get_sector_info(symbol: str) -> Dict:
