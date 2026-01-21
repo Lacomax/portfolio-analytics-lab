@@ -919,7 +919,7 @@ Posiciones abiertas con:
 <b>/signals</b>
 Senales por mercado (US, Crypto, Europa...)
 • Score, R:R, ER (Efficiency Ratio)
-• Flags: ACHSKR (A=AGG, C=CON, R=REDDIT, etc)
+• Flags: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT
 • Si >6 senales, muestra solo con flags
 
 <b>/regime</b>
@@ -2489,7 +2489,7 @@ Kill switch - para trading"""
                 }
 
                 # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(6)
-                header = "SYMBOL  DR SCR R:R ER   RG MO VOL ACHSKR\n"
+                header = "SYMBOL  DR SCR R:R ER   RG MO VOL FLAGS\n"
                 header += "------- -- --- --- ---- -- -- --- ------\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
@@ -2525,7 +2525,7 @@ Kill switch - para trading"""
             # Legend
             msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
-            msg += "<code>FLAGS(ACHSKR): A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT</code>\n"
+            msg += "<code>FLAGS: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT</code>\n"
             msg += "<code>  letra=pasa filtros, guion(-)=no pasa</code>\n"
 
             # Show closed markets notice
@@ -2989,11 +2989,14 @@ Kill switch - para trading"""
                         'best': 0, 'worst': 0, 'profit_factor': 0,
                         'avg_hold_hrs': 0, 'open_pos': len(positions),
                         'longs': 0, 'shorts': 0, 'long_pnl': 0, 'short_pnl': 0,
-                        'symbols': {}, 'best_trade': None, 'worst_trade': None
+                        'symbols': {}, 'best_trade': None, 'worst_trade': None,
+                        'breakevens': 0
                     }
 
                 wins = [t for t in trades if t.get('pnl', 0) > 0]
-                losses = [t for t in trades if t.get('pnl', 0) <= 0]
+                losses = [t for t in trades if t.get('pnl', 0) < 0]
+                # Breakevens: trades with P&L between -1 and +1 (inclusive of 0)
+                breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]
                 total_pnl = sum(t.get('pnl', 0) for t in trades)
 
                 gross_wins = sum(t.get('pnl', 0) for t in wins)
@@ -3036,6 +3039,7 @@ Kill switch - para trading"""
                     'total': len(trades),
                     'wins': len(wins),
                     'losses': len(losses),
+                    'breakevens': len(breakevens),
                     'win_rate': (len(wins) / len(trades) * 100) if trades else 0,
                     'total_pnl': total_pnl,
                     'avg_win': (gross_wins / len(wins)) if wins else 0,
@@ -3085,6 +3089,12 @@ Kill switch - para trading"""
                     continue
 
                 msg += f"<b>{pf_names[pf]}</b>\n<pre>"
+                # Win/Loss/BE breakdown with averages
+                msg += f"Wins:  {stats['wins']:>2}T  Avg: ${stats['avg_win']:>+5.0f}\n"
+                msg += f"Loss:  {stats['losses']:>2}T  Avg: ${stats['avg_loss']:>+5.0f}\n"
+                if stats['breakevens'] > 0:
+                    msg += f"B/E:   {stats['breakevens']:>2}T  (-$1 to +$1)\n"
+
                 # Direction breakdown
                 msg += f"Long:  {stats['longs']:>2}T ${stats['long_pnl']:>+6,.0f}\n"
                 msg += f"Short: {stats['shorts']:>2}T ${stats['short_pnl']:>+6,.0f}\n"
@@ -3103,17 +3113,6 @@ Kill switch - para trading"""
                     wt = stats['worst_trade']
                     msg += f"Worst: {wt['symbol'][:6]} ${wt.get('pnl', 0):+.0f}\n"
                 msg += "</pre>\n"
-
-            # Totals
-            total_trades = sum(s['total'] for s in all_stats.values())
-            total_wins = sum(s['wins'] for s in all_stats.values())
-            total_pnl = sum(s['total_pnl'] for s in all_stats.values())
-            total_wr = (total_wins / total_trades * 100) if total_trades > 0 else 0
-            total_longs = sum(s['longs'] for s in all_stats.values())
-            total_shorts = sum(s['shorts'] for s in all_stats.values())
-
-            msg += f"<b>TOTAL</b>: {total_trades}T | {total_wins}W | {total_wr:.0f}% | ${total_pnl:+,.0f}\n"
-            msg += f"<code>{total_longs}L / {total_shorts}S</code>"
 
             await update.message.reply_text(msg, parse_mode='HTML')
         except Exception as e:

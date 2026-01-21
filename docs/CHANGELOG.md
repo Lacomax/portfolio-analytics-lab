@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.2] - 2026-01-21 - Telegram & Volume Filter Improvements
+
+### Fixed
+**Critical**: Volume filter logic bug in SMART/HYBRID portfolios
+
+**Issue**: CRO-USD (and other crypto) showing HYBRID/SMART flags in `/signals` despite insufficient volume data.
+
+**Root Cause**:
+- `paper_trader_v3.py:1290-1292` - `vol_ok` was set to True when `volume_mult is None` (no data)
+- Logic: `vol_ok = volume_mult is None or volume_mult >= threshold`
+- Result: Missing volume data = pass ❌ (should be fail for A3 requirement)
+
+**Fix**: Changed volume check to require data AND meet threshold:
+```python
+# Before
+vol_ok = volume_mult is None or volume_mult >= CRYPTO_VOLUME_MULTIPLIER  # ❌
+
+# After
+vol_ok = volume_mult is not None and volume_mult >= CRYPTO_VOLUME_MULTIPLIER  # ✅
+```
+
+**Impact**:
+- SMART and HYBRID portfolios now correctly reject signals without volume data
+- A3 enhancement (volume confirmation) now properly enforced
+- CRO-USD and similar symbols won't show flags unless volume data exists and meets threshold
+
+### Improved
+**Telegram Bot - /signals command**
+- Changed column header from "ACHSKR" to "FLAGS" (clearer naming)
+- Updated legend: "FLAGS: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT"
+- Updated help text to show full flag meanings
+
+**Telegram Bot - /analytics command**
+- Added **breakeven count**: Trades with P&L between -$1 and +$1
+- Added **avg win/loss per trade**: Shows average $ per winning/losing trade
+- **Removed TOTAL sum**: Focus on per-portfolio performance comparison (not aggregate)
+- Improved display format:
+  ```
+  Wins:  15T  Avg: $+45
+  Loss:   5T  Avg: $-32
+  B/E:    2T  (-$1 to +$1)
+  ```
+
+**Rationale**: User wants to compare portfolio **performance** (win rate, avg trade size), not sum totals. Breakevens important to identify scratch trades that consume time without producing profit.
+
+### Technical Details
+**Files Modified**:
+1. `paper_trader_v3.py` - Lines 1289-1295 (volume filter logic)
+2. `telegram_daemon.py` - Lines 922, 2492, 2528 (FLAGS rename)
+3. `telegram_daemon.py` - Lines 2980-3117 (analytics improvements)
+
+**Testing**:
+- Volume filter: Symbols without volume data now correctly fail SMART/HYBRID checks
+- /signals: Column header and legend properly updated
+- /analytics: Shows breakevens, avg win/loss, no TOTAL sum
+
 ## [3.9.1] - 2026-01-21 - Heartbeat Interval Bug Fix
 
 ### Fixed

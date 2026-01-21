@@ -1286,10 +1286,12 @@ class PaperTraderV3:
                 # Check entry criteria with ALL filters (explicit bool() to avoid numpy bool issues)
                 # SMART filters (calculated first, needed for HYBRID crypto)
                 # Use crypto-specific thresholds for crypto symbols
+                # FIX (2026-01-21): Volume must exist AND meet threshold for SMART/HYBRID (A3 requirement)
+                # Previously allowed None (no data) to pass, causing CRO-USD to show flags without volume
                 if is_crypto:
-                    vol_ok = volume_mult is None or volume_mult >= CRYPTO_VOLUME_MULTIPLIER
+                    vol_ok = volume_mult is not None and volume_mult >= CRYPTO_VOLUME_MULTIPLIER
                 else:
-                    vol_ok = volume_mult is None or volume_mult >= SMART_VOLUME_MULTIPLIER
+                    vol_ok = volume_mult is not None and volume_mult >= SMART_VOLUME_MULTIPLIER
                 mom_ok = momentum_ok is True  # Must be explicitly True
 
                 # AGG: EXCELLENT only + score > 40 + common filters (NO sector regime)
