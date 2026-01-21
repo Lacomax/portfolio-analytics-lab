@@ -1483,8 +1483,19 @@ class IBKRLiveTrader:
             return
 
         try:
-            # Check account ID mismatch (could indicate wrong account)
+            # SAFETY CHECK: Verify paper trading account (2026-01-20)
+            # Paper accounts start with "DU", live accounts start with "U"
             current_account = self.connector.account_id
+            if current_account and not current_account.startswith("DU"):
+                logger.critical("=" * 60)
+                logger.critical("🚨 LIVE ACCOUNT DETECTED!")
+                logger.critical(f"  Account ID: {current_account}")
+                logger.critical("  Expected: DU prefix (paper trading)")
+                logger.critical("  REFUSING TO TRADE - This is a safety check")
+                logger.critical("=" * 60)
+                raise RuntimeError(f"Live account detected ({current_account}). Refusing to trade. Use paper account only.")
+
+            # Check account ID mismatch (could indicate wrong account)
             if self.state.account_id and self.state.account_id != current_account:
                 logger.warning("=" * 60)
                 logger.warning("ACCOUNT ID MISMATCH!")
