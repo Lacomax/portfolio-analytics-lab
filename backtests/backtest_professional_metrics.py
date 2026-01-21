@@ -36,13 +36,10 @@ from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.strategies.reddit_strategy import RedditStrategy
-from src.utils.config_loader import load_config
 
 # =============================================================================
 # CONFIGURATION
 # =============================================================================
-
-_cfg = load_config()
 
 INITIAL_CAPITAL = 10_000.0
 MAX_POSITIONS = 5
