@@ -1765,6 +1765,9 @@ class IBKRLiveTrader:
             while not self.connect():
                 retry_count += 1
 
+                # Write heartbeat even during retry (so watchdog knows we're alive)
+                self._write_heartbeat()
+
                 # After 3 failed attempts, try random client_id to avoid conflicts
                 if retry_count >= 3:
                     # Use random client_id between 20-100 (avoid low numbers that might be in use)
@@ -1808,12 +1811,16 @@ class IBKRLiveTrader:
                     reconnect_attempts = 0
                     while not self.connect() and reconnect_attempts < 10:
                         reconnect_attempts += 1
+                        # Write heartbeat during reconnect attempts
+                        self._write_heartbeat()
                         wait = min(30, reconnect_attempts * 5)
                         logger.warning(f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s...")
                         time.sleep(wait)
 
                     if not self.is_connected():
                         logger.error("Failed to reconnect after 10 attempts, skipping this cycle")
+                        # Still write heartbeat to show we're alive even if not connected
+                        self._write_heartbeat()
                         time.sleep(IBKR_ERROR_SLEEP)
                         continue
 
