@@ -71,11 +71,6 @@ def test_cache_enabled_with_config(mock_config, temp_cache_db):
         mock_cfg.data_source.ibkr.auto_reconnect = True
         mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
         mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.alpaca.enabled = False
-        mock_cfg.data_source.alpaca.paper = True
-        mock_cfg.data_source.alpaca.timeout = 30
-        mock_cfg.data_source.alpaca.max_retries = 3
-        mock_cfg.data_source.alpaca.data_feed = 'iex'
         mock_cfg.data_source.fallback_enabled = True
         mock_cfg.data_source.fallback_log = True
         mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
@@ -104,11 +99,6 @@ def test_cache_stores_fetched_data(mock_config, temp_cache_db):
         mock_cfg.data_source.ibkr.auto_reconnect = True
         mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
         mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.alpaca.enabled = False
-        mock_cfg.data_source.alpaca.paper = True
-        mock_cfg.data_source.alpaca.timeout = 30
-        mock_cfg.data_source.alpaca.max_retries = 3
-        mock_cfg.data_source.alpaca.data_feed = 'iex'
         mock_cfg.data_source.fallback_enabled = True
         mock_cfg.data_source.fallback_log = True
         mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
@@ -156,11 +146,6 @@ def test_cache_returns_fresh_data(mock_config, temp_cache_db):
         mock_cfg.data_source.ibkr.auto_reconnect = True
         mock_cfg.data_source.ibkr.max_reconnect_attempts = 5
         mock_cfg.data_source.ibkr.readonly = False
-        mock_cfg.data_source.alpaca.enabled = False
-        mock_cfg.data_source.alpaca.paper = True
-        mock_cfg.data_source.alpaca.timeout = 30
-        mock_cfg.data_source.alpaca.max_retries = 3
-        mock_cfg.data_source.alpaca.data_feed = 'iex'
         mock_cfg.data_source.fallback_enabled = True
         mock_cfg.data_source.fallback_log = True
         mock_cfg.data_source.rate_limit.yahoo_max_per_minute = 30
