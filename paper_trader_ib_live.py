@@ -721,7 +721,9 @@ class IBKRLiveTrader:
             )
 
             if not bars:
-                logger.warning(f"No historical data returned for {symbol}")
+                # Silent skip if no IBKR data (likely no subscription)
+                # This is expected for symbols without market data subscriptions
+                logger.info(f"{symbol}: No IBKR data available (skipping - check subscriptions if needed)")
                 return None
 
             # Convert List[Dict] to DataFrame for UnifiedScorer
@@ -747,7 +749,14 @@ class IBKRLiveTrader:
             return df
 
         except Exception as e:
-            logger.error(f"Error getting historical data for {symbol}: {e}")
+            # Differentiate between subscription errors (info) vs real errors (error)
+            error_str = str(e).lower()
+            if 'no market data' in error_str or 'no security definition' in error_str or '162' in error_str or '200' in error_str:
+                # Subscription error - expected without market data subscriptions
+                logger.info(f"{symbol}: IBKR data not available (no subscription) - skipping")
+            else:
+                # Real error - unexpected
+                logger.error(f"Error getting historical data for {symbol}: {e}")
             return None
 
     # =========================================================================
@@ -859,25 +868,46 @@ class IBKRLiveTrader:
         Scan watchlist for trading signals.
 
         Returns list of valid signals sorted by score.
+        Only trades symbols with IBKR data available (no Yahoo fallback).
         """
-        logger.info("Scanning for signals...")
+        logger.info("=" * 60)
+        logger.info("SCANNING FOR SIGNALS (IBKR data only)")
+        logger.info("=" * 60)
+
         signals = []
+        symbols_with_data = 0
+        symbols_skipped = 0
+        symbols_in_position = 0
 
         for symbol in self.watchlist:
             # Skip symbols we already have positions in
             if symbol in self.positions:
+                symbols_in_position += 1
                 continue
 
             signal = self._generate_signal(symbol)
             if signal:
                 signals.append(signal)
-                logger.info(f"  {symbol}: {signal['direction'].upper()} "
+                symbols_with_data += 1
+                logger.info(f"  ✅ {symbol}: {signal['direction'].upper()} "
                            f"score={signal['score']:.1f} Q={signal['quality']}")
+            else:
+                symbols_skipped += 1
+                # No data or no signal - already logged in _generate_signal
 
         # Sort by absolute score
         signals.sort(key=lambda x: abs(x['score']), reverse=True)
 
-        logger.info(f"Found {len(signals)} valid signals")
+        # Summary
+        logger.info("=" * 60)
+        logger.info("SCAN SUMMARY:")
+        logger.info(f"  Total watchlist: {len(self.watchlist)} symbols")
+        logger.info(f"  Already in position: {symbols_in_position}")
+        logger.info(f"  IBKR data available: {symbols_with_data}")
+        logger.info(f"  No data/skipped: {symbols_skipped}")
+        logger.info(f"  Valid signals: {len(signals)}")
+        logger.info("=" * 60)
+
         return signals
 
     # =========================================================================
@@ -1716,11 +1746,13 @@ class IBKRLiveTrader:
         logger.info("=" * 60)
         logger.info("IBKR LIVE TRADER - Starting")
         logger.info("=" * 60)
+        logger.info(f"Data source: IBKR ONLY (no Yahoo fallback)")
         logger.info(f"Scan interval: {self.scan_interval}s")
         logger.info(f"Trailing interval: {self.trailing_interval}s")
         logger.info(f"Max positions: {IBKR_MAX_POSITIONS}")
         logger.info(f"Dry run: {self.dry_run}")
         logger.info(f"Scan only: {self.scan_only}")
+        logger.info(f"Note: Symbols without IBKR data subscriptions will be skipped")
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 60)
 

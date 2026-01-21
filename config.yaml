@@ -671,7 +671,7 @@ market_data_cache:
 # NOT a mirror - generates own signals using IB historical data
 ibkr_live:
   enabled: true                   # Enable IB live trading
-  client_id: 11                   # Unique client ID for IB live (paper_trader_v3 uses 1)
+  client_id: 12                   # Unique client ID for IB live (changed from 11 to avoid conflict 2026-01-21)
 
   # Scan and update intervals
   scan_interval: 300              # Seconds between signal scans (5 min)
