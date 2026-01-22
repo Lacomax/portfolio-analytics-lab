@@ -2060,7 +2060,7 @@ class PaperTraderV3:
         - breakeven_range: [min, max] range for breakeven (default: [-0.5, 0.5])
         """
         # Load config
-        cooldown_cfg = self.config.get('cooldown', {})
+        cooldown_cfg = _cfg._raw.get('cooldown', {})
         if not cooldown_cfg.get('enabled', True):
             # Fallback to legacy behavior if disabled
             if trade.pnl < 0:
