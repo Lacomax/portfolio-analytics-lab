@@ -187,6 +187,57 @@ sector_regime:
 
 ---
 
+## [3.11.1] - 2026-01-22 - Exit Notification Improvements
+
+### Fixed
+**EXIT Telegram Notifications**: Improved clarity and timezone display
+
+**Problem**:
+- Exit notifications showed duplicate/confusing text: `EOD_CLOSE (EOD close (JP closes at 15:00))`
+- No timestamp showing when the exit occurred
+- User reported confusion about market close times
+
+**Solution**:
+1. **Added Munich timezone (Europe/Berlin)** to all EXIT notifications
+   - Converts UTC timestamps to local time using pytz
+   - Example: `Cierre EOD (JP closes at 15:00) (14:30)` ← timestamp in Munich time
+
+2. **Cleaned up duplicate text** in exit reasons
+   - Before: `EOD_CLOSE (EOD close (JP closes at 15:00))` ❌
+   - After: `Cierre EOD (JP closes at 15:00)` ✅
+   - Parses composite reasons and removes redundant "EOD close" text
+
+3. **More descriptive reason labels**
+   - `US_MARKET_CLOSE` → `Cierre mercado US` (was just "Cierre mercado")
+   - Consistent formatting across all exit reasons
+
+**Files Changed**:
+- `src/utils/notification_queue.py`: Enhanced `format_notification_message()` function
+  - Timestamp parsing with pytz timezone conversion
+  - Smart reason parsing for composite reasons (EOD_CLOSE, SECTOR_MOVE, etc.)
+  - Graceful fallback if timestamp unavailable
+
+**Example Output**:
+```
+Before:
+EXIT LONG | SMART
+9984.T $+8.55 (+2.0%)
+EOD_CLOSE (EOD close (JP closes at 15:00))
+
+After:
+EXIT LONG | SMART
+9984.T $+8.55 (+2.0%)
+Cierre EOD (JP closes at 15:00) (14:30)
+```
+
+### Testing
+- ✅ Tested with Japanese market EOD_CLOSE
+- ✅ Tested with US_MARKET_CLOSE
+- ✅ Verified Munich timezone conversion
+- ✅ Verified graceful fallback without timestamp
+
+---
+
 ## [3.10.3] - 2026-01-21 - Trading Wisdom Quotes in /status
 
 ### Added
