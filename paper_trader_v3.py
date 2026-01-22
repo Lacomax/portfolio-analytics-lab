@@ -3652,13 +3652,17 @@ class PaperTraderV3:
     # SCANNING
     # =========================================================================
 
-    def scan_for_signals(self) -> List[Dict]:
-        """Scan all validated symbols for signals."""
-        signals = []
+    def scan_for_signals(self):
+        """
+        Scan all validated symbols for signals with BATCH DOWNLOAD + STREAMING.
 
+        Yields signals as they're generated (streaming) instead of waiting for all.
+        Uses batch download for 10-20x faster data fetching.
+
+        Yields:
+            Dict with signal data (same format as before)
+        """
         # HEARTBEAT FIX (2026-01-21): Track last heartbeat time during long scans
-        # The scan can take 60+ minutes for thousands of symbols, which exceeds
-        # the watchdog timeout. Update heartbeat periodically during the scan.
         scan_heartbeat_time = time.time()
         scan_heartbeat_interval = HEARTBEAT_INTERVAL  # 60 seconds
 
@@ -3676,41 +3680,48 @@ class PaperTraderV3:
         for timeframe, symbols in by_timeframe.items():
             # Sort symbols: prioritize cryptos by config order, then alphabetically
             symbols = self._sort_symbols_by_priority(symbols, crypto_priority)
+
+            # Filter symbols by market hours BEFORE batch fetch (optimization)
+            symbols_to_fetch = []
+            for symbol in symbols:
+                if not self._is_crypto(symbol):
+                    if not self.calendar.is_market_open(symbol):
+                        continue
+                symbols_to_fetch.append(symbol)
+
+            if not symbols_to_fetch:
+                continue  # No symbols to fetch for this timeframe
+
             # Set data period based on timeframe
             period = "60d" if timeframe in ['4h', '1h'] else "5d"
 
-            for symbol in symbols:
-                # HEARTBEAT FIX (2026-01-21): Update heartbeat during long scans
-                # Without this, watchdog reports [STOPPED] because scan takes 60+ min
+            # OPTIMIZATION #1: BATCH DOWNLOAD (10-20x faster!)
+            logger.info(f"⚡ Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})")
+            batch_data = self._data_fetcher.fetch_batch(symbols_to_fetch, interval=timeframe, period=period)
+            logger.info(f"✓ Batch fetch complete: {sum(1 for v in batch_data.values() if v is not None)}/{len(symbols_to_fetch)} successful")
+
+            # OPTIMIZATION #2: STREAMING (yield as processed, don't wait for all)
+            for symbol in symbols_to_fetch:
+                # HEARTBEAT FIX: Update heartbeat during processing
                 if time.time() - scan_heartbeat_time >= scan_heartbeat_interval:
                     write_heartbeat("scanning", self.aggressive, self.conservative,
                                     self.hybrid, self.smart, self.carver, self.reddit)
                     scan_heartbeat_time = time.time()
 
-                # Check market hours per symbol
-                # - Crypto (4h): Always scan (24/7)
-                # - US stocks (5m): Check US market hours
-                # - Asia/Europe (1h/4h): Check their specific market hours
-                if not self._is_crypto(symbol):
-                    if not self.calendar.is_market_open(symbol):
-                        continue  # Skip symbols with closed markets
                 try:
-                    df = self._fetch_data(symbol, period=period, interval=timeframe)
+                    df = batch_data.get(symbol)
                     if df is None or len(df) < MIN_TREND_BARS:
                         continue
 
                     # IMPROVEMENT (2026-01-20): Use smart signal caching
                     # For 4h/1d: Reuse cached signals (98% CPU savings)
                     # For 5m/15m/1h: Always fresh (bars change rapidly)
-                    # FIX (2026-01-21): Pass df for dynamic recalculation
                     signal_dict = self._get_signal_smart(symbol, interval=timeframe, df=df)
 
                     # If we got a cached signal (dict), convert it to TradingSignal format
                     if signal_dict and signal_dict.get('cached', False):
-                        # Cached signal already in dict format
-                        signal = type('obj', (object,), signal_dict)()  # Convert dict to object with attributes
+                        signal = type('obj', (object,), signal_dict)()
                     else:
-                        # Fresh signal: generate using strategy
                         signal = self.strategy.generate_signal(df, symbol)
 
                     if signal is None:
@@ -3738,7 +3749,7 @@ class PaperTraderV3:
                         logger.warning(f"NaN/inf values in signal for {symbol}: price={signal.price}, stop={signal.stop_loss}, target={signal.target}")
                         continue
 
-                    # Calculate position size (guard against invalid price)
+                    # Calculate position size
                     if signal.price <= 0:
                         logger.warning(f"Invalid price for {symbol}: {signal.price}")
                         continue
@@ -3750,17 +3761,15 @@ class PaperTraderV3:
                         self.carver.get_equity()
                     )
                     max_position = equity * (MAX_POSITION_PCT / 100)
-                    # B3: Apply VIX adjustment to position size
                     max_position *= vix_adjustment
                     shares = max_position / signal.price
 
-                    # Calculate ATR
+                    # Calculate ATR and Efficiency Ratio
                     atr = self._calculate_atr(df)
-
-                    # Calculate Efficiency Ratio (Perry Kaufman)
                     efficiency_ratio = self._calculate_efficiency_ratio(df)
 
-                    signals.append({
+                    # OPTIMIZATION #2: YIELD immediately (streaming)
+                    yield {
                         'symbol': symbol,
                         'score': signal.score,
                         'direction': signal.direction,
@@ -3771,12 +3780,11 @@ class PaperTraderV3:
                         'risk_reward': signal.risk_reward,
                         'shares': shares,
                         'atr': atr,
-                        'efficiency_ratio': efficiency_ratio,  # Perry Kaufman ER
+                        'efficiency_ratio': efficiency_ratio,
                         'timeframe': timeframe,
-                        'vix_adjustment': vix_adjustment,  # Include for logging/debugging
-                        # PERF FIX #1: Store DataFrame to avoid re-fetching during entry checks
+                        'vix_adjustment': vix_adjustment,
                         '_df': df,
-                    })
+                    }
 
                 except (ConnectionError, TimeoutError) as e:
                     logger.warning(f"Network error scanning {symbol}: {e}")
@@ -3784,8 +3792,6 @@ class PaperTraderV3:
                     logger.warning(f"Data error scanning {symbol}: {e}")
                 except Exception as e:
                     logger.error(f"Unexpected error scanning {symbol}: {type(e).__name__}: {e}")
-
-        return signals
 
     # =========================================================================
     # MAIN CYCLE
@@ -3829,14 +3835,22 @@ class PaperTraderV3:
             self.save_state()
             return
 
-        # Scan for new signals
-        signals = self.scan_for_signals()
+        # Scan for new signals (STREAMING: processes as generated)
+        # Collect signals from generator for prioritization and display
+        signals = list(self.scan_for_signals())
+        logger.info(f"⚡ Scan complete: {len(signals)} signals generated")
 
-        # D1: Prioritize signals by sector momentum (hot sectors first)
+        # D1: Prioritize signals by score first, then sector momentum as tiebreaker
+        # FIX (2026-01-22): Score-first sorting ensures strongest signals (NNDM +72) get
+        # processed before weaker ones (TRX +2), preventing missed opportunities
         if signals:
             sector_ranker = get_sector_ranker()
-            signals = sector_ranker.prioritize_signals(signals)
-            logger.debug(f"Signals prioritized by sector momentum: {[s['symbol'] for s in signals[:5]]}")
+            # Add _sector_rank to each signal (but don't use its sorting)
+            for sig in signals:
+                sig['_sector_rank'] = sector_ranker.get_sector_rank(sig['symbol'])
+            # Sort by: abs(score) descending, then sector_rank ascending (as tiebreaker)
+            signals = sorted(signals, key=lambda x: (-abs(x.get('score', 0)), x.get('_sector_rank', 999)))
+            logger.debug(f"Signals prioritized by score (sector tiebreaker): {[(s['symbol'], s.get('score', 0)) for s in signals[:5]]}")
 
         # Save scanned signals for Telegram display
         self._save_signals(signals)

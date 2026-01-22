@@ -2443,7 +2443,14 @@ Kill switch - para trading"""
                 scr = f"{score:+.0f}"[:3].rjust(3)
 
                 # Portfolio flags (compact) - 6 chars
-                flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'R' if reddit_ok else '-'}"
+                # FIX (2026-01-22): Use lowercase for "has position", uppercase for "would enter"
+                # This helps users distinguish active positions from new entry signals
+                if symbol in actual_positions:
+                    # Lowercase = currently holding position in these portfolios
+                    flags = f"{'a' if agg_ok else '-'}{'c' if con_ok else '-'}{'h' if hybrid_ok else '-'}{'s' if smart_ok else '-'}{'k' if carver_ok else '-'}{'r' if reddit_ok else '-'}"
+                else:
+                    # Uppercase = would enter (from scanned entry criteria)
+                    flags = f"{'A' if agg_ok else '-'}{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'R' if reddit_ok else '-'}"
 
                 # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(6)
                 return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {mom_str} {vol_str} {flags}\n"
@@ -2554,8 +2561,8 @@ Kill switch - para trading"""
             # Legend
             msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
-            msg += "<code>FLAGS: A=AGG C=CON H=HYB S=SMART K=CARVER R=REDDIT</code>\n"
-            msg += "<code>  letra=pasa filtros, guion(-)=no pasa</code>\n"
+            msg += "<code>FLAGS: A/C/H/S/K/R = AGG/CON/HYB/SMART/CARVER/REDDIT</code>\n"
+            msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
 
             # Show closed markets notice
             if closed_markets:
