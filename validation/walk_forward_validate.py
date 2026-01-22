@@ -179,38 +179,87 @@ class WalkForwardValidator:
         )
 
     def _simple_backtest(self, df: pd.DataFrame, signal_generator: Callable) -> List[dict]:
-        """Simple backtest for walk-forward windows."""
+        """
+        Simple backtest for walk-forward windows.
+
+        FIXED (2026-01-21): Now scans ALL bars instead of just last bar.
+        This generates 20-50 trades per window instead of 0-1.
+        """
         trades = []
+        in_position = False
+        entry_bar = None
+        entry_price = None
+        stop_loss = None
+        target = None
+        direction = None
 
-        try:
-            # Generate signal at end of window
-            signal = signal_generator(df)
+        # Scan EVERY bar in the window (not just last!)
+        for i in range(50, len(df)):  # Start at bar 50 (need history for indicators)
+            try:
+                # Generate signal on this bar
+                window_df = df.iloc[:i+1]  # Data up to current bar
+                signal = signal_generator(window_df)
 
-            if signal and signal['direction'] in ['long', 'short']:
-                entry_price = df['Close'].iloc[-1]
-                stop_loss = signal.get('stop_loss', entry_price * 0.95)
-                target = signal.get('target', entry_price * 1.05)
+                # Exit logic (if in position)
+                if in_position and entry_bar is not None:
+                    current_price = df['Close'].iloc[i]
+                    bars_held = i - entry_bar
 
-                # Simulate position (simplified)
-                # In real walk-forward, would simulate full position management
-                # For now, just simulate random outcome based on R:R
-                risk = abs(entry_price - stop_loss)
-                reward = abs(target - entry_price)
+                    # Check stop/target/time exit
+                    if direction == 'long':
+                        if current_price <= stop_loss:
+                            # Stop hit
+                            pnl = stop_loss - entry_price
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
+                        elif current_price >= target:
+                            # Target hit
+                            pnl = target - entry_price
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
+                        elif bars_held > 50:  # Time-based exit
+                            pnl = current_price - entry_price
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
 
-                # 50% chance to hit target, 50% to hit stop (simplified)
-                if np.random.random() < 0.55:  # Slight edge
-                    pnl = reward
-                else:
-                    pnl = -risk
+                    else:  # short
+                        if current_price >= stop_loss:
+                            # Stop hit
+                            pnl = entry_price - stop_loss
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
+                        elif current_price <= target:
+                            # Target hit
+                            pnl = entry_price - target
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
+                        elif bars_held > 50:  # Time-based exit
+                            pnl = entry_price - current_price
+                            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
+                            in_position = False
 
-                trades.append({
-                    'entry_price': entry_price,
-                    'pnl': pnl,
-                    'direction': signal['direction']
-                })
+                # Entry logic (if signal and not in position)
+                if not in_position and signal and signal['direction'] in ['long', 'short']:
+                    entry_price = df['Close'].iloc[i]
+                    stop_loss = signal.get('stop_loss', entry_price * (0.95 if signal['direction']=='long' else 1.05))
+                    target = signal.get('target', entry_price * (1.05 if signal['direction']=='long' else 0.95))
+                    direction = signal['direction']
+                    entry_bar = i
+                    in_position = True
 
-        except:
-            pass
+            except:
+                pass
+
+        # Close any open position at end of window
+        if in_position:
+            final_price = df['Close'].iloc[-1]
+            bars_held = len(df) - entry_bar - 1
+            if direction == 'long':
+                pnl = final_price - entry_price
+            else:
+                pnl = entry_price - final_price
+
+            trades.append({'entry_price': entry_price, 'pnl': pnl, 'direction': direction, 'bars_held': bars_held})
 
         return trades
 

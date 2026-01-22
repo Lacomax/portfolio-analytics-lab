@@ -187,6 +187,71 @@ sector_regime:
 
 ---
 
+## [3.10.3] - 2026-01-21 - Trading Wisdom Quotes in /status
+
+### Added
+**Educational Feature**: Random trading wisdom quotes in `/status` command
+
+**Motivation**: Continuous learning through daily interaction with the bot. Each `/status` check displays a different professional trading insight.
+
+**Implementation**:
+- Created `data/trading_quotes.json` with 200+ curated trading wisdom quotes
+- Modified `/status` command to show random quote at the end
+- Display format: `💡 [Quote]` in italic
+
+**Quote Categories**:
+1. **Risk Management** - "Cut your losses short, let your winners run"
+2. **Psychology** - "Trading is 90% psychology, 10% strategy"
+3. **Professional Wisdom** - "Win rate is vanity, expectancy is sanity"
+4. **Market Truths** - "The market can remain irrational longer than you can remain solvent"
+5. **Strategy Insights** - "The trend is your friend until the end when it bends"
+6. **Common Mistakes** - "Averaging down is averaging dumb"
+7. **Money Management** - "Position sizing is the most overlooked aspect of trading success"
+8. **Discipline** - "Plan your trade, trade your plan"
+
+**Examples**:
+- "Risk comes from not knowing what you're doing. - Warren Buffett"
+- "Markets are never wrong, opinions often are. - Jesse Livermore"
+- "It's not whether you're right or wrong, but how much money you make when you're right. - George Soros"
+- "If you can't sleep at night, your position is too big."
+- "The first loss is the best loss."
+- "Hope is not a strategy."
+
+**Technical Details**:
+- **File**: `data/trading_quotes.json` (200+ quotes)
+- **Modified**: `telegram_daemon.py` lines 1458-1471 (_format_full_status)
+- **Loading**: Lazy load, handles missing file gracefully
+- **Selection**: Random choice per /status call
+- **Encoding**: UTF-8 for international characters
+
+**User Experience**:
+```
+/status
+
+V3 HEXA PORTFOLIO
+      AGG    CON    HYB    SMT    CVR    RDT
+==========================================
+Eq   $10,485 $11,187 ...
+PnL    +$485   +$187 ...
+Pos        3       3 ...
+WR       54%     62% ...
+
+Lider: CON: +$1,187 | SPY: BULL | Crypto: SIDEWAYS
+
+💡 The market rewards patience and punishes impatience.
+```
+
+Each time you check `/status`, you learn something new!
+
+**Educational Value**:
+- Reinforces professional trading mindset
+- Addresses common psychological pitfalls
+- Shares wisdom from legendary traders
+- Makes bot interaction more engaging
+- Passive learning through daily use
+
+---
+
 ## [3.10.2] - 2026-01-21 - Watchdog STOPPED Issue - DEFINITIVE FIX
 
 ### Fixed

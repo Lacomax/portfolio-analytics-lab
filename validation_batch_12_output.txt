@@ -1,0 +1,5 @@
+usage: walk_forward_validate.py [-h] [--all] [--crypto] [--stocks] [--save]
+                                [--interval INTERVAL] [--train TRAIN]
+                                [--test TEST]
+                                [symbol]
+walk_forward_validate.py: error: unrecognized arguments: --batch --comprehensive

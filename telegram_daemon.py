@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import signal
 import socket
 import sys
@@ -1454,6 +1455,19 @@ Kill switch - para trading"""
             status_line += "⚫ IB off"
 
         msg += f"\n{status_line}"
+
+        # Add random trading wisdom quote
+        try:
+            quotes_file = Path(__file__).parent / "data" / "trading_quotes.json"
+            if quotes_file.exists():
+                with open(quotes_file, 'r', encoding='utf-8') as f:
+                    quotes_data = json.load(f)
+                    quotes = quotes_data.get('quotes', [])
+                    if quotes:
+                        random_quote = random.choice(quotes)
+                        msg += f"\n\n<i>💡 {random_quote}</i>"
+        except Exception as e:
+            logger.debug(f"Could not load trading quote: {e}")
 
         return msg
 

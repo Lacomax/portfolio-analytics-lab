@@ -14,6 +14,11 @@ try:
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
+    IB = None
+
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from ib_async import IB
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +26,7 @@ logger = logging.getLogger(__name__)
 class DataFeed:
     """Gestor de streaming de datos en tiempo real"""
 
-    def __init__(self, ib: IB):
+    def __init__(self, ib: 'IB'):
         if not IB_ASYNC_AVAILABLE:
             raise ImportError("ib-async required")
 

@@ -1,0 +1,70 @@
+{
+  "backtest_config": {
+    "start_date": "2025-07-25T21:16:02.571792",
+    "end_date": "2026-01-21T21:16:02.571792",
+    "days": 180,
+    "num_symbols": 87
+  },
+  "metrics": [
+    {
+      "portfolio": "AGG",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    },
+    {
+      "portfolio": "CON",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    },
+    {
+      "portfolio": "HYB",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    },
+    {
+      "portfolio": "SMT",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    },
+    {
+      "portfolio": "CVR",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    },
+    {
+      "portfolio": "RDT",
+      "total_trades": 0,
+      "expectancy": 0,
+      "avg_r": 0,
+      "mae_mfe": {},
+      "max_streak": 0,
+      "exit_reasons": {},
+      "kelly": 0
+    }
+  ]
+}

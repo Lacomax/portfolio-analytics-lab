@@ -285,22 +285,54 @@ def format_notification_message(notif: Dict) -> str:
         pnl_pct = notif.get('pnl_pct', 0)
         reason = notif.get('reason', 'UNKNOWN')
         direction = notif.get('direction', 'long').upper()
+        timestamp = notif.get('timestamp', '')
+
+        # Parse timestamp and format in Munich time (Europe/Berlin)
+        time_str = ''
+        if timestamp:
+            try:
+                from datetime import datetime
+                import pytz
+                dt = datetime.fromisoformat(timestamp)
+                # Convert to Munich time (Europe/Berlin)
+                munich_tz = pytz.timezone('Europe/Berlin')
+                if dt.tzinfo is None:
+                    dt = pytz.utc.localize(dt)
+                dt_munich = dt.astimezone(munich_tz)
+                time_str = dt_munich.strftime('%H:%M')
+            except (ValueError, TypeError, ImportError) as e:
+                logger.debug(f"Could not parse timestamp: {e}")
+                time_str = ''
 
         # Translate reason to friendly text
         reason_map = {
             'TRAILING_STOP': 'Trailing Stop',
             'STOP_LOSS': 'Stop Loss',
             'TARGET': 'Target',
-            'US_MARKET_CLOSE': 'Cierre mercado',
-            'EOD_CLOSE': 'Cierre EOD',
+            'US_MARKET_CLOSE': 'Cierre mercado US',
             'TIME_EXIT': 'Time exit',
             'PARTIAL_PROFIT': 'Parcial',
         }
 
+        # Handle composite reasons like "EOD_CLOSE (EOD close (JP closes at 15:00))"
+        if reason.startswith('EOD_CLOSE'):
+            # Extract market info from parentheses
+            if '(' in reason:
+                # Extract content between first "(" and last ")"
+                inner = reason[reason.find('(')+1:reason.rfind(')')]
+                # Remove duplicate "EOD close" if present
+                inner = inner.replace('EOD close', '').strip()
+                # Remove leading parentheses
+                inner = inner.lstrip('(').rstrip(')')
+                friendly_reason = f"Cierre EOD ({inner})"
+            else:
+                friendly_reason = 'Cierre EOD'
+
         # Handle composite reasons like "SECTOR_MOVE:GLD"
-        if reason.startswith('SECTOR_MOVE:'):
+        elif reason.startswith('SECTOR_MOVE:'):
             sector = reason.split(':')[1] if ':' in reason else 'sector'
             friendly_reason = f"Mov. {sector}"
+
         else:
             friendly_reason = reason_map.get(reason, reason)
 
@@ -313,11 +345,15 @@ def format_notification_message(notif: Dict) -> str:
             else:
                 return f"{p:+.2f}"
 
-        return (
-            f"<b>EXIT {direction}</b> | {portfolio}\n"
-            f"<b>{symbol}</b> ${fmt_pnl(pnl)} ({pnl_pct:+.1f}%)\n"
-            f"{friendly_reason}"
-        )
+        # Build message with timestamp if available
+        msg = f"<b>EXIT {direction}</b> | {portfolio}\n"
+        msg += f"<b>{symbol}</b> ${fmt_pnl(pnl)} ({pnl_pct:+.1f}%)\n"
+        if time_str:
+            msg += f"{friendly_reason} ({time_str})"
+        else:
+            msg += friendly_reason
+
+        return msg
 
     elif notif_type == 'COOLING':
         consecutive_losses = notif.get('consecutive_losses', 3)
