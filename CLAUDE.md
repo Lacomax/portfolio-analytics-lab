@@ -2,8 +2,9 @@
 
 ## Project Overview
 
-Python trading bot for paper trading with 6 portfolio strategies.
-**Paper Trading V3**: 6 portfolio comparison (AGG/CON/HYBRID/SMART/CARVER/REDDIT).
+Python trading bot for paper trading with 4 portfolio strategies.
+**Paper Trading V3**: 4 portfolio comparison (CON/HYBRID/SMART/CARVER).
+**2026-01-22**: AGGRESSIVE and REDDIT eliminated based on performance analysis.
 
 **Documentation**:
 - `ROADMAP.md` - Project roadmap and strategic goals
@@ -18,7 +19,7 @@ Python trading bot for paper trading with 6 portfolio strategies.
 ## Quick Commands
 
 ```bash
-# V3 PAPER TRADING (6 portfolios: AGG/CON/HYBRID/SMART/CARVER/REDDIT)
+# V3 PAPER TRADING (4 portfolios: CON/HYBRID/SMART/CARVER)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan)
 python paper_trader_v3.py --status             # Portfolio status
 python paper_trader_v3.py --reset              # Reset all portfolios
@@ -51,25 +52,25 @@ python cli/status.py --full                    # Full system status
 python cli/status.py --health --fix            # Health check + auto-fix
 
 # BACKTEST
-python backtests/backtest_production_v2.py     # Full 6-portfolio backtest
-python backtests/backtest_6portfolios.py       # Quick 3-month crypto
+python backtests/backtest_production_v2.py     # Full 4-portfolio backtest
+python backtests/backtest_6portfolios.py       # Quick 3-month crypto (legacy)
 python backtests/backtest_parametric.py --all  # Run all parametric tests
 ```
 
 ---
 
-## Six Portfolio Architecture
+## Four Portfolio Architecture
 
 | Portfolio | Quality | Score | Key Feature |
 |-----------|---------|-------|-------------|
-| **AGGRESSIVE** | EXCELLENT | > 35 | High momentum, basic filters |
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | All defensive filters, no quantum |
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER (stocks) + SMART (crypto) |
 | **SMART** | EXCELLENT/GOOD | > 40 | CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR sizing + Half-Kelly + Regime |
-| **REDDIT** | EXCELLENT/GOOD | > 30 | ORB + SMA10+MACD + Market Structure |
 
-**Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), cooling period (3 losses = 2h pause), R:R >= 1.2
+**Note**: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis. Historical data archived in `data/archive/`.
+
+**Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.1
 
 **Details**: See `docs/portfolios.md` for complete strategy descriptions.
 
@@ -77,18 +78,28 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 
 ## Trading Rules (Critical)
 
-### Position Limits
-- **Max total**: 5 positions per portfolio (6 for European symbols)
-- **Max stocks**: 3 positions
-- **Max crypto**: 3 positions
+### Position Limits (Updated 2026-01-22)
+- **Max total**: 10 positions per portfolio
+- **Max stocks**: 9 positions total
+- **Max US stocks**: 2 positions (limited due to 23.5% WR)
+- **Max international**: 7 positions (prioritized: 55.8% WR, +$3,934)
+- **Max crypto**: 2 positions (all days - weekend edge disproved)
 - **Per position**: Max 20% of equity
+
+### Market Priority (Scanner Order)
+Based on performance analysis:
+1. **International** (European/Asian) - Best performer
+2. **Leveraged ETFs** - Profitable
+3. **Crypto** - By tier (BTC/ETH first)
+4. **US stocks** - Evaluated last (worst performer)
 
 ### Exit Rules
 - **Stop Loss**: 2x ATR
 - **Breakeven**: +0.75% profit → stop moves to entry
-- **Trailing Stop**: 1.5x ATR (stocks), 2.0x ATR (crypto), 2.5x ATR (leveraged ETFs)
+- **Trailing Stop**: 2.0x ATR (stocks), 1.5x ATR (crypto - tighter), 3.0x ATR (leveraged ETFs)
 - **Tiered Trailing**: Tightens at +1.5% (1.0x ATR) and +3% (0.75x ATR)
 - **Target**: 3x ATR from entry
+- **Time Exit (Crypto)**: Auto-exit after 24 hours (analysis showed longer holds = larger losses)
 - **Signal-Aware** (HYBRID/SMART/CARVER): Re-evaluates signal before exit, can reset trailing stop (max 2 resets)
 
 ### Circuit Breakers
@@ -140,7 +151,7 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 | Tool | Purpose |
 |------|---------|
 | `analysis/performance.py` | Trade analysis |
-| `backtests/backtest_production_v2.py` | Production backtest (6 portfolios) |
+| `backtests/backtest_production_v2.py` | Production backtest (4 portfolios) |
 | `backtests/backtest_parametric.py` | Parametric testing |
 | `scripts/profile_performance.py` | Performance profiling |
 | `scripts/analyze_trade_patterns.py` | Pattern analysis |
@@ -151,10 +162,10 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 6 portfolio comparison |
+| `/status` | 4 portfolio comparison |
 | `/positions` | Open positions with P&L at stop |
 | `/trades` | Trade history |
-| `/signals` | Real-time signals (flags: ACHSKR) |
+| `/signals` | Real-time signals (flags: CHSK) |
 | `/regime` | Market regime + VIX + Sector momentum |
 | `/analytics` | Per-portfolio stats |
 | `/alpha` | Alpha decay monitor (30d vs 6m) |
@@ -165,10 +176,10 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 | `/help` | Show commands |
 
 **Signal Flags** (in `/signals` output):
-- **UPPERCASE** (A/C/H/S/K/R) = Portfolio would enter this signal (passes all filters)
-- **lowercase** (a/c/h/s/k/r) = Portfolio currently holds a position (shows portfolio ownership)
+- **UPPERCASE** (C/H/S/K) = Portfolio would enter this signal (passes all filters)
+- **lowercase** (c/h/s/k) = Portfolio currently holds a position (shows portfolio ownership)
 - **Hyphen** (-) = Portfolio does not pass entry criteria
-- Legend: A=AGG, C=CON, H=HYB, S=SMART, K=CARVER, R=REDDIT
+- Legend: C=CON, H=HYB, S=SMART, K=CARVER
 
 ---
 
@@ -368,6 +379,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits, timezone fixes
 **2026-01-20**: 10-agent exhaustive audit, 162 tests created, 61+ issues fixed, config migration
 **2026-01-19**: Reddit research, alpha decay detection, IBKR retry logic, REDDIT portfolio
 **2026-01-18**: Opening Range Breakout, Market Structure, SMA10+MACD strategy

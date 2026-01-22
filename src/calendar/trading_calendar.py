@@ -47,9 +47,11 @@ try:
     AEST = pytz.timezone('Australia/Sydney')
     SAST = pytz.timezone('Africa/Johannesburg')
     ART = pytz.timezone('America/Argentina/Buenos_Aires')
+    # User's local timezone (Munich, Germany)
+    USER_TZ = pytz.timezone('Europe/Berlin')
     PYTZ_AVAILABLE = True
 except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = None
+    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = USER_TZ = None
     PYTZ_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -471,7 +473,18 @@ class TradingCalendar:
 
         # Check if we're in the EOD window (last N minutes before close)
         if eod_start <= t < close_time:
-            return True, f"EOD close ({market} closes at {close_time.strftime('%H:%M')})"
+            # 2026-01-22: Convert close time to user's timezone (Europe/Berlin)
+            close_time_str = close_time.strftime('%H:%M')
+            if PYTZ_AVAILABLE and USER_TZ and tz:
+                try:
+                    # Create a datetime with the close time in the market's timezone
+                    close_dt = now.replace(hour=close_time.hour, minute=close_time.minute, second=0, microsecond=0)
+                    # Convert to user's timezone
+                    close_dt_local = close_dt.astimezone(USER_TZ)
+                    close_time_str = close_dt_local.strftime('%H:%M')
+                except Exception:
+                    pass  # Fall back to market local time
+            return True, f"EOD close ({market} closes {close_time_str})"
 
         # Also close if market already closed (position somehow still open)
         if t >= close_time:

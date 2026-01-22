@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.0] - 2026-01-22 - Performance-Based Market Optimization
+
+### Added
+**Market Priority System** - Scanner now evaluates markets in order of historical performance:
+1. International (European/Asian) - Best performer (+$3,934, 55.8% WR)
+2. Leveraged ETFs - Profitable (+$78, 100% WR)
+3. Crypto - By tier (BTC/ETH first)
+4. US Stocks - Evaluated last (-$358, 23.5% WR)
+
+**Position Limits by Market Type**:
+- Max US stocks: 2 positions (limited due to poor 23.5% WR)
+- Max international: 7 positions (prioritized due to 55.8% WR, +$3,934)
+- Crypto: Fixed at 2 positions (weekend edge disproved - 0% WR)
+
+**Crypto Time Exit** - Auto-exit crypto positions after 24 hours:
+- Analysis showed avg hold 17h vs 3.1h for stocks
+- Longer holds correlated with larger losses for crypto
+
+**US Stocks Stricter Filters**:
+- min_score: 50 (vs default 40)
+- min_efficiency_ratio: 0.20 (vs default 0.12)
+- require_sector_regime: true
+
+### Changed
+**Crypto Trailing Stop** - Tightened from 2.5x ATR to 1.5x ATR:
+- Analysis showed avg loss ($44.65) is 3x avg win ($14.27)
+- Tighter stops should reduce average loss size
+
+**Weekend Crypto Limit** - Reverted from 5 to 2:
+- Weekend crypto performance: 0% WR, -$93 vs weekday 76.7% WR
+- Hypothesis of weekend edge was disproved by data
+
+### Technical
+- `paper_trader_v3.py` - Added `CRYPTO_MAX_HOLD_HOURS`, `MAX_US_STOCK_POSITIONS`, `MAX_INTERNATIONAL_POSITIONS`
+- `paper_trader_v3.py` - Updated `_sort_symbols_by_priority()` for market-based ordering
+- `paper_trader_v3.py` - Updated `count_by_type()` to track us_stock vs international
+- `paper_trader_v3.py` - Added time exit check in `_update_position()` for all crypto
+- `config.yaml` - New `market_priority` section, updated position limits
+
+---
+
 ## [3.11.2] - 2026-01-22 - Signal Clarity & Score-Based Prioritization
 
 ### Fixed

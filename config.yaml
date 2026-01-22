@@ -5,18 +5,20 @@
 # POSITION LIMITS
 # =============================================================================
 positions:
-  max_total: 10              # Maximum positions per portfolio (was 7)
-  max_stocks: 8             # Maximum stock positions (was 6)
-  max_crypto: 3             # Maximum crypto positions
-  max_position_pct: 0.20    # Maximum % of equity per position (20%)
+  max_total: 10              # Maximum positions per portfolio
+  max_stocks: 9              # Maximum stock positions total
+  max_us_stocks: 2           # Maximum US stock positions (2026-01-22: limited due to 23.5% WR)
+  max_international: 7       # Maximum international stock positions (prioritized: 55.8% WR, +$3934)
+  max_crypto: 2              # Maximum crypto positions
+  max_crypto_weekend: 2      # Maximum crypto weekend (2026-01-22: reverted, weekend WR=0%)
+  max_position_pct: 0.20     # Maximum % of equity per position (20%)
 
 # =============================================================================
 # ENTRY THRESHOLDS (by portfolio type)
 # =============================================================================
+# 4 portfolios (2026-01-22: AGGRESSIVE and REDDIT eliminated based on performance analysis)
+# See data/archive/agg_reddit_backup_*.json for historical data
 entry:
-  aggressive:
-    min_quality: "EXCELLENT"
-    min_score: 40
   conservative:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
@@ -29,13 +31,31 @@ entry:
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 40
-  reddit:
-    min_quality: "EXCELLENT"      # Uses Reddit strategy's own scoring (ORB + SMA+MACD + Structure)
-    min_score: 30            # Lower threshold since signals are pre-validated
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.1        # Minimum Risk:Reward ratio to enter trade (was 1.2, then 1.0)
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
   min_efficiency_ratio: 0.12  # Skip entry if ER < 0.12 (was 0.15 - slightly relaxed)
+  # US stocks stricter filters (2026-01-22: due to poor 23.5% WR performance)
+  us_stocks:
+    min_score: 50             # Higher than default (40) - require stronger signals
+    min_efficiency_ratio: 0.20  # Stricter ER filter (default: 0.12)
+    require_sector_regime: true # Must have favorable sector regime
+
+# =============================================================================
+# MARKET PRIORITY (Scanning Order) - 2026-01-22 Analysis
+# =============================================================================
+# Based on crypto vs stocks analysis, scan markets in order of performance:
+# - International: +$3,934, 55.8% WR (best performer)
+# - Leveraged: +$78, 100% WR (few trades but profitable)
+# - Crypto: -$58, 74.2% WR (high WR but avg loss 3x avg win)
+# - US stocks: -$358, 23.5% WR (worst performer)
+market_priority:
+  # Order of market evaluation (first gets evaluated and entered first)
+  order:
+    - international   # European + Asian stocks - BEST performer
+    - leveraged       # Leveraged ETFs (SOXS, LABD, TZA)
+    - crypto          # Crypto (by tier: BTC/ETH first)
+    - us_stocks       # US stocks - WORST performer (evaluated last)
 
 # =============================================================================
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
@@ -92,7 +112,7 @@ exit:
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
     stock: 2.0              # ATR multiplier for stocks (was 1.5 - wider to avoid whipsaws)
-    crypto: 2.5             # ATR multiplier for crypto (was 2.0 - wider for volatile crypto)
+    crypto: 1.5             # ATR multiplier for crypto (was 2.5 - TIGHTER based on analysis: avg loss 3x avg win)
     leveraged: 3.0          # ATR multiplier for leveraged ETFs (was 2.5)
     # Tiered trailing - tightens as profit grows (protects gains)
     tiered:
@@ -192,9 +212,22 @@ risk:
   # Note: crypto.correlation_threshold (0.90) is in crypto section
   min_correlation_data_points: 20     # Minimum data points for correlation calculation
   min_correlation_combined: 10        # Minimum combined data length for correlation
-  # B2: Cooling period after consecutive losses
+  # B2: Cooling period after consecutive losses (LEGACY - see cooldown section below)
   cooling_consecutive_losses: 3       # Number of consecutive losses to trigger cooling
-  cooling_period_seconds: 7200        # 2 hours cooling period
+  cooling_period_seconds: 7200        # 2 hours cooling period (legacy)
+
+# =============================================================================
+# SMART COOLDOWN SYSTEM (Enhanced B2)
+# =============================================================================
+# Smarter cooling period logic that ignores small losses and breakeven trades.
+# Each portfolio maintains its own independent counter.
+cooldown:
+  enabled: true                       # Master switch for smart cooldown
+  consecutive_losses_threshold: 3     # N significant losses trigger cooldown
+  min_loss_dollars: -3.0              # Only losses > $3 count (e.g., -$5 counts, -$2 doesn't)
+  cooldown_duration_minutes: 30       # 30 min cooldown (reduced from 2 hours)
+  exclude_breakeven: true             # Breakeven trades don't break win streak
+  breakeven_range: [-0.50, 0.50]      # P&L within this range is considered breakeven
 
 # =============================================================================
 # CIRCUIT BREAKERS - Unified Risk Protection System
@@ -237,6 +270,10 @@ circuit_breakers:
 crypto:
   # B1: Higher correlation threshold for crypto (all cryptos correlate highly)
   correlation_threshold: 0.90     # 0.90 for crypto vs crypto (default 0.70 for others)
+
+  # Time-based exit for crypto (2026-01-22): Analysis showed avg hold 17h for crypto
+  # Longer holds tend to result in larger losses. Force exit after 24h.
+  max_hold_hours: 24              # Auto-exit crypto positions after 24 hours
 
   # Priority order for crypto evaluation (majors first, poor performers last)
   # Removed based on backtest (2026-01-15): DOGE-USD (0% WR), GALA-USD (0% WR), ETC-USD (0% WR)
@@ -871,79 +908,11 @@ alerts:
   max_alerts_per_hour: 100        # Rate limit for alerts
 
 # =============================================================================
-# REDDIT PORTFOLIO SETTINGS (Experimental - r/Daytrading strategies)
+# REDDIT PORTFOLIO (ARCHIVED 2026-01-22)
 # =============================================================================
-# 6th portfolio using ONLY techniques from r/Daytrading:
-# - Opening Range Breakout (ORB)
-# - SMA10 + MACD crossover (the "$300K Strategy")
-# - Market Structure confirmation (HH/HL/LH/LL)
-reddit:
-  enabled: true
-  capital: 10000
-
-  # Opening Range Breakout (first 2 hours of trading)
-  # Based on "This setup helped me quit my 9-5" (1,940 pts)
-  opening_range:
-    minutes: 15                   # First N minutes define the range
-    volume_multiplier: 1.5        # OPTIMIZED: Was 1.3 → Stricter volume confirmation (2026-01-20)
-    max_hours_active: 2.0         # ORB only active first 2 hours
-    target_multiplier_1: 1.5      # First target = 1.5x range
-    target_multiplier_2: 2.0      # Second target = 2x range
-
-  # SMA10 + MACD crossover (the "$300K Strategy")
-  # Based on "Consistent trading strategy... $300K+" (4,417 pts) - MOST VOTED
-  sma_macd:
-    sma_period: 10                # SMA period (must be 10 per strategy)
-    macd_fast: 12                 # MACD fast period
-    macd_slow: 26                 # MACD slow period
-    macd_signal: 9                # MACD signal line period
-    # Scoring values for price vs SMA position
-    price_above_score: 15         # Score added when price > SMA
-    price_below_score: -15        # Score subtracted when price < SMA
-    crossover_bonus: 15           # Extra score for fresh SMA crossover
-    # Scoring values for MACD histogram
-    hist_positive_score: 15       # Score added when histogram > 0
-    hist_negative_score: -15      # Score subtracted when histogram < 0
-    hist_turn_bonus: 15           # Extra score when histogram turns positive/negative
-
-  # Market Structure (HH/HL/LH/LL) - MOST MENTIONED (134+ times)
-  # Based on "Best Strategy After 3 Years" (774 pts)
-  market_structure:
-    swing_lookback: 5             # Bars on each side for swing detection
-    min_swings_for_trend: 2       # Minimum structures for trend confirmation
-    min_adx_for_structure: 20     # Disable in choppy markets (ADX < 20)
-    # Score multipliers when structure confirms/contradicts signal
-    confirm_boost: 1.3            # Multiply score by 1.3x when structure confirms
-    contradict_penalty: 0.6       # Multiply score by 0.6x when structure contradicts (ORB)
-    weak_penalty: 0.7             # Multiply score by 0.7x when structure weakly contradicts (SMA+MACD)
-    # Fallback structure scores (when no other signal available)
-    fallback_bullish_score: 25    # Score when only bullish structure (no ORB/MACD)
-    fallback_bearish_score: -25   # Score when only bearish structure
-
-  # Entry thresholds
-  min_score: 35                   # OPTIMIZED: Was 30 → Match AGGRESSIVE (2026-01-20)
-  min_rr_ratio: 1.5               # Minimum Risk:Reward ratio
-  min_quality: "GOOD"             # Minimum quality: EXCELLENT or GOOD (enforced in code)
-  min_data_bars: 50               # Minimum bars of data for evaluation
-
-  # Quality thresholds (based on absolute score)
-  quality_excellent: 60           # Score >= 60: EXCELLENT
-  quality_good: 40                # Score >= 40: GOOD
-  quality_fair: 20                # Score >= 20: FAIR
-  # Score < 20: POOR (implicit)
-
-  # Cap R:R ratio to prevent data errors
-  max_rr_ratio: 10.0              # Cap R:R at 10:1 to prevent unrealistic values
-
-  # Position limits (same as other portfolios)
-  position:
-    max_positions: 5
-    max_stocks: 3
-    max_crypto: 3
-    max_per_position_pct: 0.20
-    # ATR-based stop/target multipliers (used when ORB levels not available)
-    stop_atr_multiplier: 2.0      # Stop loss at 2x ATR from entry
-    target_atr_multiplier: 3.0    # Take profit at 3x ATR from entry
+# REDDIT portfolio eliminated due to poor performance (-$130.68, 40% WR)
+# Code preserved in src/strategies/reddit_strategy.py for reference
+# Historical data archived in data/archive/agg_reddit_backup_*.json
 
 # =============================================================================
 # MULTI-TIMEFRAME CONFIRMATION

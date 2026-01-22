@@ -1,17 +1,18 @@
 # Portfolio Strategies - Detailed Documentation
 
-## Six Portfolio Architecture
+## Four Portfolio Architecture
 
-V3 runs **six portfolios** simultaneously to compare different trading approaches:
+**Updated 2026-01-22**: AGGRESSIVE and REDDIT portfolios eliminated based on performance analysis.
+Historical data archived in `data/archive/agg_reddit_backup_*.json`.
+
+V3 runs **four portfolios** simultaneously to compare different trading approaches:
 
 | Portfolio | Quality | Score | Filters |
 |-----------|---------|-------|---------|
-| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic + Correlation (B1) |
 | **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 40 | Uses CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
+| **HYBRID** | EXCELLENT/GOOD | >= 35 | Uses CARVER for stocks, SMART for crypto |
+| **SMART** | EXCELLENT/GOOD | > 35 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly sizing + Regime transitions |
-| **REDDIT** | EXCELLENT/GOOD | > 30 | r/Daytrading techniques: ORB + SMA10+MACD + Market Structure |
 
 All portfolios share:
 - Same $10,000 initial capital
@@ -21,8 +22,23 @@ All portfolios share:
 - Calendar-based exits (EOD_CLOSE)
 - B1 Correlation filter (no entry if correlation > 0.70)
 - B1b Crypto correlation uses 0.90 threshold
-- B2 Cooling period (3 consecutive losses = 2h pause)
-- B5 Risk:Reward filter (no entry if R:R < 1.2)
+- B2 Smart Cooldown (3 consecutive losses > $3 = 30min pause)
+- B5 Risk:Reward filter (no entry if R:R < 1.1)
+- Crypto limits: 2 positions (weekend edge disproved)
+- US stocks: 2 positions max (23.5% WR - limited)
+- International: 7 positions max (55.8% WR - prioritized)
+- Crypto time exit: 24h max hold (longer holds = larger losses)
+
+### Market Priority (Scanner Order)
+
+Based on 2026-01-22 performance analysis:
+
+| Priority | Market | Performance | Rationale |
+|----------|--------|-------------|-----------|
+| 1 | International | +$3,934, 55.8% WR | Best performer - evaluated first |
+| 2 | Leveraged | +$78, 100% WR | Profitable (few trades) |
+| 3 | Crypto | -$58, 74.2% WR | By tier (BTC/ETH first) |
+| 4 | US Stocks | -$358, 23.5% WR | Worst - evaluated last |
 
 ---
 

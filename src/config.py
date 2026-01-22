@@ -401,7 +401,7 @@ class Config:
         expected_sections = {
             "positions", "exit", "timing", "sector_limits", "constants",
             "risk", "paths", "leveraged_etfs", "entry", "commissions",
-            "logging", "defaults", "data_source", "smart", "carver", "reddit",
+            "logging", "defaults", "data_source", "smart", "carver", "cooldown",
             "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
             "sector_regime_proxy",  # Sector regime proxy mappings
             "sector_regime",  # Multi-regime detection (auto-mapping for 408 symbols)
@@ -416,7 +416,8 @@ class Config:
             # Advanced modules configuration
             "analytics", "api", "backtest",
             "allocator", "alpha_model", "correlation_analyzer",
-            "breadth", "alerts", "signal_caching", "market_data_cache"
+            "breadth", "alerts", "signal_caching", "market_data_cache",
+            "market_priority"  # 2026-01-22: Market scanning order by performance
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
