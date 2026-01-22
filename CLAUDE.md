@@ -164,7 +164,11 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 | `/pause` `/resume` | Kill switch |
 | `/help` | Show commands |
 
-**Signal Flags**: A=AGG, C=CON, H=HYB, S=SMART, K=CARVER (Kelly), R=REDDIT
+**Signal Flags** (in `/signals` output):
+- **UPPERCASE** (A/C/H/S/K/R) = Portfolio would enter this signal (passes all filters)
+- **lowercase** (a/c/h/s/k/r) = Portfolio currently holds a position (shows portfolio ownership)
+- **Hyphen** (-) = Portfolio does not pass entry criteria
+- Legend: A=AGG, C=CON, H=HYB, S=SMART, K=CARVER, R=REDDIT
 
 ---
 

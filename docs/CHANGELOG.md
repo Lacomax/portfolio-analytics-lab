@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.2] - 2026-01-22 - Signal Clarity & Score-Based Prioritization
+
+### Fixed
+**Signal Flag Clarity** - Users can now instantly distinguish held positions from new entry signals:
+- **Uppercase flags (ACHSK-)** = "these portfolios would enter this signal"
+- **Lowercase flags (achsk-)** = "these portfolios currently hold a position"
+- Example: TRX-USD with position shows `achsk-` (holding), not `ACHSK-` (would enter)
+- Updated `/signals` command legend to explain distinction
+
+**Signal Processing Priority** - Strongest signals now processed first:
+- Changed from sector-momentum-only sorting to **score-first prioritization**
+- Sort by `abs(score)` descending (strongest signals like NNDM +72 get priority)
+- Sector momentum used as tiebreaker for signals with similar scores
+- Result: Bot no longer misses strong opportunities while processing weak signals
+
+### Technical
+- `telegram_daemon.py:2445-2452` - Conditional lowercase/uppercase flag logic
+- `telegram_daemon.py:2557-2558` - Updated legend explanation (Spanish)
+- `paper_trader_v3.py:3843-3852` - Score-first sort with sector tiebreaker
+
+---
+
+## [3.11.1] - 2026-01-21 - Exit Notification Improvements
+
 ## [3.11.0] - 2026-01-21 - Multi-Regime Detection System (408 Symbol Coverage)
 
 ### Added
