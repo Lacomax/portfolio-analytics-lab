@@ -1374,6 +1374,7 @@ class PaperTraderV3:
 
             data = {
                 'signals': enriched,
+                'total_scanned': self.last_scan_total,  # Total symbols scanned (filtered by market hours) - FIX (2026-01-23)
                 'timestamp': datetime.now().isoformat(),
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
@@ -3669,6 +3670,9 @@ class PaperTraderV3:
         scan_heartbeat_time = time.time()
         scan_heartbeat_interval = HEARTBEAT_INTERVAL  # 60 seconds
 
+        # Track total symbols scanned (for /signals display) - FIX (2026-01-23)
+        self.last_scan_total = 0
+
         # B3: Get VIX adjustment for position sizing (fetch once per scan cycle)
         vix_adjustment = self._get_vix_adjustment()
 
@@ -3694,6 +3698,9 @@ class PaperTraderV3:
 
             if not symbols_to_fetch:
                 continue  # No symbols to fetch for this timeframe
+
+            # Track total symbols being scanned (for /signals display) - FIX (2026-01-23)
+            self.last_scan_total += len(symbols_to_fetch)
 
             # Set data period based on timeframe
             period = "60d" if timeframe in ['4h', '1h'] else "5d"

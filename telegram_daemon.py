@@ -2515,9 +2515,11 @@ Kill switch - para trading"""
 
                 return f"  {symbol}: {prices} R:R={rr:.2f}\n"
 
-            total_scanned = len(data.get('signals', []))
+            # FIX (2026-01-23): Show total symbols scanned (filtered by market hours), not just signals generated
+            total_scanned = data.get('total_scanned', len(data.get('signals', [])))
+            num_signals = len(data.get('signals', []))
             msg = "<b>SENALES REAL-TIME</b>\n\n"
-            msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
+            msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>Señales:</b> {num_signals} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
             msg += f"<code>R:R>={MIN_RISK_REWARD} ER>={MIN_EFFICIENCY_RATIO} VOL>={MIN_VOLUME_MULT}x</code>\n"
 
             # Check for calendar events affecting trading (CPI/NFP/FOMC)
