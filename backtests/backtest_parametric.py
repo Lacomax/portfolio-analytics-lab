@@ -36,33 +36,21 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 _cfg = get_config()
 
 # =============================================================================
-# BASE CONFIGURATION
+# BASE CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_CRYPTO, MAX_STOCKS, MAX_POSITION_PCT,
+    BREAKEVEN_PCT, COMMISSION_CRYPTO, COMMISSION_STOCK,
+    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
+    CARVER_ATR_RISK_PCT, CARVER_ATR_MULTIPLIER, CARVER_MAX_POSITION_PCT,
+    QUANTUM_SYMBOLS, EXCLUDED_QUANTUM, EXCLUDED_CRYPTO,
+)
 
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_CRYPTO = 3
-MAX_STOCKS = 3
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.75
-COMMISSION_CRYPTO = 0.0014
-COMMISSION_STOCK = 0.001
-
-# SMART A1-A5 constants
-SMART_PARTIAL_EXIT_PCT = 2.5     # A1: Take 50% profit at +2.5%
-SMART_MOMENTUM_BARS = 2          # A2: Require 2 confirming bars
-SMART_VOLUME_MULTIPLIER = 1.3   # A3: Volume > 1.3x average
-SMART_MAX_HOLD_BARS = 12        # A4: Max bars before time exit (~48h at 4h)
-SMART_SCORE_EXCELLENT = 80       # A5: 100% size if score >= 80
-SMART_SCORE_GOOD = 60            # A5: 75% size if score >= 60
-
-# CARVER constants
-CARVER_ATR_RISK_PCT = 1.0        # Risk 1% per trade
-CARVER_ATR_MULTIPLIER = 1.5      # Tighter stops (1.5x ATR vs 2.0x)
-CARVER_MAX_POSITION_PCT = 0.15   # Max 15% per position (lower than 20%)
-
-# Excluded symbols (quantum + poor performers)
-EXCLUDED_SYMBOLS = {'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT', 'DOGE-USD', 'GALA-USD', 'ETC-USD'}
+# Excluded symbols (combined quantum + poor performers)
+EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
 
 # Symbol lists by category
 CRYPTO_SYMBOLS = [
@@ -70,8 +58,6 @@ CRYPTO_SYMBOLS = [
     'ATOM-USD', 'NEAR-USD', 'AVAX-USD', 'LINK-USD', 'DOGE-USD',
     'BNB-USD', 'LTC-USD', 'XRP-USD'
 ]
-
-QUANTUM_SYMBOLS = ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']
 
 US_STOCK_SYMBOLS = [
     'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT',  # Quantum

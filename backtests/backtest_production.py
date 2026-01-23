@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Production-Like 6-Portfolio Backtest
+Production-Like 4-Portfolio Backtest
 ====================================
-Simulates real production conditions for all 6 portfolios with their unique features:
+Simulates real production conditions for all 4 portfolios with their unique features:
 
-- AGGRESSIVE: EXCELLENT only, score > 35
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime filter, no quantum
 - HYBRID: CARVER logic for stocks, SMART logic for crypto
 - SMART: A1-A5 (partial exits, momentum, volume filter, time exit, dynamic sizing)
 - CARVER: ATR volatility targeting, Half-Kelly sizing, regime multipliers
-- REDDIT: ORB + SMA/MACD + Market Structure (separate evaluation)
+
+NOTE: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis.
 
 Usage:
     python backtests/backtest_production.py                 # Full 3-month crypto
@@ -37,33 +37,22 @@ import yfinance as yf
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.strategies.reddit_strategy import RedditStrategy
+# NOTE: RedditStrategy removed 2026-01-22 (REDDIT portfolio eliminated)
+# from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
-# PRODUCTION CONSTANTS (from config.yaml and paper_trader_v3.py)
+# PRODUCTION CONSTANTS (loaded from config.yaml via shared_config)
 # =============================================================================
-
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075  # 0.75%
-
-# Commissions
-COMMISSION_CRYPTO = 0.0014
-COMMISSION_STOCK = 0.001
-
-# SMART A1-A5 constants
-SMART_PARTIAL_EXIT_PCT = 0.015      # A1: Take 50% at +1.5%
-SMART_MOMENTUM_BARS = 2              # A2: Require 2 confirming bars
-SMART_VOLUME_MULTIPLIER = 1.3        # A3: Volume > 1.3x average
-SMART_MAX_HOLD_BARS = 48             # A4: Max bars (~48h at 1h, ~8 days at 4h)
-SMART_SCORE_EXCELLENT = 80           # A5: 100% size
-SMART_SCORE_GOOD = 60                # A5: 75% size
-
-# CARVER constants
-CARVER_ATR_RISK_PCT = 0.01           # Risk 1% per trade
-CARVER_MAX_POSITION_PCT = 0.15       # Max 15% (lower than 20%)
-CARVER_KELLY_FRACTION = 0.5          # Half-Kelly
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
+    COMMISSION_CRYPTO, COMMISSION_STOCK,
+    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
+    CARVER_ATR_RISK_PCT, CARVER_MAX_POSITION_PCT,
+    CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
+)
 
 # Trailing stop multipliers
 ATR_TRAIL_STOCK = 1.5
@@ -208,14 +197,13 @@ class ProductionBacktester:
         self.months = months
         self.is_crypto = '-USD' in symbols[0] if symbols else False
 
-        # Strategies
+        # Strategies (all 4 portfolios use unified scorer)
         self.unified = UnifiedSignalScorer()
-        self.reddit = RedditStrategy()
 
-        # Results
+        # Results (4 portfolios - AGGRESSIVE/REDDIT eliminated 2026-01-22)
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER', 'REDDIT']
+            for name in ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
         }
 
         # Positions
@@ -398,7 +386,7 @@ class ProductionBacktester:
 
         return True, direction, size_mult
 
-    def _check_hybrid_entry(self, signal, reddit_signal, symbol: str, df: pd.DataFrame, regime: str, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_hybrid_entry(self, signal, symbol: str, df: pd.DataFrame, regime: str, is_crypto: bool) -> Tuple[bool, str, float]:
         """HYBRID: CARVER for stocks, SMART for crypto"""
         if is_crypto:
             return self._check_smart_entry(signal, symbol, df, regime)
@@ -409,29 +397,12 @@ class ProductionBacktester:
                 atr_val = atr_vals[-1] if not np.isnan(atr_vals[-1]) else 0
             return self._check_carver_entry(signal, symbol, atr_val, regime)
 
-    def _check_reddit_entry(self, reddit_signal, symbol: str) -> Tuple[bool, str, float]:
-        """REDDIT: Own strategy evaluation"""
-        if not reddit_signal or not reddit_signal.direction:
-            return False, None, 1.0
-
-        score = reddit_signal.score
-        direction = reddit_signal.direction
-
-        # Check score threshold
-        if direction == 'long' and score < 25:
-            return False, None, 1.0
-        if direction == 'short' and score > -25:
-            return False, None, 1.0
-
-        size_mult = reddit_signal.size_multiplier if hasattr(reddit_signal, 'size_multiplier') else 1.0
-        return True, direction, size_mult
-
     # =========================================================================
     # EXIT LOGIC
     # =========================================================================
 
     def _check_exit(self, pos: Position, price: float, bar: int, atr_val: float,
-                    signal=None, reddit_signal=None) -> Tuple[bool, str, float, float]:
+                    signal=None) -> Tuple[bool, str, float, float]:
         """
         Check exit conditions.
         Returns: (should_exit, reason, exit_price, partial_shares)
@@ -484,7 +455,7 @@ class ProductionBacktester:
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware trailing for HYBRID/SMART/CARVER
                 if pos.portfolio in ['HYBRID', 'SMART', 'CARVER']:
-                    if self._should_reset_trailing(pos, signal, reddit_signal, bar):
+                    if self._should_reset_trailing(pos, signal, bar):
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price - (atr_val * trail_mult)
@@ -498,7 +469,7 @@ class ProductionBacktester:
                 return True, 'stop_loss', pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
                 if pos.portfolio in ['HYBRID', 'SMART', 'CARVER']:
-                    if self._should_reset_trailing(pos, signal, reddit_signal, bar):
+                    if self._should_reset_trailing(pos, signal, bar):
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price + (atr_val * trail_mult)
@@ -510,7 +481,7 @@ class ProductionBacktester:
 
         return False, '', 0.0, partial_shares
 
-    def _should_reset_trailing(self, pos: Position, signal, reddit_signal, bar: int) -> bool:
+    def _should_reset_trailing(self, pos: Position, signal, bar: int) -> bool:
         """Check if trailing stop should be reset (signal-aware)."""
         # Max 2 resets
         if pos.trailing_resets >= 2:
@@ -600,15 +571,10 @@ class ProductionBacktester:
             # Detect regime
             regime = detect_regime(df_slice['Close'].values)
 
-            # Generate signals
+            # Generate signals (all 4 portfolios use unified scorer)
             unified_signal = None
-            reddit_signal = None
             try:
                 unified_signal = self.unified.generate_signal(df_slice, symbol)
-            except Exception:
-                pass
-            try:
-                reddit_signal = self.reddit.evaluate(symbol, df_slice, is_crypto=is_crypto)
             except Exception:
                 pass
 
@@ -617,7 +583,7 @@ class ProductionBacktester:
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
                     should_exit, reason, exit_price, partial_shares = self._check_exit(
-                        pos, price, i, atr_val, unified_signal, reddit_signal
+                        pos, price, i, atr_val, unified_signal
                     )
 
                     # Handle partial exit
@@ -643,9 +609,8 @@ class ProductionBacktester:
                 direction = None
                 size_mult = 1.0
 
-                if pf_name == 'AGGRESSIVE':
-                    can_enter, direction, size_mult = self._check_aggressive_entry(unified_signal, symbol)
-                elif pf_name == 'CONSERVATIVE':
+                # Check entry based on portfolio type (4 portfolios - no AGGRESSIVE/REDDIT)
+                if pf_name == 'CONSERVATIVE':
                     can_enter, direction, size_mult = self._check_conservative_entry(unified_signal, symbol, regime)
                 elif pf_name == 'SMART':
                     can_enter, direction, size_mult = self._check_smart_entry(unified_signal, symbol, df_slice, regime)
@@ -653,10 +618,8 @@ class ProductionBacktester:
                     can_enter, direction, size_mult = self._check_carver_entry(unified_signal, symbol, atr_val, regime)
                 elif pf_name == 'HYBRID':
                     can_enter, direction, size_mult = self._check_hybrid_entry(
-                        unified_signal, reddit_signal, symbol, df_slice, regime, is_crypto
+                        unified_signal, symbol, df_slice, regime, is_crypto
                     )
-                elif pf_name == 'REDDIT':
-                    can_enter, direction, size_mult = self._check_reddit_entry(reddit_signal, symbol)
 
                 if can_enter and direction:
                     # Position sizing
@@ -667,18 +630,9 @@ class ProductionBacktester:
                     position_value = base_size * size_mult
                     shares = position_value / price
 
-                    # Stop and target
-                    if pf_name == 'REDDIT' and reddit_signal:
-                        stop = reddit_signal.stop_loss if reddit_signal.stop_loss and reddit_signal.stop_loss > 0 else None
-                        target = reddit_signal.target if reddit_signal.target and reddit_signal.target > 0 else None
-                    else:
-                        stop = None
-                        target = None
-
-                    if not stop:
-                        stop = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
-                    if not target:
-                        target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    # Stop and target (ATR-based for all portfolios)
+                    stop = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
+                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,

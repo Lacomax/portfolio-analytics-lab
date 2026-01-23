@@ -26,8 +26,8 @@ def temp_cache_db():
     for suffix in ['', '-wal', '-shm', '-journal']:
         try:
             Path(f"{db_path}{suffix}").unlink()
-        except:
-            pass
+        except Exception:
+            pass  # Ignore cleanup errors
 
 
 @pytest.fixture

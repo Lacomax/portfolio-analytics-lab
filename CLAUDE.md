@@ -303,14 +303,7 @@ carver:
   kelly_enabled: true
   kelly_min_trades: 20
 
-# REDDIT (r/Daytrading)
-reddit:
-  min_score: 30
-  opening_range:
-    minutes: 15
-    max_hours_active: 2.0
-  sma_macd:
-    sma_period: 10
+# Note: REDDIT config removed (portfolio eliminated 2026-01-22)
 ```
 
 ---

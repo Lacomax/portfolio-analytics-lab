@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.13.0] - 2026-01-23 - Exhaustive Audit & Reliability Fixes
+
+### Fixed
+**Atomic File Operations** - All critical files now use atomic writes:
+- Heartbeat files (paper_trader_v3, paper_trader_ib_live, telegram_daemon)
+- Alert state with file locking (telegram_daemon)
+- Decisions log with append locking (paper_trader_v3, paper_trader_ib_live)
+
+**VIX Fail-Close Error Handling** - VIX errors now return 30.0 (elevated) instead of 20.0:
+- Triggers B3 position sizing reduction on errors
+- Safer default when market volatility data unavailable
+
+**IBKR Connection State Management** - Only mark disconnected on actual connection errors:
+- Data fetch errors no longer falsely flag disconnection
+- Reduces unnecessary reconnection attempts
+
+**Thread-Safe HybridFetcher Singleton** - Double-checked locking pattern:
+- Prevents race conditions in multi-threaded signal scanning
+- Fixes potential duplicate fetcher instances
+
+**Zero-Volume Data Filtering** - Invalid bars with volume=0 now filtered:
+- Improves data quality for indicator calculations
+- Prevents false signals from bad data
+
+**Backtest Files Updated** - All backtests now use 4 portfolios:
+- backtest_6portfolios.py → FourPortfolioBacktester
+- backtest_production.py → Removed AGGRESSIVE/REDDIT logic
+- backtest_production_v2.py → Removed AGGRESSIVE/REDDIT logic
+- backtest_reddit.py → Marked DEPRECATED
+
+### Changed
+- Removed BBBY from cli/symbols.py (delisted 2023)
+- Updated daemon_watchdog.py descriptions to 4 portfolios
+- Updated weekly_symbol_validator.py to 4 portfolios
+
+### Technical
+- Created `src/utils/file_io.py` with `atomic_write_json()`, `safe_read_json()`, `append_jsonl()`
+- Created `src/utils/math_utils.py` with `safe_divide()`
+- Test count: 3,472 passed, 24 skipped, 8 warnings
+
+---
+
 ## [3.12.0] - 2026-01-22 - Performance-Based Market Optimization
 
 ### Added

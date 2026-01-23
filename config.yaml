@@ -304,9 +304,9 @@ crypto:
   # Crypto-specific filter overrides (relaxed for 24/7 market with different dynamics)
   # These override the default entry filters when evaluating crypto signals
   filters:
-    min_rr_ratio: 0.8           # Lower from 1.1 (crypto has wider ATR-based stops)
+    min_rr_ratio: 1.1           # Lower from 1.1 (crypto has wider ATR-based stops)
     momentum_bars: 1            # Lower from 2 (crypto moves faster, 4H bars = 4 hours each)
-    volume_multiplier: 0.8      # Lower from 1.3 (24/7 market has different volume patterns)
+    volume_multiplier: 1.3      # Lower from 1.3 (24/7 market has different volume patterns)
     use_regime_filter: false    # Disable regime filter (crypto decoupled from SPY regime)
     min_efficiency_ratio: 0.10  # Lower from 0.12 (crypto trends differently)
 

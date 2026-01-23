@@ -30,11 +30,13 @@ dependencies = [
     "pytz>=2021.3",
     # Interactive Brokers
     "ib-async>=1.0.2",
-    # Telegram
-    "python-telegram-bot[async]>=20.7",
+    # Telegram (job-queue includes async + APScheduler)
+    "python-telegram-bot[job-queue]>=20.7",
     # Async & HTTP
     "aiohttp>=3.8.5",
     "requests>=2.25.0",
+    # File locking (concurrent state access)
+    "filelock>=3.12.0",
     # Logging
     "loguru>=0.7.2",
     # AI features

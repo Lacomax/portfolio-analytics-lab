@@ -308,4 +308,75 @@ This prevents low-quality memecoins from blocking high-quality majors.
 - **HYBRID**: Balanced approach, delegates to specialists
 - **SMART**: Want CON safety + profit optimization
 - **CARVER**: Professional volatility targeting, systematic
-- **REDDIT**: Test community wisdom vs institutional methods
+
+---
+
+## Signal-Aware Trailing Stop V2
+
+V2 is **active** for HYBRID, SMART, and CARVER portfolios. Backtest showed **+$2,849** improvement vs standard trailing stops.
+
+### How It Works
+
+When trailing stop is hit, V2 **re-evaluates the signal** before exiting:
+
+```python
+# Standard trailing: Exit immediately when stop hit
+# V2 trailing: Check if opposing signal exists
+
+if trailing_stop_hit:
+    current_score = calculate_signal(symbol)
+
+    if position.direction == "LONG":
+        # Only exit if strong SHORT signal (-25 or lower)
+        if current_score <= -25:
+            EXIT  # Confirmed reversal
+        else:
+            HOLD  # No opposing signal, keep position
+
+    elif position.direction == "SHORT":
+        # Only exit if strong LONG signal (+25 or higher)
+        if current_score >= +25:
+            EXIT  # Confirmed reversal
+        else:
+            HOLD  # No opposing signal, keep position
+```
+
+### Hold Limits
+
+- **Max holds per position**: 3
+- **Cooldown between holds**: 30 minutes
+- **Exit forced** after 3 holds if trailing hit again
+
+### Configuration
+
+```yaml
+signal_aware_trailing_v2:
+  enabled: true
+  portfolios: [hybrid, smart, carver]
+  max_holds_per_position: 3
+  cooldown_minutes: 30
+  min_opposing_score: 25  # Threshold for "opposing" signal
+```
+
+### V1 vs V2 Comparison
+
+| Feature | V1 | V2 |
+|---------|----|----|
+| Behavior | Reset stop on favorable | Hold on no opposing |
+| Philosophy | Aggressive (extend winners) | Defensive (avoid whipsaws) |
+| Best for | Trending markets | Choppy markets |
+| Status | Disabled | **Active** |
+
+### Understanding Log Messages
+
+```
+TRAILING HOLD (V2)
+005380.KS [HYBRID]
+No opposing signal - keeping position
+Score: -7.22
+Holds: 1/3
+```
+
+- **Score -7.22**: Slightly bearish but in "neutral zone" (-25 to +25)
+- **Holds 1/3**: First hold, can hold 2 more times
+- **Decision**: HOLD - no confirmed reversal signal

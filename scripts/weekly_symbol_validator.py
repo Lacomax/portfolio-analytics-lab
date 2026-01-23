@@ -2,8 +2,10 @@
 """
 Weekly Symbol Validator
 =======================
-Validates symbols from all 5 watchlist candidate files and updates the validated_watchlist.json.
-Now includes per-portfolio validation for all 5 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER).
+Validates symbols from all watchlist candidate files and updates the validated_watchlist.json.
+Now includes per-portfolio validation for all 4 portfolios (CONSERVATIVE, HYBRID, SMART, CARVER).
+
+NOTE: AGGRESSIVE portfolio was eliminated 2026-01-22 based on performance analysis.
 
 Usage:
     python scripts/weekly_symbol_validator.py                    # Validate new symbols only
@@ -20,8 +22,7 @@ Usage:
     python scripts/weekly_symbol_validator.py --portfolio SMART  # Filter results for specific portfolio
 
 Per-Portfolio Validation:
-    Each symbol is validated against all 5 portfolios with their specific entry criteria:
-    - AGGRESSIVE: EXCELLENT only, score > 35
+    Each symbol is validated against all 4 portfolios with their specific entry criteria:
     - CONSERVATIVE: EXCELLENT/GOOD, score > 40, no quantum stocks
     - HYBRID: Stocks use CARVER rules, Crypto uses SMART rules
     - SMART: CONSERVATIVE + momentum (2 bars) + volume (1.3x)
@@ -68,15 +69,14 @@ MIN_WIN_RATE = 35.0  # Lowered from 45% - momentum strategies often have low WR 
 MIN_TRADES = 10
 MAX_DRAWDOWN = 25.0
 
-# Portfolio names for per-portfolio validation
-PORTFOLIOS = ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+# Portfolio names for per-portfolio validation (AGGRESSIVE eliminated 2026-01-22)
+PORTFOLIOS = ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
 
 # Quantum stocks excluded from CONSERVATIVE/SMART/CARVER/HYBRID
 QUANTUM_STOCKS = ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']
 
 # Portfolio-specific thresholds (from paper_trader_v3.py)
 PORTFOLIO_THRESHOLDS = {
-    'AGGRESSIVE': {'quality': ['EXCELLENT'], 'min_score': 35},
     'CONSERVATIVE': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
     'HYBRID': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},  # Delegates to CARVER/SMART
     'SMART': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
@@ -286,7 +286,7 @@ def check_portfolio_entry_criteria(
         signal_quality: Signal quality (EXCELLENT, GOOD, FAIR, POOR)
         signal_score: Signal score (-100 to +100)
         symbol: Trading symbol
-        portfolio: Portfolio name (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
+        portfolio: Portfolio name (CONSERVATIVE, HYBRID, SMART, CARVER)
         df: DataFrame with price/volume data (needed for SMART momentum/volume)
 
     Returns:
@@ -295,14 +295,6 @@ def check_portfolio_entry_criteria(
     is_crypto = symbol.endswith('-USD')
     abs_score = abs(signal_score)
     thresholds = PORTFOLIO_THRESHOLDS.get(portfolio, PORTFOLIO_THRESHOLDS['CONSERVATIVE'])
-
-    # AGGRESSIVE: EXCELLENT only, score > 35
-    if portfolio == 'AGGRESSIVE':
-        if signal_quality not in thresholds['quality']:
-            return False, f"Quality {signal_quality} not in {thresholds['quality']}"
-        if abs_score <= thresholds['min_score']:
-            return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
-        return True, "OK"
 
     # CONSERVATIVE / CARVER: EXCELLENT/GOOD, score > 40, + quantum exclusion
     if portfolio in ['CONSERVATIVE', 'CARVER']:
@@ -559,7 +551,7 @@ def run_portfolio_backtest(
     Args:
         df: Historical price data
         symbol: Trading symbol
-        portfolio: Portfolio name (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
+        portfolio: Portfolio name (CONSERVATIVE, HYBRID, SMART, CARVER)
 
     Returns:
         PortfolioValidationResult with metrics for this portfolio

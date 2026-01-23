@@ -321,8 +321,8 @@ class IBKRConnector:
         try:
             if self.ib:
                 self.ib.disconnect()
-        except:
-            pass
+        except Exception:
+            pass  # Ignore disconnect errors during reconnect
 
         # Reset state
         self.ib = None

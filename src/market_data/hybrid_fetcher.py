@@ -548,6 +548,14 @@ class HybridFetcher:
 
                     df = df[available_cols]
 
+                    # FIX (2026-01-23): Drop NaN rows from multi-symbol batch
+                    # When yf.download() fetches multiple symbols, it creates a shared
+                    # date index (union of all trading times). This creates NaN for
+                    # symbols that don't trade at certain times (e.g., UK stocks during
+                    # US-only hours, or crypto during weekends for stocks-only index).
+                    # Dropping NaN ensures each symbol only has valid trading bars.
+                    df = df.dropna()
+
                     # Clean bad ticks
                     df = self._clean_bad_ticks(df, symbol)
 
@@ -770,9 +778,14 @@ class HybridFetcher:
             logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
             return df
 
-        except Exception as e:
-            logger.error(f"IBKR fetch error for {symbol}: {e}")
+        except (ConnectionError, TimeoutError, OSError, ConnectionResetError, BrokenPipeError) as e:
+            # FIX (2026-01-23): Only mark disconnected on actual connection errors
+            logger.error(f"IBKR connection error for {symbol}: {e}")
             self._ibkr_connected = False  # Mark as disconnected
+            return None
+        except Exception as e:
+            # Data errors (invalid symbol, parsing) - don't mark as disconnected
+            logger.warning(f"IBKR fetch error for {symbol}: {e}")
             return None
 
     def _clean_bad_ticks(self, df: pd.DataFrame, symbol: str) -> pd.DataFrame:
@@ -796,6 +809,19 @@ class HybridFetcher:
         """
         if df is None or len(df) < 25:
             return df
+
+        # FIX (2026-01-23): Check for zero volume bars (data quality issue)
+        if 'volume' in df.columns:
+            zero_volume = df['volume'] == 0
+            num_zero_vol = zero_volume.sum()
+            if num_zero_vol > 0:
+                logger.debug(
+                    f"Zero volume detection: {num_zero_vol} bar(s) with zero volume in {symbol}"
+                )
+                # Only remove if it's a small fraction (after-hours data, gaps)
+                if num_zero_vol / len(df) < 0.30:
+                    df = df[~zero_volume].copy()
+                    logger.debug(f"Removed {num_zero_vol} zero-volume bars from {symbol}")
 
         # Calculate rolling median (robust to outliers)
         close = df['close']
@@ -854,15 +880,21 @@ class HybridFetcher:
         return f"HybridFetcher(source={self.source.value}, ibkr={ibkr_status})"
 
 
-# Singleton for shared use
+# Singleton for shared use (thread-safe)
+# FIX (2026-01-23): Added thread lock to prevent race conditions
+from threading import Lock
 _fetcher: Optional[HybridFetcher] = None
+_fetcher_lock = Lock()
 
 
 def get_hybrid_fetcher() -> HybridFetcher:
-    """Get shared HybridFetcher instance."""
+    """Get shared HybridFetcher instance (thread-safe)."""
     global _fetcher
+    # Double-checked locking pattern for thread safety
     if _fetcher is None:
-        _fetcher = HybridFetcher()
+        with _fetcher_lock:
+            if _fetcher is None:
+                _fetcher = HybridFetcher()
     return _fetcher
 
 

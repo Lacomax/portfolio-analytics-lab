@@ -81,6 +81,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 # Load configuration from config.yaml
 from src.config import get_config
+from src.utils.file_io import atomic_write_json, safe_read_json
 
 _cfg = get_config()
 
@@ -180,13 +181,12 @@ ALERT_STATE_FILE = Path(__file__).parent / "data" / "telegram_alerts.json"
 
 
 def _load_alert_state() -> Dict:
-    """Load persisted alert state from file."""
-    try:
-        if ALERT_STATE_FILE.exists():
-            with open(ALERT_STATE_FILE, encoding='utf-8') as f:
-                return json.load(f)
-    except Exception as e:
-        logger.warning(f"Could not load alert state: {e}")
+    """Load persisted alert state from file with locking (M1)."""
+    if ALERT_STATE_FILE.exists():
+        data = safe_read_json(ALERT_STATE_FILE)
+        if data is not None:
+            return data
+        logger.warning("Could not load alert state (file lock or parse error)")
     return {}
 
 
@@ -300,7 +300,7 @@ def atomic_write_json(file_path: Path, data: Dict) -> bool:
 
 class TradingTelegramBot:
     """
-    Telegram bot for V3 Penta Portfolio trading system.
+    Telegram bot for V3 Quad Portfolio trading system.
 
     Provides commands for monitoring portfolio status, positions, trades,
     signals, regime, and trading control.
@@ -866,9 +866,9 @@ class TradingTelegramBot:
         if not self._is_authorized(update):
             return
         msg = (
-            "<b>Trading Bot V3 - HEXA</b>\n\n"
+            "<b>Trading Bot V3 - QUAD</b>\n\n"
             "<b>Status:</b>\n"
-            "/status - 6 portfolios comparados\n"
+            "/status - 4 portfolios comparados\n"
             "/positions - Posiciones abiertas\n"
             "/trades - Historial de trades\n"
             "/signals - Senales real-time\n"
@@ -1010,32 +1010,66 @@ Kill switch - para trading"""
         await update.message.reply_text(f"Analizando {symbol}...")
 
         try:
-            # Determine market and timeframe based on symbol type
-            is_crypto = symbol.endswith('-USD')
-            is_europe = any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW'])
-            is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS'])
-            is_emerging = any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN'])
+            # FIX (2026-01-23): Check watchlist first for correct timeframe
+            # This fixes symbols like GFI (South African miner on NYSE) that don't have
+            # a foreign suffix but are classified as emerging in the watchlist.
+            watchlist_interval = None
+            watchlist_market = None
+            try:
+                import json
+                watchlist_path = Path(__file__).parent / 'data' / 'validated_watchlist.json'
+                with open(watchlist_path) as f:
+                    wl = json.load(f)
+                    if symbol in wl.get('validated', []):
+                        watchlist_interval = '5m'
+                        watchlist_market = 'US'
+                    elif symbol in wl.get('validated_4h', []):
+                        watchlist_interval = '4h'
+                        watchlist_market = 'CRYPTO'
+                    elif symbol in wl.get('validated_europe_4h', []):
+                        watchlist_interval = '4h'
+                        watchlist_market = 'EUROPA'
+                    elif symbol in wl.get('validated_asia_1h', []):
+                        watchlist_interval = '1h'
+                        watchlist_market = 'ASIA'
+                    elif symbol in wl.get('validated_emerging_1h', []):
+                        watchlist_interval = '1h'
+                        watchlist_market = 'EMERGENTE'
+            except Exception:
+                pass  # Fall back to suffix detection
 
-            if is_crypto:
-                market = "CRYPTO"
-                interval = '4h'
-                days = TG_ANALYSIS_DAYS
-            elif is_europe:
-                market = "EUROPA"
-                interval = '4h'
-                days = TG_ANALYSIS_DAYS
-            elif is_asia:
-                market = "ASIA"
-                interval = '4h'
-                days = TG_ANALYSIS_DAYS
-            elif is_emerging:
-                market = "EMERGENTE"
-                interval = '4h'
-                days = TG_ANALYSIS_DAYS
+            if watchlist_interval:
+                # Use watchlist-defined timeframe
+                interval = watchlist_interval
+                market = watchlist_market
+                days = TG_ANALYSIS_DAYS if interval in ['4h', '1h'] else 5
             else:
-                market = "US"
-                interval = '5m'
-                days = 5
+                # Fall back to suffix detection for unknown symbols
+                is_crypto = symbol.endswith('-USD')
+                is_europe = any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW'])
+                is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS'])
+                is_emerging = any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN'])
+
+                if is_crypto:
+                    market = "CRYPTO"
+                    interval = '4h'
+                    days = TG_ANALYSIS_DAYS
+                elif is_europe:
+                    market = "EUROPA"
+                    interval = '4h'
+                    days = TG_ANALYSIS_DAYS
+                elif is_asia:
+                    market = "ASIA"
+                    interval = '1h'
+                    days = TG_ANALYSIS_DAYS
+                elif is_emerging:
+                    market = "EMERGENTE"
+                    interval = '1h'
+                    days = TG_ANALYSIS_DAYS
+                else:
+                    market = "US"
+                    interval = '5m'
+                    days = 5
 
             # Fetch data, signal, and stock info
             def _fetch_and_score():
@@ -3611,15 +3645,12 @@ Kill switch - para trading"""
                     return
 
                 # Load state and get all positions from that portfolio
+                # FIX (2026-01-23): Use async_read_json for proper file locking
                 state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-                if not state_file.exists():
+                state = await async_read_json(state_file)
+                if state is None:
                     await update.message.reply_text("No state file found.")
                     return
-
-                state = await asyncio.wait_for(
-                    asyncio.to_thread(lambda: json.loads(state_file.read_text(encoding='utf-8'))),
-                    timeout=self.FILE_TIMEOUT_SECONDS
-                )
 
                 pdata = state.get(target_portfolio, {})
                 positions = pdata.get('position_details', [])
@@ -3696,23 +3727,12 @@ Kill switch - para trading"""
                 await update.message.reply_text("Invalid symbol format.")
                 return
 
-            # Load state (async-safe with try/except)
+            # Load state (async-safe with file locking)
+            # FIX (2026-01-23): Use async_read_json for proper file locking
             state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-            if not state_file.exists():
-                await update.message.reply_text("No state file found.")
-                return
-
-            try:
-                state = await asyncio.wait_for(
-                    asyncio.to_thread(lambda: json.loads(state_file.read_text(encoding='utf-8'))),
-                    timeout=self.FILE_TIMEOUT_SECONDS
-                )
-            except asyncio.TimeoutError:
-                await update.message.reply_text(self._format_error("leer estado (timeout)"))
-                return
-            except (json.JSONDecodeError, OSError) as e:
-                logger.error(f"Error reading state file: {e}")
-                await update.message.reply_text(self._format_error("leer estado"))
+            state = await async_read_json(state_file)
+            if state is None:
+                await update.message.reply_text("No state file found or read error.")
                 return
 
             closed = []
@@ -3989,8 +4009,7 @@ Kill switch - para trading"""
                 'status': status,
                 'daemon': 'telegram_daemon',
             }
-            with open(heartbeat_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f)
+            atomic_write_json(heartbeat_file, data)
         except Exception as e:
             logger.debug(f"Failed to update heartbeat: {e}")
 

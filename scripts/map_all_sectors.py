@@ -97,7 +97,7 @@ def map_all_sectors():
                 tier = "Tier 3: Auto-mapped (yfinance)"
             else:
                 tier = "Tier 4: Regional Fallback"
-        except:
+        except Exception:
             if sector:
                 tier = "Tier 2: Built-in Mapping"
             else:
@@ -132,7 +132,7 @@ def map_all_sectors():
                 overrides = cfg._raw.get('sector_regime', {}).get('overrides', {})
                 if symbol not in overrides:
                     results["unmapped"].append(symbol)
-            except:
+            except Exception:
                 results["unmapped"].append(symbol)
 
     print(" Done!\n")

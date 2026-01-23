@@ -40,8 +40,8 @@ def temp_db():
         conn = sqlite3.connect(db_path)
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         conn.close()
-    except:
-        pass
+    except Exception:
+        pass  # Ignore DB cleanup errors
 
     # Small delay to let Windows release file handles
     time.sleep(0.1)
@@ -50,8 +50,8 @@ def temp_db():
     for suffix in ['', '-wal', '-shm', '-journal']:
         try:
             Path(f"{db_path}{suffix}").unlink()
-        except:
-            pass
+        except Exception:
+            pass  # Ignore file cleanup errors
 
 
 @pytest.fixture
@@ -410,8 +410,10 @@ def test_store_market_indicators(store):
 
 def test_store_market_indicators_update_existing(store):
     """Test updating existing indicator record."""
-    store.store_market_indicators(date='2026-01-20', vix=18.5)
-    store.store_market_indicators(date='2026-01-20', vix=19.0)  # Update
+    # Use today's date to ensure days=1 filter works correctly
+    today = datetime.now().strftime('%Y-%m-%d')
+    store.store_market_indicators(date=today, vix=18.5)
+    store.store_market_indicators(date=today, vix=19.0)  # Update
 
     df = store.get_market_indicators(days=1)
     assert len(df) == 1
@@ -420,9 +422,14 @@ def test_store_market_indicators_update_existing(store):
 
 def test_get_market_indicators_basic(store):
     """Test retrieving market indicators."""
-    store.store_market_indicators(date='2026-01-18', vix=18.0)
-    store.store_market_indicators(date='2026-01-19', vix=18.5)
-    store.store_market_indicators(date='2026-01-20', vix=19.0)
+    # Use relative dates to avoid test failures over time
+    today = datetime.now()
+    day1 = (today - timedelta(days=2)).strftime('%Y-%m-%d')
+    day2 = (today - timedelta(days=1)).strftime('%Y-%m-%d')
+    day3 = today.strftime('%Y-%m-%d')
+    store.store_market_indicators(date=day1, vix=18.0)
+    store.store_market_indicators(date=day2, vix=18.5)
+    store.store_market_indicators(date=day3, vix=19.0)
 
     df = store.get_market_indicators(days=7)
     assert len(df) == 3
@@ -431,11 +438,16 @@ def test_get_market_indicators_basic(store):
 
 def test_get_market_indicators_date_range(store):
     """Test retrieving indicators by date range."""
-    store.store_market_indicators(date='2026-01-18', vix=18.0)
-    store.store_market_indicators(date='2026-01-19', vix=18.5)
-    store.store_market_indicators(date='2026-01-20', vix=19.0)
+    # Use relative dates to avoid test failures over time
+    today = datetime.now()
+    day1 = (today - timedelta(days=2)).strftime('%Y-%m-%d')
+    day2 = (today - timedelta(days=1)).strftime('%Y-%m-%d')
+    day3 = today.strftime('%Y-%m-%d')
+    store.store_market_indicators(date=day1, vix=18.0)
+    store.store_market_indicators(date=day2, vix=18.5)
+    store.store_market_indicators(date=day3, vix=19.0)
 
-    df = store.get_market_indicators(start_date='2026-01-19', end_date='2026-01-20')
+    df = store.get_market_indicators(start_date=day2, end_date=day3)
     assert len(df) == 2
 
 

@@ -3,14 +3,8 @@ Trading Strategies Module
 =========================
 Complete trading strategies combining multiple indicators and rules.
 
-Strategies:
-- RedditStrategy: Based on r/Daytrading top posts and discussions
+Note: RedditStrategy was removed on 2026-01-22 as the REDDIT portfolio
+was eliminated based on performance analysis.
 """
 
-from .reddit_strategy import RedditSignal, RedditStrategy, SignalSource
-
-__all__ = [
-    'RedditStrategy',
-    'RedditSignal',
-    'SignalSource'
-]
+__all__ = []

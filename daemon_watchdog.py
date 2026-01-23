@@ -5,7 +5,7 @@ Daemon Watchdog - Auto-restart for Trading Daemons
 Monitors and automatically restarts crashed daemons.
 
 Daemons monitored:
-- paper_trader_v3.py: Paper trading (V3 - 5 portfolios)
+- paper_trader_v3.py: Paper trading (V3 - 4 portfolios: CON/HYBRID/SMART/CARVER)
 - telegram_daemon.py: Telegram bot
 - paper_trader_ib_live.py: IBKR Independent Live Trader (HYBRID strategy)
 
@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 DAEMONS = {
     'paper_trader_v3': {
         'script': 'paper_trader_v3.py',
-        'description': 'Paper Trader V3 (AGG/CON/SMART/CARVER/HYBRID)',
+        'description': 'Paper Trader V3 (CON/HYBRID/SMART/CARVER)',
         'required': True,
         'restart_delay': 10,
         'max_restarts': 5,

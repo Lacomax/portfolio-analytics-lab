@@ -57,6 +57,9 @@ except ImportError:
     import logging as _log
     _log.critical("filelock not installed - state writes will NOT be atomic! Run: pip install filelock")
 
+# FIX (2026-01-23): Import file I/O utilities for proper locking
+from src.utils.file_io import safe_read_json, append_jsonl, atomic_write_json
+
 # Load .env
 env_path = Path(__file__).parent / '.env'
 if env_path.exists():
@@ -1476,8 +1479,11 @@ class IBKRLiveTrader:
         """Load state from file."""
         try:
             if IB_LIVE_STATE_FILE.exists():
-                with open(IB_LIVE_STATE_FILE) as f:
-                    data = json.load(f)
+                # FIX (2026-01-23): Use safe_read_json with file locking
+                data = safe_read_json(IB_LIVE_STATE_FILE)
+                if data is None:
+                    logger.warning("Failed to load state file, starting fresh")
+                    return
 
                 # Load state
                 known_fields = {f.name for f in IBLiveState.__dataclass_fields__.values()}
@@ -1652,8 +1658,8 @@ class IBKRLiveTrader:
                 'extra': asdict(extra) if hasattr(extra, '__dataclass_fields__') else extra
             }
 
-            with open(IB_LIVE_DECISIONS_FILE, 'a') as f:
-                f.write(json.dumps(entry) + '\n')
+            # FIX (2026-01-23): Use append_jsonl with file locking
+            append_jsonl(IB_LIVE_DECISIONS_FILE, entry)
 
         except Exception as e:
             logger.error(f"Error logging decision: {e}")
@@ -1673,8 +1679,7 @@ class IBKRLiveTrader:
             }
 
             HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(HEARTBEAT_FILE, 'w') as f:
-                json.dump(heartbeat, f, indent=2)
+            atomic_write_json(HEARTBEAT_FILE, heartbeat)
 
         except Exception as e:
             logger.error(f"Error writing heartbeat: {e}")

@@ -35,37 +35,28 @@ from tqdm import tqdm
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.strategies.reddit_strategy import RedditStrategy
+# NOTE: RedditStrategy removed 2026-01-22 (REDDIT portfolio eliminated)
+# from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
+    COMMISSION_CRYPTO as COMMISSION_RATE,
+    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
+    CONSERVATIVE_MIN_SCORE as CON_MIN_SCORE,
+    HYBRID_MIN_SCORE as HYB_MIN_SCORE,
+    SMART_MIN_SCORE as SMT_MIN_SCORE,
+    CARVER_MIN_SCORE as CVR_MIN_SCORE,
+)
 
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-COMMISSION_RATE = 0.0014  # Crypto worst case
-
-# Portfolio min scores
-AGG_MIN_SCORE = 35
-CON_MIN_SCORE = 40
-HYB_MIN_SCORE = 40
-SMT_MIN_SCORE = 40
-CVR_MIN_SCORE = 40
-RDT_MIN_SCORE = 30
-
-# SMART A1-A5
-SMART_PARTIAL_EXIT_PCT = 0.015
-SMART_MOMENTUM_BARS = 2
-SMART_VOLUME_MULTIPLIER = 1.3
-SMART_MAX_HOLD_BARS = 48
-
-# Trailing stops
-ATR_TRAIL_STOCK = 1.5
-ATR_TRAIL_CRYPTO = 2.0
-
-# Breakeven
-BREAKEVEN_PCT = 0.0075
+# Legacy constants for backwards compatibility (portfolios eliminated 2026-01-22)
+AGG_MIN_SCORE = 35  # AGGRESSIVE eliminated
+RDT_MIN_SCORE = 30  # REDDIT eliminated
 
 # =============================================================================
 # DATA CLASSES
@@ -474,8 +465,8 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
         df_window = df.iloc[:bar+1]
         try:
             signal = scorer.score(symbol, df_window)
-        except:
-            continue
+        except Exception:
+            continue  # Skip bars with scoring errors
 
         if signal is None:
             continue

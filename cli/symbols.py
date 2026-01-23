@@ -110,7 +110,7 @@ SECTORS = {
         'AAL', 'DAL', 'UAL', 'LUV', 'JBLU', 'SAVE',
     ],
     'retail': [
-        'GME', 'AMC', 'BBBY', 'WISH', 'CLOV',  # Meme stocks
+        'GME', 'AMC', 'WISH', 'CLOV',  # Meme stocks (BBBY delisted 2023)
     ],
     'space': [
         'SPCE', 'RKLB', 'ASTR', 'RDW',  # Space stocks

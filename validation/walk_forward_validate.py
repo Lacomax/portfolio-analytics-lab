@@ -247,8 +247,8 @@ class WalkForwardValidator:
                     entry_bar = i
                     in_position = True
 
-            except:
-                pass
+            except Exception:
+                pass  # Skip bars with signal errors
 
         # Close any open position at end of window
         if in_position:

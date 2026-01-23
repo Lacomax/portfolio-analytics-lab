@@ -58,14 +58,46 @@
    - Estimated effort: 1-2 weeks
    - Impact: Market-neutral returns
 
-8. **Sentiment Analysis** (Reddit Research: Limited Edge)
-   - Low priority - edge eroded by HFT
-   - Only if quick implementation (<1 day)
-
-9. **VectorBT Migration**
-   - Faster backtesting (1000x speedup)
+8. **Order Book Imbalance (OBI)** (Reddit Research: HIGH Impact)
+   - R² ~65% for 5-60s price prediction, especially crypto
+   - Requires L2 market data (IBKR subscription)
+   - Formula: `(BidVol - AskVol) / (BidVol + AskVol)`
    - Estimated effort: 1 week
-   - Impact: Development velocity
+   - Impact: +5-10% win rate for crypto entries
+
+9. **Limit Orders with Timeout** (Reddit Research)
+   - Zero slippage entry (but fill risk)
+   - 60s timeout, fallback to market order
+   - Estimated effort: 1 day
+   - Impact: -0.15% slippage on fills
+
+10. **Funding Rate Arbitrage** (Crypto Only)
+    - Delta-neutral: Long spot + Short perpetual
+    - Collect 0.01-0.10% funding every 8h
+    - Requires: Binance/Bybit perpetual access
+    - Estimated effort: 2 weeks (separate strategy)
+    - Impact: Steady 5-15% annual return
+
+11. **CSCV Validation** (Combinatorial Symmetric Cross-Validation)
+    - Marcos Lopez de Prado method
+    - Reduces false positives 68% → 22%
+    - Estimated effort: 1 week (backtest framework change)
+    - Impact: Better strategy validation
+
+12. **Day-of-Week Seasonality Filter**
+    - Tuesday = best S&P returns, Friday = worst
+    - Score boost/penalty by day
+    - Estimated effort: 1 day
+    - Impact: +0.5-1% annual (marginal)
+
+13. **Sentiment Analysis** (Reddit Research: Limited Edge)
+    - Low priority - edge eroded by HFT
+    - Only if quick implementation (<1 day)
+
+14. **VectorBT Migration**
+    - Faster backtesting (1000x speedup)
+    - Estimated effort: 1 week
+    - Impact: Development velocity
 
 ---
 
@@ -130,7 +162,7 @@
 
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
-| **Portfolios** | 6 | 6 | ✅ |
+| **Portfolios** | 4 | 4 | ✅ |
 | **Tests Passing** | 100% | 100% (3,560/3,560) | ✅ |
 | **Known Bugs** | 0 | 0 | ✅ |
 | **Code Coverage** | 95%+ | 100% new modules | ✅ |
@@ -146,7 +178,7 @@
 
 ### 3-Month Goal (March 2026)
 - Identify best-performing portfolio via /alpha monitoring
-- Collect 1,000+ trades across all 6 portfolios
+- Collect 1,000+ trades across all 4 portfolios (CON/HYBRID/SMART/CARVER)
 - Achieve consistent 55%+ win rate on winner
 - Validate alpha decay <30%
 
@@ -190,10 +222,28 @@
 
 ---
 
+## 📚 Recommended Reading (Reddit Community Consensus)
+
+### Top Books for Algo Trading
+1. **Ernest P. Chan**
+   - *Quantitative Trading: How to Build Your Own Algorithmic Trading Business*
+   - *Algorithmic Trading: Winning Strategies and Their Rationale*
+   - *Machine Trading*
+
+2. **Marcos Lopez de Prado**
+   - *Advances in Financial Machine Learning*
+   - Covers: CSCV, deflated Sharpe ratios, backtesting traps
+
+3. **Others**
+   - *Inside the Black Box* by Rishi K. Narang (how quant funds work)
+   - *Trading and Exchanges* by Larry Harris (market microstructure)
+
+---
+
 ## 📝 Notes
 
 ### Development Philosophy
-- **Simple > Complex** - REDDIT portfolio validates this (won backtest)
+- **Simple > Complex** - Historical REDDIT portfolio validation
 - **Test Everything** - 3,560 tests prevent production bugs
 - **Monitor Continuously** - /alpha catches degradation early
 - **Research-Driven** - Community wisdom (Reddit) informs decisions

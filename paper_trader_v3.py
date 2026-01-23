@@ -2,13 +2,14 @@
 """
 Paper Trader V3 - Multi-Portfolio Comparison
 
-Runs SIX portfolios simultaneously with different entry strategies:
-- AGGRESSIVE: EXCELLENT signals only, score > 35, minimal filters
+Runs FOUR portfolios simultaneously with different entry strategies:
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters
 - HYBRID: CARVER rules for stocks, SMART rules for crypto
 - SMART: Momentum-based entries with partial exits (A1-A5 features)
-- CARVER: Trend-following with position sizing rules
-- REDDIT: r/Daytrading techniques - ORB + SMA10+MACD + Market Structure
+- CARVER: Trend-following with ATR sizing + Half-Kelly + Regime filters
+
+Note: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on
+performance analysis. Historical data archived in data/archive/.
 
 All portfolios use identical:
 - Fee calculations (commission + spread + slippage)
@@ -79,6 +80,7 @@ from src.utils.notification_queue import (
     add_partial_exit_notification,
 )
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
+from src.utils.file_io import safe_write_json, atomic_write_json, append_jsonl
 
 # Ensure logs directory exists
 Path('logs').mkdir(exist_ok=True)
@@ -302,7 +304,23 @@ EUROPEAN_SYMBOLS = {
     'ENEL.MI', 'UCG.MI'                                       # Italy
 }
 ASIAN_SYMBOLS = {'9988.HK', '0700.HK', 'BABA', 'JD', 'PDD', 'BIDU'}
-EMERGING_SYMBOLS = {'VALE'}
+# FIX (2026-01-23): Expanded emerging markets - Chilean, Argentine, South African, Australian, Mexican, Brazilian ADRs
+EMERGING_SYMBOLS = {
+    # Argentine (.BA suffix OR US-listed ADRs)
+    'GGAL.BA', 'BMA.BA', 'TXAR.BA', 'GGAL', 'YPF', 'BMA',
+    # Chilean (.SN suffix)
+    'SQM-B.SN', 'COPEC.SN',
+    # South African (.JO suffix OR US-listed)
+    'MTN.JO', 'GOLD', 'GFI', 'HMY',
+    # Australian (.AX suffix)
+    'FMG.AX',
+    # Mexican
+    'FMX',
+    # Brazilian
+    'NU', 'VALE',
+    # Peruvian
+    'SCCO',
+}
 
 # Sector correlation for early exit
 SECTOR_CORRELATIONS = {
@@ -513,7 +531,8 @@ class Portfolio:
                 counts['crypto'] += 1
             elif symbol in LEVERAGED_ETFS:
                 counts['leveraged'] += 1
-            elif symbol in EUROPEAN_SYMBOLS or symbol in ASIAN_SYMBOLS:
+            # FIX (2026-01-23): Include emerging markets in international count
+            elif symbol in EUROPEAN_SYMBOLS or symbol in ASIAN_SYMBOLS or symbol in EMERGING_SYMBOLS or any(symbol.endswith(ext) for ext in ['.BA', '.SN', '.JO', '.AX']):
                 counts['international'] += 1
                 counts['stock'] += 1  # Also count toward total stock limit
             else:
@@ -623,7 +642,7 @@ class Portfolio:
 # =============================================================================
 
 class PaperTraderV3:
-    """Six-portfolio paper trader for strategy comparison."""
+    """Four-portfolio paper trader for strategy comparison."""
 
     def __init__(
         self,
@@ -1379,13 +1398,9 @@ class PaperTraderV3:
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
             }
-            # HIGH-1 FIX: Add file lock to v3_signals.json (2026-01-20)
+            # HIGH-1 FIX: Use safe_write_json for atomic write with file locking
             # Prevents race condition when telegram_daemon reads while we write
-            from contextlib import nullcontext
-            lock_file = str(signals_file) + '.lock'
-            lock = filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT) if FILE_LOCK_AVAILABLE else nullcontext()
-            with lock, open(signals_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, default=str)
+            safe_write_json(signals_file, data, timeout=FILE_LOCK_TIMEOUT)
         except Exception as e:
             logger.warning(f"Error saving signals: {e}")
 
@@ -1435,8 +1450,8 @@ class PaperTraderV3:
             }
             entry.update(kwargs)
 
-            with open(DECISIONS_FILE, 'a', encoding='utf-8') as f:
-                f.write(json.dumps(entry) + '\n')
+            # FIX (2026-01-23): Use append_jsonl with file locking to prevent race conditions
+            append_jsonl(DECISIONS_FILE, entry)
         except Exception as e:
             logger.warning(f"Error logging decision: {e}")
 
@@ -1740,8 +1755,12 @@ class PaperTraderV3:
                         # Recalculate volatile values (price/stop/target) from df parameter
                         if df is not None and len(df) > 0:
                             try:
-                                current_price = df['close'].iloc[-1]
-                                current_atr = df['atr'].iloc[-1] if 'atr' in df.columns else current_price * 0.02
+                                # FIX (2026-01-23): Handle both 'Close' and 'close' column names
+                                close_col = 'Close' if 'Close' in df.columns else 'close'
+                                current_price = df[close_col].iloc[-1]
+                                # Try ATR column, then fallback to estimate
+                                atr_col = 'atr' if 'atr' in df.columns else ('ATR' if 'ATR' in df.columns else None)
+                                current_atr = df[atr_col].iloc[-1] if atr_col else current_price * 0.02
 
                                 # Use same multipliers as unified_scorer
                                 # Normal volatility: 2.0x stop, 3.0x target
@@ -1796,9 +1815,30 @@ class PaperTraderV3:
             logger.warning(f"Error checking signal cache for {symbol}: {e}")
 
         # Cache miss or error: generate fresh
+        # FIX (2026-01-23): Use the passed df if available instead of re-fetching
+        # This is critical for 4h symbols (crypto/Europe) where re-fetch would use wrong interval
         if log_misses:
             logger.debug(f"[SIGNAL_CACHE_MISS] {symbol} - Generating fresh signal")
 
+        # Try to use passed df first (it has the correct interval data)
+        if df is not None and len(df) >= MIN_TREND_BARS:
+            try:
+                signal_obj = self.strategy.generate_signal(df, symbol)
+                if signal_obj:
+                    return {
+                        'score': signal_obj.score,
+                        'direction': signal_obj.direction,
+                        'entry_quality': signal_obj.entry_quality,
+                        'price': signal_obj.price,
+                        'stop_loss': signal_obj.stop_loss,
+                        'target': signal_obj.target,
+                        'risk_reward': signal_obj.risk_reward,
+                        'cached': False,
+                    }
+            except Exception as e:
+                logger.warning(f"Error generating signal from df for {symbol}: {e}")
+
+        # Last resort: re-fetch data (may use wrong interval for some symbols)
         return self._generate_fresh_signal(symbol)
 
     # =========================================================================
@@ -1911,10 +1951,32 @@ class PaperTraderV3:
         return symbol.endswith('-USD')
 
     def _is_european(self, symbol: str) -> bool:
-        return symbol in EUROPEAN_SYMBOLS
+        # Check explicit set first
+        if symbol in EUROPEAN_SYMBOLS:
+            return True
+        # Also check by suffix (.L = London, .MC = Madrid, .PA = Paris, .DE = Germany, .MI = Milan, .AS = Amsterdam, .SW = Swiss)
+        if any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW']):
+            return True
+        return False
 
     def _is_asian(self, symbol: str) -> bool:
-        return symbol in ASIAN_SYMBOLS
+        # Check explicit set first
+        if symbol in ASIAN_SYMBOLS:
+            return True
+        # Also check by suffix (.T = Tokyo, .HK = Hong Kong, .SI = Singapore, .NS = India, .KS = Korea)
+        if any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS']):
+            return True
+        return False
+
+    def _is_emerging(self, symbol: str) -> bool:
+        """Check if symbol is from emerging markets (Argentina, Chile, South Africa, Australia, etc.)."""
+        # Check explicit set first
+        if symbol in EMERGING_SYMBOLS:
+            return True
+        # Also check by suffix (.BA = Argentina, .SN = Chile, .JO = South Africa, .AX = Australia)
+        if any(symbol.endswith(ext) for ext in ['.BA', '.SN', '.JO', '.AX']):
+            return True
+        return False
 
     def _is_us_stock(self, symbol: str) -> bool:
         if self._is_crypto(symbol):
@@ -1922,6 +1984,9 @@ class PaperTraderV3:
         if self._is_european(symbol):
             return False
         if self._is_asian(symbol):
+            return False
+        # FIX (2026-01-23): Exclude emerging markets from US stock classification
+        if self._is_emerging(symbol):
             return False
         return True
 
@@ -1946,8 +2011,8 @@ class PaperTraderV3:
             Sorted list with best-performing markets first
         """
         def sort_key(symbol: str) -> tuple:
-            # Priority 0: International (European/Asian) - BEST performers
-            if self._is_european(symbol) or self._is_asian(symbol):
+            # Priority 0: International (European/Asian/Emerging) - BEST performers
+            if self._is_european(symbol) or self._is_asian(symbol) or self._is_emerging(symbol):
                 return (0, 0, symbol)
 
             # Priority 1: Leveraged ETFs - Profitable
@@ -2211,12 +2276,15 @@ class PaperTraderV3:
 
             except concurrent.futures.TimeoutError:
                 logger.warning("Timeout fetching VIX for circuit breaker")
-                self._cycle_vix_cache = 20.0
-                return 20.0
+                # FIX (2026-01-23): Fail-close approach - use elevated VIX on error
+                # This prevents trading when we can't verify market fear levels
+                self._cycle_vix_cache = 30.0  # Elevated but not panic
+                return 30.0
             except Exception as e:
-                logger.debug(f"Error fetching VIX: {e}")
-                self._cycle_vix_cache = 20.0
-                return 20.0
+                logger.warning(f"Error fetching VIX: {e}")
+                # FIX (2026-01-23): Fail-close approach - use elevated VIX on error
+                self._cycle_vix_cache = 30.0  # Elevated but not panic
+                return 30.0
 
     def _get_vix_adjustment(self) -> float:
         """
@@ -2381,8 +2449,8 @@ class PaperTraderV3:
         if self._is_us_stock(symbol) and counts['us_stock'] >= MAX_US_STOCK_POSITIONS:
             return False, f"Max US stock positions ({MAX_US_STOCK_POSITIONS})"
 
-        # International limit (European/Asian - best performers)
-        if (self._is_european(symbol) or self._is_asian(symbol)) and counts['international'] >= MAX_INTERNATIONAL_POSITIONS:
+        # International limit (European/Asian/Emerging - best performers)
+        if (self._is_european(symbol) or self._is_asian(symbol) or self._is_emerging(symbol)) and counts['international'] >= MAX_INTERNATIONAL_POSITIONS:
             return False, f"Max international positions ({MAX_INTERNATIONAL_POSITIONS})"
 
         # Total stock limit (legacy, for overall balance)
@@ -3543,7 +3611,9 @@ class PaperTraderV3:
         atr_mult = get_adaptive_atr_multiplier(position.symbol, base_mult)
 
         # Tiered trailing: tighten ATR multiplier as profit grows (protects gains)
-        if TIERED_TRAILING_ENABLED and position.at_breakeven:
+        # FIX (2026-01-23): Apply based on profit level, not breakeven status
+        # This allows immediate protection when price gaps to high profit
+        if TIERED_TRAILING_ENABLED:
             if pnl_pct >= TIERED_TIER2_PROFIT_PCT:
                 # Tier 2: highest profit, tightest stop (e.g., 0.75x ATR at +3%)
                 atr_mult = min(atr_mult, TIERED_TIER2_MULTIPLIER)
@@ -3576,8 +3646,15 @@ class PaperTraderV3:
             position.at_breakeven = True
 
         # ATR-based trailing stop
-        if position.atr > 0 and position.at_breakeven:
-            trail_distance = position.atr * atr_mult
+        # FIX (2026-01-23): Add fallback when ATR is invalid
+        if position.at_breakeven:
+            if position.atr > 0:
+                trail_distance = position.atr * atr_mult
+            else:
+                # Fallback to 2% trailing when ATR unavailable
+                trail_distance = position.entry_price * 0.02
+                logger.debug(f"{symbol}: Using 2% fallback trailing (ATR={position.atr})")
+
             if position.direction == 'long':
                 new_trail = position.highest_price - trail_distance
                 if position.trailing_stop is None or new_trail > position.trailing_stop:
@@ -3587,16 +3664,21 @@ class PaperTraderV3:
                 if position.trailing_stop is None or new_trail < position.trailing_stop:
                     position.trailing_stop = new_trail
 
-        # Check stop loss - use stop price as exit price for realistic execution
+        # Check stop loss
+        # FIX (2026-01-23): Use worst-case fill price to simulate gap scenarios
         stop = position.trailing_stop or position.stop_loss
         if position.direction == 'long':
             if price <= stop:
                 reason = "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
-                return (reason, stop)
+                # Use min(price, stop) for realistic gap-down fills
+                exit_price = min(price, stop)
+                return (reason, exit_price)
         else:
             if price >= stop:
                 reason = "STOP_LOSS" if not position.at_breakeven else "TRAILING_STOP"
-                return (reason, stop)
+                # Use max(price, stop) for realistic gap-up fills
+                exit_price = max(price, stop)
+                return (reason, exit_price)
 
         # Check target - use target price as exit price
         if position.direction == 'long':
@@ -3629,9 +3711,15 @@ class PaperTraderV3:
                     trade = self._partial_exit_position(self.smart, symbol, shares_to_close, "PARTIAL_PROFIT")
                     if trade:
                         position.partial_exit_done = True
-                        # Move stop to breakeven for remaining shares
-                        position.stop_loss = position.entry_price
-                        position.trailing_stop = position.entry_price
+                        # FIX (2026-01-23): Calculate true breakeven including commissions
+                        original_shares = position.original_shares if position.original_shares > 0 else position.shares * 2
+                        commission_per_share = (position.entry_commission / original_shares) * 2  # Round-trip
+                        if position.direction == 'long':
+                            true_breakeven = position.entry_price + commission_per_share
+                        else:
+                            true_breakeven = position.entry_price - commission_per_share
+                        position.stop_loss = true_breakeven
+                        position.trailing_stop = true_breakeven
                         position.at_breakeven = True
                         add_partial_exit_notification('SMART', symbol, pnl_pct)
                         self._log_decision('PARTIAL_EXIT', 'SMART', symbol,
@@ -3677,9 +3765,15 @@ class PaperTraderV3:
                     trade = self._partial_exit_position(self.hybrid, symbol, shares_to_close, "PARTIAL_PROFIT")
                     if trade:
                         position.partial_exit_done = True
-                        # Move stop to breakeven for remaining shares
-                        position.stop_loss = position.entry_price
-                        position.trailing_stop = position.entry_price
+                        # FIX (2026-01-23): Calculate true breakeven including commissions
+                        original_shares = position.original_shares if position.original_shares > 0 else position.shares * 2
+                        commission_per_share = (position.entry_commission / original_shares) * 2  # Round-trip
+                        if position.direction == 'long':
+                            true_breakeven = position.entry_price + commission_per_share
+                        else:
+                            true_breakeven = position.entry_price - commission_per_share
+                        position.stop_loss = true_breakeven
+                        position.trailing_stop = true_breakeven
                         position.at_breakeven = True
                         add_partial_exit_notification('HYBRID', symbol, pnl_pct)
                         self._log_decision('PARTIAL_EXIT', 'HYBRID', symbol,
@@ -4358,7 +4452,7 @@ class PaperTraderV3:
     def print_status(self) -> None:
         """Print status of all portfolios."""
         print("\n" + "=" * 70)
-        print("PAPER TRADER V3 - SIX PORTFOLIO STATUS")
+        print("PAPER TRADER V3 - FOUR PORTFOLIO STATUS")
         print("=" * 70)
 
         for portfolio in [self.conservative, self.hybrid, self.smart, self.carver]:
@@ -4420,7 +4514,7 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nSix portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFour portfolios: CONSERVATIVE vs HYBRID vs SMART vs CARVER")
 
         # FIX (2026-01-23): Use time_module to avoid scope conflicts
         import time as time_module
@@ -4657,8 +4751,8 @@ def write_heartbeat(status: str, conservative: Portfolio, hybrid: Portfolio = No
                 'positions': len(carver.positions),
                 'equity': carver.get_equity(),
             }
-        with open(HEARTBEAT_FILE, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
+        # Use atomic write for heartbeat file safety
+        atomic_write_json(HEARTBEAT_FILE, data)
         return True
     except PermissionError as e:
         logger.error(f"Permission denied writing heartbeat: {e}")

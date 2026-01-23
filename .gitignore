@@ -78,5 +78,56 @@ OHLC*.csv
 # Trade memory database
 data/
 *.db
-_ul-HP_OMEN
+
+# =============================================================================
+# TEMPORARY FILES (Claude Code / Windows / pip residues)
+# =============================================================================
+# Claude Code task output files
+_ul*
+
+# Windows redirect errors
 nul
+
+# pip install residues (e.g., =0.21.0)
+=*
+
+# =============================================================================
+# VALIDATION SCRIPTS (should be in scripts/archive/validation/)
+# =============================================================================
+/validate_*.py
+/batch_*_validator*.py
+/comprehensive_validate*.py
+/create_comprehensive*.py
+/generate_comprehensive*.py
+/quick_validate*.py
+
+# =============================================================================
+# BATCH FILES (should be in docs/archive/ or data/archive/)
+# =============================================================================
+/BATCH_*.md
+/BATCH_*.txt
+/7k_batch_*.md
+/7k_batch_*.txt
+/README_BATCH_*.md
+/VALIDATION_*.txt
+/batch_*.log
+/batch_*_symbols*.txt
+/batch_*_symbols*.json
+/comprehensive_batch_*.json
+/metrics_180d_full.json
+
+# =============================================================================
+# SESSION/SUMMARY/REPORT FILES (should be in docs/archive/)
+# =============================================================================
+/*_SESSION_*.md
+/*_SUMMARY_*.md
+/*_REPORT_*.md
+/FINAL_SUMMARY_*.md
+/MEGA_SESSION_*.md
+/SESSION_COMPLETE*.md
+/SESSION_SUMMARY_*.md
+/ULTRA_MEGA_SESSION_*.md
+/OPTIMIZATION_SUMMARY_*.md
+/PERFORMANCE_REPORT_*.md
+/MULTI_REGIME_*.md
+/ABSOLUTE_FINAL_*.md

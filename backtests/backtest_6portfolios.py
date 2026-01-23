@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
-6-Portfolio Comparison Backtest
+4-Portfolio Comparison Backtest
 ===============================
-Compares all 6 V3 portfolios: AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER, REDDIT
+Compares all 4 V3 portfolios: CONSERVATIVE, HYBRID, SMART, CARVER
+
+NOTE: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis.
 
 Usage:
     python backtests/backtest_6portfolios.py                    # Full backtest (3 months crypto)
@@ -29,25 +31,23 @@ import yfinance as yf
 
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
+    CONSERVATIVE_MIN_SCORE, HYBRID_MIN_SCORE, SMART_MIN_SCORE, CARVER_MIN_SCORE,
+)
 
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075
-
-# Portfolio score thresholds (from paper_trader_v3.py)
+# Portfolio score thresholds (loaded from config)
+# NOTE: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22
 THRESHOLDS = {
-    'AGGRESSIVE': {'min_score': 35, 'qualities': ['EXCELLENT']},
-    'CONSERVATIVE': {'min_score': 40, 'qualities': ['EXCELLENT', 'GOOD']},
-    'HYBRID': {'min_score': 40, 'qualities': ['EXCELLENT', 'GOOD']},
-    'SMART': {'min_score': 40, 'qualities': ['EXCELLENT', 'GOOD']},
-    'CARVER': {'min_score': 40, 'qualities': ['EXCELLENT', 'GOOD']},
-    'REDDIT': {'min_score': 25, 'qualities': ['EXCELLENT', 'GOOD', 'FAIR']},  # Uses own strategy
+    'CONSERVATIVE': {'min_score': CONSERVATIVE_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
+    'HYBRID': {'min_score': HYBRID_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
+    'SMART': {'min_score': SMART_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
+    'CARVER': {'min_score': CARVER_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
 }
 
 # Symbol lists
@@ -146,22 +146,21 @@ class PortfolioResult:
 # BACKTEST ENGINE
 # =============================================================================
 
-class SixPortfolioBacktester:
-    """Backtest comparing all 6 V3 portfolios."""
+class FourPortfolioBacktester:
+    """Backtest comparing all 4 V3 portfolios: CON, HYBRID, SMART, CARVER."""
 
     def __init__(self, symbols: List[str], interval: str = '4h', months: int = 3):
         self.symbols = symbols
         self.interval = interval
         self.months = months
 
-        # Initialize strategies
+        # Initialize unified scorer (all 4 portfolios use it)
         self.unified_scorer = UnifiedSignalScorer()
-        self.reddit_strategy = RedditStrategy()
 
         # Results per portfolio
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER', 'REDDIT']
+            for name in ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
         }
 
         # Positions per portfolio
@@ -293,17 +292,10 @@ class SixPortfolioBacktester:
                         self._close_position(pos, exit_price, i, reason)
                         del pf_positions[symbol]
 
-            # Generate unified signal (for AGG, CON, HYBRID, SMART, CARVER)
+            # Generate unified signal (all 4 portfolios use unified scorer)
             unified_result = None
             try:
                 unified_result = self.unified_scorer.generate_signal(df_slice, symbol)
-            except Exception:
-                pass
-
-            # Generate reddit signal
-            reddit_signal = None
-            try:
-                reddit_signal = self.reddit_strategy.evaluate(symbol, df_slice, is_crypto=is_crypto)
             except Exception:
                 pass
 
@@ -316,41 +308,26 @@ class SixPortfolioBacktester:
 
                 should_enter = False
                 direction = None
-                stop_loss = None
-                target = None
 
-                if pf_name == 'REDDIT':
-                    # Use Reddit strategy
-                    if reddit_signal and reddit_signal.direction:
-                        score = reddit_signal.score
-                        quality = reddit_signal.quality
-                        direction = reddit_signal.direction
+                # All portfolios use unified scorer
+                if unified_result:
+                    score = unified_result.score
+                    quality = unified_result.entry_quality
 
-                        if self._can_enter(pf_name, score, quality, direction):
-                            should_enter = True
-                            stop_loss = reddit_signal.stop_loss if reddit_signal.stop_loss else None
-                            target = reddit_signal.target if reddit_signal.target else None
-                else:
-                    # Use unified scorer
-                    if unified_result:
-                        score = unified_result.score
-                        quality = unified_result.entry_quality
+                    if score > 0:
+                        direction = 'long'
+                    elif score < 0:
+                        direction = 'short'
 
-                        if score > 0:
-                            direction = 'long'
-                        elif score < 0:
-                            direction = 'short'
-
-                        if direction and self._can_enter(pf_name, score, quality, direction):
-                            should_enter = True
+                    if direction and self._can_enter(pf_name, score, quality, direction):
+                        should_enter = True
 
                 if should_enter and direction:
                     shares = (self.equity[pf_name] * MAX_POSITION_PCT) / price
 
-                    if not stop_loss:
-                        stop_loss = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
-                    if not target:
-                        target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    # Calculate stop loss and target based on ATR
+                    stop_loss = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
+                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,
@@ -375,7 +352,7 @@ class SixPortfolioBacktester:
     def run(self):
         """Run full backtest."""
         print(f"\n{'='*70}")
-        print("6-PORTFOLIO COMPARISON BACKTEST")
+        print("4-PORTFOLIO COMPARISON BACKTEST")
         print(f"{'='*70}")
         print(f"Symbols: {len(self.symbols)} | Interval: {self.interval} | Period: {self.months} months")
         print(f"{'='*70}\n")
@@ -390,7 +367,7 @@ class SixPortfolioBacktester:
     def print_results(self):
         """Print comparison table."""
         print(f"\n{'='*90}")
-        print("RESULTS: 6-PORTFOLIO COMPARISON")
+        print("RESULTS: 4-PORTFOLIO COMPARISON")
         print(f"{'='*90}\n")
 
         # Header
@@ -420,8 +397,12 @@ class SixPortfolioBacktester:
         } for name, r in self.results.items()}
 
 
+# Backward-compatible alias (file was originally 6-portfolio)
+SixPortfolioBacktester = FourPortfolioBacktester
+
+
 def main():
-    parser = argparse.ArgumentParser(description='6-Portfolio Backtest')
+    parser = argparse.ArgumentParser(description='4-Portfolio Backtest')
     parser.add_argument('--quick', action='store_true', help='Quick 1-month test')
     parser.add_argument('--stocks', action='store_true', help='Test US stocks instead of crypto')
     parser.add_argument('--months', type=int, default=3, help='Months of data')
@@ -431,7 +412,7 @@ def main():
     interval = '1h' if args.stocks else '4h'
     months = 1 if args.quick else args.months
 
-    bt = SixPortfolioBacktester(symbols=symbols, interval=interval, months=months)
+    bt = FourPortfolioBacktester(symbols=symbols, interval=interval, months=months)
     bt.run()
     results = bt.print_results()
 

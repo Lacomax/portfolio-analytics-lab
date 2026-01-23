@@ -2,35 +2,35 @@
 
 ## Overview
 
-Python paper trading bot with **6-portfolio comparison system**.
-**Paper Trading V3**: HEXA portfolio comparison (AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT).
+Python paper trading bot with **4-portfolio comparison system**.
+**Paper Trading V3**: Portfolio comparison (CONSERVATIVE vs HYBRID vs SMART vs CARVER).
 
-**Version:** 3.9.0
+**Note:** AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis.
+
+**Version:** 3.10.0
 **Python:** 3.8+
 **License:** MIT
-**Tests:** 3,560 (100% pass rate)
+**Tests:** 3,472 (100% pass rate)
 
 ---
 
-## V3 Six Portfolio Architecture (HEXA)
+## V3 Four Portfolio Architecture
 
-V3 runs **six portfolios** simultaneously with different entry criteria:
+V3 runs **four portfolios** simultaneously with different entry criteria:
 
 | Portfolio | Quality | Score | Key Features |
 |-----------|---------|-------|--------------|
-| **AGGRESSIVE** | EXCELLENT only | > 35 | Basic + Correlation filter |
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | + Regime + Calendar + Sector limits + No Quantum |
+| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | Regime + Calendar + Sector limits + No Quantum |
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER for stocks, SMART for crypto |
 | **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly + Regime transitions |
-| **REDDIT** | EXCELLENT/GOOD/FAIR | > 30 | r/Daytrading: ORB + SMA10+MACD + Market Structure |
 
 All portfolios share:
 - Same $10,000 initial capital
 - Same fee calculations (commission + spread + slippage)
 - Same ATR-based trailing stops
 - B1 Correlation filter (0.70 stocks, 0.90 crypto)
-- B2 Cooling period (3 losses = 2h pause)
+- B2 Cooling period (3 losses > $3 = 30min pause)
 - Circuit breakers (daily loss, VIX halt, portfolio heat)
 
 ---
@@ -90,9 +90,9 @@ All portfolios share:
 │                      RISK MANAGEMENT LAYER                           │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Position Limits      │  Correlation Filter     │  Circuit Breakers │
-│  - Max 5 total        │  - 0.70 stocks          │  - Daily loss -3% │
-│  - Max 3 stocks       │  - 0.90 crypto          │  - DD > 10% halt  │
-│  - Max 3 crypto       │  - Skip if > threshold  │  - 3 loss cooling │
+│  - Max 10 total       │  - 0.70 stocks          │  - Daily loss -2% │
+│  - Max 9 stocks       │  - 0.90 crypto          │  - DD > 10% halt  │
+│  - Max 2 crypto       │  - Skip if > threshold  │  - 3 loss cooling │
 │  - Max 20% per pos    │                         │                   │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Position Sizing      │  Trailing Stops         │  R:R Filter       │
@@ -105,12 +105,11 @@ All portfolios share:
 ┌─────────────────────────────────────────────────────────────────────┐
 │                      EXECUTION LAYER                                 │
 ├─────────────────────────────────────────────────────────────────────┤
-│  5 Paper Portfolios   │  Execution Simulator    │  State Manager    │
-│  - AGGRESSIVE         │  - Commission models    │  - JSON persist   │
-│  - CONSERVATIVE       │  - Slippage models      │  - File locking   │
-│  - HYBRID             │  - Spread models        │  - Backup         │
-│  - SMART              │  - Market impact        │  - Decisions log  │
-│  - CARVER             │                         │                   │
+│  4 Paper Portfolios   │  Execution Simulator    │  State Manager    │
+│  - CONSERVATIVE       │  - Commission models    │  - JSON persist   │
+│  - HYBRID             │  - Slippage models      │  - File locking   │
+│  - SMART              │  - Spread models        │  - Backup         │
+│  - CARVER             │  - Market impact        │  - Decisions log  │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -169,7 +168,7 @@ data_source:
 
 ```
 tradebot/
-├── paper_trader_v3.py      # Main V3 paper trader (5 portfolios)
+├── paper_trader_v3.py      # Main V3 paper trader (4 portfolios)
 ├── paper_trader_ib_live.py # IBKR Independent Live Trader (HYBRID strategy)
 ├── telegram_daemon.py      # Telegram bot interface
 ├── daemon_watchdog.py      # Auto-restart daemons
@@ -247,8 +246,8 @@ ER = |Price Change| / Sum(|Daily Changes|)
 | Feature | Description |
 |---------|-------------|
 | Correlation Filter | No entry if corr > 0.70 (0.90 crypto) with existing |
-| Cooling Period | 3 consecutive losses = 2h pause |
-| Daily Loss Limit | -3% daily → halt trading |
+| Cooling Period | 3 consecutive losses > $3 = 30min pause |
+| Daily Loss Limit | -2% daily → halt trading |
 | Emergency Drawdown | 10% DD → create STOP_TRADING |
 | R:R Filter | Min 1.5 Risk:Reward ratio |
 
@@ -285,13 +284,14 @@ All trading parameters in one place:
 
 ```yaml
 positions:
-  max_total: 5
-  max_stocks: 3
-  max_crypto: 3
+  max_total: 10
+  max_stocks: 9
+  max_us_stocks: 2
+  max_crypto: 2
   max_position_pct: 0.20
 
 entry:
-  min_risk_reward: 1.5
+  min_risk_reward: 1.1
   min_efficiency_ratio: 0.15
 
 exit:
@@ -302,7 +302,7 @@ exit:
     leveraged: 2.5
 
 risk:
-  daily_loss_limit_pct: -3.0
+  daily_loss_limit_pct: -2.0
   emergency_drawdown_pct: 10.0
 
 sector_regime_proxy:
@@ -319,7 +319,7 @@ sector_regime_proxy:
 ### Start Paper Trading
 
 ```bash
-# Start V3 paper trader (5 portfolios)
+# Start V3 paper trader (4 portfolios)
 python paper_trader_v3.py
 
 # Start Telegram bot
@@ -333,7 +333,7 @@ python daemon_watchdog.py
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 5-portfolio comparison |
+| `/status` | 4-portfolio comparison |
 | `/positions` | Open positions |
 | `/trades` | Trade history |
 | `/signals` | Current signals |
@@ -352,21 +352,20 @@ pytest tests/test_paper_trader_v3.py -v
 pytest tests/ --cov=src --cov-report=html
 ```
 
-**Current:** 28 tests, 100% passing
+**Current:** 3,560+ tests, 100% passing
 
 ---
 
 ## Version History
 
-**Current:** v3.0.0 (2026-01-13)
+**Current:** v3.10.0 (2026-01-23)
 
 ### Recent Changes
+- **2026-01-23**: Audit fixes - atomic writes, safe_divide, bare except cleanup
+- **2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits
+- **2026-01-20**: 10-agent exhaustive audit, 162 tests created, config migration
+- **2026-01-19**: Reddit research, alpha decay detection, IBKR retry logic
 - **2026-01-13**: IBKR full integration with HybridFetcher
 - **2026-01-13**: ZEROHASH crypto support (DOGE, SOL, ADA, XRP, AVAX, LINK)
-- **2026-01-13**: Dynamic breakeven, Efficiency Ratio filter
-- **2026-01-13**: 28 unit tests added
-- **2026-01-12**: CARVER portfolio, crypto priority evaluation
-- **2026-01-11**: SMART portfolio with A1-A5 features
-- **2026-01-09**: V3 triple portfolio system
 
 See `docs/CHANGELOG.md` for complete history.

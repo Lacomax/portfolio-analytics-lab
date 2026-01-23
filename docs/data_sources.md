@@ -113,8 +113,15 @@ Milan stocks routed via SMART exchange.
 |--------------|-------------|----------|
 | SAP.DE | SAP | SMART |
 | SIE.DE | SIE | SMART |
+| BMW.DE | BMW | SMART |
 
 German stocks routed via SMART exchange.
+
+#### Special Cases
+
+| Yahoo Symbol | IBKR Symbol | Exchange | Notes |
+|--------------|-------------|----------|-------|
+| SQ3.DE | SQ3 | XETRA | Block Inc. (no US listing in Yahoo for European trading) |
 
 ### Asian Stocks
 
@@ -360,6 +367,22 @@ print(f"BA.L: {len(df)} bars from {fetcher.last_source_used}")
 - Crypto MUST use `whatToShow='AGGTRADES'`
 - HybridFetcher handles this automatically
 - If manually calling IB API, specify AGGTRADES
+
+### Issue: Sector ETFs (XLF, XLE, etc.) Not Performing
+
+**Cause**: Volatility 5-10x lower than stocks/crypto
+
+**Analysis** (from IBKR Research 2026-01-20):
+- Sector ETFs: 0.32-0.52% daily volatility
+- Crypto (4H): 1.5-3.0% volatility
+- Individual stocks (5m): 2.0-5.0% volatility
+
+**Impact**:
+- ATR-based stops (0.8-1.1%) hit by normal noise
+- ATR-based targets (1.2-1.6%) take 4-8 hours
+- Commission 13-17% of target vs 1-3% for validated symbols
+
+**Conclusion**: Sector ETFs are **NOT compatible** with ATR-based swing trading strategy. Use them only for **regime detection** (already implemented).
 
 ---
 

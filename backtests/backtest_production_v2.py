@@ -28,37 +28,24 @@ import yfinance as yf
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.strategies.reddit_strategy import RedditStrategy
+# NOTE: RedditStrategy removed 2026-01-22 (portfolio eliminated)
 
 # =============================================================================
-# CONSTANTS
+# CONSTANTS (loaded from config.yaml via shared_config)
 # =============================================================================
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
+    COMMISSION_CRYPTO, COMMISSION_STOCK,
+    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
+    CARVER_MAX_POSITION_PCT, CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
+    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
+    QUANTUM_SYMBOLS, EXCLUDED_CRYPTO,
+)
 
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075
-
-COMMISSION_CRYPTO = 0.0014
-COMMISSION_STOCK = 0.001
-
-# SMART A1-A5
-SMART_PARTIAL_EXIT_PCT = 0.015
-SMART_MOMENTUM_BARS = 2
-SMART_VOLUME_MULTIPLIER = 1.3
-SMART_MAX_HOLD_BARS = 48
-SMART_SCORE_EXCELLENT = 80
-SMART_SCORE_GOOD = 60
-
-# CARVER
-CARVER_MAX_POSITION_PCT = 0.15
-CARVER_KELLY_FRACTION = 0.5
-
-ATR_TRAIL_STOCK = 1.5
-ATR_TRAIL_CRYPTO = 2.0
-
-QUANTUM_SYMBOLS = {'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT'}
-
+# Symbol lists (can still be customized per backtest)
 CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']
 STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'COIN']
 
@@ -182,12 +169,12 @@ class ProductionBacktesterV2:
     def __init__(self, months: int = 3):
         self.months = months
 
+        # All 4 portfolios use unified scorer (AGGRESSIVE/REDDIT eliminated 2026-01-22)
         self.unified = UnifiedSignalScorer()
-        self.reddit = RedditStrategy()
 
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER', 'REDDIT']
+            for name in ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
@@ -226,14 +213,13 @@ class ProductionBacktesterV2:
     # ENTRY CHECKS - Now with proper HYBRID delegation
     # =========================================================================
 
-    def _check_entry(self, pf_name: str, signal, reddit_signal, symbol: str,
+    def _check_entry(self, pf_name: str, signal, symbol: str,
                      df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool) -> Tuple[bool, str, float]:
         """
         Unified entry check that properly handles HYBRID delegation.
+        4 portfolios only (AGGRESSIVE/REDDIT eliminated 2026-01-22).
         """
-        if pf_name == 'AGGRESSIVE':
-            return self._aggressive_entry(signal)
-        elif pf_name == 'CONSERVATIVE':
+        if pf_name == 'CONSERVATIVE':
             return self._conservative_entry(signal, symbol, regime)
         elif pf_name == 'SMART':
             return self._smart_entry(signal, df, regime)
@@ -245,14 +231,7 @@ class ProductionBacktesterV2:
                 return self._smart_entry(signal, df, regime)  # Use SMART for crypto
             else:
                 return self._carver_entry(signal, regime)  # Use CARVER for stocks
-        elif pf_name == 'REDDIT':
-            return self._reddit_entry(reddit_signal)
         return False, None, 1.0
-
-    def _aggressive_entry(self, signal) -> Tuple[bool, str, float]:
-        if not signal or signal.entry_quality != 'EXCELLENT' or abs(signal.score) <= 35:
-            return False, None, 1.0
-        return True, 'long' if signal.score > 0 else 'short', 1.0
 
     def _conservative_entry(self, signal, symbol: str, regime: str) -> Tuple[bool, str, float]:
         if not signal or symbol in QUANTUM_SYMBOLS:
@@ -325,15 +304,6 @@ class ProductionBacktesterV2:
             size_mult *= 0.7
 
         return True, direction, max(0.3, min(size_mult, 1.0))
-
-    def _reddit_entry(self, reddit_signal) -> Tuple[bool, str, float]:
-        if not reddit_signal or not reddit_signal.direction:
-            return False, None, 1.0
-        if reddit_signal.direction == 'long' and reddit_signal.score < 25:
-            return False, None, 1.0
-        if reddit_signal.direction == 'short' and reddit_signal.score > -25:
-            return False, None, 1.0
-        return True, reddit_signal.direction, getattr(reddit_signal, 'size_multiplier', 1.0)
 
     # =========================================================================
     # EXIT LOGIC - Proper A1 for SMART and HYBRID-crypto
@@ -477,13 +447,10 @@ class ProductionBacktesterV2:
 
             # Generate signals
             unified_signal = None
-            reddit_signal = None
+            # Generate signal (all 4 portfolios use unified scorer)
+            unified_signal = None
             try:
                 unified_signal = self.unified.generate_signal(df_slice, symbol)
-            except Exception:
-                pass
-            try:
-                reddit_signal = self.reddit.evaluate(symbol, df_slice, is_crypto=is_crypto)
             except Exception:
                 pass
 
@@ -510,24 +477,16 @@ class ProductionBacktesterV2:
                     continue
 
                 can_enter, direction, size_mult = self._check_entry(
-                    pf_name, unified_signal, reddit_signal, symbol, df_slice, regime, atr_val, is_crypto
+                    pf_name, unified_signal, symbol, df_slice, regime, atr_val, is_crypto
                 )
 
                 if can_enter and direction:
                     base_pct = CARVER_MAX_POSITION_PCT if pf_name == 'CARVER' else MAX_POSITION_PCT
                     shares = (self.equity[pf_name] * base_pct * size_mult) / price
 
-                    if pf_name == 'REDDIT' and reddit_signal:
-                        stop = reddit_signal.stop_loss if reddit_signal.stop_loss and reddit_signal.stop_loss > 0 else None
-                        target = reddit_signal.target if reddit_signal.target and reddit_signal.target > 0 else None
-                    else:
-                        stop = None
-                        target = None
-
-                    if not stop:
-                        stop = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
-                    if not target:
-                        target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    # ATR-based stop and target for all portfolios
+                    stop = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
+                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,

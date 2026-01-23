@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """
-REDDIT Strategy Backtest
-========================
-Intensive backtest of the REDDIT portfolio (ORB + SMA/MACD + Market Structure)
-comparing against the UnifiedScorer-based portfolios.
+REDDIT Strategy Backtest [DEPRECATED]
+=====================================
+DEPRECATED: This backtest is for the REDDIT portfolio which was eliminated
+on 2026-01-22 based on performance analysis. This file is kept for historical
+reference only and will exit immediately if run.
 
-Usage:
+For current backtests, use:
+    - backtests/backtest_production_v2.py - 4 portfolio comparison
+    - backtests/backtest_6portfolios.py   - Quick 4 portfolio test (legacy name)
+
+Original Usage (no longer functional):
     python backtests/backtest_reddit.py                    # Full backtest
     python backtests/backtest_reddit.py --quick            # Quick test (1 month)
-    python backtests/backtest_reddit.py --crypto-only      # Crypto only
-    python backtests/backtest_reddit.py --stocks-only      # US stocks only
 """
 
 import argparse
@@ -31,18 +34,17 @@ import yfinance as yf
 
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.strategies.reddit_strategy import RedditStrategy
+# NOTE: RedditStrategy removed 2026-01-22 (REDDIT portfolio eliminated)
+# from src.strategies.reddit_strategy import RedditStrategy
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
-
-INITIAL_CAPITAL = 10_000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075  # 0.75%
-COMMISSION_CRYPTO = 0.0014
-COMMISSION_STOCK = 0.001
+# FIX (2026-01-23): Load from config.yaml instead of hardcoding
+from backtests.shared_config import (
+    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
+    COMMISSION_CRYPTO, COMMISSION_STOCK,
+)
 
 # Symbol lists
 CRYPTO_SYMBOLS = [
@@ -536,38 +538,25 @@ class RedditBacktester:
 # =============================================================================
 
 def main():
-    parser = argparse.ArgumentParser(description='REDDIT Strategy Backtest')
-    parser.add_argument('--quick', action='store_true', help='Quick test (1 month)')
-    parser.add_argument('--crypto-only', action='store_true', help='Crypto only')
-    parser.add_argument('--stocks-only', action='store_true', help='US stocks only')
-    parser.add_argument('--months', type=int, default=3, help='Months of data')
-    parser.add_argument('--interval', type=str, default='4h', help='Data interval')
-    args = parser.parse_args()
-
-    # Determine symbols
-    if args.crypto_only:
-        symbols = CRYPTO_SYMBOLS
-        interval = '4h'
-    elif args.stocks_only:
-        symbols = US_STOCK_SYMBOLS
-        interval = '1h'
-    else:
-        symbols = CRYPTO_SYMBOLS + US_STOCK_SYMBOLS[:5]  # Mix
-        interval = args.interval
-
-    # Determine period
-    months = 1 if args.quick else args.months
-
-    # Run backtest
-    bt = RedditBacktester(
-        symbols=symbols,
-        interval=interval,
-        months=months,
-        verbose=True
-    )
-
-    reddit_result, unified_result = bt.run()
-    bt.print_results()
+    """
+    DEPRECATED: This backtest is no longer functional.
+    The REDDIT portfolio was eliminated on 2026-01-22 based on performance analysis.
+    """
+    print("=" * 70)
+    print("DEPRECATED: REDDIT Strategy Backtest")
+    print("=" * 70)
+    print()
+    print("The REDDIT portfolio was eliminated on 2026-01-22 based on")
+    print("performance analysis showing inferior results compared to")
+    print("the unified scorer-based portfolios.")
+    print()
+    print("For current backtests, please use:")
+    print("  python backtests/backtest_production_v2.py   # 4-portfolio comparison")
+    print("  python backtests/backtest_6portfolios.py     # Quick 4-portfolio test")
+    print()
+    print("This file is kept for historical reference only.")
+    print("=" * 70)
+    sys.exit(0)
 
     # Save results
     results = {
