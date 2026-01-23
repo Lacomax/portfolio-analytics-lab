@@ -2296,7 +2296,7 @@ Kill switch - para trading"""
                     return ('OPEN', '24/7', 999999)
 
                 try:
-                    mh = self._get_market_hours(market)
+                    mh = _get_market_hours(market)
                     if not mh:
                         return ('??', '--', 999999)
 
@@ -2386,7 +2386,7 @@ Kill switch - para trading"""
                     logger.warning(f"Error calculating market state for {symbol}: {e}")
                     return ('??', '--', 999999)
 
-            def _get_market_hours(self, market: str) -> Optional[dict]:
+            def _get_market_hours(market: str) -> Optional[dict]:
                 """Get market hours dict for a market code."""
                 from src.calendar.trading_calendar import MARKET_HOURS
                 return MARKET_HOURS.get(market.upper())
