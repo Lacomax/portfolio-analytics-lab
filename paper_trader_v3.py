@@ -4375,12 +4375,15 @@ class PaperTraderV3:
 
         self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nSix portfolios: AGGRESSIVE vs CONSERVATIVE vs HYBRID vs SMART vs CARVER vs REDDIT")
 
+        # FIX (2026-01-23): Use time_module to avoid scope conflicts
+        import time as time_module
+
         # Initial heartbeat
         write_heartbeat("starting", self.conservative, self.hybrid, self.smart, self.carver)
 
-        last_heartbeat = time.time()
-        last_cleanup = time.time()
-        last_config_check = time.time()
+        last_heartbeat = time_module.time()
+        last_cleanup = time_module.time()
+        last_config_check = time_module.time()
         cycle_count = 0
 
         # BUG FIX (2026-01-19): Circuit breaker for consecutive errors
@@ -4411,7 +4414,7 @@ class PaperTraderV3:
                     continue
 
                 # F2: Check for config changes every 5 minutes
-                if time.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
+                if time_module.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
                     if config_watcher.check_and_reload():
                         logger.info("Config reloaded - new settings active")
                         # Update module-level config references (globals declared at function start)
@@ -4453,7 +4456,7 @@ class PaperTraderV3:
                         # B4 & B5: Risk limits
                         DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct
                         EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct
-                    last_config_check = time.time()
+                    last_config_check = time_module.time()
 
                 # Run cycle
                 try:
@@ -4481,13 +4484,13 @@ class PaperTraderV3:
                         break  # Exit main loop
 
                 # Heartbeat
-                if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
+                if time_module.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
                     write_heartbeat("running", self.conservative, self.hybrid, self.smart, self.carver)
-                    last_heartbeat = time.time()
+                    last_heartbeat = time_module.time()
 
                 # Periodic cleanup (configurable interval)
                 cleanup_interval = _cfg.daemon.cleanup_interval_seconds
-                if time.time() - last_cleanup >= cleanup_interval:
+                if time_module.time() - last_cleanup >= cleanup_interval:
                     self._cleanup_old_data()
                     last_cleanup = time.time()
 
