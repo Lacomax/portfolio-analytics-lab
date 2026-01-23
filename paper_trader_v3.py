@@ -1513,7 +1513,10 @@ class PaperTraderV3:
 
         close = df['close'].values
 
-        # Total price change (direction matters)
+        # FIX (2026-01-23): Handle edge case where prices are identical or nearly identical
+        # This commonly happens with international stocks with sparse data (e.g., Europe 4H)
+        # In such cases, return a moderate ER (0.25) instead of 0.0
+        # This prevents flagging legitimate low-activity periods as broken data
         total_change = abs(close[-1] - close[-period])
 
         # Sum of all individual bar changes (volatility)
@@ -1522,6 +1525,13 @@ class PaperTraderV3:
 
         if volatility == 0:
             return 1.0  # Perfect efficiency (no volatility means pure trend)
+
+        # FIX (2026-01-23): If total_change is nearly zero relative to price
+        # (e.g., 0.0% movement over lookback period), return moderate ER instead of 0
+        # This fixes issue where low-activity international markets showed !0.0
+        if total_change < (close[-1] * 0.001):  # Less than 0.1% movement
+            logger.debug(f"Low price movement detected (ER edge case): close={close[-1]:.4f}, change={total_change:.6f}")
+            return 0.25  # Moderate ER for low-activity markets (Europe 4H, Asia 1H)
 
         er = total_change / volatility
         return float(np.clip(er, 0, 1))

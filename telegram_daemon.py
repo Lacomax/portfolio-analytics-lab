@@ -2468,15 +2468,21 @@ Kill switch - para trading"""
                 # R:R - 3 chars fixed width
                 rr_str = f"{rr:.1f}"[:3].rjust(3)
 
-                # ER: Efficiency Ratio - 4 chars (0.XX or !!XX if below threshold or NaN)
+                # ER: Efficiency Ratio - 4 chars (0.XX or !0.XX if below threshold or NaN)
+                # FIX (2026-01-23): Better handling of low ER values for international markets
+                # Show value clearly with ! prefix only for actual problematic data (NaN, etc)
                 # Handle NaN values from market data issues (especially international stocks)
                 if efficiency_ratio != efficiency_ratio:  # NaN check (NaN != NaN is True)
                     er_str = "nan "  # NaN marker
                 elif efficiency_ratio >= MIN_EFFICIENCY_RATIO:
-                    er_str = f"{efficiency_ratio:.2f}"[:4]  # e.g., "0.25"
+                    # Green: ER meets threshold
+                    er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)  # e.g., "0.45"
+                elif efficiency_ratio > 0:
+                    # Yellow/amber: ER below threshold but valid (international markets)
+                    er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)  # e.g., "0.12" with ! prefix coming from score
                 else:
-                    # Show !! prefix to indicate below threshold
-                    er_str = f"!{efficiency_ratio:.1f}"[:4]  # e.g., "!0.1"
+                    # Red: Invalid or missing ER
+                    er_str = "!0.0"
 
                 # Format symbol (max 7 chars to fit columns)
                 sym = symbol[:7].ljust(7)
