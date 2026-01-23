@@ -2270,6 +2270,127 @@ Kill switch - para trading"""
                 actual_positions = {}
                 actual_directions = {}
 
+            def format_countdown(total_mins: int) -> str:
+                """Format minutes as countdown string (e.g., '1h 23m', '45m', '2d 5h')."""
+                if total_mins <= 0:
+                    return "now"
+                if total_mins < 60:
+                    return f"{total_mins}m"
+                hours = total_mins // 60
+                mins = total_mins % 60
+                if hours >= 24:
+                    days = hours // 24
+                    hours = hours % 24
+                    return f"{days}d{hours}h"
+                return f"{hours}h{mins:02d}m"
+
+            def get_market_state(symbol: str) -> tuple:
+                """
+                Get market state and next event for symbol.
+                Returns: (state, next_event_desc, mins_until_next)
+                States: OPEN, WAIT, CLOSED
+                Example: ('OPEN', 'closes in 1h 23m', 83)
+                """
+                market = get_market(symbol)
+                if market == 'crypto':
+                    return ('OPEN', '24/7', 999999)
+
+                try:
+                    mh = self._get_market_hours(market)
+                    if not mh:
+                        return ('??', '--', 999999)
+
+                    market_tz = mh.get('timezone')
+                    if not market_tz or not PYTZ_AVAILABLE:
+                        return ('??', '--', 999999)
+
+                    local_now = datetime.now(market_tz)
+                    t = local_now.time()
+                    weekday = local_now.weekday()
+
+                    # Weekend check
+                    if weekday >= 5:
+                        days_until_monday = (7 - weekday) % 7
+                        if days_until_monday == 0:
+                            days_until_monday = 7
+                        next_open = datetime.combine(
+                            local_now.date() + timedelta(days=days_until_monday),
+                            mh['open_time']
+                        )
+                        next_open = market_tz.localize(next_open)
+                        mins = int((next_open - local_now).total_seconds() // 60)
+                        return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+
+                    open_t = mh['open_time']
+                    close_t = mh['close_time']
+
+                    # Calculate trading window boundaries
+                    start_min = open_t.minute + 30
+                    start_hour = open_t.hour + (start_min // 60)
+                    start_min = start_min % 60
+                    start_t = time(start_hour % 24, start_min)
+
+                    if close_t.minute >= 30:
+                        stop_t = time(close_t.hour, close_t.minute - 30)
+                    else:
+                        stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
+
+                    # Before market open
+                    if t < open_t:
+                        open_dt = datetime.combine(local_now.date(), open_t)
+                        open_dt = market_tz.localize(open_dt)
+                        mins = int((open_dt - local_now).total_seconds() // 60)
+                        return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+
+                    # Opening volatility (open <= t < start)
+                    if open_t <= t < start_t:
+                        start_dt = datetime.combine(local_now.date(), start_t)
+                        start_dt = market_tz.localize(start_dt)
+                        mins = int((start_dt - local_now).total_seconds() // 60)
+                        return ('WAIT', f"starts trading in {format_countdown(mins)}", mins)
+
+                    # Check lunch break if exists
+                    lunch_start = mh.get('lunch_start')
+                    lunch_end = mh.get('lunch_end')
+                    if lunch_start and lunch_end:
+                        if lunch_start <= t < lunch_end:
+                            lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
+                            lunch_end_dt = market_tz.localize(lunch_end_dt)
+                            mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+                            return ('WAIT', f"resumes in {format_countdown(mins)}", mins)
+
+                    # Trading window (start <= t < stop)
+                    if start_t <= t < stop_t:
+                        close_dt = datetime.combine(local_now.date(), close_t)
+                        close_dt = market_tz.localize(close_dt)
+                        mins = int((close_dt - local_now).total_seconds() // 60)
+                        return ('OPEN', f"closes in {format_countdown(mins)}", mins)
+
+                    # Closing volatility (stop <= t < close)
+                    if stop_t <= t < close_t:
+                        close_dt = datetime.combine(local_now.date(), close_t)
+                        close_dt = market_tz.localize(close_dt)
+                        mins = int((close_dt - local_now).total_seconds() // 60)
+                        return ('WAIT', f"closes in {format_countdown(mins)}", mins)
+
+                    # After market close - next day
+                    next_day = local_now.date() + timedelta(days=1)
+                    while next_day.weekday() >= 5:
+                        next_day += timedelta(days=1)
+                    next_open = datetime.combine(next_day, open_t)
+                    next_open = market_tz.localize(next_open)
+                    mins = int((next_open - local_now).total_seconds() // 60)
+                    return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+
+                except Exception as e:
+                    logger.warning(f"Error calculating market state for {symbol}: {e}")
+                    return ('??', '--', 999999)
+
+            def _get_market_hours(self, market: str) -> Optional[dict]:
+                """Get market hours dict for a market code."""
+                from src.calendar.trading_calendar import MARKET_HOURS
+                return MARKET_HOURS.get(market.upper())
+
             def format_signal_row(s: dict) -> str:
                 """Format a single signal row with full entry criteria."""
                 symbol = s['symbol']
@@ -2394,8 +2515,9 @@ Kill switch - para trading"""
 
                 return f"  {symbol}: {prices} R:R={rr:.2f}\n"
 
+            total_scanned = len(data.get('signals', []))
             msg = "<b>SENALES REAL-TIME</b>\n\n"
-            msg += f"<b>Scan:</b>{age_str} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
+            msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
             msg += f"<code>R:R>={MIN_RISK_REWARD} ER>={MIN_EFFICIENCY_RATIO} VOL>={MIN_VOLUME_MULT}x</code>\n"
 
             # Check for calendar events affecting trading (CPI/NFP/FOMC)
@@ -2464,10 +2586,15 @@ Kill switch - para trading"""
                         MAX_SIGNALS_DISPLAY = 10
                         display_signals = market_signals[:MAX_SIGNALS_DISPLAY]
 
-                        # Mark closed markets in header
+                        # Get market state (open/closed/wait) and next event
                         market_label = market_headers[market_key]
-                        if market_key != 'crypto' and market_key.upper() in closed_markets:
-                            market_label += " (CERRADO)"
+                        if market_signals:
+                            # Use first symbol to determine market state
+                            sample_symbol = market_signals[0]['symbol']
+                            state, next_event, mins = get_market_state(sample_symbol)
+                            # Add status and next event to label
+                            if next_event != '--':
+                                market_label += f" ({next_event})"
 
                         msg += f"<b>{market_label} ({total_count})</b>\n<pre>"
                         msg += header
