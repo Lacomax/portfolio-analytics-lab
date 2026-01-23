@@ -892,6 +892,17 @@ class PaperTraderV3:
             logger.warning(f"Invalid datetime format '{value}': {e}")
             return None
 
+    def _safe_float(self, value) -> float:
+        """Convert value to float, handling NaN by returning 0.0."""
+        try:
+            f = float(value)
+            # Check if value is NaN and convert to 0.0
+            if f != f:  # NaN != NaN is True
+                return 0.0
+            return f
+        except (ValueError, TypeError):
+            return 0.0
+
     def _load_trades(self, portfolio: Portfolio, trades_data: List[Dict]) -> None:
         """Load trades into portfolio with validation."""
         if not isinstance(trades_data, list):
@@ -1348,7 +1359,7 @@ class PaperTraderV3:
                     'target': target,
                     'risk_reward': risk_reward,
                     'atr': atr,
-                    'efficiency_ratio': float(s.get('efficiency_ratio', 0)),  # Perry Kaufman ER
+                    'efficiency_ratio': self._safe_float(s.get('efficiency_ratio', 0)),  # Perry Kaufman ER (NaN-safe)
                     # 4 portfolios (2026-01-22: AGG and REDDIT eliminated)
                     'con_ok': con_ok,
                     'hybrid_ok': hybrid_ok,

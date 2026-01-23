@@ -2347,8 +2347,11 @@ Kill switch - para trading"""
                 # R:R - 3 chars fixed width
                 rr_str = f"{rr:.1f}"[:3].rjust(3)
 
-                # ER: Efficiency Ratio - 4 chars (0.XX or !!XX if below threshold)
-                if efficiency_ratio >= MIN_EFFICIENCY_RATIO:
+                # ER: Efficiency Ratio - 4 chars (0.XX or !!XX if below threshold or NaN)
+                # Handle NaN values from market data issues (especially international stocks)
+                if efficiency_ratio != efficiency_ratio:  # NaN check (NaN != NaN is True)
+                    er_str = "nan "  # NaN marker
+                elif efficiency_ratio >= MIN_EFFICIENCY_RATIO:
                     er_str = f"{efficiency_ratio:.2f}"[:4]  # e.g., "0.25"
                 else:
                     # Show !! prefix to indicate below threshold
