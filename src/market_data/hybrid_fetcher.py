@@ -133,7 +133,9 @@ class HybridFetcher:
         self.ibkr_config = {}
         self.fallback_enabled = True
         self.fallback_log = True
-        self.yahoo_limiter = RateLimiter(max_per_minute=30, backoff_base=1.0)
+        # FIX (2026-01-23): Yahoo has hard limit of ~360 requests/hour (~6/minute)
+        # Reduce from 30 to 5 to stay safely under limit
+        self.yahoo_limiter = RateLimiter(max_per_minute=5, backoff_base=2.0)
 
         # Market data cache (SQLite persistent cache)
         self.cache_enabled = False
@@ -156,9 +158,12 @@ class HybridFetcher:
                 }
                 self.fallback_enabled = ds_cfg.fallback_enabled
                 self.fallback_log = ds_cfg.fallback_log
+                # FIX (2026-01-23): Override config with Yahoo's hard limit (~360 requests/hour)
+                # Force to 5/minute even if config says higher
+                max_rpm = min(ds_cfg.rate_limit.yahoo_max_per_minute, 5)
                 self.yahoo_limiter = RateLimiter(
-                    max_per_minute=ds_cfg.rate_limit.yahoo_max_per_minute,
-                    backoff_base=ds_cfg.rate_limit.backoff_base_seconds
+                    max_per_minute=max_rpm,
+                    backoff_base=max(ds_cfg.rate_limit.backoff_base_seconds, 2.0)
                 )
 
                 # Initialize market data cache if enabled
@@ -395,6 +400,110 @@ class HybridFetcher:
         else:
             logger.warning(f"Unknown period unit: {unit}, defaulting to {num} days")
             return num
+
+    def fetch_batch(
+        self,
+        symbols: List[str],
+        interval: str = '5m',
+        period: str = '1d',
+    ) -> Dict[str, Optional[pd.DataFrame]]:
+        """
+        Fetch market data for multiple symbols in a single batch call.
+
+        This is 10-20x faster than individual fetches for large symbol lists.
+
+        Args:
+            symbols: List of symbols to fetch
+            interval: Bar interval (1m, 5m, 15m, 1h, 1d)
+            period: Lookback period (1d, 5d, 1mo, etc.)
+
+        Returns:
+            Dict mapping symbol → DataFrame (or None if failed)
+        """
+        if not symbols:
+            return {}
+
+        logger.info(f"Batch fetching {len(symbols)} symbols ({interval})")
+
+        try:
+            import yfinance as yf
+
+            # Apply rate limiting (one call for entire batch)
+            self.yahoo_limiter.wait_if_needed()
+
+            # HIGH-2 FIX: Use timeout for batch download
+            # FIX (2026-01-23): DISABLE threads=True to avoid Yahoo rate limit hits
+            # yfinance with threads=True sends simultaneous requests that trigger 429 errors
+            # Sequential requests stay within Yahoo's ~360 requests/hour limit
+            def fetch_batch_with_timeout():
+                return yf.download(
+                    tickers=symbols,
+                    period=period,
+                    interval=interval,
+                    group_by='ticker',
+                    threads=False,  # FIXED: Sequential only (no parallel)
+                    progress=False
+                )
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(fetch_batch_with_timeout)
+                try:
+                    # FIX (2026-01-23): Increased timeout to 120s for sequential requests
+                    # Sequential is slower but avoids rate limiting
+                    batch_timeout = max(YAHOO_FETCH_TIMEOUT * 4, 120)  # Min 120s
+                    df_batch = future.result(timeout=batch_timeout)
+                except FuturesTimeoutError:
+                    logger.warning(f"Batch fetch timeout ({batch_timeout}s) for {len(symbols)} symbols")
+                    self.yahoo_limiter.backoff_wait()
+                    return {sym: None for sym in symbols}
+
+            if df_batch is None or df_batch.empty:
+                logger.warning(f"Batch fetch returned no data for {len(symbols)} symbols")
+                return {sym: None for sym in symbols}
+
+            # Parse results per symbol
+            results = {}
+            for symbol in symbols:
+                try:
+                    # Handle single vs multiple symbols
+                    if len(symbols) == 1:
+                        df = df_batch
+                    else:
+                        # Multi-ticker format: df[(symbol, 'Close')]
+                        if symbol not in df_batch.columns.get_level_values(0):
+                            results[symbol] = None
+                            continue
+                        df = df_batch[symbol]
+
+                    if df.empty:
+                        results[symbol] = None
+                        continue
+
+                    # Standardize columns to lowercase
+                    df.columns = [c.lower() for c in df.columns]
+
+                    # Keep only OHLCV
+                    available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+                    df = df[available_cols]
+
+                    # Clean bad ticks
+                    df = self._clean_bad_ticks(df, symbol)
+
+                    results[symbol] = df
+                    logger.debug(f"Batch: {len(df)} bars for {symbol}")
+
+                except Exception as e:
+                    logger.warning(f"Error parsing batch data for {symbol}: {e}")
+                    results[symbol] = None
+
+            self.yahoo_limiter.reset_errors()
+            logger.info(f"Batch fetch completed: {sum(1 for v in results.values() if v is not None)}/{len(symbols)} successful")
+            return results
+
+        except Exception as e:
+            self.yahoo_limiter.backoff_wait()
+            logger.error(f"Batch fetch error: {e}")
+            return {sym: None for sym in symbols}
 
     def _fetch_yahoo(
         self,
