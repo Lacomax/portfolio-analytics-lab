@@ -2230,24 +2230,15 @@ Kill switch - para trading"""
                 else:
                     return 'us'
 
-            # Filter out signals from closed markets (except crypto which is 24/7)
             # B3 FIX: Use singleton instead of creating new instance
             cal = self._get_trading_calendar()
+            # Keep original signals for display, but identify closed markets
             closed_markets = set()
-            filtered_signals = []
             for s in signals:
                 symbol = s['symbol']
                 market = get_market(symbol)
-                if market == 'crypto':
-                    # Crypto is always open
-                    filtered_signals.append(s)
-                else:
-                    # Check if market is open
-                    if cal.is_market_open(symbol):
-                        filtered_signals.append(s)
-                    else:
-                        closed_markets.add(market.upper())
-            signals = filtered_signals
+                if market != 'crypto' and not cal.is_market_open(symbol):
+                    closed_markets.add(market.upper())
 
             # FIX (2026-01-21): Load actual positions to override flags + direction
             # Scanned signals may be stale due to cache bypasses/recalculations
@@ -2472,7 +2463,7 @@ Kill switch - para trading"""
 
                         # Mark closed markets in header
                         market_label = market_headers[market_key]
-                        if market_key != 'crypto' and market_key in closed_markets:
+                        if market_key != 'crypto' and market_key.upper() in closed_markets:
                             market_label += " (CERRADO)"
 
                         msg += f"<b>{market_label} ({total_count})</b>\n<pre>"
@@ -2486,10 +2477,7 @@ Kill switch - para trading"""
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
             msg += "<code>FLAGS: C/H/S/K = CON/HYB/SMART/CARVER</code>\n"
             msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
-
-            # Show closed markets notice
-            if closed_markets:
-                msg += f"\n<i>Mercados cerrados: {', '.join(sorted(closed_markets))}</i>"
+            msg += "<code>NOTA: (CERRADO) = mercado cerrado pero mostrando últimos signals escaneados</code>"
 
             await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
         except Exception as e:
