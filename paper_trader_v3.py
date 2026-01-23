@@ -3758,6 +3758,9 @@ class PaperTraderV3:
                     try:
                         df = batch_data.get(symbol)
                         if df is None or len(df) < MIN_TREND_BARS:
+                            # FIX (2026-01-23): Log missing/small data for debugging
+                            if df is not None and len(df) > 0:
+                                logger.debug(f"Insufficient data for {symbol}: {len(df)} bars < {MIN_TREND_BARS} required (timeframe={timeframe})")
                             continue
 
                         # IMPROVEMENT (2026-01-20): Use smart signal caching

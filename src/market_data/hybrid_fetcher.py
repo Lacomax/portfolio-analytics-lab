@@ -549,7 +549,12 @@ class HybridFetcher:
                     else:
                         results[symbol] = df
                         successful += 1
-                        logger.debug(f"Batch: {len(df)} bars for {symbol}")
+                        # FIX (2026-01-23): Better logging for debugging data issues
+                        bar_count = len(df)
+                        if bar_count < 50:
+                            logger.warning(f"Low bar count: {bar_count} bars for {symbol} (may affect ATR/ER calculation)")
+                        else:
+                            logger.debug(f"Batch: {bar_count} bars for {symbol}")
 
                 except Exception as e:
                     logger.warning(f"Error parsing batch data for {symbol}: {type(e).__name__}: {str(e)[:80]}")
