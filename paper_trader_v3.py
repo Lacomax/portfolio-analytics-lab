@@ -3658,16 +3658,21 @@ class PaperTraderV3:
 
     def scan_for_signals(self):
         """
-        Scan all validated symbols for signals with BATCH DOWNLOAD + STREAMING.
+        Scan all validated symbols for signals with BULK PARALLEL BATCH DOWNLOAD + STREAMING.
 
-        Yields signals as they're generated (streaming) instead of waiting for all.
-        Uses batch download for 10-20x faster data fetching.
+        OPTIMIZATION (2026-01-23):
+        - Fetches all timeframes IN PARALLEL (5m, 4h, 1h at same time)
+        - Uses true bulk queries to Yahoo Finance (up to 408 symbols total)
+        - Streams signals as generated (don't wait for all downloads)
 
         Yields:
             Dict with signal data (same format as before)
         """
+        # FIX (2026-01-23): Declare time as global to avoid scope conflicts with imports
+        import time as time_module
+
         # HEARTBEAT FIX (2026-01-21): Track last heartbeat time during long scans
-        scan_heartbeat_time = time.time()
+        scan_heartbeat_time = time_module.time()
         scan_heartbeat_interval = HEARTBEAT_INTERVAL  # 60 seconds
 
         # Track total symbols scanned (for /signals display) - FIX (2026-01-23)
@@ -3684,122 +3689,145 @@ class PaperTraderV3:
         for symbol, tf in self.validated_symbols.items():
             by_timeframe.setdefault(tf, []).append(symbol)
 
-        for timeframe, symbols in by_timeframe.items():
-            # Sort symbols: prioritize cryptos by config order, then alphabetically
-            symbols = self._sort_symbols_by_priority(symbols, crypto_priority)
+        # PARALLEL BULK FETCH: Launch all timeframe fetches simultaneously (2026-01-23)
+        from concurrent.futures import ThreadPoolExecutor
 
-            # Filter symbols by market hours BEFORE batch fetch (optimization)
-            symbols_to_fetch = []
-            for symbol in symbols:
-                if not self._is_crypto(symbol):
-                    if not self.calendar.is_market_open(symbol):
-                        continue
-                symbols_to_fetch.append(symbol)
+        # Prepare all fetch tasks
+        fetch_tasks = {}  # timeframe -> (future, symbols, period)
 
-            if not symbols_to_fetch:
-                continue  # No symbols to fetch for this timeframe
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            # Submit all timeframe fetches in parallel
+            for timeframe, symbols in by_timeframe.items():
+                # Sort symbols: prioritize cryptos by config order, then alphabetically
+                symbols = self._sort_symbols_by_priority(symbols, crypto_priority)
 
-            # Track total symbols being scanned (for /signals display) - FIX (2026-01-23)
-            self.last_scan_total += len(symbols_to_fetch)
+                # Filter symbols by market hours BEFORE batch fetch
+                symbols_to_fetch = []
+                for symbol in symbols:
+                    if not self._is_crypto(symbol):
+                        if not self.calendar.is_market_open(symbol):
+                            continue
+                    symbols_to_fetch.append(symbol)
 
-            # Set data period based on timeframe
-            period = "60d" if timeframe in ['4h', '1h'] else "5d"
+                if not symbols_to_fetch:
+                    continue  # No symbols to fetch for this timeframe
 
-            # OPTIMIZATION #1: BATCH DOWNLOAD (10-20x faster!)
-            logger.info(f"⚡ Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})")
-            batch_data = self._data_fetcher.fetch_batch(symbols_to_fetch, interval=timeframe, period=period)
-            logger.info(f"✓ Batch fetch complete: {sum(1 for v in batch_data.values() if v is not None)}/{len(symbols_to_fetch)} successful")
+                # Track total symbols being scanned
+                self.last_scan_total += len(symbols_to_fetch)
 
-            # OPTIMIZATION #2: STREAMING (yield as processed, don't wait for all)
-            for symbol in symbols_to_fetch:
-                # HEARTBEAT FIX: Update heartbeat during processing
-                if time.time() - scan_heartbeat_time >= scan_heartbeat_interval:
-                    write_heartbeat("scanning", self.conservative, self.hybrid, self.smart, self.carver)
-                    scan_heartbeat_time = time.time()
+                # Set data period based on timeframe
+                period = "60d" if timeframe in ['4h', '1h'] else "5d"
 
+                # Submit fetch task to thread pool (PARALLEL!)
+                logger.info(f"⚡ Batch fetching {len(symbols_to_fetch)} symbols ({timeframe}) - PARALLEL")
+                future = executor.submit(
+                    self._data_fetcher.fetch_batch,
+                    symbols_to_fetch,
+                    interval=timeframe,
+                    period=period
+                )
+                fetch_tasks[timeframe] = (future, symbols_to_fetch, period)
+
+            # Process results as they complete (streaming approach)
+            for timeframe, (future, symbols_to_fetch, period) in fetch_tasks.items():
                 try:
-                    df = batch_data.get(symbol)
-                    if df is None or len(df) < MIN_TREND_BARS:
-                        continue
-
-                    # IMPROVEMENT (2026-01-20): Use smart signal caching
-                    # For 4h/1d: Reuse cached signals (98% CPU savings)
-                    # For 5m/15m/1h: Always fresh (bars change rapidly)
-                    signal_dict = self._get_signal_smart(symbol, interval=timeframe, df=df)
-
-                    # If we got a cached signal (dict), convert it to TradingSignal format
-                    if signal_dict and signal_dict.get('cached', False):
-                        signal = type('obj', (object,), signal_dict)()
-                    else:
-                        signal = self.strategy.generate_signal(df, symbol)
-
-                    if signal is None:
-                        continue
-
-                    # Validate signal fields
-                    if signal.price is None or signal.price <= 0:
-                        logger.warning(f"Invalid price for {symbol}: {signal.price}")
-                        continue
-
-                    if signal.stop_loss is None or signal.stop_loss <= 0:
-                        logger.warning(f"Invalid stop_loss for {symbol}: {signal.stop_loss}")
-                        continue
-
-                    if signal.target is None or signal.target <= 0:
-                        logger.warning(f"Invalid target for {symbol}: {signal.target}")
-                        continue
-
-                    if signal.score is None or not (-100 <= signal.score <= 100):
-                        logger.warning(f"Invalid score for {symbol}: {signal.score}")
-                        continue
-
-                    # ARCH FIX #5: Validate NaN/inf in signal fields
-                    if not np.isfinite(signal.price) or not np.isfinite(signal.stop_loss) or not np.isfinite(signal.target):
-                        logger.warning(f"NaN/inf values in signal for {symbol}: price={signal.price}, stop={signal.stop_loss}, target={signal.target}")
-                        continue
-
-                    # Calculate position size
-                    if signal.price <= 0:
-                        logger.warning(f"Invalid price for {symbol}: {signal.price}")
-                        continue
-                    equity = min(
-                        self.conservative.get_equity(),
-                        self.hybrid.get_equity(),
-                        self.smart.get_equity(),
-                        self.carver.get_equity()
-                    )
-                    max_position = equity * (MAX_POSITION_PCT / 100)
-                    max_position *= vix_adjustment
-                    shares = max_position / signal.price
-
-                    # Calculate ATR and Efficiency Ratio
-                    atr = self._calculate_atr(df)
-                    efficiency_ratio = self._calculate_efficiency_ratio(df)
-
-                    # OPTIMIZATION #2: YIELD immediately (streaming)
-                    yield {
-                        'symbol': symbol,
-                        'score': signal.score,
-                        'direction': signal.direction,
-                        'entry_quality': signal.entry_quality,
-                        'entry_price': signal.price,
-                        'stop_loss': signal.stop_loss,
-                        'target': signal.target,
-                        'risk_reward': signal.risk_reward,
-                        'shares': shares,
-                        'atr': atr,
-                        'efficiency_ratio': efficiency_ratio,
-                        'timeframe': timeframe,
-                        'vix_adjustment': vix_adjustment,
-                        '_df': df,
-                    }
-
-                except (ConnectionError, TimeoutError) as e:
-                    logger.warning(f"Network error scanning {symbol}: {e}")
-                except (ValueError, KeyError, IndexError) as e:
-                    logger.warning(f"Data error scanning {symbol}: {e}")
+                    # Wait for this timeframe's fetch to complete
+                    batch_data = future.result(timeout=180)  # 3min timeout per timeframe
+                    logger.info(f"✓ Batch fetch complete ({timeframe}): {sum(1 for v in batch_data.values() if v is not None)}/{len(symbols_to_fetch)} successful")
                 except Exception as e:
-                    logger.error(f"Unexpected error scanning {symbol}: {type(e).__name__}: {e}")
+                    logger.error(f"✗ Batch fetch FAILED for {timeframe}: {e}")
+                    batch_data = {s: None for s in symbols_to_fetch}
+
+                # STREAMING: Process signals from this timeframe
+                for symbol in symbols_to_fetch:
+                    # HEARTBEAT FIX: Update heartbeat during processing
+                    if time_module.time() - scan_heartbeat_time >= scan_heartbeat_interval:
+                        write_heartbeat("scanning", self.conservative, self.hybrid, self.smart, self.carver)
+                        scan_heartbeat_time = time_module.time()
+
+                    try:
+                        df = batch_data.get(symbol)
+                        if df is None or len(df) < MIN_TREND_BARS:
+                            continue
+
+                        # IMPROVEMENT (2026-01-20): Use smart signal caching
+                        # For 4h/1d: Reuse cached signals (98% CPU savings)
+                        # For 5m/15m/1h: Always fresh (bars change rapidly)
+                        signal_dict = self._get_signal_smart(symbol, interval=timeframe, df=df)
+
+                        # If we got a cached signal (dict), convert it to TradingSignal format
+                        if signal_dict and signal_dict.get('cached', False):
+                            signal = type('obj', (object,), signal_dict)()
+                        else:
+                            signal = self.strategy.generate_signal(df, symbol)
+
+                        if signal is None:
+                            continue
+
+                        # Validate signal fields
+                        if signal.price is None or signal.price <= 0:
+                            logger.warning(f"Invalid price for {symbol}: {signal.price}")
+                            continue
+
+                        if signal.stop_loss is None or signal.stop_loss <= 0:
+                            logger.warning(f"Invalid stop_loss for {symbol}: {signal.stop_loss}")
+                            continue
+
+                        if signal.target is None or signal.target <= 0:
+                            logger.warning(f"Invalid target for {symbol}: {signal.target}")
+                            continue
+
+                        if signal.score is None or not (-100 <= signal.score <= 100):
+                            logger.warning(f"Invalid score for {symbol}: {signal.score}")
+                            continue
+
+                        # ARCH FIX #5: Validate NaN/inf in signal fields
+                        if not np.isfinite(signal.price) or not np.isfinite(signal.stop_loss) or not np.isfinite(signal.target):
+                            logger.warning(f"NaN/inf values in signal for {symbol}: price={signal.price}, stop={signal.stop_loss}, target={signal.target}")
+                            continue
+
+                        # Calculate position size
+                        if signal.price <= 0:
+                            logger.warning(f"Invalid price for {symbol}: {signal.price}")
+                            continue
+                        equity = min(
+                            self.conservative.get_equity(),
+                            self.hybrid.get_equity(),
+                            self.smart.get_equity(),
+                            self.carver.get_equity()
+                        )
+                        max_position = equity * (MAX_POSITION_PCT / 100)
+                        max_position *= vix_adjustment
+                        shares = max_position / signal.price
+
+                        # Calculate ATR and Efficiency Ratio
+                        atr = self._calculate_atr(df)
+                        efficiency_ratio = self._calculate_efficiency_ratio(df)
+
+                        # OPTIMIZATION #2: YIELD immediately (streaming)
+                        yield {
+                            'symbol': symbol,
+                            'score': signal.score,
+                            'direction': signal.direction,
+                            'entry_quality': signal.entry_quality,
+                            'entry_price': signal.price,
+                            'stop_loss': signal.stop_loss,
+                            'target': signal.target,
+                            'risk_reward': signal.risk_reward,
+                            'shares': shares,
+                            'atr': atr,
+                            'efficiency_ratio': efficiency_ratio,
+                            'timeframe': timeframe,
+                            'vix_adjustment': vix_adjustment,
+                            '_df': df,
+                        }
+
+                    except (ConnectionError, TimeoutError) as e:
+                        logger.warning(f"Network error scanning {symbol}: {e}")
+                    except (ValueError, KeyError, IndexError) as e:
+                        logger.warning(f"Data error scanning {symbol}: {e}")
+                    except Exception as e:
+                        logger.error(f"Unexpected error scanning {symbol}: {type(e).__name__}: {e}")
 
     # =========================================================================
     # MAIN CYCLE

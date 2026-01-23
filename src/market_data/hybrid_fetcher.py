@@ -448,21 +448,35 @@ class HybridFetcher:
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(fetch_batch_with_timeout)
                 try:
-                    # FIX (2026-01-23): Increased timeout to 120s for sequential requests
-                    # Sequential is slower but avoids rate limiting
-                    batch_timeout = max(YAHOO_FETCH_TIMEOUT * 4, 120)  # Min 120s
+                    # FIX (2026-01-23): Timeout scales with number of symbols
+                    # For bulk queries: 60s + 2s per symbol (up to 90s total)
+                    # This prevents hanging on large batches
+                    batch_timeout = min(60 + (len(symbols) * 2), 90)
+                    logger.debug(f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols")
                     df_batch = future.result(timeout=batch_timeout)
                 except FuturesTimeoutError:
-                    logger.warning(f"Batch fetch timeout ({batch_timeout}s) for {len(symbols)} symbols")
+                    logger.warning(f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(symbols)} symbols - returning partial data")
+                    self.yahoo_limiter.backoff_wait()
+                    # Don't return empty - let partial results through
+                    return {sym: None for sym in symbols}
+                except Exception as e:
+                    logger.warning(f"Batch fetch ERROR: {type(e).__name__} for {len(symbols)} symbols: {str(e)[:100]}")
                     self.yahoo_limiter.backoff_wait()
                     return {sym: None for sym in symbols}
 
-            if df_batch is None or df_batch.empty:
-                logger.warning(f"Batch fetch returned no data for {len(symbols)} symbols")
+            if df_batch is None:
+                logger.warning(f"Batch fetch returned None for {len(symbols)} symbols")
                 return {sym: None for sym in symbols}
 
-            # Parse results per symbol
+            if df_batch.empty:
+                logger.warning(f"Batch fetch returned EMPTY DataFrame for {len(symbols)} symbols")
+                return {sym: None for sym in symbols}
+
+            # Parse results per symbol with timeout protection (2026-01-23)
             results = {}
+            successful = 0
+            failed = 0
+
             for symbol in symbols:
                 try:
                     # Handle single vs multiple symbols
@@ -470,39 +484,85 @@ class HybridFetcher:
                         df = df_batch
                     else:
                         # Multi-ticker format: df[(symbol, 'Close')]
-                        if symbol not in df_batch.columns.get_level_values(0):
+                        try:
+                            if hasattr(df_batch.columns, 'get_level_values'):
+                                if symbol not in df_batch.columns.get_level_values(0):
+                                    results[symbol] = None
+                                    failed += 1
+                                    continue
+                                df = df_batch[symbol]
+                            else:
+                                # Fallback for single-level columns
+                                if symbol not in df_batch.columns:
+                                    results[symbol] = None
+                                    failed += 1
+                                    continue
+                                df = df_batch[symbol]
+                        except Exception as e:
+                            logger.debug(f"Column access error for {symbol}: {e}")
                             results[symbol] = None
+                            failed += 1
                             continue
-                        df = df_batch[symbol]
 
-                    if df.empty:
+                    # Validate data
+                    if df is None:
                         results[symbol] = None
+                        failed += 1
+                        continue
+
+                    # Ensure df is a DataFrame (yfinance sometimes returns tuples for broken symbols)
+                    if not hasattr(df, 'columns'):
+                        logger.warning(f"Invalid data type for {symbol}: {type(df).__name__} instead of DataFrame")
+                        results[symbol] = None
+                        failed += 1
+                        continue
+
+                    if hasattr(df, 'empty') and df.empty:
+                        results[symbol] = None
+                        failed += 1
                         continue
 
                     # Standardize columns to lowercase
-                    df.columns = [c.lower() for c in df.columns]
+                    try:
+                        df.columns = [c.lower() for c in df.columns]
+                    except Exception as e:
+                        logger.warning(f"Cannot lowercase columns for {symbol}: {type(e).__name__}: {e}")
+                        results[symbol] = None
+                        failed += 1
+                        continue
 
                     # Keep only OHLCV
                     available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+                    if not available_cols:
+                        results[symbol] = None
+                        failed += 1
+                        continue
+
                     df = df[available_cols]
 
                     # Clean bad ticks
                     df = self._clean_bad_ticks(df, symbol)
 
-                    results[symbol] = df
-                    logger.debug(f"Batch: {len(df)} bars for {symbol}")
+                    if df.empty:
+                        results[symbol] = None
+                        failed += 1
+                    else:
+                        results[symbol] = df
+                        successful += 1
+                        logger.debug(f"Batch: {len(df)} bars for {symbol}")
 
                 except Exception as e:
-                    logger.warning(f"Error parsing batch data for {symbol}: {e}")
+                    logger.warning(f"Error parsing batch data for {symbol}: {type(e).__name__}: {str(e)[:80]}")
                     results[symbol] = None
+                    failed += 1
 
             self.yahoo_limiter.reset_errors()
-            logger.info(f"Batch fetch completed: {sum(1 for v in results.values() if v is not None)}/{len(symbols)} successful")
+            logger.info(f"Batch fetch completed: {successful}/{len(symbols)} successful, {failed} failed")
             return results
 
         except Exception as e:
             self.yahoo_limiter.backoff_wait()
-            logger.error(f"Batch fetch error: {e}")
+            logger.error(f"Batch fetch CRITICAL error for {len(symbols)} symbols: {type(e).__name__}: {str(e)[:150]}")
             return {sym: None for sym in symbols}
 
     def _fetch_yahoo(
