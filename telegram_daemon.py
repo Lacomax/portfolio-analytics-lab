@@ -2431,12 +2431,16 @@ Kill switch - para trading"""
                 msg += f"<b>EVENTOS:</b> {' | '.join(event_warnings)}\n"
             msg += "\n"
 
-            if not signals:
-                msg += "<i>No hay senales que cumplan criterios</i>"
+            # FIX (2026-01-23): Show ALL scanned signals with full entry details
+            # not just those from open markets. More educational & useful for debugging.
+            # Use original signals array (before market filtering) for comprehensive view
+            if not data.get('signals', []):
+                msg += "<i>V3 no ha escaneado aun</i>"
             else:
-                # Group signals by market
+                # Group ALL scanned signals by market (including closed markets)
+                all_signals = data.get('signals', [])
                 markets = {'us': [], 'crypto': [], 'europe': [], 'asia': [], 'emerging': []}
-                for s in signals:
+                for s in all_signals:
                     market = get_market(s['symbol'])
                     if market in markets:
                         markets[market].append(s)
@@ -2462,23 +2466,16 @@ Kill switch - para trading"""
                         # Sort by abs(score) descending so strongest signals (long OR short) appear first
                         market_signals = sorted(market_signals, key=lambda x: abs(x.get('score', 0)), reverse=True)
 
-                        # If >6 signals, filter to only show those with at least one flag
-                        MAX_SIGNALS_DISPLAY = 6
-                        if total_count > MAX_SIGNALS_DISPLAY:
-                            # Filter to signals with at least one portfolio flag
-                            flagged = [s for s in market_signals if any([
-                                s.get('agg_ok', False),
-                                s.get('con_ok', False),
-                                s.get('hybrid_ok', False),
-                                s.get('smart_ok', False),
-                                s.get('carver_ok', False)
-                            ])]
-                            # Use flagged signals if any, else show top signals
-                            display_signals = flagged[:MAX_SIGNALS_DISPLAY] if flagged else market_signals[:MAX_SIGNALS_DISPLAY]
-                        else:
-                            display_signals = market_signals
+                        # Show all signals for each market (up to MAX)
+                        MAX_SIGNALS_DISPLAY = 10
+                        display_signals = market_signals[:MAX_SIGNALS_DISPLAY]
 
-                        msg += f"<b>{market_headers[market_key]} ({total_count})</b>\n<pre>"
+                        # Mark closed markets in header
+                        market_label = market_headers[market_key]
+                        if market_key != 'crypto' and market_key in closed_markets:
+                            market_label += " (CERRADO)"
+
+                        msg += f"<b>{market_label} ({total_count})</b>\n<pre>"
                         msg += header
                         for s in display_signals:
                             msg += format_signal_row(s)
