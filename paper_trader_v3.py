@@ -1470,14 +1470,23 @@ class PaperTraderV3:
         return None
 
     def _calculate_atr(self, df: pd.DataFrame, period: int = None) -> float:
-        """Calculate ATR. Uses config default period if not specified."""
+        """Calculate ATR. Uses config default period if not specified.
+
+        FIX (2026-01-23): Drop NaN rows before calculation. This is necessary because
+        batch fetches for mixed-symbol groups (crypto + European) create DataFrames
+        with NaN values for timestamps when a market was closed.
+        """
         if period is None:
             period = _cfg.indicators.atr_period
-        if len(df) < period:
+
+        # FIX (2026-01-23): Drop NaN rows to handle mixed-symbol batch data
+        df_clean = df[['high', 'low', 'close']].dropna()
+
+        if len(df_clean) < period:
             return 0.0
-        high = df['high']
-        low = df['low']
-        close = df['close']
+        high = df_clean['high']
+        low = df_clean['low']
+        close = df_clean['close']
         tr1 = high - low
         tr2 = abs(high - close.shift())
         tr3 = abs(low - close.shift())
@@ -1508,10 +1517,15 @@ class PaperTraderV3:
         """
         if period is None:
             period = _cfg.indicators.efficiency_ratio_period
-        if len(df) < period + 1:
+
+        # FIX (2026-01-23): Drop NaN rows before calculation
+        # Batch fetches for mixed-symbol groups create DataFrames with NaN
+        close_series = df['close'].dropna()
+
+        if len(close_series) < period + 1:
             return 0.5  # Default to neutral if insufficient data
 
-        close = df['close'].values
+        close = close_series.values
 
         # FIX (2026-01-23): Handle edge case where prices are identical or nearly identical
         # This commonly happens with international stocks with sparse data (e.g., Europe 4H)
@@ -1526,14 +1540,16 @@ class PaperTraderV3:
         if volatility == 0:
             return 1.0  # Perfect efficiency (no volatility means pure trend)
 
-        # FIX (2026-01-23): If total_change is nearly zero relative to price
-        # (e.g., 0.0% movement over lookback period), return moderate ER instead of 0
-        # This fixes issue where low-activity international markets showed !0.0
-        if total_change < (close[-1] * 0.001):  # Less than 0.1% movement
-            logger.debug(f"Low price movement detected (ER edge case): close={close[-1]:.4f}, change={total_change:.6f}")
-            return 0.25  # Moderate ER for low-activity markets (Europe 4H, Asia 1H)
-
         er = total_change / volatility
+
+        # FIX (2026-01-23): Handle extremely low ER values for international markets
+        # These occur when there's high intrabar volatility but low directional movement
+        # (common in Europe 4H, Asia 1H with sparse trading)
+        # Instead of showing 0.0 (confusing), return a minimum useful value
+        if er < 0.05:  # ER below 5% is essentially noise
+            logger.debug(f"Very low ER detected: {er:.4f} for close={close[-1]:.4f}, returning 0.05 minimum")
+            return 0.05  # Minimum ER to indicate "choppy but not broken"
+
         return float(np.clip(er, 0, 1))
 
     # =========================================================================
@@ -1668,9 +1684,27 @@ class PaperTraderV3:
         log_misses = cache_cfg.get('log_cache_misses', True)
 
         # For short timeframes: always fresh (bars change every scan)
+        # FIX (2026-01-23): When caching is disabled, use the passed df directly
+        # instead of re-fetching with default parameters (which caused 4h symbols
+        # to be fetched as 5m, producing NaN scores for European symbols)
         if not cache_enabled or interval not in apply_to:
             if log_misses and interval in apply_to:
                 logger.debug(f"Signal cache disabled, generating fresh: {symbol}")
+            # Use the passed df if available, otherwise fall back to fresh fetch
+            if df is not None and len(df) >= MIN_TREND_BARS:
+                signal_obj = self.strategy.generate_signal(df, symbol)
+                if signal_obj:
+                    return {
+                        'score': signal_obj.score,
+                        'direction': signal_obj.direction,
+                        'entry_quality': signal_obj.entry_quality,
+                        'price': signal_obj.price,
+                        'stop_loss': signal_obj.stop_loss,
+                        'target': signal_obj.target,
+                        'risk_reward': signal_obj.risk_reward,
+                        'cached': False,
+                    }
+                return None
             return self._generate_fresh_signal(symbol)
 
         # For long timeframes: check cache first

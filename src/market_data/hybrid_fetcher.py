@@ -481,7 +481,15 @@ class HybridFetcher:
                 try:
                     # Handle single vs multiple symbols
                     if len(symbols) == 1:
-                        df = df_batch
+                        df = df_batch.copy()
+                        # FIX (2026-01-23): Handle MultiIndex columns for single symbol fetch
+                        # yfinance returns columns like [('BP.L', 'Open'), ('BP.L', 'Close'), ...]
+                        # Level 0 = ticker name, Level 1 = price type (Open/High/Low/Close/Volume)
+                        # We need Level 1 to get the price columns for consistent processing
+                        if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+                            # Extract price column names (level 1), NOT ticker (level 0)
+                            df.columns = df.columns.get_level_values(1)
+                            logger.debug(f"Flattened MultiIndex columns for single symbol {symbol}: {list(df.columns)}")
                     else:
                         # Multi-ticker format: df[(symbol, 'Close')]
                         try:

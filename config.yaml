@@ -702,7 +702,7 @@ data_source:
 # MARKET DATA CACHE (SQLite persistent cache - reduces API requests 50-70%)
 # =============================================================================
 market_data_cache:
-  enabled: true               # Feature flag - ENABLED (2026-01-20) for 50-70% API reduction
+  enabled: false              # DISABLED (2026-01-23): WAL file grew to 52GB and corrupted, causing hangs
   db_path: "data/market_data.db"  # SQLite database path
 
   # TTL (Time-To-Live) for different data types (seconds)
