@@ -29,6 +29,7 @@
 19. [Alternative Data Sources & API Integration](#19-alternative-data-sources--api-integration)
 20. [Trading Psychology & Emotional Control](#20-trading-psychology--emotional-control)
 21. [Market Microstructure & Execution Optimization](#21-market-microstructure--execution-optimization)
+22. [Strategy Validation Techniques](#22-strategy-validation-techniques)
 
 ---
 
@@ -634,6 +635,114 @@ sentiment:
 - r/quant
 - r/interactivebrokers
 - r/options
+
+---
+
+## 22. Strategy Validation Techniques
+
+### Key Statistics (Research-Backed)
+
+| Metric | Value | Source |
+|--------|-------|--------|
+| Backtest failure rate | **90%** | Industry consensus |
+| Survivorship bias impact | 1-4% annual overestimation | Academic research |
+| Walk-forward efficiency target | >70% OOS/IS | Professional standard |
+| Full Kelly drawdown | 50-70% | Mathematical reality |
+| Half Kelly drawdown | 6-8% | Practical standard |
+
+### Validation Method Hierarchy
+
+| Method | Purpose | Priority |
+|--------|---------|----------|
+| **Walk-Forward Analysis** | Gold standard validation | HIGH |
+| **Out-of-Sample Testing** | Detect overfitting | HIGH |
+| **Monte Carlo Simulation** | Robustness testing | MEDIUM |
+| **Correlation Analysis** | Portfolio risk | HIGH ✅ |
+| **Kelly Criterion** | Position sizing | HIGH ✅ |
+
+### Walk-Forward Analysis (Gold Standard)
+
+```
+1. Divide data: 1-year in-sample, 3-month out-of-sample
+2. Optimize on in-sample only
+3. Test on out-of-sample (no reoptimization!)
+4. Shift window forward, repeat 10-20 times
+5. Aggregate all OOS results for final metric
+```
+
+**Thresholds**:
+- Training window: 1-3 years
+- OOS window: 3-6 months
+- Minimum iterations: 10
+- Efficiency: OOS return / IS return > 70%
+
+### Monte Carlo Simulation
+
+```
+1. Run backtest → list of trades with P&L
+2. Randomly shuffle trade order (1,000x)
+3. Calculate equity curve for each permutation
+4. Analyze distribution of outcomes
+```
+
+**Accept strategy if**:
+- 80%+ of permutations show positive returns
+- Maximum drawdown stable across permutations
+- Distribution follows near-normal pattern
+
+### Out-of-Sample Testing Rules
+
+| Parameter | Recommendation |
+|-----------|----------------|
+| In-Sample | 70-80% of data |
+| Out-of-Sample | 20-30% (chronologically forward) |
+| Accept if Sharpe | OOS ≥ 70% of IS |
+| Accept if Drawdown | OOS ≤ 110% of IS |
+| Reject if degradation | >30% |
+
+### Live vs Backtest Performance Gaps
+
+| Factor | Typical Impact |
+|--------|----------------|
+| Slippage (calm) | 1-3 pips |
+| Slippage (stress) | 5-10 pips |
+| Commissions | 0.1% |
+| Liquidity impact | 0.5-2% |
+| **Total annual cost** | 1-3% |
+| **Expected degradation** | 10-20% (normal) |
+| **Concerning degradation** | >30% |
+
+### Your Bot's Validation Status
+
+| Technique | Status |
+|-----------|--------|
+| Correlation analysis (0.70/0.90) | ✅ Implemented |
+| ATR-based position sizing | ✅ Implemented |
+| Drawdown circuit breakers | ✅ Implemented |
+| Walk-forward backtesting | ⚠️ Should add |
+| Out-of-sample validation | ⚠️ Should add |
+| Monte Carlo simulation | 🔄 Consider |
+| Live vs backtest comparison | ⚠️ Should add monthly |
+
+### Recommended Additions
+
+```yaml
+validation:
+  walk_forward:
+    enabled: true
+    in_sample_years: 2
+    out_of_sample_months: 6
+    min_efficiency: 0.70
+
+  performance_tracking:
+    compare_live_vs_backtest: true
+    alert_if_degradation_pct: 0.30
+
+  monte_carlo:
+    enabled: false  # Run manually quarterly
+    permutations: 1000
+    min_positive_pct: 0.80
+```
 
 ---
 
