@@ -30,6 +30,7 @@
 20. [Trading Psychology & Emotional Control](#20-trading-psychology--emotional-control)
 21. [Market Microstructure & Execution Optimization](#21-market-microstructure--execution-optimization)
 22. [Strategy Validation Techniques](#22-strategy-validation-techniques)
+23. [Crypto-Specific Trading Strategies](#23-crypto-specific-trading-strategies)
 
 ---
 
@@ -635,6 +636,108 @@ sentiment:
 - r/quant
 - r/interactivebrokers
 - r/options
+
+---
+
+## 23. Crypto-Specific Trading Strategies
+
+### BTC/ETH Correlation Trading
+
+| Parameter | Value |
+|-----------|-------|
+| Typical correlation | 0.70-0.90 |
+| Entry threshold | 0.80+ correlation |
+| Exit threshold | 0.50-0.60 breakdown |
+| Strategy | Market-neutral pairs |
+
+**Key Insight**: Use cointegration tests (beats simple correlation for mean-reversion)
+
+### Altcoin Momentum Parameters
+
+| Parameter | Recommended |
+|-----------|-------------|
+| Entry | Price +5-20% on 1H/4H, volume +30% |
+| Stop loss | 5% (momentum reversal) |
+| Target | +2-3x ATR |
+| Max positions | 2-3 altcoins (not 5+) |
+| Hold time | 4-12 hours |
+
+**Adaptation**: Tighten stops on altcoins: 1.5x ATR instead of 2x ATR
+
+### 24/7 Trading by Time Zone
+
+| Time (UTC) | Characteristics | Strategy |
+|------------|-----------------|----------|
+| 0-8 (Asian) | ETH/alts lead | Lower volume |
+| 6-14 (European) | BTC leadership | Regulatory news |
+| 13-21 (US) | **BEST liquidity** | Momentum entries |
+| 21-23 (After-hours) | Low volume | Avoid entries |
+
+### Weekend Trading Edge
+
+| Finding | Value |
+|---------|-------|
+| Weekend volume | 25% lower |
+| Momentum returns | 10-15% higher |
+| Best window | Friday night → Saturday morning |
+| Exit rule | Take 50% by Saturday 4pm UTC |
+
+**Your Bot**: Time exit (24H) may be too long for weekends; consider 18H Sat-Sun
+
+### Volatility Regimes
+
+| Regime | Volatility | Stop | Target |
+|--------|------------|------|--------|
+| Low | <30% | 1.5x ATR | 2.0x ATR |
+| Normal | 30-60% | 2.0x ATR | 3.0x ATR |
+| High | 60-100% | 2.5x ATR | 4.0x ATR |
+| Panic | >100% | Halt entries | - |
+
+### Funding Rates (Future Enhancement)
+
+| Rate (per 8H) | Signal |
+|---------------|--------|
+| >0.08% | Overheated, reversal risk |
+| 0.03-0.08% | Normal |
+| <0.03% | Capitulation, bounce potential |
+
+**Note**: Requires perpetual futures API (not current spot trading)
+
+### CEX vs DEX Comparison
+
+| Aspect | CEX | DEX |
+|--------|-----|-----|
+| Speed | Seconds | 12-90s |
+| Fees | 0.1% | 0.3-1.0% + gas |
+| Slippage | <0.05% | 0.5-3% |
+| Best for | Your bot ✅ | Future phase |
+
+### Crypto-Specific Recommendations
+
+```yaml
+crypto:
+  # Tighter stops for altcoins
+  altcoin_atr_multiplier: 1.5  # vs 2.0 for BTC/ETH
+
+  # Weekend adjustments
+  weekend:
+    max_hold_hours: 18  # vs 24 weekday
+    correlation_threshold: 0.85  # vs 0.90
+
+  # Volume filter
+  skip_if_btc_weakness: true  # -1% hour-over-hour
+
+  # Regime-aware sizing
+  high_volatility:
+    reduce_size_pct: 0.50
+    threshold_pct: 0.60  # 60% annualized vol
+```
+
+### Top 3 Crypto Opportunities
+
+1. **Volatility-Adjusted Sizing** - Dynamic sizing based on regime
+2. **Market Hours Optimization** - Time-aware entry filters (+15-20% RoR)
+3. **Weekend Strategy** - Higher momentum, tighter stops
 
 ---
 
