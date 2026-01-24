@@ -83,12 +83,16 @@ def get_paper_trading_status() -> Dict[str, Any]:
         positions = p.get_open_positions()
         stats = p.get_stats()
 
+        # H4-CLI FIX: Guard against division by zero if initial_capital is 0
+        pnl = equity - p.initial_capital
+        pnl_pct = (pnl / p.initial_capital * 100) if p.initial_capital > 0 else 0.0
+
         return {
             'equity': equity,
             'cash': cash,
             'positions': len(positions),
-            'pnl': equity - p.initial_capital,
-            'pnl_pct': (equity - p.initial_capital) / p.initial_capital * 100,
+            'pnl': pnl,
+            'pnl_pct': pnl_pct,
             'win_rate': stats.win_rate,
             'total_trades': stats.total_trades,
             'open_positions': [
@@ -496,6 +500,15 @@ Examples:
 
     if args.json:
         print(json.dumps(result, indent=2, default=str))
+
+    # LOW FIX: Return proper exit codes for scripting
+    # For health checks, exit 1 if there are critical issues
+    if args.health and isinstance(result, dict):
+        issues = result.get('issues', [])
+        critical_issues = [i for i in issues if i.get('severity') == 'critical']
+        if critical_issues:
+            sys.exit(1)
+    sys.exit(0)
 
 
 if __name__ == "__main__":

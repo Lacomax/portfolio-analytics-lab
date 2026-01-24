@@ -248,6 +248,10 @@ FILE_LOCK_TIMEOUT = _timing_cfg.get('file_lock_timeout', 10)
 THREAD_TIMEOUT = _timing_cfg.get('thread_timeout', 10)
 CORRELATION_CACHE_TTL = _timing_cfg.get('correlation_cache_seconds', 300)
 
+# Constants from config (LOW FIX: were hardcoded)
+_constants_cfg = _cfg._raw.get('constants', {})
+BATCH_TIMEOUT = _constants_cfg.get('batch_timeout_seconds', 180)
+
 # Indicator settings from config
 _indicators_cfg = _cfg._raw.get('indicators', {})
 VOLUME_AVG_BARS = _indicators_cfg.get('volume_avg_bars', 21)
@@ -2046,8 +2050,23 @@ class PaperTraderV3:
         Get price data from cache or fetch if expired/missing.
         PERF FIX #4: Uses HybridFetcher with rate limiting instead of raw yfinance.
         ARCH FIX #3: Thread-safe cache access with lock.
+        M-MEM FIX: Cleanup expired entries to prevent memory leak.
         """
         now = time.time()
+
+        # M-MEM FIX: Periodically clean up expired entries to prevent memory leak
+        # Only clean when cache exceeds threshold (avoid overhead on every call)
+        MAX_CACHE_SIZE = 100
+        with self._correlation_cache_lock:
+            if len(self._correlation_cache) > MAX_CACHE_SIZE:
+                expired_keys = [
+                    k for k, (_, ts) in self._correlation_cache.items()
+                    if now - ts >= self._CORRELATION_CACHE_TTL
+                ]
+                for k in expired_keys:
+                    del self._correlation_cache[k]
+                if expired_keys:
+                    logger.debug(f"Cleaned {len(expired_keys)} expired correlation cache entries")
 
         # ARCH FIX #3: Thread-safe cache read
         with self._correlation_cache_lock:
@@ -2265,6 +2284,11 @@ class PaperTraderV3:
                     self._cycle_vix_cache = 20.0
                     return 20.0
 
+                # H3-V3 FIX: Verify row count before iloc access
+                if len(vix_data) < 1:
+                    self._cycle_vix_cache = 20.0
+                    return 20.0
+
                 if hasattr(vix_data.columns, 'nlevels') and vix_data.columns.nlevels > 1:
                     vix = float(vix_data['Close'].iloc[-1].iloc[0])
                 else:
@@ -2367,7 +2391,7 @@ class PaperTraderV3:
 
         if weekday >= 5:  # Saturday or Sunday
             # Weekend: allow more crypto positions
-            return _cfg.positions.get('max_crypto_weekend', 5)
+            return getattr(_cfg.positions, 'max_crypto_weekend', MAX_CRYPTO_POSITIONS)
         else:
             # Weekday: normal limit
             return MAX_CRYPTO_POSITIONS
@@ -3216,6 +3240,10 @@ class PaperTraderV3:
         if b <= 0:
             return CARVER_KELLY_DEFAULT
 
+        # H1-V3 FIX: Clamp b to prevent extreme Kelly values from small losses
+        # If avg_loss is very small (e.g., $0.01), b could be huge (e.g., 1000)
+        b = min(b, 20.0)  # Cap at 20:1 win/loss ratio
+
         q = 1 - win_rate
         kelly = (win_rate * b - q) / b
 
@@ -3258,7 +3286,9 @@ class PaperTraderV3:
             # Calculate RSI
             delta = df['close'].diff()
             gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-            loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean().replace(0, np.nan)
+            # H2-V3 FIX: Replace both zeros and near-zeros to prevent extreme RS values
+            loss_raw = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+            loss = loss_raw.where(loss_raw.abs() > 1e-8, np.nan)  # Near-zero → NaN
             rs = gain / loss
             rsi = 100 - (100 / (1 + rs))
             current_rsi = rsi.iloc[-1]
@@ -3653,7 +3683,8 @@ class PaperTraderV3:
             else:
                 # Fallback to 2% trailing when ATR unavailable
                 trail_distance = position.entry_price * 0.02
-                logger.debug(f"{symbol}: Using 2% fallback trailing (ATR={position.atr})")
+                # H5-V3 FIX: Use position.symbol instead of undefined 'symbol'
+                logger.debug(f"{position.symbol}: Using 2% fallback trailing (ATR={position.atr})")
 
             if position.direction == 'long':
                 new_trail = position.highest_price - trail_distance
@@ -3870,7 +3901,7 @@ class PaperTraderV3:
             for timeframe, (future, symbols_to_fetch, period) in fetch_tasks.items():
                 try:
                     # Wait for this timeframe's fetch to complete
-                    batch_data = future.result(timeout=180)  # 3min timeout per timeframe
+                    batch_data = future.result(timeout=BATCH_TIMEOUT)  # Config timeout per timeframe
                     logger.info(f"✓ Batch fetch complete ({timeframe}): {sum(1 for v in batch_data.values() if v is not None)}/{len(symbols_to_fetch)} successful")
                 except Exception as e:
                     logger.error(f"✗ Batch fetch FAILED for {timeframe}: {e}")
@@ -4351,17 +4382,17 @@ class PaperTraderV3:
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
     def _close_us_positions(self) -> None:
-        """Close US stock positions before market close - CONSERVATIVE, SMART, and REDDIT.
+        """Close US stock positions before market close - CONSERVATIVE and SMART.
 
-        E2E I1 DOCUMENTATION (2026-01-20): This function proactively closes positions at 3:50 PM
-        for CON/SMART/REDDIT portfolios only. The other portfolios (AGG/HYBRID/CARVER) still get
-        EOD_CLOSE via _update_position() with use_calendar=True. This is intentional:
-        - CON/SMART/REDDIT: Proactive close at 3:50 PM (this function)
-        - AGG/HYBRID/CARVER: EOD_CLOSE triggered by _update_position() which calls should_close_for_eod()
+        M-DOC FIX (2026-01-24): Updated for 4-portfolio architecture.
+        This function proactively closes positions at 3:50 PM for CON/SMART portfolios.
+        The other portfolios (HYBRID/CARVER) get EOD_CLOSE via _update_position() with use_calendar=True.
 
-        All 6 portfolios will close US positions before market close, just via different mechanisms.
+        All 4 portfolios will close US positions before market close, just via different mechanisms:
+        - CON/SMART: Proactive close at 3:50 PM (this function)
+        - HYBRID/CARVER: EOD_CLOSE triggered by _update_position() which calls should_close_for_eod()
         """
-        # CONSERVATIVE, SMART, and REDDIT use calendar-based proactive exits
+        # CONSERVATIVE and SMART use calendar-based proactive exits
         for portfolio in [self.conservative, self.smart]:
             for symbol in list(portfolio.positions.keys()):
                 if self._is_us_stock(symbol):
@@ -4398,6 +4429,10 @@ class PaperTraderV3:
                     # Use HybridFetcher instead of direct yf.Ticker for consistent timeout
                     hist = self._data_fetcher.fetch(underlying, interval='5m', period='1d')
                     if hist is None or hist.empty:
+                        continue
+
+                    # H4-V3 FIX: Verify at least 2 rows exist before iloc access
+                    if len(hist) < 2:
                         continue
 
                     # Handle column names (lowercase from HybridFetcher)

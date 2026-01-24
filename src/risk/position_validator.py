@@ -68,30 +68,40 @@ class PositionRiskValidator:
 
     def __init__(
         self,
-        max_position_pct: float = 20.0,
-        max_daily_loss_pct: float = 5.0,
+        max_position_pct: float = None,
+        max_daily_loss_pct: float = None,
         max_single_loss_pct: float = 2.0,
-        max_positions: int = 3,
+        max_positions: int = None,
         max_correlated_exposure: float = 40.0,
-        min_risk_reward: float = 1.2  # Matches config.yaml entry.min_risk_reward
+        min_risk_reward: float = None
     ):
         """
         Initialize the validator.
 
+        H2-RSK FIX: Default values now loaded from config.yaml to ensure consistency.
+
         Args:
-            max_position_pct: Maximum position size as % of portfolio
-            max_daily_loss_pct: Maximum daily loss allowed
+            max_position_pct: Maximum position size as % of portfolio (default: from config)
+            max_daily_loss_pct: Maximum daily loss allowed (default: from config)
             max_single_loss_pct: Maximum loss on any single trade
-            max_positions: Maximum concurrent positions
+            max_positions: Maximum concurrent positions (default: from config)
             max_correlated_exposure: Maximum exposure to correlated assets
-            min_risk_reward: Minimum risk/reward ratio
+            min_risk_reward: Minimum risk/reward ratio (default: from config)
         """
-        self.max_position_pct = max_position_pct
-        self.max_daily_loss_pct = max_daily_loss_pct
+        # H2-RSK FIX: Load defaults from config.yaml for consistency
+        from src.config import get_config
+        _cfg = get_config()
+
+        self.max_position_pct = max_position_pct if max_position_pct is not None else \
+            _cfg._raw.get('positions', {}).get('max_position_pct', 20.0)
+        self.max_daily_loss_pct = max_daily_loss_pct if max_daily_loss_pct is not None else \
+            abs(_cfg._raw.get('circuit_breakers', {}).get('daily_loss_pct', -0.02)) * 100  # Convert to %
         self.max_single_loss_pct = max_single_loss_pct
-        self.max_positions = max_positions
+        self.max_positions = max_positions if max_positions is not None else \
+            _cfg._raw.get('positions', {}).get('max_total', 10)
         self.max_correlated_exposure = max_correlated_exposure
-        self.min_risk_reward = min_risk_reward
+        self.min_risk_reward = min_risk_reward if min_risk_reward is not None else \
+            _cfg._raw.get('entry', {}).get('min_risk_reward', 1.1)
 
         # Track daily P&L
         self._daily_pnl: float = 0.0
@@ -312,7 +322,9 @@ class PositionRiskValidator:
         normal_volatility: float = 20.0
     ) -> RiskCheckResult:
         """Suggest position size adjustment based on volatility."""
-        vol_ratio = current_volatility / normal_volatility
+        # C5 FIX: Guard against division by zero
+        from src.utils.math_utils import safe_divide
+        vol_ratio = safe_divide(current_volatility, normal_volatility, default=1.0)
 
         if vol_ratio > 2.0:
             return RiskCheckResult(

@@ -180,16 +180,26 @@ def set_params(symbol: str, **kwargs):
 # DISCOVERY FUNCTIONS
 # =============================================================================
 
-def init_database():
-    """Initialize SQLite database for discovery tracking."""
+def init_database(force_recreate: bool = False):
+    """
+    Initialize SQLite database for discovery tracking.
+
+    H1-CLI FIX: Only drop tables if force_recreate=True or tables don't exist.
+    This preserves historical data across code changes.
+    """
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
-    # Drop old tables and recreate with correct schema
-    # This ensures we have the latest schema
-    cursor.execute('DROP TABLE IF EXISTS discovery_results')
-    cursor.execute('DROP TABLE IF EXISTS discovery_runs')
+    # Check if tables already exist with correct schema
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='discovery_runs'")
+    tables_exist = cursor.fetchone() is not None
+
+    if force_recreate or not tables_exist:
+        if tables_exist:
+            print("WARNING: Dropping existing discovery tables (force_recreate=True)")
+        cursor.execute('DROP TABLE IF EXISTS discovery_results')
+        cursor.execute('DROP TABLE IF EXISTS discovery_runs')
 
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS discovery_runs (
@@ -783,7 +793,18 @@ Examples:
         cmd_list(args)
     else:
         parser.print_help()
+        sys.exit(2)  # LOW FIX: exit code for no command
+
+    # LOW FIX: Return proper exit code for success
+    sys.exit(0)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nOperation cancelled")
+        sys.exit(130)  # Standard exit code for SIGINT
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)

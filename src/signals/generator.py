@@ -9,6 +9,7 @@ Features:
 - Entry/exit signal generation
 """
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -16,6 +17,8 @@ from threading import Lock
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 class SignalType(Enum):
@@ -213,8 +216,9 @@ class SignalGenerator:
         for callback in self._callbacks:
             try:
                 callback(signal)
-            except Exception:
-                pass
+            except Exception as e:
+                # H2-SIG FIX: Log callback errors instead of silent swallowing
+                logger.warning(f"Callback error for {signal.symbol}: {e}")
 
     def register_custom_indicator(
         self,
@@ -322,8 +326,9 @@ class SignalGenerator:
                     metadata={"name": name},
                 )
                 indicators.append(indicator)
-            except Exception:
-                pass
+            except Exception as e:
+                # H2-SIG FIX: Log indicator errors instead of silent swallowing
+                logger.debug(f"Custom indicator {name} error for {symbol}: {e}")
 
         if not indicators:
             return None

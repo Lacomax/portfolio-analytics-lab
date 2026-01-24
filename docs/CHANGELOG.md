@@ -5,6 +5,71 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.1] - 2026-01-24 - Daemon Stability Fixes
+
+### Fixed
+**Telegram Daemon Crash** - Bot stopped responding to commands:
+- `telegram_daemon.py`: Rate limit cleanup job was sync function wrapped in lambda
+- `python-telegram-bot` v20+ requires async handlers for scheduled jobs
+- Fix: Converted `_cleanup_rate_limit_cache()` to async with proper `ContextTypes.DEFAULT_TYPE` parameter
+- Fix: Removed lambda wrapper, passed method directly to `job_queue.run_repeating()`
+
+**Paper Trader V3 Crash** - "PositionConfig has no attribute 'get'" error:
+- `src/config.py`: Added missing fields to `PositionConfig` dataclass:
+  - `max_us_stocks: int = 2`
+  - `max_international: int = 7`
+  - `max_crypto_weekend: int = 2`
+- `paper_trader_v3.py`: Changed `_cfg.positions.get()` to `getattr()` for dataclass attribute access
+- Root cause: Fields existed in `config.yaml` but not in dataclass definition
+
+**Telegram Daemon Syntax Error** - Indentation issue in watchlist classification:
+- `telegram_daemon.py` line ~1026: Fixed extra indentation in if/elif block for market detection
+
+### Technical
+- All three daemons now stable: paper_trader_v3, telegram_daemon, paper_trader_ib_live
+- No functionality changes, pure bug fixes
+
+---
+
+## [3.14.0] - 2026-01-24 - Comprehensive Audit Implementation
+
+### Critical Fixes (6)
+- **C1**: PID mutex in daemon_watchdog.py prevents multiple instances
+- **C2**: Division guards for entry_price <= 0 in paper_trader_ib_live.py P&L calculations
+- **C3**: VIX fail-close pattern in paper_trader_ib_live.py with 5-min cache
+- **C4**: Handle all order states (Cancelled/Rejected/Partial) in _wait_for_fill
+- **C5**: safe_divide for volatility adjustment in position_validator.py
+- **C6**: Interactive confirmation before executing real trades in cli/trade.py
+
+### High Priority Fixes (19+)
+- Kelly formula bounds (cap b at 20:1 ratio) in paper_trader_v3.py
+- RSI near-zero handling (use epsilon instead of exact zero)
+- VIX/hist iloc guards (verify row count before access)
+- IB connection max retry limit (20 attempts instead of infinite)
+- Bracket order null ID warnings
+- Order creation retry logic using IBKR_ORDER_MAX_RETRIES
+- File locking for cmd_analyze watchlist access
+- Config defaults aligned with config.yaml (min_risk_reward, trailing stops, etc.)
+- Cooldown period from config (30 min instead of hardcoded 4 hours)
+- Division guards in cli/status.py
+- Logging for signal callback errors instead of silent swallowing
+
+### Medium Priority Fixes (30+)
+- Config.py defaults aligned: trailing_stop (2.0/1.5/3.0), min_efficiency_ratio (0.12)
+- Heartbeat timeout (360s), min_risk_reward (1.1)
+- File encoding='utf-8' in all daemon_watchdog.py open() calls
+- Correlation cache memory leak fix (cleanup expired entries when >100)
+- Documentation updated: test count 3,560→3,472, 6→4 portfolios
+- Stale docstring references to AGG/REDDIT updated
+- Position validator defaults from config (max_positions=10)
+
+### Technical
+- Test count: 3,472 passed, 24 skipped, 8 warnings
+- 17+ files modified
+- Based on 10-agent Opus 4.5 audit with 130 findings
+
+---
+
 ## [3.13.0] - 2026-01-23 - Exhaustive Audit & Reliability Fixes
 
 ### Fixed

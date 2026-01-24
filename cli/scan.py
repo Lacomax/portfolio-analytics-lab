@@ -706,6 +706,16 @@ Examples:
             as_json=args.json
         )
 
+    # LOW FIX: Return proper exit codes for scripting
+    sys.exit(0)
+
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nScan interrupted")
+        sys.exit(130)  # Standard exit code for SIGINT
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)

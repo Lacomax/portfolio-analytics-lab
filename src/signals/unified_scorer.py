@@ -257,33 +257,27 @@ class UnifiedSignalScorer:
 
         return df
 
-    def _get_cache_key(self, df: pd.DataFrame) -> int:
+    def _get_cache_key(self, df: pd.DataFrame, symbol: str = "") -> int:
         """
-        Generate cache key from DataFrame shape and last timestamp (M2).
+        Generate cache key from DataFrame shape, last timestamp, and symbol (M2).
 
-        WARNING: Cache key does not include symbol, which can cause collisions when
-        scanning multiple symbols with identical DataFrame shapes and timestamps.
-        This is acceptable because:
-        1. Different symbols rarely have identical last close prices
-        2. Cache is cleared when it exceeds 100 entries
-        3. The risk is only stale indicators (not incorrect trading), since generate_signal
-           uses the symbol parameter separately for output.
-
-        TODO: Consider passing symbol to calculate_indicators for fully unique cache keys.
+        Includes symbol in the cache key to prevent collisions when scanning
+        multiple symbols with identical DataFrame shapes and timestamps.
         """
         last_idx = str(df.index[-1]) if len(df) > 0 else ""
-        # Include first close price too to reduce collision probability
+        # Include first close price too for additional uniqueness
         first_close = df['close'].iloc[0] if len(df) > 0 else 0
         last_close = df['close'].iloc[-1] if len(df) > 0 else 0
-        return hash((len(df), last_idx, first_close, last_close))
+        return hash((symbol, len(df), last_idx, first_close, last_close))
 
-    def calculate_indicators(self, df: pd.DataFrame, use_cache: bool = True) -> pd.DataFrame:
+    def calculate_indicators(self, df: pd.DataFrame, use_cache: bool = True, symbol: str = "") -> pd.DataFrame:
         """
         Calculate all required technical indicators.
 
         Args:
             df: DataFrame with OHLCV data
             use_cache: Whether to use cached results if available (M2)
+            symbol: Symbol name for cache key uniqueness (prevents collisions)
 
         Returns:
             DataFrame with calculated indicators
@@ -296,9 +290,9 @@ class UnifiedSignalScorer:
         # _validate_dataframe returns a copy, so we don't need df.copy() here
         df = self._validate_dataframe(df)
 
-        # Check cache (M2)
+        # Check cache (M2) - now includes symbol for unique keys
         if use_cache:
-            cache_key = self._get_cache_key(df)
+            cache_key = self._get_cache_key(df, symbol)
             if cache_key in self._indicator_cache:
                 return self._indicator_cache[cache_key].copy()
 
@@ -778,8 +772,8 @@ class UnifiedSignalScorer:
                 timestamp=datetime.now()
             )
 
-        # Calculate all indicators
-        df = self.calculate_indicators(df)
+        # Calculate all indicators (pass symbol for unique cache key)
+        df = self.calculate_indicators(df, symbol=symbol)
         row = df.iloc[-1]
 
         # Determine major trend direction (using 50-period EMA slope)

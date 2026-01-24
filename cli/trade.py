@@ -93,8 +93,17 @@ def run_check(symbol: str, direction: str, shares: int = 100,
     }
 
     # Get current price if not provided
+    # H2-CLI FIX: Don't use $100 fallback - report error instead of silent incorrect sizing
     if entry <= 0:
-        entry = get_current_price(symbol) or 100.0
+        entry = get_current_price(symbol)
+        if not entry:
+            results['blockers'].append(f"Could not fetch price for {symbol}")
+            results['can_trade'] = False
+            results['recommendation'] = 'DO NOT TRADE'
+            if as_json:
+                return results
+            print(f"ERROR: Could not get current price for {symbol}")
+            return results
 
     # Default stop/target
     if direction.lower() in ['long', 'buy']:
@@ -259,6 +268,31 @@ def run_enter(symbol: str, direction: str, shares: int = 0,
     }
 
     if not dry_run:
+        # C6 FIX: Require confirmation before executing real trades
+        # Calculate risk for display
+        if direction.lower() in ['long', 'buy']:
+            risk_per_share = entry - stop
+        else:
+            risk_per_share = stop - entry
+        total_risk = risk_per_share * shares if risk_per_share > 0 else 0
+
+        if not as_json:
+            print("\n" + "=" * 50)
+            print("⚠️  TRADE CONFIRMATION REQUIRED")
+            print("=" * 50)
+            print(f"  Symbol: {symbol}")
+            print(f"  Direction: {direction.upper()}")
+            print(f"  Shares: {shares}")
+            print(f"  Entry: ${entry:.2f}")
+            print(f"  Stop: ${stop:.2f}")
+            print(f"  Risk: ${total_risk:.2f}")
+            print("=" * 50)
+            confirm = input("Execute this trade? (yes/no): ").strip().lower()
+            if confirm not in ['yes', 'y']:
+                print("Trade cancelled.")
+                result['cancelled'] = True
+                return result
+
         try:
             portfolio = get_portfolio()
             if portfolio:
@@ -597,14 +631,14 @@ Examples:
     if args.mode == 'check':
         if not args.symbol or not args.direction:
             print("Usage: python cli/trade.py check SYMBOL DIRECTION")
-            return
+            sys.exit(2)  # LOW FIX: proper exit code for usage error
         run_check(args.symbol.upper(), args.direction, args.shares or 100,
                   args.entry, args.stop, args.target, args.capital, args.json)
 
     elif args.mode == 'enter':
         if not args.symbol or not args.direction:
             print("Usage: python cli/trade.py enter SYMBOL DIRECTION [SHARES]")
-            return
+            sys.exit(2)  # LOW FIX: proper exit code for usage error
         run_enter(args.symbol.upper(), args.direction, args.shares,
                   args.entry, args.stop, args.target, args.capital, args.dry_run, args.json)
 
@@ -615,12 +649,22 @@ Examples:
     elif args.mode == 'plan':
         if not args.symbol:
             print("Usage: python cli/trade.py plan SYMBOL")
-            return
+            sys.exit(2)  # LOW FIX: proper exit code for usage error
         run_plan(args.symbol.upper(), args.risk, args.capital, args.execute, args.json)
 
     else:  # positions
         run_exit(as_json=args.json)
 
+    # LOW FIX: Return proper exit code for success
+    sys.exit(0)
+
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nOperation cancelled")
+        sys.exit(130)  # Standard exit code for SIGINT
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)

@@ -118,7 +118,7 @@ Based on performance analysis:
 ### Main Executables
 | File | Purpose |
 |------|---------|
-| `paper_trader_v3.py` | V3: 6-portfolio paper trader |
+| `paper_trader_v3.py` | V3: 4-portfolio paper trader |
 | `paper_trader_ib_live.py` | Independent IB trader (bracket orders) |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
@@ -127,7 +127,9 @@ Based on performance analysis:
 | File | Purpose |
 |------|---------|
 | `config.yaml` | **Single source of truth** - all constants |
-| `src/config.py` | Config loader |
+| `src/config.py` | Config loader + dataclass definitions |
+
+**⚠️ IMPORTANT**: When adding fields to `config.yaml`, also update the corresponding dataclass in `src/config.py`. The dataclasses (`PositionConfig`, `RiskConfig`, etc.) must have matching fields or the bot will crash with `AttributeError`.
 
 ### Data Files
 | File | Purpose |
@@ -246,6 +248,30 @@ grep '"type":"EXIT"' data/v3_decisions.jsonl
 
 # Count by type
 cat data/v3_decisions.jsonl | grep -o '"type":"[^"]*"' | sort | uniq -c
+```
+
+### Telegram not responding?
+```bash
+# Check if process exists
+python daemon_watchdog.py --status
+
+# Check logs for errors
+tail -50 logs/telegram_daemon.log
+
+# Common errors:
+# - "NoneType can't be used in 'await'" → Scheduled job not async
+# - "KILL SWITCH ACTIVE" → Delete STOP_TRADING file or /resume
+```
+
+### Signals stale (old scan time)?
+```bash
+# Check V3 logs for errors
+tail -50 logs/paper_trader_v3.log
+
+# Common causes:
+# - "KILL SWITCH ACTIVE" → /resume or delete STOP_TRADING
+# - "AttributeError" → Check src/config.py dataclass matches config.yaml
+# - "CRITICAL: consecutive cycle errors" → Bot halted, needs restart
 ```
 
 ---
@@ -372,6 +398,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-01-24**: Daemon stability fixes (telegram async job, config dataclass sync, V3 AttributeError)
 **2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits, timezone fixes
 **2026-01-20**: 10-agent exhaustive audit, 162 tests created, 61+ issues fixed, config migration
 **2026-01-19**: Reddit research, alpha decay detection, IBKR retry logic, REDDIT portfolio
@@ -390,7 +417,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,560 tests, maintain 100% pass rate
+3. **Test coverage** - 3,472 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 
@@ -405,3 +432,10 @@ python daemon_watchdog.py --restart-all
 - **Restart after changes** - `daemon_watchdog.py --restart-all`
 - **Monitor heartbeat** - Check `data/heartbeat_v3.json` regularly
 - **Use kill switch** - `/pause` if unexpected behavior
+
+### Documentation
+When fixing bugs or adding features:
+1. **CHANGELOG.md** - Add entry with semantic version (patch for bugfixes, minor for features)
+2. **Diagnostics** - If bug can recur, add troubleshooting steps to Quick Diagnostics section
+3. **Warnings** - Document lessons learned as warnings (e.g., "sync dataclass with config.yaml")
+4. **Config sync** - When adding to `config.yaml`, update corresponding dataclass in `src/config.py`

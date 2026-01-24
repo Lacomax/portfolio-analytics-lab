@@ -191,11 +191,28 @@ def _load_alert_state() -> Dict:
 
 
 def _save_alert_state(state: Dict):
-    """Save alert state to file using atomic write (D1)."""
+    """Save alert state to file using atomic write (D1).
+
+    LOW FIX: Also cleans up entries older than 30 days to prevent memory leak.
+    """
     try:
         ALERT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+        # LOW FIX: Cleanup old entries (older than 30 days)
+        today = datetime.now().date()
+        cleaned_state = {}
+        for key, date_str in state.items():
+            try:
+                if isinstance(date_str, str):
+                    entry_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                    if (today - entry_date).days <= 30:
+                        cleaned_state[key] = date_str
+            except (ValueError, TypeError):
+                # Keep entries we can't parse (shouldn't happen)
+                cleaned_state[key] = date_str
+
         # D1 FIX: Use atomic write to prevent corruption
-        atomic_write_json(ALERT_STATE_FILE, state)
+        atomic_write_json(ALERT_STATE_FILE, cleaned_state)
     except Exception as e:
         logger.warning(f"Could not save alert state: {e}")
 
@@ -544,8 +561,11 @@ class TradingTelegramBot:
     # F1: Rate Limit Cache Cleanup
     # =========================================================================
 
-    def _cleanup_rate_limit_cache(self) -> None:
-        """Remove old entries from rate limit cache to prevent memory leak."""
+    async def _cleanup_rate_limit_cache(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Remove old entries from rate limit cache to prevent memory leak.
+
+        Scheduled job handler - must be async with context parameter.
+        """
         now = datetime.now()
         cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
         # Create list of keys to remove (can't modify dict while iterating)
@@ -796,7 +816,7 @@ class TradingTelegramBot:
 
         # F1: Rate limit cache cleanup (hourly to prevent memory leak)
         job_queue.run_repeating(
-            lambda ctx: self._cleanup_rate_limit_cache(),
+            self._cleanup_rate_limit_cache,
             interval=3600,  # Every hour
             first=3600,
             name='rate_limit_cleanup'
@@ -1016,25 +1036,25 @@ Kill switch - para trading"""
             watchlist_interval = None
             watchlist_market = None
             try:
-                import json
+                # H1-TG FIX: Use safe_read_json with file locking
+                from src.utils.file_io import safe_read_json
                 watchlist_path = Path(__file__).parent / 'data' / 'validated_watchlist.json'
-                with open(watchlist_path) as f:
-                    wl = json.load(f)
-                    if symbol in wl.get('validated', []):
-                        watchlist_interval = '5m'
-                        watchlist_market = 'US'
-                    elif symbol in wl.get('validated_4h', []):
-                        watchlist_interval = '4h'
-                        watchlist_market = 'CRYPTO'
-                    elif symbol in wl.get('validated_europe_4h', []):
-                        watchlist_interval = '4h'
-                        watchlist_market = 'EUROPA'
-                    elif symbol in wl.get('validated_asia_1h', []):
-                        watchlist_interval = '1h'
-                        watchlist_market = 'ASIA'
-                    elif symbol in wl.get('validated_emerging_1h', []):
-                        watchlist_interval = '1h'
-                        watchlist_market = 'EMERGENTE'
+                wl = safe_read_json(watchlist_path, default={})
+                if symbol in wl.get('validated', []):
+                    watchlist_interval = '5m'
+                    watchlist_market = 'US'
+                elif symbol in wl.get('validated_4h', []):
+                    watchlist_interval = '4h'
+                    watchlist_market = 'CRYPTO'
+                elif symbol in wl.get('validated_europe_4h', []):
+                    watchlist_interval = '4h'
+                    watchlist_market = 'EUROPA'
+                elif symbol in wl.get('validated_asia_1h', []):
+                    watchlist_interval = '1h'
+                    watchlist_market = 'ASIA'
+                elif symbol in wl.get('validated_emerging_1h', []):
+                    watchlist_interval = '1h'
+                    watchlist_market = 'EMERGENTE'
             except Exception:
                 pass  # Fall back to suffix detection
 

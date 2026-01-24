@@ -7,7 +7,7 @@ Python paper trading bot with **4-portfolio comparison system**.
 
 **Note:** AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis.
 
-**Version:** 3.10.0
+**Version:** 3.14.0
 **Python:** 3.8+
 **License:** MIT
 **Tests:** 3,472 (100% pass rate)
@@ -352,13 +352,13 @@ pytest tests/test_paper_trader_v3.py -v
 pytest tests/ --cov=src --cov-report=html
 ```
 
-**Current:** 3,560+ tests, 100% passing
+**Current:** 3,472+ tests, 100% passing
 
 ---
 
 ## Version History
 
-**Current:** v3.10.0 (2026-01-23)
+**Current:** v3.13.0 (2026-01-24)
 
 ### Recent Changes
 - **2026-01-23**: Audit fixes - atomic writes, safe_divide, bare except cleanup

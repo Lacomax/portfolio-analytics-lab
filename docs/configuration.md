@@ -296,9 +296,12 @@ carver:
 
 ### REDDIT Portfolio (r/Daytrading)
 
+> **⚠️ ARCHIVED (2026-01-22)**: REDDIT portfolio was eliminated based on performance analysis.
+> This configuration section is kept for historical reference only.
+
 ```yaml
 reddit:
-  enabled: true
+  enabled: false              # ARCHIVED - portfolio eliminated
   min_score: 30               # Lower threshold (pre-validated)
   min_rr_ratio: 1.5           # Risk:Reward minimum
 

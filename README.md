@@ -1,23 +1,22 @@
 # Trading Bot v3.9.0
 
-Paper trading bot with **6-portfolio HEXA comparison system** and IBKR + Yahoo hybrid data.
+Paper trading bot with **4-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3560](https://img.shields.io/badge/tests-3560%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
+[![Tests: 3472](https://img.shields.io/badge/tests-3472%20passing-brightgreen.svg)](docs/TESTING_GUIDE.md)
 
 ---
 
 ## Features
 
-- **V3 HEXA Portfolio System** - 6 portfolios with different strategies (AGG/CON/HYBRID/SMART/CARVER/REDDIT)
-- **REDDIT Portfolio** - r/Daytrading techniques (ORB + SMA10+MACD + Market Structure)
+- **V3 Portfolio System** - 4 portfolios (CON/HYBRID/SMART/CARVER) after 2026-01-22 reduction
 - **HybridFetcher** - IBKR real-time primary + Yahoo fallback with exponential backoff
 - **Alpha Decay Monitor** - Detect strategy degradation (30d vs 6m comparison)
 - **Telegram Bot** - 12 commands for mobile monitoring (/status, /positions, /alpha, etc.)
 - **Risk Management** - Correlation filter, signal-aware trailing, circuit breakers, regime detection
 - **58 Validated Symbols** - US, European, Asian stocks + Crypto
-- **3,560 Tests** - 100% pass rate, comprehensive coverage
+- **3,472 Tests** - 100% pass rate, comprehensive coverage
 
 ---
 

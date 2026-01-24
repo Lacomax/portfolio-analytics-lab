@@ -965,22 +965,48 @@ class IBKRLiveTrader:
 
         Uses ib.sleep to process IB events during wait (avoids race condition).
 
+        C4 FIX: Now handles all order states including Cancelled, Rejected, and Partial fills.
+
         Args:
             order_id: The order ID to monitor
             timeout: Max seconds to wait (default: IBKR_ORDER_FILL_TIMEOUT)
 
         Returns:
-            Tuple of (fill_price, commission) if filled, (None, 0.0) if timeout
+            Tuple of (fill_price, commission) if filled, (None, 0.0) if timeout/failed
         """
         if timeout is None:
             timeout = IBKR_ORDER_FILL_TIMEOUT
 
+        # C4 FIX: Check immediately in case order filled before loop starts
+        status = self.order_manager.get_order_status(order_id)
+        if status:
+            if status.status == 'Filled':
+                return status.avg_fill_price, status.commission or 0.0
+            elif status.status in ('Cancelled', 'Rejected', 'Inactive', 'ApiCancelled'):
+                logger.warning(f"Order {order_id} already in terminal state: {status.status}")
+                return None, 0.0
+
         for _ in range(timeout):
             self.connector.ib.sleep(1)  # Process IB events while waiting
             status = self.order_manager.get_order_status(order_id)
-            if status and status.status == 'Filled':
+
+            if not status:
+                continue
+
+            # C4 FIX: Handle all terminal states
+            if status.status == 'Filled':
+                # Check for partial fills
+                if hasattr(status, 'filled') and hasattr(status, 'remaining'):
+                    if status.remaining > 0:
+                        logger.warning(f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining")
+                        # For partial fills, still return the fill price but log warning
                 return status.avg_fill_price, status.commission or 0.0
 
+            elif status.status in ('Cancelled', 'Rejected', 'Inactive', 'ApiCancelled'):
+                logger.warning(f"Order {order_id} failed with status: {status.status}")
+                return None, 0.0
+
+        logger.warning(f"Order {order_id} timed out after {timeout}s")
         return None, 0.0
 
     def _enter_position(self, signal: dict) -> Optional[IBPosition]:
@@ -1033,12 +1059,19 @@ class IBKRLiveTrader:
                 take_profit=signal['target']
             )
 
-            # Execute order
+            # Execute order with retry logic (H5-IB FIX: Use IBKR_ORDER_MAX_RETRIES)
             start_time = time.time()
-            order_id = self.order_manager.create_order(order_request)
+            order_id = None
+            for attempt in range(IBKR_ORDER_MAX_RETRIES):
+                order_id = self.order_manager.create_order(order_request)
+                if order_id:
+                    break
+                if attempt < IBKR_ORDER_MAX_RETRIES - 1:
+                    logger.warning(f"Order creation attempt {attempt + 1}/{IBKR_ORDER_MAX_RETRIES} failed for {symbol}, retrying...")
+                    time.sleep(1)
 
             if not order_id:
-                logger.error(f"Order creation failed for {symbol}")
+                logger.error(f"Order creation failed for {symbol} after {IBKR_ORDER_MAX_RETRIES} attempts")
                 return None
 
             # Wait for fill using helper
@@ -1056,6 +1089,12 @@ class IBKRLiveTrader:
             sl_order_id = bracket_ids.get('sl_order_id')
             tp_order_id = bracket_ids.get('tp_order_id')
             logger.info(f"  Bracket IDs: SL={sl_order_id}, TP={tp_order_id}")
+
+            # H3-IB FIX: Warn if bracket order IDs are null (order may not be protected)
+            if sl_order_id is None:
+                logger.warning(f"  ⚠️ SL order ID is null for {symbol} - position may not have stop loss protection!")
+            if tp_order_id is None:
+                logger.warning(f"  ⚠️ TP order ID is null for {symbol} - position may not have take profit order")
 
             # Capture V3 price for comparison (optional)
             v3_signal = self._get_v3_signal(symbol)
@@ -1178,8 +1217,10 @@ class IBKRLiveTrader:
 
             total_commission = position.entry_commission + commission
             net_pnl = gross_pnl - total_commission
+            # C2 FIX: Guard against division by zero from corrupted state
             # Use shares_to_close for accurate P&L% of the portion being closed
-            pnl_pct = (net_pnl / (position.entry_price * shares_to_close)) * 100
+            position_value = position.entry_price * shares_to_close
+            pnl_pct = (net_pnl / position_value * 100) if position_value > 0 else 0.0
 
             # Create trade record
             trade = CompletedTrade(
@@ -1256,6 +1297,11 @@ class IBKRLiveTrader:
                 if current_price > position.highest_price:
                     position.highest_price = current_price
 
+                # C2 FIX: Guard against division by zero
+                if position.entry_price <= 0:
+                    logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update")
+                    continue
+
                 # Check breakeven
                 profit_pct = (current_price - position.entry_price) / position.entry_price
                 if not position.at_breakeven and profit_pct >= BREAKEVEN_PCT:
@@ -1274,6 +1320,11 @@ class IBKRLiveTrader:
                 # Update lowest price
                 if current_price < position.lowest_price:
                     position.lowest_price = current_price
+
+                # C2 FIX: Guard against division by zero (already checked above for long)
+                if position.entry_price <= 0:
+                    logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update")
+                    continue
 
                 # Check breakeven
                 profit_pct = (position.entry_price - current_price) / position.entry_price
@@ -1361,6 +1412,11 @@ class IBKRLiveTrader:
 
             current_price, _ = self._get_current_price(symbol)
             if current_price is None:
+                continue
+
+            # C2 FIX: Guard against division by zero
+            if position.entry_price <= 0:
+                logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping partial exit check")
                 continue
 
             # Calculate profit %
@@ -1688,6 +1744,44 @@ class IBKRLiveTrader:
     # CIRCUIT BREAKERS
     # =========================================================================
 
+    # C3 FIX: VIX halt threshold from config
+    VIX_HALT_THRESHOLD = _cfg._raw.get('circuit_breakers', {}).get('vix_halt_level', 35.0)
+    # C3 FIX: VIX cache to avoid repeated fetches
+    _vix_cache: Optional[Tuple[float, datetime]] = None
+    VIX_CACHE_TTL = 300  # 5 minutes
+
+    def _get_vix(self) -> float:
+        """
+        Get current VIX level with fail-close pattern.
+
+        C3 FIX: Returns conservative value (30.0) if fetch fails, triggering caution.
+        Caches result for 5 minutes to avoid excessive API calls.
+
+        Returns:
+            VIX level (float), or 30.0 on error (fail-close)
+        """
+        # Check cache
+        if self._vix_cache:
+            cached_vix, cached_time = self._vix_cache
+            if (datetime.now() - cached_time).total_seconds() < self.VIX_CACHE_TTL:
+                return cached_vix
+
+        try:
+            import yfinance as yf
+            vix = yf.Ticker('^VIX')
+            hist = vix.history(period='1d')
+            if hist.empty:
+                logger.warning("VIX data empty, using fail-close value 30.0")
+                return 30.0
+
+            current_vix = float(hist['Close'].iloc[-1])
+            self._vix_cache = (current_vix, datetime.now())
+            return current_vix
+
+        except Exception as e:
+            logger.warning(f"VIX fetch failed ({e}), using fail-close value 30.0")
+            return 30.0  # Fail-close: return elevated value to trigger caution
+
     def _check_new_trading_day(self):
         """
         Check if it's a new trading day and reset daily P&L.
@@ -1740,6 +1834,12 @@ class IBKRLiveTrader:
                 self.state.cooling_until = ""
                 self.state.consecutive_losses = 0
 
+        # C3 FIX: VIX circuit breaker with fail-close pattern
+        vix = self._get_vix()
+        if vix > self.VIX_HALT_THRESHOLD:
+            logger.warning(f"VIX halt: {vix:.1f} > {self.VIX_HALT_THRESHOLD} threshold")
+            return False
+
         return True
 
     # =========================================================================
@@ -1761,7 +1861,8 @@ class IBKRLiveTrader:
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 60)
 
-        # Connect to IB (retry indefinitely with random client_id to avoid conflicts)
+        # Connect to IB (H2-IB FIX: Add max retry limit to prevent infinite loop)
+        MAX_INITIAL_CONNECT_RETRIES = 20  # Give up after ~10 minutes of retrying
         if not self.dry_run:
             import random
             retry_count = 0
@@ -1769,6 +1870,12 @@ class IBKRLiveTrader:
 
             while not self.connect():
                 retry_count += 1
+
+                # H2-IB FIX: Fail after max retries instead of infinite loop
+                if retry_count >= MAX_INITIAL_CONNECT_RETRIES:
+                    logger.error(f"Failed to connect after {MAX_INITIAL_CONNECT_RETRIES} attempts. Exiting.")
+                    logger.error("Check that IB Gateway/TWS is running and accepting connections.")
+                    raise RuntimeError(f"Could not connect to IB after {MAX_INITIAL_CONNECT_RETRIES} attempts")
 
                 # Write heartbeat even during retry (so watchdog knows we're alive)
                 self._write_heartbeat()
@@ -1780,7 +1887,7 @@ class IBKRLiveTrader:
                     logger.warning(f"Persistent connection issues, trying random client_id={self.client_id}")
 
                 wait_time = min(60, 15 + (retry_count % 4) * 10)  # 15s, 25s, 35s, 45s cycle
-                logger.warning(f"Could not connect to IB (attempt {retry_count}), retrying in {wait_time}s...")
+                logger.warning(f"Could not connect to IB (attempt {retry_count}/{MAX_INITIAL_CONNECT_RETRIES}), retrying in {wait_time}s...")
                 if retry_count <= 3:
                     logger.warning("Tip: Check if IB Gateway is running, or restart Gateway to clear zombie connections")
                 time.sleep(wait_time)

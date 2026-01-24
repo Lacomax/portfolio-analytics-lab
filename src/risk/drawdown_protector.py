@@ -314,7 +314,7 @@ class ConsecutiveLossProtector:
     def __init__(
         self,
         max_consecutive_losses: int = 3,
-        cooldown_period: timedelta = timedelta(hours=4),
+        cooldown_period: timedelta = None,  # H3-RSK FIX: Default from config
         size_reduction_per_loss: float = 0.25
     ):
         """
@@ -322,9 +322,15 @@ class ConsecutiveLossProtector:
 
         Args:
             max_consecutive_losses: Number of losses before pause
-            cooldown_period: How long to pause after hitting limit
+            cooldown_period: How long to pause after hitting limit (default: from config, 30 min)
             size_reduction_per_loss: Reduce size by this much per consecutive loss
         """
+        # H3-RSK FIX: Use config value for cooldown (30 min default) instead of hardcoded 4 hours
+        if cooldown_period is None:
+            from src.config import get_config
+            _cfg = get_config()
+            cooldown_minutes = _cfg._raw.get('cooldown', {}).get('pause_minutes', 30)
+            cooldown_period = timedelta(minutes=cooldown_minutes)
         self.max_consecutive_losses = max_consecutive_losses
         self.cooldown_period = cooldown_period
         self.size_reduction_per_loss = size_reduction_per_loss

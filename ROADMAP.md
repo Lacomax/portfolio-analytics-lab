@@ -5,7 +5,7 @@
 
 ## 🚀 In Progress
 
-- [ ] Monitor REDDIT portfolio performance (1-3 months)
+- [x] ~~Monitor REDDIT portfolio performance~~ (ARCHIVED 2026-01-22: Eliminated due to poor performance)
 - [ ] Weekly /alpha checks for degradation
 - [ ] Symbol validation automation
 
@@ -130,7 +130,7 @@
   - test_alpha_decay.py (60 tests)
   - test_multi_timeframe.py (49 tests)
   - test_reddit_strategy.py (53 tests)
-  - All passing (3,560 total tests)
+  - All passing (3,472 total tests)
 
 - [x] **Config Migration**
   - 18 hardcoded values → config.yaml
@@ -163,7 +163,7 @@
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 4 | 4 | ✅ |
-| **Tests Passing** | 100% | 100% (3,560/3,560) | ✅ |
+| **Tests Passing** | 100% | 100% (3,472/3,472) | ✅ |
 | **Known Bugs** | 0 | 0 | ✅ |
 | **Code Coverage** | 95%+ | 100% new modules | ✅ |
 | **Config-Driven** | 95%+ | 98% | ✅ |
@@ -244,14 +244,14 @@
 
 ### Development Philosophy
 - **Simple > Complex** - Historical REDDIT portfolio validation
-- **Test Everything** - 3,560 tests prevent production bugs
+- **Test Everything** - 3,472 tests prevent production bugs
 - **Monitor Continuously** - /alpha catches degradation early
 - **Research-Driven** - Community wisdom (Reddit) informs decisions
 - **Audit Regularly** - 2 exhaustive audits caught all issues
 
 ### Decision Making
 - **Data-driven**: Use /alpha, /analytics for decisions
-- **A/B testing**: 6 portfolios provide scientific comparison
+- **A/B testing**: 4 portfolios provide scientific comparison
 - **Backtest validation**: Never deploy untested strategies
 - **Risk-first**: Circuit breakers before alpha chasing
 

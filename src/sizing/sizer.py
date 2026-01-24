@@ -226,8 +226,18 @@ class PositionSizer:
         risk_amount = self.portfolio_value * risk_pct
         risk_per_share = abs(price - stop_loss)
 
+        # H1-RSK FIX: Handle double-zero scenario (both price==0 and risk_per_share==0)
         if risk_per_share == 0:
-            risk_per_share = price * 0.02  # Default 2% if no stop
+            if price > 0:
+                risk_per_share = price * 0.02  # Default 2% if no stop
+            else:
+                # Cannot size with zero price - return minimal position
+                return PositionSize(
+                    symbol=symbol, shares=0, value=0, weight=0,
+                    method=SizingMethod.FIXED_FRACTIONAL, price=price,
+                    stop_loss=stop_loss, risk_amount=0, risk_percent=risk_pct,
+                    rationale="Invalid: zero price"
+                )
 
         shares = risk_amount / risk_per_share
         shares = self._apply_constraints(shares, price)

@@ -359,6 +359,11 @@ signal_caching:
 # =============================================================================
 constants:
   trading_days_per_year: 252      # Standard trading days for annualization
+  min_shares: 0.01                # Minimum shares for partial exits (LOW FIX: was hardcoded)
+  tick_size_default: 0.01         # Default tick size (US stocks/crypto)
+  tick_size_european: 0.001       # Tick size for European stocks (fractional pennies)
+  batch_timeout_seconds: 180      # Timeout for batch operations (scanning, etc.)
+  health_check_interval_seconds: 300  # Interval between health checks (5 min)
 
 # =============================================================================
 # COMMISSION STRUCTURE

@@ -156,6 +156,11 @@ Example: CARVER calculates 10 shares, but regime is "Bull Late":
 
 ## REDDIT Portfolio (r/Daytrading Experimental)
 
+> **⚠️ ARCHIVED (2026-01-22)**: REDDIT portfolio was eliminated based on performance analysis (-$130.68, 40% WR).
+> Code preserved in `src/strategies/reddit_strategy.py` for reference.
+> Historical data archived in `data/archive/agg_reddit_backup_*.json`.
+> This documentation is kept for historical reference only.
+
 Based on research of 50+ posts from r/Daytrading with 4,400+ combined upvotes.
 
 ### Why Separate From UnifiedScorer?

@@ -97,6 +97,63 @@ HEARTBEAT_FILES = {
 # Kill switch file
 KILL_SWITCH_FILE = Path(__file__).parent / 'STOP_TRADING'
 
+# C1 FIX: PID file for singleton instance (prevents multiple watchdogs)
+PID_FILE = Path(__file__).parent / 'data' / 'watchdog.pid'
+
+
+def _acquire_singleton_lock() -> bool:
+    """
+    Acquire singleton lock using PID file.
+
+    Returns True if lock acquired (we're the only instance).
+    Returns False if another instance is running.
+    """
+    pid_dir = PID_FILE.parent
+    pid_dir.mkdir(exist_ok=True)
+
+    if PID_FILE.exists():
+        try:
+            with open(PID_FILE, 'r', encoding='utf-8') as f:
+                old_pid = int(f.read().strip())
+
+            # Check if that process is still running
+            import psutil
+            if psutil.pid_exists(old_pid):
+                # Check if it's actually our watchdog (not a recycled PID)
+                try:
+                    proc = psutil.Process(old_pid)
+                    cmdline = ' '.join(proc.cmdline()).lower()
+                    if 'daemon_watchdog' in cmdline or 'watchdog' in cmdline:
+                        logger.error(f"Another watchdog instance is running (PID {old_pid})")
+                        return False
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass  # Process died or we can't access it, stale PID file
+
+            # Stale PID file, remove it
+            logger.info(f"Removing stale PID file (old PID {old_pid} not running)")
+        except (ValueError, FileNotFoundError, PermissionError) as e:
+            logger.warning(f"Could not read PID file: {e}")
+
+    # Write our PID
+    try:
+        with open(PID_FILE, 'w', encoding='utf-8') as f:
+            f.write(str(os.getpid()))
+        logger.debug(f"Acquired singleton lock (PID {os.getpid()})")
+        return True
+    except Exception as e:
+        logger.error(f"Could not write PID file: {e}")
+        return False
+
+
+def _release_singleton_lock():
+    """Release the singleton lock by removing PID file."""
+    try:
+        if PID_FILE.exists():
+            PID_FILE.unlink()
+            logger.debug("Released singleton lock")
+    except Exception as e:
+        logger.warning(f"Could not remove PID file: {e}")
+
 
 class DaemonWatchdog:
     """Monitors and restarts trading daemons."""
@@ -567,7 +624,7 @@ class DaemonWatchdog:
             return None
 
         try:
-            with open(heartbeat_file) as f:
+            with open(heartbeat_file, encoding='utf-8') as f:  # M-IO FIX
                 data = json.load(f)
 
             last_beat = datetime.fromisoformat(data['timestamp'])
@@ -667,7 +724,7 @@ class DaemonWatchdog:
                 continue
 
             try:
-                with open(heartbeat_file) as f:
+                with open(heartbeat_file, encoding='utf-8') as f:  # M-IO FIX
                     data = json.load(f)
 
                 timestamp_str = data.get('timestamp')
@@ -827,7 +884,7 @@ def check_existing_processes() -> Dict[str, bool]:
         heartbeat_file = HEARTBEAT_FILES.get(name)
         if heartbeat_file and heartbeat_file.exists():
             try:
-                with open(heartbeat_file) as f:
+                with open(heartbeat_file, encoding='utf-8') as f:  # M-IO FIX
                     data = json.load(f)
                 last_beat = datetime.fromisoformat(data['timestamp'])
                 # Handle timezone-aware datetimes
@@ -934,7 +991,7 @@ def main():
         for name, hb_file in HEARTBEAT_FILES.items():
             if hb_file.exists():
                 try:
-                    with open(hb_file) as f:
+                    with open(hb_file, encoding='utf-8') as f:  # M-IO FIX
                         data = json.load(f)
                     ts_str = data.get('timestamp', '')
                     if ts_str:
@@ -973,7 +1030,7 @@ def main():
             path = data_dir / state_file
             if path.exists():
                 try:
-                    with open(path) as f:
+                    with open(path, encoding='utf-8') as f:  # M-IO FIX
                         json.load(f)
                     print(f"  {state_file}: Valid JSON")
                 except json.JSONDecodeError as e:
@@ -1123,8 +1180,17 @@ def main():
         return
 
     # Run watchdog monitoring loop (default behavior)
-    watchdog = DaemonWatchdog()
-    watchdog.run()
+    # C1 FIX: Acquire singleton lock to prevent multiple instances
+    if not _acquire_singleton_lock():
+        print("ERROR: Another watchdog instance is already running.")
+        print("Use --status to check, or --kill-zombies to clean up stuck processes.")
+        sys.exit(1)
+
+    try:
+        watchdog = DaemonWatchdog()
+        watchdog.run()
+    finally:
+        _release_singleton_lock()
 
 
 if __name__ == "__main__":

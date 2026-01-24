@@ -24,6 +24,9 @@ class PositionConfig:
     max_stocks: int
     max_crypto: int
     max_position_pct: float
+    max_us_stocks: int = 2
+    max_international: int = 7
+    max_crypto_weekend: int = 2
 
 
 @dataclass
@@ -297,7 +300,7 @@ class LoggingConfig:
 class DaemonConfig:
     """Daemon watchdog and paper trader settings."""
     check_interval_seconds: int = 30
-    heartbeat_timeout_seconds: int = 120
+    heartbeat_timeout_seconds: int = 360  # M-CFG FIX: Align with config.yaml (was 120)
     restart_delay_seconds: int = 5
     # Paper trader daemon settings
     cleanup_interval_seconds: int = 3600   # Periodic cleanup interval (1 hour)
@@ -476,10 +479,11 @@ class Config:
         ts = e.get("trailing_stop", {})
         return ExitConfig(
             breakeven_pct=e.get("breakeven_pct", 0.75),
+            # M-CFG FIX: Align defaults with config.yaml
             trailing_stop=TrailingStopConfig(
-                stock=ts.get("stock", 1.5),
-                crypto=ts.get("crypto", 2.0),
-                leveraged=ts.get("leveraged", 2.5)
+                stock=ts.get("stock", 2.0),      # Was 1.5
+                crypto=ts.get("crypto", 1.5),    # Was 2.0 (crypto needs tighter stops)
+                leveraged=ts.get("leveraged", 3.0)  # Was 2.5
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
             breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0)
@@ -564,17 +568,19 @@ class Config:
 
     @property
     def min_risk_reward(self) -> float:
-        """Minimum Risk:Reward ratio for trade entry (Carver: >= 1.5 for momentum)."""
-        return self._raw.get("entry", {}).get("min_risk_reward", 1.5)
+        """Minimum Risk:Reward ratio for trade entry (>= 1.1)."""
+        # M-CFG FIX: Align default with config.yaml (was 1.5)
+        return self._raw.get("entry", {}).get("min_risk_reward", 1.1)
 
     @property
     def min_efficiency_ratio(self) -> float:
         """Minimum Efficiency Ratio for trade entry (Perry Kaufman).
 
-        ER < 0.15 = choppy market, skip entry
+        ER < 0.12 = choppy market, skip entry
         ER > 0.30 = strong trend, full size
         """
-        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.15)
+        # M-CFG FIX: Align default with config.yaml (was 0.15)
+        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.12)
 
     def get_sector_proxy(self, symbol: str) -> str:
         """Get the sector regime proxy for a symbol.
@@ -754,7 +760,7 @@ class Config:
         d = self._raw.get("daemon", {})
         return DaemonConfig(
             check_interval_seconds=d.get("check_interval_seconds", 30),
-            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 120),
+            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 360),  # M-CFG FIX
             restart_delay_seconds=d.get("restart_delay_seconds", 5),
             cleanup_interval_seconds=d.get("cleanup_interval_seconds", 3600),
             cleanup_threshold_hours=d.get("cleanup_threshold_hours", 24),
