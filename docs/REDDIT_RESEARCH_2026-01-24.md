@@ -27,6 +27,7 @@
 17. [Python Best Practices for Trading Bots](#17-python-best-practices-for-trading-bots)
 18. [IBKR API Deep Dive & Live Transition Guide](#18-ibkr-api-deep-dive--live-transition-guide)
 19. [Alternative Data Sources & API Integration](#19-alternative-data-sources--api-integration)
+20. [Trading Psychology & Emotional Control](#20-trading-psychology--emotional-control)
 
 ---
 
@@ -635,20 +636,112 @@ sentiment:
 
 ---
 
-## Appendix: Quote Rotation for Telegram
+## 20. Trading Psychology & Emotional Control
+
+### The Big Three Emotions to Master
+
+| Emotion | Trigger | Consequence | Bot Advantage |
+|---------|---------|-------------|---------------|
+| **Fear** | After losses | Panic selling, early exits | ✅ No emotion |
+| **Greed** | After wins | Hold too long, overleverage | ✅ Rules-based exits |
+| **FOMO** | Missing moves | Impulsive entries, chasing | ✅ Pre-defined criteria |
+
+### 8 Proven Strategies (From Community)
+
+1. **Create & Follow Trading Plan** - Your bot does this automatically ✅
+2. **Maintain Trading Journal** - Decision logs (`v3_decisions.jsonl`) ✅
+3. **Recognize Emotions** - Not applicable to bot ✅
+4. **Reduce Size When Stressed** - Implement drawdown scaling
+5. **Use Positive Self-Talk** - Telegram status quotes
+6. **Take Regular Breaks** - Cool-down periods ✅
+7. **Use Alerts, Not Watching** - Telegram notifications ✅
+8. **Think Probabilities** - Statistical edge approach ✅
+
+### Key Psychological Rules
+
+| Rule | Implementation |
+|------|----------------|
+| Never revenge trade | Wait 24h after big loss |
+| Only trade when focused | Avoid tired/emotional states |
+| Fixed trade size | Reduces emotional decisions |
+| Stick to the plan | No exceptions for "special" |
+| Accept losses as cost | "Membership fees to the market" |
+
+### The 97% Failure Statistic
+
+> "97% of day traders lose money... Those who win = those who follow rules consistently"
+
+Your bot's advantage:
+- ✅ System = Built-in (rules-based)
+- ✅ Risk Management = Automated (stops, sizing, circuit breakers)
+- ✅ Discipline = Perfect (no emotions in code!)
+
+### Process > Outcome
+
+| Focus On | Not On |
+|----------|--------|
+| Following rules perfectly | Immediate profit |
+| Edge over 100 trades | This one trade |
+| Risk-reward ratio | Win rate accuracy |
+| Position size | Entry price |
+
+---
+
+## Appendix: Quote Rotation for Telegram (25 Quotes)
 
 ```python
 TRADING_QUOTES = [
+    # Patience & Discipline
     "The market transfers money from the impatient to the patient. - Buffett",
     "The big money is in the waiting. - Munger",
-    "Cut losses short, let winners run. - Livermore",
-    "Discipline over intelligence. - Sperandeo",
-    "If you're good, you're right 6 out of 10. - Lynch",
-    "Anything can happen. - Douglas",
-    "Have a predetermined stop. That's the only way to sleep. - Kovner",
-    "Trading is 80% psychological, 20% methodological. - Van Tharp",
+    "Discipline will help you beat intelligence. - Schwager",
     "Do nothing... until there is something to do. - Rogers",
+    "Sitting still is a valid trade.",
+
+    # Risk Management
+    "Cut losses short, let winners run. - Livermore",
+    "Have a predetermined stop. That's the only way to sleep. - Kovner",
+    "I'm always thinking about losing money, not making it. - Schwager",
+    "Position size > entry price. - Schwager",
+    "Stop loss is not optional.",
+
+    # Psychology
+    "Trading is 80% psychological, 20% methodological. - Van Tharp",
+    "Anything can happen. That's the point. - Douglas",
+    "The best traders have no ego. - Schwager",
+    "If you're good, you're right 6 out of 10. - Lynch",
     "Risk comes from not knowing what you're doing. - Buffett",
+
+    # Probability Mindset
+    "You don't need to know what's next to make money. - Douglas",
+    "80% of profits come from 20% of trades. - Schwager",
+    "Win rate doesn't matter, R:R does.",
+    "Wrong setup? Skip. Next one's closer.",
+    "Process first, profits second.",
+
+    # Acceptance
+    "The market doesn't owe us anything.",
+    "Losses are membership fees to the market.",
+    "Perfect prediction is an illusion.",
+    "A mediocre strategy with discipline beats genius with chaos.",
+    "Size down when stressed, never up.",
+]
+```
+
+### Status Message Ideas (Short Format)
+
+```python
+SHORT_STATUS = [
+    "Discipline > Intelligence ⚙️",
+    "Thinking losses, not gains 🛡️",
+    "Size > Price 📊",
+    "80/20 Rule Active 💰",
+    "Patience Pays ⏱️",
+    "Process First ✅",
+    "Anything Can Happen 🎲",
+    "Stop Loss: Mandatory 🛑",
+    "R:R > Win Rate 📈",
+    "Sitting Still = Valid 🪑",
 ]
 ```
 
