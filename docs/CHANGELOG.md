@@ -5,7 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.14.3] - 2026-01-24 - 3rd Exhaustive Audit
+## [3.14.3] - 2026-01-24 - 3rd Exhaustive Audit + Research
+
+### Documentation Added
+- **`docs/REDDIT_RESEARCH_2026-01-24.md`**: Comprehensive community research
+  - 15 famous trading quotes for Telegram status
+  - Strategy validation (mean reversion, momentum)
+  - Position sizing best practices (0.3x Kelly recommended)
+  - ATR trailing stop settings validation
+  - Backtesting overfitting prevention
+  - Data API alternatives (Finnhub, Alpaca)
+  - 16 actionable improvement recommendations
+  - Book recommendations (Chan, de Prado, Douglas)
 
 ### Audit Summary
 - **10 parallel Opus 4.5 agents** performed comprehensive audit

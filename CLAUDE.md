@@ -14,6 +14,7 @@ Python trading bot for paper trading with 4 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/CLAUDE_BEST_PRACTICES_2026-01-20.md` - Claude collaboration tips
+- `docs/REDDIT_RESEARCH_2026-01-24.md` - **Community research & trading quotes**
 
 ---
 
