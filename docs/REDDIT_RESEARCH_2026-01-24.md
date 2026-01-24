@@ -26,6 +26,7 @@
 16. [Actionable Improvements for Our Bot](#16-actionable-improvements-for-our-bot)
 17. [Python Best Practices for Trading Bots](#17-python-best-practices-for-trading-bots)
 18. [IBKR API Deep Dive & Live Transition Guide](#18-ibkr-api-deep-dive--live-transition-guide)
+19. [Alternative Data Sources & API Integration](#19-alternative-data-sources--api-integration)
 
 ---
 
@@ -650,6 +651,118 @@ TRADING_QUOTES = [
     "Risk comes from not knowing what you're doing. - Buffett",
 ]
 ```
+
+---
+
+## 19. Alternative Data Sources & API Integration
+
+### Tier 1 - Essential Free APIs (Integrate First)
+
+| Source | Data | Free Tier | Best For |
+|--------|------|-----------|----------|
+| **Finnhub** | News + sentiment | 500 req/hr | Real-time alpha signals |
+| **FRED** | 825K economic indicators | Unlimited | Macro regime detection |
+| **Yahoo Finance** | OHLCV 15K+ symbols | Unlimited | Primary price data ✅ |
+| **PRAW** | Reddit data | Unlimited | Community sentiment |
+| **Alpha Vantage** | OHLCV + 50+ indicators | 5 req/min | Technical indicators |
+
+### Tier 2 - Specialized
+
+| Source | Data | Free Tier | Best For |
+|--------|------|-----------|----------|
+| **CoinMarketCap** | Crypto + sentiment | Basic free | Crypto mood |
+| **CoinGecko** | Crypto comprehensive | Yes | CMC alternative |
+| **Tiingo** | News + alt data | 500 req/hr | News-driven trading |
+| **Polygon.io** | Multi-asset | Free tier | Broader coverage |
+
+### Tier 3 - Paid (Trial First)
+
+| Source | Data | Cost | Best For |
+|--------|------|------|----------|
+| **FlowAlgo** | Options + dark pool | $99-599/mo | Institutional flow |
+| **Unusual Whales** | Dark pool blocks | $99-399/mo | Large block alerts |
+| **Cheddar Flow** | Aggregated options | $49-299/mo | Options sentiment |
+
+### Sentiment Sources That Actually Work
+
+| Indicator | Reliability | Free | Integration |
+|-----------|-------------|------|-------------|
+| **Finnhub Social Sentiment** | EXCELLENT | Yes | Real-time scoring |
+| **Reddit WSB/Stocks** | GOOD | Yes (PRAW) | Directional bias |
+| **Fear & Greed Index** | GOOD | Yes | Regime detection |
+| **Unusual Whales Flow** | EXCELLENT | Trial | Event-driven entries |
+
+### Community Consensus: Sentiment Strategy
+
+**What Works**:
+1. Sentiment as **filter**, NOT primary signal
+2. Use for **position sizing** (high confidence → larger size)
+3. Track **sentiment change rate**, not absolute level
+4. Reddit extremes are predictive (euphoria = caution)
+5. News + technical confluence > news alone
+
+**What Doesn't Work**:
+- Trading on sentiment polarity alone (too many false positives)
+- Following retail options flow (usually wrong)
+- Individual tweet/post (need aggregation)
+- Ignoring sentiment lag (Twitter 15-30min, Reddit 1-4hr)
+
+### Recommended Integration Phases
+
+**Phase 1 - Immediate (No Cost, High Impact)**:
+
+```yaml
+# config.yaml addition
+alternative_data:
+  finnhub:
+    enabled: true
+    api_key: "your-key"
+    sentiment_gate:
+      euphoria_threshold: 0.70  # Reduce size when 70%+ bullish
+      reduce_size_factor: 0.5
+```
+
+**Phase 2 - FRED Regime Filter**:
+
+```yaml
+circuit_breakers:
+  fred:
+    unemployment_check: true
+    unemployment_threshold: 0.04  # 4%
+    halt_if_rising: true
+    ted_spread_max: 0.50
+```
+
+**Phase 3 - Reddit Monitoring** (3-4 hours):
+- Daily overnight WSB scan for tomorrow's setups
+- Alert on mention spikes (unusual interest = volatility)
+
+### Key FRED Economic Indicators
+
+| Indicator | Code | Use Case |
+|-----------|------|----------|
+| Initial Jobless Claims | ICSA | Recession warning |
+| Unemployment Rate | UNRATE | Market sentiment |
+| VIX Index | VIXCLS | Already using ✅ |
+| TED Spread | TEDRATE | Systemic risk |
+| High Yield Spread | BAMLH0A0HYM2 | Risk sentiment |
+
+### Dark Pool Data (Free Option)
+
+**FINRA ATS Data** - https://www.finra.org
+- Official government-reported dark pool volumes
+- 15-20 minute delay
+- No API (manual lookup) but 100% legitimate
+- Use for support/resistance from institutional activity
+
+### Expected Alpha from Integration
+
+| Data Source | Expected Alpha | Effort |
+|-------------|----------------|--------|
+| Finnhub Sentiment | +0.5-1.0% | Low (2 hours) |
+| FRED Regime | Prevents recession losses | Low (30 min) |
+| Reddit Monitoring | Early meme detection | Medium (4 hours) |
+| Options Flow (paid) | +2%+ if validated | High + $99/mo |
 
 ---
 
