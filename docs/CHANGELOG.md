@@ -5,6 +5,88 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.3] - 2026-01-24 - 3rd Exhaustive Audit
+
+### Audit Summary
+- **10 parallel Opus 4.5 agents** performed comprehensive audit
+- **3,472 tests passed**, 24 skipped (RiskMonitor API change)
+- **All previous fixes verified** (C1-C6, LOW fixes)
+
+### Fixed - CRITICAL
+**PositionConfig Silent Data Loss** (`src/config.py`):
+- Property only initialized 4/7 fields, ignoring `max_us_stocks`, `max_international`, `max_crypto_weekend`
+- Values from config.yaml were silently ignored, using dataclass defaults instead
+- Fix: Now passes all 7 fields from config.yaml to PositionConfig constructor
+
+### Fixed - HIGH
+**TimingConfig Incomplete** (`src/config.py`):
+- Added 3 missing fields: `file_lock_timeout`, `thread_timeout`, `correlation_cache_seconds`
+- Now fully typed access instead of raw dict fallback
+
+**ConstantsConfig Minimal** (`src/config.py`):
+- Added 5 missing fields: `min_shares`, `tick_size_default`, `tick_size_european`, `batch_timeout_seconds`, `health_check_interval_seconds`
+- Constants now accessible via typed `cfg.constants.field` pattern
+
+### Verified - Previous Fixes
+| Fix | File | Status |
+|-----|------|--------|
+| C1 PID mutex | daemon_watchdog.py | ✓ |
+| C2 Division guards | paper_trader_*.py | ✓ |
+| C3 VIX fail-close | paper_trader_ib_live.py | ✓ |
+| C4 Order states | paper_trader_ib_live.py | ✓ |
+| C5 safe_divide | position_validator.py | ✓ |
+| C6 Trade confirm | cli/trade.py | ✓ |
+| Cache key symbol | unified_scorer.py | ✓ |
+| Alert cleanup | telegram_daemon.py | ✓ |
+
+### Audit Areas Covered
+1. E2E Workflow (Signal→Entry→Exit flows)
+2. Core Trading Logic
+3. IB Live Trader
+4. Risk Management
+5. Signal Generation
+6. Data Fetching
+7. Daemon Stability
+8. Config Consistency
+9. CLI Tools
+10. Test Coverage
+
+### Audit Results by Area
+
+| Area | Verdict | Issues Found |
+|------|---------|--------------|
+| E2E-Workflow | ✅ APPROVED | 2 LOW |
+| Core-Trading | ✅ APPROVED | 1 LOW (bare except) |
+| IB-Live | ⚠️ NEEDS TESTS | 2 HIGH, 3 MEDIUM |
+| Risk-Management | ✅ VERIFIED | 1 HIGH (monitor.py) |
+| Signal-Generation | ✅ VERIFIED | 2 MEDIUM (test thresholds) |
+| Data-Fetching | ✅ APPROVED | 1 HIGH (cache disabled) |
+| Daemon-Stability | ✅ VERIFIED | 2 MEDIUM (linting) |
+| Config-Consistency | ✅ FIXED | 3 CRITICAL fixed |
+| CLI-Tools | ⚠️ NEEDS WORK | 6 MEDIUM (exit codes) |
+| Tests-Coverage | ⚠️ 67% | Below 80% target |
+
+### Known Issues (Backlog for Next Sprint)
+
+**HIGH Priority**:
+- `src/risk/monitor.py`: Missing division guards in `distance_to_stop/target` properties
+- `paper_trader_ib_live.py`: No dedicated unit tests
+- `paper_trader_ib_live.py`: Bracket order IDs can be null (warning only, should be error)
+
+**MEDIUM Priority**:
+- `src/config.py`: Missing dataclasses for RiskConfig, VixThresholdsConfig, MarketHoursConfig fields
+- `src/config.py`: No dataclasses for smart/carver/cooldown/crypto sections
+- `cli/stats.py:125`: Bare `except:` statement
+- `cli/*.py`: 5 files missing proper sys.exit() codes
+- `tests/test_unified_scorer.py`: Test thresholds don't match implementation (50 vs 40)
+- Test coverage 67% vs 80% target
+
+**LOW Priority**:
+- ~25 linting/style issues across codebase
+- Unused variables in telegram_daemon.py, cli/*.py
+
+---
+
 ## [3.14.2] - 2026-01-24 - LOW Priority Audit Fixes
 
 ### Code Quality

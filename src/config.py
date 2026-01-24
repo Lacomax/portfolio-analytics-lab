@@ -65,11 +65,21 @@ class TimingConfig:
     kill_switch_sleep_seconds: int
     emergency_halt_sleep_seconds: int
     config_check_interval_seconds: int = 300  # How often to check for config changes
+    # HIGH FIX: Added missing fields from config.yaml
+    file_lock_timeout: int = 10               # Timeout for file lock operations
+    thread_timeout: int = 10                  # Timeout for thread/future operations
+    correlation_cache_seconds: int = 300      # Cache TTL for correlation calculations
 
 
 @dataclass
 class ConstantsConfig:
     trading_days_per_year: int
+    # HIGH FIX: Added missing fields from config.yaml
+    min_shares: float = 0.01                  # Minimum shares for partial exits
+    tick_size_default: float = 0.01           # Default tick size (US stocks/crypto)
+    tick_size_european: float = 0.001         # Tick size for European stocks
+    batch_timeout_seconds: int = 180          # Timeout for batch operations
+    health_check_interval_seconds: int = 300  # Interval between health checks
 
 
 @dataclass
@@ -470,7 +480,11 @@ class Config:
             max_total=p.get("max_total", 5),
             max_stocks=p.get("max_stocks", 3),
             max_crypto=p.get("max_crypto", 3),
-            max_position_pct=p.get("max_position_pct", 0.20)
+            max_position_pct=p.get("max_position_pct", 0.20),
+            # FIX: Include all 7 fields from config.yaml (was missing 3)
+            max_us_stocks=p.get("max_us_stocks", 2),
+            max_international=p.get("max_international", 7),
+            max_crypto_weekend=p.get("max_crypto_weekend", 2)
         )
 
     @property
@@ -507,14 +521,24 @@ class Config:
             price_cache_seconds=t.get("price_cache_seconds", 30),
             kill_switch_sleep_seconds=t.get("kill_switch_sleep_seconds", 30),
             emergency_halt_sleep_seconds=t.get("emergency_halt_sleep_seconds", 60),
-            config_check_interval_seconds=t.get("config_check_interval_seconds", 300)
+            config_check_interval_seconds=t.get("config_check_interval_seconds", 300),
+            # HIGH FIX: Include all fields from config.yaml
+            file_lock_timeout=t.get("file_lock_timeout", 10),
+            thread_timeout=t.get("thread_timeout", 10),
+            correlation_cache_seconds=t.get("correlation_cache_seconds", 300)
         )
 
     @property
     def constants(self) -> ConstantsConfig:
         c = self._raw.get("constants", {})
         return ConstantsConfig(
-            trading_days_per_year=c.get("trading_days_per_year", 252)
+            trading_days_per_year=c.get("trading_days_per_year", 252),
+            # HIGH FIX: Include all fields from config.yaml
+            min_shares=c.get("min_shares", 0.01),
+            tick_size_default=c.get("tick_size_default", 0.01),
+            tick_size_european=c.get("tick_size_european", 0.001),
+            batch_timeout_seconds=c.get("batch_timeout_seconds", 180),
+            health_check_interval_seconds=c.get("health_check_interval_seconds", 300)
         )
 
     @property

@@ -7,6 +7,7 @@ Python trading bot for paper trading with 4 portfolio strategies.
 **2026-01-22**: AGGRESSIVE and REDDIT eliminated based on performance analysis.
 
 **Documentation**:
+- `TODO.md` - **Backlog and next sprint priorities**
 - `ROADMAP.md` - Project roadmap and strategic goals
 - `docs/CHANGELOG.md` - Complete update history
 - `docs/portfolios.md` - Detailed portfolio strategies
@@ -404,6 +405,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-01-24**: 3rd exhaustive audit v3.14.3 (10 agents), config dataclass fixes (PositionConfig/TimingConfig/ConstantsConfig)
 **2026-01-24**: Daemon stability fixes (telegram async job, config dataclass sync, V3 AttributeError)
 **2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits, timezone fixes
 **2026-01-20**: 10-agent exhaustive audit, 162 tests created, 61+ issues fixed, config migration
