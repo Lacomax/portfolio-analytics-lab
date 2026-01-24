@@ -7,7 +7,7 @@ Python paper trading bot with **4-portfolio comparison system**.
 
 **Note:** AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis.
 
-**Version:** 3.14.0
+**Version:** 3.14.2
 **Python:** 3.8+
 **License:** MIT
 **Tests:** 3,472 (100% pass rate)

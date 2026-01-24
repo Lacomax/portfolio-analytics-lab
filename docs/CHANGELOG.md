@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.2] - 2026-01-24 - LOW Priority Audit Fixes
+
+### Code Quality
+- **unified_scorer.py**: Added symbol to cache key for unique indicator caching (prevents collisions)
+- **telegram_daemon.py**: Alert state cleanup removes entries older than 30 days (prevents memory leak)
+
+### Documentation
+- **docs/portfolios.md**: Added ARCHIVED note to REDDIT section
+- **docs/configuration.md**: Added ARCHIVED note to REDDIT config section
+- **ROADMAP.md**: Updated portfolio count from 6 to 4, marked REDDIT monitoring as completed
+
+### Config as Single Source of Truth
+- **config.yaml**: Added new constants section:
+  - `min_shares: 0.01` - Minimum shares for partial exits
+  - `tick_size_default: 0.01` - Default tick size (US stocks/crypto)
+  - `tick_size_european: 0.001` - Tick size for European stocks
+  - `batch_timeout_seconds: 180` - Timeout for batch operations
+  - `health_check_interval_seconds: 300` - Health check interval
+- **paper_trader_v3.py**: Now uses `BATCH_TIMEOUT` from config instead of hardcoded 180
+
+### CLI Exit Codes (for scripting)
+- **cli/status.py**: Returns 1 for critical health issues, 0 for success
+- **cli/scan.py**: Returns 0 success, 130 SIGINT, 1 errors
+- **cli/trade.py**: Returns 2 usage errors, 0 success, 130 SIGINT
+- **cli/symbols.py**: Returns 2 missing command, 0 success, 130 SIGINT
+
+### Technical
+- Test count: 3,472 passed, 24 skipped, 8 warnings
+- All LOW priority items from audit addressed or documented as acceptable
+
+---
+
 ## [3.14.1] - 2026-01-24 - Daemon Stability Fixes
 
 ### Fixed
