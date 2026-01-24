@@ -50,6 +50,11 @@ python scripts/weekly_symbol_validator.py --notify  # With Telegram report
 python cli/scan.py simple                      # Quick signal scan
 python cli/status.py --full                    # Full system status
 python cli/status.py --health --fix            # Health check + auto-fix
+python cli/stats.py                            # Full trade statistics
+python cli/stats.py --summary                  # Portfolio comparison
+python cli/stats.py --portfolio CON            # Single portfolio stats
+python cli/stats.py --region                   # Region breakdown
+python cli/stats.py --daily                    # Daily breakdown
 
 # BACKTEST
 python backtests/backtest_production_v2.py     # Full 4-portfolio backtest
@@ -148,6 +153,7 @@ Based on performance analysis:
 | `cli/status.py` | System status |
 | `cli/trade.py` | Manual trading |
 | `cli/symbols.py` | Symbol management |
+| `cli/stats.py` | Trade statistics by portfolio/region/day |
 
 ### Analysis & Backtest
 | Tool | Purpose |
