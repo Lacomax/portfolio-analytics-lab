@@ -75,7 +75,7 @@ if env_path.exists():
 sys.path.insert(0, str(Path(__file__).parent))
 
 from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
-from ibkr.orders import OrderManager, OrderRequest, OrderType
+from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
 from src.config import get_config
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -320,6 +320,7 @@ class IBKRLiveTrader:
 
         # Caches for performance
         self._contract_cache: Dict[str, Any] = {}  # symbol -> qualified contract
+        self._ib_contract_cache: Dict[str, dict] = {}  # symbol -> IB contract params (from reconciliation)
         self._historical_cache: Dict[str, Tuple[datetime, pd.DataFrame]] = {}  # symbol -> (timestamp, df)
         self._historical_cache_ttl: int = 300  # 5 min cache TTL
 
@@ -611,7 +612,7 @@ class IBKRLiveTrader:
             return None, 'ERROR'
 
         ib = self.connector.ib
-        parsed = self._parse_symbol(symbol)
+        parsed = self._ib_contract_cache.get(symbol) or self._parse_symbol(symbol)
         contract = None
         ticker = None
 
@@ -706,7 +707,7 @@ class IBKRLiveTrader:
                 logger.debug(f"Using cached historical data for {symbol} ({age_seconds:.0f}s old)")
                 return cached_df
 
-        parsed = self._parse_symbol(symbol)
+        parsed = self._ib_contract_cache.get(symbol) or self._parse_symbol(symbol)
 
         # Crypto needs use_rth=False for 24/7 trading
         use_rth = not self._is_crypto(symbol)
@@ -1361,8 +1362,16 @@ class IBKRLiveTrader:
             return True
 
         if not position.sl_order_id:
-            logger.warning(f"No SL order ID for {position.symbol}")
-            return False
+            logger.warning(f"No SL order ID for {position.symbol}, placing new protective stop")
+            if not self.connector or not self.order_manager:
+                return False
+            parsed = self._ib_contract_cache.get(position.symbol) or self._parse_symbol(position.symbol)
+            contract = self.connector.create_contract(
+                parsed['symbol'], parsed['sec_type'],
+                parsed['exchange'], parsed['currency']
+            )
+            position.current_stop = new_stop
+            return self._place_protective_stop(position, contract)
 
         if not self.order_manager:
             return False
@@ -1389,6 +1398,53 @@ class IBKRLiveTrader:
 
         except Exception as e:
             logger.error(f"Error modifying stop for {position.symbol}: {e}")
+            return False
+
+    def _place_protective_stop(self, position: IBPosition, contract) -> bool:
+        """
+        Place a new protective stop-loss order for a position that has no SL order.
+
+        Used for reconciled positions (discovered in IB but not in state)
+        and when an existing SL order is missing.
+
+        Args:
+            position: The IBPosition needing protection
+            contract: IB Contract object for the symbol
+
+        Returns:
+            True if stop order was placed successfully
+        """
+        if self.dry_run:
+            logger.info(f"  [DRY RUN] Would place protective stop for {position.symbol} @ ${position.current_stop:.2f}")
+            return True
+
+        if not self.order_manager:
+            logger.warning(f"No order manager - cannot place protective stop for {position.symbol}")
+            return False
+
+        try:
+            sl_action = 'SELL' if position.direction == 'long' else 'BUY'
+            sl_request = OrderRequest(
+                contract=contract,
+                action=sl_action,
+                quantity=int(position.remaining_shares),
+                order_type=OrderType.STOP,
+                stop_price=round(position.current_stop, 2),
+                time_in_force=TimeInForce.GTC
+            )
+            new_sl_id = self.order_manager.create_order(sl_request)
+            if new_sl_id:
+                position.sl_order_id = new_sl_id
+                logger.info(f"  Protective stop placed for {position.symbol}: "
+                            f"order {new_sl_id}, {sl_action} {position.remaining_shares} "
+                            f"shares @ ${position.current_stop:.2f} (GTC)")
+                return True
+            else:
+                logger.error(f"  Failed to place protective stop for {position.symbol}")
+                return False
+
+        except Exception as e:
+            logger.error(f"Error placing protective stop for {position.symbol}: {e}")
             return False
 
     # =========================================================================
@@ -1608,6 +1664,16 @@ class IBKRLiveTrader:
                         'position': position,
                         'avg_cost': avg_cost
                     }
+                    # Cache IB contract info for correct currency/exchange routing
+                    contract = pos.get('contract')
+                    if contract:
+                        self._ib_contract_cache[symbol] = {
+                            'symbol': contract.symbol,
+                            'sec_type': getattr(contract, 'secType', 'STK'),
+                            'exchange': 'SMART',  # Use SMART for routing
+                            'currency': getattr(contract, 'currency', 'USD'),
+                        }
+                        logger.debug(f"  Cached contract for {symbol}: currency={contract.currency}")
 
             logger.info(f"Reconciling: State has {len(self.positions)} positions, IB has {len(ib_symbols)}")
 
@@ -1653,6 +1719,18 @@ class IBKRLiveTrader:
                         price_source='IB_RECONCILE'
                     )
                     self.positions[symbol] = position
+
+                    # Place protective stop for reconciled position
+                    cached = self._ib_contract_cache.get(symbol)
+                    if cached and self.order_manager and self.connector:
+                        try:
+                            contract = self.connector.create_contract(
+                                cached['symbol'], cached['sec_type'],
+                                cached['exchange'], cached['currency']
+                            )
+                            self._place_protective_stop(position, contract)
+                        except Exception as e:
+                            logger.error(f"  Failed to place protective stop for {symbol}: {e}")
 
             self._save_state()
             logger.info(f"Reconciliation complete: {len(self.positions)} positions tracked")
