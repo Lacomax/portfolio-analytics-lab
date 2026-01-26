@@ -103,8 +103,13 @@ def calc_region_stats(trades: List[Dict], region: str) -> Dict[str, Any]:
 # DATA LOADING
 # =============================================================================
 
-def load_trades() -> List[Dict]:
-    """Load all trades from paper_trading_v3.json."""
+def load_trades() -> tuple:
+    """Load all trades and portfolio state from paper_trading_v3.json.
+
+    Returns:
+        (all_trades, portfolio_state) where portfolio_state maps
+        portfolio short name (CON/HYB/SMA/CAR) to its saved state dict.
+    """
     data_file = Path(__file__).parent.parent / 'data' / 'paper_trading_v3.json'
 
     if not data_file.exists():
@@ -113,11 +118,26 @@ def load_trades() -> List[Dict]:
 
     data = json.loads(data_file.read_text())
 
+    pf_name_map = {
+        'conservative': 'CON',
+        'hybrid': 'HYB',
+        'smart': 'SMA',
+        'carver': 'CAR',
+    }
+
     all_trades = []
-    for pf_name in ['conservative', 'hybrid', 'smart', 'carver']:
+    portfolio_state = {}
+    for pf_name, short_name in pf_name_map.items():
         pf = data.get(pf_name, {})
+        portfolio_state[short_name] = {
+            'total_pnl': float(pf.get('total_pnl', 0)),
+            'equity': float(pf.get('equity', 0)),
+            'total_trades': int(pf.get('total_trades', 0)),
+            'win_rate': float(pf.get('win_rate', 0)),
+            'total_commissions': float(pf.get('total_commissions', 0)),
+        }
         for trade in pf.get('trades_history', []):
-            trade['portfolio'] = pf_name.upper()[:3]
+            trade['portfolio'] = short_name
             trade['region'] = classify_symbol(trade['symbol'])
             try:
                 exit_dt = datetime.fromisoformat(trade['exit_time'].replace('Z', '+00:00'))
@@ -126,7 +146,7 @@ def load_trades() -> List[Dict]:
                 trade['exit_date'] = 'unknown'
             all_trades.append(trade)
 
-    return all_trades
+    return all_trades, portfolio_state
 
 
 # =============================================================================
@@ -188,7 +208,7 @@ def print_portfolio_table(trades: List[Dict], portfolio: str):
           f"{region_totals['ASIA']['trades']:>4}{region_totals['ASIA']['pnl']:>+8.0f}")
 
 
-def print_summary(trades: List[Dict]):
+def print_summary(trades: List[Dict], portfolio_state: Dict = None):
     """Print summary comparison of all portfolios."""
     print("\n" + "=" * 80)
     print("  PORTFOLIO SUMMARY")
@@ -196,9 +216,17 @@ def print_summary(trades: List[Dict]):
     print(f"{'Portfolio':<12}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'Best Region':<15}{'Worst Region':<15}")
     print("-" * 80)
 
+    total_pnl_sum = 0
     for pf in ['CON', 'HYB', 'SMA', 'CAR']:
         pf_trades = [t for t in trades if t['portfolio'] == pf]
         stats = calc_stats(pf_trades)
+
+        # Use portfolio state PnL (from equity) when available — it includes
+        # trades that may have been truncated from trades_history in the past.
+        pnl_display = stats['pnl']
+        if portfolio_state and pf in portfolio_state:
+            pnl_display = portfolio_state[pf]['total_pnl']
+        total_pnl_sum += pnl_display
 
         # Find best/worst region
         regions = {}
@@ -215,12 +243,12 @@ def print_summary(trades: List[Dict]):
         else:
             best_str = worst_str = "-"
 
-        print(f"{pf:<12}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}")
+        print(f"{pf:<12}{stats['trades']:>8}{pnl_display:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}")
 
     # Grand total
     print("-" * 80)
     all_stats = calc_stats(trades)
-    print(f"{'TOTAL':<12}{all_stats['trades']:>8}{all_stats['pnl']:>+12.0f}{all_stats['wr']:>7.0f}%")
+    print(f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%")
 
 
 def print_region_breakdown(trades: List[Dict]):
@@ -295,7 +323,7 @@ def main():
     parser.add_argument('--json', '-j', action='store_true', help='JSON output')
     args = parser.parse_args()
 
-    trades = load_trades()
+    trades, portfolio_state = load_trades()
 
     if not trades:
         print("No trades found")
@@ -311,7 +339,7 @@ def main():
         pf = args.portfolio.upper()[:3]
         print_portfolio_table(trades, pf)
     elif args.summary:
-        print_summary(trades)
+        print_summary(trades, portfolio_state)
     elif args.region:
         print_region_breakdown(trades)
     elif args.daily:
@@ -320,7 +348,7 @@ def main():
         # Full output
         for pf in ['CON', 'HYB', 'SMA', 'CAR']:
             print_portfolio_table(trades, pf)
-        print_summary(trades)
+        print_summary(trades, portfolio_state)
         print_region_breakdown(trades)
         print_daily_breakdown(trades)
 

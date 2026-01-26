@@ -631,7 +631,7 @@ class Portfolio:
                     'mae': t.mae,
                     'mfe': t.mfe,
                 }
-                for t in self.trades[-50:]  # Last 50 trades
+                for t in self.trades  # FIX: Save ALL trades (was [-50:] causing silent PnL desync)
             ],
             # BUG FIX: Persist recently_closed for cooldown tracking
             'recently_closed': {

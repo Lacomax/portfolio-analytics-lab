@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.15.1] - 2026-01-26 - Fix Trade History Truncation Bug
+
+### Bug Fix
+- **`paper_trader_v3.py`**: Removed `self.trades[-50:]` truncation in `to_dict()`
+  - **Root cause**: `trades_history` was silently capped at 50 entries on every save
+  - **Impact**: `cash`/`equity` reflected ALL historical trades, but `trades_history` only had the last 50
+  - This caused `cli/stats.py` to report incorrect PnL (e.g., CARVER showed +$669 instead of +$1,009)
+  - **$1,190 in total P&L was hidden** across all portfolios due to this bug
+  - Trades already truncated cannot be recovered, but no future trades will be lost
+
+### Enhancement
+- **`cli/stats.py`**: Portfolio Summary now uses `total_pnl` from portfolio state (equity-based)
+  - Previously summed only `trades_history` entries, which could be incomplete
+  - Now shows the authoritative P&L derived from `equity - initial_capital`
+
+## [3.15.0] - 2026-01-24 - Score Threshold Optimization
+
+### Analysis & Research
+- **`docs/SCORE_OPTIMIZATION_REPORT.md`**: Comprehensive score threshold analysis
+  - Analyzed 182 live trades for score vs outcome relationship
+  - Ran backtest sweeps across thresholds (30, 35, 40, 45, 50, 55, 60)
+  - Identified optimal thresholds by asset class
+  - Discovered 60-69 score "dead zone" (0% WR in live data)
+  - Found exhaustion pattern in stocks at scores 80+
+  - Tested 5 component weight configurations
+
+### Optimization Tools
+- **`backtests/backtest_score_optimizer.py`**: New parametric score analyzer
+  - `--threshold`: Sweep test across score thresholds
+  - `--score-bins`: Analyze outcome by score ranges
+  - `--asymmetric`: Long vs short threshold analysis
+  - `--weights`: Component weight optimization
+  - `--crypto` / `--stocks`: Asset class selection
+
+- **`backtests/analyze_live_scores.py`**: Live trading score analysis
+  - Analyzes paper_trading_v3.json trades by score bin
+  - Quality vs outcome breakdown
+  - Score distribution statistics
+
+### Configuration Changes
+**Entry Thresholds** (`config.yaml`):
+- `conservative.min_score`: 40 -> **45** (backtest shows better WR)
+- `smart.min_score`: 35 -> **45** (analysis shows 45+ optimal)
+- `carver.min_score`: 40 -> **45** (higher quality signals)
+- `crypto.filters.min_score`: NEW -> **55** (best profit factor in backtest)
+
+### Key Findings
+| Asset | Best Threshold | Win Rate | Profit Factor |
+|-------|---------------|----------|---------------|
+| Crypto | 55 | 45.7% | 0.85 |
+| Stocks | 45 | 46.6% | 0.95 |
+
+**Score Bins - Live Trading**:
+| Range | WR% | Best Insight |
+|-------|-----|--------------|
+| 40-49 | 67.7% | Strong |
+| 70-79 | 70.3% | **Sweet Spot** |
+| 60-69 | 0.0% | Avoid (Dead Zone) |
+| 80+ | 41.4% | Exhaustion Risk |
+
+---
+
 ## [3.14.3] - 2026-01-24 - 3rd Exhaustive Audit + Research
 
 ### Documentation Added
