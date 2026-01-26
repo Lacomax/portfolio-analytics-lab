@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.0] - 2026-01-26 - SMART Optimization + Sharpe in /status
+
+### Optimization (Backtest-Driven)
+- **SMART A2 disabled** (`momentum_bars: 2 → 0`): Backtest showed -$426 impact
+  - A2 caused late entries, missing the best part of the move
+  - Setting to 0 effectively bypasses the consecutive-bar check
+- **SMART A5 disabled** (`dynamic_sizing_enabled: false`): Backtest showed -$388 impact
+  - Score-to-size correlation is non-linear (scores 80-89 have worst WR at 41.4%)
+  - All positions now use fixed 100% base sizing instead of score-dependent sizing
+  - Affects both SMART and HYBRID (crypto) portfolios
+- **Kept**: A1 (partial exit +2.5%, +$713), A3 (volume 1.3x, +$31), A4 (time exit 48h)
+
+### Enhancement
+- **Sharpe Ratio in `/status`**: Added Sharpe row after Heat in Telegram `/status` display
+  - Per-trade Sharpe annualized by √N
+  - Shows risk-adjusted returns for all 4 portfolios (CON/HYB/SMT/CVR)
+  - Calculated in `_calc_portfolio_stats()` from `trades_history`
+
 ## [3.15.1] - 2026-01-26 - Fix Trade History Truncation Bug
 
 ### Bug Fix

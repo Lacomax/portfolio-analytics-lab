@@ -120,6 +120,24 @@ logging.getLogger().addHandler(file_handler)  # Add to ROOT logger, not just thi
 # =============================================================================
 # CONFIGURATION (loaded from config.yaml)
 # =============================================================================
+#
+# FUTURE REFACTORING NOTE (Dependency Injection):
+# Currently, config is loaded at module level into global constants (e.g.,
+# MAX_POSITIONS, SMART_MOMENTUM_BARS). This pattern works reliably in
+# production but makes unit testing harder because:
+#   1. Config is read once at import time - cannot be overridden per test
+#   2. Module-level globals create implicit dependencies
+#   3. Mocking requires patching each constant individually
+#
+# Recommended future approach (when stability allows):
+#   - Create a TradingConfig dataclass that holds all resolved values
+#   - Pass TradingConfig to PaperTraderV3.__init__ instead of reading globals
+#   - Tests can then construct TradingConfig with custom values directly
+#   - Keep the module-level loading as the default factory for production
+#
+# This refactoring should be done ONLY during a dedicated sprint with full
+# regression testing, as it touches every method that reads these globals.
+# =============================================================================
 
 # Load config
 _cfg = get_config()
@@ -155,7 +173,8 @@ SMART_PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 2.5)
 SMART_MOMENTUM_BARS = _smart_cfg.get('momentum_bars', 2)
 SMART_VOLUME_MULTIPLIER = _smart_cfg.get('volume_multiplier', 1.3)
 SMART_MAX_HOLD_HOURS = _smart_cfg.get('max_hold_hours', 48)
-# A5: Score-based sizing thresholds
+# A5: Dynamic sizing (disabled by default - backtest showed -$388)
+SMART_DYNAMIC_SIZING = _smart_cfg.get('dynamic_sizing_enabled', False)
 SMART_SCORE_EXCELLENT = _smart_cfg.get('score_size_excellent', 80)
 SMART_SCORE_GOOD = _smart_cfg.get('score_size_good', 60)
 SMART_SCORE_FAIR = _smart_cfg.get('score_size_fair', 40)
@@ -4109,7 +4128,7 @@ class PaperTraderV3:
             if can_hybrid:
                 # Use CARVER sizing for stocks (ATR-based), SMART sizing for crypto
                 if is_crypto:
-                    pos = self._enter_position(self.hybrid, sig, use_smart_sizing=True)
+                    pos = self._enter_position(self.hybrid, sig, use_smart_sizing=SMART_DYNAMIC_SIZING)
                 else:
                     pos = self._enter_position(self.hybrid, sig, use_carver_sizing=True, df=df)
                 if pos:
@@ -4129,8 +4148,8 @@ class PaperTraderV3:
 
             can_smart, reason_smart = self._can_enter_smart(sig, self.smart, df)
             if can_smart:
-                # A5: Use dynamic position sizing for SMART
-                pos = self._enter_position(self.smart, sig, use_smart_sizing=True)
+                # A5: Dynamic position sizing (config-driven, disabled by default)
+                pos = self._enter_position(self.smart, sig, use_smart_sizing=SMART_DYNAMIC_SIZING)
                 if pos:
                     logger.info(f"[SMART] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (score={score})")
                     # Save state BEFORE notification so /status shows current data

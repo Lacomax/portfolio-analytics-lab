@@ -19,18 +19,20 @@ positions:
 # 4 portfolios (2026-01-22: AGGRESSIVE and REDDIT eliminated based on performance analysis)
 # See data/archive/agg_reddit_backup_*.json for historical data
 entry:
+  # 2026-01-24: Score thresholds optimized based on backtest + live analysis
+  # See docs/SCORE_OPTIMIZATION_REPORT.md for details
   conservative:
     min_quality: "GOOD"      # EXCELLENT or GOOD
-    min_score: 40
+    min_score: 45            # Raised from 40 (backtest shows better WR at 45+)
   hybrid:
     min_quality: "GOOD"      # EXCELLENT or GOOD (uses CARVER for stocks, SMART for crypto)
-    min_score: 35
+    min_score: 40            # Keep at 40 (hybrid needs flexibility)
   smart:
     min_quality: "GOOD"      # EXCELLENT or GOOD (same as conservative)
-    min_score: 35
+    min_score: 45            # Raised from 35 (analysis shows 45+ optimal for stocks)
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
-    min_score: 40
+    min_score: 45            # Raised from 40 (volatility targeting benefits from higher quality signals)
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.1        # Minimum Risk:Reward ratio to enter trade (was 1.2, then 1.0)
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
@@ -61,14 +63,15 @@ market_priority:
 # SMART PORTFOLIO SETTINGS (Advanced Trading Features)
 # =============================================================================
 smart:
-  partial_exit_pct: 2.5       # A1: Take 50% profit at +2.5% (increased from 1.5%)
-  momentum_bars: 2            # A2: Require N confirming bars (reduced from 3)
-  volume_multiplier: 1.3      # A3: Volume > N x average
-  max_hold_hours: 48          # A4: Exit after N hours if no target
+  partial_exit_pct: 2.5       # A1: Take 50% profit at +2.5% (KEEP - best feature, +$713)
+  momentum_bars: 0            # A2: DISABLED (was 2) - backtest showed -$426, late entries miss moves
+  volume_multiplier: 1.3      # A3: Volume > N x average (KEEP - marginal +$31 but no harm)
+  max_hold_hours: 48          # A4: Exit after N hours if no target (KEEP)
   min_partial_exit_shares: 0.01  # Minimum shares threshold for partial exits
   time_exit_min_profit_pct: 1.0  # Minimum profit % to hold past max_hold_hours
   # A5: Dynamic position sizing based on signal score
-  score_size_excellent: 80    # Score >= 80: 100% of base size
+  dynamic_sizing_enabled: false  # A5: DISABLED (was true) - backtest showed -$388 (score-size correlation is non-linear)
+  score_size_excellent: 80    # Score >= 80: 100% of base size (only used if dynamic_sizing_enabled)
   score_size_good: 60         # Score >= 60: 75% of base size
   score_size_fair: 40         # Score >= 40: 50% of base size
   # Score < 40: 25% of base size (default)
@@ -303,7 +306,9 @@ crypto:
 
   # Crypto-specific filter overrides (relaxed for 24/7 market with different dynamics)
   # These override the default entry filters when evaluating crypto signals
+  # 2026-01-24: Raised min_score based on backtest (55 threshold had best PF of 0.85)
   filters:
+    min_score: 55               # Higher than default (backtest: 55 threshold = best profit factor)
     min_rr_ratio: 1.1           # Lower from 1.1 (crypto has wider ATR-based stops)
     momentum_bars: 1            # Lower from 2 (crypto moves faster, 4H bars = 4 hours each)
     volume_multiplier: 1.3      # Lower from 1.3 (24/7 market has different volume patterns)

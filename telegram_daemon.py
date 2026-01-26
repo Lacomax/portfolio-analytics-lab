@@ -540,6 +540,17 @@ class TradingTelegramBot:
             total_risk += risk_per_share * shares
         heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 
+        # Sharpe Ratio = (mean_return / std_return) * sqrt(N)
+        # Per-trade Sharpe annualized by sqrt of trade count
+        sharpe = 0.0
+        if len(trades) >= 2:
+            pnls = [t.get('pnl', 0) for t in trades]
+            mean_pnl = sum(pnls) / len(pnls)
+            variance = sum((p - mean_pnl) ** 2 for p in pnls) / len(pnls)
+            std_pnl = variance ** 0.5
+            if std_pnl > 0.001:
+                sharpe = (mean_pnl / std_pnl) * (len(pnls) ** 0.5)
+
         return {
             'equity': equity,
             'cash': pdata.get('cash', initial_cap),
@@ -555,6 +566,7 @@ class TradingTelegramBot:
             'avg_win': avg_win,
             'avg_loss': avg_loss,
             'heat': heat_pct,
+            'sharpe': sharpe,
         }
 
     # =========================================================================
@@ -1413,6 +1425,8 @@ Kill switch - para trading"""
         msg += f"{'WR':<8}{stats['CON']['win_rate']:>6.0f}%{stats['HYB']['win_rate']:>6.0f}%{stats['SMT']['win_rate']:>6.0f}%{stats['CVR']['win_rate']:>6.0f}%\n"
         # Portfolio Heat row (risk if all stops hit)
         msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}%{stats['HYB']['heat']:>6.1f}%{stats['SMT']['heat']:>6.1f}%{stats['CVR']['heat']:>6.1f}%\n"
+        # Sharpe Ratio row (risk-adjusted returns)
+        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>7.1f}{stats['HYB']['sharpe']:>7.1f}{stats['SMT']['sharpe']:>7.1f}{stats['CVR']['sharpe']:>7.1f}\n"
 
         # Open positions table (if any)
         if all_positions:
