@@ -1,0 +1,546 @@
+"""
+Data loading utilities for the dashboard.
+Handles reading portfolio state, signals, and trade history.
+"""
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+import streamlit as st
+
+
+# =============================================================================
+# FILE PATHS
+# =============================================================================
+
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+STATE_FILE = DATA_DIR / "paper_trading_v3.json"
+SIGNALS_FILE = DATA_DIR / "v3_signals.json"
+DECISIONS_FILE = DATA_DIR / "v3_decisions.jsonl"
+
+
+# =============================================================================
+# DATA LOADING
+# =============================================================================
+
+@st.cache_data(ttl=60)  # Cache for 60 seconds
+def load_portfolio_state() -> Dict[str, Any]:
+    """
+    Load portfolio state from JSON file.
+
+    Returns:
+        Dict with portfolio data (conservative, hybrid, smart, carver)
+    """
+    if not STATE_FILE.exists():
+        return {}
+
+    try:
+        with open(STATE_FILE, 'r') as f:
+            return json.load(f)
+    except Exception as e:
+        st.error(f"Error loading portfolio state: {e}")
+        return {}
+
+
+@st.cache_data(ttl=60)
+def load_signals() -> Dict[str, Any]:
+    """
+    Load real-time signals from JSON file.
+
+    Returns:
+        Dict with signal data
+    """
+    if not SIGNALS_FILE.exists():
+        return {}
+
+    try:
+        with open(SIGNALS_FILE, 'r') as f:
+            return json.load(f)
+    except Exception as e:
+        st.error(f"Error loading signals: {e}")
+        return {}
+
+
+@st.cache_data(ttl=300)  # Cache for 5 minutes (decisions don't change as fast)
+def load_decisions(limit: int = 1000) -> List[Dict[str, Any]]:
+    """
+    Load decision log from JSONL file.
+
+    Args:
+        limit: Maximum number of recent decisions to load
+
+    Returns:
+        List of decision dicts
+    """
+    if not DECISIONS_FILE.exists():
+        return []
+
+    try:
+        decisions = []
+        with open(DECISIONS_FILE, 'r') as f:
+            for line in f:
+                if line.strip():
+                    decisions.append(json.loads(line))
+
+        # Return most recent N decisions
+        return decisions[-limit:]
+    except Exception as e:
+        st.error(f"Error loading decisions: {e}")
+        return []
+
+
+# =============================================================================
+# DATA EXTRACTION
+# =============================================================================
+
+def get_portfolio_summary(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Extract summary metrics for all portfolios.
+
+    Recalculates equity using same logic as Telegram /status to ensure consistency.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with one row per portfolio
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    rows = []
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+
+        # Calculate Sharpe ratio from trade history
+        sharpe = calculate_sharpe(p.get('trades_history', []))
+
+        # Recalculate equity (same logic as Telegram /status)
+        initial_capital = p.get('initial_capital', 10000)
+
+        # Realized P&L from closed trades (NET, already includes fees)
+        realized_pnl = sum(t.get('pnl', 0) for t in p.get('trades_history', []))
+
+        # Unrealized P&L from open positions (GROSS)
+        unrealized_gross = 0.0
+        open_entry_fees = 0.0
+        for pos in p.get('position_details', []):
+            current = pos.get('current_price', pos['entry_price'])
+            entry = pos['entry_price']
+            shares = pos['shares']
+            open_entry_fees += pos.get('entry_commission', 0)
+
+            if pos['direction'] == 'long':
+                unrealized_gross += (current - entry) * shares
+            else:  # short
+                unrealized_gross += (entry - current) * shares
+
+        # Estimate exit fees (assume same as entry fees)
+        open_exit_fees = open_entry_fees
+
+        # Total P&L = realized (net) + unrealized (gross) - open fees
+        total_pnl = realized_pnl + unrealized_gross - open_entry_fees - open_exit_fees
+
+        # Equity = initial capital + total P&L
+        equity = initial_capital + total_pnl
+
+        # P&L percentage
+        pnl_pct = (total_pnl / initial_capital * 100) if initial_capital > 0 else 0
+
+        rows.append({
+            'Portfolio': name.upper(),
+            'Equity': equity,
+            'Total P&L': total_pnl,
+            'P&L %': pnl_pct,
+            'Unrealized': unrealized_gross - open_entry_fees - open_exit_fees,  # NET unrealized
+            'Open Positions': p.get('open_positions', 0),
+            'Total Trades': p.get('total_trades', 0),
+            'Win Rate': p.get('win_rate', 0),
+            'Max DD': p.get('max_drawdown', 0) * 100,  # Convert to percentage
+            'Sharpe': sharpe,
+        })
+
+    return pd.DataFrame(rows)
+
+
+def get_all_positions(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Extract all open positions across portfolios.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with one row per position
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    rows = []
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+
+        for pos in p.get('position_details', []):
+            rows.append({
+                'Portfolio': name.upper()[:3],  # Shorten: CON, HYB, SMA, CAR
+                'Symbol': pos['symbol'],
+                'Direction': pos['direction'].upper(),
+                'Entry': pos['entry_price'],
+                'Current': pos['current_price'],
+                'Shares': pos['shares'],
+                'P&L': pos['pnl'],
+                'P&L %': pos['pnl_pct'],
+                'Stop Loss': pos['stop_loss'],
+                'At Breakeven': pos.get('at_breakeven', False),
+                'Quality': pos.get('signal_quality', 'N/A'),
+                'Score': pos.get('signal_score', 0),
+                'Entry Time': pos.get('entry_time', ''),
+            })
+
+    return pd.DataFrame(rows)
+
+
+def get_all_trades(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Extract all completed trades across portfolios.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with one row per trade
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    rows = []
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+
+        for trade in p.get('trades_history', []):
+            rows.append({
+                'Portfolio': name.upper()[:3],
+                'Symbol': trade['symbol'],
+                'Direction': trade['direction'].upper(),
+                'Entry': trade['entry_price'],
+                'Exit': trade['exit_price'],
+                'Shares': trade['shares'],
+                'P&L': trade['pnl'],
+                'P&L %': trade.get('return_pct', 0),
+                'Exit Reason': trade.get('exit_reason', 'N/A'),
+                'Entry Time': trade.get('entry_time', ''),
+                'Exit Time': trade.get('exit_time', ''),
+                'Duration Hours': trade.get('holding_hours', 0),
+            })
+
+    return pd.DataFrame(rows)
+
+
+def get_equity_curves(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Build equity curves over time for all portfolios.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with columns: Date, Portfolio, Equity
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    all_rows = []
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+        initial_capital = p.get('initial_capital', 10000)
+        trades = p.get('trades_history', [])
+
+        # Skip if no trades
+        if not trades:
+            # Just show initial and current capital
+            all_rows.append({
+                'Date': pd.Timestamp('2026-01-01'),
+                'Portfolio': name.upper(),
+                'Equity': initial_capital,
+            })
+            all_rows.append({
+                'Date': pd.Timestamp.now(),
+                'Portfolio': name.upper(),
+                'Equity': p.get('equity', initial_capital),
+            })
+            continue
+
+        # Find earliest trade for start date
+        valid_trades = [t for t in trades if t.get('exit_time')]
+        if not valid_trades:
+            # No valid exit times, just show current state
+            all_rows.append({
+                'Date': pd.Timestamp.now(),
+                'Portfolio': name.upper(),
+                'Equity': p.get('equity', initial_capital),
+            })
+            continue
+
+        # Sort trades by exit time
+        sorted_trades = sorted(valid_trades, key=lambda t: t.get('exit_time', ''))
+
+        # Get start date from first trade
+        try:
+            first_trade_time = pd.to_datetime(sorted_trades[0]['exit_time'])
+        except:
+            first_trade_time = pd.Timestamp('2026-01-01')
+
+        # Start with initial capital
+        equity = initial_capital
+        all_rows.append({
+            'Date': first_trade_time - pd.Timedelta(days=1),  # Day before first trade
+            'Portfolio': name.upper(),
+            'Equity': equity,
+        })
+
+        # Add each trade result
+        for trade in sorted_trades:
+            exit_time = trade.get('exit_time', '')
+            if not exit_time:
+                continue
+
+            # Parse exit time
+            try:
+                dt = pd.to_datetime(exit_time)
+            except:
+                continue
+
+            equity += trade.get('pnl', 0)
+
+            all_rows.append({
+                'Date': dt,
+                'Portfolio': name.upper(),
+                'Equity': equity,
+            })
+
+        # Add current equity as final point
+        all_rows.append({
+            'Date': pd.Timestamp.now(),
+            'Portfolio': name.upper(),
+            'Equity': p.get('equity', initial_capital),
+        })
+
+    return pd.DataFrame(all_rows)
+
+
+# =============================================================================
+# HELPER FUNCTIONS
+# =============================================================================
+
+def calculate_sharpe(trades: List[Dict[str, Any]], risk_free_rate: float = 0.0) -> float:
+    """
+    Calculate Sharpe ratio from trade history.
+
+    Formula: Sharpe = (mean_pnl / std_pnl) * sqrt(N)
+    This is per-trade Sharpe, scaled by sqrt of trade count.
+
+    Args:
+        trades: List of trade dicts with 'pnl' field
+        risk_free_rate: Annual risk-free rate (default 0, not used in per-trade Sharpe)
+
+    Returns:
+        Sharpe ratio (per-trade, scaled by sqrt(N))
+    """
+    if len(trades) < 2:
+        return 0.0
+
+    # Use P&L in dollars, not percentages
+    pnls = [t.get('pnl', 0) for t in trades]
+
+    mean_pnl = sum(pnls) / len(pnls)
+    variance = sum((p - mean_pnl) ** 2 for p in pnls) / len(pnls)
+    std_pnl = variance ** 0.5
+
+    if std_pnl < 0.001:  # Avoid division by zero
+        return 0.0
+
+    # Per-trade Sharpe scaled by sqrt(N)
+    sharpe = (mean_pnl / std_pnl) * (len(pnls) ** 0.5)
+
+    return round(sharpe, 1)
+
+
+def classify_symbol(symbol: str) -> str:
+    """
+    Classify symbol into a region (US, EU, ASIA, or CRYPTO).
+
+    Args:
+        symbol: Symbol string (e.g., 'AAPL', 'BTC-USD', 'BA.L')
+
+    Returns:
+        Region string: 'CRYPTO', 'EU', 'ASIA', or 'US'
+    """
+    if symbol.endswith('-USD'):
+        return 'CRYPTO'
+    elif any(symbol.endswith(s) for s in ['.L', '.MC', '.PA', '.MI', '.DE', '.AS', '.SW']):
+        return 'EU'
+    elif any(symbol.endswith(s) for s in ['.T', '.HK', '.SI', '.NS', '.KS', '.JO']):
+        return 'ASIA'
+    else:
+        return 'US'
+
+
+# =============================================================================
+# ADVANCED ANALYTICS (PHASE 3)
+# =============================================================================
+
+def get_win_rate_by_portfolio_region(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Calculate win rate for each portfolio × region combination.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with columns: Portfolio, Region, Win Rate (%), Trades
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    rows = []
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+        trades = p.get('trades_history', [])
+
+        # Group trades by region
+        region_trades = {'US': [], 'EU': [], 'ASIA': [], 'CRYPTO': []}
+        for trade in trades:
+            region = classify_symbol(trade['symbol'])
+            region_trades[region].append(trade)
+
+        # Calculate win rate per region
+        for region, region_trade_list in region_trades.items():
+            if not region_trade_list:
+                continue
+
+            wins = sum(1 for t in region_trade_list if t.get('pnl', 0) > 0)
+            total = len(region_trade_list)
+            win_rate = (wins / total * 100) if total > 0 else 0
+
+            rows.append({
+                'Portfolio': name.upper()[:3],  # CON, HYB, SMA, CAR
+                'Region': region,
+                'Win Rate': win_rate,
+                'Trades': total,
+            })
+
+    return pd.DataFrame(rows)
+
+
+def get_pnl_by_region(state: Dict[str, Any]) -> pd.DataFrame:
+    """
+    Calculate total P&L by region across all portfolios.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+
+    Returns:
+        DataFrame with columns: Region, P&L, Trades, Win Rate
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    region_data = {'US': [], 'EU': [], 'ASIA': [], 'CRYPTO': []}
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+        trades = p.get('trades_history', [])
+
+        for trade in trades:
+            region = classify_symbol(trade['symbol'])
+            region_data[region].append(trade)
+
+    # Aggregate stats per region
+    rows = []
+    for region, trades in region_data.items():
+        if not trades:
+            continue
+
+        total_pnl = sum(t.get('pnl', 0) for t in trades)
+        total_trades = len(trades)
+        wins = sum(1 for t in trades if t.get('pnl', 0) > 0)
+        win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
+
+        rows.append({
+            'Region': region,
+            'P&L': total_pnl,
+            'Trades': total_trades,
+            'Win Rate': win_rate,
+        })
+
+    return pd.DataFrame(rows)
+
+
+def get_pnl_by_symbol(state: Dict[str, Any], top_n: int = 10) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Get top winning and losing symbols across all portfolios.
+
+    Args:
+        state: Portfolio state dict from load_portfolio_state()
+        top_n: Number of top/bottom symbols to return
+
+    Returns:
+        Tuple of (top_winners_df, top_losers_df)
+    """
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    symbol_pnl = {}
+
+    for name in portfolios:
+        if name not in state:
+            continue
+
+        p = state[name]
+        trades = p.get('trades_history', [])
+
+        for trade in trades:
+            symbol = trade['symbol']
+            pnl = trade.get('pnl', 0)
+
+            if symbol not in symbol_pnl:
+                symbol_pnl[symbol] = {'pnl': 0, 'trades': 0}
+
+            symbol_pnl[symbol]['pnl'] += pnl
+            symbol_pnl[symbol]['trades'] += 1
+
+    # Convert to DataFrame
+    rows = []
+    for symbol, data in symbol_pnl.items():
+        rows.append({
+            'Symbol': symbol,
+            'P&L': data['pnl'],
+            'Trades': data['trades'],
+            'Avg P&L': data['pnl'] / data['trades'] if data['trades'] > 0 else 0,
+        })
+
+    df = pd.DataFrame(rows)
+
+    if df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    # Sort and get top/bottom
+    df_sorted = df.sort_values('P&L', ascending=False)
+    top_winners = df_sorted.head(top_n)
+    top_losers = df_sorted.tail(top_n).sort_values('P&L')
+
+    return top_winners, top_losers

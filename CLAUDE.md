@@ -21,6 +21,11 @@ Python trading bot for paper trading with 4 portfolio strategies.
 ## Quick Commands
 
 ```bash
+# DASHBOARD (Real-time Web UI)
+streamlit run dashboard_app.py                 # Start dashboard (http://localhost:8501)
+start_dashboard.bat                            # Windows: Start dashboard
+# Auto-refreshes every 60 seconds
+
 # V3 PAPER TRADING (4 portfolios: CON/HYBRID/SMART/CARVER)
 python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan)
 python paper_trader_v3.py --status             # Portfolio status
@@ -120,6 +125,48 @@ Based on performance analysis:
 
 ---
 
+## Real-Time Dashboard (NEW!)
+
+**Web UI**: http://localhost:8501 (auto-refreshes every 60s)
+
+### Features (Phase 1 MVP)
+
+| Feature | Description |
+|---------|-------------|
+| **Portfolio Comparison** | Side-by-side metrics for all 4 portfolios |
+| **Open Positions** | Real-time P&L, stop loss, breakeven status |
+| **Equity Curves** | Interactive time-series charts (Plotly) |
+| **Auto-Refresh** | Updates every 60 seconds automatically |
+
+### Quick Start
+
+```bash
+# Install dependencies
+pip install -r requirements-dashboard.txt
+
+# Start dashboard
+streamlit run dashboard_app.py       # Opens at http://localhost:8501
+
+# Or use batch script (Windows)
+start_dashboard.bat
+```
+
+### Dashboard Tabs (Phase 1)
+
+- **Overview**: Portfolio comparison + equity curves + positions
+
+**Coming in Phase 2-4**:
+- Trade history with filters
+- Signal monitoring (CHSK flags)
+- Risk metrics (Sortino, VaR)
+- Win rate heatmaps
+- Region/symbol breakdown
+- Alert banners (kill switch, circuit breakers)
+
+**Full docs**: See `DASHBOARD_README.md`
+
+---
+
 ## Key Files
 
 ### Main Executables
@@ -129,6 +176,7 @@ Based on performance analysis:
 | `paper_trader_ib_live.py` | Independent IB trader (bracket orders) |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
+| `dashboard_app.py` | **NEW**: Real-time web dashboard (Streamlit) |
 
 ### Configuration
 | File | Purpose |
@@ -156,6 +204,14 @@ Based on performance analysis:
 | `cli/trade.py` | Manual trading |
 | `cli/symbols.py` | Symbol management |
 | `cli/stats.py` | Trade statistics by portfolio/region/day |
+
+### Dashboard (NEW)
+| File | Purpose |
+|------|---------|
+| `dashboard_app.py` | Main Streamlit app |
+| `src/dashboard/data_loader.py` | Data loading + caching utilities |
+| `requirements-dashboard.txt` | Dashboard dependencies |
+| `DASHBOARD_README.md` | Full dashboard documentation |
 
 ### Analysis & Backtest
 | Tool | Purpose |

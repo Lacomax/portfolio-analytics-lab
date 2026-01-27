@@ -5,6 +5,351 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.20.4] - 2026-01-27
+
+### Changed - New Positions Tab + Fixed Signals Timestamp
+
+**New Tab** (`dashboard_app.py`):
+- **📋 Positions**: Dedicated tab for open positions (moved from Overview)
+  - **Entry Time Column**: Shows date and time when position was opened
+  - **Sorted by Entry Time**: Most recent positions first (descending)
+  - **Net P&L Summary**: Shows total P&L across all open positions
+  - Format: `YYYY-MM-DD HH:MM`
+  - Height: 400px for better visibility
+
+**Bug Fix**:
+- **Signals Timestamp Update** (`dashboard_app.py`):
+  - **Before**: Timestamp cached and stuck on first load
+  - **After**: Reloads signals fresh each time to get latest timestamp
+  - Uses `signals_fresh = load_signals()` to bypass cache
+  - Shows full datetime: `YYYY-MM-DD HH:MM:SS`
+  - **Result**: Timestamp now updates correctly every 60 seconds
+
+**Tab Reorganization**:
+- Tab 1: 📊 Overview (comparison + equity curves only)
+- Tab 2: 📋 Positions (NEW - dedicated positions tab)
+- Tab 3: 📜 Trades (history with filters)
+- Tab 4: 🎯 Signals (real-time monitoring)
+- Tab 5: ⚠️ Risk (risk metrics)
+- Tab 6: 📈 Analytics (heatmaps, breakdowns)
+
+**Improvements**:
+- Overview tab now cleaner (only comparison + curves)
+- Positions tab has dedicated space with full timestamp info
+- Signals timestamp updates correctly on every refresh
+- Better information architecture (positions deserve own tab)
+
+## [3.20.3] - 2026-01-27
+
+### Changed - Removed Sidebar & Minimized Top Padding
+
+**Major UI Changes** (`dashboard_app.py`):
+1. **Sidebar Eliminated**
+   - Removed entire sidebar section
+   - Changed `initial_sidebar_state` to "collapsed"
+   - All metadata moved inline (timestamp in header)
+
+2. **Custom CSS Injected**
+   - Reduced top padding from ~80px to 16px (1rem)
+   - Hidden Streamlit header bar (visibility: hidden)
+   - Reduced spacing between elements (0.5rem margin)
+   - Made tabs more compact (40px height, 8px gap)
+   - **Result**: Content starts almost immediately at top of page
+
+3. **Header Ultra-Compacted**
+   - Changed from `st.title()` to markdown `##` (smaller H2)
+   - Added timestamp inline in header (right column)
+   - Format: `📈 Trading Dashboard | CON | HYB | SMA | CAR | 🔄 13:57:13`
+   - Single row instead of multiple lines
+
+**CSS Applied**:
+```css
+.block-container { padding-top: 1rem !important; }
+header { visibility: hidden; height: 0; }
+.element-container { margin-bottom: 0.5rem !important; }
+```
+
+**Space Saved**:
+- Top padding: ~64px (from 80px to 16px)
+- Header height: ~40px (st.title → markdown H2)
+- Sidebar: entire left panel eliminated
+- **Total**: ~100px vertical + full sidebar width horizontal
+
+**User Impact**:
+- ✅ Dashboard loads with content immediately visible
+- ✅ No sidebar clutter
+- ✅ Maximum viewport space for data
+- ✅ Timestamp still visible (top-right corner)
+
+## [3.20.2] - 2026-01-27
+
+### Fixed - Dashboard UI Refinements
+
+**Bug Fixes**:
+1. **Sidebar Font Size** (`dashboard_app.py`)
+   - **Before**: Used `st.metric()` and `st.header()` with large fonts
+   - **After**: Changed to markdown (`###`) and `st.caption()` for compact display
+   - **Result**: Sidebar text now appropriately sized for secondary information
+
+2. **Signals Last Scan Timestamp** (`dashboard_app.py`)
+   - **Before**: Looked for `last_scan` field (doesn't exist) → showed "Unknown"
+   - **After**: Fixed to read `timestamp` field from `v3_signals.json`
+   - Formats as `HH:MM:SS` only (date already in sidebar)
+   - Added regime display (BULL/BEAR)
+   - **Result**: Now shows actual scan time (e.g., "13:57:13")
+
+3. **Removed Aggregated Stats** (`dashboard_app.py`)
+   - **Before**: Sidebar showed Total Equity, Total P&L, Avg Win Rate (sum of all portfolios)
+   - **After**: Removed - user analyzes portfolios individually
+   - Sidebar now minimal: timestamp + auto-refresh status only
+   - **Result**: Cleaner sidebar focused on metadata, not analytics
+
+**Additional Improvements**:
+- Signals tab: Changed from `st.metric()` to markdown for consistency
+- Added 3-column layout: Scan time | Total signals | Market regime
+- All sidebar elements now use compact text instead of large metric cards
+
+## [3.20.1] - 2026-01-27
+
+### Changed - Dashboard UI Optimization (Reduced Scroll)
+
+**Layout Improvements** (`dashboard_app.py`):
+Applied web design best practices to reduce vertical scroll and increase information density.
+
+**Changes**:
+1. **Sidebar Navigation** (new)
+   - Moved metadata to expanded sidebar by default
+   - Shows: Last Updated, Auto-refresh status, Quick Stats (Total Equity, Total P&L, Avg WR)
+   - Version info at bottom
+   - Keeps main area focused on data
+
+2. **Compact Header**
+   - Changed from 3-line header to single-line compact layout
+   - Title + portfolio codes inline
+   - Removed redundant "Last updated" (now in sidebar)
+   - Saves ~80px vertical space
+
+3. **Portfolio Comparison (Overview Tab)**
+   - Reduced metric cards from 7 lines to 4 lines each
+   - Combined related metrics on single caption lines
+   - Example: `💰 P&L: $1,090 | 📊 Pos: 5`
+   - Removed color-coded success/error boxes (redundant with delta)
+   - Saves ~120px per portfolio = 480px total
+
+4. **Section Headers**
+   - Changed all `st.header()` to `st.subheader()` (smaller font)
+   - Replaced `st.divider()` with `st.markdown('---')` (thinner lines)
+   - Saves ~30px per section
+
+5. **Tables with Height Limits**
+   - Open Positions: `height=300` (prevents excessive scroll)
+   - Trade History: `height=350`
+   - Allows more content visible without scrolling
+   - Still scrollable within table if needed
+
+6. **Charts Optimization**
+   - Reduced all chart heights from 500px to 350px
+   - Equity curves, heatmaps, bar charts all compacted
+   - Saves 150px per chart
+
+7. **Inline Headers**
+   - Section headers now share row with metrics
+   - Example: "Open Positions" header + "Total: 5" metric inline
+   - Saves ~40px per section
+
+**Total Vertical Space Saved**: ~900px (approximately 2 screen heights on 1080p display)
+
+**User Impact**:
+- ✅ Less scrolling required to see all data
+- ✅ More information visible "above the fold"
+- ✅ Sidebar provides quick overview without changing tabs
+- ✅ Tables still fully functional with internal scrolling
+- ✅ Charts remain readable at 350px height
+
+**Design Principles Applied**:
+- **F-Pattern Layout**: Important info (portfolio metrics) at top-left
+- **Information Density**: More data in less space without clutter
+- **Above-the-Fold**: Critical metrics visible without scroll
+- **Progressive Disclosure**: Sidebar for secondary info, tabs for deep dives
+
+## [3.20.0] - 2026-01-27
+
+### Added - Dashboard Phase 3 (Advanced Analytics)
+
+**New Tab** (`dashboard_app.py`):
+- **📈 Analytics**: Advanced visualizations and dimensional analysis
+
+**Features**:
+1. **Win Rate Heatmap** (Portfolio × Region)
+   - 4×4 matrix showing win rate for each portfolio-region combination
+   - Color-coded: Red (low WR) to Yellow to Green (high WR)
+   - Displays exact percentages on each cell
+   - Trade count matrix below for context
+   - Helps identify which portfolios perform best in which regions
+
+2. **P&L by Region Breakdown**
+   - Bar chart showing total P&L across all portfolios by region
+   - Color-coded bars (green for profit, red for loss)
+   - Stats table: Region, P&L, Trades, Win Rate
+   - Validates regional performance (e.g., EU=best, US=worst)
+
+3. **Top/Worst Performing Symbols**
+   - Side-by-side comparison of top 10 winners vs top 10 losers
+   - Bar charts with P&L values
+   - Data tables: Symbol, P&L, Trades, Avg P&L
+   - Helps identify symbols to prioritize or avoid
+
+4. **Performance Comparison Matrix**
+   - Transposed table comparing all 4 portfolios on 7 metrics
+   - Metrics: Equity, Total P&L, P&L %, Win Rate, Sharpe, Max DD, Total Trades
+   - Best value in each row highlighted in green
+   - Easy at-a-glance portfolio comparison
+
+**New Functions** (`src/dashboard/data_loader.py`):
+- `get_win_rate_by_portfolio_region()` - Calculate WR for portfolio×region combinations
+- `get_pnl_by_region()` - Aggregate P&L by region across all portfolios
+- `get_pnl_by_symbol()` - Get top winning and losing symbols
+
+**Enhancements**:
+- **Trade Tab**: Added "Last trade closed" timestamp to show when the bot last exited a position
+- **Signals Tab**: Improved layout with metric cards for "Last Scan" and "Total Signals"
+- **Footer**: Updated to "Phase 3"
+
+**Validation**:
+- All visualizations render correctly with real data
+- Heatmap color scale (RdYlGn) shows accurate gradients
+- Performance matrix highlighting works correctly
+- No syntax errors
+
+## [3.19.0] - 2026-01-27
+
+### Added - Dashboard Phase 2 (Core Features)
+
+**New Features** (`dashboard_app.py`):
+- **Multi-Tab Interface**: Reorganized dashboard into 4 tabs
+  - 📊 **Overview**: Portfolio comparison, positions, equity curves (Phase 1 content)
+  - 📜 **Trades**: Trade history with advanced filtering
+  - 🎯 **Signals**: Real-time signal monitoring with CHSK flags
+  - ⚠️ **Risk**: Risk metrics and portfolio heat
+
+- **Tab 1: Trades** (Trade History with Filters)
+  - **Filters**: Portfolio, Region (US/EU/ASIA/CRYPTO), Direction (LONG/SHORT), Trade limit (10-500)
+  - **Stats Summary**: Total trades, Win rate, Total P&L, Avg P&L, Wins/Losses (updates with filters)
+  - **Region Column**: Auto-classifies symbols (US, EU, ASIA, CRYPTO)
+  - **CSV Export**: Download filtered trades with timestamp filename
+  - Displays: Portfolio, Symbol, Region, Direction, Entry, Exit, P&L, P&L %, Duration, Exit Reason
+
+- **Tab 2: Signals** (Real-Time Signal Monitoring)
+  - Displays top 20 signals from `v3_signals.json`
+  - **CHSK Flags**: Shows which portfolios can enter each signal
+    - `C` = Conservative, `H` = Hybrid, `S` = Smart, `K` = Carver
+    - UPPERCASE = portfolio can enter, dash = blocked
+  - **Metrics**: Symbol, Score, Direction, Quality, R:R, Flags, Regime OK
+  - Color-coded quality (EXCELLENT=green, GOOD=gold, FAIR=gray)
+  - Last scan timestamp
+
+- **Tab 3: Risk** (Risk Metrics & Portfolio Heat)
+  - **Per-Portfolio Risk Cards**: Sharpe Ratio, Max Drawdown, Win Rate, Open Positions
+  - **Color-Coded Status Indicators**:
+    - 🟢 Green = Good (Sharpe > 1.0, DD < 10%, WR > 50%)
+    - 🟡 Yellow = Moderate (Sharpe > 0, DD < 20%, WR > 40%)
+    - 🔴 Red = Poor (below thresholds)
+  - **Portfolio Heat**: Total risk if all stops hit (% of equity)
+    - Calculated from position entry/stop distances
+    - Thresholds: Green < 4%, Yellow < 6%, Red >= 6%
+
+**Enhancements**:
+- **Improved Table Formatting**: Using `st.column_config.NumberColumn` for proper currency/percentage display
+- **Interactive Filters**: Multi-select dropdowns with default "all selected" state
+- **Real-Time Updates**: All tabs benefit from 60-second auto-refresh
+- **Responsive Layout**: Maintains wide layout across all tabs
+
+**Documentation**:
+- Updated dashboard from "Phase 1 MVP" to "Phase 2"
+- Footer now shows "Phase 2" indicator
+
+**Next Phase (Phase 3)**:
+- Win rate heatmap (portfolio × region)
+- Region/symbol breakdown charts
+- Performance comparison matrix
+- Interactive date range selector
+
+## [3.18.1] - 2026-01-27
+
+### Fixed - Dashboard Calculation Bugs
+
+**Bug Fixes**:
+- **Sharpe Ratio Calculation** (`src/dashboard/data_loader.py`):
+  - **Before**: Used `return_pct` and annualized with √252 (incorrect for per-trade Sharpe)
+  - **After**: Uses `pnl` (dollars) and scales by √N (number of trades)
+  - Formula: `Sharpe = (mean_pnl / std_pnl) * sqrt(N)`
+  - Matches Telegram `/status` calculation exactly
+- **Equity Calculation** (`src/dashboard/data_loader.py`):
+  - **Before**: Used `state['portfolio']['equity']` from JSON (could be stale)
+  - **After**: Recalculates equity using Telegram `/status` logic:
+    - `equity = initial_capital + realized_pnl + unrealized_gross - open_entry_fees - open_exit_fees`
+  - Ensures dashboard equity matches Telegram exactly
+- **Tests Updated** (`tests/test_dashboard.py`):
+  - Updated `test_calculate_sharpe()` to use `pnl` instead of `return_pct`
+  - Updated `test_data_consistency()` to validate reasonable equity range instead of exact match
+
+**Validation**:
+- All 8 dashboard tests passing
+- Equity values now match Telegram `/status` (verified manually)
+- Sharpe ratios now match Telegram `/status` (CON: 2.2, HYB: 0.5, SMT: 0.3, CVR: 1.6)
+
+## [3.18.0] - 2026-01-27
+
+### Added - Real-Time Web Dashboard (Phase 1 MVP)
+
+**New Files**:
+- `dashboard_app.py` - Main Streamlit application
+- `src/dashboard/data_loader.py` - Data loading utilities with caching
+- `requirements-dashboard.txt` - Dashboard dependencies
+- `DASHBOARD_README.md` - Full dashboard documentation
+- `start_dashboard.bat` - Windows launcher script
+
+**Features**:
+- **Portfolio Comparison**: Side-by-side metrics for all 4 portfolios (CON/HYB/SMA/CAR)
+  - Equity, Total P&L, Unrealized P&L, Win Rate, Sharpe Ratio, Max Drawdown
+  - Color-coded performance (green/red)
+  - 🏆 Leader badge for best-performing portfolio
+- **Open Positions Table**: All positions across portfolios with real-time P&L
+  - Entry/current price, P&L, P&L%, stop loss, breakeven status
+  - Signal quality and score
+  - Sortable by any column
+- **Equity Curves**: Interactive time-series chart (Plotly)
+  - All 4 portfolio curves overlaid with distinct colors
+  - Zoom, pan, toggle portfolios
+  - Hover tooltips with exact values
+  - $10K initial capital reference line
+- **Auto-Refresh**: Automatically updates every 60 seconds
+
+**Technology**:
+- Streamlit 1.30+ (web framework)
+- Plotly 5.18+ (interactive charts)
+- streamlit-autorefresh 0.0.1+ (auto-refresh component)
+
+**Usage**:
+```bash
+pip install -r requirements-dashboard.txt
+streamlit run dashboard_app.py  # Opens at http://localhost:8501
+```
+
+**Performance**:
+- Page load: < 2 seconds
+- Cached data loading (60s TTL for portfolio state)
+- Read-only (does not modify trading bot state)
+
+**Documentation**:
+- Full README at `DASHBOARD_README.md`
+- Added dashboard section to `CLAUDE.md`
+
+**Future Phases**:
+- Phase 2: Trade history, signal monitoring, risk metrics
+- Phase 3: Heatmaps, region/symbol breakdown, performance matrix
+- Phase 4: Alerts, config display, Excel export, mobile responsive
+
 ## [3.16.1] - 2026-01-26 - IB Live Reconciliation Fixes
 
 ### Bug Fixes

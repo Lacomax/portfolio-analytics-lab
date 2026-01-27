@@ -1,21 +1,5 @@
 """
-Risk Dashboard module for aggregating portfolio risk metrics.
+Real-time trading dashboard components.
 """
 
-from .risk_dashboard import (
-    AlertType,
-    DashboardConfig,
-    RiskAlert,
-    RiskDashboard,
-    RiskLevel,
-    RiskMetrics,
-)
-
-__all__ = [
-    "RiskDashboard",
-    "RiskMetrics",
-    "RiskLevel",
-    "AlertType",
-    "RiskAlert",
-    "DashboardConfig",
-]
+__version__ = "1.0.0"
