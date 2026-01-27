@@ -21,6 +21,8 @@ Output:
 - Entry Quality: EXCELLENT, GOOD, FAIR, POOR
 """
 
+from __future__ import annotations
+
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -143,7 +145,7 @@ class TradingSignal:
     kama: float = 0.0  # Current KAMA value
     kama_slope: float = 0.0  # KAMA slope (% change over 5 bars)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "symbol": self.symbol,
             "score": round(self.score, 1),
@@ -189,7 +191,7 @@ class UnifiedSignalScorer:
         bb_std: float = DEFAULT_BB_STD,
         weights_trending: Optional[Dict[str, float]] = None,
         weights_ranging: Optional[Dict[str, float]] = None
-    ):
+    ) -> None:
         self.ema_fast = ema_fast
         self.ema_slow = ema_slow
         self.ema_trend = ema_trend
@@ -453,15 +455,21 @@ class UnifiedSignalScorer:
 
         return pd.Series(kama_values, index=close.index)
 
-    def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+    def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
         """
-        Score trend strength (-100 to +100)
+        Score trend strength (-100 to +100).
 
         Bullish when:
         - Price above EMAs and KAMA
         - EMAs aligned (fast > slow > trend)
         - ADX high with +DI > -DI
         - KAMA slope positive (adaptive trend confirmation)
+
+        Args:
+            df: DataFrame with calculated indicators (from calculate_indicators)
+
+        Returns:
+            Tuple of (score, details_dict) where score is -100 to +100
         """
         row = df.iloc[-1]
         details = {}
@@ -535,11 +543,17 @@ class UnifiedSignalScorer:
 
         return np.clip(score, -100, 100), details
 
-    def score_momentum(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+    def score_momentum(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
         """
-        Score momentum (-100 to +100)
+        Score momentum (-100 to +100).
 
-        Uses RSI, MACD histogram, and rate of change
+        Uses RSI, MACD histogram, and rate of change.
+
+        Args:
+            df: DataFrame with calculated indicators (from calculate_indicators)
+
+        Returns:
+            Tuple of (score, details_dict) where score is -100 to +100
         """
         row = df.iloc[-1]
         details = {}
@@ -587,12 +601,18 @@ class UnifiedSignalScorer:
 
         return np.clip(score, -100, 100), details
 
-    def score_volatility(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+    def score_volatility(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
         """
-        Score volatility context (-100 to +100)
+        Score volatility context (-100 to +100).
 
-        High volatility = more extreme scores (trend continuation)
-        Low volatility = muted scores (breakout potential)
+        High volatility = more extreme scores (trend continuation).
+        Low volatility = muted scores (breakout potential).
+
+        Args:
+            df: DataFrame with calculated indicators (from calculate_indicators)
+
+        Returns:
+            Tuple of (score, details_dict) where score is -100 to +100
         """
         row = df.iloc[-1]
         details = {}
@@ -640,11 +660,17 @@ class UnifiedSignalScorer:
 
         return np.clip(score, -100, 100), details
 
-    def score_volume(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+    def score_volume(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
         """
-        Score volume confirmation (-100 to +100)
+        Score volume confirmation (-100 to +100).
 
-        Volume should confirm price direction
+        Volume should confirm price direction.
+
+        Args:
+            df: DataFrame with calculated indicators (from calculate_indicators)
+
+        Returns:
+            Tuple of (score, details_dict) where score is -100 to +100
         """
         row = df.iloc[-1]
         details = {}
@@ -687,11 +713,17 @@ class UnifiedSignalScorer:
 
         return np.clip(score, -100, 100), details
 
-    def score_mean_reversion(self, df: pd.DataFrame) -> Tuple[float, Dict]:
+    def score_mean_reversion(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
         """
-        Score mean reversion potential (-100 to +100)
+        Score mean reversion potential (-100 to +100).
 
-        Contrarian signal - high when price is extended from mean
+        Contrarian signal - high when price is extended from mean.
+
+        Args:
+            df: DataFrame with calculated indicators (from calculate_indicators)
+
+        Returns:
+            Tuple of (score, details_dict) where score is -100 to +100
         """
         row = df.iloc[-1]
         details = {}
@@ -984,7 +1016,7 @@ class UnifiedSignalScorer:
         trend_details: Dict,
         momentum_details: Dict
     ) -> str:
-        """Generate human-readable recommendation"""
+        """Generate human-readable recommendation."""
         if direction == "NEUTRAL":
             return "No clear signal. Wait for better setup."
 
@@ -1100,8 +1132,8 @@ def scan_with_unified_scorer(
     return signals
 
 
-def print_scan_results(signals: List[TradingSignal]):
-    """Print formatted scan results"""
+def print_scan_results(signals: List[TradingSignal]) -> None:
+    """Print formatted scan results."""
     print("\n" + "=" * 80)
     print(f"UNIFIED SIGNAL SCAN - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 80)

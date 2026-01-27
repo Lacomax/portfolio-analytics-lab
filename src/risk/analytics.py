@@ -607,6 +607,8 @@ class RiskMonitor:
 
     def _check_daily_loss(self):
         """Check daily loss limit"""
+        if self.daily_start_value <= 0:
+            return
         daily_pnl = (self.current_value - self.daily_start_value) / self.daily_start_value
 
         if daily_pnl <= -self.daily_loss_limit:
@@ -620,6 +622,8 @@ class RiskMonitor:
 
     def _check_drawdown(self):
         """Check drawdown alert"""
+        if self.high_water_mark <= 0:
+            return
         drawdown = (self.high_water_mark - self.current_value) / self.high_water_mark
 
         if drawdown >= self.max_drawdown_alert:
@@ -632,6 +636,8 @@ class RiskMonitor:
 
     def _check_concentration(self, positions: Dict[str, float]):
         """Check position concentration"""
+        if self.current_value <= 0:
+            return
         for symbol, value in positions.items():
             concentration = value / self.current_value
             if concentration > self.concentration_limit:
@@ -650,8 +656,8 @@ class RiskMonitor:
 
     def get_status(self) -> Dict:
         """Get current risk status"""
-        daily_pnl = (self.current_value - self.daily_start_value) / self.daily_start_value
-        drawdown = (self.high_water_mark - self.current_value) / self.high_water_mark
+        daily_pnl = (self.current_value - self.daily_start_value) / self.daily_start_value if self.daily_start_value > 0 else 0.0
+        drawdown = (self.high_water_mark - self.current_value) / self.high_water_mark if self.high_water_mark > 0 else 0.0
 
         return {
             "current_value": round(self.current_value, 2),

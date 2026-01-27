@@ -34,9 +34,9 @@ entry:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 45            # Raised from 40 (volatility targeting benefits from higher quality signals)
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
-  min_risk_reward: 1.1        # Minimum Risk:Reward ratio to enter trade (was 1.2, then 1.0)
+  min_risk_reward: 1.2        # Minimum Risk:Reward ratio to enter trade (was 1.1, then 1.0)
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
-  min_efficiency_ratio: 0.12  # Skip entry if ER < 0.12 (was 0.15 - slightly relaxed)
+  min_efficiency_ratio: 0.2  # Skip entry if ER < 0.2 (was 0.12 - slightly relaxed)
   # US stocks stricter filters (2026-01-22: due to poor 23.5% WR performance)
   us_stocks:
     min_score: 50             # Higher than default (40) - require stronger signals
@@ -83,7 +83,7 @@ carver:
   # ATR-based position sizing (Carver volatility targeting)
   atr_risk_pct: 1.0           # Risk 1% of equity per trade
   atr_multiplier: 1.5         # Stop at 1.5x ATR distance (was 2.0 - tighter initial stops)
-  max_position_pct: 0.15      # Max 15% of equity per position (lower than default 20%)
+  max_position_pct: 0.2      # Max 20% of equity per position (same as default 20%)
 
   # Half-Kelly criterion
   kelly_min_trades: 20        # Minimum trades before using Kelly (use default before)

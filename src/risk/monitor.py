@@ -77,6 +77,8 @@ class Position:
         """Distance to stop loss as percentage"""
         if self.stop_loss is None:
             return None
+        if self.current_price <= 0:
+            return 0.0
         if self.direction == "LONG":
             return (self.current_price - self.stop_loss) / self.current_price * 100
         else:
@@ -87,6 +89,8 @@ class Position:
         """Distance to target as percentage"""
         if self.target is None:
             return None
+        if self.current_price <= 0:
+            return 0.0
         if self.direction == "LONG":
             return (self.target - self.current_price) / self.current_price * 100
         else:

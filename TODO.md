@@ -7,6 +7,28 @@
 
 ## HIGH Priority (Next Sprint)
 
+### 0a. MAX Portfolio - Evaluate for Production
+- **Spec**: `docs/MAX_PORTFOLIO_SPECIFICATION.md`
+- **Backtests**: `backtests/backtest_max_improved.py`, `backtests/backtest_max_portfolio.py`, `backtests/backtest_max_extended.py`
+- **Status**: Backtested (3m + 6m). Best Sharpe (9.22), lowest MaxDD (0.4%), near-breakeven P&L
+- **Results**: MAX dominated all 4 portfolios on risk-adjusted metrics
+- **Next Steps**:
+  - Decide: Replace one of 4 portfolios with MAX, or add as 5th?
+  - If adding: Implement MAX portfolio class in `paper_trader_v3.py`
+  - Validate with CPCV optimizer (#0b) before deploying
+
+### 0b. CPCV Parameter Optimizer - Run & Apply Results
+- **File**: `backtests/cpcv_parameter_optimizer.py`
+- **Related**: `backtests/cpcv_us_stock_selector.py` (US stock CPCV selection)
+- **Status**: Script created, pending execution and analysis
+- **Purpose**: Find overfitting-resistant optimal parameters using Lopez de Prado's CPCV method
+- **Parameters**: R:R ratio, min score, trailing ATR (stocks/crypto), partial exit %
+- **Next Steps**:
+  - Run full CPCV sweep: `python backtests/cpcv_parameter_optimizer.py`
+  - Analyze OOS vs IS Sharpe ratio (flag overfitting if IS/OOS > 2.0)
+  - Apply validated parameters to production config.yaml
+  - Re-backtest MAX portfolio with CPCV-optimized params
+
 ### 1. IB Live Trader - Unit Tests
 - **File**: `paper_trader_ib_live.py`
 - **Issue**: No dedicated unit tests for IBKRLiveTrader class
@@ -161,9 +183,10 @@
 ## Sprint Planning Notes
 
 **Recommended Next Sprint Focus**:
-1. Items #1-4 (HIGH priority) - IB Live tests and division guards
-2. Item #11 (Test coverage) - Critical risk modules
-3. Item #7-8 (CLI cleanup) - Quick wins
+1. Items #0a-0b (HIGH priority) - MAX portfolio evaluation + CPCV optimizer run
+2. Items #1-4 (HIGH priority) - IB Live tests and division guards
+3. Item #11 (Test coverage) - Critical risk modules
+4. Item #7-8 (CLI cleanup) - Quick wins
 
 **Estimated Effort**:
 - HIGH items: ~4-6 hours
@@ -171,5 +194,7 @@
 - LOW items: ~4-6 hours
 
 **Dependencies**:
+- Item #0b (CPCV) should run before #0a (MAX) to use validated params
+- Item #0a (MAX) decision needed before adding a 5th portfolio to V3
 - Item #1 (IB tests) blocks confident IB live trading deployment
 - Item #11 (coverage) blocks production release certification

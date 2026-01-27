@@ -13,12 +13,14 @@ Usage:
     python cli/stats.py --json       # JSON output
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -28,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # =============================================================================
 
 def classify_symbol(symbol: str) -> str:
-    """Classify symbol by region."""
+    """Classify symbol into a region (US, EU, ASIA, or CRYPTO)."""
     if symbol.endswith('-USD'):
         return 'CRYPTO'
     elif any(symbol.endswith(s) for s in ['.L', '.MC', '.PA', '.MI', '.DE', '.AS', '.SW']):
@@ -43,7 +45,7 @@ def classify_symbol(symbol: str) -> str:
 # STATISTICS CALCULATION
 # =============================================================================
 
-def calc_stats(trades: List[Dict]) -> Dict[str, Any]:
+def calc_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Calculate comprehensive statistics for a list of trades."""
     if not trades:
         return {
@@ -78,7 +80,7 @@ def calc_stats(trades: List[Dict]) -> Dict[str, Any]:
     }
 
 
-def calc_region_stats(trades: List[Dict], region: str) -> Dict[str, Any]:
+def calc_region_stats(trades: List[Dict[str, Any]], region: str) -> Dict[str, Any]:
     """Calculate statistics for a specific region."""
     region_trades = [t for t in trades if t.get('region') == region]
     if not region_trades:
@@ -103,11 +105,11 @@ def calc_region_stats(trades: List[Dict], region: str) -> Dict[str, Any]:
 # DATA LOADING
 # =============================================================================
 
-def load_trades() -> tuple:
+def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     """Load all trades and portfolio state from paper_trading_v3.json.
 
     Returns:
-        (all_trades, portfolio_state) where portfolio_state maps
+        Tuple of (all_trades, portfolio_state) where portfolio_state maps
         portfolio short name (CON/HYB/SMA/CAR) to its saved state dict.
     """
     data_file = Path(__file__).parent.parent / 'data' / 'paper_trading_v3.json'
@@ -153,7 +155,7 @@ def load_trades() -> tuple:
 # OUTPUT FORMATTING
 # =============================================================================
 
-def print_portfolio_table(trades: List[Dict], portfolio: str):
+def print_portfolio_table(trades: List[Dict[str, Any]], portfolio: str) -> None:
     """Print stats table for a single portfolio."""
     pf_trades = [t for t in trades if t['portfolio'] == portfolio]
 
@@ -208,7 +210,7 @@ def print_portfolio_table(trades: List[Dict], portfolio: str):
           f"{region_totals['ASIA']['trades']:>4}{region_totals['ASIA']['pnl']:>+8.0f}")
 
 
-def print_summary(trades: List[Dict], portfolio_state: Dict = None):
+def print_summary(trades: List[Dict[str, Any]], portfolio_state: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
     """Print summary comparison of all portfolios."""
     print("\n" + "=" * 80)
     print("  PORTFOLIO SUMMARY")
@@ -251,7 +253,7 @@ def print_summary(trades: List[Dict], portfolio_state: Dict = None):
     print(f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%")
 
 
-def print_region_breakdown(trades: List[Dict]):
+def print_region_breakdown(trades: List[Dict[str, Any]]) -> None:
     """Print breakdown by region."""
     print("\n" + "=" * 90)
     print("  REGION BREAKDOWN (All Portfolios)")
@@ -269,7 +271,7 @@ def print_region_breakdown(trades: List[Dict]):
         print(f"{region:<10}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{long_str:<20}{short_str:<20}")
 
 
-def print_daily_breakdown(trades: List[Dict]):
+def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
     """Print breakdown by day."""
     print("\n" + "=" * 70)
     print("  DAILY BREAKDOWN (All Portfolios)")
@@ -284,7 +286,7 @@ def print_daily_breakdown(trades: List[Dict]):
         print(f"{date:<12}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{stats['max_win']:>+10.0f}{stats['max_loss']:>+10.0f}")
 
 
-def output_json(trades: List[Dict]):
+def output_json(trades: List[Dict[str, Any]]) -> None:
     """Output all stats as JSON."""
     result = {
         'generated': datetime.now().isoformat(),
@@ -314,7 +316,7 @@ def output_json(trades: List[Dict]):
 # MAIN
 # =============================================================================
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description='Trade Statistics')
     parser.add_argument('--summary', action='store_true', help='Summary only')
     parser.add_argument('--portfolio', '-p', type=str, help='Single portfolio (CON/HYB/SMA/CAR)')

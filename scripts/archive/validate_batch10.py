@@ -91,7 +91,7 @@ def main():
                 }
 
         except subprocess.TimeoutExpired:
-            print(f"  [X] TIMEOUT")
+            print(f"  ✗ TIMEOUT")
             failed.append(symbol)
             results[symbol] = {
                 "symbol": symbol,
@@ -99,7 +99,7 @@ def main():
                 "error": "Validation timed out after 120 seconds"
             }
         except Exception as e:
-            print(f"  [X] ERROR: {e}")
+            print(f"  ✗ ERROR: {e}")
             failed.append(symbol)
             results[symbol] = {
                 "symbol": symbol,

@@ -12,6 +12,8 @@ Unified risk protection system that consolidates all circuit breakers:
 All thresholds configured in config.yaml under circuit_breakers section.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 from dataclasses import dataclass, field
@@ -100,7 +102,7 @@ class CircuitBreakerManager:
         initial_capital: float,
         state_file: Optional[Path] = None,
         on_trip: Optional[Callable[[BreakerTrip], None]] = None
-    ):
+    ) -> None:
         """
         Initialize circuit breaker manager.
 
@@ -146,7 +148,7 @@ class CircuitBreakerManager:
         self,
         equity: float,
         vix: float,
-        positions: Dict[str, Dict],
+        positions: Dict[str, Dict[str, Any]],
         current_time: Optional[datetime] = None
     ) -> Tuple[bool, str]:
         """
@@ -233,7 +235,7 @@ class CircuitBreakerManager:
 
         return True, "OK"
 
-    def _calculate_portfolio_heat(self, equity: float, positions: Dict[str, Dict]) -> float:
+    def _calculate_portfolio_heat(self, equity: float, positions: Dict[str, Dict[str, Any]]) -> float:
         """
         Calculate total portfolio heat.
 
@@ -390,7 +392,7 @@ class CircuitBreakerManager:
         if self.config.persist_state:
             self._save_state()
 
-    def get_status(self, equity: float, vix: float, positions: Dict[str, Dict]) -> Dict[str, Any]:
+    def get_status(self, equity: float, vix: float, positions: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         """Get comprehensive circuit breaker status."""
         daily_loss = 0.0
         if self.state.day_start_equity > 0:

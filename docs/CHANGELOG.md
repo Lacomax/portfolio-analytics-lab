@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.1] - 2026-01-26 - IB Live Reconciliation Fixes
+
+### Bug Fixes
+- **RWE Currency Mismatch** (`paper_trader_ib_live.py`): Cached IB contract info (currency/exchange) during reconciliation
+  - `_ib_contract_cache` stores contract params discovered from IB portfolio positions
+  - `_get_market_data()` and `_get_historical_data()` now check cache before `_parse_symbol()`
+  - Fixes European stocks (e.g., RWE.DE) using wrong currency (USD instead of EUR) after reconciliation
+- **Missing Stop-Loss Orders** (`paper_trader_ib_live.py`): Added `_place_protective_stop()` method
+  - Reconciled positions (discovered in IB but not in state) now get GTC stop-loss orders automatically
+  - `_modify_stop_order()` now places a new stop when `sl_order_id=0` instead of failing silently
+  - Ensures all tracked positions are always protected by a stop-loss order
+
 ## [3.16.0] - 2026-01-26 - SMART Optimization + Sharpe in /status
 
 ### Optimization (Backtest-Driven)
