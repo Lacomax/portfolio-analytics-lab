@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.22.2] - 2026-01-29
+
+### Added - MAX Portfolio + CPCV Comparison
+
+**MAX Portfolio** (`config.yaml`):
+- New CPCV-optimized portfolio with differentiated crypto vs stock parameters
+- Crypto: min_score=45, R:R=3.0, trail=1.5x, BE=1.25%, PE=2.0%
+- Stock: min_score=50, R:R=2.0, trail=2.5x, BE=1.25%, PE=1.5%
+- Tiered trailing: Crypto T1=2.0%, Stock T1=1.5%
+- Uses CARVER-style ATR sizing with Kelly criterion
+
+**CPCV Portfolio Comparison** (`backtests/cpcv_portfolio_comparison.py`):
+- Compares 5 portfolios (CON, HYBRID, SMART, CARVER, MAX) using real UnifiedSignalScorer signals
+- Uses same CPCV framework (5-fold, purge/embargo) as parameter optimizer
+- Validates MAX parameters against existing portfolios
+
+**Results (7 symbols, 12 months)**:
+
+| Portfolio | OOS Sharpe | OOS WR | Net P&L | Consistency | IS/OOS |
+|-----------|-----------|--------|---------|-------------|--------|
+| MAX | 1.040 | **63.9%** | **$588** | **89%** | 3.81* |
+| CON/SMART/CARVER | 1.167 | 56.7% | $551 | 77% | 1.81 |
+| HYBRID | 1.168 | 55.6% | $429 | 74% | 1.76 |
+
+*MAX shows higher IS/OOS ratio but achieves best OOS metrics (P&L, WR, consistency)
+
+**Files Added**:
+- `backtests/cpcv_portfolio_comparison.py`
+- `backtests/cpcv_portfolio_comparison_results.json`
+- `backtests/all_portfolios_results.json`
+- `backtests/backtest_all_portfolios.py`
+
+**Config Updates**:
+- `config.yaml`: Added complete `max:` section with 50+ parameters
+- `backtests/shared_config.py`: Added MAX parameter loading (~60 new lines)
+- `src/config.py`: Added 'max' to expected_sections
+
+---
+
+## [3.22.1] - 2026-01-29
+
+### Fixed - V4 Signal Generation Bug
+
+**Critical Bug Fix** (`paper_trader_v4.py`):
+- **Root cause**: V4 called non-existent `self.strategy.score(symbol, df)` instead of `self.strategy.generate_signal(df, symbol)`
+- **Impact**: V4 generated **0 signals** from 78 symbols (all caught by silent `except Exception`)
+- **Fix**: Use correct method `generate_signal(df, symbol)` and convert TradingSignal to dict format
+- **Validation**: 59 V4 parity tests pass
+
+**Symptom**: V4 showed `regime: UNKNOWN`, `vix: 0.0`, and 0 trades while V3 had 322 trades (+$2,866 P&L).
+
 ## [3.22.0] - 2026-01-29
 
 ### Added - CPCV Extended Run (22 Symbols) + src/core Module + paper_trader_v4

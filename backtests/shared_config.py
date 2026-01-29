@@ -180,3 +180,66 @@ WEEKLY_LOSS_LIMIT_PCT = float(_cb.get('weekly_loss_pct', -0.05))  # -5%
 MAX_DRAWDOWN_PCT = float(_cb.get('max_drawdown_pct', -0.10))  # -10%
 VIX_HALT_THRESHOLD = float(_cb.get('vix_halt_threshold', 35))
 PORTFOLIO_HEAT_PCT = float(_cb.get('portfolio_heat_pct', 0.06))  # 6%
+
+# =============================================================================
+# MAX PORTFOLIO (CPCV Optimized - from config.yaml max section)
+# =============================================================================
+_max = _cfg._raw.get('max', {})
+MAX_ENABLED = bool(_max.get('enabled', False))
+
+# MAX entry thresholds (per asset class)
+_max_entry = _max.get('entry', {})
+_max_entry_crypto = _max_entry.get('crypto', {})
+_max_entry_stock = _max_entry.get('stock', {})
+
+MAX_CRYPTO_MIN_SCORE = int(_max_entry_crypto.get('min_score', 45))
+MAX_CRYPTO_MIN_RR = float(_max_entry_crypto.get('min_rr_ratio', 3.0))
+MAX_STOCK_MIN_SCORE = int(_max_entry_stock.get('min_score', 50))
+MAX_STOCK_MIN_RR = float(_max_entry_stock.get('min_rr_ratio', 2.0))
+
+# MAX trailing stops (per asset class)
+_max_trailing = _max.get('trailing', {})
+MAX_ATR_TRAIL_CRYPTO = float(_max_trailing.get('crypto', 1.5))
+MAX_ATR_TRAIL_STOCK = float(_max_trailing.get('stock', 2.5))
+MAX_ATR_TRAIL_LEVERAGED = float(_max_trailing.get('leveraged', 3.0))
+
+# MAX breakeven thresholds (per asset class)
+_max_be = _max.get('breakeven', {})
+MAX_BREAKEVEN_CRYPTO_PCT = float(_max_be.get('crypto_pct', 1.25)) / 100.0  # Convert to decimal
+MAX_BREAKEVEN_STOCK_PCT = float(_max_be.get('stock_pct', 1.25)) / 100.0  # Convert to decimal
+
+# MAX partial exit settings (per asset class)
+_max_pe = _max.get('partial_exit', {})
+MAX_PARTIAL_EXIT_CRYPTO_PCT = float(_max_pe.get('crypto_pct', 2.0)) / 100.0  # Convert to decimal
+MAX_PARTIAL_EXIT_STOCK_PCT = float(_max_pe.get('stock_pct', 1.5)) / 100.0  # Convert to decimal
+MAX_PARTIAL_EXIT_FRACTION = float(_max_pe.get('exit_fraction', 0.5))
+
+# MAX tiered trailing (per asset class)
+_max_tiered = _max.get('tiered', {})
+MAX_TIERED_ENABLED = bool(_max_tiered.get('enabled', True))
+
+_max_tiered_crypto = _max_tiered.get('crypto', {})
+MAX_TIERED_CRYPTO_T1_PCT = float(_max_tiered_crypto.get('tier1_profit_pct', 2.0))
+MAX_TIERED_CRYPTO_T1_MULT = float(_max_tiered_crypto.get('tier1_multiplier', 1.0))
+MAX_TIERED_CRYPTO_T2_PCT = float(_max_tiered_crypto.get('tier2_profit_pct', 4.0))
+MAX_TIERED_CRYPTO_T2_MULT = float(_max_tiered_crypto.get('tier2_multiplier', 0.75))
+
+_max_tiered_stock = _max_tiered.get('stock', {})
+MAX_TIERED_STOCK_T1_PCT = float(_max_tiered_stock.get('tier1_profit_pct', 1.5))
+MAX_TIERED_STOCK_T1_MULT = float(_max_tiered_stock.get('tier1_multiplier', 1.0))
+MAX_TIERED_STOCK_T2_PCT = float(_max_tiered_stock.get('tier2_profit_pct', 3.0))
+MAX_TIERED_STOCK_T2_MULT = float(_max_tiered_stock.get('tier2_multiplier', 0.75))
+
+# MAX sizing (CARVER-style)
+_max_sizing = _max.get('sizing', {})
+MAX_USE_CARVER_SIZING = bool(_max_sizing.get('use_carver', True))
+MAX_ATR_RISK_PCT = float(_max_sizing.get('atr_risk_pct', 1.0)) / 100.0
+MAX_KELLY_ENABLED = bool(_max_sizing.get('kelly_enabled', True))
+MAX_KELLY_MIN_TRADES = int(_max_sizing.get('kelly_min_trades', 20))
+MAX_KELLY_DEFAULT = float(_max_sizing.get('kelly_default', 0.02))
+MAX_KELLY_MAX = float(_max_sizing.get('kelly_max', 0.10))
+
+# MAX time exits
+_max_time = _max.get('time_exits', {})
+MAX_CRYPTO_HOLD_HOURS = int(_max_time.get('crypto_max_hold_hours', 24))
+MAX_STOCK_HOLD_HOURS = int(_max_time.get('stock_max_hold_hours', 48))

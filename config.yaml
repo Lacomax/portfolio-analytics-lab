@@ -951,6 +951,71 @@ multi_timeframe:
   portfolios: [conservative, smart]  # Most conservative portfolios
 
 # =============================================================================
+# MAX PORTFOLIO SETTINGS (CPCV Optimized Parameters - 2026-01-29)
+# =============================================================================
+# MAX uses differentiated parameters for crypto vs stocks based on CPCV optimization
+# with 22 symbols and 10,368 parameter combinations (IS/OOS < 2.0 = robust)
+# Full results: docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md
+max:
+  enabled: true                       # Enable MAX portfolio
+
+  # Entry thresholds (per asset class)
+  entry:
+    crypto:
+      min_quality: "GOOD"
+      min_score: 45                   # CPCV optimal for crypto
+      min_rr_ratio: 3.0               # Crypto optimal R:R
+    stock:
+      min_quality: "GOOD"
+      min_score: 50                   # CPCV optimal for stocks (higher than crypto)
+      min_rr_ratio: 2.0               # Stock optimal R:R
+
+  # Trailing stops (ATR multipliers - per asset class)
+  trailing:
+    crypto: 1.5                       # CPCV optimal: tighter for crypto
+    stock: 2.5                        # CPCV optimal: wider for stocks (was 2.0)
+    leveraged: 3.0                    # Keep same as default
+
+  # Breakeven thresholds (per asset class)
+  breakeven:
+    crypto_pct: 1.25                  # CPCV optimal: 1.25% (was 0.75%)
+    stock_pct: 1.25                   # CPCV optimal: 1.25% (was 0.75%)
+
+  # Partial exit settings (per asset class)
+  partial_exit:
+    crypto_pct: 2.0                   # CPCV optimal: 2.0% (was 2.5%)
+    stock_pct: 1.5                    # CPCV optimal: 1.5% (was 2.5%)
+    exit_fraction: 0.5                # Exit 50% of position at target
+
+  # Tiered trailing (per asset class)
+  tiered:
+    enabled: true
+    crypto:
+      tier1_profit_pct: 2.0           # CPCV optimal for crypto
+      tier1_multiplier: 1.0
+      tier2_profit_pct: 4.0
+      tier2_multiplier: 0.75
+    stock:
+      tier1_profit_pct: 1.5           # CPCV optimal for stocks
+      tier1_multiplier: 1.0
+      tier2_profit_pct: 3.0
+      tier2_multiplier: 0.75
+
+  # Position sizing (same as CARVER for consistency)
+  sizing:
+    use_carver: true                  # Use ATR-based sizing like CARVER
+    atr_risk_pct: 1.0                 # Risk 1% of equity per trade
+    kelly_enabled: true               # Use Kelly criterion
+    kelly_min_trades: 20
+    kelly_default: 0.02
+    kelly_max: 0.10
+
+  # Time exits
+  time_exits:
+    crypto_max_hold_hours: 24         # Auto-exit crypto after 24h
+    stock_max_hold_hours: 48          # Auto-exit stocks after 48h
+
+# =============================================================================
 # UNIFIED CORE MODULES (src/core/) - Feature Flag
 # =============================================================================
 # When true, paper_trader_v3.py delegates exit/entry/sizing logic to
