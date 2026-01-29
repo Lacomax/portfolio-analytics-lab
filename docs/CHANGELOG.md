@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.23.1] - 2026-01-29
+
+### Improved - /signals Display Enhancements
+
+**New Columns** (`telegram_daemon.py`):
+- **CA**: Calendar/market hours - Shows `OK` if market open, `!!` if closed, `--` for crypto (24/7)
+- **CO**: Correlation conflict - Shows `!!` if correlated with another symbol, `OK` otherwise
+- Column order: `SYMBOL DR SCR R:R ER RG CA CO MO VOL CHSKM`
+
+**Conditional MO/VOL**:
+- MO (Momentum) and VOL (Volume) now show `--` for stocks
+- Only crypto shows actual values (A2/A3 filters only apply to SMART/HYBRID crypto)
+- Reduces noise and helps focus on relevant filters per asset class
+
+**Column Alignment Fix**:
+- All columns use fixed widths with explicit space separators
+- 2-char abbreviations (CA/CO) align perfectly with 2-char values (OK/!!/--)
+- Widths: SYM(7) DR(2) SCR(3) R:R(3) ER(4) RG(2) CA(2) CO(2) MO(2) VOL(3) FLAGS(5)
+
+**Updated Legend**:
+- Explains all column abbreviations
+- Notes that MO/VOL only meaningful for crypto
+- FLAGS legend: C/H/S/K/M = CON/HYB/SMART/CARVER/MAX
+
+---
+
 ## [3.23.0] - 2026-01-29
 
 ### Added - MAX Portfolio in Production
@@ -24,9 +50,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - /analytics supports MAX portfolio
 - All tables updated to 5 columns
 
+**V4 Shadow Trader** (`paper_trader_v4.py`):
+- Added MAX as 5th portfolio in V4 (core-based shadow trader)
+- Added `_can_enter_max()` method with asset-specific criteria
+- Updated `run_cycle()` with MAX entry logic
+- Updated `scan_for_signals()` to include MAX in portfolio_flags
+- Added MAX constants (entry, trailing, breakeven, partial exit thresholds)
+- `portfolio_flags` now 5 characters: "CHSKM" (C=CON, H=HYB, S=SMART, K=CARVER, M=MAX)
+- All V4 portfolios reset to $10,000 for fresh comparison
+
 **Production Ready**:
 - Smoke test passed: All 5 portfolios initialize correctly
 - State loads correctly: "CON 2 pos, HYB 2 pos, SMT 2 pos, CVR 2 pos, MAX 0 pos"
+- V4 MAX correctly applying stricter R:R filters (crypto 3.0, stock 2.0)
 - Syntax validated: Both files pass py_compile
 
 ---

@@ -2499,6 +2499,9 @@ Kill switch - para trading"""
                 direction = s.get('direction', 'LONG')
                 rr = s.get('risk_reward', 0)
 
+                # Detect if crypto (for conditional MO/VOL display)
+                is_crypto = symbol.endswith('-USD')
+
                 # FIX (2026-01-21): Override direction with actual position direction if exists
                 # Prevents showing SHORT when portfolio holds LONG (cache bypass issue)
                 if symbol in actual_directions:
@@ -2530,6 +2533,7 @@ Kill switch - para trading"""
                 # Entry criteria fields
                 regime_ok = s.get('regime_ok', False)
                 sector_regime_ok = s.get('sector_regime_ok', True)  # Default True for backwards compat
+                correlation_with = s.get('correlation_with')  # Symbol this is correlated with (if any)
 
                 # FIX (2026-01-21): If symbol has actual position, regime MUST have been OK
                 # Override regime flags to show reality (position exists = passed all filters)
@@ -2554,8 +2558,29 @@ Kill switch - para trading"""
                 # Shows OK only if BOTH global/crypto regime AND sector regime allow the trade
                 reg_str = "OK" if (regime_ok and sector_regime_ok) else "!!"
 
+                # CAL: Calendar/market hours (OK, !!, --) - 2 chars fixed
+                # 2026-01-29: Shows if market is open for stocks, -- for crypto (always open)
+                if is_crypto:
+                    cal_str = "--"  # Crypto markets 24/7
+                else:
+                    try:
+                        market_open = cal.is_market_open(symbol)
+                        cal_str = "OK" if market_open else "!!"
+                    except Exception:
+                        cal_str = "??"
+
+                # COR: Correlation conflict (OK or !!) - 2 chars fixed
+                # 2026-01-29: Shows !! if correlated with another open position symbol
+                if correlation_with and correlation_with != symbol:
+                    cor_str = "!!"  # Has correlation conflict
+                else:
+                    cor_str = "OK"  # No conflict
+
                 # MOM: Momentum (OK, !!, or --) - 2 chars fixed
-                if momentum_ok is None:
+                # 2026-01-29: Only relevant for crypto (SMART/HYBRID use A2 momentum filter)
+                if not is_crypto:
+                    mom_str = "--"  # Not applicable for stocks
+                elif momentum_ok is None:
                     mom_str = "--"
                 elif momentum_ok:
                     mom_str = "OK"
@@ -2563,10 +2588,13 @@ Kill switch - para trading"""
                     mom_str = "!!"
 
                 # VOL: Volume multiplier (1.3 format) - 3 chars fixed, no x prefix
-                if volume_mult is None:
+                # 2026-01-29: Only relevant for crypto (SMART/HYBRID use A3 volume filter)
+                if not is_crypto:
+                    vol_str = "-- "  # Not applicable for stocks (3 chars)
+                elif volume_mult is None:
                     vol_str = "-- "
                 else:
-                    vol_str = f"{volume_mult:.1f}"[:3].ljust(3)  # e.g., "1.3" or "2.1"
+                    vol_str = f"{volume_mult:.1f}"[:3].ljust(3)  # e.g., "1.3" or "2.1" (3 chars)
 
                 # R:R - 3 chars fixed width
                 rr_str = f"{rr:.1f}"[:3].rjust(3)
@@ -2593,7 +2621,7 @@ Kill switch - para trading"""
                 # Format score with sign (3 chars: +XX or -XX)
                 scr = f"{score:+.0f}"[:3].rjust(3)
 
-                # Portfolio flags (compact) - 4 chars (2026-01-22: reduced from 6)
+                # Portfolio flags (compact) - 5 chars (2026-01-29: added MAX)
                 # FIX (2026-01-22): Use lowercase for "has position", uppercase for "would enter"
                 # This helps users distinguish active positions from new entry signals
                 if symbol in actual_positions:
@@ -2603,8 +2631,8 @@ Kill switch - para trading"""
                     # Uppercase = would enter (from scanned entry criteria)
                     flags = f"{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'M' if max_ok else '-'}"
 
-                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
-                return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {mom_str} {vol_str} {flags}\n"
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CAL(2) COR(2) MOM(2) VOL(3) FLAGS(5)
+                return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {cal_str} {cor_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -2682,9 +2710,10 @@ Kill switch - para trading"""
                     'emerging': 'EMERGENTES'  # Argentina, South Africa, Chile, Australia
                 }
 
-                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(4)
-                header = "SYMBOL  DR SCR R:R ER   RG MO VOL CHSK\n"
-                header += "------- -- --- --- ---- -- -- --- ----\n"
+                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CA(2) CO(2) MO(2) VOL(3) FLAGS(5)
+                # 2026-01-29: Added CA (calendar), CO (correlation). MO/VOL only meaningful for crypto
+                header = "SYMBOL  DR SCR R:R ER   RG CA CO MO VOL CHSKM\n"
+                header += "------- -- --- --- ---- -- -- -- -- --- -----\n"
 
                 for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
                     market_signals = markets[market_key]
@@ -2713,9 +2742,10 @@ Kill switch - para trading"""
                             msg += format_signal_row(s)
                         msg += "</pre>\n"
 
-            # Legend (2026-01-29: updated for 5 portfolios)
-            msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
-            msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
+            # Legend (2026-01-29: updated for 5 portfolios + CA/CO columns)
+            msg += "\n<code>ER=EfficiencyRatio CA=Calendario CO=Correlación</code>\n"
+            msg += "<code>MO/VOL=solo crypto (filtros A2/A3)</code>\n"
+            msg += "<code>OK=cumple !!=falla --=N/A</code>\n"
             msg += "<code>FLAGS: C/H/S/K/M = CON/HYB/SMART/CARVER/MAX</code>\n"
             msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
             msg += "<code>NOTA: (CERRADO) = mercado cerrado pero mostrando últimos signals escaneados</code>"
