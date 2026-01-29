@@ -5,7 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.23.0] - 2026-01-29
+
+### Added - MAX Portfolio in Production
+
+**MAX Portfolio Integration** (`paper_trader_v3.py`):
+- Added MAX as 5th portfolio with CPCV-optimized parameters
+- Differentiated crypto vs stock: entry, trailing, breakeven, partial exit, time exits
+- Uses CARVER-style ATR sizing with Kelly criterion
+- Full state persistence (positions, trades, cooling period)
+- Entry method `_can_enter_max()` with asset-specific filters
+- Exit method `_check_max_exits()` with partial profit + time exits
+
+**Telegram Integration** (`telegram_daemon.py`):
+- /status now shows 5 portfolios (CON, HYB, SMT, CVR, MAX)
+- /positions includes MAX positions
+- /signals shows 5 flags (CHSKM) instead of 4
+- /analytics supports MAX portfolio
+- All tables updated to 5 columns
+
+**Production Ready**:
+- Smoke test passed: All 5 portfolios initialize correctly
+- State loads correctly: "CON 2 pos, HYB 2 pos, SMT 2 pos, CVR 2 pos, MAX 0 pos"
+- Syntax validated: Both files pass py_compile
+
+---
+
 ## [3.22.2] - 2026-01-29
+
+### Fixed - V4 Signal Generation Bugs (5 Critical Issues)
+
+**Bug #1: Wrong Method Call** (`paper_trader_v4.py:2019, 910`):
+- **Root cause**: V4 called non-existent `self.strategy.score(symbol, df)` instead of `self.strategy.generate_signal(df, symbol)`
+- **Impact**: All signals returned `None` due to silent `AttributeError`
+- **Fix**: Use correct method `generate_signal(df, symbol)` and convert TradingSignal to dict format
+
+**Bug #2: Missing Cache Initialization** (`paper_trader_v4.py:__init__`):
+- **Root cause**: `_price_cache` and `_signal_cache` were never initialized but used in `_get_current_price()`
+- **Impact**: `AttributeError: 'PaperTraderV4' object has no attribute '_price_cache'` after signal generation
+- **Fix**: Add cache initialization in `__init__`: `self._price_cache = {}`, `self._signal_cache = {}`
+
+**Bug #3: Missing Shares Calculation** (`paper_trader_v4.py:scan_symbol`):
+- **Root cause**: Signal dict lacked `shares` field required by `_enter_position()`
+- **Impact**: All entries failed with "Signal missing entry_price or shares"
+- **Fix**: Calculate shares using portfolio equity and max_position_pct
+
+**Bug #4: Wrong Portfolio Access** (`paper_trader_v4.py:scan_symbol`):
+- **Root cause**: Used `self.conservative` instead of `self.portfolios['conservative']`
+- **Impact**: AttributeError during shares calculation
+- **Fix**: Use correct dict access pattern `self.portfolios['conservative']`
+
+**Bug #5: Wrong Regime Method** (`paper_trader_v4.py:run_cycle`):
+- **Root cause**: Called `regime_detector.detect()` which doesn't exist
+- **Impact**: `regime: UNKNOWN` always, regime filtering not working
+- **Fix**: Use `get_full_regime()` and extract `regime_state.trend_regime.value`
+
+**Bug #6: Zombie Process Race Condition** (daemon management):
+- **Root cause**: Daemon restarts didn't fully kill old processes, causing 2+ V4 instances
+- **Impact**: Positions entered by one process were overwritten by another with fresh state
+- **Fix**: Use `daemon_watchdog.py --kill-zombies` before restart
+
+**Combined Impact**: V4 generated **0 signals** from 78 symbols → Now generates **78 signals** and trades correctly
+
+**Validation**: 59 V4 parity tests pass
 
 ### Added - MAX Portfolio + CPCV Comparison
 

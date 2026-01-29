@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Telegram Bot Daemon - V3 Quad Portfolio Commands (CON, HYB, SMT, CVR)
-Updated 2026-01-22: Reduced from 6 to 4 portfolios (AGG and REDDIT eliminated)
+Telegram Bot Daemon - V3 Portfolio Commands (CON, HYB, SMT, CVR, MAX)
+Updated 2026-01-29: Expanded to 5 portfolios (added MAX after CARVER)
 """
 
 import asyncio
@@ -317,7 +317,7 @@ def atomic_write_json(file_path: Path, data: Dict) -> bool:
 
 class TradingTelegramBot:
     """
-    Telegram bot for V3 Quad Portfolio trading system.
+    Telegram bot for V3 Portfolio trading system (5 portfolios).
 
     Provides commands for monitoring portfolio status, positions, trades,
     signals, regime, and trading control.
@@ -898,9 +898,9 @@ class TradingTelegramBot:
         if not self._is_authorized(update):
             return
         msg = (
-            "<b>Trading Bot V3 - QUAD</b>\n\n"
+            "<b>Trading Bot V3</b>\n\n"
             "<b>Status:</b>\n"
-            "/status - 4 portfolios comparados\n"
+            "/status - 5 portfolios comparados\n"
             "/positions - Posiciones abiertas\n"
             "/trades - Historial de trades\n"
             "/signals - Senales real-time\n"
@@ -934,15 +934,16 @@ class TradingTelegramBot:
             await self.cmd_start(update, context)
             return
 
-        # Detailed help message (2026-01-22: updated for 4 portfolios)
+        # Detailed help message (2026-01-29: updated for 5 portfolios)
         msg = """<b>AYUDA DETALLADA</b>
 
 <b>/status</b>
-Muestra los 4 portfolios comparados:
+Muestra los 5 portfolios comparados:
 • CON: Conservative (filtros estrictos)
 • HYB: Hybrid (CARVER stocks, SMART crypto)
 • SMT: SMART (A1-A5 features activos)
 • CVR: CARVER (Volatility targeting)
+• MAX: Maximum (all features enabled)
 
 <b>/positions</b>
 Posiciones abiertas con:
@@ -1141,11 +1142,11 @@ Kill switch - para trading"""
             state = await self._get_cached_state()
             positions_in = []
             if state:
-                for pf_name in ['conservative', 'hybrid', 'smart', 'carver']:
+                for pf_name in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
                     pf_data = state.get(pf_name, {})
                     for pos in pf_data.get('position_details', []):
                         if pos.get('symbol') == symbol:
-                            pf_short = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR'}
+                            pf_short = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR', 'max': 'MAX'}
                             positions_in.append(pf_short.get(pf_name, pf_name.upper()))
 
             # Calculate percentages
@@ -1227,7 +1228,7 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("analizar simbolo"))
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 quad portfolio status with full stats."""
+        """Show V3 portfolio status with full stats (5 portfolios)."""
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -1252,16 +1253,17 @@ Kill switch - para trading"""
 
     async def _format_status_summary(self, state: Dict) -> str:
         """Format a quick status summary for the main status command."""
-        # 2026-01-22: Reduced from 6 to 4 portfolios (AGG and REDDIT eliminated)
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get('conservative', {})
         hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
+        max_portfolio = state.get('max', {})
         shared = state.get('shared', {})
 
         # Fetch live prices for all positions (run in thread to avoid blocking)
         all_symbols = []
-        for portfolio in [con, hybrid, smart, carver]:
+        for portfolio in [con, hybrid, smart, carver, max_portfolio]:
             for pos in portfolio.get('position_details', []):
                 if pos['symbol'] not in all_symbols:
                     all_symbols.append(pos['symbol'])
@@ -1292,52 +1294,57 @@ Kill switch - para trading"""
                 realized_pnl += pnl
             return realized_pnl
 
-        # Calculate for each portfolio (4 portfolios)
+        # Calculate for each portfolio (5 portfolios)
         con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
         hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(hybrid.get('position_details', []))
         smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
         carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
+        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(max_portfolio.get('position_details', []))
 
         con_realized = calc_closed_trades(con.get('trades_history', []))
         hybrid_realized = calc_closed_trades(hybrid.get('trades_history', []))
         smart_realized = calc_closed_trades(smart.get('trades_history', []))
         carver_realized = calc_closed_trades(carver.get('trades_history', []))
+        max_realized = calc_closed_trades(max_portfolio.get('trades_history', []))
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
         hybrid_total = hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
         carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
 
         # FIX: Read initial_capital from state instead of hardcoding 10000
         con_initial = con.get('initial_capital', 10000)
         hybrid_initial = hybrid.get('initial_capital', 10000)
         smart_initial = smart.get('initial_capital', 10000)
         carver_initial = carver.get('initial_capital', 10000)
+        max_initial = max_portfolio.get('initial_capital', 10000)
 
         # Equity
         con_equity = con_initial + con_total
         hybrid_equity = hybrid_initial + hybrid_total
         smart_equity = smart_initial + smart_total
         carver_equity = carver_initial + carver_total
+        max_equity = max_initial + max_total
 
         # Helper for consistent money formatting
         def fmt_money(val):
             return f"${val:>+5,.0f}"
 
-        # Format comparison (4 portfolios - QUAD format)
-        msg = "<b>V3 QUAD PORTFOLIO</b>\n\n"
+        # Format comparison (5 portfolios)
+        msg = "<b>V3 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
-        msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}\n"
-        msg += f"{'='*34}\n"
-        msg += f"{'Eq':<6}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}\n"
-        msg += f"{'PnL':<6}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}\n"
-        msg += f"{'Pos':<6}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}\n"
-        msg += f"{'WR':<6}{con.get('win_rate', 0):>6.0f}%{hybrid.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%\n"
+        msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
+        msg += f"{'='*41}\n"
+        msg += f"{'Eq':<6}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}{fmt_money(max_equity):>7}\n"
+        msg += f"{'PnL':<6}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}{fmt_money(max_total):>7}\n"
+        msg += f"{'Pos':<6}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}{max_portfolio.get('open_positions', 0):>7}\n"
+        msg += f"{'WR':<6}{con.get('win_rate', 0):>6.0f}%{hybrid.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%{max_portfolio.get('win_rate', 0):>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
-        pnls = [('CON', con_total), ('HYBRID', hybrid_total), ('SMART', smart_total), ('CARVER', carver_total)]
+        pnls = [('CON', con_total), ('HYBRID', hybrid_total), ('SMART', smart_total), ('CARVER', carver_total), ('MAX', max_total)]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1356,16 +1363,17 @@ Kill switch - para trading"""
 
     async def _format_full_status(self, state: Dict) -> str:
         """Format full status with all stats and open positions table."""
-        # 2026-01-22: Reduced from 6 to 4 portfolios
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get('conservative', {})
         hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
+        max_portfolio = state.get('max', {})
         shared = state.get('shared', {})
 
         # Collect all symbols from all portfolios
         all_positions = {}  # symbol -> {portfolio: position}
-        for pname, pdata in [('CON', con), ('HYB', hybrid), ('SMT', smart), ('CVR', carver)]:
+        for pname, pdata in [('CON', con), ('HYB', hybrid), ('SMT', smart), ('CVR', carver), ('MAX', max_portfolio)]:
             for pos in pdata.get('position_details', []):
                 symbol = pos['symbol']
                 if symbol not in all_positions:
@@ -1382,6 +1390,7 @@ Kill switch - para trading"""
             'HYB': self._calc_portfolio_stats(hybrid, live_prices),
             'SMT': self._calc_portfolio_stats(smart, live_prices),
             'CVR': self._calc_portfolio_stats(carver, live_prices),
+            'MAX': self._calc_portfolio_stats(max_portfolio, live_prices),
         }
 
         # Helper for money formatting with proper spacing
@@ -1397,42 +1406,42 @@ Kill switch - para trading"""
             """Format win/loss as W/L."""
             return f"{wins:>3}/{losses:<3}"
 
-        # Build message - 4 columns (7 chars each for 4 portfolios)
-        msg = "<b>V3 QUAD PORTFOLIO</b>\n\n<pre>"
-        msg += f"{'':8}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}\n"
-        msg += "=" * 36 + "\n"
+        # Build message - 5 columns (6 chars each for 5 portfolios)
+        msg = "<b>V3 PORTFOLIO (5)</b>\n\n<pre>"
+        msg += f"{'':8}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'MAX':>6}\n"
+        msg += "=" * 38 + "\n"
 
-        # Helper for formatting (4 portfolios) - NO $ prefix ($ in label)
+        # Helper for formatting (5 portfolios) - NO $ prefix ($ in label)
         def fmt_eq4(val):
-            return f"{val:>7,.0f}"
+            return f"{val:>6,.0f}"
         def fmt_pnl4(val):
-            return f"{val:>+7,.0f}"
+            return f"{val:>+6,.0f}"
 
         # Main stats - $ in row labels
-        msg += f"{'Eq $':<8}{fmt_eq4(stats['CON']['equity'])}{fmt_eq4(stats['HYB']['equity'])}{fmt_eq4(stats['SMT']['equity'])}{fmt_eq4(stats['CVR']['equity'])}\n"
-        msg += f"{'Cash $':<8}{fmt_eq4(stats['CON']['cash'])}{fmt_eq4(stats['HYB']['cash'])}{fmt_eq4(stats['SMT']['cash'])}{fmt_eq4(stats['CVR']['cash'])}\n"
+        msg += f"{'Eq $':<8}{fmt_eq4(stats['CON']['equity'])}{fmt_eq4(stats['HYB']['equity'])}{fmt_eq4(stats['SMT']['equity'])}{fmt_eq4(stats['CVR']['equity'])}{fmt_eq4(stats['MAX']['equity'])}\n"
+        msg += f"{'Cash $':<8}{fmt_eq4(stats['CON']['cash'])}{fmt_eq4(stats['HYB']['cash'])}{fmt_eq4(stats['SMT']['cash'])}{fmt_eq4(stats['CVR']['cash'])}{fmt_eq4(stats['MAX']['cash'])}\n"
         msg += "\n"
-        msg += f"{'Real $':<8}{fmt_pnl4(stats['CON']['realized'])}{fmt_pnl4(stats['HYB']['realized'])}{fmt_pnl4(stats['SMT']['realized'])}{fmt_pnl4(stats['CVR']['realized'])}\n"
-        msg += f"{'Unrl $':<8}{fmt_pnl4(stats['CON']['unrealized'])}{fmt_pnl4(stats['HYB']['unrealized'])}{fmt_pnl4(stats['SMT']['unrealized'])}{fmt_pnl4(stats['CVR']['unrealized'])}\n"
+        msg += f"{'Real $':<8}{fmt_pnl4(stats['CON']['realized'])}{fmt_pnl4(stats['HYB']['realized'])}{fmt_pnl4(stats['SMT']['realized'])}{fmt_pnl4(stats['CVR']['realized'])}{fmt_pnl4(stats['MAX']['realized'])}\n"
+        msg += f"{'Unrl $':<8}{fmt_pnl4(stats['CON']['unrealized'])}{fmt_pnl4(stats['HYB']['unrealized'])}{fmt_pnl4(stats['SMT']['unrealized'])}{fmt_pnl4(stats['CVR']['unrealized'])}{fmt_pnl4(stats['MAX']['unrealized'])}\n"
         # All broker fees (shown as negative)
         def fmt_fees(val):
-            return f"{-val:>+7,.0f}"  # Show as negative, no $ prefix
-        msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])}{fmt_fees(stats['HYB']['fees'])}{fmt_fees(stats['SMT']['fees'])}{fmt_fees(stats['CVR']['fees'])}\n"
-        msg += f"{'Tot $':<8}{fmt_pnl4(stats['CON']['total'])}{fmt_pnl4(stats['HYB']['total'])}{fmt_pnl4(stats['SMT']['total'])}{fmt_pnl4(stats['CVR']['total'])}\n"
+            return f"{-val:>+6,.0f}"  # Show as negative, no $ prefix
+        msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])}{fmt_fees(stats['HYB']['fees'])}{fmt_fees(stats['SMT']['fees'])}{fmt_fees(stats['CVR']['fees'])}{fmt_fees(stats['MAX']['fees'])}\n"
+        msg += f"{'Tot $':<8}{fmt_pnl4(stats['CON']['total'])}{fmt_pnl4(stats['HYB']['total'])}{fmt_pnl4(stats['SMT']['total'])}{fmt_pnl4(stats['CVR']['total'])}{fmt_pnl4(stats['MAX']['total'])}\n"
         msg += "\n"
-        msg += f"{'Pos':<8}{stats['CON']['positions']:>7}{stats['HYB']['positions']:>7}{stats['SMT']['positions']:>7}{stats['CVR']['positions']:>7}\n"
-        msg += f"{'Trades':<8}{stats['CON']['trades']:>7}{stats['HYB']['trades']:>7}{stats['SMT']['trades']:>7}{stats['CVR']['trades']:>7}\n"
-        msg += f"{'WR':<8}{stats['CON']['win_rate']:>6.0f}%{stats['HYB']['win_rate']:>6.0f}%{stats['SMT']['win_rate']:>6.0f}%{stats['CVR']['win_rate']:>6.0f}%\n"
+        msg += f"{'Pos':<8}{stats['CON']['positions']:>6}{stats['HYB']['positions']:>6}{stats['SMT']['positions']:>6}{stats['CVR']['positions']:>6}{stats['MAX']['positions']:>6}\n"
+        msg += f"{'Trades':<8}{stats['CON']['trades']:>6}{stats['HYB']['trades']:>6}{stats['SMT']['trades']:>6}{stats['CVR']['trades']:>6}{stats['MAX']['trades']:>6}\n"
+        msg += f"{'WR':<8}{stats['CON']['win_rate']:>5.0f}%{stats['HYB']['win_rate']:>5.0f}%{stats['SMT']['win_rate']:>5.0f}%{stats['CVR']['win_rate']:>5.0f}%{stats['MAX']['win_rate']:>5.0f}%\n"
         # Portfolio Heat row (risk if all stops hit)
-        msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}%{stats['HYB']['heat']:>6.1f}%{stats['SMT']['heat']:>6.1f}%{stats['CVR']['heat']:>6.1f}%\n"
+        msg += f"{'Heat':<8}{stats['CON']['heat']:>5.1f}%{stats['HYB']['heat']:>5.1f}%{stats['SMT']['heat']:>5.1f}%{stats['CVR']['heat']:>5.1f}%{stats['MAX']['heat']:>5.1f}%\n"
         # Sharpe Ratio row (risk-adjusted returns)
-        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>7.1f}{stats['HYB']['sharpe']:>7.1f}{stats['SMT']['sharpe']:>7.1f}{stats['CVR']['sharpe']:>7.1f}\n"
+        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>6.1f}{stats['HYB']['sharpe']:>6.1f}{stats['SMT']['sharpe']:>6.1f}{stats['CVR']['sharpe']:>6.1f}{stats['MAX']['sharpe']:>6.1f}\n"
 
         # Open positions table (if any)
         if all_positions:
             msg += "\n"
-            msg += f"{'':8}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}\n"
-            msg += "=" * 36 + "\n"
+            msg += f"{'':8}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'MAX':>6}\n"
+            msg += "=" * 38 + "\n"
 
             # Sort by market: Europe, US, Crypto, Asia
             def market_sort_key(sym):
@@ -1449,20 +1458,20 @@ Kill switch - para trading"""
                 pos_data = all_positions[symbol]
                 sym_short = symbol[:7].ljust(8)
                 row = f"{sym_short}"
-                for pname in ['CON', 'HYB', 'SMT', 'CVR']:
+                for pname in ['CON', 'HYB', 'SMT', 'CVR', 'MAX']:
                     if pname in pos_data:
                         pos = pos_data[pname]
                         price = live_prices.get(symbol, pos.get('current_price', pos.get('entry_price', 0)))
                         pnl = self._calc_position_pnl(pos, price)  # E1: Use extracted method
-                        row += f"{pnl:>+7.0f}"
+                        row += f"{pnl:>+6.0f}"
                     else:
-                        row += f"{'-':>7}"
+                        row += f"{'-':>6}"
                 msg += row + "\n"
 
         msg += "</pre>\n"
 
         # Leader and regime
-        totals = [(name, stats[name]['total']) for name in ['CON', 'HYB', 'SMT', 'CVR']]
+        totals = [(name, stats[name]['total']) for name in ['CON', 'HYB', 'SMT', 'CVR', 'MAX']]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
         if winner[1] > totals[1][1]:
@@ -1644,8 +1653,8 @@ Kill switch - para trading"""
         avg_loss = stats['avg_loss']
 
         name_display = portfolio_name.upper()
-        # 2026-01-22: Reduced from 6 to 4 portfolios
-        emoji_map = {'conservative': 'C', 'hybrid': 'H', 'smart': 'S', 'carver': 'V'}
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
+        emoji_map = {'conservative': 'C', 'hybrid': 'H', 'smart': 'S', 'carver': 'V', 'max': 'M'}
         emoji = emoji_map.get(portfolio_name, 'X')
 
         msg = f"<b>{emoji} {name_display}</b>\n\n"
@@ -1690,16 +1699,17 @@ Kill switch - para trading"""
         if state is None:
             return "V3 no ha iniciado aun"
 
-        # 2026-01-22: Reduced from 6 to 4 portfolios
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get('conservative', {})
         hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
+        max_portfolio = state.get('max', {})
         shared = state.get('shared', {})
 
         # Fetch live prices for all positions
         all_symbols = []
-        for portfolio in [con, hybrid, smart, carver]:
+        for portfolio in [con, hybrid, smart, carver, max_portfolio]:
             for pos in portfolio.get('position_details', []):
                 if pos['symbol'] not in all_symbols:
                     all_symbols.append(pos['symbol'])
@@ -1738,62 +1748,68 @@ Kill switch - para trading"""
             avg_loss = sum(losses) / len(losses) if losses else 0
             return realized_pnl, avg_win, avg_loss
 
-        # Calculate for each portfolio (4 portfolios)
+        # Calculate for each portfolio (5 portfolios)
         con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
         hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(hybrid.get('position_details', []))
         smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
         carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
+        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(max_portfolio.get('position_details', []))
 
         con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
         hybrid_realized, hybrid_avg_win, hybrid_avg_loss = calc_closed_trades(hybrid.get('trades_history', []))
         smart_realized, smart_avg_win, smart_avg_loss = calc_closed_trades(smart.get('trades_history', []))
         carver_realized, carver_avg_win, carver_avg_loss = calc_closed_trades(carver.get('trades_history', []))
+        max_realized, max_avg_win, max_avg_loss = calc_closed_trades(max_portfolio.get('trades_history', []))
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
         hybrid_total = hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
         smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
         carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
 
         # FIX: Read initial_capital from state instead of hardcoding 10000
         con_initial = con.get('initial_capital', 10000)
         hybrid_initial = hybrid.get('initial_capital', 10000)
         smart_initial = smart.get('initial_capital', 10000)
         carver_initial = carver.get('initial_capital', 10000)
+        max_initial = max_portfolio.get('initial_capital', 10000)
 
         # Cash from state
         con_cash = con.get('cash', con_initial)
         hybrid_cash = hybrid.get('cash', hybrid_initial)
         smart_cash = smart.get('cash', smart_initial)
         carver_cash = carver.get('cash', carver_initial)
+        max_cash = max_portfolio.get('cash', max_initial)
 
         # Equity
         con_equity = con_initial + con_total
         hybrid_equity = hybrid_initial + hybrid_total
         smart_equity = smart_initial + smart_total
         carver_equity = carver_initial + carver_total
+        max_equity = max_initial + max_total
 
-        # Helper for consistent money formatting (wider for 4 portfolios)
+        # Helper for consistent money formatting (5 portfolios - narrower)
         def fmt_money(val):
-            return f"${val:>+6,.0f}"
+            return f"${val:>+5,.0f}"
 
-        # Format comparison (4 portfolios - quad)
-        msg = "<b>V3 QUAD PORTFOLIO</b>\n\n"
+        # Format comparison (5 portfolios)
+        msg = "<b>V3 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
-        msg += f"{'':6}{'CON':>8}{'HYB':>8}{'SMT':>8}{'CVR':>8}\n"
-        msg += f"{'='*38}\n"
-        msg += f"{'Eq':<6}{fmt_money(con_equity):>8}{fmt_money(hybrid_equity):>8}{fmt_money(smart_equity):>8}{fmt_money(carver_equity):>8}\n"
-        msg += f"{'Cash':<6}{fmt_money(con_cash):>8}{fmt_money(hybrid_cash):>8}{fmt_money(smart_cash):>8}{fmt_money(carver_cash):>8}\n"
-        msg += f"{'Real':<6}{fmt_money(con_realized):>8}{fmt_money(hybrid_realized):>8}{fmt_money(smart_realized):>8}{fmt_money(carver_realized):>8}\n"
-        msg += f"{'Unrl':<6}{fmt_money(con_unrealized):>8}{fmt_money(hybrid_unrealized):>8}{fmt_money(smart_unrealized):>8}{fmt_money(carver_unrealized):>8}\n"
-        msg += f"{'Tot':<6}{fmt_money(con_total):>8}{fmt_money(hybrid_total):>8}{fmt_money(smart_total):>8}{fmt_money(carver_total):>8}\n"
-        msg += f"{'Pos':<6}{con.get('open_positions', 0):>8}{hybrid.get('open_positions', 0):>8}{smart.get('open_positions', 0):>8}{carver.get('open_positions', 0):>8}\n"
-        msg += f"{'Trd':<6}{con.get('total_trades', 0):>8}{hybrid.get('total_trades', 0):>8}{smart.get('total_trades', 0):>8}{carver.get('total_trades', 0):>8}\n"
-        msg += f"{'WR':<6}{con.get('win_rate', 0):>7.0f}%{hybrid.get('win_rate', 0):>7.0f}%{smart.get('win_rate', 0):>7.0f}%{carver.get('win_rate', 0):>7.0f}%\n"
+        msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
+        msg += f"{'='*41}\n"
+        msg += f"{'Eq':<6}{fmt_money(con_equity):>7}{fmt_money(hybrid_equity):>7}{fmt_money(smart_equity):>7}{fmt_money(carver_equity):>7}{fmt_money(max_equity):>7}\n"
+        msg += f"{'Cash':<6}{fmt_money(con_cash):>7}{fmt_money(hybrid_cash):>7}{fmt_money(smart_cash):>7}{fmt_money(carver_cash):>7}{fmt_money(max_cash):>7}\n"
+        msg += f"{'Real':<6}{fmt_money(con_realized):>7}{fmt_money(hybrid_realized):>7}{fmt_money(smart_realized):>7}{fmt_money(carver_realized):>7}{fmt_money(max_realized):>7}\n"
+        msg += f"{'Unrl':<6}{fmt_money(con_unrealized):>7}{fmt_money(hybrid_unrealized):>7}{fmt_money(smart_unrealized):>7}{fmt_money(carver_unrealized):>7}{fmt_money(max_unrealized):>7}\n"
+        msg += f"{'Tot':<6}{fmt_money(con_total):>7}{fmt_money(hybrid_total):>7}{fmt_money(smart_total):>7}{fmt_money(carver_total):>7}{fmt_money(max_total):>7}\n"
+        msg += f"{'Pos':<6}{con.get('open_positions', 0):>7}{hybrid.get('open_positions', 0):>7}{smart.get('open_positions', 0):>7}{carver.get('open_positions', 0):>7}{max_portfolio.get('open_positions', 0):>7}\n"
+        msg += f"{'Trd':<6}{con.get('total_trades', 0):>7}{hybrid.get('total_trades', 0):>7}{smart.get('total_trades', 0):>7}{carver.get('total_trades', 0):>7}{max_portfolio.get('total_trades', 0):>7}\n"
+        msg += f"{'WR':<6}{con.get('win_rate', 0):>6.0f}%{hybrid.get('win_rate', 0):>6.0f}%{smart.get('win_rate', 0):>6.0f}%{carver.get('win_rate', 0):>6.0f}%{max_portfolio.get('win_rate', 0):>6.0f}%\n"
         msg += "</pre>"
 
         # Winner
-        pnls = [('CON', con_total), ('HYB', hybrid_total), ('SMT', smart_total), ('CVR', carver_total)]
+        pnls = [('CON', con_total), ('HYB', hybrid_total), ('SMT', smart_total), ('CVR', carver_total), ('MAX', max_total)]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1816,22 +1832,24 @@ Kill switch - para trading"""
         if state is None:
             return "V3 no ha iniciado aun"
 
-        # 2026-01-22: Reduced from 6 to 4 portfolios
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get('conservative', {})
         hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
+        max_portfolio = state.get('max', {})
 
         con_positions = con.get('position_details', [])
         hybrid_positions = hybrid.get('position_details', [])
         smart_positions = smart.get('position_details', [])
         carver_positions = carver.get('position_details', [])
+        max_positions = max_portfolio.get('position_details', [])
 
-        if not con_positions and not hybrid_positions and not smart_positions and not carver_positions:
+        if not con_positions and not hybrid_positions and not smart_positions and not carver_positions and not max_positions:
             return "No hay posiciones abiertas"
 
         # Fetch live prices (run in thread to avoid blocking)
-        all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions]
+        all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions + max_positions]
         live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
         def format_positions(positions: list, portfolio_name: str) -> str:
@@ -1859,6 +1877,7 @@ Kill switch - para trading"""
         msg += format_positions(hybrid_positions, "HYB")
         msg += format_positions(smart_positions, "SMT")
         msg += format_positions(carver_positions, "CVR")
+        msg += format_positions(max_positions, "MAX")
 
         return msg
 
@@ -1870,18 +1889,20 @@ Kill switch - para trading"""
         if state is None:
             return "V3 no ha iniciado aun"
 
-        # 2026-01-22: Reduced from 6 to 4 portfolios
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get('conservative', {})
         hybrid = state.get('hybrid', {})
         smart = state.get('smart', {})
         carver = state.get('carver', {})
+        max_portfolio = state.get('max', {})
 
         con_trades = con.get('trades_history', [])
         hybrid_trades = hybrid.get('trades_history', [])
         smart_trades = smart.get('trades_history', [])
         carver_trades = carver.get('trades_history', [])
+        max_trades = max_portfolio.get('trades_history', [])
 
-        if not con_trades and not hybrid_trades and not smart_trades and not carver_trades:
+        if not con_trades and not hybrid_trades and not smart_trades and not carver_trades and not max_trades:
             return "No hay trades en historial"
 
         def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
@@ -1913,6 +1934,8 @@ Kill switch - para trading"""
         msg += format_trades(smart_trades)
         msg += format_summary(carver, "CVR", carver_trades)
         msg += format_trades(carver_trades)
+        msg += format_summary(max_portfolio, "MAX", max_trades)
+        msg += format_trades(max_trades)
 
         return msg
 
@@ -1945,7 +1968,7 @@ Kill switch - para trading"""
 
     async def _process_button_action(self, data: str) -> str:
         """Process button action and return message. Separated for timeout wrapper (F2)."""
-        # 2026-01-22: Reduced from 6 to 4 portfolios (removed AGG and REDDIT)
+        # 2026-01-29: Updated to 5 portfolios (added MAX)
         if data == "portfolio_conservative":
             return await self._format_portfolio_detail("conservative")
         elif data == "portfolio_hybrid":
@@ -1954,6 +1977,8 @@ Kill switch - para trading"""
             return await self._format_portfolio_detail("smart")
         elif data == "portfolio_carver":
             return await self._format_portfolio_detail("carver")
+        elif data == "portfolio_max":
+            return await self._format_portfolio_detail("max")
         elif data == "portfolio_all":
             return await self._format_all_portfolios()
         elif data == "positions":
@@ -1988,23 +2013,25 @@ Kill switch - para trading"""
                 await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
-            # 2026-01-22: Reduced from 6 to 4 portfolios
+            # 2026-01-29: Updated to 5 portfolios (added MAX)
             con = state.get('conservative', {})
             hybrid = state.get('hybrid', {})
             smart = state.get('smart', {})
             carver = state.get('carver', {})
+            max_portfolio = state.get('max', {})
 
             con_positions = con.get('position_details', [])
             hybrid_positions = hybrid.get('position_details', [])
             smart_positions = smart.get('position_details', [])
             carver_positions = carver.get('position_details', [])
+            max_positions = max_portfolio.get('position_details', [])
 
-            if not con_positions and not hybrid_positions and not smart_positions and not carver_positions:
+            if not con_positions and not hybrid_positions and not smart_positions and not carver_positions and not max_positions:
                 await update.message.reply_text("No hay posiciones abiertas")
                 return
 
             # Fetch live prices (run in thread to avoid blocking)
-            all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions]
+            all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions + max_positions]
             live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
             def format_positions(positions: list, portfolio_name: str) -> str:
@@ -2137,6 +2164,7 @@ Kill switch - para trading"""
             msg += format_positions(hybrid_positions, "HYB")
             msg += format_positions(smart_positions, "SMT")
             msg += format_positions(carver_positions, "CVR")
+            msg += format_positions(max_positions, "MAX")
 
             await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
         except Exception as e:
@@ -2159,18 +2187,20 @@ Kill switch - para trading"""
                 await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
-            # 2026-01-22: Reduced from 6 to 4 portfolios
+            # 2026-01-29: Updated to 5 portfolios (added MAX)
             con = state.get('conservative', {})
             hybrid = state.get('hybrid', {})
             smart = state.get('smart', {})
             carver = state.get('carver', {})
+            max_portfolio = state.get('max', {})
 
             con_trades = con.get('trades_history', [])
             hybrid_trades = hybrid.get('trades_history', [])
             smart_trades = smart.get('trades_history', [])
             carver_trades = carver.get('trades_history', [])
+            max_trades = max_portfolio.get('trades_history', [])
 
-            if not con_trades and not hybrid_trades and not smart_trades and not carver_trades:
+            if not con_trades and not hybrid_trades and not smart_trades and not carver_trades and not max_trades:
                 await update.message.reply_text("No hay trades en historial")
                 return
 
@@ -2242,6 +2272,9 @@ Kill switch - para trading"""
             msg += "\n"
             msg += format_summary(carver, "CVR", carver_trades)
             msg += format_trades(carver_trades)
+            msg += "\n"
+            msg += format_summary(max_portfolio, "MAX", max_trades)
+            msg += format_trades(max_trades)
 
             await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
         except Exception as e:
@@ -2311,7 +2344,7 @@ Kill switch - para trading"""
             # FIX (2026-01-21): Load actual positions to override flags + direction
             # Scanned signals may be stale due to cache bypasses/recalculations
             # Show flags and direction based on REAL positions, not scan predictions
-            # 2026-01-22: Reduced from 6 to 4 portfolios
+            # 2026-01-29: Updated to 5 portfolios (added MAX)
             try:
                 state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
                 state_data = await async_read_json(state_file)
@@ -2320,7 +2353,7 @@ Kill switch - para trading"""
                 if state_data:
                     for portfolio_name, portfolio_key in [
                         ('CON', 'conservative'), ('HYB', 'hybrid'),
-                        ('SMT', 'smart'), ('CVR', 'carver')
+                        ('SMT', 'smart'), ('CVR', 'carver'), ('MAX', 'max')
                     ]:
                         if portfolio_key in state_data:
                             positions = state_data[portfolio_key].get('position_details', [])
@@ -2477,7 +2510,7 @@ Kill switch - para trading"""
                         direction = 'STRONG_SHORT' if abs(score) >= 40 else 'SHORT'
 
                 # Portfolio flags - FIX (2026-01-21): Use ACTUAL positions if available
-                # 2026-01-22: Reduced from 6 to 4 portfolios (removed AGG and RDT)
+                # 2026-01-29: Updated to 5 portfolios (added MAX)
                 if symbol in actual_positions:
                     # Override with real position data
                     portfolios = actual_positions[symbol]
@@ -2485,12 +2518,14 @@ Kill switch - para trading"""
                     hybrid_ok = 'HYB' in portfolios
                     smart_ok = 'SMT' in portfolios
                     carver_ok = 'CVR' in portfolios
+                    max_ok = 'MAX' in portfolios
                 else:
                     # Fallback to scanned flags
                     con_ok = s.get('con_ok', False)
                     hybrid_ok = s.get('hybrid_ok', False)
                     smart_ok = s.get('smart_ok', False)
                     carver_ok = s.get('carver_ok', False)
+                    max_ok = s.get('max_ok', False)
 
                 # Entry criteria fields
                 regime_ok = s.get('regime_ok', False)
@@ -2563,12 +2598,12 @@ Kill switch - para trading"""
                 # This helps users distinguish active positions from new entry signals
                 if symbol in actual_positions:
                     # Lowercase = currently holding position in these portfolios
-                    flags = f"{'c' if con_ok else '-'}{'h' if hybrid_ok else '-'}{'s' if smart_ok else '-'}{'k' if carver_ok else '-'}"
+                    flags = f"{'c' if con_ok else '-'}{'h' if hybrid_ok else '-'}{'s' if smart_ok else '-'}{'k' if carver_ok else '-'}{'m' if max_ok else '-'}"
                 else:
                     # Uppercase = would enter (from scanned entry criteria)
-                    flags = f"{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}"
+                    flags = f"{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'M' if max_ok else '-'}"
 
-                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(4)
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) MOM(2) VOL(3) FLAGS(5)
                 return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
@@ -2678,10 +2713,10 @@ Kill switch - para trading"""
                             msg += format_signal_row(s)
                         msg += "</pre>\n"
 
-            # Legend (2026-01-22: updated for 4 portfolios)
+            # Legend (2026-01-29: updated for 5 portfolios)
             msg += "\n<code>ER=EfficiencyRatio MOM=Momentum VOL=Volumen</code>\n"
             msg += "<code>OK=cumple !!=falla --=sin datos !=bajo umbral</code>\n"
-            msg += "<code>FLAGS: C/H/S/K = CON/HYB/SMART/CARVER</code>\n"
+            msg += "<code>FLAGS: C/H/S/K/M = CON/HYB/SMART/CARVER/MAX</code>\n"
             msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
             msg += "<code>NOTA: (CERRADO) = mercado cerrado pero mostrando últimos signals escaneados</code>"
 
@@ -3255,8 +3290,8 @@ Kill switch - para trading"""
                 await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
-            portfolios = ['conservative', 'hybrid', 'smart', 'carver']
-            pf_names = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR'}
+            portfolios = ['conservative', 'hybrid', 'smart', 'carver', 'max']
+            pf_names = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR', 'max': 'MAX'}
 
             def calc_portfolio_stats(pdata: dict) -> dict:
                 """Calculate detailed stats for a portfolio."""
@@ -3420,14 +3455,14 @@ Kill switch - para trading"""
             return
         try:
             # Get portfolio argument or default to all
-            # 2026-01-22: Reduced from 6 to 4 portfolios
+            # 2026-01-29: Updated to 5 portfolios (added MAX)
             portfolio_arg = context.args[0].upper() if context.args else None
             valid_portfolios = {'CON': 'conservative', 'HYB': 'hybrid',
-                              'SMT': 'smart', 'CVR': 'carver'}
+                              'SMT': 'smart', 'CVR': 'carver', 'MAX': 'max'}
 
             if portfolio_arg and portfolio_arg not in valid_portfolios:
                 await update.message.reply_text(
-                    f"Portfolio invalido. Usa: CON, HYB, SMT, CVR\n"
+                    f"Portfolio invalido. Usa: CON, HYB, SMT, CVR, MAX\n"
                     f"O sin argumento para ver todos."
                 )
                 return
@@ -3655,12 +3690,13 @@ Kill switch - para trading"""
             symbol = args[0].upper()
             portfolio_filter = args[1].upper() if len(args) > 1 else None
 
-            # Map abbreviations (2026-01-22: reduced from 6 to 4 portfolios)
+            # Map abbreviations (2026-01-29: updated to 5 portfolios)
             portfolio_map = {
                 'CON': 'conservative', 'CONSERVATIVE': 'conservative',
                 'HYBRID': 'hybrid', 'HYB': 'hybrid',
                 'SMART': 'smart', 'SMT': 'smart',
                 'CARVER': 'carver', 'CVR': 'carver', 'V': 'carver',
+                'MAX': 'max', 'M': 'max',
             }
 
             # Handle /close ALL PORTFOLIO

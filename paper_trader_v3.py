@@ -2,12 +2,13 @@
 """
 Paper Trader V3 - Multi-Portfolio Comparison
 
-Runs FOUR portfolios simultaneously with different entry strategies:
+Runs FIVE portfolios simultaneously with different entry strategies:
 - CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters
 - HYBRID: CARVER rules for stocks, SMART rules for crypto
 - SMART: Momentum-based entries with partial exits (A1-A5 features)
 - CARVER: Trend-following with ATR sizing + Half-Kelly + Regime filters
 
+- MAX: CPCV-optimized with differentiated crypto/stock parameters (2026-01-29)
 Note: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on
 performance analysis. Historical data archived in data/archive/.
 
@@ -150,7 +151,7 @@ MAX_US_STOCK_POSITIONS = _cfg._raw.get('positions', {}).get('max_us_stocks', 2) 
 MAX_INTERNATIONAL_POSITIONS = _cfg._raw.get('positions', {}).get('max_international', 7)  # 2026-01-22: Best performer
 MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert from 0.20 to 20
 
-# Entry thresholds (4 portfolios: CON, HYB, SMT, CVR)
+# Entry thresholds (5 portfolios: CON, HYB, SMT, CVR)
 # REMOVED (2026-01-22): AGGRESSIVE and REDDIT portfolios eliminated
 _, CONSERVATIVE_MIN_SCORE = _cfg.get_entry_threshold('conservative')
 _, HYBRID_MIN_SCORE = _cfg.get_entry_threshold('hybrid')
@@ -194,6 +195,49 @@ CARVER_BEAR_EARLY_MULT = _carver_cfg.get('bear_early_multiplier', 1.0)
 CARVER_BEAR_ESTABLISHED_MULT = _carver_cfg.get('bear_established_multiplier', 1.0)
 CARVER_BEAR_LATE_MULT = _carver_cfg.get('bear_late_multiplier', 0.5)
 CARVER_SIDEWAYS_MULT = _carver_cfg.get('sideways_multiplier', 0.7)
+
+# MAX portfolio settings (CPCV Optimized - differentiated crypto vs stock)
+_max_cfg = _cfg._raw.get('max', {})
+MAX_ENABLED = _max_cfg.get('enabled', False)
+_max_entry = _max_cfg.get('entry', {})
+MAX_CRYPTO_MIN_SCORE = _max_entry.get('crypto', {}).get('min_score', 45)
+MAX_CRYPTO_MIN_RR = _max_entry.get('crypto', {}).get('min_rr_ratio', 3.0)
+MAX_STOCK_MIN_SCORE = _max_entry.get('stock', {}).get('min_score', 50)
+MAX_STOCK_MIN_RR = _max_entry.get('stock', {}).get('min_rr_ratio', 2.0)
+_max_trailing = _max_cfg.get('trailing', {})
+MAX_ATR_TRAIL_CRYPTO = _max_trailing.get('crypto', 1.5)
+MAX_ATR_TRAIL_STOCK = _max_trailing.get('stock', 2.5)
+MAX_ATR_TRAIL_LEVERAGED = 3.0  # Same as default
+_max_be = _max_cfg.get('breakeven', {})
+MAX_BREAKEVEN_CRYPTO = _max_be.get('crypto_pct', 1.25) / 100.0
+MAX_BREAKEVEN_STOCK = _max_be.get('stock_pct', 1.25) / 100.0
+_max_pe = _max_cfg.get('partial_exit', {})
+MAX_PARTIAL_CRYPTO = _max_pe.get('crypto_pct', 2.0) / 100.0
+MAX_PARTIAL_STOCK = _max_pe.get('stock_pct', 1.5) / 100.0
+MAX_PARTIAL_FRACTION = _max_pe.get('exit_fraction', 0.5)
+_max_tiered = _max_cfg.get('tiered', {})
+MAX_TIERED_ENABLED = _max_tiered.get('enabled', True)
+_max_tiered_crypto = _max_tiered.get('crypto', {})
+MAX_TIERED_CRYPTO_T1_PCT = _max_tiered_crypto.get('tier1_profit_pct', 2.0)
+MAX_TIERED_CRYPTO_T1_MULT = _max_tiered_crypto.get('tier1_multiplier', 1.0)
+MAX_TIERED_CRYPTO_T2_PCT = _max_tiered_crypto.get('tier2_profit_pct', 4.0)
+MAX_TIERED_CRYPTO_T2_MULT = _max_tiered_crypto.get('tier2_multiplier', 0.75)
+_max_tiered_stock = _max_tiered.get('stock', {})
+MAX_TIERED_STOCK_T1_PCT = _max_tiered_stock.get('tier1_profit_pct', 1.5)
+MAX_TIERED_STOCK_T1_MULT = _max_tiered_stock.get('tier1_multiplier', 1.0)
+MAX_TIERED_STOCK_T2_PCT = _max_tiered_stock.get('tier2_profit_pct', 3.0)
+MAX_TIERED_STOCK_T2_MULT = _max_tiered_stock.get('tier2_multiplier', 0.75)
+_max_time = _max_cfg.get('time_exits', {})
+MAX_CRYPTO_HOLD_HOURS = _max_time.get('crypto_max_hold_hours', 24)
+MAX_STOCK_HOLD_HOURS = _max_time.get('stock_max_hold_hours', 48)
+# MAX sizing settings (uses CARVER-style ATR sizing)
+_max_sizing = _max_cfg.get('sizing', {})
+MAX_USE_CARVER_SIZING = _max_sizing.get('use_carver', True)
+MAX_ATR_RISK_PCT = _max_sizing.get('atr_risk_pct', 1.0)
+MAX_KELLY_ENABLED = _max_sizing.get('kelly_enabled', True)
+MAX_KELLY_MIN_TRADES = _max_sizing.get('kelly_min_trades', 20)
+MAX_KELLY_DEFAULT = _max_sizing.get('kelly_default', 0.02)
+MAX_KELLY_MAX = _max_sizing.get('kelly_max', 0.10)
 
 # Exit settings
 BREAKEVEN_PCT = _cfg.exit.breakeven_pct
@@ -665,7 +709,7 @@ class Portfolio:
 # =============================================================================
 
 class PaperTraderV3:
-    """Four-portfolio paper trader for strategy comparison."""
+    """Five-portfolio paper trader for strategy comparison."""
 
     def __init__(
         self,
@@ -673,12 +717,14 @@ class PaperTraderV3:
         strategy: Optional['UnifiedSignalScorer'] = None,
         notifier: Optional['TelegramNotifier'] = None
     ):
-        # Four portfolios (2026-01-22: AGG and REDDIT eliminated based on performance analysis)
+        # Five portfolios (2026-01-29: Added MAX portfolio with CPCV-optimized parameters)
         # CON: Best P&L ($1,456), CVR: Best WR (66%), HYB: Balanced, SMT: Advanced features
+        # MAX: CPCV-optimized differentiated crypto/stock params (2026-01-27)
         self.conservative = Portfolio("conservative", initial_capital)
         self.hybrid = Portfolio("hybrid", initial_capital)  # CARVER for stocks, SMART for crypto
         self.smart = Portfolio("smart", initial_capital)  # Advanced trading (A1-A5)
         self.carver = Portfolio("carver", initial_capital)  # Volatility targeting + Kelly + Transitions
+        self.max = Portfolio("max", initial_capital)  # CPCV-optimized differentiated params
 
         # Shared components (dependency injection for testability)
         self.strategy = strategy or UnifiedSignalScorer()
@@ -834,10 +880,21 @@ class PaperTraderV3:
                 self._load_daily_loss_state(self.carver, carver_data)
                 self._load_recently_closed(self.carver, carver_data)
 
+            # Load max portfolio (2026-01-29: CPCV-optimized parameters)
+            max_data = data.get('max', {})
+            if isinstance(max_data, dict):
+                self.max.cash = float(max_data.get('cash', self.max.initial_capital))
+                self.max.total_commissions = float(max_data.get('total_commissions', 0))
+                self._load_positions(self.max, max_data.get('position_details', []))
+                self._load_trades(self.max, max_data.get('trades_history', []))
+                self._load_cooling_period(self.max, max_data)
+                self._load_daily_loss_state(self.max, max_data)
+                self._load_recently_closed(self.max, max_data)
+
             # REMOVED (2026-01-22): Reddit portfolio eliminated
             # Data preserved in data/archive/agg_reddit_backup_*.json
 
-            logger.info(f"Loaded state: CON {len(self.conservative.positions)} pos, HYB {len(self.hybrid.positions)} pos, SMT {len(self.smart.positions)} pos, CVR {len(self.carver.positions)} pos")
+            logger.info(f"Loaded state: CON {len(self.conservative.positions)} pos, HYB {len(self.hybrid.positions)} pos, SMT {len(self.smart.positions)} pos, CVR {len(self.carver.positions)} pos, MAX {len(self.max.positions)} pos")
 
         except json.JSONDecodeError as e:
             # Error Handling FIX (2026-01-20): Add exc_info for better debugging
@@ -1064,7 +1121,7 @@ class PaperTraderV3:
         Returns:
             bool: True if emergency halt was triggered
         """
-        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver, self.max]:
             dd = portfolio.get_drawdown()
             if dd > EMERGENCY_DRAWDOWN_PCT:
                 # Create kill switch file
@@ -1170,12 +1227,13 @@ class PaperTraderV3:
 
     def save_state(self) -> bool:
         """Save state to JSON file with backup and file locking."""
-        # 4 portfolios (2026-01-22: AGG and REDDIT eliminated)
+        # 5 portfolios (2026-01-29: Added MAX portfolio)
         state = {
             'conservative': self.conservative.to_dict(),
             'hybrid': self.hybrid.to_dict(),
             'smart': self.smart.to_dict(),
             'carver': self.carver.to_dict(),
+            'max': self.max.to_dict(),
             'shared': {
                 'regime': self.current_regime,
                 'crypto_regime': self.crypto_regime,
@@ -1244,7 +1302,7 @@ class PaperTraderV3:
         try:
             # Get all existing positions across all portfolios for correlation check
             all_positions = set()
-            for pf in [self.conservative, self.hybrid, self.smart, self.carver]:
+            for pf in [self.conservative, self.hybrid, self.smart, self.carver, self.max]:
                 all_positions.update(pf.positions.keys())
 
             # Determine which portfolios would accept each signal
@@ -1402,7 +1460,7 @@ class PaperTraderV3:
                     'risk_reward': risk_reward,
                     'atr': atr,
                     'efficiency_ratio': self._safe_float(s.get('efficiency_ratio', 0)),  # Perry Kaufman ER (NaN-safe)
-                    # 4 portfolios (2026-01-22: AGG and REDDIT eliminated)
+                    # 5 portfolios (2026-01-22: AGG and REDDIT eliminated)
                     'con_ok': con_ok,
                     'hybrid_ok': hybrid_ok,
                     'smart_ok': smart_ok,
@@ -2898,6 +2956,96 @@ class PaperTraderV3:
     # REMOVED (2026-01-22): _can_enter_reddit method - portfolio eliminated
     # RedditStrategy code preserved in src/strategies/reddit_strategy.py for future reference
 
+    def _can_enter_max(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
+        """
+        MAX: CPCV-optimized portfolio with differentiated crypto vs stock parameters.
+
+        Entry criteria:
+        - Crypto: min_score=45, min_rr=3.0
+        - Stock: min_score=50, min_rr=2.0, sector regime required
+
+        Uses CARVER-style ATR sizing with Kelly criterion.
+        Exit handling: Differentiated trailing stops, breakeven, partial exits, time exits.
+        """
+        # Base checks (position limits, cooldown)
+        can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
+        if not can_enter:
+            return False, reason
+
+        symbol = signal['symbol']
+        is_crypto = self._is_crypto(symbol)
+
+        # Quality: EXCELLENT or GOOD (same as other portfolios)
+        if signal.get('entry_quality') not in ['EXCELLENT', 'GOOD']:
+            return False, "Not EXCELLENT/GOOD quality"
+
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.get('score', 0)
+        if score == 0:
+            return False, "MAX: NEUTRAL signal (score=0)"
+        direction = 'long' if score > 0 else 'short'
+
+        # Differentiated score and R:R thresholds
+        if is_crypto:
+            min_score = MAX_CRYPTO_MIN_SCORE
+            min_rr = MAX_CRYPTO_MIN_RR
+        else:
+            min_score = MAX_STOCK_MIN_SCORE
+            min_rr = MAX_STOCK_MIN_RR
+
+        # Score threshold (differentiated)
+        if abs(score) < min_score:
+            asset_type = "crypto" if is_crypto else "stock"
+            return False, f"MAX {asset_type}: Score {abs(score):.0f} < {min_score}"
+
+        # R:R threshold (differentiated) - use signal's R:R if available
+        signal_rr = signal.get('risk_reward', 0)
+        if signal_rr > 0 and signal_rr < min_rr:
+            asset_type = "crypto" if is_crypto else "stock"
+            return False, f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr}"
+
+        # STOCK-SPECIFIC FILTERS
+        if not is_crypto:
+            # Regime filter for leveraged ETFs
+            trend = self.current_regime
+            if symbol in INVERSE_ETFS:
+                if trend == 'BULL' and direction == 'long':
+                    return False, "MAX: Inverse ETF blocked in BULL"
+            elif symbol in BULL_ETFS:
+                if trend != 'BULL' and direction == 'long':
+                    return False, f"MAX: Bull ETF blocked in {trend}"
+
+            # Sector regime filter (required for stocks)
+            can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(symbol, direction)
+            if not can_trade:
+                return False, f"MAX Sector: {sector_reason}"
+
+            # Calendar filter (stocks only)
+            window = self.calendar.is_safe_to_trade(symbol)
+            if not window.can_trade:
+                return False, f"MAX Calendar: {window.reason}"
+
+            # Sector concentration limits
+            sector = SECTOR_MAP.get(symbol)
+            if sector:
+                sector_counts = portfolio.get_sector_counts()
+                if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
+                    return False, f"MAX: Max {sector} positions"
+
+            # Quantum stocks excluded
+            if symbol in QUANTUM_SYMBOLS:
+                return False, "MAX: Quantum stock excluded"
+
+            # Leveraged ETF limit
+            if symbol in LEVERAGED_ETFS:
+                counts = portfolio.count_by_type()
+                lev_count = counts.get('leveraged', 0)
+                if lev_count >= MAX_LEVERAGED_ETFS:
+                    return False, "MAX: Max leveraged ETF positions"
+
+        return True, "OK"
+
+
     def _check_signal_still_valid(
         self,
         symbol: str,
@@ -3837,6 +3985,75 @@ class PaperTraderV3:
             pnl_pct = position.get_pnl_pct(current_price)
             if pnl_pct < time_exit_min_profit:  # Not profitable enough to hold longer
                 return "TIME_EXIT"
+    def _check_max_exits(self, symbol: str, position: Position, current_price: float) -> Optional[str]:
+        """
+        Check MAX-specific exit conditions with differentiated crypto vs stock parameters.
+
+        CRYPTO:
+        - Partial profit at +2.0% (vs SMART's +2.5%)
+        - Time exit after 24h (if profit < 1%)
+        - Tiered trailing at +2.0% (tier1) and +4.0% (tier2)
+
+        STOCKS:
+        - Partial profit at +1.5% (lower than crypto)
+        - Time exit after 48h (if profit < 1%)
+        - Tiered trailing at +1.5% (tier1) and +3.0% (tier2)
+
+        Returns exit reason if should close, None otherwise.
+        Handles partial exits internally.
+        """
+        is_crypto = symbol.endswith('-USD')
+
+        # Get differentiated parameters
+        if is_crypto:
+            partial_pct = MAX_PARTIAL_CRYPTO
+            max_hold_hours = MAX_CRYPTO_HOLD_HOURS
+        else:
+            partial_pct = MAX_PARTIAL_STOCK
+            max_hold_hours = MAX_STOCK_HOLD_HOURS
+
+        # Get config values
+        max_cfg = _cfg._raw.get('max', {})
+        min_partial_shares = max_cfg.get('partial_exit', {}).get('min_shares', 0.01)
+        time_exit_min_profit = 1.0  # Minimum 1% profit to hold past max_hold_hours
+
+        # Partial Profit Taking (differentiated threshold)
+        if not position.partial_exit_done:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct >= (partial_pct * 100):  # Convert from decimal to percentage
+                # Close 50% of position
+                shares_to_close = position.shares * MAX_PARTIAL_FRACTION
+                if shares_to_close > min_partial_shares:
+                    trade = self._partial_exit_position(self.max, symbol, shares_to_close, "PARTIAL_PROFIT")
+                    if trade:
+                        position.partial_exit_done = True
+                        # Calculate true breakeven including commissions
+                        original_shares = position.original_shares if position.original_shares > 0 else position.shares / MAX_PARTIAL_FRACTION
+                        commission_per_share = (position.entry_commission / original_shares) * 2  # Round-trip
+                        if position.direction == 'long':
+                            true_breakeven = position.entry_price + commission_per_share
+                        else:
+                            true_breakeven = position.entry_price - commission_per_share
+                        position.stop_loss = true_breakeven
+                        position.trailing_stop = true_breakeven
+                        position.at_breakeven = True
+                        asset_type = "crypto" if is_crypto else "stock"
+                        add_partial_exit_notification('MAX', symbol, pnl_pct)
+                        self._log_decision('PARTIAL_EXIT', 'MAX', symbol,
+                            pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                            shares_closed=shares_to_close, shares_remaining=position.shares,
+                            asset_type=asset_type)
+
+        # Time-Based Exit (differentiated hold hours)
+        hold_time = datetime.now() - position.entry_time
+        hold_hours = hold_time.total_seconds() / 3600
+        if hold_hours > max_hold_hours:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct < time_exit_min_profit:  # Not profitable enough to hold longer
+                return "TIME_EXIT"
+
+        return None
+
 
         return None
 
@@ -3930,7 +4147,7 @@ class PaperTraderV3:
                 for symbol in symbols_to_fetch:
                     # HEARTBEAT FIX: Update heartbeat during processing
                     if time_module.time() - scan_heartbeat_time >= scan_heartbeat_interval:
-                        write_heartbeat("scanning", self.conservative, self.hybrid, self.smart, self.carver)
+                        write_heartbeat("scanning", self.conservative, self.hybrid, self.smart, self.carver, self.max)
                         scan_heartbeat_time = time_module.time()
 
                     try:
@@ -4185,6 +4402,27 @@ class PaperTraderV3:
                 self._log_decision('SKIP', 'CARVER', symbol,
                     score=score, quality=quality, reason=reason_carver)
 
+
+            # Try MAX entry (CPCV-optimized differentiated crypto/stock parameters)
+            can_max, reason_max = self._can_enter_max(sig, self.max, df)
+            if can_max:
+                # Use CARVER sizing for MAX (ATR-based + Kelly)
+                pos = self._enter_position(self.max, sig, use_carver_sizing=True, df=df)
+                if pos:
+                    kelly = self._calculate_kelly_fraction(self.max.trades)
+                    asset_type = "crypto" if symbol.endswith('-USD') else "stock"
+                    logger.info(f"[MAX] ENTER {symbol} {pos.direction.upper()} @ ${pos.entry_price:.4f} (kelly={kelly:.3f}, {asset_type})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
+                    add_entry_notification('MAX', symbol, pos.entry_price, pos.shares, pos.direction, pos.stop_loss)
+                    self._log_decision('ENTER', 'MAX', symbol,
+                        score=score, quality=quality, direction=direction,
+                        price=pos.entry_price, shares=pos.shares,
+                        stop_loss=pos.stop_loss, target=pos.target,
+                        kelly_fraction=kelly, asset_type=asset_type)
+            else:
+                self._log_decision('SKIP', 'MAX', symbol,
+                    score=score, quality=quality, reason=reason_max)
             # REMOVED (2026-01-22): REDDIT entry - portfolio eliminated
 
         # Save state
@@ -4193,7 +4431,7 @@ class PaperTraderV3:
 
     def _get_portfolio_tag(self, portfolio: Portfolio) -> str:
         """Get short tag for portfolio name."""
-        return {"conservative": "CON", "hybrid": "HYB", "smart": "SMT", "carver": "CVR"}.get(portfolio.name, portfolio.name.upper())
+        return {"conservative": "CON", "hybrid": "HYB", "smart": "SMT", "carver": "CVR", "max": "MAX"}.get(portfolio.name, portfolio.name.upper())
 
     def _process_close_requests(self) -> None:
         """Process manual close requests from Telegram with file locking."""
@@ -4213,7 +4451,7 @@ class PaperTraderV3:
                     return
 
                 processed = []
-                # 4 portfolios (2026-01-22: AGG and REDDIT eliminated)
+                # 5 portfolios (2026-01-22: AGG and REDDIT eliminated)
                 portfolio_map = {
                     'conservative': self.conservative,
                     'hybrid': self.hybrid,
@@ -4400,6 +4638,59 @@ class PaperTraderV3:
                         entry_price=trade.entry_price, exit_price=trade.exit_price,
                         duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
 
+        # Update MAX portfolio with differentiated crypto/stock exit logic
+        for symbol in list(self.max.positions.keys()):
+            # Check if position still exists (may have been exited in first loop)
+            if symbol not in self.max.positions:
+                continue
+
+            price = self._get_current_price(symbol)
+            if price is None:
+                continue
+
+            position = self.max.positions[symbol]
+
+            # First check MAX-specific exits (partial profit, time exit - differentiated)
+            max_exit = self._check_max_exits(symbol, position, price)
+            if max_exit:
+                trade = self._exit_position(self.max, symbol, max_exit)
+                if trade:
+                    self._update_cooling_period(self.max, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[MAX] EXIT {symbol} - {max_exit} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
+                    add_exit_notification('MAX', symbol, trade.pnl, trade.pnl_pct, max_exit, trade.entry_price, trade.exit_price, trade.direction)
+                    self._log_decision('EXIT', 'MAX', symbol,
+                        reason=max_exit, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+                continue
+
+            # Standard position update (stop loss, trailing, target)
+            # MAX uses calendar-based exits
+            exit_reason, exit_price = self._update_position(position, price, use_calendar=True)
+            if exit_reason:
+                # Signal-aware trailing V1: Try to reset instead of exit
+                if self._try_signal_aware_reset(self.max, symbol, position, exit_reason):
+                    continue  # V1 reset succeeded, don't exit
+                # Signal-aware trailing V2: Try to hold (no opposing signal)
+                if self._try_signal_aware_hold_v2(self.max, symbol, position, exit_reason):
+                    continue  # V2 hold succeeded, don't exit
+
+                trade = self._exit_position(self.max, symbol, exit_reason, exit_price)
+                if trade:
+                    self._update_cooling_period(self.max, trade)
+                    emoji = "WIN" if trade.pnl > 0 else "LOSS"
+                    logger.info(f"[MAX] EXIT {symbol} - {exit_reason} - ${trade.pnl:+.2f} ({emoji})")
+                    # Save state BEFORE notification so /status shows current data
+                    self.save_state()
+                    add_exit_notification('MAX', symbol, trade.pnl, trade.pnl_pct, exit_reason, trade.entry_price, trade.exit_price, trade.direction)
+                    self._log_decision('EXIT', 'MAX', symbol,
+                        reason=exit_reason, pnl=trade.pnl, pnl_pct=trade.pnl_pct,
+                        entry_price=trade.entry_price, exit_price=trade.exit_price,
+                        duration_mins=int((trade.exit_time - trade.entry_time).total_seconds() / 60))
+
     def _close_us_positions(self) -> None:
         """Close US stock positions before market close - CONSERVATIVE and SMART.
 
@@ -4407,12 +4698,12 @@ class PaperTraderV3:
         This function proactively closes positions at 3:50 PM for CON/SMART portfolios.
         The other portfolios (HYBRID/CARVER) get EOD_CLOSE via _update_position() with use_calendar=True.
 
-        All 4 portfolios will close US positions before market close, just via different mechanisms:
+        All 5 portfolios will close US positions before market close, just via different mechanisms:
         - CON/SMART: Proactive close at 3:50 PM (this function)
         - HYBRID/CARVER: EOD_CLOSE triggered by _update_position() which calls should_close_for_eod()
         """
         # CONSERVATIVE and SMART use calendar-based proactive exits
-        for portfolio in [self.conservative, self.smart]:
+        for portfolio in [self.conservative, self.smart, self.max]:
             for symbol in list(portfolio.positions.keys()):
                 if self._is_us_stock(symbol):
                     trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
@@ -4434,7 +4725,7 @@ class PaperTraderV3:
         # Config: sector exit min profit (default 2.0%)
         sector_exit_min_profit = _cfg._raw.get('defaults', {}).get('sector_exit_min_profit_pct', 2.0)
 
-        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver, self.max]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol not in SECTOR_CORRELATIONS:
                     continue
@@ -4509,7 +4800,7 @@ class PaperTraderV3:
         print("PAPER TRADER V3 - FOUR PORTFOLIO STATUS")
         print("=" * 70)
 
-        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver, self.max]:
             data = portfolio.to_dict()
             name = {"aggressive": "AGGRESSIVE", "conservative": "CONSERVATIVE", "hybrid": "HYBRID", "smart": "SMART", "carver": "CARVER", "reddit": "REDDIT"}.get(portfolio.name, portfolio.name.upper())
 
@@ -4558,7 +4849,7 @@ class PaperTraderV3:
                 return
             logger.info("Atexit cleanup running...")
             self.save_state()
-            write_heartbeat("stopped", self.conservative, self.hybrid, self.smart, self.carver)
+            write_heartbeat("stopped", self.conservative, self.hybrid, self.smart, self.carver, self.max)
         atexit.register(cleanup)
 
         logger.info("=" * 50)
@@ -4568,13 +4859,13 @@ class PaperTraderV3:
         logger.info(f"Kill switch: {KILL_SWITCH_FILE}")
         logger.info("=" * 50)
 
-        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFour portfolios: CONSERVATIVE vs HYBRID vs SMART vs CARVER")
+        self.telegram.send("<b>TRADEBOT V3 STARTED</b>\n\nFive portfolios: CONSERVATIVE vs HYBRID vs SMART vs CARVER vs MAX")
 
         # FIX (2026-01-23): Use time_module to avoid scope conflicts
         import time as time_module
 
         # Initial heartbeat
-        write_heartbeat("starting", self.conservative, self.hybrid, self.smart, self.carver)
+        write_heartbeat("starting", self.conservative, self.hybrid, self.smart, self.carver, self.max)
 
         last_heartbeat = time_module.time()
         last_cleanup = time_module.time()
@@ -4597,14 +4888,14 @@ class PaperTraderV3:
                 # Kill switch check
                 if KILL_SWITCH_FILE.exists():
                     logger.warning("KILL SWITCH ACTIVE")
-                    write_heartbeat("paused", self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("paused", self.conservative, self.hybrid, self.smart, self.carver, self.max)
                     time.sleep(KILL_SWITCH_SLEEP_SECONDS)
                     continue
 
                 # B5: Emergency drawdown halt check
                 if self._check_emergency_halt():
                     logger.warning("Emergency halt triggered - waiting for manual intervention")
-                    write_heartbeat("emergency_halt", self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("emergency_halt", self.conservative, self.hybrid, self.smart, self.carver, self.max)
                     time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
                     continue
 
@@ -4673,14 +4964,14 @@ class PaperTraderV3:
                         )
                         logger.critical(error_msg)
                         self.telegram.send(f"<b>CRITICAL ERROR</b>\n\n{error_msg}")
-                        write_heartbeat("error_halt", self.conservative, self.hybrid, self.smart, self.carver)
+                        write_heartbeat("error_halt", self.conservative, self.hybrid, self.smart, self.carver, self.max)
                         # Create kill switch file to prevent restart by watchdog
                         KILL_SWITCH_FILE.touch()
                         break  # Exit main loop
 
                 # Heartbeat
                 if time_module.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
-                    write_heartbeat("running", self.conservative, self.hybrid, self.smart, self.carver)
+                    write_heartbeat("running", self.conservative, self.hybrid, self.smart, self.carver, self.max)
                     last_heartbeat = time_module.time()
 
                 # Periodic cleanup (configurable interval)
@@ -4711,7 +5002,7 @@ class PaperTraderV3:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
-            write_heartbeat("stopped", self.conservative, self.hybrid, self.smart, self.carver)
+            write_heartbeat("stopped", self.conservative, self.hybrid, self.smart, self.carver, self.max)
             self.telegram.send("<b>TRADEBOT V3 STOPPED</b>")
             logger.info("Shutdown complete")
 
@@ -4725,7 +5016,7 @@ class PaperTraderV3:
         total_cleaned = 0
 
         # Clean up recently_closed entries older than configured hours
-        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [self.conservative, self.hybrid, self.smart, self.carver, self.max]:
             old_entries = [
                 symbol for symbol, close_time in portfolio.recently_closed.items()
                 if now - close_time > cleanup_threshold
