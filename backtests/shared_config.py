@@ -4,7 +4,14 @@ Shared Configuration for Backtests
 Loads all backtest constants from main config.yaml to ensure consistency
 between backtests and live trading.
 
-Usage:
+NEW (2026-01-27): Also re-exports from src.core for backtests migrating to
+the unified architecture. New backtests should import from src.core directly:
+
+    from src.core import TradingConfig, Position, Trade, evaluate_exit
+    from src.core.commission import calculate_commission
+
+Legacy backtests can continue importing from this module:
+
     from backtests.shared_config import (
         INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT,
         COMMISSION_CRYPTO, COMMISSION_STOCK, BREAKEVEN_PCT,
@@ -13,6 +20,7 @@ Usage:
     )
 
 Created: 2026-01-23 (Audit fix - eliminate hardcoded values in backtests)
+Updated: 2026-01-27 (Re-export from src.core for unified architecture)
 """
 
 import sys
@@ -22,6 +30,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config import get_config
+
+# =============================================================================
+# NEW: Re-exports from src.core (unified architecture)
+# =============================================================================
+# Backtests migrating to the unified engine should use these:
+from src.core.trading_config import TradingConfig
+from src.core.types import Position as CorePosition, Trade as CoreTrade, ExitDecision
+from src.core.commission import calculate_commission as core_calculate_commission, CommissionSchedule
+from src.core.exit_engine import evaluate_exit, check_smart_partial_exit
+from src.core.kelly import calculate_kelly_fraction
+from src.core.entry_filters import (
+    can_enter_conservative, can_enter_smart, can_enter_hybrid, can_enter_carver,
+)
+from src.core.position_sizer import calculate_standard_size, calculate_carver_size
 
 # Get config instance
 _cfg = get_config()

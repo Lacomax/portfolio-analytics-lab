@@ -1,0 +1,338 @@
+"""
+Exit Engine - Shared Exit Logic for Production and Backtests.
+
+Extracted from paper_trader_v3.py:3623-3741 (_update_position) and
+3743-3841 (_check_smart_exits, _check_hybrid_exits).
+
+Implements ALL exit conditions as pure functions:
+    1. Stop loss check
+    2. Breakeven (dynamic, cost-based)
+    3. ATR trailing stop (stock/crypto/leveraged with CORRECT multipliers)
+    4. Tiered trailing (Tier1 +1.5% -> 1.0x ATR, Tier2 +3.0% -> 0.75x ATR)
+    5. Target exit
+    6. Time exit (crypto 24h, SMART A4 48h)
+    7. Partial exit (SMART A1: 50% at +2.5%)
+
+BUG FIXES vs backtests:
+    - ATR trail: stock=2.0, crypto=1.5 (several backtests had these INVERTED)
+    - ATR formula: uses Wilder smoothing (not arithmetic mean)
+    - MAX_POSITIONS: reads from config (not hardcoded 5)
+
+Design:
+    - Pure functions: no I/O, no network, no logging in hot path
+    - Position is mutated in place (same as production)
+    - Returns ExitDecision with reason and price
+    - Side effects (Telegram, logging, state save) handled by caller
+"""
+
+from datetime import datetime
+from typing import Optional
+
+from src.core.commission import calculate_commission
+from src.core.symbol_classifier import is_crypto
+from src.core.trading_config import TradingConfig
+from src.core.types import ExitDecision, Position
+
+
+def evaluate_exit(
+    position: Position,
+    current_price: float,
+    config: TradingConfig,
+    *,
+    # Time context (production passes current time, backtests pass bar index)
+    now: Optional[datetime] = None,
+    current_bar: Optional[int] = None,
+    # Adaptive ATR multiplier (from automation module, defaults to 1.0x)
+    adaptive_atr_multiplier: float = 1.0,
+    # Portfolio name for SMART/HYBRID-specific exits
+    portfolio_name: str = "",
+) -> ExitDecision:
+    """Evaluate whether a position should be exited.
+
+    This is the MAIN exit function that replaces _update_position() in
+    paper_trader_v3.py. It checks all exit conditions in priority order
+    and mutates the position's trailing stop / breakeven state.
+
+    Args:
+        position: Open position (mutated in place for trailing stop updates)
+        current_price: Current market price
+        config: Trading configuration
+        now: Current datetime (production). None for backtests using bars.
+        current_bar: Current bar index (backtests). None for production.
+        adaptive_atr_multiplier: ATR multiplier from automation (F1), default 1.0
+        portfolio_name: Portfolio name for SMART/HYBRID-specific exits
+
+    Returns:
+        ExitDecision with should_exit, exit_reason, exit_price
+    """
+    ec = config.exit
+
+    # --- Update price tracking ---
+    position.update_price_tracking(current_price)
+
+    pnl_pct = position.get_pnl_pct(current_price)
+
+    # --- 1. Time-based exit for crypto (ALL portfolios) ---
+    crypto_max_hold = config.crypto.max_hold_hours
+    if is_crypto(position.symbol) and crypto_max_hold > 0:
+        if _check_time_exit(position, crypto_max_hold, now, current_bar):
+            return ExitDecision(
+                should_exit=True,
+                exit_reason=f"TIME_EXIT (crypto >{crypto_max_hold}h)",
+                exit_price=current_price,
+            )
+
+    # --- 2. SMART A4: Time-based exit after max hold hours ---
+    if portfolio_name.lower() in ('smart', 'hybrid'):
+        smart_time_exit = _check_smart_time_exit(
+            position, current_price, config, now, current_bar, portfolio_name
+        )
+        if smart_time_exit:
+            return smart_time_exit
+
+    # --- 3. Determine ATR multiplier ---
+    base_mult = config.get_atr_trail_multiplier(position.symbol)
+    atr_mult = base_mult * adaptive_atr_multiplier
+
+    # --- 4. Tiered trailing: tighten multiplier as profit grows ---
+    if ec.tiered_enabled:
+        if pnl_pct >= ec.tier2_profit_pct:
+            atr_mult = min(atr_mult, ec.tier2_multiplier)
+        elif pnl_pct >= ec.tier1_profit_pct:
+            atr_mult = min(atr_mult, ec.tier1_multiplier)
+
+    # --- 5. Dynamic breakeven ---
+    dynamic_breakeven_pct = _calculate_dynamic_breakeven_pct(
+        position, config
+    )
+
+    if pnl_pct >= (dynamic_breakeven_pct - config.float_epsilon) and not position.at_breakeven:
+        _move_to_breakeven(position)
+
+    # --- 6. ATR-based trailing stop ---
+    if position.at_breakeven:
+        _update_trailing_stop(position, atr_mult)
+
+    # --- 7. Check stop loss / trailing stop hit ---
+    stop = position.trailing_stop or position.stop_loss
+    stop_result = _check_stop_hit(position, current_price, stop)
+    if stop_result:
+        return stop_result
+
+    # --- 8. Check target ---
+    target_result = _check_target_hit(position, current_price)
+    if target_result:
+        return target_result
+
+    # No exit
+    return ExitDecision(should_exit=False)
+
+
+def check_smart_partial_exit(
+    position: Position,
+    current_price: float,
+    config: TradingConfig,
+) -> ExitDecision:
+    """Check SMART A1: Partial profit taking at configured threshold.
+
+    Returns ExitDecision with is_partial=True and partial_shares if
+    the position qualifies for a 50% partial exit.
+
+    The caller is responsible for:
+    - Actually executing the partial exit (reducing shares, creating trade)
+    - Setting position.partial_exit_done = True
+    - Moving stop to breakeven
+    - Notifications and logging
+    """
+    if position.partial_exit_done:
+        return ExitDecision(should_exit=False)
+
+    pnl_pct = position.get_pnl_pct(current_price)
+    threshold = config.smart.partial_exit_pct
+
+    if pnl_pct >= threshold:
+        shares_to_close = position.shares / 2
+        min_shares = config.smart.min_partial_exit_shares
+        if shares_to_close > min_shares:
+            return ExitDecision(
+                should_exit=True,
+                exit_reason="PARTIAL_PROFIT",
+                exit_price=current_price,
+                is_partial=True,
+                partial_shares=shares_to_close,
+            )
+
+    return ExitDecision(should_exit=False)
+
+
+# =============================================================================
+# Internal helper functions
+# =============================================================================
+
+def _check_time_exit(
+    position: Position,
+    max_hold_hours: int,
+    now: Optional[datetime],
+    current_bar: Optional[int],
+) -> bool:
+    """Check if position has exceeded maximum hold time."""
+    if now is not None and position.entry_time is not None:
+        hold_hours = (now - position.entry_time).total_seconds() / 3600
+        return hold_hours >= max_hold_hours
+    elif current_bar is not None and position.entry_bar is not None:
+        # For backtests: approximate hours from bars
+        # (caller should set appropriate bar-to-hours conversion)
+        bars_held = current_bar - position.entry_bar
+        # Heuristic: assume 4h bars for crypto (most common backtest timeframe)
+        approx_hours = bars_held * 4
+        return approx_hours >= max_hold_hours
+    return False
+
+
+def _check_smart_time_exit(
+    position: Position,
+    current_price: float,
+    config: TradingConfig,
+    now: Optional[datetime],
+    current_bar: Optional[int],
+    portfolio_name: str,
+) -> Optional[ExitDecision]:
+    """Check SMART A4 time-based exit."""
+    max_hold = config.smart.max_hold_hours
+    min_profit = config.smart.time_exit_min_profit_pct
+
+    exceeded = False
+    if now is not None and position.entry_time is not None:
+        hold_hours = (now - position.entry_time).total_seconds() / 3600
+        exceeded = hold_hours > max_hold
+    elif current_bar is not None and position.entry_bar is not None:
+        bars_held = current_bar - position.entry_bar
+        approx_hours = bars_held * 4  # Heuristic
+        exceeded = approx_hours > max_hold
+
+    if exceeded:
+        pnl_pct = position.get_pnl_pct(current_price)
+        if pnl_pct < min_profit:
+            return ExitDecision(
+                should_exit=True,
+                exit_reason="TIME_EXIT",
+                exit_price=current_price,
+            )
+
+    return None
+
+
+def _calculate_dynamic_breakeven_pct(
+    position: Position,
+    config: TradingConfig,
+) -> float:
+    """Calculate minimum profit % needed to cover round-trip costs."""
+    if position.entry_price <= 0 or position.shares <= 0:
+        return config.exit.breakeven_pct
+
+    value = position.shares * position.entry_price
+    if value <= 0:
+        return config.exit.breakeven_pct
+
+    # Round-trip commission
+    entry_cost = calculate_commission(
+        position.shares, position.entry_price, position.symbol,
+        config.commissions, config.leveraged_etfs,
+    )
+    exit_cost = entry_cost  # Approximate
+    total_cost = entry_cost + exit_cost
+
+    # Convert to percentage
+    cost_pct = (total_cost / value) * 100
+
+    # Apply buffer and cap
+    dynamic = cost_pct * config.exit.breakeven_buffer_multiplier
+    return max(config.exit.breakeven_pct, min(dynamic, config.exit.breakeven_ceiling_pct))
+
+
+def _move_to_breakeven(position: Position) -> None:
+    """Move trailing stop to breakeven price (covers round-trip commissions)."""
+    exit_commission_estimate = position.entry_commission
+    total_commissions = position.entry_commission + exit_commission_estimate
+    commission_per_share = total_commissions / position.shares if position.shares > 0 else 0
+
+    if position.direction == 'long':
+        breakeven_price = position.entry_price + commission_per_share
+        position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
+    else:
+        breakeven_price = position.entry_price - commission_per_share
+        current_stop = position.trailing_stop if position.trailing_stop else position.entry_price
+        position.trailing_stop = min(current_stop, breakeven_price)
+
+    position.at_breakeven = True
+
+
+def _update_trailing_stop(position: Position, atr_mult: float) -> None:
+    """Update ATR-based trailing stop."""
+    if position.atr > 0:
+        trail_distance = position.atr * atr_mult
+    else:
+        # Fallback to 2% trailing when ATR unavailable
+        trail_distance = position.entry_price * 0.02
+
+    if position.direction == 'long':
+        new_trail = position.highest_price - trail_distance
+        if position.trailing_stop is None or new_trail > position.trailing_stop:
+            position.trailing_stop = new_trail
+    else:
+        new_trail = position.lowest_price + trail_distance
+        if position.trailing_stop is None or new_trail < position.trailing_stop:
+            position.trailing_stop = new_trail
+
+
+def _check_stop_hit(
+    position: Position,
+    current_price: float,
+    stop: float,
+) -> Optional[ExitDecision]:
+    """Check if stop loss or trailing stop has been hit."""
+    if position.direction == 'long':
+        if current_price <= stop:
+            reason = "TRAILING_STOP" if position.at_breakeven else "STOP_LOSS"
+            # Use min(price, stop) for realistic gap-down fills
+            exit_price = min(current_price, stop)
+            return ExitDecision(
+                should_exit=True,
+                exit_reason=reason,
+                exit_price=exit_price,
+            )
+    else:
+        if current_price >= stop:
+            reason = "TRAILING_STOP" if position.at_breakeven else "STOP_LOSS"
+            # Use max(price, stop) for realistic gap-up fills
+            exit_price = max(current_price, stop)
+            return ExitDecision(
+                should_exit=True,
+                exit_reason=reason,
+                exit_price=exit_price,
+            )
+
+    return None
+
+
+def _check_target_hit(
+    position: Position,
+    current_price: float,
+) -> Optional[ExitDecision]:
+    """Check if target price has been reached."""
+    if position.direction == 'long':
+        if current_price >= position.target:
+            return ExitDecision(
+                should_exit=True,
+                exit_reason="TARGET",
+                exit_price=position.target,
+            )
+    else:
+        if current_price <= position.target:
+            return ExitDecision(
+                should_exit=True,
+                exit_reason="TARGET",
+                exit_price=position.target,
+            )
+
+    return None

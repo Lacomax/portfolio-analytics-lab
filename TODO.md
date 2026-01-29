@@ -17,16 +17,14 @@
   - If adding: Implement MAX portfolio class in `paper_trader_v3.py`
   - Validate with CPCV optimizer (#0b) before deploying
 
-### 0b. CPCV Parameter Optimizer - Run & Apply Results
+### ~~0b. CPCV Parameter Optimizer - Run & Apply Results~~ ✅ DONE (2026-01-27)
 - **File**: `backtests/cpcv_parameter_optimizer.py`
-- **Related**: `backtests/cpcv_us_stock_selector.py` (US stock CPCV selection)
-- **Status**: Script created, pending execution and analysis
-- **Purpose**: Find overfitting-resistant optimal parameters using Lopez de Prado's CPCV method
-- **Parameters**: R:R ratio, min score, trailing ATR (stocks/crypto), partial exit %
-- **Next Steps**:
-  - Run full CPCV sweep: `python backtests/cpcv_parameter_optimizer.py`
-  - Analyze OOS vs IS Sharpe ratio (flag overfitting if IS/OOS > 2.0)
-  - Apply validated parameters to production config.yaml
+- **Status**: ✅ Full 864-combo sweep completed in ~10 min (was ~65h before optimization)
+- **Acceleration**: Pre-computation (864x) + numpy vectorized batch (Phase 2: 16s for 864 combos)
+- **Results**: `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md` + `backtests/cpcv_optimization_results.json`
+- **Key Findings**: Score≥40, Trail_S=1.5, PartExit=1.5% consistent across all asset classes. Crypto prefers R:R=1.5, stocks prefer R:R=3.0
+- **Remaining**:
+  - Apply validated parameters to production `config.yaml`
   - Re-backtest MAX portfolio with CPCV-optimized params
 
 ### 1. IB Live Trader - Unit Tests

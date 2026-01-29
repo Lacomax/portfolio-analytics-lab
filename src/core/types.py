@@ -1,0 +1,233 @@
+"""
+Unified Position, Trade, and PortfolioSnapshot dataclasses.
+
+Superset of all fields used across production (paper_trader_v3.py) and
+21 backtest files. Supports both time-based (production) and bar-based
+(backtest) indexing via Optional fields.
+
+Design decisions:
+    - All optional fields have sensible defaults so backtests only set
+      what they need (e.g. a minimal backtest ignores mae/mfe).
+    - entry_time and entry_bar are both Optional: production sets entry_time,
+      backtests set entry_bar (or both for parametric).
+    - Methods (get_pnl, update_mae_mfe) are pure and work regardless of
+      which optional fields are populated.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+
+
+class ExitReason(str, Enum):
+    """Canonical exit reason strings used across production and backtests."""
+    STOP_LOSS = "STOP_LOSS"
+    TRAILING_STOP = "TRAILING_STOP"
+    TARGET = "TARGET"
+    TIME_EXIT = "TIME_EXIT"
+    PARTIAL_PROFIT = "PARTIAL_PROFIT"
+    EOD_CLOSE = "EOD_CLOSE"
+    SIGNAL_EXIT = "SIGNAL_EXIT"
+    MANUAL = "MANUAL"
+
+
+@dataclass
+class ExitDecision:
+    """Result of evaluate_exit(): whether to exit, at what price, and why."""
+    should_exit: bool
+    exit_reason: Optional[str] = None
+    exit_price: Optional[float] = None
+    # For partial exits (SMART A1)
+    is_partial: bool = False
+    partial_shares: float = 0.0
+
+
+@dataclass
+class Position:
+    """
+    Open position - unified across production and backtests.
+
+    Core fields (required):
+        symbol, direction, entry_price, shares, stop_loss, target
+
+    Time indexing (at least one should be set):
+        entry_time  - datetime (production, some backtests)
+        entry_bar   - int (most backtests)
+
+    All other fields are optional with sensible defaults.
+    """
+    # --- Core (required) ---
+    symbol: str
+    direction: str  # 'long' or 'short'
+    entry_price: float
+    shares: float
+    stop_loss: float
+    target: float
+
+    # --- Time indexing (at least one) ---
+    entry_time: Optional[datetime] = None
+    entry_bar: Optional[int] = None
+
+    # --- Commission ---
+    entry_commission: float = 0.0
+
+    # --- Volatility ---
+    atr: float = 0.0
+
+    # --- Price tracking ---
+    current_price: float = 0.0
+    highest_price: float = 0.0
+    lowest_price: float = 0.0
+
+    # --- Trailing stop ---
+    trailing_stop: Optional[float] = None
+    at_breakeven: bool = False
+
+    # --- Signal info ---
+    signal_quality: str = ""
+    signal_score: float = 0.0
+
+    # --- SMART portfolio (A1, A3) ---
+    partial_exit_done: bool = False
+    entry_volume_ratio: float = 1.0
+    original_shares: float = 0.0
+    initial_shares: float = 0.0  # alias used by some backtests
+
+    # --- MAE/MFE tracking (Ralph Vince) ---
+    mae: float = 0.0  # Maximum Adverse Excursion (%)
+    mfe: float = 0.0  # Maximum Favorable Excursion (%)
+
+    # --- Signal-aware trailing (HYBRID/SMART/CARVER) ---
+    trailing_resets: int = 0    # V1: reset count
+    trailing_holds: int = 0     # V2: hold count
+    last_reset_time: Optional[datetime] = None  # production
+    last_reset_bar: int = -999                   # backtests
+
+    # --- Backtest metadata ---
+    portfolio: str = ""       # portfolio name (used by multi-portfolio backtests)
+    is_crypto: bool = False   # pre-classified asset type
+    region: str = ""          # regional classification
+
+    def __post_init__(self) -> None:
+        """Initialize derived fields after dataclass creation."""
+        if self.lowest_price <= 0:
+            self.lowest_price = self.entry_price
+        if self.highest_price <= 0:
+            self.highest_price = self.entry_price
+        if self.current_price <= 0:
+            self.current_price = self.entry_price
+        if self.initial_shares <= 0 and self.shares > 0:
+            self.initial_shares = self.shares
+        if self.original_shares <= 0 and self.shares > 0:
+            self.original_shares = self.shares
+
+    def update_mae_mfe(self, current_price: float) -> None:
+        """Update MAE/MFE based on current price movement.
+
+        MAE: Maximum Adverse Excursion - worst drawdown during trade (negative %)
+        MFE: Maximum Favorable Excursion - best unrealized P&L during trade (positive %)
+        """
+        if self.entry_price <= 0:
+            return
+
+        if self.direction == 'long':
+            current_pct = (current_price - self.entry_price) / self.entry_price * 100
+        else:
+            current_pct = (self.entry_price - current_price) / self.entry_price * 100
+
+        self.mfe = max(self.mfe, current_pct)
+        self.mae = min(self.mae, current_pct)
+
+    def get_pnl(self, price: float) -> float:
+        """Calculate P&L for given price."""
+        if self.direction == 'long':
+            return (price - self.entry_price) * self.shares
+        return (self.entry_price - price) * self.shares
+
+    def get_pnl_pct(self, price: float) -> float:
+        """Calculate P&L percentage for given price."""
+        if self.entry_price <= 0:
+            return 0.0
+        if self.direction == 'long':
+            return ((price - self.entry_price) / self.entry_price) * 100
+        return ((self.entry_price - price) / self.entry_price) * 100
+
+    def update_price_tracking(self, price: float) -> None:
+        """Update current, highest, lowest prices and MAE/MFE."""
+        self.current_price = price
+        if price > self.highest_price:
+            self.highest_price = price
+        if price < self.lowest_price:
+            self.lowest_price = price
+        self.update_mae_mfe(price)
+
+
+@dataclass
+class Trade:
+    """
+    Closed trade record - unified across production and backtests.
+
+    Core fields (required):
+        symbol, direction, entry_price, exit_price, shares, pnl, pnl_pct, exit_reason
+
+    All other fields are optional.
+    """
+    # --- Core (required) ---
+    symbol: str
+    direction: str
+    entry_price: float
+    exit_price: float
+    shares: float
+    pnl: float
+    pnl_pct: float
+    exit_reason: str
+
+    # --- Time indexing ---
+    entry_time: Optional[datetime] = None
+    exit_time: Optional[datetime] = None
+    bars_held: int = 0  # bar-based duration (backtests)
+
+    # --- Commission ---
+    entry_commission: float = 0.0
+    exit_commission: float = 0.0
+
+    # --- Signal info ---
+    signal_quality: str = ""
+    signal_score: float = 0.0
+
+    # --- MAE/MFE tracking ---
+    mae: float = 0.0
+    mfe: float = 0.0
+
+    # --- Backtest metadata ---
+    portfolio: str = ""
+    is_crypto: bool = False
+    region: str = ""
+
+
+@dataclass
+class PortfolioSnapshot:
+    """
+    Lightweight portfolio state for passing to pure functions.
+
+    Instead of passing the full Portfolio object (which has I/O methods),
+    entry filters and sizing functions receive this snapshot.
+    """
+    name: str
+    equity: float
+    cash: float
+    num_positions: int
+    num_crypto: int = 0
+    num_stocks: int = 0
+    num_us_stocks: int = 0
+    num_international: int = 0
+    num_leveraged: int = 0
+    open_symbols: list = field(default_factory=list)
+    recent_trades: list = field(default_factory=list)  # List[Trade] for Kelly calc
+    recently_closed_symbols: dict = field(default_factory=dict)  # symbol -> close_time
+    peak_equity: float = 0.0
+    daily_pnl: float = 0.0
+    weekly_pnl: float = 0.0
+    consecutive_losses: int = 0
+    last_loss_time: Optional[datetime] = None

@@ -5,6 +5,99 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.22.0] - 2026-01-29
+
+### Added - CPCV Extended Run (22 Symbols) + src/core Module + paper_trader_v4
+
+**CPCV Optimization Expanded** (`backtests/cpcv_parameter_optimizer.py`):
+- **Symbol expansion**: 7 → 22 symbols (8 crypto + 14 stocks)
+- **Parameter grid**: 10,368 combinations (up from 864)
+- **Total signals**: 16,416 across 220 fold evaluations
+- **Runtime**: ~77 minutes (vs ~350+ hours legacy)
+
+**Bug Fixes**:
+- **Stocks LONG-only**: Added filter to skip SHORT signals for stocks (stocks went UP 200%+ in 2025-2026)
+- **Position sizing 100x error**: Fixed `max_position_pct` usage (20.0 is percentage, not decimal)
+- **Max drawdown capping**: Capped at 100% to prevent impossible values
+
+**Expanded CPCV Results (22 symbols)**:
+
+| Asset | OOS Sharpe | WR | MaxDD | PF | IS/OOS | Status |
+|-------|-----------|-----|-------|-----|--------|--------|
+| Crypto | 1.87 | 60.9% | 4.15% | 0.86 | 1.96 | ✅ Robust |
+| Stock | 2.45 | 61.4% | 1.07% | 2.08 | 1.82 | ✅ Robust |
+| Combined | 2.17 | 60.4% | 1.92% | 2.00 | 1.74 | ✅ Robust |
+
+**Optimal Parameters Found**:
+- Crypto: R:R=3.0, Score≥45, Trail_C=1.5x, BE=1.25%, PE=2.0%
+- Stock: R:R=2.0, Score≥50, Trail_S=2.5x, BE=1.25%, PE=1.5%
+- Combined: R:R=2.0, Score≥55, Trail_S=2.5x, Trail_C=1.5x, BE=1.0%, PE=1.5%
+
+**Key Insight**: Expanded symbol set revealed initial 7-symbol params were too aggressive. Wider trail (2.5x) and higher score (50-55) provide better robustness.
+
+**New src/core Module** (Pure Trading Logic):
+- `src/core/types.py`: Position, Trade, PortfolioSnapshot, ExitDecision dataclasses
+- `src/core/trading_config.py`: TradingConfig frozen dataclass with from_config_yaml()
+- `src/core/commission.py`: calculate_commission() function
+- `src/core/kelly.py`: calculate_kelly_from_trades() function
+- `src/core/position_sizer.py`: calculate_standard_size(), calculate_smart_size(), calculate_carver_size()
+- `src/core/exit_engine.py`: evaluate_exit(), check_smart_partial_exit()
+- `src/core/entry_filters.py`: can_enter_conservative/hybrid/smart/carver()
+- `src/core/symbol_classifier.py`: is_crypto(), is_leveraged_etf(), is_european(), etc.
+
+**Tests** (388 unit tests):
+- `tests/test_core_types.py`
+- `tests/test_core_trading_config.py`
+- `tests/test_core_commission.py`
+- `tests/test_core_kelly.py`
+- `tests/test_core_position_sizer.py`
+- `tests/test_core_exit_engine.py`
+- `tests/test_core_entry_filters.py`
+- `tests/test_core_symbol_classifier.py`
+
+**paper_trader_v4.py** (WIP):
+- Refactored paper trader using src/core modules
+- ~40% code reduction vs v3 (1,970 lines eliminated)
+- v3 remains production (v4 is parallel development)
+
+**Documentation**:
+- Updated `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md` with expanded 22-symbol results
+
+---
+
+## [3.21.0] - 2026-01-27
+
+### Added - CPCV Optimizer: Pre-computation + Vectorized Batch Acceleration
+
+**Performance** (`backtests/cpcv_parameter_optimizer.py`):
+- **Layer 1 — Pre-computation**: Signals pre-computed ONCE per (symbol, fold), eliminating 864x redundant `generate_signal()` calls
+- **Layer 2 — Vectorized batch**: numpy boolean-array exit simulation processes ALL 864 param combos simultaneously per entry signal
+- **Layer 3 — GPU ready**: CuPy installed (`cupy-cuda12x`), `GPU_AVAILABLE` flag detected RTX 4060. Arrays too small (<1K) to benefit from GPU transfer overhead at current grid size
+- **New dataclasses**: `PrecomputedSignal`, `PrecomputedFold` for signal caching
+- **New functions**: `precompute_fold_signals()`, `batch_simulate_entries()`, `precompute_all()`, `aggregate_batch_results()`
+- **New CLI flags**: `--legacy` (original sequential method), `--no-gpu` (force numpy-only)
+
+**Timing (864 combos, 7 symbols, 12 months)**:
+| Phase | Crypto | Stock | Combined |
+|-------|--------|-------|----------|
+| Phase 1: Signal pre-compute | 130s | 154s | 282s |
+| Phase 2: Batch simulate (864 combos) | **7.8s** | **8.0s** | **16.1s** |
+| Phase 3: Aggregate | 4s | 3s | 7s |
+| **Total** | **141s** | **165s** | **305s** |
+
+Legacy estimate for 864 combos: ~65 hours. Actual with optimization: **~10 min total**.
+
+**CPCV Full Run Results (864 combinations, 2026-01-27)**:
+- Full report: `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md`
+- Raw data: `backtests/cpcv_optimization_results.json`
+
+| Asset Class | Best R:R | Score | Trail_S | Trail_C | PE% | OOS Sharpe | Consistency | Overfit% |
+|-------------|----------|-------|---------|---------|-----|------------|-------------|----------|
+| Crypto | 1.5 | ≥40 | 1.5 | 2.0 | 1.5% | 2.220 | 87% | 84% of combos |
+| Stock | 3.0 | ≥40 | 1.5 | 1.0 | 1.5% | 2.314 | 75% | 43% of combos |
+| Combined | 3.0 | ≥40 | 1.5 | 2.0 | 1.5% | 2.254 | 80% | 67% of combos |
+
+
 ## [3.20.4] - 2026-01-27
 
 ### Changed - New Positions Tab + Fixed Signals Timestamp

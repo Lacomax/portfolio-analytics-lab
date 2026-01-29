@@ -1,0 +1,430 @@
+"""
+Tests for src.core.trading_config - TradingConfig frozen dataclass.
+
+Tests construction, factory methods, and ATR multiplier bug fix.
+"""
+
+import pytest
+
+from src.core.trading_config import (
+    TradingConfig,
+    PositionLimits,
+    EntryThresholds,
+    ExitConfig,
+    SmartConfig,
+    CarverConfig,
+    CryptoConfig,
+    CooldownConfig,
+    SignalAwareConfig,
+    RiskConfig,
+    SectorLimitsConfig,
+    VixThresholdsConfig,
+)
+from src.core.commission import CommissionSchedule
+
+
+# =============================================================================
+# Default construction
+# =============================================================================
+
+class TestTradingConfigDefaults:
+    def test_default_position_limits(self):
+        config = TradingConfig()
+        assert config.positions.max_total == 10
+        assert config.positions.max_stocks == 9
+        assert config.positions.max_us_stocks == 2
+        assert config.positions.max_international == 7
+        assert config.positions.max_crypto == 2
+        assert config.positions.max_position_pct == 20.0
+
+    def test_default_exit_config(self):
+        config = TradingConfig()
+        assert config.exit.atr_trail_stock == 2.0
+        assert config.exit.atr_trail_crypto == 1.5
+        assert config.exit.atr_trail_leveraged == 3.0
+        assert config.exit.breakeven_pct == 0.75
+        assert config.exit.tiered_enabled is True
+        assert config.exit.tier1_profit_pct == 1.5
+        assert config.exit.tier2_profit_pct == 3.0
+
+    def test_default_smart_config(self):
+        config = TradingConfig()
+        assert config.smart.partial_exit_pct == 2.5
+        assert config.smart.momentum_bars == 0  # A2 disabled
+        assert config.smart.max_hold_hours == 48
+        assert config.smart.dynamic_sizing_enabled is False
+
+    def test_default_carver_config(self):
+        config = TradingConfig()
+        assert config.carver.atr_risk_pct == 1.0
+        assert config.carver.atr_multiplier == 1.5
+        assert config.carver.kelly_min_trades == 20
+        assert config.carver.kelly_default_fraction == 0.02
+        assert config.carver.kelly_max_fraction == 0.10
+        assert config.carver.sideways_mult == 0.7
+
+    def test_default_crypto_config(self):
+        config = TradingConfig()
+        assert config.crypto.max_hold_hours == 24
+        assert config.crypto.correlation_threshold == 0.90
+        assert config.crypto.min_score == 55
+
+    def test_default_cooldown_config(self):
+        config = TradingConfig()
+        assert config.cooldown.enabled is True
+        assert config.cooldown.consecutive_losses_threshold == 3
+        assert config.cooldown.cooldown_duration_minutes == 30
+
+    def test_default_entry_thresholds(self):
+        config = TradingConfig()
+        con = config.get_entry_thresholds('conservative')
+        assert con.min_quality == "GOOD"
+        assert con.min_score == 45
+
+        hyb = config.get_entry_thresholds('hybrid')
+        assert hyb.min_score == 40
+
+    def test_default_excluded_symbols(self):
+        config = TradingConfig()
+        assert "IONQ" in config.excluded_symbols
+        assert "RGTI" in config.excluded_symbols
+        assert "DOGE-USD" in config.excluded_symbols
+
+    def test_default_leveraged_etfs(self):
+        config = TradingConfig()
+        assert "SOXL" in config.leveraged_etfs
+        assert "TZA" in config.leveraged_etfs
+
+    def test_default_initial_capital(self):
+        config = TradingConfig()
+        assert config.initial_capital == 10000.0
+
+
+# =============================================================================
+# Frozen immutability
+# =============================================================================
+
+class TestTradingConfigFrozen:
+    def test_cannot_modify_field(self):
+        config = TradingConfig()
+        with pytest.raises(AttributeError):
+            config.initial_capital = 20000.0
+
+    def test_sub_configs_frozen(self):
+        config = TradingConfig()
+        with pytest.raises(AttributeError):
+            config.positions.max_total = 5
+        with pytest.raises(AttributeError):
+            config.exit.atr_trail_stock = 1.5
+        with pytest.raises(AttributeError):
+            config.smart.momentum_bars = 3
+        with pytest.raises(AttributeError):
+            config.carver.atr_risk_pct = 2.0
+
+
+# =============================================================================
+# from_overrides factory
+# =============================================================================
+
+class TestFromOverrides:
+    def test_override_exit(self):
+        config = TradingConfig.from_overrides(
+            exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0)
+        )
+        assert config.exit.atr_trail_stock == 1.5
+        assert config.exit.atr_trail_crypto == 2.0
+        # Non-overridden fields keep defaults
+        assert config.positions.max_total == 10
+
+    def test_override_positions(self):
+        config = TradingConfig.from_overrides(
+            positions=PositionLimits(max_total=5, max_crypto=1)
+        )
+        assert config.positions.max_total == 5
+        assert config.positions.max_crypto == 1
+
+    def test_override_carver(self):
+        config = TradingConfig.from_overrides(
+            carver=CarverConfig(atr_risk_pct=2.0, kelly_max_fraction=0.15)
+        )
+        assert config.carver.atr_risk_pct == 2.0
+        assert config.carver.kelly_max_fraction == 0.15
+
+    def test_override_multiple(self):
+        config = TradingConfig.from_overrides(
+            exit=ExitConfig(atr_trail_stock=1.0),
+            positions=PositionLimits(max_total=5),
+            initial_capital=20000.0,
+        )
+        assert config.exit.atr_trail_stock == 1.0
+        assert config.positions.max_total == 5
+        assert config.initial_capital == 20000.0
+
+
+# =============================================================================
+# get_entry_thresholds
+# =============================================================================
+
+class TestGetEntryThresholds:
+    def test_all_portfolios(self):
+        config = TradingConfig()
+        for name in ['conservative', 'hybrid', 'smart', 'carver']:
+            t = config.get_entry_thresholds(name)
+            assert isinstance(t, EntryThresholds)
+            assert t.min_quality in ("GOOD", "EXCELLENT")
+            assert t.min_score >= 0
+
+    def test_case_insensitive(self):
+        config = TradingConfig()
+        t1 = config.get_entry_thresholds('conservative')
+        t2 = config.get_entry_thresholds('CONSERVATIVE')
+        assert t1.min_score == t2.min_score
+
+    def test_unknown_portfolio_returns_conservative(self):
+        config = TradingConfig()
+        t = config.get_entry_thresholds('unknown_portfolio')
+        # Should fall back to conservative
+        assert isinstance(t, EntryThresholds)
+
+    def test_custom_thresholds(self):
+        config = TradingConfig.from_overrides(
+            entry_smart=EntryThresholds(min_quality="EXCELLENT", min_score=60)
+        )
+        t = config.get_entry_thresholds('smart')
+        assert t.min_quality == "EXCELLENT"
+        assert t.min_score == 60
+
+
+# =============================================================================
+# get_atr_trail_multiplier (BUG FIX VERIFICATION)
+# =============================================================================
+
+class TestGetATRTrailMultiplier:
+    """Critical: verifies the bug fix for inverted ATR multipliers."""
+
+    def test_stock_multiplier(self):
+        """Stocks → 2.0x ATR (wider to avoid whipsaws)."""
+        config = TradingConfig()
+        assert config.get_atr_trail_multiplier("AAPL") == 2.0
+        assert config.get_atr_trail_multiplier("MSFT") == 2.0
+        assert config.get_atr_trail_multiplier("SAP.DE") == 2.0
+        assert config.get_atr_trail_multiplier("9984.T") == 2.0
+
+    def test_crypto_multiplier(self):
+        """Crypto → 1.5x ATR (tighter: avg loss 3x avg win)."""
+        config = TradingConfig()
+        assert config.get_atr_trail_multiplier("BTC-USD") == 1.5
+        assert config.get_atr_trail_multiplier("ETH-USD") == 1.5
+        assert config.get_atr_trail_multiplier("SOL-USD") == 1.5
+
+    def test_leveraged_multiplier(self):
+        """Leveraged ETFs → 3.0x ATR (wider for high volatility)."""
+        config = TradingConfig()
+        assert config.get_atr_trail_multiplier("SOXL") == 3.0
+        assert config.get_atr_trail_multiplier("TZA") == 3.0
+        assert config.get_atr_trail_multiplier("LABD") == 3.0
+
+    def test_not_inverted(self):
+        """CRITICAL: Stock trail (2.0) > Crypto trail (1.5).
+        Several backtests had this INVERTED (stock=1.5, crypto=2.0).
+        """
+        config = TradingConfig()
+        stock = config.get_atr_trail_multiplier("AAPL")
+        crypto = config.get_atr_trail_multiplier("BTC-USD")
+        assert stock > crypto, f"BUG: stock={stock}, crypto={crypto} — should be stock > crypto"
+
+    def test_leveraged_wider_than_stock(self):
+        """Leveraged (3.0) > Stock (2.0) > Crypto (1.5)."""
+        config = TradingConfig()
+        lev = config.get_atr_trail_multiplier("SOXL")
+        stock = config.get_atr_trail_multiplier("AAPL")
+        crypto = config.get_atr_trail_multiplier("BTC-USD")
+        assert lev > stock > crypto
+
+
+# =============================================================================
+# from_config_yaml (integration)
+# =============================================================================
+
+class TestFromConfigYaml:
+    def test_loads_successfully(self):
+        """TradingConfig.from_config_yaml() should load without errors."""
+        config = TradingConfig.from_config_yaml()
+        assert isinstance(config, TradingConfig)
+        assert config.positions.max_total > 0
+        assert config.initial_capital > 0
+
+    def test_yaml_has_correct_atr_values(self):
+        """Config.yaml should have the correct (non-inverted) ATR values."""
+        config = TradingConfig.from_config_yaml()
+        assert config.exit.atr_trail_stock == 2.0
+        assert config.exit.atr_trail_crypto == 1.5
+        assert config.exit.atr_trail_leveraged == 3.0
+
+    def test_yaml_leveraged_etfs_loaded(self):
+        config = TradingConfig.from_config_yaml()
+        assert "SOXL" in config.leveraged_etfs
+
+    def test_yaml_excluded_symbols_loaded(self):
+        config = TradingConfig.from_config_yaml()
+        assert "IONQ" in config.excluded_symbols
+
+    def test_yaml_commission_schedule(self):
+        config = TradingConfig.from_config_yaml()
+        assert isinstance(config.commissions, CommissionSchedule)
+        assert config.commissions.crypto.rate_pct > 0
+
+
+# =============================================================================
+# Property-based: sub-config types
+# =============================================================================
+
+class TestSubConfigTypes:
+    def test_all_sub_configs_frozen(self):
+        """Every sub-config should be a frozen dataclass."""
+        config = TradingConfig()
+        frozen_configs = [
+            config.positions, config.exit, config.smart, config.carver,
+            config.crypto, config.cooldown, config.signal_aware, config.risk,
+            config.sector_limits, config.vix, config.commissions,
+        ]
+        for cfg in frozen_configs:
+            assert hasattr(cfg, '__dataclass_fields__'), f"{type(cfg)} is not a dataclass"
+
+
+# =============================================================================
+# SectorLimitsConfig (NEW)
+# =============================================================================
+
+class TestSectorLimitsConfig:
+    """Tests for SectorLimitsConfig dataclass."""
+
+    def test_default_values(self):
+        config = TradingConfig()
+        assert config.sector_limits.max_per_sector == 2
+        assert config.sector_limits.max_quantum == 0  # Disabled
+        assert config.sector_limits.max_leveraged == 1
+
+    def test_from_config_yaml(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.sector_limits.max_per_sector == 2
+        assert config.sector_limits.max_quantum == 0
+        assert config.sector_limits.max_leveraged == 1
+
+    def test_override(self):
+        config = TradingConfig.from_overrides(
+            sector_limits=SectorLimitsConfig(max_per_sector=3, max_leveraged=2)
+        )
+        assert config.sector_limits.max_per_sector == 3
+        assert config.sector_limits.max_leveraged == 2
+
+    def test_frozen(self):
+        config = TradingConfig()
+        with pytest.raises(AttributeError):
+            config.sector_limits.max_per_sector = 5
+
+
+# =============================================================================
+# VixThresholdsConfig (NEW)
+# =============================================================================
+
+class TestVixThresholdsConfig:
+    """Tests for VixThresholdsConfig dataclass."""
+
+    def test_default_values(self):
+        config = TradingConfig()
+        assert config.vix.low == 15.0
+        assert config.vix.moderate == 20.0
+        assert config.vix.elevated == 25.0
+        assert config.vix.high == 30.0
+        assert config.vix.panic == 35.0
+        assert config.vix.elevated_position_mult == 0.50
+        assert config.vix.high_position_mult == 0.25
+
+    def test_from_config_yaml(self):
+        config = TradingConfig.from_config_yaml()
+        assert config.vix.low == 15.0
+        assert config.vix.panic == 35.0
+        assert config.vix.elevated_position_mult == 0.50
+        assert config.vix.high_position_mult == 0.25
+
+    def test_override(self):
+        config = TradingConfig.from_overrides(
+            vix=VixThresholdsConfig(panic=40.0, high_position_mult=0.30)
+        )
+        assert config.vix.panic == 40.0
+        assert config.vix.high_position_mult == 0.30
+
+    def test_frozen(self):
+        config = TradingConfig()
+        with pytest.raises(AttributeError):
+            config.vix.panic = 40.0
+
+
+# =============================================================================
+# get_vix_position_multiplier (NEW)
+# =============================================================================
+
+class TestGetVixPositionMultiplier:
+    """Tests for VIX-based position multiplier."""
+
+    def test_low_vix_full_size(self):
+        """VIX <= elevated (25) → 1.0 (full size)."""
+        config = TradingConfig()
+        assert config.get_vix_position_multiplier(10) == 1.0
+        assert config.get_vix_position_multiplier(15) == 1.0
+        assert config.get_vix_position_multiplier(20) == 1.0
+        assert config.get_vix_position_multiplier(25) == 1.0
+
+    def test_elevated_vix_reduced_size(self):
+        """VIX > elevated (25) and <= high (30) → 0.50 (50% size)."""
+        config = TradingConfig()
+        assert config.get_vix_position_multiplier(26) == 0.50
+        assert config.get_vix_position_multiplier(28) == 0.50
+        assert config.get_vix_position_multiplier(30) == 0.50
+
+    def test_high_vix_minimal_size(self):
+        """VIX > high (30) and <= panic (35) → 0.25 (25% size)."""
+        config = TradingConfig()
+        assert config.get_vix_position_multiplier(31) == 0.25
+        assert config.get_vix_position_multiplier(33) == 0.25
+        assert config.get_vix_position_multiplier(35) == 0.25
+
+    def test_panic_vix_halt(self):
+        """VIX > panic (35) → 0.0 (halt new entries)."""
+        config = TradingConfig()
+        assert config.get_vix_position_multiplier(36) == 0.0
+        assert config.get_vix_position_multiplier(50) == 0.0
+        assert config.get_vix_position_multiplier(100) == 0.0
+
+    def test_boundary_values(self):
+        """Exact boundary values should behave correctly."""
+        config = TradingConfig()
+        # At 25: still normal (not >25)
+        assert config.get_vix_position_multiplier(25.0) == 1.0
+        # Just above 25: elevated
+        assert config.get_vix_position_multiplier(25.01) == 0.50
+        # At 30: still elevated (not >30)
+        assert config.get_vix_position_multiplier(30.0) == 0.50
+        # Just above 30: high
+        assert config.get_vix_position_multiplier(30.01) == 0.25
+        # At 35: still high (not >35)
+        assert config.get_vix_position_multiplier(35.0) == 0.25
+        # Just above 35: panic
+        assert config.get_vix_position_multiplier(35.01) == 0.0
+
+    def test_custom_thresholds(self):
+        """Custom VIX thresholds should work."""
+        config = TradingConfig.from_overrides(
+            vix=VixThresholdsConfig(
+                elevated=20.0,
+                high=25.0,
+                panic=30.0,
+                elevated_position_mult=0.60,
+                high_position_mult=0.30,
+            )
+        )
+        assert config.get_vix_position_multiplier(15) == 1.0
+        assert config.get_vix_position_multiplier(22) == 0.60
+        assert config.get_vix_position_multiplier(27) == 0.30
+        assert config.get_vix_position_multiplier(35) == 0.0

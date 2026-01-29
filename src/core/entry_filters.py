@@ -1,0 +1,678 @@
+"""
+Entry Filters - Shared Entry Decision Logic.
+
+Extracted from paper_trader_v3.py:2422-2896. Implements composable filter
+functions that both production and backtests can use.
+
+Architecture:
+    Pure filters (no I/O):
+        - check_quality()         - signal quality >= threshold
+        - check_score()           - signal score >= threshold
+        - check_neutral_guard()   - score != 0
+        - check_position_limits() - max total/crypto/stock/US/intl
+        - check_risk_reward()     - R:R >= minimum
+        - check_efficiency_ratio()- ER >= minimum (Perry Kaufman)
+        - check_excluded()        - symbol not in excluded set
+        - check_leveraged_limit() - leveraged ETF count < max
+        - check_sector_limit()    - sector count < max per sector
+        - check_momentum()        - A2: N consecutive bars
+        - check_volume()          - A3: volume > Nx average
+
+    I/O-dependent (production only, NOT in this module):
+        - circuit breakers (reads state file)
+        - correlation filter (fetches price data)
+        - calendar filter (checks market hours)
+        - sector regime (fetches sector data)
+        - EOD check (current time vs market close)
+
+    Portfolio decision functions:
+        - can_enter_conservative() - composes pure filters
+        - can_enter_hybrid()       - CARVER for stocks, SMART for crypto
+        - can_enter_smart()        - CON base + A2 + A3
+        - can_enter_carver()       - same as CON
+
+Each filter returns (bool, str) where str is the rejection reason.
+Composition example:
+    for check in [check_quality, check_score, check_limits]:
+        ok, reason = check(signal, config)
+        if not ok:
+            return False, reason
+"""
+
+from dataclasses import dataclass
+from typing import Dict, FrozenSet, List, Set, Tuple
+
+from src.core.symbol_classifier import (
+    is_asian,
+    is_crypto,
+    is_emerging,
+    is_european,
+    is_leveraged_etf,
+)
+from src.core.trading_config import TradingConfig
+from src.core.types import PortfolioSnapshot
+
+
+@dataclass
+class EntryDecision:
+    """Result of an entry filter check."""
+    can_enter: bool
+    reason: str
+    direction: str = ""  # 'long' or 'short' (set by score check)
+
+
+# =============================================================================
+# Individual Pure Filters
+# =============================================================================
+
+def check_quality(
+    signal: Dict,
+    min_quality: str = "GOOD",
+) -> Tuple[bool, str]:
+    """Check signal quality meets minimum threshold.
+
+    Quality hierarchy: EXCELLENT > GOOD > FAIR > POOR
+    """
+    quality = signal.get('entry_quality', '')
+    accepted = {'EXCELLENT', 'GOOD'} if min_quality == "GOOD" else {'EXCELLENT'}
+    if quality not in accepted:
+        return False, f"Not {'/'.join(sorted(accepted))} quality"
+    return True, "OK"
+
+
+def check_score(
+    signal: Dict,
+    min_score: int,
+) -> Tuple[bool, str]:
+    """Check signal score meets minimum threshold."""
+    score = abs(signal.get('score', 0))
+    if score < min_score:
+        return False, f"Score below {min_score}"
+    return True, "OK"
+
+
+def check_neutral_guard(signal: Dict) -> Tuple[bool, str]:
+    """Guard against NEUTRAL signals (score=0)."""
+    if signal.get('score', 0) == 0:
+        return False, "NEUTRAL signal (score=0)"
+    return True, "OK"
+
+
+def get_direction(signal: Dict) -> str:
+    """Get trade direction from signal score."""
+    score = signal.get('score', 0)
+    return 'long' if score > 0 else 'short'
+
+
+def check_excluded(
+    symbol: str,
+    excluded_symbols: FrozenSet[str],
+    label: str = "",
+) -> Tuple[bool, str]:
+    """Check if symbol is excluded from trading."""
+    if symbol in excluded_symbols:
+        prefix = f"{label}: " if label else ""
+        return False, f"{prefix}Excluded symbol"
+    return True, "OK"
+
+
+def check_position_limits(
+    symbol: str,
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+) -> Tuple[bool, str]:
+    """Check all position limit constraints.
+
+    Checks: max total, max crypto, max US stocks, max international,
+    max total stocks. European symbols get +1 slot as priority.
+    """
+    limits = config.positions
+
+    # Max total (European symbols get +1 slot)
+    max_pos = limits.max_total + 1 if is_european(symbol) else limits.max_total
+    if snapshot.num_positions >= max_pos:
+        return False, "Max positions reached"
+
+    # Crypto limit
+    if is_crypto(symbol) and snapshot.num_crypto >= limits.max_crypto:
+        return False, "Max crypto positions"
+
+    # US stocks limit
+    from src.core.symbol_classifier import is_us_stock as _is_us
+    if _is_us(symbol) and snapshot.num_us_stocks >= limits.max_us_stocks:
+        return False, f"Max US stock positions ({limits.max_us_stocks})"
+
+    # International limit
+    if (is_european(symbol) or is_asian(symbol) or is_emerging(symbol)):
+        if snapshot.num_international >= limits.max_international:
+            return False, f"Max international positions ({limits.max_international})"
+
+    # Total stock limit
+    if (not is_crypto(symbol) and
+        not is_leveraged_etf(symbol, config.leveraged_etfs) and
+        snapshot.num_stocks >= limits.max_stocks):
+        return False, "Max total stock positions"
+
+    return True, "OK"
+
+
+def check_existing_position(
+    symbol: str,
+    open_symbols: List[str],
+) -> Tuple[bool, str]:
+    """Check if we already have a position in this symbol."""
+    if symbol in open_symbols:
+        return False, "Already have position"
+    return True, "OK"
+
+
+def check_risk_reward(
+    signal: Dict,
+    min_rr: float,
+    is_crypto_symbol: bool = False,
+    crypto_min_rr: float = 1.1,
+) -> Tuple[bool, str]:
+    """Check Risk:Reward ratio meets minimum.
+
+    Uses relaxed threshold for crypto.
+    """
+    rr = signal.get('risk_reward', 0)
+    threshold = crypto_min_rr if is_crypto_symbol else min_rr
+    if rr > 0 and rr < threshold:
+        return False, f"Poor R:R ({rr:.2f} < {threshold})"
+    return True, "OK"
+
+
+def check_efficiency_ratio(
+    signal: Dict,
+    min_er: float,
+    is_crypto_symbol: bool = False,
+    crypto_min_er: float = 0.10,
+) -> Tuple[bool, str]:
+    """Check Perry Kaufman Efficiency Ratio (skip choppy markets)."""
+    er = signal.get('efficiency_ratio', 0.5)
+    threshold = crypto_min_er if is_crypto_symbol else min_er
+    if er < threshold:
+        return False, f"Choppy market (ER={er:.2f} < {threshold})"
+    return True, "OK"
+
+
+def check_leveraged_limit(
+    symbol: str,
+    leveraged_count: int,
+    max_leveraged: int,
+    leveraged_set: FrozenSet[str],
+) -> Tuple[bool, str]:
+    """Check leveraged ETF count limit."""
+    if is_leveraged_etf(symbol, leveraged_set):
+        if leveraged_count >= max_leveraged:
+            return False, "Max leveraged ETF positions"
+    return True, "OK"
+
+
+def check_sector_limit(
+    symbol: str,
+    sector_map: Dict[str, str],
+    sector_counts: Dict[str, int],
+    max_per_sector: int,
+) -> Tuple[bool, str]:
+    """Check sector concentration limit."""
+    sector = sector_map.get(symbol)
+    if sector and sector_counts.get(sector, 0) >= max_per_sector:
+        return False, f"Max {sector} positions"
+    return True, "OK"
+
+
+def check_regime_etf(
+    symbol: str,
+    direction: str,
+    current_regime: str,
+    inverse_etfs: Set[str],
+    bull_etfs: Set[str],
+) -> Tuple[bool, str]:
+    """Check regime filter for leveraged ETFs.
+
+    Blocks:
+        - Inverse ETFs going long in BULL
+        - Bull ETFs going long in non-BULL
+    """
+    if symbol in inverse_etfs:
+        if current_regime == 'BULL' and direction == 'long':
+            return False, "Inverse ETF blocked in BULL"
+    elif symbol in bull_etfs:
+        if current_regime != 'BULL' and direction == 'long':
+            return False, f"Bull ETF blocked in {current_regime}"
+    return True, "OK"
+
+
+def check_momentum(
+    df,  # pandas DataFrame
+    direction: str,
+    momentum_bars: int,
+) -> Tuple[bool, str]:
+    """A2: Momentum confirmation - N consecutive bars in direction.
+
+    Args:
+        df: OHLCV DataFrame with 'close' column
+        direction: 'long' or 'short'
+        momentum_bars: Number of consecutive bars required
+
+    Returns:
+        (True, "OK") if momentum confirmed or not enough data
+    """
+    if momentum_bars <= 0:
+        return True, "OK"  # A2 disabled when bars=0
+
+    if df is None or len(df) < momentum_bars + 1:
+        return True, "OK"  # Not enough data, don't filter
+
+    closes = df['close'].iloc[-(momentum_bars + 1):].values
+
+    if direction == 'long':
+        momentum_ok = all(closes[i] > closes[i - 1] for i in range(1, len(closes)))
+    else:
+        momentum_ok = all(closes[i] < closes[i - 1] for i in range(1, len(closes)))
+
+    if not momentum_ok:
+        return False, f"No {momentum_bars}-bar momentum"
+    return True, "OK"
+
+
+def check_volume(
+    df,  # pandas DataFrame
+    volume_multiplier: float,
+    volume_avg_bars: int = 21,
+) -> Tuple[bool, float]:
+    """A3: Volume filter - current volume > Nx average.
+
+    Args:
+        df: OHLCV DataFrame with 'volume' column
+        volume_multiplier: Minimum volume ratio
+        volume_avg_bars: Bars for average calculation
+
+    Returns:
+        (True, volume_ratio) if volume OK, or (False, volume_ratio) if too low
+    """
+    if df is None or len(df) < volume_avg_bars:
+        return True, 1.0  # Not enough data, don't filter
+
+    avg_volume = df['volume'].iloc[-volume_avg_bars:-1].mean()
+    current_volume = df['volume'].iloc[-1]
+    volume_ratio = current_volume / avg_volume if avg_volume > 0 else 0
+
+    if volume_ratio < volume_multiplier:
+        return False, volume_ratio
+    return True, volume_ratio
+
+
+# =============================================================================
+# Portfolio-Specific Entry Decision Functions
+# =============================================================================
+
+def can_enter_conservative(
+    signal: Dict,
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+    *,
+    # I/O-dependent context (passed by production, ignored by backtests)
+    current_regime: str = "SIDEWAYS",
+    inverse_etfs: Set[str] = frozenset(),
+    bull_etfs: Set[str] = frozenset(),
+    sector_map: Dict[str, str] = None,
+    sector_counts: Dict[str, int] = None,
+    max_per_sector: int = 2,
+    max_leveraged: int = 1,
+    leveraged_count: int = 0,
+) -> EntryDecision:
+    """CONSERVATIVE entry decision: quality + score + regime + sector.
+
+    Pure version of _can_enter_conservative(). Does NOT check:
+    - Circuit breakers (I/O)
+    - Correlation (I/O)
+    - Calendar (I/O)
+    - Sector regime (I/O)
+    - EOD (I/O)
+
+    Production wraps this function with I/O checks before calling.
+    Backtests call this directly (optionally adding regime/sector context).
+    """
+    symbol = signal.get('symbol', '')
+    thresholds = config.get_entry_thresholds('conservative')
+
+    # Quality
+    ok, reason = check_quality(signal, thresholds.min_quality)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Score
+    ok, reason = check_score(signal, thresholds.min_score)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Neutral guard
+    ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    direction = get_direction(signal)
+
+    # Existing position
+    ok, reason = check_existing_position(symbol, snapshot.open_symbols)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Position limits
+    ok, reason = check_position_limits(symbol, snapshot, config)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Excluded symbols (quantum)
+    ok, reason = check_excluded(symbol, config.excluded_symbols, "CON")
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # R:R and ER
+    is_c = is_crypto(symbol)
+    ok, reason = check_risk_reward(signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+    ok, reason = check_efficiency_ratio(signal, config.risk.min_efficiency_ratio, is_c, config.crypto.min_efficiency_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Regime filter for leveraged ETFs
+    ok, reason = check_regime_etf(symbol, direction, current_regime, inverse_etfs, bull_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Sector concentration
+    if sector_map and sector_counts:
+        ok, reason = check_sector_limit(symbol, sector_map, sector_counts, max_per_sector)
+        if not ok:
+            return EntryDecision(False, reason)
+
+    # Leveraged limit
+    ok, reason = check_leveraged_limit(symbol, leveraged_count, max_leveraged, config.leveraged_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    return EntryDecision(True, "OK", direction)
+
+
+def can_enter_smart(
+    signal: Dict,
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+    *,
+    df=None,  # DataFrame for A2/A3
+    current_regime: str = "SIDEWAYS",
+    inverse_etfs: Set[str] = frozenset(),
+    bull_etfs: Set[str] = frozenset(),
+    sector_map: Dict[str, str] = None,
+    sector_counts: Dict[str, int] = None,
+    max_per_sector: int = 2,
+    max_leveraged: int = 1,
+    leveraged_count: int = 0,
+    volume_avg_bars: int = 21,
+) -> EntryDecision:
+    """SMART entry decision: CON base + A2 momentum + A3 volume.
+
+    Adds SMART-specific filters on top of CONSERVATIVE base.
+    """
+    symbol = signal.get('symbol', '')
+    thresholds = config.get_entry_thresholds('smart')
+
+    # Quality
+    ok, reason = check_quality(signal, thresholds.min_quality)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Score
+    ok, reason = check_score(signal, thresholds.min_score)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Neutral guard
+    ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    direction = get_direction(signal)
+
+    # Existing position
+    ok, reason = check_existing_position(symbol, snapshot.open_symbols)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Position limits
+    ok, reason = check_position_limits(symbol, snapshot, config)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Excluded
+    ok, reason = check_excluded(symbol, config.excluded_symbols, "SMART")
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # R:R and ER
+    is_c = is_crypto(symbol)
+    ok, reason = check_risk_reward(signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+    ok, reason = check_efficiency_ratio(signal, config.risk.min_efficiency_ratio, is_c, config.crypto.min_efficiency_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Regime filter for leveraged ETFs
+    ok, reason = check_regime_etf(symbol, direction, current_regime, inverse_etfs, bull_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Sector concentration
+    if sector_map and sector_counts:
+        ok, reason = check_sector_limit(symbol, sector_map, sector_counts, max_per_sector)
+        if not ok:
+            return EntryDecision(False, reason)
+
+    # Leveraged limit
+    ok, reason = check_leveraged_limit(symbol, leveraged_count, max_leveraged, config.leveraged_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # ===== SMART ADDITIONS (A2, A3) =====
+    # Use crypto-specific relaxed parameters
+    momentum_bars = config.crypto.momentum_bars if is_c else config.smart.momentum_bars
+    volume_mult = config.crypto.volume_multiplier if is_c else config.smart.volume_multiplier
+
+    # A2: Momentum confirmation
+    ok, reason = check_momentum(df, direction, momentum_bars)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # A3: Volume filter
+    vol_ok, volume_ratio = check_volume(df, volume_mult, volume_avg_bars)
+    if not vol_ok:
+        return EntryDecision(False, f"Low volume ({volume_ratio:.1f}x < {volume_mult}x)")
+
+    # Store volume ratio in signal for position tracking
+    signal['volume_ratio'] = volume_ratio
+
+    return EntryDecision(True, "OK", direction)
+
+
+def can_enter_hybrid(
+    signal: Dict,
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+    *,
+    df=None,
+    current_regime: str = "SIDEWAYS",
+    inverse_etfs: Set[str] = frozenset(),
+    bull_etfs: Set[str] = frozenset(),
+    sector_map: Dict[str, str] = None,
+    sector_counts: Dict[str, int] = None,
+    max_per_sector: int = 2,
+    max_leveraged: int = 1,
+    leveraged_count: int = 0,
+    volume_avg_bars: int = 21,
+) -> EntryDecision:
+    """HYBRID entry decision: CARVER rules for stocks, SMART rules for crypto."""
+    symbol = signal.get('symbol', '')
+    thresholds = config.get_entry_thresholds('hybrid')
+
+    # Quality (both paths)
+    ok, reason = check_quality(signal, thresholds.min_quality)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+
+    # Score
+    ok, reason = check_score(signal, thresholds.min_score)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+
+    # Neutral guard
+    ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+
+    direction = get_direction(signal)
+
+    # Existing position
+    ok, reason = check_existing_position(symbol, snapshot.open_symbols)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Position limits
+    ok, reason = check_position_limits(symbol, snapshot, config)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    is_c = is_crypto(symbol)
+
+    # R:R and ER
+    ok, reason = check_risk_reward(signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+    ok, reason = check_efficiency_ratio(signal, config.risk.min_efficiency_ratio, is_c, config.crypto.min_efficiency_ratio)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+
+    if is_c:
+        # ===== SMART CRITERIA FOR CRYPTO =====
+        # A2: Momentum (crypto-relaxed)
+        ok, reason = check_momentum(df, direction, config.crypto.momentum_bars)
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason} (crypto)")
+
+        # A3: Volume (crypto-relaxed)
+        vol_ok, vol_ratio = check_volume(df, config.crypto.volume_multiplier, volume_avg_bars)
+        if not vol_ok:
+            return EntryDecision(False, f"HYBRID: Low volume ({vol_ratio:.1f}x < {config.crypto.volume_multiplier}x)")
+        signal['volume_ratio'] = vol_ratio
+
+    else:
+        # ===== CARVER CRITERIA FOR STOCKS =====
+        # Regime filter for leveraged ETFs
+        ok, reason = check_regime_etf(symbol, direction, current_regime, inverse_etfs, bull_etfs)
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
+        # Excluded
+        ok, reason = check_excluded(symbol, config.excluded_symbols, "HYBRID")
+        if not ok:
+            return EntryDecision(False, reason)
+
+        # Sector concentration
+        if sector_map and sector_counts:
+            ok, reason = check_sector_limit(symbol, sector_map, sector_counts, max_per_sector)
+            if not ok:
+                return EntryDecision(False, f"HYBRID: {reason}")
+
+        # Leveraged limit
+        ok, reason = check_leveraged_limit(symbol, leveraged_count, max_leveraged, config.leveraged_etfs)
+        if not ok:
+            return EntryDecision(False, f"HYBRID: {reason}")
+
+    return EntryDecision(True, "OK", direction)
+
+
+def can_enter_carver(
+    signal: Dict,
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+    *,
+    current_regime: str = "SIDEWAYS",
+    inverse_etfs: Set[str] = frozenset(),
+    bull_etfs: Set[str] = frozenset(),
+    sector_map: Dict[str, str] = None,
+    sector_counts: Dict[str, int] = None,
+    max_per_sector: int = 2,
+    max_leveraged: int = 1,
+    leveraged_count: int = 0,
+) -> EntryDecision:
+    """CARVER entry decision: same filters as CONSERVATIVE.
+
+    Position sizing (ATR + Kelly + transitions) is handled separately
+    by the position sizer, not the entry filter.
+    """
+    symbol = signal.get('symbol', '')
+    thresholds = config.get_entry_thresholds('carver')
+
+    # Quality
+    ok, reason = check_quality(signal, thresholds.min_quality)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Score
+    ok, reason = check_score(signal, thresholds.min_score)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Neutral guard
+    ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, f"CARVER: {reason}")
+
+    direction = get_direction(signal)
+
+    # Existing position
+    ok, reason = check_existing_position(symbol, snapshot.open_symbols)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Position limits
+    ok, reason = check_position_limits(symbol, snapshot, config)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Excluded
+    ok, reason = check_excluded(symbol, config.excluded_symbols, "CARVER")
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # R:R and ER
+    is_c = is_crypto(symbol)
+    ok, reason = check_risk_reward(signal, config.risk.min_risk_reward, is_c, config.crypto.min_rr_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+    ok, reason = check_efficiency_ratio(signal, config.risk.min_efficiency_ratio, is_c, config.crypto.min_efficiency_ratio)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Regime filter for leveraged ETFs
+    ok, reason = check_regime_etf(symbol, direction, current_regime, inverse_etfs, bull_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Sector concentration
+    if sector_map and sector_counts:
+        ok, reason = check_sector_limit(symbol, sector_map, sector_counts, max_per_sector)
+        if not ok:
+            return EntryDecision(False, reason)
+
+    # Leveraged limit
+    ok, reason = check_leveraged_limit(symbol, leveraged_count, max_leveraged, config.leveraged_etfs)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    return EntryDecision(True, "OK", direction)

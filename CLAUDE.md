@@ -15,6 +15,7 @@ Python trading bot for paper trading with 4 portfolio strategies.
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/CLAUDE_BEST_PRACTICES_2026-01-20.md` - Claude collaboration tips
 - `docs/REDDIT_RESEARCH_2026-01-24.md` - **Community research & trading quotes**
+- `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md` - **CPCV full 864-combo optimization results**
 
 ---
 
@@ -462,6 +463,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-01-27**: CPCV optimizer accelerated (65h→10min), full 864-combo sweep completed, findings documented
 **2026-01-24**: 3rd exhaustive audit v3.14.3 (10 agents), config dataclass fixes (PositionConfig/TimingConfig/ConstantsConfig)
 **2026-01-24**: Daemon stability fixes (telegram async job, config dataclass sync, V3 AttributeError)
 **2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits, timezone fixes

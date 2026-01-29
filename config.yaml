@@ -949,3 +949,13 @@ multi_timeframe:
 
   # Which portfolios use MTF (when enabled)
   portfolios: [conservative, smart]  # Most conservative portfolios
+
+# =============================================================================
+# UNIFIED CORE MODULES (src/core/) - Feature Flag
+# =============================================================================
+# When true, paper_trader_v3.py delegates exit/entry/sizing logic to
+# src/core/ shared modules (same code used by backtests).
+# Set to false to revert to inline code instantly if any bug found.
+# 2026-01-27: Initial integration - modules created but NOT yet wired to production.
+core_modules:
+  enabled: false                      # DISABLED until shadow mode validates parity

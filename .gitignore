@@ -1,6 +1,7 @@
 # Carpeta de resultados generados automáticamente
 results/
 optimization_results.json
+backtests/cpcv_optimization_results.json
 
 # Archivos de Python
 __pycache__/
