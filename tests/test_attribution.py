@@ -4,7 +4,6 @@ Tests for Performance Attribution
 Comprehensive tests for performance attribution analysis.
 """
 
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,6 +17,7 @@ from src.attribution import (
 )
 
 # ==================== Fixtures ====================
+
 
 @pytest.fixture
 def analyzer():
@@ -33,7 +33,7 @@ def sample_portfolio_weights():
         "Healthcare": 0.25,
         "Financials": 0.20,
         "Consumer": 0.15,
-        "Energy": 0.10
+        "Energy": 0.10,
     }
 
 
@@ -45,7 +45,7 @@ def sample_benchmark_weights():
         "Healthcare": 0.20,
         "Financials": 0.25,
         "Consumer": 0.20,
-        "Energy": 0.10
+        "Energy": 0.10,
     }
 
 
@@ -57,7 +57,7 @@ def sample_portfolio_returns():
         "Healthcare": 0.08,
         "Financials": 0.05,
         "Consumer": 0.07,
-        "Energy": -0.02
+        "Energy": -0.02,
     }
 
 
@@ -69,7 +69,7 @@ def sample_benchmark_returns():
         "Healthcare": 0.06,
         "Financials": 0.04,
         "Consumer": 0.05,
-        "Energy": -0.03
+        "Energy": -0.03,
     }
 
 
@@ -99,15 +99,19 @@ def sample_factor_returns():
     np.random.seed(456)
     dates = pd.date_range(start="2024-01-01", periods=252, freq="D")
 
-    return pd.DataFrame({
-        "market": np.random.randn(252) * 0.01 + 0.0003,
-        "size": np.random.randn(252) * 0.005,
-        "value": np.random.randn(252) * 0.004,
-        "momentum": np.random.randn(252) * 0.006
-    }, index=dates)
+    return pd.DataFrame(
+        {
+            "market": np.random.randn(252) * 0.01 + 0.0003,
+            "size": np.random.randn(252) * 0.005,
+            "value": np.random.randn(252) * 0.004,
+            "momentum": np.random.randn(252) * 0.006,
+        },
+        index=dates,
+    )
 
 
 # ==================== FactorContribution Tests ====================
+
 
 class TestFactorContribution:
     """Tests for FactorContribution dataclass."""
@@ -119,7 +123,7 @@ class TestFactorContribution:
             exposure=1.2,
             factor_return=0.10,
             contribution=0.12,
-            t_stat=3.5
+            t_stat=3.5,
         )
 
         assert fc.name == "market"
@@ -137,10 +141,7 @@ class TestFactorContribution:
     def test_to_dict(self):
         """Test serialization."""
         fc = FactorContribution(
-            name="market",
-            exposure=1.2,
-            factor_return=0.10,
-            contribution=0.12
+            name="market", exposure=1.2, factor_return=0.10, contribution=0.12
         )
 
         d = fc.to_dict()
@@ -149,6 +150,7 @@ class TestFactorContribution:
 
 
 # ==================== AttributionResult Tests ====================
+
 
 class TestAttributionResult:
     """Tests for AttributionResult dataclass."""
@@ -161,7 +163,7 @@ class TestAttributionResult:
             active_return=0.02,
             allocation_effect=0.01,
             selection_effect=0.008,
-            interaction_effect=0.002
+            interaction_effect=0.002,
         )
 
         assert result.total_return == 0.10
@@ -170,10 +172,7 @@ class TestAttributionResult:
     def test_explained_return(self):
         """Test explained return calculation."""
         result = AttributionResult(
-            total_return=0.10,
-            benchmark_return=0.08,
-            active_return=0.02,
-            residual=0.01
+            total_return=0.10, benchmark_return=0.08, active_return=0.02, residual=0.01
         )
 
         assert pytest.approx(result.explained_return, abs=0.001) == 0.09
@@ -181,10 +180,7 @@ class TestAttributionResult:
     def test_r_squared(self):
         """Test R-squared calculation."""
         result = AttributionResult(
-            total_return=0.10,
-            benchmark_return=0.08,
-            active_return=0.02,
-            residual=0.02
+            total_return=0.10, benchmark_return=0.08, active_return=0.02, residual=0.02
         )
 
         assert result.r_squared > 0
@@ -192,9 +188,7 @@ class TestAttributionResult:
     def test_to_dict(self):
         """Test serialization."""
         result = AttributionResult(
-            total_return=0.10,
-            benchmark_return=0.08,
-            active_return=0.02
+            total_return=0.10, benchmark_return=0.08, active_return=0.02
         )
 
         d = result.to_dict()
@@ -204,6 +198,7 @@ class TestAttributionResult:
 
 # ==================== TimeSeriesAttribution Tests ====================
 
+
 class TestTimeSeriesAttribution:
     """Tests for TimeSeriesAttribution dataclass."""
 
@@ -212,13 +207,11 @@ class TestTimeSeriesAttribution:
         periods = [
             AttributionResult(0.01, 0.008, 0.002),
             AttributionResult(0.02, 0.015, 0.005),
-            AttributionResult(-0.01, -0.008, -0.002)
+            AttributionResult(-0.01, -0.008, -0.002),
         ]
 
         ts = TimeSeriesAttribution(
-            periods=periods,
-            cumulative_return=0.02,
-            cumulative_benchmark=0.015
+            periods=periods, cumulative_return=0.02, cumulative_benchmark=0.015
         )
 
         assert ts.period_count == 3
@@ -229,7 +222,7 @@ class TestTimeSeriesAttribution:
             AttributionResult(0.01, 0.008, 0.002),
             AttributionResult(0.02, 0.015, 0.005),
             AttributionResult(-0.01, -0.008, -0.002),
-            AttributionResult(0.005, 0.01, -0.005)
+            AttributionResult(0.005, 0.01, -0.005),
         ]
 
         ts = TimeSeriesAttribution(periods=periods)
@@ -240,8 +233,12 @@ class TestTimeSeriesAttribution:
     def test_avg_effects(self):
         """Test average effect calculations."""
         periods = [
-            AttributionResult(0.01, 0.008, 0.002, allocation_effect=0.001, selection_effect=0.001),
-            AttributionResult(0.02, 0.015, 0.005, allocation_effect=0.003, selection_effect=0.002)
+            AttributionResult(
+                0.01, 0.008, 0.002, allocation_effect=0.001, selection_effect=0.001
+            ),
+            AttributionResult(
+                0.02, 0.015, 0.005, allocation_effect=0.003, selection_effect=0.002
+            ),
         ]
 
         ts = TimeSeriesAttribution(periods=periods)
@@ -259,20 +256,24 @@ class TestTimeSeriesAttribution:
 
 # ==================== Brinson Attribution Tests ====================
 
+
 class TestBrinsonAttribution:
     """Tests for Brinson attribution."""
 
     def test_basic_brinson(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test basic Brinson attribution."""
         result = analyzer.brinson_attribution(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         assert result.method == AttributionMethod.BRINSON
@@ -280,24 +281,32 @@ class TestBrinsonAttribution:
         assert result.benchmark_return != 0
 
     def test_decomposition_adds_up(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test that decomposition approximately adds up to active return."""
         result = analyzer.brinson_attribution(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
-        decomposition = (result.allocation_effect +
-                        result.selection_effect +
-                        result.interaction_effect)
+        decomposition = (
+            result.allocation_effect
+            + result.selection_effect
+            + result.interaction_effect
+        )
 
         # Should be close to active return (allowing for residual)
-        assert pytest.approx(decomposition + result.residual, abs=0.001) == result.active_return
+        assert (
+            pytest.approx(decomposition + result.residual, abs=0.001)
+            == result.active_return
+        )
 
     def test_allocation_effect(self, analyzer):
         """Test allocation effect calculation."""
@@ -308,8 +317,7 @@ class TestBrinsonAttribution:
         benchmark_returns = {"Tech": 0.10, "Energy": 0.02}
 
         result = analyzer.brinson_attribution(
-            portfolio_weights, portfolio_returns,
-            benchmark_weights, benchmark_returns
+            portfolio_weights, portfolio_returns, benchmark_weights, benchmark_returns
         )
 
         # Should have positive allocation (overweight Tech which did better)
@@ -324,40 +332,45 @@ class TestBrinsonAttribution:
         benchmark_returns = {"Tech": 0.10, "Energy": 0.02}
 
         result = analyzer.brinson_attribution(
-            portfolio_weights, portfolio_returns,
-            benchmark_weights, benchmark_returns
+            portfolio_weights, portfolio_returns, benchmark_weights, benchmark_returns
         )
 
         # Should have positive selection
         assert result.selection_effect > 0
 
     def test_sector_contributions(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test sector contribution calculation."""
         result = analyzer.brinson_attribution(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         assert len(result.sector_contributions) > 0
         assert "Technology" in result.sector_contributions
 
     def test_brinson_fachler(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test Brinson-Fachler attribution."""
         result = analyzer.brinson_fachler(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         # Brinson-Fachler has no interaction effect
@@ -366,44 +379,48 @@ class TestBrinsonAttribution:
 
 # ==================== Factor Attribution Tests ====================
 
+
 class TestFactorAttribution:
     """Tests for factor-based attribution."""
 
-    def test_basic_factor_attribution(
-        self, analyzer, sample_return_series
-    ):
+    def test_basic_factor_attribution(self, analyzer, sample_return_series):
         """Test basic factor attribution."""
         factor_exposures = {"market": 1.1, "size": 0.3, "value": -0.2}
 
         np.random.seed(42)
         factor_returns = {
-            "market": pd.Series(np.random.randn(len(sample_return_series)) * 0.01, index=sample_return_series.index),
-            "size": pd.Series(np.random.randn(len(sample_return_series)) * 0.005, index=sample_return_series.index),
-            "value": pd.Series(np.random.randn(len(sample_return_series)) * 0.004, index=sample_return_series.index)
+            "market": pd.Series(
+                np.random.randn(len(sample_return_series)) * 0.01,
+                index=sample_return_series.index,
+            ),
+            "size": pd.Series(
+                np.random.randn(len(sample_return_series)) * 0.005,
+                index=sample_return_series.index,
+            ),
+            "value": pd.Series(
+                np.random.randn(len(sample_return_series)) * 0.004,
+                index=sample_return_series.index,
+            ),
         }
 
         result = analyzer.factor_attribution(
-            sample_return_series,
-            factor_exposures,
-            factor_returns
+            sample_return_series, factor_exposures, factor_returns
         )
 
         assert result.method == AttributionMethod.FACTOR
         assert len(result.factor_contributions) == 3
 
-    def test_factor_contributions_calculated(
-        self, analyzer, sample_return_series
-    ):
+    def test_factor_contributions_calculated(self, analyzer, sample_return_series):
         """Test that factor contributions are properly calculated."""
         factor_exposures = {"market": 1.0}
         factor_returns = {
-            "market": pd.Series([0.01] * len(sample_return_series), index=sample_return_series.index)
+            "market": pd.Series(
+                [0.01] * len(sample_return_series), index=sample_return_series.index
+            )
         }
 
         result = analyzer.factor_attribution(
-            sample_return_series,
-            factor_exposures,
-            factor_returns
+            sample_return_series, factor_exposures, factor_returns
         )
 
         # Contribution should be exposure * factor return
@@ -416,8 +433,7 @@ class TestFactorAttribution:
     ):
         """Test regression-based attribution."""
         result = analyzer.regression_attribution(
-            sample_return_series,
-            sample_factor_returns
+            sample_return_series, sample_factor_returns
         )
 
         assert result.method == AttributionMethod.FACTOR
@@ -428,15 +444,15 @@ class TestFactorAttribution:
     ):
         """Test that regression provides t-stats."""
         result = analyzer.regression_attribution(
-            sample_return_series,
-            sample_factor_returns
+            sample_return_series, sample_factor_returns
         )
 
         for fc in result.factor_contributions:
-            assert hasattr(fc, 't_stat')
+            assert hasattr(fc, "t_stat")
 
 
 # ==================== Time Series Attribution Tests ====================
+
 
 class TestTimeSeriesAttr:
     """Tests for time series attribution."""
@@ -446,8 +462,7 @@ class TestTimeSeriesAttr:
     ):
         """Test basic time series attribution."""
         result = analyzer.time_series_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         assert result.period_count == len(sample_return_series)
@@ -458,9 +473,7 @@ class TestTimeSeriesAttr:
     ):
         """Test weekly aggregation."""
         result = analyzer.time_series_attribution(
-            sample_return_series,
-            sample_benchmark_series,
-            frequency='W'
+            sample_return_series, sample_benchmark_series, frequency="W"
         )
 
         # Should have fewer periods than daily
@@ -471,9 +484,7 @@ class TestTimeSeriesAttr:
     ):
         """Test monthly aggregation."""
         result = analyzer.time_series_attribution(
-            sample_return_series,
-            sample_benchmark_series,
-            frequency='M'
+            sample_return_series, sample_benchmark_series, frequency="M"
         )
 
         # Should have ~12 months for one year
@@ -484,8 +495,7 @@ class TestTimeSeriesAttr:
     ):
         """Test cumulative return calculation."""
         result = analyzer.time_series_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         # Cumulative active should be cumulative - benchmark
@@ -495,6 +505,7 @@ class TestTimeSeriesAttr:
 
 # ==================== Risk-Adjusted Attribution Tests ====================
 
+
 class TestRiskAdjusted:
     """Tests for risk-adjusted attribution."""
 
@@ -503,8 +514,7 @@ class TestRiskAdjusted:
     ):
         """Test basic risk-adjusted metrics."""
         result = analyzer.risk_adjusted_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         assert "sharpe_ratio" in result
@@ -518,7 +528,7 @@ class TestRiskAdjusted:
         good_returns = pd.Series([0.001] * 252)
         benchmark = pd.Series([0.0005] * 252)
 
-        result = analyzer.risk_adjusted_attribution(good_returns, benchmark)
+        analyzer.risk_adjusted_attribution(good_returns, benchmark)
         # Positive returns should give positive Sharpe
         # (Sharpe = (mean - rf) / std, but std is 0 here which makes it undefined)
 
@@ -527,8 +537,7 @@ class TestRiskAdjusted:
     ):
         """Test beta calculation."""
         result = analyzer.risk_adjusted_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         # Beta should be reasonable
@@ -539,8 +548,7 @@ class TestRiskAdjusted:
     ):
         """Test tracking error calculation."""
         result = analyzer.risk_adjusted_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         assert result["tracking_error"] > 0
@@ -550,8 +558,7 @@ class TestRiskAdjusted:
     ):
         """Test up/down capture ratios."""
         result = analyzer.risk_adjusted_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         assert "up_capture" in result
@@ -561,15 +568,34 @@ class TestRiskAdjusted:
 
 # ==================== Holding Period Attribution Tests ====================
 
+
 class TestHoldingPeriod:
     """Tests for holding period attribution."""
 
     def test_basic_holding_period(self, analyzer):
         """Test basic holding period attribution."""
         trades = [
-            {"symbol": "AAPL", "entry_price": 150, "exit_price": 160, "quantity": 100, "sector": "Tech"},
-            {"symbol": "GOOGL", "entry_price": 2800, "exit_price": 2700, "quantity": 10, "sector": "Tech"},
-            {"symbol": "JNJ", "entry_price": 160, "exit_price": 165, "quantity": 50, "sector": "Healthcare"}
+            {
+                "symbol": "AAPL",
+                "entry_price": 150,
+                "exit_price": 160,
+                "quantity": 100,
+                "sector": "Tech",
+            },
+            {
+                "symbol": "GOOGL",
+                "entry_price": 2800,
+                "exit_price": 2700,
+                "quantity": 10,
+                "sector": "Tech",
+            },
+            {
+                "symbol": "JNJ",
+                "entry_price": 160,
+                "exit_price": 165,
+                "quantity": 50,
+                "sector": "Healthcare",
+            },
         ]
 
         result = analyzer.holding_period_attribution(trades, {})
@@ -581,7 +607,13 @@ class TestHoldingPeriod:
     def test_pnl_calculation(self, analyzer):
         """Test P&L is correctly calculated."""
         trades = [
-            {"symbol": "AAPL", "entry_price": 100, "exit_price": 110, "quantity": 100, "sector": "Tech"}
+            {
+                "symbol": "AAPL",
+                "entry_price": 100,
+                "exit_price": 110,
+                "quantity": 100,
+                "sector": "Tech",
+            }
         ]
 
         result = analyzer.holding_period_attribution(trades, {})
@@ -593,8 +625,20 @@ class TestHoldingPeriod:
     def test_sector_aggregation(self, analyzer):
         """Test trades are aggregated by sector."""
         trades = [
-            {"symbol": "AAPL", "entry_price": 100, "exit_price": 110, "quantity": 100, "sector": "Tech"},
-            {"symbol": "MSFT", "entry_price": 300, "exit_price": 330, "quantity": 50, "sector": "Tech"}
+            {
+                "symbol": "AAPL",
+                "entry_price": 100,
+                "exit_price": 110,
+                "quantity": 100,
+                "sector": "Tech",
+            },
+            {
+                "symbol": "MSFT",
+                "entry_price": 300,
+                "exit_price": 330,
+                "quantity": 50,
+                "sector": "Tech",
+            },
         ]
 
         result = analyzer.holding_period_attribution(trades, {})
@@ -605,17 +649,20 @@ class TestHoldingPeriod:
 
 # ==================== Sector Attribution Tests ====================
 
+
 class TestSectorAttribution:
     """Tests for sector attribution."""
 
     def test_basic_sector_attribution(self, analyzer):
         """Test basic sector attribution."""
-        holdings = pd.DataFrame({
-            "symbol": ["AAPL", "GOOGL", "JNJ"],
-            "weight": [0.4, 0.35, 0.25],
-            "return": [0.12, 0.08, 0.05],
-            "sector": ["Tech", "Tech", "Healthcare"]
-        })
+        holdings = pd.DataFrame(
+            {
+                "symbol": ["AAPL", "GOOGL", "JNJ"],
+                "weight": [0.4, 0.35, 0.25],
+                "return": [0.12, 0.08, 0.05],
+                "sector": ["Tech", "Tech", "Healthcare"],
+            }
+        )
 
         sector_returns = {"Tech": 0.08, "Healthcare": 0.04}
         benchmark_weights = {"Tech": 0.5, "Healthcare": 0.5}
@@ -630,14 +677,13 @@ class TestSectorAttribution:
 
     def test_empty_holdings(self, analyzer):
         """Test with empty holdings."""
-        result = analyzer.sector_attribution(
-            pd.DataFrame(), {}, {}
-        )
+        result = analyzer.sector_attribution(pd.DataFrame(), {}, {})
 
         assert result.total_return == 0
 
 
 # ==================== Analysis Helpers Tests ====================
+
 
 class TestAnalysisHelpers:
     """Tests for analysis helper methods."""
@@ -646,11 +692,7 @@ class TestAnalysisHelpers:
         """Test return decomposition."""
         result = analyzer.decompose_returns(
             total_return=0.10,
-            contributions=[
-                ("market", 0.06),
-                ("size", 0.02),
-                ("value", 0.01)
-            ]
+            contributions=[("market", 0.06), ("size", 0.02), ("value", 0.01)],
         )
 
         assert result["total_return"] == 0.10
@@ -658,10 +700,14 @@ class TestAnalysisHelpers:
         assert result["residual"] == 0.01
 
     def test_compare_methods(
-        self, analyzer,
-        sample_return_series, sample_benchmark_series,
-        sample_portfolio_weights, sample_benchmark_weights,
-        sample_benchmark_returns, sample_factor_returns
+        self,
+        analyzer,
+        sample_return_series,
+        sample_benchmark_series,
+        sample_portfolio_weights,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
+        sample_factor_returns,
     ):
         """Test method comparison."""
         results = analyzer.compare_methods(
@@ -670,7 +716,7 @@ class TestAnalysisHelpers:
             sample_portfolio_weights,
             sample_benchmark_weights,
             sample_benchmark_returns,
-            sample_factor_returns
+            sample_factor_returns,
         )
 
         assert "brinson" in results
@@ -678,16 +724,19 @@ class TestAnalysisHelpers:
         assert "factor" in results
 
     def test_attribution_summary(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test summary generation."""
         result = analyzer.brinson_attribution(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         summary = analyzer.attribution_summary(result)
@@ -698,6 +747,7 @@ class TestAnalysisHelpers:
 
 
 # ==================== Edge Cases ====================
+
 
 class TestEdgeCases:
     """Tests for edge cases."""
@@ -712,10 +762,7 @@ class TestEdgeCases:
     def test_single_sector(self, analyzer):
         """Test with single sector."""
         result = analyzer.brinson_attribution(
-            {"Tech": 1.0},
-            {"Tech": 0.10},
-            {"Tech": 1.0},
-            {"Tech": 0.08}
+            {"Tech": 1.0}, {"Tech": 0.10}, {"Tech": 1.0}, {"Tech": 0.08}
         )
 
         assert result.total_return == 0.10
@@ -725,10 +772,7 @@ class TestEdgeCases:
     def test_mismatched_sectors(self, analyzer):
         """Test with non-overlapping sectors."""
         result = analyzer.brinson_attribution(
-            {"Tech": 1.0},
-            {"Tech": 0.10},
-            {"Healthcare": 1.0},
-            {"Healthcare": 0.05}
+            {"Tech": 1.0}, {"Tech": 0.10}, {"Healthcare": 1.0}, {"Healthcare": 0.05}
         )
 
         # Should handle gracefully
@@ -741,7 +785,7 @@ class TestEdgeCases:
             {"Tech": 0.5, "Healthcare": 0.5},
             {"Tech": 0.0, "Healthcare": 0.0},
             {"Tech": 0.5, "Healthcare": 0.5},
-            {"Tech": 0.0, "Healthcare": 0.0}
+            {"Tech": 0.0, "Healthcare": 0.0},
         )
 
         assert result.total_return == 0
@@ -776,14 +820,19 @@ class TestEdgeCases:
 
 # ==================== Integration Tests ====================
 
+
 class TestIntegration:
     """Integration tests."""
 
     def test_full_attribution_workflow(
-        self, analyzer,
-        sample_return_series, sample_benchmark_series,
-        sample_portfolio_weights, sample_benchmark_weights,
-        sample_portfolio_returns, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_return_series,
+        sample_benchmark_series,
+        sample_portfolio_weights,
+        sample_benchmark_weights,
+        sample_portfolio_returns,
+        sample_benchmark_returns,
     ):
         """Test complete attribution workflow."""
         # Brinson
@@ -791,19 +840,17 @@ class TestIntegration:
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         # Time series
         ts = analyzer.time_series_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         # Risk-adjusted
         risk_adj = analyzer.risk_adjusted_attribution(
-            sample_return_series,
-            sample_benchmark_series
+            sample_return_series, sample_benchmark_series
         )
 
         # All should be valid
@@ -812,23 +859,26 @@ class TestIntegration:
         assert risk_adj["sharpe_ratio"] is not None
 
     def test_consistent_results(
-        self, analyzer,
-        sample_portfolio_weights, sample_portfolio_returns,
-        sample_benchmark_weights, sample_benchmark_returns
+        self,
+        analyzer,
+        sample_portfolio_weights,
+        sample_portfolio_returns,
+        sample_benchmark_weights,
+        sample_benchmark_returns,
     ):
         """Test that Brinson and Brinson-Fachler give similar total returns."""
         bhb = analyzer.brinson_attribution(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         bf = analyzer.brinson_fachler(
             sample_portfolio_weights,
             sample_portfolio_returns,
             sample_benchmark_weights,
-            sample_benchmark_returns
+            sample_benchmark_returns,
         )
 
         # Total and benchmark returns should match
@@ -845,17 +895,22 @@ class TestIntegration:
 
         # Portfolio = 1.2 * market + 0.5 * size + noise
         np.random.seed(42)
-        noise = pd.Series(np.random.randn(len(market_ret)) * 0.002, index=market_ret.index)
+        noise = pd.Series(
+            np.random.randn(len(market_ret)) * 0.002, index=market_ret.index
+        )
         synthetic_portfolio = 1.2 * market_ret + 0.5 * size_ret + noise
 
         result = analyzer.regression_attribution(
-            synthetic_portfolio,
-            sample_factor_returns[["market", "size"]]
+            synthetic_portfolio, sample_factor_returns[["market", "size"]]
         )
 
         # Should recover approximate exposures
-        market_contrib = next((f for f in result.factor_contributions if f.name == "market"), None)
-        size_contrib = next((f for f in result.factor_contributions if f.name == "size"), None)
+        market_contrib = next(
+            (f for f in result.factor_contributions if f.name == "market"), None
+        )
+        size_contrib = next(
+            (f for f in result.factor_contributions if f.name == "size"), None
+        )
 
         if market_contrib and size_contrib:
             # Exposures should be roughly correct
@@ -868,19 +923,24 @@ class TestIntegration:
         """Test attribution across multiple periods."""
         # Daily
         daily = analyzer.time_series_attribution(
-            sample_return_series, sample_benchmark_series, frequency='D'
+            sample_return_series, sample_benchmark_series, frequency="D"
         )
 
         # Weekly
         weekly = analyzer.time_series_attribution(
-            sample_return_series, sample_benchmark_series, frequency='W'
+            sample_return_series, sample_benchmark_series, frequency="W"
         )
 
         # Monthly
         monthly = analyzer.time_series_attribution(
-            sample_return_series, sample_benchmark_series, frequency='M'
+            sample_return_series, sample_benchmark_series, frequency="M"
         )
 
         # Cumulative should be similar across frequencies
-        assert pytest.approx(daily.cumulative_return, abs=0.05) == weekly.cumulative_return
-        assert pytest.approx(daily.cumulative_return, abs=0.05) == monthly.cumulative_return
+        assert (
+            pytest.approx(daily.cumulative_return, abs=0.05) == weekly.cumulative_return
+        )
+        assert (
+            pytest.approx(daily.cumulative_return, abs=0.05)
+            == monthly.cumulative_return
+        )

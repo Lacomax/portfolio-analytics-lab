@@ -104,7 +104,7 @@ def run_signal_backtest(
         signal = scorer.score(window)
 
         score = signal.get("score", 0)
-        direction = signal.get("direction", "NEUTRAL")
+        signal.get("direction", "NEUTRAL")
 
         # Entry logic
         if position is None and abs(score) >= score_threshold:

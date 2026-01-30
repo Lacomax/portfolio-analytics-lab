@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 class SignalStrength(Enum):
     """Signal strength levels"""
+
     STRONG_BUY = 2
     BUY = 1
     NEUTRAL = 0
@@ -47,6 +48,7 @@ class SignalStrength(Enum):
 @dataclass
 class ScanResult:
     """Result for a single symbol scan"""
+
     symbol: str
     signal: SignalStrength
     score: float  # -100 to 100
@@ -71,17 +73,20 @@ class ScanResult:
             "score": round(self.score, 1),
             "is_bullish": self.is_bullish,
             "is_bearish": self.is_bearish,
-            "indicators": {k: round(v, 2) if isinstance(v, float) else v
-                          for k, v in self.indicators.items()},
+            "indicators": {
+                k: round(v, 2) if isinstance(v, float) else v
+                for k, v in self.indicators.items()
+            },
             "conditions_met": self.conditions_met,
             "conditions_failed": self.conditions_failed,
-            "timestamp": self.timestamp.isoformat()
+            "timestamp": self.timestamp.isoformat(),
         }
 
 
 @dataclass
 class ScanFilter:
     """Filter criteria for scanning"""
+
     name: str
     condition: Callable[[Dict], bool]
     weight: float = 1.0
@@ -110,27 +115,29 @@ class MarketScanner:
             "RSI Oversold",
             lambda d: d.get("rsi", 50) < 30,
             weight=1.5,
-            description="RSI below 30 (oversold)"
+            description="RSI below 30 (oversold)",
         )
         self.add_filter(
             "RSI Overbought",
             lambda d: d.get("rsi", 50) > 70,
             weight=-1.5,
-            description="RSI above 70 (overbought)"
+            description="RSI above 70 (overbought)",
         )
 
         # MACD filters
         self.add_filter(
             "MACD Bullish Cross",
-            lambda d: d.get("macd", 0) > d.get("macd_signal", 0) and d.get("macd_hist", 0) > 0,
+            lambda d: d.get("macd", 0) > d.get("macd_signal", 0)
+            and d.get("macd_hist", 0) > 0,
             weight=1.0,
-            description="MACD above signal line, positive histogram"
+            description="MACD above signal line, positive histogram",
         )
         self.add_filter(
             "MACD Bearish Cross",
-            lambda d: d.get("macd", 0) < d.get("macd_signal", 0) and d.get("macd_hist", 0) < 0,
+            lambda d: d.get("macd", 0) < d.get("macd_signal", 0)
+            and d.get("macd_hist", 0) < 0,
             weight=-1.0,
-            description="MACD below signal line, negative histogram"
+            description="MACD below signal line, negative histogram",
         )
 
         # Bollinger Band filters
@@ -138,27 +145,27 @@ class MarketScanner:
             "BB Lower Touch",
             lambda d: d.get("bb_position", 0.5) < 0.1,
             weight=1.2,
-            description="Price near lower Bollinger Band"
+            description="Price near lower Bollinger Band",
         )
         self.add_filter(
             "BB Upper Touch",
             lambda d: d.get("bb_position", 0.5) > 0.9,
             weight=-1.2,
-            description="Price near upper Bollinger Band"
+            description="Price near upper Bollinger Band",
         )
 
         # Trend filters
         self.add_filter(
             "Price Above SMA20",
-            lambda d: d.get("price", 0) > d.get("sma_20", float('inf')),
+            lambda d: d.get("price", 0) > d.get("sma_20", float("inf")),
             weight=0.5,
-            description="Price above 20-period SMA (uptrend)"
+            description="Price above 20-period SMA (uptrend)",
         )
         self.add_filter(
             "Price Below SMA20",
             lambda d: d.get("price", 0) < d.get("sma_20", 0),
             weight=-0.5,
-            description="Price below 20-period SMA (downtrend)"
+            description="Price below 20-period SMA (downtrend)",
         )
 
         # Momentum filters
@@ -166,13 +173,13 @@ class MarketScanner:
             "Strong Upward Momentum",
             lambda d: d.get("momentum", 0) > d.get("atr", 1) * 2,
             weight=1.0,
-            description="Momentum exceeds 2x ATR"
+            description="Momentum exceeds 2x ATR",
         )
         self.add_filter(
             "Strong Downward Momentum",
             lambda d: d.get("momentum", 0) < -d.get("atr", 1) * 2,
             weight=-1.0,
-            description="Negative momentum exceeds 2x ATR"
+            description="Negative momentum exceeds 2x ATR",
         )
 
         # Volume filters
@@ -180,7 +187,7 @@ class MarketScanner:
             "High Volume",
             lambda d: d.get("volume_ratio", 1) > 1.5,
             weight=0.3,
-            description="Volume 50% above average"
+            description="Volume 50% above average",
         )
 
         # ADX trend strength
@@ -188,7 +195,7 @@ class MarketScanner:
             "Strong Trend",
             lambda d: d.get("adx", 0) > 25,
             weight=0.5,
-            description="ADX above 25 (strong trend)"
+            description="ADX above 25 (strong trend)",
         )
 
     def add_filter(
@@ -196,15 +203,14 @@ class MarketScanner:
         name: str,
         condition: Callable[[Dict], bool],
         weight: float = 1.0,
-        description: str = ""
+        description: str = "",
     ):
         """Add a scan filter"""
-        self.filters.append(ScanFilter(
-            name=name,
-            condition=condition,
-            weight=weight,
-            description=description
-        ))
+        self.filters.append(
+            ScanFilter(
+                name=name, condition=condition, weight=weight, description=description
+            )
+        )
 
     def remove_filter(self, name: str):
         """Remove a filter by name"""
@@ -244,7 +250,9 @@ class MarketScanner:
         # MACD
         macd_line, signal_line, histogram = macd(close)
         indicators["macd"] = macd_line[-1] if not np.isnan(macd_line[-1]) else 0
-        indicators["macd_signal"] = signal_line[-1] if not np.isnan(signal_line[-1]) else 0
+        indicators["macd_signal"] = (
+            signal_line[-1] if not np.isnan(signal_line[-1]) else 0
+        )
         indicators["macd_hist"] = histogram[-1] if not np.isnan(histogram[-1]) else 0
 
         # Bollinger Bands
@@ -254,8 +262,12 @@ class MarketScanner:
             indicators["bb_position"] = max(0, min(1, bb_pos))
         else:
             indicators["bb_position"] = 0.5
-        indicators["bb_upper"] = bb_upper[-1] if not np.isnan(bb_upper[-1]) else close[-1]
-        indicators["bb_lower"] = bb_lower[-1] if not np.isnan(bb_lower[-1]) else close[-1]
+        indicators["bb_upper"] = (
+            bb_upper[-1] if not np.isnan(bb_upper[-1]) else close[-1]
+        )
+        indicators["bb_lower"] = (
+            bb_lower[-1] if not np.isnan(bb_lower[-1]) else close[-1]
+        )
 
         # Moving Averages
         sma_20 = sma(close, 20)
@@ -327,7 +339,7 @@ class MarketScanner:
                 score=0,
                 indicators={},
                 conditions_met=[],
-                conditions_failed=["Insufficient data"]
+                conditions_failed=["Insufficient data"],
             )
 
         # Evaluate filters
@@ -348,10 +360,7 @@ class MarketScanner:
 
         # Normalize score to -100 to 100
         max_possible = sum(abs(f.weight) * 10 for f in self.filters)
-        if max_possible > 0:
-            normalized_score = (total_score / max_possible) * 100
-        else:
-            normalized_score = 0
+        normalized_score = total_score / max_possible * 100 if max_possible > 0 else 0
 
         # Determine signal strength
         if normalized_score >= 40:
@@ -371,14 +380,14 @@ class MarketScanner:
             score=normalized_score,
             indicators=indicators,
             conditions_met=conditions_met,
-            conditions_failed=conditions_failed
+            conditions_failed=conditions_failed,
         )
 
     def scan(
         self,
         market_data: Dict[str, pd.DataFrame],
         min_score: Optional[float] = None,
-        signal_filter: Optional[List[SignalStrength]] = None
+        signal_filter: Optional[List[SignalStrength]] = None,
     ) -> List[ScanResult]:
         """
         Scan multiple symbols.
@@ -415,9 +424,7 @@ class MarketScanner:
         return results
 
     def scan_for_setups(
-        self,
-        market_data: Dict[str, pd.DataFrame],
-        setup_type: str = "oversold_bounce"
+        self, market_data: Dict[str, pd.DataFrame], setup_type: str = "oversold_bounce"
     ) -> List[ScanResult]:
         """
         Scan for specific setup types.
@@ -470,7 +477,9 @@ class MarketScanner:
             elif setup_type == "trend_continuation":
                 # Strong ADX + price above SMA + MACD positive
                 strong_trend = indicators.get("adx", 0) > 25
-                above_sma = indicators.get("price", 0) > indicators.get("sma_20", float('inf'))
+                above_sma = indicators.get("price", 0) > indicators.get(
+                    "sma_20", float("inf")
+                )
                 macd_positive = indicators.get("macd_hist", 0) > 0
 
                 matches = strong_trend and above_sma and macd_positive
@@ -485,7 +494,9 @@ class MarketScanner:
                 # Price at BB upper + high volume + positive momentum
                 at_bb_upper = indicators.get("bb_position", 0.5) > 0.95
                 high_volume = indicators.get("volume_ratio", 1) > 1.5
-                strong_momentum = indicators.get("momentum", 0) > indicators.get("atr", 1)
+                strong_momentum = indicators.get("momentum", 0) > indicators.get(
+                    "atr", 1
+                )
 
                 matches = at_bb_upper and high_volume
                 if at_bb_upper:
@@ -498,22 +509,23 @@ class MarketScanner:
             if matches:
                 result = ScanResult(
                     symbol=symbol,
-                    signal=SignalStrength.BUY if "oversold" in setup_type or "continuation" in setup_type or "breakout" in setup_type else SignalStrength.SELL,
+                    signal=SignalStrength.BUY
+                    if "oversold" in setup_type
+                    or "continuation" in setup_type
+                    or "breakout" in setup_type
+                    else SignalStrength.SELL,
                     score=50 if matches else 0,
                     indicators=indicators,
                     conditions_met=conditions,
                     conditions_failed=[],
-                    metadata={"setup_type": setup_type}
+                    metadata={"setup_type": setup_type},
                 )
                 results.append(result)
 
         return sorted(results, key=lambda r: len(r.conditions_met), reverse=True)
 
     def get_top_movers(
-        self,
-        market_data: Dict[str, pd.DataFrame],
-        n: int = 10,
-        direction: str = "both"
+        self, market_data: Dict[str, pd.DataFrame], n: int = 10, direction: str = "both"
     ) -> List[ScanResult]:
         """
         Get top price movers.
@@ -532,8 +544,9 @@ class MarketScanner:
             if len(df) < 2:
                 continue
 
-            price_change = ((df["close"].iloc[-1] - df["close"].iloc[-2]) /
-                           df["close"].iloc[-2]) * 100
+            price_change = (
+                (df["close"].iloc[-1] - df["close"].iloc[-2]) / df["close"].iloc[-2]
+            ) * 100
 
             if direction == "up" and price_change <= 0:
                 continue
@@ -549,7 +562,7 @@ class MarketScanner:
                 indicators=indicators,
                 conditions_met=[f"Price change: {price_change:.2f}%"],
                 conditions_failed=[],
-                metadata={"price_change_pct": price_change}
+                metadata={"price_change_pct": price_change},
             )
             results.append(result)
 
@@ -573,5 +586,5 @@ class MarketScanner:
             "strong_signals": sum(1 for r in results if abs(r.score) >= 40),
             "avg_score": np.mean([r.score for r in results]),
             "top_bullish": [r.symbol for r in results if r.is_bullish][:5],
-            "top_bearish": [r.symbol for r in results if r.is_bearish][:5]
+            "top_bearish": [r.symbol for r in results if r.is_bearish][:5],
         }

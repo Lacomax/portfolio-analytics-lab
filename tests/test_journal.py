@@ -439,9 +439,13 @@ class TestStatistics:
             journal.open_trade(trade.trade_id, entry_time=datetime.now())
             # 12 winners, 8 losers
             if i < 12:
-                journal.close_trade(trade.trade_id, exit_price=110.0, exit_time=datetime.now())
+                journal.close_trade(
+                    trade.trade_id, exit_price=110.0, exit_time=datetime.now()
+                )
             else:
-                journal.close_trade(trade.trade_id, exit_price=95.0, exit_time=datetime.now())
+                journal.close_trade(
+                    trade.trade_id, exit_price=95.0, exit_time=datetime.now()
+                )
         return journal
 
     def test_calculate_stats(self, journal):
@@ -626,7 +630,10 @@ class TestCallbacks:
     def test_remove_callback(self, journal):
         """Test removing callback."""
         events = []
-        callback = lambda e, t: events.append((e, t))
+
+        def callback(e, t):
+            return events.append((e, t))
+
         journal.add_callback(callback)
         journal.remove_callback(callback)
 

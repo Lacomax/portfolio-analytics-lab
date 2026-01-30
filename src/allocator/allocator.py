@@ -21,11 +21,12 @@ from src.config import get_config
 
 # Load config for allocator defaults
 _cfg = get_config()
-_alloc_cfg = _cfg._raw.get('allocator', {})
+_alloc_cfg = _cfg._raw.get("allocator", {})
 
 
 class AllocationMethod(Enum):
     """Capital allocation methods."""
+
     EQUAL_WEIGHT = "equal_weight"
     RISK_PARITY = "risk_parity"
     MOMENTUM = "momentum"
@@ -39,6 +40,7 @@ class AllocationMethod(Enum):
 @dataclass
 class StrategyMetrics:
     """Performance metrics for a strategy."""
+
     total_return: float = 0.0
     annualized_return: float = 0.0
     volatility: float = 0.0
@@ -73,6 +75,7 @@ class StrategyMetrics:
 @dataclass
 class Strategy:
     """Represents a trading strategy in the allocator."""
+
     name: str
     strategy_id: str
     enabled: bool = True
@@ -113,6 +116,7 @@ class Strategy:
 @dataclass
 class AllocationResult:
     """Result of an allocation calculation."""
+
     allocations: Dict[str, float]  # strategy_id -> allocation (0-1)
     method: AllocationMethod
     timestamp: datetime = field(default_factory=datetime.now)
@@ -135,6 +139,7 @@ class AllocationResult:
 @dataclass
 class RebalanceEvent:
     """Records a rebalancing event."""
+
     timestamp: datetime
     reason: str
     old_allocations: Dict[str, float]
@@ -152,7 +157,9 @@ class RebalanceEvent:
             "new_allocations": self.new_allocations,
             "trades_required": self.trades_required,
             "executed": self.executed,
-            "execution_time": self.execution_time.isoformat() if self.execution_time else None,
+            "execution_time": self.execution_time.isoformat()
+            if self.execution_time
+            else None,
         }
 
 
@@ -172,14 +179,16 @@ class StrategyAllocator:
 
     def __init__(
         self,
-        total_capital: float = _alloc_cfg.get('total_capital', 100000.0),
+        total_capital: float = _alloc_cfg.get("total_capital", 100000.0),
         default_method: AllocationMethod = AllocationMethod.EQUAL_WEIGHT,
-        rebalance_threshold: float = _alloc_cfg.get('rebalance_threshold', 0.05),
-        min_rebalance_interval: timedelta = timedelta(hours=_alloc_cfg.get('min_rebalance_interval_hours', 1)),
-        max_strategies: int = _alloc_cfg.get('max_strategies', 20),
-        risk_free_rate: float = _alloc_cfg.get('risk_free_rate', 0.05),
-        lookback_days: int = _alloc_cfg.get('lookback_days', 60),
-        correlation_lookback: int = _alloc_cfg.get('correlation_lookback', 30),
+        rebalance_threshold: float = _alloc_cfg.get("rebalance_threshold", 0.05),
+        min_rebalance_interval: timedelta = timedelta(
+            hours=_alloc_cfg.get("min_rebalance_interval_hours", 1)
+        ),
+        max_strategies: int = _alloc_cfg.get("max_strategies", 20),
+        risk_free_rate: float = _alloc_cfg.get("risk_free_rate", 0.05),
+        lookback_days: int = _alloc_cfg.get("lookback_days", 60),
+        correlation_lookback: int = _alloc_cfg.get("correlation_lookback", 30),
     ):
         """
         Initialize the strategy allocator.
@@ -285,7 +294,10 @@ class StrategyAllocator:
             if min_allocation > max_allocation:
                 raise ValueError("min_allocation cannot exceed max_allocation")
 
-            if initial_allocation < min_allocation or initial_allocation > max_allocation:
+            if (
+                initial_allocation < min_allocation
+                or initial_allocation > max_allocation
+            ):
                 raise ValueError("initial_allocation must be within min/max bounds")
 
             allocated_capital = initial_allocation * self._total_capital
@@ -339,7 +351,12 @@ class StrategyAllocator:
             return True
         return False
 
-    def record_return(self, strategy_id: str, daily_return: float, timestamp: Optional[datetime] = None):
+    def record_return(
+        self,
+        strategy_id: str,
+        daily_return: float,
+        timestamp: Optional[datetime] = None,
+    ):
         """
         Record a daily return for a strategy.
 
@@ -360,7 +377,7 @@ class StrategyAllocator:
             strategy.returns = strategy.returns[-max_returns:]
 
         # Update current value
-        strategy.current_value *= (1 + daily_return)
+        strategy.current_value *= 1 + daily_return
 
         # Update peak and drawdown
         if strategy.current_value > strategy.peak_value:
@@ -369,7 +386,12 @@ class StrategyAllocator:
         strategy.last_updated = timestamp or datetime.now()
         self._update_strategy_metrics(strategy)
 
-    def record_trade(self, strategy_id: str, trade_return: float, timestamp: Optional[datetime] = None):
+    def record_trade(
+        self,
+        strategy_id: str,
+        trade_return: float,
+        timestamp: Optional[datetime] = None,
+    ):
         """
         Record a trade return for a strategy.
 
@@ -394,7 +416,9 @@ class StrategyAllocator:
     def _update_strategy_metrics(self, strategy: Strategy):
         """Update metrics for a strategy."""
         returns = np.array(strategy.returns) if strategy.returns else np.array([])
-        trade_returns = np.array(strategy.trade_returns) if strategy.trade_returns else np.array([])
+        trade_returns = (
+            np.array(strategy.trade_returns) if strategy.trade_returns else np.array([])
+        )
 
         metrics = strategy.metrics
 
@@ -405,7 +429,9 @@ class StrategyAllocator:
         # Annualized return (assuming daily returns)
         if len(returns) > 1:
             days = len(returns)
-            metrics.annualized_return = float((1 + metrics.total_return) ** (252 / days) - 1)
+            metrics.annualized_return = float(
+                (1 + metrics.total_return) ** (252 / days) - 1
+            )
 
         # Volatility
         if len(returns) > 1:
@@ -427,7 +453,9 @@ class StrategyAllocator:
 
         # Max drawdown
         if strategy.peak_value > 0:
-            metrics.current_drawdown = (strategy.peak_value - strategy.current_value) / strategy.peak_value
+            metrics.current_drawdown = (
+                strategy.peak_value - strategy.current_value
+            ) / strategy.peak_value
             metrics.max_drawdown = max(metrics.max_drawdown, metrics.current_drawdown)
 
         # Trade-based metrics
@@ -480,7 +508,9 @@ class StrategyAllocator:
         elif method == AllocationMethod.MOMENTUM:
             allocations, reasoning = self._momentum_allocation(enabled_strategies)
         elif method == AllocationMethod.INVERSE_VOLATILITY:
-            allocations, reasoning = self._inverse_volatility_allocation(enabled_strategies)
+            allocations, reasoning = self._inverse_volatility_allocation(
+                enabled_strategies
+            )
         elif method == AllocationMethod.MIN_VARIANCE:
             allocations, reasoning = self._min_variance_allocation(enabled_strategies)
         elif method == AllocationMethod.MAX_SHARPE:
@@ -534,7 +564,9 @@ class StrategyAllocator:
         inv_vols = {sid: 1.0 / vol for sid, vol in volatilities.items()}
         total_inv_vol = sum(inv_vols.values())
 
-        allocations = {sid: inv_vol / total_inv_vol for sid, inv_vol in inv_vols.items()}
+        allocations = {
+            sid: inv_vol / total_inv_vol for sid, inv_vol in inv_vols.items()
+        }
 
         return allocations, "Risk parity: Allocating to equalize risk contribution"
 
@@ -546,16 +578,19 @@ class StrategyAllocator:
         # Use recent returns (last 20 days) as momentum signal
         momentum_scores = {}
         for sid, strategy in strategies.items():
-            recent_returns = strategy.returns[-20:] if len(strategy.returns) >= 20 else strategy.returns
-            if recent_returns:
-                momentum = sum(recent_returns)
-            else:
-                momentum = 0.0
+            recent_returns = (
+                strategy.returns[-20:]
+                if len(strategy.returns) >= 20
+                else strategy.returns
+            )
+            momentum = sum(recent_returns) if recent_returns else 0.0
             momentum_scores[sid] = momentum
 
         # Shift to make all positive for weighting
         min_momentum = min(momentum_scores.values()) if momentum_scores else 0
-        shifted = {sid: score - min_momentum + 0.01 for sid, score in momentum_scores.items()}
+        shifted = {
+            sid: score - min_momentum + 0.01 for sid, score in momentum_scores.items()
+        }
         total = sum(shifted.values())
 
         allocations = {sid: score / total for sid, score in shifted.items()}
@@ -579,7 +614,10 @@ class StrategyAllocator:
 
         allocations = {sid: inv_vol / total for sid, inv_vol in inv_vols.items()}
 
-        return allocations, "Inverse volatility: Lower volatility gets higher allocation"
+        return (
+            allocations,
+            "Inverse volatility: Lower volatility gets higher allocation",
+        )
 
     def _min_variance_allocation(
         self,
@@ -593,7 +631,7 @@ class StrategyAllocator:
         returns_matrix = []
         for sid in strategy_ids:
             strategy = strategies[sid]
-            returns = strategy.returns[-self._correlation_lookback:]
+            returns = strategy.returns[-self._correlation_lookback :]
             if len(returns) < 5:
                 returns = [0.0] * 5  # Default if insufficient data
             returns_matrix.append(returns)
@@ -627,7 +665,10 @@ class StrategyAllocator:
         except np.linalg.LinAlgError:
             return self._equal_weight_allocation(strategies)
 
-        return allocations, "Minimum variance: Optimizing for lowest portfolio volatility"
+        return (
+            allocations,
+            "Minimum variance: Optimizing for lowest portfolio volatility",
+        )
 
     def _max_sharpe_allocation(
         self,
@@ -645,7 +686,10 @@ class StrategyAllocator:
         total = sum(sharpe_scores.values())
         allocations = {sid: score / total for sid, score in sharpe_scores.items()}
 
-        return allocations, "Max Sharpe: Favoring strategies with better risk-adjusted returns"
+        return (
+            allocations,
+            "Max Sharpe: Favoring strategies with better risk-adjusted returns",
+        )
 
     def _kelly_allocation(
         self,
@@ -684,7 +728,10 @@ class StrategyAllocator:
         total = sum(kelly_fractions.values())
         allocations = {sid: frac / total for sid, frac in kelly_fractions.items()}
 
-        return allocations, "Kelly: Optimal growth allocation based on win rate and payoff"
+        return (
+            allocations,
+            "Kelly: Optimal growth allocation based on win rate and payoff",
+        )
 
     def _apply_constraints(
         self,
@@ -712,7 +759,9 @@ class StrategyAllocator:
                 strategy = strategies[sid]
                 if alloc < strategy.min_allocation or alloc > strategy.max_allocation:
                     needs_adjustment = True
-                    constrained[sid] = max(strategy.min_allocation, min(strategy.max_allocation, alloc))
+                    constrained[sid] = max(
+                        strategy.min_allocation, min(strategy.max_allocation, alloc)
+                    )
 
             if not needs_adjustment:
                 break
@@ -759,13 +808,15 @@ class StrategyAllocator:
 
                 if abs(alloc_change) > 0.001:  # Meaningful change
                     capital_change = alloc_change * self._total_capital
-                    trades_required.append({
-                        "strategy_id": sid,
-                        "action": "increase" if capital_change > 0 else "decrease",
-                        "amount": abs(capital_change),
-                        "old_allocation": old_alloc,
-                        "new_allocation": new_alloc,
-                    })
+                    trades_required.append(
+                        {
+                            "strategy_id": sid,
+                            "action": "increase" if capital_change > 0 else "decrease",
+                            "amount": abs(capital_change),
+                            "old_allocation": old_alloc,
+                            "new_allocation": new_alloc,
+                        }
+                    )
 
                 # Update strategy
                 strategy.target_allocation = new_alloc
@@ -812,7 +863,9 @@ class StrategyAllocator:
                 continue
 
             # Calculate actual current allocation based on value
-            total_value = sum(s.current_value for s in self._strategies.values() if s.enabled)
+            total_value = sum(
+                s.current_value for s in self._strategies.values() if s.enabled
+            )
             if total_value > 0:
                 actual_alloc = strategy.current_value / total_value
             else:
@@ -824,7 +877,10 @@ class StrategyAllocator:
                 drifted_strategy = sid
 
         if max_drift > self._rebalance_threshold:
-            return True, f"Drift of {max_drift:.2%} exceeds threshold ({drifted_strategy})"
+            return (
+                True,
+                f"Drift of {max_drift:.2%} exceeds threshold ({drifted_strategy})",
+            )
 
         return False, f"Max drift {max_drift:.2%} within threshold"
 
@@ -868,7 +924,7 @@ class StrategyAllocator:
         returns_matrix = []
         for sid in strategy_ids:
             strategy = self._strategies[sid]
-            returns = strategy.returns[-self._correlation_lookback:]
+            returns = strategy.returns[-self._correlation_lookback :]
             if len(returns) < 5:
                 returns = [0.0] * 5
             returns_matrix.append(returns)
@@ -926,23 +982,24 @@ class StrategyAllocator:
 
         # Weighted volatility
         weighted_vol = sum(
-            s.current_allocation * s.metrics.volatility
-            for s in enabled_strategies
+            s.current_allocation * s.metrics.volatility for s in enabled_strategies
         )
 
         # Weighted Sharpe
         weighted_sharpe = sum(
-            s.current_allocation * s.metrics.sharpe_ratio
-            for s in enabled_strategies
+            s.current_allocation * s.metrics.sharpe_ratio for s in enabled_strategies
         )
 
         # Weighted win rate
         total_trades = sum(s.metrics.trades_count for s in enabled_strategies)
         if total_trades > 0:
-            weighted_win_rate = sum(
-                s.metrics.win_rate * s.metrics.trades_count
-                for s in enabled_strategies
-            ) / total_trades
+            weighted_win_rate = (
+                sum(
+                    s.metrics.win_rate * s.metrics.trades_count
+                    for s in enabled_strategies
+                )
+                / total_trades
+            )
         else:
             weighted_win_rate = 0.0
 
@@ -972,6 +1029,8 @@ class StrategyAllocator:
             "rebalance_threshold": self._rebalance_threshold,
             "strategies": {sid: s.to_dict() for sid, s in self._strategies.items()},
             "portfolio_metrics": self.get_portfolio_metrics(),
-            "last_rebalance": self._last_rebalance.isoformat() if self._last_rebalance else None,
+            "last_rebalance": self._last_rebalance.isoformat()
+            if self._last_rebalance
+            else None,
             "rebalance_count": len(self._rebalance_history),
         }

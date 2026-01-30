@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 class MomentumIndicator(Enum):
     """Types of momentum indicators"""
+
     RSI = "rsi"
     MACD = "macd"
     STOCHASTIC = "stochastic"
@@ -31,6 +32,7 @@ class MomentumIndicator(Enum):
 
 class MomentumSignal(Enum):
     """Momentum-based trading signals"""
+
     STRONG_BUY = "strong_buy"
     BUY = "buy"
     NEUTRAL = "neutral"
@@ -40,6 +42,7 @@ class MomentumSignal(Enum):
 
 class MomentumStrength(Enum):
     """Momentum strength classification"""
+
     VERY_STRONG = "very_strong"
     STRONG = "strong"
     MODERATE = "moderate"
@@ -50,6 +53,7 @@ class MomentumStrength(Enum):
 @dataclass
 class RSIReading:
     """RSI indicator reading"""
+
     timestamp: datetime
     value: float
     signal: MomentumSignal
@@ -64,13 +68,14 @@ class RSIReading:
             "signal": self.signal.value,
             "is_overbought": self.is_overbought,
             "is_oversold": self.is_oversold,
-            "divergence": self.divergence
+            "divergence": self.divergence,
         }
 
 
 @dataclass
 class MACDReading:
     """MACD indicator reading"""
+
     timestamp: datetime
     macd_line: float
     signal_line: float
@@ -85,13 +90,14 @@ class MACDReading:
             "signal_line": round(self.signal_line, 4),
             "histogram": round(self.histogram, 4),
             "signal": self.signal.value,
-            "crossover": self.crossover
+            "crossover": self.crossover,
         }
 
 
 @dataclass
 class StochasticReading:
     """Stochastic Oscillator reading"""
+
     timestamp: datetime
     k_value: float
     d_value: float
@@ -108,7 +114,7 @@ class StochasticReading:
             "signal": self.signal.value,
             "is_overbought": self.is_overbought,
             "is_oversold": self.is_oversold,
-            "crossover": self.crossover
+            "crossover": self.crossover,
         }
 
 
@@ -121,10 +127,7 @@ class RSICalculator:
     """
 
     def __init__(
-        self,
-        period: int = 14,
-        overbought: float = 70.0,
-        oversold: float = 30.0
+        self, period: int = 14, overbought: float = 70.0, oversold: float = 30.0
     ):
         """
         Initialize RSI calculator.
@@ -144,9 +147,7 @@ class RSICalculator:
         self.history: List[RSIReading] = []
 
     def update(
-        self,
-        price: float,
-        timestamp: Optional[datetime] = None
+        self, price: float, timestamp: Optional[datetime] = None
     ) -> Optional[RSIReading]:
         """
         Update with new price and calculate RSI.
@@ -181,7 +182,7 @@ class RSICalculator:
             signal=signal,
             is_overbought=is_overbought,
             is_oversold=is_oversold,
-            divergence=divergence
+            divergence=divergence,
         )
 
         self.history.append(reading)
@@ -189,7 +190,7 @@ class RSICalculator:
 
     def _calculate_rsi(self) -> float:
         """Calculate current RSI value"""
-        changes = np.diff(self.prices[-self.period-1:])
+        changes = np.diff(self.prices[-self.period - 1 :])
         gains = np.where(changes > 0, changes, 0)
         losses = np.where(changes < 0, -changes, 0)
 
@@ -199,8 +200,12 @@ class RSICalculator:
             self.avg_loss = np.mean(losses)
         else:
             # Subsequent - smoothed average
-            self.avg_gain = (self.avg_gain * (self.period - 1) + gains[-1]) / self.period
-            self.avg_loss = (self.avg_loss * (self.period - 1) + losses[-1]) / self.period
+            self.avg_gain = (
+                self.avg_gain * (self.period - 1) + gains[-1]
+            ) / self.period
+            self.avg_loss = (
+                self.avg_loss * (self.period - 1) + losses[-1]
+            ) / self.period
 
         if self.avg_loss == 0:
             return 100.0
@@ -260,10 +265,7 @@ class MACDCalculator:
     """
 
     def __init__(
-        self,
-        fast_period: int = 12,
-        slow_period: int = 26,
-        signal_period: int = 9
+        self, fast_period: int = 12, slow_period: int = 26, signal_period: int = 9
     ):
         """
         Initialize MACD calculator.
@@ -289,9 +291,7 @@ class MACDCalculator:
         self.history: List[MACDReading] = []
 
     def update(
-        self,
-        price: float,
-        timestamp: Optional[datetime] = None
+        self, price: float, timestamp: Optional[datetime] = None
     ) -> Optional[MACDReading]:
         """
         Update with new price and calculate MACD.
@@ -318,8 +318,8 @@ class MACDCalculator:
 
         # Update EMAs
         if self.fast_ema is None:
-            self.fast_ema = np.mean(self.prices[-self.fast_period:])
-            self.slow_ema = np.mean(self.prices[-self.slow_period:])
+            self.fast_ema = np.mean(self.prices[-self.fast_period :])
+            self.slow_ema = np.mean(self.prices[-self.slow_period :])
         else:
             self.fast_ema = (price - self.fast_ema) * self.fast_mult + self.fast_ema
             self.slow_ema = (price - self.slow_ema) * self.slow_mult + self.slow_ema
@@ -331,7 +331,9 @@ class MACDCalculator:
         if self.signal_ema is None:
             self.signal_ema = macd_line
         else:
-            self.signal_ema = (macd_line - self.signal_ema) * self.signal_mult + self.signal_ema
+            self.signal_ema = (
+                macd_line - self.signal_ema
+            ) * self.signal_mult + self.signal_ema
 
         # Histogram
         histogram = macd_line - self.signal_ema
@@ -348,7 +350,7 @@ class MACDCalculator:
             signal_line=self.signal_ema,
             histogram=histogram,
             signal=signal,
-            crossover=crossover
+            crossover=crossover,
         )
 
         self.history.append(reading)
@@ -407,7 +409,7 @@ class StochasticCalculator:
         k_period: int = 14,
         d_period: int = 3,
         overbought: float = 80.0,
-        oversold: float = 20.0
+        oversold: float = 20.0,
     ):
         """
         Initialize Stochastic calculator.
@@ -434,7 +436,7 @@ class StochasticCalculator:
         high: float,
         low: float,
         close: float,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Optional[StochasticReading]:
         """
         Update with new OHLC data.
@@ -458,8 +460,8 @@ class StochasticCalculator:
             return None
 
         # Calculate %K
-        highest_high = max(self.highs[-self.k_period:])
-        lowest_low = min(self.lows[-self.k_period:])
+        highest_high = max(self.highs[-self.k_period :])
+        lowest_low = min(self.lows[-self.k_period :])
 
         if highest_high == lowest_low:
             k_value = 50.0
@@ -470,7 +472,7 @@ class StochasticCalculator:
 
         # Calculate %D (SMA of %K)
         if len(self.k_values) >= self.d_period:
-            d_value = np.mean(self.k_values[-self.d_period:])
+            d_value = np.mean(self.k_values[-self.d_period :])
         else:
             d_value = k_value
 
@@ -489,7 +491,7 @@ class StochasticCalculator:
             signal=signal,
             is_overbought=is_overbought,
             is_oversold=is_oversold,
-            crossover=crossover
+            crossover=crossover,
         )
 
         self.history.append(reading)
@@ -559,7 +561,7 @@ class RelativeStrengthCalculator:
         self,
         asset_price: float,
         benchmark_price: float,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Optional[Dict]:
         """
         Update with new prices.
@@ -610,7 +612,7 @@ class RelativeStrengthCalculator:
             "rs_line": rs_line,
             "rs_ratio": rs_ratio,
             "is_outperforming": is_outperforming,
-            "rs_momentum": rs_momentum
+            "rs_momentum": rs_momentum,
         }
 
         self.rs_history.append(result)
@@ -660,11 +662,7 @@ class MultiTimeframeMomentum:
             tf: [] for tf in self.timeframes
         }
 
-    def update(
-        self,
-        timeframe: str,
-        signal: MomentumSignal
-    ):
+    def update(self, timeframe: str, signal: MomentumSignal):
         """
         Update momentum for a timeframe.
 
@@ -715,7 +713,8 @@ class MultiTimeframeMomentum:
         if all_bullish or all_bearish:
             # All aligned
             strong_count = sum(
-                1 for s in current_signals
+                1
+                for s in current_signals
                 if s in [MomentumSignal.STRONG_BUY, MomentumSignal.STRONG_SELL]
             )
             if strong_count == len(current_signals):
@@ -740,7 +739,7 @@ class MultiTimeframeMomentum:
             MomentumSignal.BUY: 1,
             MomentumSignal.NEUTRAL: 0,
             MomentumSignal.SELL: -1,
-            MomentumSignal.STRONG_SELL: -2
+            MomentumSignal.STRONG_SELL: -2,
         }
 
         # Weight longer timeframes more
@@ -777,7 +776,7 @@ class MultiTimeframeMomentum:
             "timeframes": {},
             "composite_signal": self.get_composite_signal().value,
             "is_aligned": is_aligned,
-            "alignment_strength": strength.value
+            "alignment_strength": strength.value,
         }
 
         for tf in self.timeframes:
@@ -805,7 +804,7 @@ class MomentumAnalyzer:
         macd_slow: int = 26,
         macd_signal: int = 9,
         stoch_k: int = 14,
-        stoch_d: int = 3
+        stoch_d: int = 3,
     ):
         """
         Initialize momentum analyzer.
@@ -820,14 +819,9 @@ class MomentumAnalyzer:
         """
         self.rsi = RSICalculator(period=rsi_period)
         self.macd = MACDCalculator(
-            fast_period=macd_fast,
-            slow_period=macd_slow,
-            signal_period=macd_signal
+            fast_period=macd_fast, slow_period=macd_slow, signal_period=macd_signal
         )
-        self.stochastic = StochasticCalculator(
-            k_period=stoch_k,
-            d_period=stoch_d
-        )
+        self.stochastic = StochasticCalculator(k_period=stoch_k, d_period=stoch_d)
         self.relative_strength = RelativeStrengthCalculator()
         self.multi_tf = MultiTimeframeMomentum()
 
@@ -837,7 +831,7 @@ class MomentumAnalyzer:
         high: Optional[float] = None,
         low: Optional[float] = None,
         benchmark: Optional[float] = None,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Dict:
         """
         Update all momentum indicators.
@@ -854,12 +848,9 @@ class MomentumAnalyzer:
         """
         ts = timestamp or datetime.now()
         h = high if high is not None else close
-        l = low if low is not None else close
+        lo = low if low is not None else close
 
-        result = {
-            "timestamp": ts.isoformat(),
-            "indicators": {}
-        }
+        result = {"timestamp": ts.isoformat(), "indicators": {}}
 
         # RSI
         rsi_reading = self.rsi.update(close, ts)
@@ -872,7 +863,7 @@ class MomentumAnalyzer:
             result["indicators"]["macd"] = macd_reading.to_dict()
 
         # Stochastic
-        stoch_reading = self.stochastic.update(h, l, close, ts)
+        stoch_reading = self.stochastic.update(h, lo, close, ts)
         if stoch_reading:
             result["indicators"]["stochastic"] = stoch_reading.to_dict()
 
@@ -912,12 +903,10 @@ class MomentumAnalyzer:
             MomentumSignal.BUY: 1,
             MomentumSignal.NEUTRAL: 0,
             MomentumSignal.SELL: -1,
-            MomentumSignal.STRONG_SELL: -2
+            MomentumSignal.STRONG_SELL: -2,
         }
 
-        total_score = sum(
-            signal_scores[s] * w for s, w in zip(signals, weights)
-        )
+        total_score = sum(signal_scores[s] * w for s, w in zip(signals, weights))
         total_weight = sum(weights)
         avg_score = total_score / total_weight
 
@@ -948,24 +937,39 @@ class MomentumAnalyzer:
         if self.rsi.history:
             total_indicators += 1
             rsi_signal = self.rsi.history[-1].signal
-            if (is_bullish and rsi_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]) or \
-               (is_bearish and rsi_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]):
+            if (
+                is_bullish
+                and rsi_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]
+            ) or (
+                is_bearish
+                and rsi_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]
+            ):
                 indicators_aligned += 1
 
         # Check MACD
         if self.macd.history:
             total_indicators += 1
             macd_signal = self.macd.history[-1].signal
-            if (is_bullish and macd_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]) or \
-               (is_bearish and macd_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]):
+            if (
+                is_bullish
+                and macd_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]
+            ) or (
+                is_bearish
+                and macd_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]
+            ):
                 indicators_aligned += 1
 
         # Check Stochastic
         if self.stochastic.history:
             total_indicators += 1
             stoch_signal = self.stochastic.history[-1].signal
-            if (is_bullish and stoch_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]) or \
-               (is_bearish and stoch_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]):
+            if (
+                is_bullish
+                and stoch_signal in [MomentumSignal.BUY, MomentumSignal.STRONG_BUY]
+            ) or (
+                is_bearish
+                and stoch_signal in [MomentumSignal.SELL, MomentumSignal.STRONG_SELL]
+            ):
                 indicators_aligned += 1
 
         if total_indicators == 0:
@@ -988,7 +992,7 @@ class MomentumAnalyzer:
             "timestamp": datetime.now().isoformat(),
             "composite_signal": self.get_composite_signal().value,
             "momentum_strength": self.get_momentum_strength().value,
-            "indicators": {}
+            "indicators": {},
         }
 
         if self.rsi.history:
@@ -997,7 +1001,7 @@ class MomentumAnalyzer:
                 "value": round(latest.value, 2),
                 "signal": latest.signal.value,
                 "overbought": latest.is_overbought,
-                "oversold": latest.is_oversold
+                "oversold": latest.is_oversold,
             }
 
         if self.macd.history:
@@ -1006,7 +1010,7 @@ class MomentumAnalyzer:
                 "macd_line": round(latest.macd_line, 4),
                 "signal_line": round(latest.signal_line, 4),
                 "histogram": round(latest.histogram, 4),
-                "signal": latest.signal.value
+                "signal": latest.signal.value,
             }
 
         if self.stochastic.history:
@@ -1014,13 +1018,15 @@ class MomentumAnalyzer:
             summary["indicators"]["stochastic"] = {
                 "k": round(latest.k_value, 2),
                 "d": round(latest.d_value, 2),
-                "signal": latest.signal.value
+                "signal": latest.signal.value,
             }
 
         if self.relative_strength.rs_history:
             summary["indicators"]["relative_strength"] = {
                 "rs_rating": self.relative_strength.get_rs_rating(),
-                "is_outperforming": self.relative_strength.rs_history[-1].get("is_outperforming", False)
+                "is_outperforming": self.relative_strength.rs_history[-1].get(
+                    "is_outperforming", False
+                ),
             }
 
         return summary

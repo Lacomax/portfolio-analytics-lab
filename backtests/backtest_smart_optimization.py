@@ -646,7 +646,7 @@ def create_test_configs() -> List[SMARTConfig]:
                 a1_enabled=False,
                 a2_enabled=False,
                 a3_enabled=False,
-                a4_enabled=True if bars < 9999 else False,
+                a4_enabled=bars < 9999,
                 a4_max_hold_bars=bars,
                 a5_enabled=False,
             )
@@ -772,12 +772,11 @@ def print_results(results: List[BacktestResult]):
     # Individual feature impact
     print("\n--- Individual Feature Impact (vs NO_FEATURES) ---")
     for r in results:
-        if r.config_name.endswith("_ONLY"):
-            if no_features:
-                delta = r.total_pnl - no_features.total_pnl
-                print(
-                    f"{r.config_name:<25}: ${r.total_pnl:>8,.0f} (delta: ${delta:>+8,.0f})"
-                )
+        if r.config_name.endswith("_ONLY") and no_features:
+            delta = r.total_pnl - no_features.total_pnl
+            print(
+                f"{r.config_name:<25}: ${r.total_pnl:>8,.0f} (delta: ${delta:>+8,.0f})"
+            )
 
     # Best parameter values
     print("\n--- Best Parameter Values ---")

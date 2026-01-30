@@ -20,6 +20,7 @@ from scipy.spatial.distance import squareform
 
 class OptimizationMethod(Enum):
     """Portfolio optimization methods."""
+
     MEAN_VARIANCE = "mean_variance"
     MIN_VARIANCE = "min_variance"
     RISK_PARITY = "risk_parity"
@@ -33,6 +34,7 @@ class OptimizationMethod(Enum):
 @dataclass
 class PortfolioConstraints:
     """Constraints for portfolio optimization."""
+
     min_weight: float = 0.0
     max_weight: float = 1.0
     min_weights: Optional[Dict[str, float]] = None
@@ -53,8 +55,16 @@ class PortfolioConstraints:
         """
         bounds = []
         for asset in assets:
-            min_w = self.min_weights.get(asset, self.min_weight) if self.min_weights else self.min_weight
-            max_w = self.max_weights.get(asset, self.max_weight) if self.max_weights else self.max_weight
+            min_w = (
+                self.min_weights.get(asset, self.min_weight)
+                if self.min_weights
+                else self.min_weight
+            )
+            max_w = (
+                self.max_weights.get(asset, self.max_weight)
+                if self.max_weights
+                else self.max_weight
+            )
 
             if self.long_only:
                 min_w = max(0.0, min_w)
@@ -66,6 +76,7 @@ class PortfolioConstraints:
 @dataclass
 class OptimizationResult:
     """Result of portfolio optimization."""
+
     weights: Dict[str, float]
     expected_return: float
     volatility: float
@@ -117,7 +128,7 @@ class MeanVarianceOptimizer:
         self,
         returns: pd.DataFrame,
         constraints: Optional[PortfolioConstraints] = None,
-        target_return: Optional[float] = None
+        target_return: Optional[float] = None,
     ) -> OptimizationResult:
         """Find optimal portfolio weights.
 
@@ -146,26 +157,25 @@ class MeanVarianceOptimizer:
         x0 = np.array([1.0 / n_assets] * n_assets)
 
         # Constraint: weights sum to 1
-        eq_constraints = [{'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}]
+        eq_constraints = [{"type": "eq", "fun": lambda w: np.sum(w) - 1.0}]
 
         # Add target return constraint if specified
         if target_return is not None or constraints.target_return is not None:
-            tr = target_return if target_return is not None else constraints.target_return
-            eq_constraints.append({
-                'type': 'eq',
-                'fun': lambda w, tr=tr: np.dot(w, mu) - tr
-            })
+            tr = (
+                target_return
+                if target_return is not None
+                else constraints.target_return
+            )
+            eq_constraints.append(
+                {"type": "eq", "fun": lambda w, tr=tr: np.dot(w, mu) - tr}
+            )
 
         # Objective: minimize variance
         def variance(w):
             return w @ cov @ w
 
         result = optimize.minimize(
-            variance,
-            x0,
-            method='SLSQP',
-            bounds=bounds,
-            constraints=eq_constraints
+            variance, x0, method="SLSQP", bounds=bounds, constraints=eq_constraints
         )
 
         weights = dict(zip(assets, result.x))
@@ -179,14 +189,14 @@ class MeanVarianceOptimizer:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.MEAN_VARIANCE,
-            metadata={'converged': result.success}
+            metadata={"converged": result.success},
         )
 
     def efficient_frontier(
         self,
         returns: pd.DataFrame,
         n_points: int = 50,
-        constraints: Optional[PortfolioConstraints] = None
+        constraints: Optional[PortfolioConstraints] = None,
     ) -> List[OptimizationResult]:
         """Calculate efficient frontier.
 
@@ -226,9 +236,7 @@ class MinVarianceOptimizer:
         pass
 
     def optimize(
-        self,
-        returns: pd.DataFrame,
-        constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
     ) -> OptimizationResult:
         """Find minimum variance portfolio.
 
@@ -257,9 +265,9 @@ class MinVarianceOptimizer:
         result = optimize.minimize(
             variance,
             x0,
-            method='SLSQP',
+            method="SLSQP",
             bounds=bounds,
-            constraints={'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}
+            constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
         weights = dict(zip(assets, result.x))
@@ -273,7 +281,7 @@ class MinVarianceOptimizer:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.MIN_VARIANCE,
-            metadata={'converged': result.success}
+            metadata={"converged": result.success},
         )
 
 
@@ -285,9 +293,7 @@ class RiskParityOptimizer:
         pass
 
     def optimize(
-        self,
-        returns: pd.DataFrame,
-        risk_budget: Optional[Dict[str, float]] = None
+        self, returns: pd.DataFrame, risk_budget: Optional[Dict[str, float]] = None
     ) -> OptimizationResult:
         """Find risk parity portfolio.
 
@@ -336,9 +342,9 @@ class RiskParityOptimizer:
         result = optimize.minimize(
             risk_contribution_error,
             x0,
-            method='SLSQP',
+            method="SLSQP",
             bounds=[(0.001, 1.0)] * n_assets,
-            constraints={'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}
+            constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
         weights = dict(zip(assets, result.x))
@@ -352,18 +358,14 @@ class RiskParityOptimizer:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.RISK_PARITY,
-            metadata={'converged': result.success, 'risk_budget': budget.tolist()}
+            metadata={"converged": result.success, "risk_budget": budget.tolist()},
         )
 
 
 class BlackLittermanModel:
     """Black-Litterman portfolio optimization model."""
 
-    def __init__(
-        self,
-        risk_free_rate: float = 0.02,
-        tau: float = 0.05
-    ):
+    def __init__(self, risk_free_rate: float = 0.02, tau: float = 0.05):
         """Initialize Black-Litterman model.
 
         Args:
@@ -377,7 +379,7 @@ class BlackLittermanModel:
         self,
         returns: pd.DataFrame,
         market_weights: Dict[str, float],
-        risk_aversion: float = 2.5
+        risk_aversion: float = 2.5,
     ) -> pd.Series:
         """Calculate implied equilibrium returns.
 
@@ -403,7 +405,7 @@ class BlackLittermanModel:
         returns: pd.DataFrame,
         market_weights: Dict[str, float],
         views: Optional[List[Tuple[List[str], float, float]]] = None,
-        constraints: Optional[PortfolioConstraints] = None
+        constraints: Optional[PortfolioConstraints] = None,
     ) -> OptimizationResult:
         """Optimize using Black-Litterman model.
 
@@ -475,9 +477,9 @@ class BlackLittermanModel:
         result = optimize.minimize(
             neg_sharpe,
             x0,
-            method='SLSQP',
+            method="SLSQP",
             bounds=bounds,
-            constraints={'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}
+            constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
         weights = dict(zip(assets, result.x))
@@ -492,10 +494,10 @@ class BlackLittermanModel:
             sharpe_ratio=sharpe,
             method=OptimizationMethod.BLACK_LITTERMAN,
             metadata={
-                'converged': result.success,
-                'bl_returns': bl_returns.tolist(),
-                'implied_returns': pi.tolist()
-            }
+                "converged": result.success,
+                "bl_returns": bl_returns.tolist(),
+                "implied_returns": pi.tolist(),
+            },
         )
 
 
@@ -529,17 +531,18 @@ class HierarchicalRiskParity:
 
         return sort_ix.tolist()
 
-    def _get_rec_bipart(
-        self,
-        cov: np.ndarray,
-        sort_ix: List[int]
-    ) -> np.ndarray:
+    def _get_rec_bipart(self, cov: np.ndarray, sort_ix: List[int]) -> np.ndarray:
         """Compute HRP allocation through recursive bisection."""
         w = pd.Series(1.0, index=sort_ix)
         c_items = [sort_ix]
 
         while len(c_items) > 0:
-            c_items = [i[j:k] for i in c_items for j, k in ((0, len(i) // 2), (len(i) // 2, len(i))) if len(i) > 1]
+            c_items = [
+                i[j:k]
+                for i in c_items
+                for j, k in ((0, len(i) // 2), (len(i) // 2, len(i)))
+                if len(i) > 1
+            ]
 
             for i in range(0, len(c_items), 2):
                 c_items0 = c_items[i]
@@ -578,7 +581,7 @@ class HierarchicalRiskParity:
             OptimizationResult with optimal weights
         """
         assets = list(returns.columns)
-        n_assets = len(assets)
+        len(assets)
 
         cov = returns.cov().values * 252
         corr = returns.corr().values
@@ -587,7 +590,7 @@ class HierarchicalRiskParity:
         # Step 1: Tree clustering
         dist = self._correlation_to_distance(corr)
         dist_condensed = squareform(dist, checks=False)
-        link = hierarchy.linkage(dist_condensed, method='single')
+        link = hierarchy.linkage(dist_condensed, method="single")
 
         # Step 2: Quasi-diagonalization
         sort_ix = self._get_quasi_diag(link)
@@ -615,7 +618,7 @@ class HierarchicalRiskParity:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.HRP,
-            metadata={'sort_order': sorted_assets}
+            metadata={"sort_order": sorted_assets},
         )
 
 
@@ -627,9 +630,7 @@ class MaxDiversificationOptimizer:
         pass
 
     def optimize(
-        self,
-        returns: pd.DataFrame,
-        constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
     ) -> OptimizationResult:
         """Find maximum diversification portfolio.
 
@@ -665,9 +666,9 @@ class MaxDiversificationOptimizer:
         result = optimize.minimize(
             neg_diversification_ratio,
             x0,
-            method='SLSQP',
+            method="SLSQP",
             bounds=bounds,
-            constraints={'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}
+            constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
         weights = dict(zip(assets, result.x))
@@ -685,7 +686,7 @@ class MaxDiversificationOptimizer:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.MAX_DIVERSIFICATION,
-            metadata={'converged': result.success, 'diversification_ratio': div_ratio}
+            metadata={"converged": result.success, "diversification_ratio": div_ratio},
         )
 
 
@@ -712,7 +713,7 @@ class PortfolioConstructor:
         returns: pd.DataFrame,
         method: OptimizationMethod = OptimizationMethod.MEAN_VARIANCE,
         constraints: Optional[PortfolioConstraints] = None,
-        **kwargs
+        **kwargs,
     ) -> OptimizationResult:
         """Construct portfolio using specified method.
 
@@ -729,8 +730,8 @@ class PortfolioConstructor:
             return self._equal_weight(returns)
 
         if method == OptimizationMethod.BLACK_LITTERMAN:
-            market_weights = kwargs.get('market_weights', {})
-            views = kwargs.get('views')
+            market_weights = kwargs.get("market_weights", {})
+            views = kwargs.get("views")
             bl = BlackLittermanModel(self.risk_free_rate)
             return bl.optimize(returns, market_weights, views, constraints)
 
@@ -741,12 +742,15 @@ class PortfolioConstructor:
         if optimizer is None:
             raise ValueError(f"Unknown optimization method: {method}")
 
-        if hasattr(optimizer, 'optimize'):
-            if method in [OptimizationMethod.MEAN_VARIANCE, OptimizationMethod.MIN_VARIANCE,
-                         OptimizationMethod.MAX_DIVERSIFICATION]:
+        if hasattr(optimizer, "optimize"):
+            if method in [
+                OptimizationMethod.MEAN_VARIANCE,
+                OptimizationMethod.MIN_VARIANCE,
+                OptimizationMethod.MAX_DIVERSIFICATION,
+            ]:
                 return optimizer.optimize(returns, constraints)
             elif method == OptimizationMethod.RISK_PARITY:
-                risk_budget = kwargs.get('risk_budget')
+                risk_budget = kwargs.get("risk_budget")
                 return optimizer.optimize(returns, risk_budget)
             else:
                 return optimizer.optimize(returns)
@@ -773,13 +777,11 @@ class PortfolioConstructor:
             expected_return=port_return,
             volatility=port_vol,
             sharpe_ratio=sharpe,
-            method=OptimizationMethod.EQUAL_WEIGHT
+            method=OptimizationMethod.EQUAL_WEIGHT,
         )
 
     def _max_sharpe(
-        self,
-        returns: pd.DataFrame,
-        constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
     ) -> OptimizationResult:
         """Find maximum Sharpe ratio portfolio."""
         if constraints is None:
@@ -804,9 +806,9 @@ class PortfolioConstructor:
         result = optimize.minimize(
             neg_sharpe,
             x0,
-            method='SLSQP',
+            method="SLSQP",
             bounds=bounds,
-            constraints={'type': 'eq', 'fun': lambda w: np.sum(w) - 1.0}
+            constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
         weights = dict(zip(assets, result.x))
@@ -820,14 +822,14 @@ class PortfolioConstructor:
             volatility=port_vol,
             sharpe_ratio=sharpe,
             method=OptimizationMethod.MAX_SHARPE,
-            metadata={'converged': result.success}
+            metadata={"converged": result.success},
         )
 
     def compare_methods(
         self,
         returns: pd.DataFrame,
         methods: Optional[List[OptimizationMethod]] = None,
-        constraints: Optional[PortfolioConstraints] = None
+        constraints: Optional[PortfolioConstraints] = None,
     ) -> Dict[OptimizationMethod, OptimizationResult]:
         """Compare multiple optimization methods.
 

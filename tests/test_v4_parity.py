@@ -30,6 +30,7 @@ from src.core.types import PortfolioSnapshot, Position, Trade
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def trading_config():
     """Create a TradingConfig with defaults (no config.yaml I/O)."""
@@ -170,10 +171,13 @@ def _make_portfolio_with_data(
 # 1. Portfolio JSON Serialization Parity
 # =============================================================================
 
+
 class TestPortfolioJsonParity:
     """Verify that Portfolio.to_dict() produces the exact v3 JSON schema."""
 
-    def test_top_level_keys(self, sample_position_long, sample_trade_win, sample_trade_loss):
+    def test_top_level_keys(
+        self, sample_position_long, sample_trade_win, sample_trade_loss
+    ):
         """to_dict() must contain ALL top-level keys that v3 produces."""
         portfolio = _make_portfolio_with_data(
             positions=[sample_position_long],
@@ -182,27 +186,27 @@ class TestPortfolioJsonParity:
         d = portfolio.to_dict()
 
         expected_keys = {
-            'name',
-            'initial_capital',
-            'equity',
-            'cash',
-            'total_pnl',
-            'pnl_pct',
-            'total_trades',
-            'wins',
-            'losses',
-            'win_rate',
-            'max_drawdown',
-            'total_commissions',
-            'open_positions',
-            'consecutive_losses',
-            'cooling_until',
-            'peak_equity',
-            'day_start_equity',
-            'day_start_date',
-            'position_details',
-            'trades_history',
-            'recently_closed',
+            "name",
+            "initial_capital",
+            "equity",
+            "cash",
+            "total_pnl",
+            "pnl_pct",
+            "total_trades",
+            "wins",
+            "losses",
+            "win_rate",
+            "max_drawdown",
+            "total_commissions",
+            "open_positions",
+            "consecutive_losses",
+            "cooling_until",
+            "peak_equity",
+            "day_start_equity",
+            "day_start_date",
+            "position_details",
+            "trades_history",
+            "recently_closed",
         }
         actual_keys = set(d.keys())
         missing = expected_keys - actual_keys
@@ -214,31 +218,51 @@ class TestPortfolioJsonParity:
         """position_details must be a LIST (not dict keyed by symbol)."""
         portfolio = _make_portfolio_with_data(positions=[sample_position_long])
         d = portfolio.to_dict()
-        assert isinstance(d['position_details'], list)
-        assert len(d['position_details']) == 1
+        assert isinstance(d["position_details"], list)
+        assert len(d["position_details"]) == 1
 
     def test_trades_history_is_list(self, sample_trade_win):
         """trades_history must be a LIST and use 'trades_history' (not 'trades')."""
         portfolio = _make_portfolio_with_data(trades=[sample_trade_win])
         d = portfolio.to_dict()
-        assert 'trades_history' in d
-        assert 'trades' not in d, "Should use 'trades_history' not 'trades'"
-        assert isinstance(d['trades_history'], list)
-        assert len(d['trades_history']) == 1
+        assert "trades_history" in d
+        assert "trades" not in d, "Should use 'trades_history' not 'trades'"
+        assert isinstance(d["trades_history"], list)
+        assert len(d["trades_history"]) == 1
 
     def test_position_detail_fields(self, sample_position_long):
         """Each position_details entry must have ALL v3 fields."""
         portfolio = _make_portfolio_with_data(positions=[sample_position_long])
         d = portfolio.to_dict()
-        pos_dict = d['position_details'][0]
+        pos_dict = d["position_details"][0]
 
         expected_fields = {
-            'symbol', 'direction', 'entry_price', 'current_price', 'shares',
-            'pnl', 'pnl_pct', 'stop_loss', 'trailing_stop', 'target',
-            'entry_time', 'entry_commission', 'at_breakeven', 'signal_quality',
-            'signal_score', 'atr', 'highest_price', 'lowest_price',
-            'partial_exit_done', 'entry_volume_ratio', 'original_shares',
-            'mae', 'mfe', 'trailing_resets', 'trailing_holds', 'last_reset_time',
+            "symbol",
+            "direction",
+            "entry_price",
+            "current_price",
+            "shares",
+            "pnl",
+            "pnl_pct",
+            "stop_loss",
+            "trailing_stop",
+            "target",
+            "entry_time",
+            "entry_commission",
+            "at_breakeven",
+            "signal_quality",
+            "signal_score",
+            "atr",
+            "highest_price",
+            "lowest_price",
+            "partial_exit_done",
+            "entry_volume_ratio",
+            "original_shares",
+            "mae",
+            "mfe",
+            "trailing_resets",
+            "trailing_holds",
+            "last_reset_time",
         }
         actual_fields = set(pos_dict.keys())
         missing = expected_fields - actual_fields
@@ -250,13 +274,25 @@ class TestPortfolioJsonParity:
         """Each trades_history entry must have ALL v3 fields."""
         portfolio = _make_portfolio_with_data(trades=[sample_trade_win])
         d = portfolio.to_dict()
-        trade_dict = d['trades_history'][0]
+        trade_dict = d["trades_history"][0]
 
         expected_fields = {
-            'symbol', 'direction', 'entry_price', 'exit_price', 'shares',
-            'pnl', 'pnl_pct', 'exit_reason', 'entry_time', 'exit_time',
-            'signal_quality', 'signal_score', 'entry_commission', 'exit_commission',
-            'mae', 'mfe',
+            "symbol",
+            "direction",
+            "entry_price",
+            "exit_price",
+            "shares",
+            "pnl",
+            "pnl_pct",
+            "exit_reason",
+            "entry_time",
+            "exit_time",
+            "signal_quality",
+            "signal_score",
+            "entry_commission",
+            "exit_commission",
+            "mae",
+            "mfe",
         }
         actual_fields = set(trade_dict.keys())
         missing = expected_fields - actual_fields
@@ -268,59 +304,59 @@ class TestPortfolioJsonParity:
         """Verify position detail values match the Position object."""
         portfolio = _make_portfolio_with_data(positions=[sample_position_long])
         d = portfolio.to_dict()
-        pos_dict = d['position_details'][0]
+        pos_dict = d["position_details"][0]
 
-        assert pos_dict['symbol'] == "AAPL"
-        assert pos_dict['direction'] == "long"
-        assert pos_dict['entry_price'] == 150.0
-        assert pos_dict['current_price'] == 155.0
-        assert pos_dict['shares'] == 10.0
-        assert pos_dict['stop_loss'] == 145.0
-        assert pos_dict['trailing_stop'] == 152.0
-        assert pos_dict['target'] == 165.0
-        assert pos_dict['entry_commission'] == 1.50
-        assert pos_dict['at_breakeven'] is True
-        assert pos_dict['signal_quality'] == "EXCELLENT"
-        assert pos_dict['signal_score'] == 65.0
-        assert pos_dict['atr'] == 2.5
-        assert pos_dict['highest_price'] == 157.0
-        assert pos_dict['lowest_price'] == 149.0
-        assert pos_dict['partial_exit_done'] is False
-        assert pos_dict['entry_volume_ratio'] == 1.8
-        assert pos_dict['original_shares'] == 10.0
-        assert pos_dict['mae'] == pytest.approx(-0.67)
-        assert pos_dict['mfe'] == pytest.approx(4.67)
-        assert pos_dict['trailing_resets'] == 1
-        assert pos_dict['trailing_holds'] == 2
-        assert pos_dict['last_reset_time'] is not None
+        assert pos_dict["symbol"] == "AAPL"
+        assert pos_dict["direction"] == "long"
+        assert pos_dict["entry_price"] == 150.0
+        assert pos_dict["current_price"] == 155.0
+        assert pos_dict["shares"] == 10.0
+        assert pos_dict["stop_loss"] == 145.0
+        assert pos_dict["trailing_stop"] == 152.0
+        assert pos_dict["target"] == 165.0
+        assert pos_dict["entry_commission"] == 1.50
+        assert pos_dict["at_breakeven"] is True
+        assert pos_dict["signal_quality"] == "EXCELLENT"
+        assert pos_dict["signal_score"] == 65.0
+        assert pos_dict["atr"] == 2.5
+        assert pos_dict["highest_price"] == 157.0
+        assert pos_dict["lowest_price"] == 149.0
+        assert pos_dict["partial_exit_done"] is False
+        assert pos_dict["entry_volume_ratio"] == 1.8
+        assert pos_dict["original_shares"] == 10.0
+        assert pos_dict["mae"] == pytest.approx(-0.67)
+        assert pos_dict["mfe"] == pytest.approx(4.67)
+        assert pos_dict["trailing_resets"] == 1
+        assert pos_dict["trailing_holds"] == 2
+        assert pos_dict["last_reset_time"] is not None
 
     def test_trade_history_values(self, sample_trade_win):
         """Verify trade history values match the Trade object."""
         portfolio = _make_portfolio_with_data(trades=[sample_trade_win])
         d = portfolio.to_dict()
-        t = d['trades_history'][0]
+        t = d["trades_history"][0]
 
-        assert t['symbol'] == "PLTR"
-        assert t['direction'] == "long"
-        assert t['entry_price'] == 20.0
-        assert t['exit_price'] == 23.0
-        assert t['shares'] == 50.0
-        assert t['pnl'] == pytest.approx(148.50)
-        assert t['pnl_pct'] == 15.0
-        assert t['exit_reason'] == "TARGET"
-        assert t['signal_quality'] == "EXCELLENT"
-        assert t['signal_score'] == 72.0
-        assert t['entry_commission'] == 1.00
-        assert t['exit_commission'] == 1.00
-        assert t['mae'] == -2.5
-        assert t['mfe'] == 16.0
+        assert t["symbol"] == "PLTR"
+        assert t["direction"] == "long"
+        assert t["entry_price"] == 20.0
+        assert t["exit_price"] == 23.0
+        assert t["shares"] == 50.0
+        assert t["pnl"] == pytest.approx(148.50)
+        assert t["pnl_pct"] == 15.0
+        assert t["exit_reason"] == "TARGET"
+        assert t["signal_quality"] == "EXCELLENT"
+        assert t["signal_score"] == 72.0
+        assert t["entry_commission"] == 1.00
+        assert t["exit_commission"] == 1.00
+        assert t["mae"] == -2.5
+        assert t["mfe"] == 16.0
 
     def test_entry_time_serialized_as_iso(self, sample_position_long):
         """entry_time must be an ISO format string (not a datetime object)."""
         portfolio = _make_portfolio_with_data(positions=[sample_position_long])
         d = portfolio.to_dict()
-        pos_dict = d['position_details'][0]
-        entry_time = pos_dict['entry_time']
+        pos_dict = d["position_details"][0]
+        entry_time = pos_dict["entry_time"]
         assert isinstance(entry_time, str)
         # Should be parseable back
         parsed = datetime.fromisoformat(entry_time)
@@ -330,28 +366,30 @@ class TestPortfolioJsonParity:
         """cooling_until should be None when no cooldown is active."""
         portfolio = _make_portfolio_with_data()
         d = portfolio.to_dict()
-        assert d['cooling_until'] is None
+        assert d["cooling_until"] is None
 
     def test_cooling_until_iso_when_set(self):
         """cooling_until should be ISO string when cooldown is active."""
         from paper_trader_v4 import Portfolio
+
         portfolio = Portfolio("TEST", 10000.0)
         cooling_time = datetime(2026, 1, 20, 12, 0, 0)
         portfolio.cooling_until = cooling_time
         d = portfolio.to_dict()
-        assert d['cooling_until'] == cooling_time.isoformat()
+        assert d["cooling_until"] == cooling_time.isoformat()
 
     def test_recently_closed_serialization(self):
         """recently_closed should be dict of symbol -> ISO datetime string."""
         from paper_trader_v4 import Portfolio
+
         portfolio = Portfolio("TEST", 10000.0)
         close_time = datetime(2026, 1, 18, 16, 0, 0)
         portfolio.recently_closed["AAPL"] = close_time
         portfolio.recently_closed["PLTR"] = close_time + timedelta(hours=1)
         d = portfolio.to_dict()
-        assert isinstance(d['recently_closed'], dict)
-        assert "AAPL" in d['recently_closed']
-        assert d['recently_closed']['AAPL'] == close_time.isoformat()
+        assert isinstance(d["recently_closed"], dict)
+        assert "AAPL" in d["recently_closed"]
+        assert d["recently_closed"]["AAPL"] == close_time.isoformat()
 
     def test_win_loss_counting(self, sample_trade_win, sample_trade_loss):
         """wins/losses/win_rate should be computed correctly."""
@@ -359,27 +397,27 @@ class TestPortfolioJsonParity:
             trades=[sample_trade_win, sample_trade_loss]
         )
         d = portfolio.to_dict()
-        assert d['total_trades'] == 2
-        assert d['wins'] == 1
-        assert d['losses'] == 1
-        assert d['win_rate'] == pytest.approx(50.0)
+        assert d["total_trades"] == 2
+        assert d["wins"] == 1
+        assert d["losses"] == 1
+        assert d["win_rate"] == pytest.approx(50.0)
 
     def test_empty_portfolio_to_dict(self):
         """Empty portfolio should produce valid dict with zeroes."""
         portfolio = _make_portfolio_with_data()
         d = portfolio.to_dict()
-        assert d['equity'] == 10000.0
-        assert d['cash'] == 10000.0
-        assert d['total_pnl'] == 0.0
-        assert d['pnl_pct'] == 0.0
-        assert d['total_trades'] == 0
-        assert d['wins'] == 0
-        assert d['losses'] == 0
-        assert d['win_rate'] == 0
-        assert d['open_positions'] == 0
-        assert d['position_details'] == []
-        assert d['trades_history'] == []
-        assert d['recently_closed'] == {}
+        assert d["equity"] == 10000.0
+        assert d["cash"] == 10000.0
+        assert d["total_pnl"] == 0.0
+        assert d["pnl_pct"] == 0.0
+        assert d["total_trades"] == 0
+        assert d["wins"] == 0
+        assert d["losses"] == 0
+        assert d["win_rate"] == 0
+        assert d["open_positions"] == 0
+        assert d["position_details"] == []
+        assert d["trades_history"] == []
+        assert d["recently_closed"] == {}
 
     def test_to_dict_is_json_serializable(self, sample_position_long, sample_trade_win):
         """to_dict() output must be fully JSON-serializable (no datetime objects)."""
@@ -393,12 +431,13 @@ class TestPortfolioJsonParity:
         assert isinstance(json_str, str)
         # And it should round-trip
         parsed = json.loads(json_str)
-        assert parsed['name'] == "TEST"
+        assert parsed["name"] == "TEST"
 
 
 # =============================================================================
 # 2. Portfolio.to_snapshot() Test
 # =============================================================================
+
 
 class TestPortfolioSnapshot:
     """Verify that to_snapshot() produces correct PortfolioSnapshot."""
@@ -421,13 +460,21 @@ class TestPortfolioSnapshot:
     def test_snapshot_counts_crypto(self, trading_config):
         """Snapshot should count crypto positions correctly."""
         btc = Position(
-            symbol="BTC-USD", direction="long", entry_price=40000.0,
-            shares=0.1, stop_loss=38000.0, target=45000.0,
+            symbol="BTC-USD",
+            direction="long",
+            entry_price=40000.0,
+            shares=0.1,
+            stop_loss=38000.0,
+            target=45000.0,
             entry_time=datetime(2026, 1, 15, 10, 0, 0),
         )
         eth = Position(
-            symbol="ETH-USD", direction="long", entry_price=2500.0,
-            shares=1.0, stop_loss=2300.0, target=2800.0,
+            symbol="ETH-USD",
+            direction="long",
+            entry_price=2500.0,
+            shares=1.0,
+            stop_loss=2300.0,
+            target=2800.0,
             entry_time=datetime(2026, 1, 15, 10, 0, 0),
         )
         portfolio = _make_portfolio_with_data(positions=[btc, eth])
@@ -463,6 +510,7 @@ class TestPortfolioSnapshot:
     def test_snapshot_peak_equity(self, trading_config):
         """Snapshot should reflect peak equity."""
         from paper_trader_v4 import Portfolio
+
         portfolio = Portfolio("TEST", 10000.0)
         portfolio.peak_equity = 10500.0
         snap = portfolio.to_snapshot(trading_config)
@@ -471,6 +519,7 @@ class TestPortfolioSnapshot:
     def test_snapshot_consecutive_losses(self, trading_config):
         """Snapshot should include consecutive_losses count."""
         from paper_trader_v4 import Portfolio
+
         portfolio = Portfolio("TEST", 10000.0)
         portfolio.consecutive_losses = 3
         snap = portfolio.to_snapshot(trading_config)
@@ -479,6 +528,7 @@ class TestPortfolioSnapshot:
     def test_snapshot_recently_closed(self, trading_config):
         """Snapshot should include recently_closed_symbols."""
         from paper_trader_v4 import Portfolio
+
         portfolio = Portfolio("TEST", 10000.0)
         close_time = datetime(2026, 1, 18, 16, 0, 0)
         portfolio.recently_closed["AAPL"] = close_time
@@ -497,76 +547,104 @@ class TestPortfolioSnapshot:
 # 3. Position P&L Calculation Parity
 # =============================================================================
 
+
 class TestPositionPnlParity:
     """Verify that core Position.get_pnl() and get_pnl_pct() produce
     identical results for long and short positions."""
 
-    @pytest.mark.parametrize("entry,current,shares,expected_pnl", [
-        (100.0, 110.0, 10, 100.0),     # +10% long
-        (100.0, 90.0, 10, -100.0),     # -10% long
-        (100.0, 100.0, 10, 0.0),       # flat
-        (50.0, 55.0, 20, 100.0),       # +10% long, more shares
-        (200.0, 210.0, 5, 50.0),       # +5% long
-    ])
+    @pytest.mark.parametrize(
+        "entry,current,shares,expected_pnl",
+        [
+            (100.0, 110.0, 10, 100.0),  # +10% long
+            (100.0, 90.0, 10, -100.0),  # -10% long
+            (100.0, 100.0, 10, 0.0),  # flat
+            (50.0, 55.0, 20, 100.0),  # +10% long, more shares
+            (200.0, 210.0, 5, 50.0),  # +5% long
+        ],
+    )
     def test_long_pnl(self, entry, current, shares, expected_pnl):
         """Long position P&L = (current - entry) * shares."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=entry, shares=shares,
-            stop_loss=entry * 0.95, target=entry * 1.15,
+            symbol="TEST",
+            direction="long",
+            entry_price=entry,
+            shares=shares,
+            stop_loss=entry * 0.95,
+            target=entry * 1.15,
         )
         assert pos.get_pnl(current) == pytest.approx(expected_pnl)
 
-    @pytest.mark.parametrize("entry,current,shares,expected_pnl", [
-        (100.0, 90.0, 10, 100.0),      # +10% short (price dropped)
-        (100.0, 110.0, 10, -100.0),    # -10% short (price rose)
-        (100.0, 100.0, 10, 0.0),       # flat
-        (42000.0, 40000.0, 0.05, 100.0),  # crypto short
-    ])
+    @pytest.mark.parametrize(
+        "entry,current,shares,expected_pnl",
+        [
+            (100.0, 90.0, 10, 100.0),  # +10% short (price dropped)
+            (100.0, 110.0, 10, -100.0),  # -10% short (price rose)
+            (100.0, 100.0, 10, 0.0),  # flat
+            (42000.0, 40000.0, 0.05, 100.0),  # crypto short
+        ],
+    )
     def test_short_pnl(self, entry, current, shares, expected_pnl):
         """Short position P&L = (entry - current) * shares."""
         pos = Position(
-            symbol="TEST", direction="short",
-            entry_price=entry, shares=shares,
-            stop_loss=entry * 1.05, target=entry * 0.85,
+            symbol="TEST",
+            direction="short",
+            entry_price=entry,
+            shares=shares,
+            stop_loss=entry * 1.05,
+            target=entry * 0.85,
         )
         assert pos.get_pnl(current) == pytest.approx(expected_pnl)
 
-    @pytest.mark.parametrize("entry,current,expected_pct", [
-        (100.0, 110.0, 10.0),
-        (100.0, 90.0, -10.0),
-        (100.0, 100.0, 0.0),
-        (200.0, 210.0, 5.0),
-    ])
+    @pytest.mark.parametrize(
+        "entry,current,expected_pct",
+        [
+            (100.0, 110.0, 10.0),
+            (100.0, 90.0, -10.0),
+            (100.0, 100.0, 0.0),
+            (200.0, 210.0, 5.0),
+        ],
+    )
     def test_long_pnl_pct(self, entry, current, expected_pct):
         """Long P&L % = ((current - entry) / entry) * 100."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=entry, shares=10,
-            stop_loss=entry * 0.95, target=entry * 1.15,
+            symbol="TEST",
+            direction="long",
+            entry_price=entry,
+            shares=10,
+            stop_loss=entry * 0.95,
+            target=entry * 1.15,
         )
         assert pos.get_pnl_pct(current) == pytest.approx(expected_pct)
 
-    @pytest.mark.parametrize("entry,current,expected_pct", [
-        (100.0, 90.0, 10.0),       # +10% for short
-        (100.0, 110.0, -10.0),     # -10% for short
-        (100.0, 100.0, 0.0),       # flat
-    ])
+    @pytest.mark.parametrize(
+        "entry,current,expected_pct",
+        [
+            (100.0, 90.0, 10.0),  # +10% for short
+            (100.0, 110.0, -10.0),  # -10% for short
+            (100.0, 100.0, 0.0),  # flat
+        ],
+    )
     def test_short_pnl_pct(self, entry, current, expected_pct):
         """Short P&L % = ((entry - current) / entry) * 100."""
         pos = Position(
-            symbol="TEST", direction="short",
-            entry_price=entry, shares=10,
-            stop_loss=entry * 1.05, target=entry * 0.85,
+            symbol="TEST",
+            direction="short",
+            entry_price=entry,
+            shares=10,
+            stop_loss=entry * 1.05,
+            target=entry * 0.85,
         )
         assert pos.get_pnl_pct(current) == pytest.approx(expected_pct)
 
     def test_pnl_pct_zero_entry_price(self):
         """get_pnl_pct() should return 0.0 for zero entry price."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=0.0, shares=10,
-            stop_loss=0.0, target=0.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=0.0,
+            shares=10,
+            stop_loss=0.0,
+            target=0.0,
         )
         assert pos.get_pnl_pct(100.0) == 0.0
 
@@ -574,18 +652,19 @@ class TestPositionPnlParity:
         """Portfolio to_dict() pnl field should subtract entry_commission."""
         portfolio = _make_portfolio_with_data(positions=[sample_position_long])
         d = portfolio.to_dict()
-        pos_dict = d['position_details'][0]
+        pos_dict = d["position_details"][0]
 
         # P&L from Position.get_pnl: (155 - 150) * 10 = 50.0
         # Minus entry commission: 50.0 - 1.50 = 48.50
         raw_pnl = sample_position_long.get_pnl(sample_position_long.current_price)
         expected = raw_pnl - sample_position_long.entry_commission
-        assert pos_dict['pnl'] == pytest.approx(expected)
+        assert pos_dict["pnl"] == pytest.approx(expected)
 
 
 # =============================================================================
 # 4. State Round-Trip Test
 # =============================================================================
+
 
 class TestStateRoundTrip:
     """Verify save_state() -> load_state() preserves all data."""
@@ -620,21 +699,23 @@ class TestStateRoundTrip:
         mock_strategy = MagicMock()
 
         # Patch everything that does I/O during __init__
-        with patch('paper_trader_v4.get_config') as mock_cfg, \
-             patch('paper_trader_v4._cfg') as mock_internal_cfg, \
-             patch('paper_trader_v4.get_price_fetcher') as mock_pf, \
-             patch('paper_trader_v4.get_hybrid_fetcher') as mock_hf, \
-             patch('paper_trader_v4.TradingCalendar') as mock_cal, \
-             patch('paper_trader_v4.MarketRegimeDetector') as mock_regime, \
-             patch('paper_trader_v4.SectorRegimeDetector') as mock_sector, \
-             patch('paper_trader_v4.CircuitBreakerManager') as mock_cb, \
-             patch('paper_trader_v4.STATE_FILE', state_file), \
-             patch('paper_trader_v4.HEARTBEAT_FILE', state_file.parent / 'heartbeat_v4.json'), \
-             patch('paper_trader_v4.DECISIONS_FILE', state_file.parent / 'v4_decisions.jsonl'), \
-             patch('paper_trader_v4.SIGNALS_FILE', state_file.parent / 'v4_signals.json'), \
-             patch('paper_trader_v4.UnifiedSignalScorer', return_value=mock_strategy), \
-             patch('paper_trader_v4.FILE_LOCK_AVAILABLE', False):
-
+        with patch("paper_trader_v4.get_config") as mock_cfg, patch(
+            "paper_trader_v4._cfg"
+        ), patch("paper_trader_v4.get_price_fetcher"), patch(
+            "paper_trader_v4.get_hybrid_fetcher"
+        ), patch("paper_trader_v4.TradingCalendar"), patch(
+            "paper_trader_v4.MarketRegimeDetector"
+        ), patch("paper_trader_v4.SectorRegimeDetector"), patch(
+            "paper_trader_v4.CircuitBreakerManager"
+        ), patch("paper_trader_v4.STATE_FILE", state_file), patch(
+            "paper_trader_v4.HEARTBEAT_FILE", state_file.parent / "heartbeat_v4.json"
+        ), patch(
+            "paper_trader_v4.DECISIONS_FILE", state_file.parent / "v4_decisions.jsonl"
+        ), patch(
+            "paper_trader_v4.SIGNALS_FILE", state_file.parent / "v4_signals.json"
+        ), patch(
+            "paper_trader_v4.UnifiedSignalScorer", return_value=mock_strategy
+        ), patch("paper_trader_v4.FILE_LOCK_AVAILABLE", False):
             # Mock config object to avoid reading config.yaml
             mock_cfg_obj = MagicMock()
             mock_cfg_obj.logging.max_size_mb = 5
@@ -663,9 +744,12 @@ class TestStateRoundTrip:
 
         # Add a position to conservative portfolio
         pos = Position(
-            symbol="AAPL", direction="long",
-            entry_price=150.0, shares=10.0,
-            stop_loss=145.0, target=165.0,
+            symbol="AAPL",
+            direction="long",
+            entry_price=150.0,
+            shares=10.0,
+            stop_loss=145.0,
+            target=165.0,
             entry_time=datetime(2026, 1, 15, 10, 30, 0),
             entry_commission=1.50,
             atr=2.5,
@@ -677,7 +761,7 @@ class TestStateRoundTrip:
         )
         pos.trailing_stop = 152.0
         pos.at_breakeven = True
-        trader.portfolios['conservative'].positions["AAPL"] = pos
+        trader.portfolios["conservative"].positions["AAPL"] = pos
 
         # Save
         trader.save_state()
@@ -686,7 +770,7 @@ class TestStateRoundTrip:
         trader2 = self._create_trader_with_mocks(trading_config, state_file)
 
         # Verify position was loaded
-        con = trader2.portfolios['conservative']
+        con = trader2.portfolios["conservative"]
         assert "AAPL" in con.positions
         loaded_pos = con.positions["AAPL"]
         assert loaded_pos.symbol == "AAPL"
@@ -713,9 +797,13 @@ class TestStateRoundTrip:
 
         # Add trades
         trade = Trade(
-            symbol="PLTR", direction="long",
-            entry_price=20.0, exit_price=23.0,
-            shares=50.0, pnl=148.50, pnl_pct=15.0,
+            symbol="PLTR",
+            direction="long",
+            entry_price=20.0,
+            exit_price=23.0,
+            shares=50.0,
+            pnl=148.50,
+            pnl_pct=15.0,
             exit_reason="TARGET",
             entry_time=datetime(2026, 1, 10, 9, 30, 0),
             exit_time=datetime(2026, 1, 12, 15, 0, 0),
@@ -723,9 +811,10 @@ class TestStateRoundTrip:
             signal_score=72.0,
             entry_commission=1.00,
             exit_commission=1.00,
-            mae=-2.5, mfe=16.0,
+            mae=-2.5,
+            mfe=16.0,
         )
-        trader.portfolios['smart'].trades.append(trade)
+        trader.portfolios["smart"].trades.append(trade)
 
         # Save
         trader.save_state()
@@ -734,7 +823,7 @@ class TestStateRoundTrip:
         trader2 = self._create_trader_with_mocks(trading_config, state_file)
 
         # Verify
-        smart = trader2.portfolios['smart']
+        smart = trader2.portfolios["smart"]
         assert len(smart.trades) == 1
         loaded_trade = smart.trades[0]
         assert loaded_trade.symbol == "PLTR"
@@ -754,7 +843,7 @@ class TestStateRoundTrip:
         trader = self._create_trader_with_mocks(trading_config, state_file)
 
         # Modify portfolio state
-        hybrid = trader.portfolios['hybrid']
+        hybrid = trader.portfolios["hybrid"]
         hybrid.cash = 8500.0
         hybrid.total_commissions = 45.25
         hybrid.consecutive_losses = 2
@@ -766,7 +855,7 @@ class TestStateRoundTrip:
 
         trader2 = self._create_trader_with_mocks(trading_config, state_file)
 
-        h2 = trader2.portfolios['hybrid']
+        h2 = trader2.portfolios["hybrid"]
         assert h2.cash == pytest.approx(8500.0)
         assert h2.total_commissions == pytest.approx(45.25)
         assert h2.consecutive_losses == 2
@@ -782,13 +871,13 @@ class TestStateRoundTrip:
         trader = self._create_trader_with_mocks(trading_config, state_file)
 
         close_time = datetime(2026, 1, 18, 16, 0, 0)
-        trader.portfolios['carver'].recently_closed["AAPL"] = close_time
+        trader.portfolios["carver"].recently_closed["AAPL"] = close_time
 
         trader.save_state()
         trader2 = self._create_trader_with_mocks(trading_config, state_file)
 
-        assert "AAPL" in trader2.portfolios['carver'].recently_closed
-        loaded_time = trader2.portfolios['carver'].recently_closed["AAPL"]
+        assert "AAPL" in trader2.portfolios["carver"].recently_closed
+        loaded_time = trader2.portfolios["carver"].recently_closed["AAPL"]
         assert loaded_time == close_time
 
     def test_round_trip_metadata(self, temp_state_dir, trading_config):
@@ -815,26 +904,45 @@ class TestStateRoundTrip:
 # 5. Core Type Compatibility
 # =============================================================================
 
+
 class TestCoreTypeCompatibility:
     """Verify core Position and Trade have all fields that v3 uses."""
 
     def test_position_has_all_v3_fields(self):
         """Position dataclass must have all fields used by v3."""
         v3_fields = [
-            'symbol', 'direction', 'entry_price', 'shares',
-            'stop_loss', 'target', 'entry_time',
-            'entry_commission', 'atr',
-            'current_price', 'highest_price', 'lowest_price',
-            'trailing_stop', 'at_breakeven',
-            'signal_quality', 'signal_score',
-            'partial_exit_done', 'entry_volume_ratio', 'original_shares',
-            'mae', 'mfe',
-            'trailing_resets', 'trailing_holds', 'last_reset_time',
+            "symbol",
+            "direction",
+            "entry_price",
+            "shares",
+            "stop_loss",
+            "target",
+            "entry_time",
+            "entry_commission",
+            "atr",
+            "current_price",
+            "highest_price",
+            "lowest_price",
+            "trailing_stop",
+            "at_breakeven",
+            "signal_quality",
+            "signal_score",
+            "partial_exit_done",
+            "entry_volume_ratio",
+            "original_shares",
+            "mae",
+            "mfe",
+            "trailing_resets",
+            "trailing_holds",
+            "last_reset_time",
         ]
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
         for field_name in v3_fields:
             assert hasattr(pos, field_name), f"Position missing v3 field: {field_name}"
@@ -842,17 +950,31 @@ class TestCoreTypeCompatibility:
     def test_trade_has_all_v3_fields(self):
         """Trade dataclass must have all fields used by v3."""
         v3_fields = [
-            'symbol', 'direction', 'entry_price', 'exit_price',
-            'shares', 'pnl', 'pnl_pct', 'exit_reason',
-            'entry_time', 'exit_time',
-            'signal_quality', 'signal_score',
-            'entry_commission', 'exit_commission',
-            'mae', 'mfe',
+            "symbol",
+            "direction",
+            "entry_price",
+            "exit_price",
+            "shares",
+            "pnl",
+            "pnl_pct",
+            "exit_reason",
+            "entry_time",
+            "exit_time",
+            "signal_quality",
+            "signal_score",
+            "entry_commission",
+            "exit_commission",
+            "mae",
+            "mfe",
         ]
         trade = Trade(
-            symbol="TEST", direction="long",
-            entry_price=100.0, exit_price=110.0,
-            shares=10.0, pnl=100.0, pnl_pct=10.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            exit_price=110.0,
+            shares=10.0,
+            pnl=100.0,
+            pnl_pct=10.0,
             exit_reason="TARGET",
         )
         for field_name in v3_fields:
@@ -861,65 +983,89 @@ class TestCoreTypeCompatibility:
     def test_portfolio_snapshot_has_required_fields(self):
         """PortfolioSnapshot must have all fields used by entry filters."""
         required_fields = [
-            'name', 'equity', 'cash',
-            'num_positions', 'num_crypto', 'num_stocks',
-            'num_us_stocks', 'num_international', 'num_leveraged',
-            'open_symbols', 'recent_trades',
-            'recently_closed_symbols',
-            'peak_equity',
-            'consecutive_losses',
+            "name",
+            "equity",
+            "cash",
+            "num_positions",
+            "num_crypto",
+            "num_stocks",
+            "num_us_stocks",
+            "num_international",
+            "num_leveraged",
+            "open_symbols",
+            "recent_trades",
+            "recently_closed_symbols",
+            "peak_equity",
+            "consecutive_losses",
         ]
         snap = PortfolioSnapshot(
-            name="TEST", equity=10000.0,
-            cash=10000.0, num_positions=0,
+            name="TEST",
+            equity=10000.0,
+            cash=10000.0,
+            num_positions=0,
         )
         for field_name in required_fields:
-            assert hasattr(snap, field_name), (
-                f"PortfolioSnapshot missing field: {field_name}"
-            )
+            assert hasattr(
+                snap, field_name
+            ), f"PortfolioSnapshot missing field: {field_name}"
 
     def test_position_get_pnl_method_exists(self):
         """Position must have get_pnl() method."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
-        assert callable(getattr(pos, 'get_pnl', None))
+        assert callable(getattr(pos, "get_pnl", None))
 
     def test_position_get_pnl_pct_method_exists(self):
         """Position must have get_pnl_pct() method."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
-        assert callable(getattr(pos, 'get_pnl_pct', None))
+        assert callable(getattr(pos, "get_pnl_pct", None))
 
     def test_position_update_price_tracking_method_exists(self):
         """Position must have update_price_tracking() method."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
-        assert callable(getattr(pos, 'update_price_tracking', None))
+        assert callable(getattr(pos, "update_price_tracking", None))
 
     def test_position_update_mae_mfe_method_exists(self):
         """Position must have update_mae_mfe() method."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
-        assert callable(getattr(pos, 'update_mae_mfe', None))
+        assert callable(getattr(pos, "update_mae_mfe", None))
 
     def test_position_post_init_defaults(self):
         """Position.__post_init__ should set derived field defaults."""
         pos = Position(
-            symbol="TEST", direction="long",
-            entry_price=100.0, shares=10.0,
-            stop_loss=95.0, target=110.0,
+            symbol="TEST",
+            direction="long",
+            entry_price=100.0,
+            shares=10.0,
+            stop_loss=95.0,
+            target=110.0,
         )
         # __post_init__ should set these from entry_price
         assert pos.current_price == 100.0
@@ -933,34 +1079,37 @@ class TestCoreTypeCompatibility:
 # 6. File Paths Test
 # =============================================================================
 
+
 class TestFilePaths:
     """Verify that v4 uses different file paths than v3."""
 
     def test_v4_state_file_path(self):
         """V4 should use paper_trading_v4.json, not v3."""
         from paper_trader_v4 import STATE_FILE
-        assert "v4" in str(STATE_FILE), (
-            f"STATE_FILE should contain 'v4': {STATE_FILE}"
-        )
-        assert "v3" not in str(STATE_FILE), (
-            f"STATE_FILE should NOT contain 'v3': {STATE_FILE}"
-        )
+
+        assert "v4" in str(STATE_FILE), f"STATE_FILE should contain 'v4': {STATE_FILE}"
+        assert "v3" not in str(
+            STATE_FILE
+        ), f"STATE_FILE should NOT contain 'v3': {STATE_FILE}"
 
     def test_v4_heartbeat_file_path(self):
         """V4 should use heartbeat_v4.json, not v3."""
         from paper_trader_v4 import HEARTBEAT_FILE
+
         assert "v4" in str(HEARTBEAT_FILE)
         assert "v3" not in str(HEARTBEAT_FILE)
 
     def test_v4_decisions_file_path(self):
         """V4 should use v4_decisions.jsonl, not v3."""
         from paper_trader_v4 import DECISIONS_FILE
+
         assert "v4" in str(DECISIONS_FILE)
         assert "v3" not in str(DECISIONS_FILE)
 
     def test_v4_signals_file_path(self):
         """V4 should use v4_signals.json, not v3."""
         from paper_trader_v4 import SIGNALS_FILE
+
         assert "v4" in str(SIGNALS_FILE)
         assert "v3" not in str(SIGNALS_FILE)
 
@@ -972,7 +1121,13 @@ class TestFilePaths:
             SIGNALS_FILE,
             STATE_FILE,
         )
-        paths = [str(STATE_FILE), str(HEARTBEAT_FILE), str(DECISIONS_FILE), str(SIGNALS_FILE)]
+
+        paths = [
+            str(STATE_FILE),
+            str(HEARTBEAT_FILE),
+            str(DECISIONS_FILE),
+            str(SIGNALS_FILE),
+        ]
         assert len(set(paths)) == 4, f"Duplicate paths found: {paths}"
 
     def test_v4_paths_use_data_directory(self):
@@ -983,5 +1138,6 @@ class TestFilePaths:
             SIGNALS_FILE,
             STATE_FILE,
         )
+
         for path in [STATE_FILE, HEARTBEAT_FILE, DECISIONS_FILE, SIGNALS_FILE]:
             assert "data" in str(path), f"Path should be in data/: {path}"

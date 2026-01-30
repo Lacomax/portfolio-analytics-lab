@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class RiskLevel(Enum):
     """Portfolio risk levels"""
+
     CONSERVATIVE = "conservative"
     MODERATE = "moderate"
     AGGRESSIVE = "aggressive"
@@ -33,6 +34,7 @@ class RiskLevel(Enum):
 @dataclass
 class TradeRecord:
     """Record of a completed trade"""
+
     symbol: str
     entry_date: datetime
     exit_date: datetime
@@ -55,6 +57,7 @@ class TradeRecord:
 @dataclass
 class RiskMetrics:
     """Portfolio risk metrics"""
+
     # Return metrics
     total_return: float
     annualized_return: float
@@ -115,7 +118,7 @@ class RiskMetrics:
                 "largest_loss": round(self.largest_loss, 2),
                 "avg_holding_days": round(self.avg_holding_days, 1),
                 "risk_reward": round(self.risk_reward_ratio, 2),
-            }
+            },
         }
 
     def summary(self) -> str:
@@ -151,7 +154,7 @@ class RiskAnalyzer:
             risk_free_rate: Annual risk-free rate (default 5%)
         """
         self.risk_free_rate = risk_free_rate
-        self.daily_rf = (1 + risk_free_rate) ** (1/252) - 1
+        self.daily_rf = (1 + risk_free_rate) ** (1 / 252) - 1
 
     def analyze_trades(self, trades: List[TradeRecord]) -> RiskMetrics:
         """
@@ -168,7 +171,7 @@ class RiskAnalyzer:
 
         # Extract returns
         returns = np.array([t.return_pct / 100 for t in trades])
-        pnls = np.array([t.pnl for t in trades])
+        np.array([t.pnl for t in trades])
 
         # Basic stats
         total_trades = len(trades)
@@ -207,7 +210,7 @@ class RiskAnalyzer:
         else:
             years = 1
 
-        annualized_return = (1 + total_return) ** (1/years) - 1 if years > 0 else 0
+        annualized_return = (1 + total_return) ** (1 / years) - 1 if years > 0 else 0
 
         # Volatility (annualized)
         daily_std = np.std(returns) if len(returns) > 1 else 0
@@ -225,7 +228,9 @@ class RiskAnalyzer:
         if sum_downside > 0:
             downside_std = np.sqrt(sum_downside / len(downside_deviations))
             annualized_downside = downside_std * np.sqrt(252)
-            sortino = excess_return / annualized_downside if annualized_downside > 0 else 0
+            sortino = (
+                excess_return / annualized_downside if annualized_downside > 0 else 0
+            )
         else:
             sortino = 10.0  # No downside = excellent Sortino, cap at high value
 
@@ -241,7 +246,7 @@ class RiskAnalyzer:
         calmar = annualized_return / abs(max_dd) if max_dd != 0 else 0
 
         # Risk/Reward
-        risk_reward = avg_win / avg_loss if avg_loss > 0 else float('inf')
+        risk_reward = avg_win / avg_loss if avg_loss > 0 else float("inf")
 
         return RiskMetrics(
             total_return=total_return,
@@ -259,14 +264,14 @@ class RiskAnalyzer:
             winning_trades=winning_trades,
             losing_trades=losing_trades,
             win_rate=win_rate,
-            profit_factor=profit_factor if profit_factor != float('inf') else 999.99,
+            profit_factor=profit_factor if profit_factor != float("inf") else 999.99,
             avg_win=avg_win,
             avg_loss=avg_loss,
             largest_win=largest_win,
             largest_loss=largest_loss,
             avg_holding_days=avg_holding,
             calmar_ratio=calmar,
-            risk_reward_ratio=risk_reward if risk_reward != float('inf') else 999.99
+            risk_reward_ratio=risk_reward if risk_reward != float("inf") else 999.99,
         )
 
     def analyze_returns(self, daily_returns: np.ndarray) -> RiskMetrics:
@@ -282,14 +287,16 @@ class RiskAnalyzer:
         if len(daily_returns) == 0:
             return self._empty_metrics()
 
-        returns = daily_returns / 100 if np.max(np.abs(daily_returns)) > 1 else daily_returns
+        returns = (
+            daily_returns / 100 if np.max(np.abs(daily_returns)) > 1 else daily_returns
+        )
 
         # Cumulative return
         total_return = np.prod(1 + returns) - 1
         years = len(returns) / 252
         # LOW FIX (EC8): Minimum years to avoid extreme annualized returns
         years = max(years, 0.05)  # At least ~13 trading days
-        annualized_return = (1 + total_return) ** (1/years) - 1 if years > 0 else 0
+        annualized_return = (1 + total_return) ** (1 / years) - 1 if years > 0 else 0
 
         # Volatility
         daily_std = np.std(returns)
@@ -344,7 +351,7 @@ class RiskAnalyzer:
             largest_loss=0,
             avg_holding_days=0,
             calmar_ratio=calmar,
-            risk_reward_ratio=0
+            risk_reward_ratio=0,
         )
 
     def _calculate_max_drawdown(self, returns: np.ndarray) -> Tuple[float, int]:
@@ -397,14 +404,29 @@ class RiskAnalyzer:
     def _empty_metrics(self) -> RiskMetrics:
         """Return empty metrics"""
         return RiskMetrics(
-            total_return=0, annualized_return=0, daily_returns_std=0,
-            annualized_volatility=0, sharpe_ratio=0, sortino_ratio=0,
-            max_drawdown=0, max_drawdown_duration_days=0,
-            var_95=0, var_99=0, cvar_95=0,
-            total_trades=0, winning_trades=0, losing_trades=0,
-            win_rate=0, profit_factor=0, avg_win=0, avg_loss=0,
-            largest_win=0, largest_loss=0, avg_holding_days=0,
-            calmar_ratio=0, risk_reward_ratio=0
+            total_return=0,
+            annualized_return=0,
+            daily_returns_std=0,
+            annualized_volatility=0,
+            sharpe_ratio=0,
+            sortino_ratio=0,
+            max_drawdown=0,
+            max_drawdown_duration_days=0,
+            var_95=0,
+            var_99=0,
+            cvar_95=0,
+            total_trades=0,
+            winning_trades=0,
+            losing_trades=0,
+            win_rate=0,
+            profit_factor=0,
+            avg_win=0,
+            avg_loss=0,
+            largest_win=0,
+            largest_loss=0,
+            avg_holding_days=0,
+            calmar_ratio=0,
+            risk_reward_ratio=0,
         )
 
 
@@ -422,7 +444,7 @@ class PositionSizer:
         self,
         portfolio_value: float,
         risk_per_trade: float = 0.02,
-        max_position_pct: float = 0.20
+        max_position_pct: float = 0.20,
     ):
         """
         Initialize position sizer.
@@ -437,9 +459,7 @@ class PositionSizer:
         self.max_position_pct = max_position_pct
 
     def fixed_fractional(
-        self,
-        entry_price: float,
-        stop_loss_price: float
+        self, entry_price: float, stop_loss_price: float
     ) -> Tuple[int, float]:
         """
         Calculate position size using fixed fractional method.
@@ -474,7 +494,7 @@ class PositionSizer:
         win_rate: float,
         avg_win: float,
         avg_loss: float,
-        kelly_fraction: float = 0.25
+        kelly_fraction: float = 0.25,
     ) -> float:
         """
         Calculate Kelly Criterion position size.
@@ -508,10 +528,7 @@ class PositionSizer:
         return min(adjusted_kelly, self.max_position_pct)
 
     def volatility_based(
-        self,
-        entry_price: float,
-        atr: float,
-        atr_multiplier: float = 2.0
+        self, entry_price: float, atr: float, atr_multiplier: float = 2.0
     ) -> Tuple[int, float]:
         """
         Calculate position size based on volatility (ATR).
@@ -561,7 +578,7 @@ class RiskMonitor:
         portfolio_value: float,
         daily_loss_limit: float = 0.05,
         max_drawdown_alert: float = 0.10,
-        concentration_limit: float = 0.25
+        concentration_limit: float = 0.25,
     ):
         """
         Initialize risk monitor.
@@ -609,16 +626,20 @@ class RiskMonitor:
         """Check daily loss limit"""
         if self.daily_start_value <= 0:
             return
-        daily_pnl = (self.current_value - self.daily_start_value) / self.daily_start_value
+        daily_pnl = (
+            self.current_value - self.daily_start_value
+        ) / self.daily_start_value
 
         if daily_pnl <= -self.daily_loss_limit:
             self.is_halted = True
-            self.alerts.append({
-                "type": "DAILY_LOSS_LIMIT",
-                "timestamp": datetime.now().isoformat(),
-                "message": f"Daily loss limit hit: {daily_pnl*100:.2f}%",
-                "severity": "CRITICAL"
-            })
+            self.alerts.append(
+                {
+                    "type": "DAILY_LOSS_LIMIT",
+                    "timestamp": datetime.now().isoformat(),
+                    "message": f"Daily loss limit hit: {daily_pnl*100:.2f}%",
+                    "severity": "CRITICAL",
+                }
+            )
 
     def _check_drawdown(self):
         """Check drawdown alert"""
@@ -627,12 +648,14 @@ class RiskMonitor:
         drawdown = (self.high_water_mark - self.current_value) / self.high_water_mark
 
         if drawdown >= self.max_drawdown_alert:
-            self.alerts.append({
-                "type": "DRAWDOWN_ALERT",
-                "timestamp": datetime.now().isoformat(),
-                "message": f"Drawdown alert: {drawdown*100:.2f}% from high",
-                "severity": "WARNING"
-            })
+            self.alerts.append(
+                {
+                    "type": "DRAWDOWN_ALERT",
+                    "timestamp": datetime.now().isoformat(),
+                    "message": f"Drawdown alert: {drawdown*100:.2f}% from high",
+                    "severity": "WARNING",
+                }
+            )
 
     def _check_concentration(self, positions: Dict[str, float]):
         """Check position concentration"""
@@ -641,12 +664,14 @@ class RiskMonitor:
         for symbol, value in positions.items():
             concentration = value / self.current_value
             if concentration > self.concentration_limit:
-                self.alerts.append({
-                    "type": "CONCENTRATION_ALERT",
-                    "timestamp": datetime.now().isoformat(),
-                    "message": f"{symbol} concentration: {concentration*100:.1f}%",
-                    "severity": "WARNING"
-                })
+                self.alerts.append(
+                    {
+                        "type": "CONCENTRATION_ALERT",
+                        "timestamp": datetime.now().isoformat(),
+                        "message": f"{symbol} concentration: {concentration*100:.1f}%",
+                        "severity": "WARNING",
+                    }
+                )
 
     def reset_daily(self):
         """Reset for new trading day"""
@@ -656,8 +681,16 @@ class RiskMonitor:
 
     def get_status(self) -> Dict:
         """Get current risk status"""
-        daily_pnl = (self.current_value - self.daily_start_value) / self.daily_start_value if self.daily_start_value > 0 else 0.0
-        drawdown = (self.high_water_mark - self.current_value) / self.high_water_mark if self.high_water_mark > 0 else 0.0
+        daily_pnl = (
+            (self.current_value - self.daily_start_value) / self.daily_start_value
+            if self.daily_start_value > 0
+            else 0.0
+        )
+        drawdown = (
+            (self.high_water_mark - self.current_value) / self.high_water_mark
+            if self.high_water_mark > 0
+            else 0.0
+        )
 
         return {
             "current_value": round(self.current_value, 2),
@@ -666,5 +699,5 @@ class RiskMonitor:
             "high_water_mark": round(self.high_water_mark, 2),
             "is_halted": self.is_halted,
             "alerts_count": len(self.alerts),
-            "recent_alerts": self.alerts[-5:] if self.alerts else []
+            "recent_alerts": self.alerts[-5:] if self.alerts else [],
         }

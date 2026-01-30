@@ -51,8 +51,8 @@ def generate_simple_signals(df: pd.DataFrame, symbol: str) -> List[Dict]:
     signals = []
 
     for i in range(50, len(df)):
-        high = df["High"].iloc[i]
-        low = df["Low"].iloc[i]
+        df["High"].iloc[i]
+        df["Low"].iloc[i]
         close = df["Close"].iloc[i]
         atr = df["atr"].iloc[i]
 

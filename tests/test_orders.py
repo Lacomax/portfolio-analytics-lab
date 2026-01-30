@@ -22,6 +22,7 @@ from src.orders.manager import TimeInForce
 
 # ==================== Enum Tests ====================
 
+
 class TestOrderEnums:
     """Test order-related enumerations."""
 
@@ -63,6 +64,7 @@ class TestOrderEnums:
 
 # ==================== Fill Tests ====================
 
+
 class TestFill:
     """Test Fill dataclass."""
 
@@ -74,7 +76,7 @@ class TestFill:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            price=150.25
+            price=150.25,
         )
 
         assert fill.fill_id == "FIL-001"
@@ -93,7 +95,7 @@ class TestFill:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            price=150.25
+            price=150.25,
         )
 
         assert fill.value == 15025.0
@@ -107,7 +109,7 @@ class TestFill:
             side=OrderSide.BUY,
             quantity=100,
             price=150.25,
-            commission=1.50
+            commission=1.50,
         )
 
         # Buy: -(value + commission)
@@ -122,7 +124,7 @@ class TestFill:
             side=OrderSide.SELL,
             quantity=100,
             price=155.00,
-            commission=1.50
+            commission=1.50,
         )
 
         # Sell: value - commission
@@ -139,7 +141,7 @@ class TestFill:
             price=150.25,
             commission=1.50,
             exchange="NASDAQ",
-            liquidity="remove"
+            liquidity="remove",
         )
 
         data = fill.to_dict()
@@ -157,16 +159,14 @@ class TestFill:
 
 # ==================== Order Tests ====================
 
+
 class TestOrder:
     """Test Order dataclass."""
 
     def test_order_creation(self):
         """Test basic order creation."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         assert order.order_id == "ORD-001"
@@ -185,7 +185,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            filled_quantity=30
+            filled_quantity=30,
         )
 
         assert order.remaining_quantity == 70
@@ -197,7 +197,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.PENDING
+            status=OrderStatus.PENDING,
         )
 
         assert order.is_active is True
@@ -209,7 +209,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.PARTIAL_FILL
+            status=OrderStatus.PARTIAL_FILL,
         )
 
         assert order.is_active is True
@@ -221,7 +221,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.FILLED
+            status=OrderStatus.FILLED,
         )
 
         assert order.is_active is False
@@ -229,10 +229,7 @@ class TestOrder:
     def test_is_complete(self):
         """Test is_complete for various statuses."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         order.status = OrderStatus.FILLED
@@ -257,29 +254,21 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            filled_quantity=50
+            filled_quantity=50,
         )
 
         assert order.fill_rate == 0.5
 
     def test_fill_rate_zero_quantity(self):
         """Test fill rate with zero quantity."""
-        order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=0
-        )
+        order = Order(order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=0)
 
         assert order.fill_rate == 0.0
 
     def test_add_fill(self):
         """Test adding a fill to order."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         fill = Fill(
@@ -288,7 +277,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=50,
-            price=150.00
+            price=150.00,
         )
 
         order.add_fill(fill)
@@ -301,10 +290,7 @@ class TestOrder:
     def test_add_fill_complete(self):
         """Test fill that completes order."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         fill = Fill(
@@ -313,7 +299,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            price=150.00
+            price=150.00,
         )
 
         order.add_fill(fill)
@@ -325,10 +311,7 @@ class TestOrder:
     def test_add_multiple_fills_avg_price(self):
         """Test average price with multiple fills."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         # First fill: 50 @ 150.00
@@ -338,7 +321,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=50,
-            price=150.00
+            price=150.00,
         )
         order.add_fill(fill1)
 
@@ -349,7 +332,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=50,
-            price=152.00
+            price=152.00,
         )
         order.add_fill(fill2)
 
@@ -361,10 +344,7 @@ class TestOrder:
     def test_total_value(self):
         """Test total value of fills."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         fill1 = Fill(
@@ -373,7 +353,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=50,
-            price=150.00
+            price=150.00,
         )
         fill2 = Fill(
             fill_id="FIL-002",
@@ -381,7 +361,7 @@ class TestOrder:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=50,
-            price=152.00
+            price=152.00,
         )
 
         order.add_fill(fill1)
@@ -392,10 +372,7 @@ class TestOrder:
     def test_total_commission(self):
         """Test total commission."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         fill1 = Fill(
@@ -405,7 +382,7 @@ class TestOrder:
             side=OrderSide.BUY,
             quantity=50,
             price=150.00,
-            commission=1.25
+            commission=1.25,
         )
         fill2 = Fill(
             fill_id="FIL-002",
@@ -414,7 +391,7 @@ class TestOrder:
             side=OrderSide.BUY,
             quantity=50,
             price=152.00,
-            commission=1.50
+            commission=1.50,
         )
 
         order.add_fill(fill1)
@@ -425,10 +402,7 @@ class TestOrder:
     def test_can_modify(self):
         """Test can_modify for various statuses."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         order.status = OrderStatus.PENDING
@@ -449,10 +423,7 @@ class TestOrder:
     def test_can_cancel(self):
         """Test can_cancel for various statuses."""
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         order.status = OrderStatus.PENDING
@@ -476,7 +447,7 @@ class TestOrder:
             quantity=100,
             order_type=OrderType.LIMIT,
             limit_price=150.00,
-            strategy="momentum"
+            strategy="momentum",
         )
 
         data = order.to_dict()
@@ -493,6 +464,7 @@ class TestOrder:
 
 # ==================== OrderBook Tests ====================
 
+
 class TestOrderBook:
     """Test OrderBook dataclass."""
 
@@ -507,10 +479,7 @@ class TestOrderBook:
         """Test adding order to book."""
         book = OrderBook()
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         book.add_order(order)
@@ -522,10 +491,7 @@ class TestOrderBook:
         """Test getting order from book."""
         book = OrderBook()
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
 
         book.add_order(order)
@@ -537,10 +503,7 @@ class TestOrderBook:
         """Test adding fill to book."""
         book = OrderBook()
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
         book.add_order(order)
 
@@ -550,7 +513,7 @@ class TestOrderBook:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            price=150.00
+            price=150.00,
         )
 
         book.add_fill(fill)
@@ -567,14 +530,14 @@ class TestOrderBook:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.PENDING
+            status=OrderStatus.PENDING,
         )
         order2 = Order(
             order_id="ORD-002",
             symbol="AAPL",
             side=OrderSide.SELL,
             quantity=100,
-            status=OrderStatus.FILLED
+            status=OrderStatus.FILLED,
         )
 
         book.add_order(order1)
@@ -593,14 +556,14 @@ class TestOrderBook:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.PENDING
+            status=OrderStatus.PENDING,
         )
         order2 = Order(
             order_id="ORD-002",
             symbol="AAPL",
             side=OrderSide.SELL,
             quantity=100,
-            status=OrderStatus.FILLED
+            status=OrderStatus.FILLED,
         )
 
         book.add_order(order1)
@@ -615,16 +578,10 @@ class TestOrderBook:
         book = OrderBook()
 
         order1 = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
         order2 = Order(
-            order_id="ORD-002",
-            symbol="GOOGL",
-            side=OrderSide.BUY,
-            quantity=50
+            order_id="ORD-002", symbol="GOOGL", side=OrderSide.BUY, quantity=50
         )
 
         book.add_order(order1)
@@ -643,14 +600,14 @@ class TestOrderBook:
             symbol="AAPL",
             side=OrderSide.BUY,
             quantity=100,
-            status=OrderStatus.PENDING
+            status=OrderStatus.PENDING,
         )
         order2 = Order(
             order_id="ORD-002",
             symbol="AAPL",
             side=OrderSide.SELL,
             quantity=100,
-            status=OrderStatus.FILLED
+            status=OrderStatus.FILLED,
         )
 
         book.add_order(order1)
@@ -664,10 +621,7 @@ class TestOrderBook:
         book = OrderBook()
 
         order = Order(
-            order_id="ORD-001",
-            symbol="AAPL",
-            side=OrderSide.BUY,
-            quantity=100
+            order_id="ORD-001", symbol="AAPL", side=OrderSide.BUY, quantity=100
         )
         book.add_order(order)
 
@@ -680,6 +634,7 @@ class TestOrderBook:
 
 
 # ==================== OrderManager Tests ====================
+
 
 class TestOrderManagerCreation:
     """Test order creation methods."""
@@ -709,11 +664,7 @@ class TestOrderManagerCreation:
         manager = OrderManager()
 
         order = manager.create_limit_order(
-            "AAPL",
-            OrderSide.BUY,
-            100,
-            150.00,
-            TimeInForce.GTC
+            "AAPL", OrderSide.BUY, 100, 150.00, TimeInForce.GTC
         )
 
         assert order.order_type == OrderType.LIMIT
@@ -734,11 +685,7 @@ class TestOrderManagerCreation:
         manager = OrderManager()
 
         order = manager.create_stop_limit_order(
-            "AAPL",
-            OrderSide.SELL,
-            100,
-            stop_price=145.00,
-            limit_price=144.50
+            "AAPL", OrderSide.SELL, 100, stop_price=145.00, limit_price=144.50
         )
 
         assert order.order_type == OrderType.STOP_LIMIT
@@ -756,7 +703,7 @@ class TestOrderManagerCreation:
             entry_price=150.00,
             take_profit=165.00,
             stop_loss=140.00,
-            strategy="breakout"
+            strategy="breakout",
         )
 
         assert len(orders) == 3
@@ -794,7 +741,7 @@ class TestOrderManagerCreation:
             side=OrderSide.BUY,
             quantity=100,
             strategy="momentum",
-            tags={"source": "scanner", "signal": "strong"}
+            tags={"source": "scanner", "signal": "strong"},
         )
 
         assert order.strategy == "momentum"
@@ -893,7 +840,7 @@ class TestOrderManagerFills:
 
         manager.partial_fill(order.order_id, 30, 150.00)
         manager.partial_fill(order.order_id, 40, 150.50)
-        fill3 = manager.partial_fill(order.order_id, 30, 151.00)
+        manager.partial_fill(order.order_id, 30, 151.00)
 
         assert order.status == OrderStatus.FILLED
         assert order.filled_quantity == 100
@@ -921,11 +868,7 @@ class TestOrderManagerFills:
         manager.submit_order(order.order_id)
 
         fill = manager.fill_order(
-            order.order_id,
-            100,
-            150.25,
-            commission=2.50,
-            exchange="NASDAQ"
+            order.order_id, 100, 150.25, commission=2.50, exchange="NASDAQ"
         )
 
         assert fill.commission == 2.50
@@ -1108,12 +1051,7 @@ class TestOrderManagerCancellation:
         manager = OrderManager()
 
         orders = manager.create_bracket_order(
-            "AAPL",
-            OrderSide.BUY,
-            100,
-            150.00,
-            165.00,
-            140.00
+            "AAPL", OrderSide.BUY, 100, 150.00, 165.00, 140.00
         )
 
         entry = orders[0]
@@ -1188,7 +1126,7 @@ class TestOrderManagerQueries:
         manager = OrderManager()
 
         order1 = manager.create_market_order("AAPL", OrderSide.BUY, 100)
-        order2 = manager.create_market_order("GOOGL", OrderSide.BUY, 50)
+        manager.create_market_order("GOOGL", OrderSide.BUY, 50)
         manager.submit_order(order1.order_id)
 
         orders = manager.get_orders(status=OrderStatus.SUBMITTED)
@@ -1213,7 +1151,9 @@ class TestOrderManagerQueries:
         manager = OrderManager()
 
         manager.create_market_order("AAPL", OrderSide.BUY, 100, strategy="momentum")
-        manager.create_market_order("GOOGL", OrderSide.BUY, 50, strategy="mean_reversion")
+        manager.create_market_order(
+            "GOOGL", OrderSide.BUY, 50, strategy="mean_reversion"
+        )
 
         orders = manager.get_orders(strategy="momentum")
 
@@ -1250,7 +1190,7 @@ class TestOrderManagerQueries:
         manager = OrderManager()
 
         order1 = manager.create_market_order("AAPL", OrderSide.BUY, 100)
-        order2 = manager.create_market_order("GOOGL", OrderSide.BUY, 50)
+        manager.create_market_order("GOOGL", OrderSide.BUY, 50)
 
         manager.submit_order(order1.order_id)
         manager.fill_order(order1.order_id, 100, 150.00)
@@ -1307,7 +1247,7 @@ class TestOrderManagerStatistics:
         # Create and process orders
         order1 = manager.create_market_order("AAPL", OrderSide.BUY, 100)
         order2 = manager.create_market_order("GOOGL", OrderSide.BUY, 50)
-        order3 = manager.create_market_order("MSFT", OrderSide.SELL, 75)
+        manager.create_market_order("MSFT", OrderSide.SELL, 75)
 
         manager.submit_order(order1.order_id)
         manager.submit_order(order2.order_id)
@@ -1411,12 +1351,10 @@ class TestOrderManagerExpiration:
         manager = OrderManager()
 
         order1 = manager.create_limit_order(
-            "AAPL", OrderSide.BUY, 100, 150.00,
-            time_in_force=TimeInForce.DAY
+            "AAPL", OrderSide.BUY, 100, 150.00, time_in_force=TimeInForce.DAY
         )
         order2 = manager.create_limit_order(
-            "GOOGL", OrderSide.BUY, 50, 2800.00,
-            time_in_force=TimeInForce.GTC
+            "GOOGL", OrderSide.BUY, 50, 2800.00, time_in_force=TimeInForce.GTC
         )
 
         manager.submit_order(order1.order_id)
@@ -1598,8 +1536,7 @@ class TestOrderManagerIntegration:
 
         # Create
         order = manager.create_limit_order(
-            "AAPL", OrderSide.BUY, 100, 150.00,
-            strategy="momentum"
+            "AAPL", OrderSide.BUY, 100, 150.00, strategy="momentum"
         )
         assert order.status == OrderStatus.PENDING
 
@@ -1631,10 +1568,12 @@ class TestOrderManagerIntegration:
 
         # Create bracket
         orders = manager.create_bracket_order(
-            "AAPL", OrderSide.BUY, 100,
+            "AAPL",
+            OrderSide.BUY,
+            100,
             entry_price=150.00,
             take_profit=165.00,
-            stop_loss=140.00
+            stop_loss=140.00,
         )
 
         entry, tp, sl = orders

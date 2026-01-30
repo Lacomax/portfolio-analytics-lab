@@ -21,6 +21,7 @@ import numpy as np
 
 class SlicingAlgorithm(Enum):
     """Order slicing algorithms."""
+
     TWAP = "twap"  # Time-Weighted Average Price
     VWAP = "vwap"  # Volume-Weighted Average Price
     POV = "pov"  # Percentage of Volume
@@ -33,6 +34,7 @@ class SlicingAlgorithm(Enum):
 
 class RoutingStrategy(Enum):
     """Order routing strategies."""
+
     BEST_PRICE = "best_price"
     LOWEST_COST = "lowest_cost"
     FASTEST = "fastest"
@@ -43,6 +45,7 @@ class RoutingStrategy(Enum):
 @dataclass
 class OrderSlice:
     """A single slice of a parent order."""
+
     slice_id: int
     parent_order_id: str
     symbol: str
@@ -79,6 +82,7 @@ class OrderSlice:
 @dataclass
 class ExecutionPlan:
     """Complete execution plan for an order."""
+
     order_id: str
     symbol: str
     side: str
@@ -118,7 +122,9 @@ class ExecutionPlan:
 
     @property
     def completion_pct(self) -> float:
-        return self.filled_quantity / self.total_quantity if self.total_quantity > 0 else 0
+        return (
+            self.filled_quantity / self.total_quantity if self.total_quantity > 0 else 0
+        )
 
     def to_dict(self) -> Dict:
         """Convert to dictionary."""
@@ -147,6 +153,7 @@ class ExecutionPlan:
 @dataclass
 class ExecutionReport:
     """Report on completed execution."""
+
     order_id: str
     symbol: str
     side: str
@@ -189,6 +196,7 @@ class ExecutionReport:
 @dataclass
 class RouterConfig:
     """Router configuration."""
+
     # Slicing
     default_algorithm: SlicingAlgorithm = SlicingAlgorithm.TWAP
     default_strategy: RoutingStrategy = RoutingStrategy.SMART
@@ -210,7 +218,9 @@ class RouterConfig:
     timing_jitter_pct: float = 0.10
 
     # Venues
-    venues: List[str] = field(default_factory=lambda: ["primary", "dark_pool_1", "dark_pool_2"])
+    venues: List[str] = field(
+        default_factory=lambda: ["primary", "dark_pool_1", "dark_pool_2"]
+    )
     dark_pool_probability: float = 0.3
 
 
@@ -337,12 +347,14 @@ class SmartOrderRouter:
             adv = quantity * 10
 
         # Participation rate
-        participation = quantity / (adv * duration_minutes / 390)
+        quantity / (adv * duration_minutes / 390)
 
         # Temporary impact (Almgren-Chriss style)
         # Impact = coefficient * sigma * sqrt(quantity / ADV) * sqrt(T)
         volatility = 0.02  # Assume 2% daily volatility
-        temp_impact = self._config.impact_coefficient * volatility * np.sqrt(quantity / adv)
+        temp_impact = (
+            self._config.impact_coefficient * volatility * np.sqrt(quantity / adv)
+        )
 
         # Permanent impact
         perm_impact = 0.5 * temp_impact
@@ -393,7 +405,9 @@ class SmartOrderRouter:
         strategy = strategy or self._config.default_strategy
         duration_minutes = duration_minutes or self._config.default_duration_minutes
         start_time = start_time or datetime.now()
-        participation_rate = participation_rate or self._config.default_participation_rate
+        participation_rate = (
+            participation_rate or self._config.default_participation_rate
+        )
 
         order_id = self._generate_order_id()
         target_price = limit_price or self._prices.get(symbol, 100)
@@ -460,50 +474,99 @@ class SmartOrderRouter:
 
         if algorithm == SlicingAlgorithm.TWAP:
             return self._generate_twap_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.VWAP:
             return self._generate_vwap_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.POV:
             return self._generate_pov_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, participation_rate, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                participation_rate,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.ICEBERG:
             return self._generate_iceberg_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.AGGRESSIVE:
             return self._generate_aggressive_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.PASSIVE:
             return self._generate_passive_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         elif algorithm == SlicingAlgorithm.ADAPTIVE:
             return self._generate_adaptive_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
         else:  # Default to TWAP
             return self._generate_twap_slices(
-                order_id, symbol, side, quantity, start_time,
-                duration_minutes, limit_price, strategy
+                order_id,
+                symbol,
+                side,
+                quantity,
+                start_time,
+                duration_minutes,
+                limit_price,
+                strategy,
             )
 
     def _generate_twap_slices(
@@ -520,8 +583,7 @@ class SmartOrderRouter:
         """Generate TWAP slices - equal size over time."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
-            max(1, duration_minutes * 60 // interval),
-            self._config.max_slices
+            max(1, duration_minutes * 60 // interval), self._config.max_slices
         )
 
         slice_size = quantity / num_slices
@@ -534,24 +596,30 @@ class SmartOrderRouter:
             # Add timing jitter
             jitter = 0
             if self._config.randomize_timing and i > 0:
-                jitter = int(interval * self._config.timing_jitter_pct * (np.random.random() - 0.5))
+                jitter = int(
+                    interval
+                    * self._config.timing_jitter_pct
+                    * (np.random.random() - 0.5)
+                )
 
             scheduled = start_time + timedelta(seconds=i * interval + jitter)
 
             # Select venue
             venue = self._select_venue(strategy, slice_size)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue=venue,
-                is_hidden=venue.startswith("dark"),
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue=venue,
+                    is_hidden=venue.startswith("dark"),
+                )
+            )
 
         return slices
 
@@ -569,8 +637,7 @@ class SmartOrderRouter:
         """Generate VWAP slices - weighted by historical volume profile."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
-            max(1, duration_minutes * 60 // interval),
-            self._config.max_slices
+            max(1, duration_minutes * 60 // interval), self._config.max_slices
         )
 
         # Get volume profile (or simulate one)
@@ -581,7 +648,9 @@ class SmartOrderRouter:
         else:
             # Use actual volume data
             step = len(volumes) // num_slices
-            profile = [sum(volumes[i*step:(i+1)*step]) for i in range(num_slices)]
+            profile = [
+                sum(volumes[i * step : (i + 1) * step]) for i in range(num_slices)
+            ]
 
         # Normalize
         total_profile = sum(profile)
@@ -596,22 +665,28 @@ class SmartOrderRouter:
 
             jitter = 0
             if self._config.randomize_timing and i > 0:
-                jitter = int(interval * self._config.timing_jitter_pct * (np.random.random() - 0.5))
+                jitter = int(
+                    interval
+                    * self._config.timing_jitter_pct
+                    * (np.random.random() - 0.5)
+                )
 
             scheduled = start_time + timedelta(seconds=i * interval + jitter)
             venue = self._select_venue(strategy, slice_size)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue=venue,
-                is_hidden=venue.startswith("dark"),
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue=venue,
+                    is_hidden=venue.startswith("dark"),
+                )
+            )
 
         return slices
 
@@ -663,17 +738,19 @@ class SmartOrderRouter:
             scheduled = start_time + timedelta(seconds=i * interval)
             venue = self._select_venue(strategy, slice_size)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue=venue,
-                is_hidden=venue.startswith("dark"),
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue=venue,
+                    is_hidden=venue.startswith("dark"),
+                )
+            )
 
             remaining -= slice_size
 
@@ -707,18 +784,20 @@ class SmartOrderRouter:
 
             scheduled = start_time + timedelta(seconds=i * interval)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue="primary",
-                is_hidden=True,
-                min_quantity=max(1, slice_size * 0.1),
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue="primary",
+                    is_hidden=True,
+                    min_quantity=max(1, slice_size * 0.1),
+                )
+            )
 
             remaining -= slice_size
 
@@ -738,8 +817,7 @@ class SmartOrderRouter:
         """Generate aggressive slices - front-loaded."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
-            max(1, duration_minutes * 60 // interval),
-            self._config.max_slices
+            max(1, duration_minutes * 60 // interval), self._config.max_slices
         )
 
         # Exponentially decreasing sizes
@@ -753,16 +831,18 @@ class SmartOrderRouter:
             scheduled = start_time + timedelta(seconds=i * interval)
             venue = self._select_venue(strategy, slice_size)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue=venue,
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue=venue,
+                )
+            )
 
         return slices
 
@@ -780,8 +860,7 @@ class SmartOrderRouter:
         """Generate passive slices - back-loaded."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
-            max(1, duration_minutes * 60 // interval),
-            self._config.max_slices
+            max(1, duration_minutes * 60 // interval), self._config.max_slices
         )
 
         # Exponentially increasing sizes
@@ -795,16 +874,18 @@ class SmartOrderRouter:
             scheduled = start_time + timedelta(seconds=i * interval)
             venue = self._select_venue(strategy, slice_size)
 
-            slices.append(OrderSlice(
-                slice_id=i,
-                parent_order_id=order_id,
-                symbol=symbol,
-                side=side,
-                quantity=slice_size,
-                limit_price=limit_price,
-                scheduled_time=scheduled,
-                venue=venue,
-            ))
+            slices.append(
+                OrderSlice(
+                    slice_id=i,
+                    parent_order_id=order_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=slice_size,
+                    limit_price=limit_price,
+                    scheduled_time=scheduled,
+                    venue=venue,
+                )
+            )
 
         return slices
 
@@ -822,8 +903,14 @@ class SmartOrderRouter:
         """Generate adaptive slices - adjusts based on market conditions."""
         # Start with VWAP base
         slices = self._generate_vwap_slices(
-            order_id, symbol, side, quantity, start_time,
-            duration_minutes, limit_price, strategy
+            order_id,
+            symbol,
+            side,
+            quantity,
+            start_time,
+            duration_minutes,
+            limit_price,
+            strategy,
         )
 
         # Mark as adaptive for runtime adjustment
@@ -841,7 +928,9 @@ class SmartOrderRouter:
 
         elif strategy == RoutingStrategy.SMART:
             # Larger orders more likely to go to dark pools
-            dark_prob = min(0.5, self._config.dark_pool_probability * np.sqrt(size / 100))
+            dark_prob = min(
+                0.5, self._config.dark_pool_probability * np.sqrt(size / 100)
+            )
             if np.random.random() < dark_prob:
                 return np.random.choice(["dark_pool_1", "dark_pool_2"])
             return "primary"
@@ -876,12 +965,15 @@ class SmartOrderRouter:
                 s.fill_time = datetime.now()
                 s.status = "filled"
 
-                self._notify_callbacks("slice_filled", {
-                    "order_id": order_id,
-                    "slice_id": slice_id,
-                    "filled_price": filled_price,
-                    "filled_quantity": s.filled_quantity,
-                })
+                self._notify_callbacks(
+                    "slice_filled",
+                    {
+                        "order_id": order_id,
+                        "slice_id": slice_id,
+                        "filled_price": filled_price,
+                        "filled_quantity": s.filled_quantity,
+                    },
+                )
                 break
 
         # Check if order is complete
@@ -930,7 +1022,11 @@ class SmartOrderRouter:
 
         # Market VWAP (simulated)
         market_vwap = plan.target_price * (1 + np.random.normal(0, 0.001))
-        vwap_slippage = (avg_price - market_vwap) / market_vwap if plan.side == "buy" else (market_vwap - avg_price) / market_vwap
+        vwap_slippage = (
+            (avg_price - market_vwap) / market_vwap
+            if plan.side == "buy"
+            else (market_vwap - avg_price) / market_vwap
+        )
 
         return ExecutionReport(
             order_id=plan.order_id,
@@ -1005,7 +1101,9 @@ class SmartOrderRouter:
             "median_slippage": float(np.median(slippages)),
             "avg_market_impact": float(np.mean(impacts)),
             "avg_implementation_shortfall": float(np.mean(is_values)),
-            "positive_slippage_pct": float(np.mean([1 if s > 0 else 0 for s in slippages])),
+            "positive_slippage_pct": float(
+                np.mean([1 if s > 0 else 0 for s in slippages])
+            ),
         }
 
     def summary(self) -> Dict:

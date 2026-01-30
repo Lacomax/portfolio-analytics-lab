@@ -15,6 +15,7 @@ import numpy as np
 
 class Sector(Enum):
     """Standard market sectors (GICS classification)"""
+
     TECHNOLOGY = "XLK"
     HEALTHCARE = "XLV"
     FINANCIALS = "XLF"
@@ -30,6 +31,7 @@ class Sector(Enum):
 
 class BusinessCycle(Enum):
     """Business cycle phases"""
+
     EARLY_EXPANSION = "early_expansion"
     MID_EXPANSION = "mid_expansion"
     LATE_EXPANSION = "late_expansion"
@@ -40,6 +42,7 @@ class BusinessCycle(Enum):
 @dataclass
 class SectorPerformance:
     """Performance data for a sector"""
+
     sector: str
     returns_1d: float
     returns_5d: float
@@ -67,6 +70,7 @@ class SectorPerformance:
 @dataclass
 class RotationSignal:
     """Sector rotation trading signal"""
+
     timestamp: datetime
     signal_type: str  # "upgrade", "downgrade", "momentum"
     from_sector: Optional[str]
@@ -88,6 +92,7 @@ class RotationSignal:
 @dataclass
 class SectorRanking:
     """Complete sector ranking snapshot"""
+
     timestamp: datetime
     rankings: List[SectorPerformance]
     top_sectors: List[str]
@@ -114,20 +119,21 @@ class RelativeStrengthRanker:
     def __init__(
         self,
         sectors: Optional[List[str]] = None,
-        lookback_periods: List[int] = [5, 20, 60]
+        lookback_periods: Optional[List[int]] = None,
     ):
         """
         Args:
             sectors: List of sector symbols
             lookback_periods: Periods for return calculation
         """
+        if lookback_periods is None:
+            lookback_periods = [5, 20, 60]
         self.sectors = sectors or [s.value for s in Sector]
         self.lookback_periods = lookback_periods
 
         # Price history for each sector
         self.prices: Dict[str, deque] = {
-            s: deque(maxlen=max(lookback_periods) + 1)
-            for s in self.sectors
+            s: deque(maxlen=max(lookback_periods) + 1) for s in self.sectors
         }
         self.benchmark_prices: deque = deque(maxlen=max(lookback_periods) + 1)
         self.history: List[SectorRanking] = []
@@ -136,7 +142,7 @@ class RelativeStrengthRanker:
         self,
         sector_prices: Dict[str, float],
         benchmark_price: float,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Optional[SectorRanking]:
         """
         Update with new prices and calculate rankings.
@@ -199,18 +205,23 @@ class RelativeStrengthRanker:
             else:
                 volatility = 0.0
 
-            performances.append(SectorPerformance(
-                sector=sector,
-                returns_1d=returns.get(1, 0.0) if 1 in self.lookback_periods else
-                           (prices[-1] / prices[-2] - 1) * 100 if len(prices) > 1 else 0.0,
-                returns_5d=returns.get(5, 0.0),
-                returns_20d=returns.get(20, 0.0),
-                returns_60d=returns.get(60, 0.0),
-                volatility_20d=volatility,
-                relative_strength=rs,
-                rank=0,  # Will be set below
-                timestamp=ts,
-            ))
+            performances.append(
+                SectorPerformance(
+                    sector=sector,
+                    returns_1d=returns.get(1, 0.0)
+                    if 1 in self.lookback_periods
+                    else (prices[-1] / prices[-2] - 1) * 100
+                    if len(prices) > 1
+                    else 0.0,
+                    returns_5d=returns.get(5, 0.0),
+                    returns_20d=returns.get(20, 0.0),
+                    returns_60d=returns.get(60, 0.0),
+                    volatility_20d=volatility,
+                    relative_strength=rs,
+                    rank=0,  # Will be set below
+                    timestamp=ts,
+                )
+            )
 
         # Rank by relative strength
         performances.sort(key=lambda x: x.relative_strength, reverse=True)
@@ -276,11 +287,7 @@ class RotationMomentum:
     Tracks momentum in sector rankings to identify rotation trends.
     """
 
-    def __init__(
-        self,
-        lookback: int = 20,
-        momentum_threshold: float = 2.0
-    ):
+    def __init__(self, lookback: int = 20, momentum_threshold: float = 2.0):
         """
         Args:
             lookback: Lookback period for momentum
@@ -294,9 +301,7 @@ class RotationMomentum:
         self.signals: List[RotationSignal] = []
 
     def update(
-        self,
-        rankings: List[SectorPerformance],
-        timestamp: Optional[datetime] = None
+        self, rankings: List[SectorPerformance], timestamp: Optional[datetime] = None
     ) -> List[RotationSignal]:
         """
         Update with new rankings and detect rotation signals.
@@ -324,23 +329,27 @@ class RotationMomentum:
                 rank_change = avg_prev_rank - perf.rank  # Positive = improving
 
                 if rank_change >= self.momentum_threshold:
-                    new_signals.append(RotationSignal(
-                        timestamp=ts,
-                        signal_type="upgrade",
-                        from_sector=None,
-                        to_sector=perf.sector,
-                        strength=min(rank_change / 5, 1.0),
-                        reason=f"Rank improved from {avg_prev_rank:.1f} to {perf.rank}",
-                    ))
+                    new_signals.append(
+                        RotationSignal(
+                            timestamp=ts,
+                            signal_type="upgrade",
+                            from_sector=None,
+                            to_sector=perf.sector,
+                            strength=min(rank_change / 5, 1.0),
+                            reason=f"Rank improved from {avg_prev_rank:.1f} to {perf.rank}",
+                        )
+                    )
                 elif rank_change <= -self.momentum_threshold:
-                    new_signals.append(RotationSignal(
-                        timestamp=ts,
-                        signal_type="downgrade",
-                        from_sector=perf.sector,
-                        to_sector=None,
-                        strength=min(abs(rank_change) / 5, 1.0),
-                        reason=f"Rank fell from {avg_prev_rank:.1f} to {perf.rank}",
-                    ))
+                    new_signals.append(
+                        RotationSignal(
+                            timestamp=ts,
+                            signal_type="downgrade",
+                            from_sector=perf.sector,
+                            to_sector=None,
+                            strength=min(abs(rank_change) / 5, 1.0),
+                            reason=f"Rank fell from {avg_prev_rank:.1f} to {perf.rank}",
+                        )
+                    )
 
         # Calculate overall rotation score
         total_movement = sum(
@@ -402,11 +411,7 @@ class SectorBreadth:
     Analyzes the breadth of sector participation in market moves.
     """
 
-    def __init__(
-        self,
-        sectors: Optional[List[str]] = None,
-        threshold: float = 0.0
-    ):
+    def __init__(self, sectors: Optional[List[str]] = None, threshold: float = 0.0):
         """
         Args:
             sectors: List of sector symbols
@@ -421,9 +426,7 @@ class SectorBreadth:
         self.breadth_history: List[Dict[str, Any]] = []
 
     def update(
-        self,
-        sector_returns: Dict[str, float],
-        timestamp: Optional[datetime] = None
+        self, sector_returns: Dict[str, float], timestamp: Optional[datetime] = None
     ) -> Dict[str, Any]:
         """
         Update breadth metrics with new returns.
@@ -452,7 +455,7 @@ class SectorBreadth:
         if negative > 0:
             ad_ratio = positive / negative
         else:
-            ad_ratio = float('inf') if positive > 0 else 1.0
+            ad_ratio = float("inf") if positive > 0 else 1.0
 
         # Calculate average sector return
         avg_return = np.mean(list(sector_returns.values())) if sector_returns else 0.0
@@ -469,7 +472,7 @@ class SectorBreadth:
             "negative_sectors": negative,
             "neutral_sectors": total - positive - negative,
             "breadth_pct": breadth_pct,
-            "ad_ratio": ad_ratio if ad_ratio != float('inf') else 999.0,
+            "ad_ratio": ad_ratio if ad_ratio != float("inf") else 999.0,
             "avg_return": avg_return,
             "dispersion": dispersion,
         }
@@ -503,9 +506,7 @@ class SectorBreadth:
         return None
 
     def get_divergence(
-        self,
-        market_returns: List[float],
-        window: int = 20
+        self, market_returns: List[float], window: int = 20
     ) -> Optional[str]:
         """
         Detect breadth-market divergence.
@@ -587,9 +588,7 @@ class BusinessCycleTracker:
         self.confidence: float = 0.0
 
     def update(
-        self,
-        rankings: List[SectorPerformance],
-        timestamp: Optional[datetime] = None
+        self, rankings: List[SectorPerformance], timestamp: Optional[datetime] = None
     ) -> Tuple[BusinessCycle, float]:
         """
         Infer business cycle phase from sector performance.
@@ -664,18 +663,19 @@ class SectorRotationAnalyzer:
     def __init__(
         self,
         sectors: Optional[List[str]] = None,
-        lookback_periods: List[int] = [5, 20, 60]
+        lookback_periods: Optional[List[int]] = None,
     ):
         """
         Args:
             sectors: List of sector symbols
             lookback_periods: Periods for return calculation
         """
+        if lookback_periods is None:
+            lookback_periods = [5, 20, 60]
         self.sectors = sectors or [s.value for s in Sector]
 
         self.ranker = RelativeStrengthRanker(
-            sectors=self.sectors,
-            lookback_periods=lookback_periods
+            sectors=self.sectors, lookback_periods=lookback_periods
         )
         self.momentum = RotationMomentum()
         self.breadth = SectorBreadth(sectors=self.sectors)
@@ -688,7 +688,7 @@ class SectorRotationAnalyzer:
         sector_prices: Dict[str, float],
         benchmark_price: float,
         sector_returns: Optional[Dict[str, float]] = None,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """
         Update all analyzers with new data.
@@ -741,10 +741,7 @@ class SectorRotationAnalyzer:
 
         return result
 
-    def get_trade_recommendations(
-        self,
-        max_positions: int = 3
-    ) -> Dict[str, Any]:
+    def get_trade_recommendations(self, max_positions: int = 3) -> Dict[str, Any]:
         """
         Get sector trade recommendations.
 
@@ -778,7 +775,9 @@ class SectorRotationAnalyzer:
             "short_recommendations": recommended_shorts[:max_positions],
             "cycle_preferred": cycle_preferred,
             "rotation_intensity": self.momentum.get_rotation_intensity(),
-            "breadth_thrust": self.breadth.get_breadth_thrust() if self.breadth.breadth_history else None,
+            "breadth_thrust": self.breadth.get_breadth_thrust()
+            if self.breadth.breadth_history
+            else None,
         }
 
     def get_sector_summary(self, sector: str) -> Optional[Dict[str, Any]]:
@@ -789,7 +788,9 @@ class SectorRotationAnalyzer:
         for perf in self.ranker.history[-1].rankings:
             if perf.sector == sector:
                 is_improving = sector in self.momentum.get_improving_sectors()
-                is_cycle_preferred = sector in self.cycle_tracker.get_preferred_sectors()
+                is_cycle_preferred = (
+                    sector in self.cycle_tracker.get_preferred_sectors()
+                )
 
                 return {
                     "sector": sector,
@@ -817,7 +818,9 @@ class SectorRotationAnalyzer:
             "improving_sectors": self.momentum.get_improving_sectors(),
             "declining_sectors": self.momentum.get_declining_sectors(),
             "rotation_intensity": self.momentum.get_rotation_intensity(),
-            "cycle_phase": self.cycle_tracker.current_phase.value if self.cycle_tracker.current_phase else None,
+            "cycle_phase": self.cycle_tracker.current_phase.value
+            if self.cycle_tracker.current_phase
+            else None,
             "cycle_confidence": self.cycle_tracker.confidence,
             "recommendations": recommendations,
             "recent_signals": len(self.signals),

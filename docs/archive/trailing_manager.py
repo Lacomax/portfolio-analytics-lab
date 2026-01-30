@@ -36,34 +36,37 @@ from typing import Dict, List, Optional, Tuple
 
 class StopMethod(Enum):
     """Trailing stop methods."""
-    FIXED_PCT = "fixed_pct"           # Trail by fixed percentage
-    ATR_BASED = "atr_based"           # Trail by ATR multiple
-    CHANDELIER = "chandelier"         # Chandelier Exit (highest high - ATR)
-    PARABOLIC = "parabolic"           # Parabolic SAR-style acceleration
-    SUPPORT_BASED = "support_based"   # Trail to support levels
-    HYBRID = "hybrid"                 # Combination approach
+
+    FIXED_PCT = "fixed_pct"  # Trail by fixed percentage
+    ATR_BASED = "atr_based"  # Trail by ATR multiple
+    CHANDELIER = "chandelier"  # Chandelier Exit (highest high - ATR)
+    PARABOLIC = "parabolic"  # Parabolic SAR-style acceleration
+    SUPPORT_BASED = "support_based"  # Trail to support levels
+    HYBRID = "hybrid"  # Combination approach
 
 
 class StopAction(Enum):
     """Recommended action for stop update."""
-    HOLD = "hold"                     # Keep current stop
-    TIGHTEN = "tighten"              # Move stop closer (more risk)
-    TRAIL = "trail"                   # Normal trailing update
-    BREAKEVEN = "breakeven"           # Move stop to entry
-    LOCK_PROFIT = "lock_profit"       # Lock in profit level
-    EXIT = "exit"                     # Stop triggered, exit now
+
+    HOLD = "hold"  # Keep current stop
+    TIGHTEN = "tighten"  # Move stop closer (more risk)
+    TRAIL = "trail"  # Normal trailing update
+    BREAKEVEN = "breakeven"  # Move stop to entry
+    LOCK_PROFIT = "lock_profit"  # Lock in profit level
+    EXIT = "exit"  # Stop triggered, exit now
 
 
 @dataclass
 class PositionStop:
     """Stop tracking for a single position."""
+
     symbol: str
     direction: str  # LONG or SHORT
     entry_price: float
     initial_stop: float
     current_stop: float
     highest_price: float  # Since entry (for longs)
-    lowest_price: float   # Since entry (for shorts)
+    lowest_price: float  # Since entry (for shorts)
     entry_time: datetime
     atr: float
     method: StopMethod = StopMethod.ATR_BASED
@@ -74,10 +77,10 @@ class PositionStop:
     max_unrealized_pnl_pct: float = 0.0
 
     # Method-specific parameters
-    trail_pct: float = 0.02           # For fixed percentage
-    atr_multiplier: float = 2.0       # For ATR-based
-    acceleration: float = 0.02        # For parabolic
-    max_acceleration: float = 0.20    # For parabolic
+    trail_pct: float = 0.02  # For fixed percentage
+    atr_multiplier: float = 2.0  # For ATR-based
+    acceleration: float = 0.02  # For parabolic
+    max_acceleration: float = 0.20  # For parabolic
 
     def current_pnl_pct(self, current_price: float) -> float:
         """Calculate current unrealized P&L percentage."""
@@ -94,15 +97,18 @@ class PositionStop:
             "current_stop": round(self.current_stop, 2),
             "initial_stop": round(self.initial_stop, 2),
             "is_breakeven": self.is_breakeven,
-            "profit_locked_at": round(self.profit_locked_at, 2) if self.profit_locked_at else None,
+            "profit_locked_at": round(self.profit_locked_at, 2)
+            if self.profit_locked_at
+            else None,
             "max_gain_pct": round(self.max_unrealized_pnl_pct, 2),
-            "method": self.method.value
+            "method": self.method.value,
         }
 
 
 @dataclass
 class StopUpdate:
     """Result of a stop update check."""
+
     symbol: str
     action: StopAction
     old_stop: float
@@ -119,7 +125,7 @@ class StopUpdate:
             "new_stop": round(self.new_stop, 2),
             "reason": self.reason,
             "current_pnl_pct": round(self.current_pnl_pct, 2),
-            "stop_distance_pct": round(self.stop_distance_pct, 2)
+            "stop_distance_pct": round(self.stop_distance_pct, 2),
         }
 
 
@@ -143,7 +149,7 @@ class TrailingStopManager:
         profit_lock_threshold_pct: float = 5.0,
         profit_lock_amount_pct: float = 50.0,
         atr_multiplier: float = 2.0,
-        trail_pct: float = 2.0
+        trail_pct: float = 2.0,
     ):
         """
         Initialize trailing stop manager.
@@ -176,7 +182,7 @@ class TrailingStopManager:
         initial_stop: float,
         direction: str,
         atr: float,
-        method: Optional[StopMethod] = None
+        method: Optional[StopMethod] = None,
     ) -> PositionStop:
         """
         Register a new position for stop tracking.
@@ -207,7 +213,7 @@ class TrailingStopManager:
             atr=atr,
             method=method or self.default_method,
             atr_multiplier=self.atr_multiplier,
-            trail_pct=self.trail_pct
+            trail_pct=self.trail_pct,
         )
 
         self.positions[symbol] = position
@@ -222,7 +228,7 @@ class TrailingStopManager:
         current_high: Optional[float] = None,
         current_low: Optional[float] = None,
         new_atr: Optional[float] = None,
-        support_level: Optional[float] = None
+        support_level: Optional[float] = None,
     ) -> StopUpdate:
         """
         Update trailing stop for a position.
@@ -248,7 +254,7 @@ class TrailingStopManager:
                 new_stop=0,
                 reason="Position not found",
                 current_pnl_pct=0,
-                stop_distance_pct=0
+                stop_distance_pct=0,
             )
 
         position = self.positions[symbol]
@@ -291,7 +297,7 @@ class TrailingStopManager:
                 new_stop=position.current_stop,
                 reason=f"STOP TRIGGERED! Price ${current_price:.2f} hit stop ${position.current_stop:.2f}",
                 current_pnl_pct=current_pnl_pct,
-                stop_distance_pct=0
+                stop_distance_pct=0,
             )
 
         old_stop = position.current_stop
@@ -300,7 +306,10 @@ class TrailingStopManager:
         reason = "No change"
 
         # Check breakeven threshold
-        if not position.is_breakeven and current_pnl_pct >= self.breakeven_threshold_pct:
+        if (
+            not position.is_breakeven
+            and current_pnl_pct >= self.breakeven_threshold_pct
+        ):
             # Move to breakeven
             position.is_breakeven = True
             new_stop = position.entry_price
@@ -311,11 +320,16 @@ class TrailingStopManager:
                 reason = f"Moved to breakeven at {self.breakeven_threshold_pct}% gain"
 
         # Check profit lock threshold
-        if (position.profit_locked_at is None and
-            current_pnl_pct >= self.profit_lock_threshold_pct):
-
+        if (
+            position.profit_locked_at is None
+            and current_pnl_pct >= self.profit_lock_threshold_pct
+        ):
             # Lock in partial profit
-            profit = current_price - position.entry_price if position.direction == "LONG" else position.entry_price - current_price
+            profit = (
+                current_price - position.entry_price
+                if position.direction == "LONG"
+                else position.entry_price - current_price
+            )
             lock_amount = profit * (self.profit_lock_amount_pct / 100)
 
             if position.direction == "LONG":
@@ -335,7 +349,9 @@ class TrailingStopManager:
                 position, current_price, current_high, current_low, support_level
             )
 
-            if method_stop is not None and self._is_better_stop(position.direction, method_stop, old_stop):
+            if method_stop is not None and self._is_better_stop(
+                position.direction, method_stop, old_stop
+            ):
                 new_stop = method_stop
                 action = StopAction.TRAIL
                 reason = method_reason
@@ -357,7 +373,7 @@ class TrailingStopManager:
             new_stop=new_stop,
             reason=reason,
             current_pnl_pct=current_pnl_pct,
-            stop_distance_pct=stop_distance_pct
+            stop_distance_pct=stop_distance_pct,
         )
 
         # Save to history
@@ -385,7 +401,7 @@ class TrailingStopManager:
         current_price: float,
         current_high: float,
         current_low: float,
-        support_level: Optional[float] = None
+        support_level: Optional[float] = None,
     ) -> Tuple[Optional[float], str]:
         """Calculate trailing stop based on method."""
 
@@ -407,29 +423,31 @@ class TrailingStopManager:
             return self._support_trail(position, support_level)
 
         elif method == StopMethod.HYBRID:
-            return self._hybrid_trail(position, current_high, current_low, support_level)
+            return self._hybrid_trail(
+                position, current_high, current_low, support_level
+            )
 
         return None, "Unknown method"
 
     def _fixed_pct_trail(
-        self,
-        position: PositionStop,
-        current_high: float,
-        current_low: float
+        self, position: PositionStop, current_high: float, current_low: float
     ) -> Tuple[float, str]:
         """Fixed percentage trailing stop."""
         if position.direction == "LONG":
             new_stop = position.highest_price * (1 - position.trail_pct)
-            return new_stop, f"Fixed {position.trail_pct*100:.1f}% trail from high ${position.highest_price:.2f}"
+            return (
+                new_stop,
+                f"Fixed {position.trail_pct*100:.1f}% trail from high ${position.highest_price:.2f}",
+            )
         else:
             new_stop = position.lowest_price * (1 + position.trail_pct)
-            return new_stop, f"Fixed {position.trail_pct*100:.1f}% trail from low ${position.lowest_price:.2f}"
+            return (
+                new_stop,
+                f"Fixed {position.trail_pct*100:.1f}% trail from low ${position.lowest_price:.2f}",
+            )
 
     def _atr_trail(
-        self,
-        position: PositionStop,
-        current_high: float,
-        current_low: float
+        self, position: PositionStop, current_high: float, current_low: float
     ) -> Tuple[Optional[float], str]:
         """ATR-based trailing stop.
 
@@ -442,6 +460,7 @@ class TrailingStopManager:
         # HIGH-8 FIX: Validate ATR is positive to prevent immediate exits
         if position.atr is None or position.atr <= 0:
             import logging
+
             logging.getLogger(__name__).warning(
                 f"Invalid ATR ({position.atr}) for {position.symbol}, skipping ATR trail"
             )
@@ -451,10 +470,16 @@ class TrailingStopManager:
 
         if position.direction == "LONG":
             new_stop = position.highest_price - atr_distance
-            return new_stop, f"{position.atr_multiplier}x ATR trail from high ${position.highest_price:.2f}"
+            return (
+                new_stop,
+                f"{position.atr_multiplier}x ATR trail from high ${position.highest_price:.2f}",
+            )
         else:
             new_stop = position.lowest_price + atr_distance
-            return new_stop, f"{position.atr_multiplier}x ATR trail from low ${position.lowest_price:.2f}"
+            return (
+                new_stop,
+                f"{position.atr_multiplier}x ATR trail from low ${position.lowest_price:.2f}",
+            )
 
     def _chandelier_trail(self, position: PositionStop) -> Tuple[float, str]:
         """Chandelier Exit trailing stop."""
@@ -470,10 +495,7 @@ class TrailingStopManager:
             return new_stop, "Chandelier Exit (low + 3xATR)"
 
     def _parabolic_trail(
-        self,
-        position: PositionStop,
-        current_high: float,
-        current_low: float
+        self, position: PositionStop, current_high: float, current_low: float
     ) -> Tuple[float, str]:
         """Parabolic SAR-style trailing with acceleration."""
         # Increase acceleration on new extremes
@@ -488,8 +510,7 @@ class TrailingStopManager:
 
         if made_new_extreme:
             position.acceleration = min(
-                position.acceleration + 0.02,
-                position.max_acceleration
+                position.acceleration + 0.02, position.max_acceleration
             )
 
         # Calculate SAR-style stop
@@ -505,9 +526,7 @@ class TrailingStopManager:
             return new_stop, f"Parabolic trail (accel={position.acceleration:.2f})"
 
     def _support_trail(
-        self,
-        position: PositionStop,
-        support_level: Optional[float]
+        self, position: PositionStop, support_level: Optional[float]
     ) -> Tuple[Optional[float], str]:
         """Support/resistance-based trailing stop."""
         if support_level is None:
@@ -529,7 +548,7 @@ class TrailingStopManager:
         position: PositionStop,
         current_high: float,
         current_low: float,
-        support_level: Optional[float]
+        support_level: Optional[float],
     ) -> Tuple[Optional[float], str]:
         """Hybrid approach: use best of ATR and support-based."""
         # Get ATR stop
@@ -573,11 +592,12 @@ class TrailingStopManager:
     def get_all_stops(self) -> Dict[str, Dict]:
         """Get all current stop levels."""
         return {
-            symbol: position.to_dict()
-            for symbol, position in self.positions.items()
+            symbol: position.to_dict() for symbol, position in self.positions.items()
         }
 
-    def get_stop_recommendations(self, current_prices: Dict[str, float]) -> List[StopUpdate]:
+    def get_stop_recommendations(
+        self, current_prices: Dict[str, float]
+    ) -> List[StopUpdate]:
         """
         Get stop recommendations for all positions.
 
@@ -589,7 +609,7 @@ class TrailingStopManager:
         """
         recommendations = []
 
-        for symbol, position in self.positions.items():
+        for symbol, _position in self.positions.items():
             if symbol in current_prices:
                 update = self.update_stop(symbol, current_prices[symbol])
                 recommendations.append(update)
@@ -601,20 +621,24 @@ class TrailingStopManager:
         positions_summary = []
 
         for symbol, position in self.positions.items():
-            positions_summary.append({
-                "symbol": symbol,
-                "direction": position.direction,
-                "entry": position.entry_price,
-                "stop": position.current_stop,
-                "is_breakeven": position.is_breakeven,
-                "max_gain_pct": round(position.max_unrealized_pnl_pct, 2)
-            })
+            positions_summary.append(
+                {
+                    "symbol": symbol,
+                    "direction": position.direction,
+                    "entry": position.entry_price,
+                    "stop": position.current_stop,
+                    "is_breakeven": position.is_breakeven,
+                    "max_gain_pct": round(position.max_unrealized_pnl_pct, 2),
+                }
+            )
 
         return {
             "total_positions": len(self.positions),
             "positions": positions_summary,
             "at_breakeven": sum(1 for p in self.positions.values() if p.is_breakeven),
-            "profit_locked": sum(1 for p in self.positions.values() if p.profit_locked_at is not None)
+            "profit_locked": sum(
+                1 for p in self.positions.values() if p.profit_locked_at is not None
+            ),
         }
 
 
@@ -624,7 +648,7 @@ def calculate_optimal_initial_stop(
     atr: float,
     support_level: Optional[float] = None,
     resistance_level: Optional[float] = None,
-    max_risk_pct: float = 8.0
+    max_risk_pct: float = 8.0,
 ) -> Tuple[float, str]:
     """
     Calculate optimal initial stop loss.
@@ -643,10 +667,16 @@ def calculate_optimal_initial_stop(
     direction = direction.upper()
 
     # ATR-based stop (2x ATR)
-    atr_stop = entry_price - (2 * atr) if direction == "LONG" else entry_price + (2 * atr)
+    atr_stop = (
+        entry_price - (2 * atr) if direction == "LONG" else entry_price + (2 * atr)
+    )
 
     # Max risk stop
-    max_risk_stop = entry_price * (1 - max_risk_pct/100) if direction == "LONG" else entry_price * (1 + max_risk_pct/100)
+    max_risk_stop = (
+        entry_price * (1 - max_risk_pct / 100)
+        if direction == "LONG"
+        else entry_price * (1 + max_risk_pct / 100)
+    )
 
     if direction == "LONG":
         if support_level and support_level < entry_price:

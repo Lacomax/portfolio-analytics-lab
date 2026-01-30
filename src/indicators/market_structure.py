@@ -25,12 +25,14 @@ ArrayLike = Union[np.ndarray, pd.Series]
 
 class SwingType(Enum):
     """Type of swing point."""
+
     HIGH = "high"
     LOW = "low"
 
 
 class StructureType(Enum):
     """Market structure classification."""
+
     HH = "HH"  # Higher High
     HL = "HL"  # Higher Low
     LH = "LH"  # Lower High
@@ -39,14 +41,16 @@ class StructureType(Enum):
 
 class MarketBias(Enum):
     """Overall market structure bias."""
-    BULLISH = "BULLISH"      # 2+ HH or HL (uptrend confirmed)
-    BEARISH = "BEARISH"      # 2+ LH or LL (downtrend confirmed)
-    NEUTRAL = "NEUTRAL"      # Mixed or insufficient data
+
+    BULLISH = "BULLISH"  # 2+ HH or HL (uptrend confirmed)
+    BEARISH = "BEARISH"  # 2+ LH or LL (downtrend confirmed)
+    NEUTRAL = "NEUTRAL"  # Mixed or insufficient data
 
 
 @dataclass
 class SwingPoint:
     """A detected swing high or low."""
+
     index: int
     price: float
     swing_type: SwingType
@@ -56,12 +60,13 @@ class SwingPoint:
 @dataclass
 class MarketStructureResult:
     """Result from market structure analysis."""
+
     swing_points: List[SwingPoint]  # All detected swings
     recent_structure: List[StructureType]  # Last N structure classifications
-    bias: MarketBias               # Overall bias
-    bullish_count: int             # Count of bullish structures (HH + HL)
-    bearish_count: int             # Count of bearish structures (LH + LL)
-    structure_score: int           # -100 to +100 based on structure
+    bias: MarketBias  # Overall bias
+    bullish_count: int  # Count of bullish structures (HH + HL)
+    bearish_count: int  # Count of bearish structures (LH + LL)
+    structure_score: int  # -100 to +100 based on structure
     confirms_direction: Optional[str]  # 'long', 'short', or None
     last_swing_high: Optional[float]
     last_swing_low: Optional[float]
@@ -76,10 +81,7 @@ def _to_numpy(data: ArrayLike) -> np.ndarray:
 
 
 def detect_swing_points(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    lookback: int = 5
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, lookback: int = 5
 ) -> List[SwingPoint]:
     """
     Detect swing highs and swing lows.
@@ -97,7 +99,7 @@ def detect_swing_points(
         List of SwingPoint objects
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     n = len(h)
 
     swing_points = []
@@ -115,25 +117,21 @@ def detect_swing_points(
                 break
 
         if is_swing_high:
-            swing_points.append(SwingPoint(
-                index=i,
-                price=float(h[i]),
-                swing_type=SwingType.HIGH
-            ))
+            swing_points.append(
+                SwingPoint(index=i, price=float(h[i]), swing_type=SwingType.HIGH)
+            )
 
         # Check for swing low
         is_swing_low = True
         for j in range(i - lookback, i + lookback + 1):
-            if j != i and l[j] <= l[i]:
+            if j != i and lo[j] <= lo[i]:
                 is_swing_low = False
                 break
 
         if is_swing_low:
-            swing_points.append(SwingPoint(
-                index=i,
-                price=float(l[i]),
-                swing_type=SwingType.LOW
-            ))
+            swing_points.append(
+                SwingPoint(index=i, price=float(lo[i]), swing_type=SwingType.LOW)
+            )
 
     # Sort by index
     swing_points.sort(key=lambda x: x.index)
@@ -178,8 +176,7 @@ def classify_structure(swing_points: List[SwingPoint]) -> List[SwingPoint]:
 
 
 def get_market_bias(
-    swing_points: List[SwingPoint],
-    min_swings_for_trend: int = 2
+    swing_points: List[SwingPoint], min_swings_for_trend: int = 2
 ) -> Tuple[MarketBias, int, int]:
     """
     Determine overall market bias from structure.
@@ -194,8 +191,12 @@ def get_market_bias(
     # Get recent structures (last 6 swing points)
     recent = [p for p in swing_points[-6:] if p.structure_type is not None]
 
-    bullish = sum(1 for p in recent if p.structure_type in [StructureType.HH, StructureType.HL])
-    bearish = sum(1 for p in recent if p.structure_type in [StructureType.LH, StructureType.LL])
+    bullish = sum(
+        1 for p in recent if p.structure_type in [StructureType.HH, StructureType.HL]
+    )
+    bearish = sum(
+        1 for p in recent if p.structure_type in [StructureType.LH, StructureType.LL]
+    )
 
     if bullish >= min_swings_for_trend and bullish > bearish:
         return MarketBias.BULLISH, bullish, bearish
@@ -212,7 +213,7 @@ def calculate_market_structure(
     swing_lookback: int = 5,
     min_swings_for_trend: int = 2,
     adx_value: Optional[float] = None,
-    min_adx_for_structure: float = 20.0
+    min_adx_for_structure: float = 20.0,
 ) -> MarketStructureResult:
     """
     Full market structure analysis.
@@ -230,7 +231,7 @@ def calculate_market_structure(
         MarketStructureResult with full analysis
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
 
     # Check ADX if provided (choppy markets = unreliable structure)
@@ -245,11 +246,11 @@ def calculate_market_structure(
             confirms_direction=None,
             last_swing_high=None,
             last_swing_low=None,
-            message=f"ADX too low ({adx_value:.1f} < {min_adx_for_structure}) - structure unreliable"
+            message=f"ADX too low ({adx_value:.1f} < {min_adx_for_structure}) - structure unreliable",
         )
 
     # Detect swing points
-    swing_points = detect_swing_points(h, l, c, swing_lookback)
+    swing_points = detect_swing_points(h, lo, c, swing_lookback)
 
     if len(swing_points) < 2:
         return MarketStructureResult(
@@ -262,17 +263,21 @@ def calculate_market_structure(
             confirms_direction=None,
             last_swing_high=None,
             last_swing_low=None,
-            message="Insufficient swing points for structure analysis"
+            message="Insufficient swing points for structure analysis",
         )
 
     # Classify structure (HH/HL/LH/LL)
     swing_points = classify_structure(swing_points)
 
     # Get market bias
-    bias, bullish_count, bearish_count = get_market_bias(swing_points, min_swings_for_trend)
+    bias, bullish_count, bearish_count = get_market_bias(
+        swing_points, min_swings_for_trend
+    )
 
     # Get recent structure types
-    recent_structure = [p.structure_type for p in swing_points[-6:] if p.structure_type is not None]
+    recent_structure = [
+        p.structure_type for p in swing_points[-6:] if p.structure_type is not None
+    ]
 
     # Find last swing high and low
     last_swing_high = None
@@ -288,7 +293,10 @@ def calculate_market_structure(
     # Calculate structure score (-100 to +100)
     # Based on recent bullish vs bearish structures
     if bullish_count + bearish_count > 0:
-        structure_score = int(((bullish_count - bearish_count) / max(bullish_count + bearish_count, 1)) * 50)
+        structure_score = int(
+            ((bullish_count - bearish_count) / max(bullish_count + bearish_count, 1))
+            * 50
+        )
     else:
         structure_score = 0
 
@@ -306,12 +314,12 @@ def calculate_market_structure(
     # Determine direction confirmation
     confirms_direction = None
     if bias == MarketBias.BULLISH:
-        confirms_direction = 'long'
+        confirms_direction = "long"
     elif bias == MarketBias.BEARISH:
-        confirms_direction = 'short'
+        confirms_direction = "short"
 
     # Build message
-    structure_str = ' '.join([s.value if s else '?' for s in recent_structure[-4:]])
+    structure_str = " ".join([s.value if s else "?" for s in recent_structure[-4:]])
     message = f"Structure: {structure_str} | Bias: {bias.value}"
 
     return MarketStructureResult(
@@ -324,13 +332,12 @@ def calculate_market_structure(
         confirms_direction=confirms_direction,
         last_swing_high=last_swing_high,
         last_swing_low=last_swing_low,
-        message=message
+        message=message,
     )
 
 
 def structure_confirms_trade(
-    structure_result: MarketStructureResult,
-    trade_direction: str
+    structure_result: MarketStructureResult, trade_direction: str
 ) -> bool:
     """
     Check if market structure confirms a potential trade direction.
@@ -352,7 +359,7 @@ def get_structure_multiplier(
     structure_result: MarketStructureResult,
     trade_direction: str,
     confirm_boost: float = 1.2,
-    contradict_penalty: float = 0.7
+    contradict_penalty: float = 0.7,
 ) -> float:
     """
     Get position size multiplier based on structure alignment.

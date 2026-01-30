@@ -40,16 +40,19 @@ def make_config(**kwargs) -> TradingConfig:
 
 
 def make_snapshot(**kwargs) -> PortfolioSnapshot:
-    defaults = dict(name="CON", equity=10000.0, cash=8000.0, num_positions=2)
+    defaults = {"name": "CON", "equity": 10000.0, "cash": 8000.0, "num_positions": 2}
     defaults.update(kwargs)
     return PortfolioSnapshot(**defaults)
 
 
 def make_signal(**kwargs) -> dict:
-    defaults = dict(
-        symbol="SAP.DE", score=65, entry_quality="EXCELLENT",
-        risk_reward=2.0, efficiency_ratio=0.30,
-    )
+    defaults = {
+        "symbol": "SAP.DE",
+        "score": 65,
+        "entry_quality": "EXCELLENT",
+        "risk_reward": 2.0,
+        "efficiency_ratio": 0.30,
+    }
     defaults.update(kwargs)
     return defaults
 
@@ -57,6 +60,7 @@ def make_signal(**kwargs) -> dict:
 # =============================================================================
 # Individual Filter Functions
 # =============================================================================
+
 
 class TestCheckQuality:
     def test_excellent_passes_good(self):
@@ -212,7 +216,9 @@ class TestCheckRiskReward:
 
     def test_crypto_relaxed_threshold(self):
         """Crypto uses crypto_min_rr (lower threshold)."""
-        ok, _ = check_risk_reward({"risk_reward": 1.05}, 1.2, is_crypto_symbol=True, crypto_min_rr=1.1)
+        ok, _ = check_risk_reward(
+            {"risk_reward": 1.05}, 1.2, is_crypto_symbol=True, crypto_min_rr=1.1
+        )
         assert not ok  # 1.05 < 1.1
 
 
@@ -228,8 +234,10 @@ class TestCheckEfficiencyRatio:
 
     def test_crypto_relaxed_er(self):
         ok, _ = check_efficiency_ratio(
-            {"efficiency_ratio": 0.12}, 0.20,
-            is_crypto_symbol=True, crypto_min_er=0.10,
+            {"efficiency_ratio": 0.12},
+            0.20,
+            is_crypto_symbol=True,
+            crypto_min_er=0.10,
         )
         assert ok  # 0.12 >= 0.10 (crypto threshold)
 
@@ -343,6 +351,7 @@ class TestCheckVolume:
 # Portfolio-Specific Decision Functions
 # =============================================================================
 
+
 class TestCanEnterConservative:
     def test_good_signal_enters(self):
         signal = make_signal()
@@ -431,7 +440,7 @@ class TestCanEnterSmart:
         snap = make_snapshot()
         config = make_config()
         # Downtrending bars → momentum fails for long
-        df = pd.DataFrame({"close": [102.0, 101.0, 100.0], "volume": [1000]*3})
+        df = pd.DataFrame({"close": [102.0, 101.0, 100.0], "volume": [1000] * 3})
         result = can_enter_smart(signal, snap, config, df=df)
         # A2 is disabled by default (momentum_bars=0 in SmartConfig), so passes
         assert result.can_enter
@@ -442,11 +451,13 @@ class TestCanEnterSmart:
         snap = make_snapshot()
         config = make_config()
         # Low volume
-        volumes = [1000]*20 + [500]  # 0.5x average
-        df = pd.DataFrame({
-            "close": list(range(100, 121)),
-            "volume": volumes,
-        })
+        volumes = [1000] * 20 + [500]  # 0.5x average
+        df = pd.DataFrame(
+            {
+                "close": list(range(100, 121)),
+                "volume": volumes,
+            }
+        )
         result = can_enter_smart(signal, snap, config, df=df)
         assert not result.can_enter
         assert "volume" in result.reason.lower()
@@ -475,11 +486,13 @@ class TestCanEnterHybrid:
         signal = make_signal(symbol="BTC-USD", score=65)
         snap = make_snapshot()
         config = make_config(crypto=CryptoConfig(volume_multiplier=1.3))
-        volumes = [1000]*20 + [500]
-        df = pd.DataFrame({
-            "close": list(range(100, 121)),
-            "volume": volumes,
-        })
+        volumes = [1000] * 20 + [500]
+        df = pd.DataFrame(
+            {
+                "close": list(range(100, 121)),
+                "volume": volumes,
+            }
+        )
         result = can_enter_hybrid(signal, snap, config, df=df)
         assert not result.can_enter
         assert "volume" in result.reason.lower()
@@ -511,6 +524,7 @@ class TestCanEnterCarver:
 # =============================================================================
 # Property-based tests
 # =============================================================================
+
 
 class TestEntryFilterProperties:
     def test_all_portfolios_reject_neutral(self):

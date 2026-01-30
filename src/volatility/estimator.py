@@ -24,6 +24,7 @@ import pandas as pd
 
 class VolatilityType(Enum):
     """Types of volatility estimators."""
+
     CLOSE_TO_CLOSE = "close_to_close"
     PARKINSON = "parkinson"
     GARMAN_KLASS = "garman_klass"
@@ -36,6 +37,7 @@ class VolatilityType(Enum):
 @dataclass
 class VolatilityMetrics:
     """Container for volatility measurements."""
+
     symbol: str
     timestamp: datetime
     close_to_close: float = 0.0
@@ -52,8 +54,11 @@ class VolatilityMetrics:
     def average(self) -> float:
         """Average of all estimators."""
         values = [
-            self.close_to_close, self.parkinson, self.garman_klass,
-            self.rogers_satchell, self.yang_zhang
+            self.close_to_close,
+            self.parkinson,
+            self.garman_klass,
+            self.rogers_satchell,
+            self.yang_zhang,
         ]
         valid = [v for v in values if v > 0]
         return np.mean(valid) if valid else 0.0
@@ -62,8 +67,11 @@ class VolatilityMetrics:
     def median(self) -> float:
         """Median of all estimators."""
         values = [
-            self.close_to_close, self.parkinson, self.garman_klass,
-            self.rogers_satchell, self.yang_zhang
+            self.close_to_close,
+            self.parkinson,
+            self.garman_klass,
+            self.rogers_satchell,
+            self.yang_zhang,
         ]
         valid = [v for v in values if v > 0]
         return float(np.median(valid)) if valid else 0.0
@@ -72,8 +80,11 @@ class VolatilityMetrics:
     def range(self) -> Tuple[float, float]:
         """Min and max across estimators."""
         values = [
-            self.close_to_close, self.parkinson, self.garman_klass,
-            self.rogers_satchell, self.yang_zhang
+            self.close_to_close,
+            self.parkinson,
+            self.garman_klass,
+            self.rogers_satchell,
+            self.yang_zhang,
         ]
         valid = [v for v in values if v > 0]
         if not valid:
@@ -94,13 +105,14 @@ class VolatilityMetrics:
             "average": round(self.average, 4),
             "median": round(self.median, 4),
             "window": self.window,
-            "annualization_factor": self.annualization_factor
+            "annualization_factor": self.annualization_factor,
         }
 
 
 @dataclass
 class VolatilityCone:
     """Volatility cone for term structure analysis."""
+
     symbol: str
     windows: List[int]
     current: Dict[int, float] = field(default_factory=dict)
@@ -152,6 +164,7 @@ class VolatilityCone:
 @dataclass
 class VolatilityForecast:
     """Volatility forecast with confidence intervals."""
+
     symbol: str
     horizon: int  # Days ahead
     forecast: float
@@ -182,7 +195,7 @@ class VolatilityForecast:
             "method": self.method,
             "confidence_width": round(self.confidence_width, 4),
             "uncertainty_ratio": round(self.uncertainty_ratio, 4),
-            "timestamp": self.timestamp.isoformat()
+            "timestamp": self.timestamp.isoformat(),
         }
 
 
@@ -215,7 +228,7 @@ class VolatilityEstimator:
         ewma_lambda: float = 0.94,
         garch_omega: float = 0.000001,
         garch_alpha: float = 0.05,
-        garch_beta: float = 0.94
+        garch_beta: float = 0.94,
     ):
         """
         Initialize volatility estimator.
@@ -236,10 +249,7 @@ class VolatilityEstimator:
     # ==================== Core Estimators ====================
 
     def close_to_close(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        annualize: bool = True
+        self, data: pd.DataFrame, window: int = 20, annualize: bool = True
     ) -> float:
         """
         Standard historical volatility using close-to-close returns.
@@ -257,8 +267,8 @@ class VolatilityEstimator:
         if len(data) < window + 1:
             return 0.0
 
-        close = data['close'].values
-        returns = np.diff(np.log(close[-window-1:]))
+        close = data["close"].values
+        returns = np.diff(np.log(close[-window - 1 :]))
 
         vol = np.std(returns, ddof=1)
 
@@ -268,10 +278,7 @@ class VolatilityEstimator:
         return float(vol)
 
     def parkinson(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        annualize: bool = True
+        self, data: pd.DataFrame, window: int = 20, annualize: bool = True
     ) -> float:
         """
         Parkinson volatility using high-low range.
@@ -290,18 +297,18 @@ class VolatilityEstimator:
         if len(data) < window:
             return 0.0
 
-        high = data['high'].values[-window:]
-        low = data['low'].values[-window:]
+        high = data["high"].values[-window:]
+        low = data["low"].values[-window:]
 
         # Avoid log of zero
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_hl = np.log(high / low)
             log_hl = np.nan_to_num(log_hl, nan=0.0, posinf=0.0, neginf=0.0)
 
         # Parkinson constant: 1 / (4 * ln(2))
         k = 1.0 / (4.0 * np.log(2.0))
 
-        vol = np.sqrt(k * np.mean(log_hl ** 2))
+        vol = np.sqrt(k * np.mean(log_hl**2))
 
         if annualize:
             vol *= np.sqrt(self.annualization_factor)
@@ -309,10 +316,7 @@ class VolatilityEstimator:
         return float(vol)
 
     def garman_klass(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        annualize: bool = True
+        self, data: pd.DataFrame, window: int = 20, annualize: bool = True
     ) -> float:
         """
         Garman-Klass volatility using OHLC data.
@@ -331,21 +335,21 @@ class VolatilityEstimator:
         if len(data) < window:
             return 0.0
 
-        o = data['open'].values[-window:]
-        h = data['high'].values[-window:]
-        l = data['low'].values[-window:]
-        c = data['close'].values[-window:]
+        o = data["open"].values[-window:]
+        h = data["high"].values[-window:]
+        lo = data["low"].values[-window:]
+        c = data["close"].values[-window:]
 
-        with np.errstate(divide='ignore', invalid='ignore'):
-            log_hl = np.log(h / l)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            log_hl = np.log(h / lo)
             log_co = np.log(c / o)
 
             log_hl = np.nan_to_num(log_hl, nan=0.0, posinf=0.0, neginf=0.0)
             log_co = np.nan_to_num(log_co, nan=0.0, posinf=0.0, neginf=0.0)
 
         # GK formula
-        term1 = 0.5 * (log_hl ** 2)
-        term2 = (2.0 * np.log(2.0) - 1.0) * (log_co ** 2)
+        term1 = 0.5 * (log_hl**2)
+        term2 = (2.0 * np.log(2.0) - 1.0) * (log_co**2)
 
         variance = np.mean(term1 - term2)
         variance = max(0, variance)  # Ensure non-negative
@@ -358,10 +362,7 @@ class VolatilityEstimator:
         return float(vol)
 
     def rogers_satchell(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        annualize: bool = True
+        self, data: pd.DataFrame, window: int = 20, annualize: bool = True
     ) -> float:
         """
         Rogers-Satchell volatility.
@@ -379,16 +380,16 @@ class VolatilityEstimator:
         if len(data) < window:
             return 0.0
 
-        o = data['open'].values[-window:]
-        h = data['high'].values[-window:]
-        l = data['low'].values[-window:]
-        c = data['close'].values[-window:]
+        o = data["open"].values[-window:]
+        h = data["high"].values[-window:]
+        lo = data["low"].values[-window:]
+        c = data["close"].values[-window:]
 
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_ho = np.log(h / o)
             log_hc = np.log(h / c)
-            log_lo = np.log(l / o)
-            log_lc = np.log(l / c)
+            log_lo = np.log(lo / o)
+            log_lc = np.log(lo / c)
 
             # Replace invalid values
             log_ho = np.nan_to_num(log_ho, nan=0.0, posinf=0.0, neginf=0.0)
@@ -408,10 +409,7 @@ class VolatilityEstimator:
         return float(vol)
 
     def yang_zhang(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        annualize: bool = True
+        self, data: pd.DataFrame, window: int = 20, annualize: bool = True
     ) -> float:
         """
         Yang-Zhang volatility.
@@ -430,31 +428,30 @@ class VolatilityEstimator:
         if len(data) < window + 1:
             return 0.0
 
-        o = data['open'].values[-window-1:]
-        h = data['high'].values[-window-1:]
-        l = data['low'].values[-window-1:]
-        c = data['close'].values[-window-1:]
+        o = data["open"].values[-window - 1 :]
+        data["high"].values[-window - 1 :]
+        data["low"].values[-window - 1 :]
+        c = data["close"].values[-window - 1 :]
 
         # Overnight volatility (close to open)
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_oc = np.log(o[1:] / c[:-1])
             log_oc = np.nan_to_num(log_oc, nan=0.0, posinf=0.0, neginf=0.0)
 
         overnight_var = np.var(log_oc, ddof=1)
 
         # Open to close volatility
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_co = np.log(c[1:] / o[1:])
             log_co = np.nan_to_num(log_co, nan=0.0, posinf=0.0, neginf=0.0)
 
         open_close_var = np.var(log_co, ddof=1)
 
         # Rogers-Satchell component
-        rs_var = self.rogers_satchell(
-            data.iloc[-window:],
-            window=window,
-            annualize=False
-        ) ** 2
+        rs_var = (
+            self.rogers_satchell(data.iloc[-window:], window=window, annualize=False)
+            ** 2
+        )
 
         # Yang-Zhang weighting
         k = 0.34 / (1.34 + (window + 1) / (window - 1))
@@ -475,7 +472,7 @@ class VolatilityEstimator:
         self,
         data: pd.DataFrame,
         lambda_: Optional[float] = None,
-        annualize: bool = True
+        annualize: bool = True,
     ) -> float:
         """
         Exponentially Weighted Moving Average volatility.
@@ -495,16 +492,16 @@ class VolatilityEstimator:
             return 0.0
 
         lambda_ = lambda_ or self.ewma_lambda
-        close = data['close'].values
+        close = data["close"].values
 
         returns = np.diff(np.log(close))
 
         # Initialize with sample variance
-        variance = np.var(returns[:min(20, len(returns))], ddof=1)
+        variance = np.var(returns[: min(20, len(returns))], ddof=1)
 
         # EWMA update
         for ret in returns:
-            variance = lambda_ * variance + (1 - lambda_) * (ret ** 2)
+            variance = lambda_ * variance + (1 - lambda_) * (ret**2)
 
         vol = np.sqrt(variance)
 
@@ -513,11 +510,7 @@ class VolatilityEstimator:
 
         return float(vol)
 
-    def garch_estimate(
-        self,
-        data: pd.DataFrame,
-        annualize: bool = True
-    ) -> float:
+    def garch_estimate(self, data: pd.DataFrame, annualize: bool = True) -> float:
         """
         Simple GARCH(1,1)-like volatility estimate.
 
@@ -536,21 +529,21 @@ class VolatilityEstimator:
         if len(data) < 2:
             return 0.0
 
-        close = data['close'].values
+        close = data["close"].values
         returns = np.diff(np.log(close))
 
         # Long-run variance
-        long_run_var = self.garch_omega / (1 - self.garch_alpha - self.garch_beta)
+        self.garch_omega / (1 - self.garch_alpha - self.garch_beta)
 
         # Initialize variance
-        variance = np.var(returns[:min(20, len(returns))], ddof=1)
+        variance = np.var(returns[: min(20, len(returns))], ddof=1)
 
         # GARCH updates
         for ret in returns:
             variance = (
-                self.garch_omega +
-                self.garch_alpha * (ret ** 2) +
-                self.garch_beta * variance
+                self.garch_omega
+                + self.garch_alpha * (ret**2)
+                + self.garch_beta * variance
             )
 
         vol = np.sqrt(variance)
@@ -563,10 +556,7 @@ class VolatilityEstimator:
     # ==================== Aggregate Methods ====================
 
     def calculate_all(
-        self,
-        data: pd.DataFrame,
-        symbol: str,
-        window: int = 20
+        self, data: pd.DataFrame, symbol: str, window: int = 20
     ) -> VolatilityMetrics:
         """
         Calculate all volatility estimators.
@@ -590,14 +580,11 @@ class VolatilityEstimator:
             ewma=self.ewma(data),
             garch=self.garch_estimate(data),
             window=window,
-            annualization_factor=self.annualization_factor
+            annualization_factor=self.annualization_factor,
         )
 
     def calculate_by_type(
-        self,
-        data: pd.DataFrame,
-        vol_type: VolatilityType,
-        window: int = 20
+        self, data: pd.DataFrame, vol_type: VolatilityType, window: int = 20
     ) -> float:
         """
         Calculate specific volatility type.
@@ -617,7 +604,7 @@ class VolatilityEstimator:
             VolatilityType.ROGERS_SATCHELL: lambda: self.rogers_satchell(data, window),
             VolatilityType.YANG_ZHANG: lambda: self.yang_zhang(data, window),
             VolatilityType.EWMA: lambda: self.ewma(data),
-            VolatilityType.GARCH: lambda: self.garch_estimate(data)
+            VolatilityType.GARCH: lambda: self.garch_estimate(data),
         }
 
         return methods[vol_type]()
@@ -629,7 +616,7 @@ class VolatilityEstimator:
         data: pd.DataFrame,
         symbol: str,
         windows: Optional[List[int]] = None,
-        lookback: int = 252
+        lookback: int = 252,
     ) -> VolatilityCone:
         """
         Calculate volatility cone for term structure analysis.
@@ -668,10 +655,7 @@ class VolatilityEstimator:
         return cone
 
     def _rolling_volatility(
-        self,
-        data: pd.DataFrame,
-        window: int,
-        lookback: int
+        self, data: pd.DataFrame, window: int, lookback: int
     ) -> np.ndarray:
         """Calculate rolling volatility for cone."""
         if len(data) < window + lookback:
@@ -700,7 +684,7 @@ class VolatilityEstimator:
         symbol: str,
         horizon: int = 5,
         method: str = "ewma",
-        confidence: float = 0.95
+        confidence: float = 0.95,
     ) -> VolatilityForecast:
         """
         Forecast volatility with confidence intervals.
@@ -722,14 +706,11 @@ class VolatilityEstimator:
         else:  # GARCH
             current_vol = self.garch_estimate(data, annualize=False)
             # GARCH mean reversion
-            long_run_var = self.garch_omega / (
-                1 - self.garch_alpha - self.garch_beta
-            )
+            long_run_var = self.garch_omega / (1 - self.garch_alpha - self.garch_beta)
             long_run_vol = np.sqrt(long_run_var)
             persistence = self.garch_alpha + self.garch_beta
-            forecast_vol = (
-                long_run_vol + (current_vol - long_run_vol) *
-                (persistence ** horizon)
+            forecast_vol = long_run_vol + (current_vol - long_run_vol) * (
+                persistence**horizon
             )
 
         # Annualize
@@ -746,16 +727,13 @@ class VolatilityEstimator:
             forecast=forecast_vol_ann,
             lower_bound=max(0, forecast_vol_ann - z * std_error),
             upper_bound=forecast_vol_ann + z * std_error,
-            method=method
+            method=method,
         )
 
     # ==================== Analysis Tools ====================
 
     def volatility_ratio(
-        self,
-        data: pd.DataFrame,
-        short_window: int = 5,
-        long_window: int = 20
+        self, data: pd.DataFrame, short_window: int = 5, long_window: int = 20
     ) -> float:
         """
         Calculate volatility ratio (short/long).
@@ -780,10 +758,7 @@ class VolatilityEstimator:
         return short_vol / long_vol
 
     def realized_vs_implied(
-        self,
-        data: pd.DataFrame,
-        implied_vol: float,
-        window: int = 20
+        self, data: pd.DataFrame, implied_vol: float, window: int = 20
     ) -> Dict:
         """
         Compare realized vs implied volatility.
@@ -808,14 +783,10 @@ class VolatilityEstimator:
             "premium_pct": round(premium_pct, 2),
             "is_expensive": premium > 0,
             "is_cheap": premium < 0,
-            "window": window
+            "window": window,
         }
 
-    def intraday_volatility(
-        self,
-        data: pd.DataFrame,
-        window: int = 20
-    ) -> float:
+    def intraday_volatility(self, data: pd.DataFrame, window: int = 20) -> float:
         """
         Calculate pure intraday volatility (open to close).
 
@@ -831,10 +802,10 @@ class VolatilityEstimator:
         if len(data) < window:
             return 0.0
 
-        o = data['open'].values[-window:]
-        c = data['close'].values[-window:]
+        o = data["open"].values[-window:]
+        c = data["close"].values[-window:]
 
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_co = np.log(c / o)
             log_co = np.nan_to_num(log_co, nan=0.0, posinf=0.0, neginf=0.0)
 
@@ -843,11 +814,7 @@ class VolatilityEstimator:
 
         return float(vol)
 
-    def overnight_volatility(
-        self,
-        data: pd.DataFrame,
-        window: int = 20
-    ) -> float:
+    def overnight_volatility(self, data: pd.DataFrame, window: int = 20) -> float:
         """
         Calculate overnight volatility (close to next open).
 
@@ -863,10 +830,10 @@ class VolatilityEstimator:
         if len(data) < window + 1:
             return 0.0
 
-        c = data['close'].values[-window-1:-1]
-        o = data['open'].values[-window:]
+        c = data["close"].values[-window - 1 : -1]
+        o = data["open"].values[-window:]
 
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             log_oc = np.log(o / c)
             log_oc = np.nan_to_num(log_oc, nan=0.0, posinf=0.0, neginf=0.0)
 
@@ -876,10 +843,7 @@ class VolatilityEstimator:
         return float(vol)
 
     def volatility_of_volatility(
-        self,
-        data: pd.DataFrame,
-        window: int = 20,
-        vol_window: int = 60
+        self, data: pd.DataFrame, window: int = 20, vol_window: int = 60
     ) -> float:
         """
         Calculate volatility of volatility (vol of vol).
@@ -912,11 +876,7 @@ class VolatilityEstimator:
 
         return float(np.std(vols, ddof=1) * np.sqrt(self.annualization_factor))
 
-    def volatility_clustering(
-        self,
-        data: pd.DataFrame,
-        threshold: float = 1.5
-    ) -> Dict:
+    def volatility_clustering(self, data: pd.DataFrame, threshold: float = 1.5) -> Dict:
         """
         Analyze volatility clustering (ARCH effects).
 
@@ -932,7 +892,7 @@ class VolatilityEstimator:
         if len(data) < 20:
             return {"clustering_score": 0.0, "avg_cluster_length": 0.0}
 
-        close = data['close'].values
+        close = data["close"].values
         returns = np.diff(np.log(close))
         abs_returns = np.abs(returns)
 
@@ -967,7 +927,7 @@ class VolatilityEstimator:
             "max_cluster_length": max(clusters) if clusters else 0,
             "num_clusters": len(clusters),
             "high_vol_days": int(np.sum(high_vol)),
-            "total_days": len(high_vol)
+            "total_days": len(high_vol),
         }
 
     # ==================== Multi-Symbol Analysis ====================
@@ -976,7 +936,7 @@ class VolatilityEstimator:
         self,
         data_dict: Dict[str, pd.DataFrame],
         vol_type: VolatilityType = VolatilityType.YANG_ZHANG,
-        window: int = 20
+        window: int = 20,
     ) -> List[Tuple[str, float]]:
         """
         Rank symbols by volatility.
@@ -998,10 +958,7 @@ class VolatilityEstimator:
         return sorted(volatilities, key=lambda x: x[1], reverse=True)
 
     def volatility_surface(
-        self,
-        data: pd.DataFrame,
-        symbol: str,
-        windows: Optional[List[int]] = None
+        self, data: pd.DataFrame, symbol: str, windows: Optional[List[int]] = None
     ) -> pd.DataFrame:
         """
         Calculate volatility across multiple windows.
@@ -1024,13 +981,15 @@ class VolatilityEstimator:
             if len(data) < window:
                 continue
 
-            records.append({
-                "symbol": symbol,
-                "window": window,
-                "close_to_close": self.close_to_close(data, window),
-                "parkinson": self.parkinson(data, window),
-                "garman_klass": self.garman_klass(data, window),
-                "yang_zhang": self.yang_zhang(data, window)
-            })
+            records.append(
+                {
+                    "symbol": symbol,
+                    "window": window,
+                    "close_to_close": self.close_to_close(data, window),
+                    "parkinson": self.parkinson(data, window),
+                    "garman_klass": self.garman_klass(data, window),
+                    "yang_zhang": self.yang_zhang(data, window),
+                }
+            )
 
         return pd.DataFrame(records)

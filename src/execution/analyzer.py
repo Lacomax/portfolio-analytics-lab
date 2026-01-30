@@ -21,6 +21,7 @@ import numpy as np
 
 class OrderType(Enum):
     """Order type"""
+
     MARKET = "market"
     LIMIT = "limit"
     STOP = "stop"
@@ -29,12 +30,14 @@ class OrderType(Enum):
 
 class OrderSide(Enum):
     """Order side"""
+
     BUY = "buy"
     SELL = "sell"
 
 
 class FillStatus(Enum):
     """Fill status"""
+
     FILLED = "filled"
     PARTIAL = "partial"
     REJECTED = "rejected"
@@ -44,6 +47,7 @@ class FillStatus(Enum):
 @dataclass
 class ExecutionRecord:
     """Records a single trade execution"""
+
     execution_id: str
     symbol: str
     side: OrderSide
@@ -127,13 +131,14 @@ class ExecutionRecord:
             "total_cost": round(self.total_cost, 4),
             "fill_status": self.fill_status.value,
             "timestamp": self.timestamp.isoformat(),
-            "latency_ms": self.latency_ms
+            "latency_ms": self.latency_ms,
         }
 
 
 @dataclass
 class ExecutionStats:
     """Aggregated execution statistics"""
+
     total_executions: int = 0
     total_volume: int = 0
     total_value: float = 0.0
@@ -173,17 +178,22 @@ class ExecutionStats:
             "min_slippage": round(self.min_slippage, 4),
             "slippage_std": round(self.slippage_std, 4),
             "avg_fill_rate": round(self.avg_fill_rate, 4),
-            "complete_fills_pct": round(self.complete_fills / max(1, self.total_executions) * 100, 1),
+            "complete_fills_pct": round(
+                self.complete_fills / max(1, self.total_executions) * 100, 1
+            ),
             "total_commission": round(self.total_commission, 2),
             "total_cost": round(self.total_cost, 2),
             "avg_cost_per_share": round(self.avg_cost_per_share, 4),
-            "avg_latency_ms": round(self.avg_latency_ms, 1) if self.avg_latency_ms else None
+            "avg_latency_ms": round(self.avg_latency_ms, 1)
+            if self.avg_latency_ms
+            else None,
         }
 
 
 @dataclass
 class SlippageReport:
     """Detailed slippage analysis"""
+
     symbol: str
     period_start: datetime
     period_end: datetime
@@ -199,7 +209,7 @@ class SlippageReport:
 
     # By time of day
     morning_slippage: float = 0.0  # 9:30-11:00
-    midday_slippage: float = 0.0   # 11:00-14:00
+    midday_slippage: float = 0.0  # 11:00-14:00
     afternoon_slippage: float = 0.0  # 14:00-16:00
 
     # By volume
@@ -214,22 +224,22 @@ class SlippageReport:
             "total_executions": self.total_executions,
             "by_side": {
                 "buy_slippage_bps": round(self.buy_slippage_avg * 100, 2),
-                "sell_slippage_bps": round(self.sell_slippage_avg * 100, 2)
+                "sell_slippage_bps": round(self.sell_slippage_avg * 100, 2),
             },
             "by_order_type": {
                 "market_order_bps": round(self.market_order_slippage * 100, 2),
-                "limit_order_bps": round(self.limit_order_slippage * 100, 2)
+                "limit_order_bps": round(self.limit_order_slippage * 100, 2),
             },
             "by_time_of_day": {
                 "morning_bps": round(self.morning_slippage * 100, 2),
                 "midday_bps": round(self.midday_slippage * 100, 2),
-                "afternoon_bps": round(self.afternoon_slippage * 100, 2)
+                "afternoon_bps": round(self.afternoon_slippage * 100, 2),
             },
             "by_order_size": {
                 "small_bps": round(self.small_order_slippage * 100, 2),
                 "medium_bps": round(self.medium_order_slippage * 100, 2),
-                "large_bps": round(self.large_order_slippage * 100, 2)
-            }
+                "large_bps": round(self.large_order_slippage * 100, 2),
+            },
         }
 
 
@@ -261,7 +271,7 @@ class ExecutionAnalyzer:
         timestamp: datetime,
         commission: float = 0.0,
         order_time: Optional[datetime] = None,
-        fill_status: str = "filled"
+        fill_status: str = "filled",
     ) -> ExecutionRecord:
         """
         Add an execution record.
@@ -295,7 +305,7 @@ class ExecutionAnalyzer:
             timestamp=timestamp,
             commission=commission,
             order_time=order_time,
-            fill_status=FillStatus(fill_status)
+            fill_status=FillStatus(fill_status),
         )
 
         self.executions.append(record)
@@ -306,7 +316,7 @@ class ExecutionAnalyzer:
         symbol: Optional[str] = None,
         side: Optional[str] = None,
         start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None
+        end_date: Optional[datetime] = None,
     ) -> List[ExecutionRecord]:
         """Filter executions by criteria"""
         results = self.executions
@@ -327,8 +337,7 @@ class ExecutionAnalyzer:
         return results
 
     def calculate_stats(
-        self,
-        executions: Optional[List[ExecutionRecord]] = None
+        self, executions: Optional[List[ExecutionRecord]] = None
     ) -> ExecutionStats:
         """
         Calculate execution statistics.
@@ -362,7 +371,9 @@ class ExecutionAnalyzer:
         fill_rates = [e.fill_rate for e in execs]
         stats.avg_fill_rate = np.mean(fill_rates)
         stats.complete_fills = sum(1 for e in execs if e.is_complete_fill)
-        stats.partial_fills = sum(1 for e in execs if e.fill_status == FillStatus.PARTIAL)
+        stats.partial_fills = sum(
+            1 for e in execs if e.fill_status == FillStatus.PARTIAL
+        )
         stats.rejected = sum(1 for e in execs if e.fill_status == FillStatus.REJECTED)
 
         # Cost metrics
@@ -379,9 +390,7 @@ class ExecutionAnalyzer:
         return stats
 
     def slippage_report(
-        self,
-        symbol: str,
-        executions: Optional[List[ExecutionRecord]] = None
+        self, symbol: str, executions: Optional[List[ExecutionRecord]] = None
     ) -> SlippageReport:
         """
         Generate detailed slippage report for a symbol.
@@ -400,14 +409,14 @@ class ExecutionAnalyzer:
                 symbol=symbol,
                 period_start=datetime.now(),
                 period_end=datetime.now(),
-                total_executions=0
+                total_executions=0,
             )
 
         report = SlippageReport(
             symbol=symbol,
             period_start=min(e.timestamp for e in execs),
             period_end=max(e.timestamp for e in execs),
-            total_executions=len(execs)
+            total_executions=len(execs),
         )
 
         # By side
@@ -424,14 +433,20 @@ class ExecutionAnalyzer:
         limit_orders = [e for e in execs if e.order_type == OrderType.LIMIT]
 
         if market_orders:
-            report.market_order_slippage = np.mean([e.slippage_pct for e in market_orders])
+            report.market_order_slippage = np.mean(
+                [e.slippage_pct for e in market_orders]
+            )
         if limit_orders:
-            report.limit_order_slippage = np.mean([e.slippage_pct for e in limit_orders])
+            report.limit_order_slippage = np.mean(
+                [e.slippage_pct for e in limit_orders]
+            )
 
         # By time of day
         morning = [e for e in execs if time(9, 30) <= e.timestamp.time() < time(11, 0)]
         midday = [e for e in execs if time(11, 0) <= e.timestamp.time() < time(14, 0)]
-        afternoon = [e for e in execs if time(14, 0) <= e.timestamp.time() < time(16, 0)]
+        afternoon = [
+            e for e in execs if time(14, 0) <= e.timestamp.time() < time(16, 0)
+        ]
 
         if morning:
             report.morning_slippage = np.mean([e.slippage_pct for e in morning])
@@ -455,9 +470,7 @@ class ExecutionAnalyzer:
         return report
 
     def vwap_analysis(
-        self,
-        executions: List[ExecutionRecord],
-        vwap_price: float
+        self, executions: List[ExecutionRecord], vwap_price: float
     ) -> Dict:
         """
         Analyze execution vs VWAP.
@@ -483,9 +496,12 @@ class ExecutionAnalyzer:
         vwap_deviation_pct = (vwap_deviation / vwap_price) * 100
 
         # Count beats/misses
-        beats = sum(1 for e in executions if
-                   (e.side == OrderSide.BUY and e.filled_price < vwap_price) or
-                   (e.side == OrderSide.SELL and e.filled_price > vwap_price))
+        beats = sum(
+            1
+            for e in executions
+            if (e.side == OrderSide.BUY and e.filled_price < vwap_price)
+            or (e.side == OrderSide.SELL and e.filled_price > vwap_price)
+        )
 
         return {
             "vwap_price": round(vwap_price, 4),
@@ -495,13 +511,11 @@ class ExecutionAnalyzer:
             "vwap_deviation_bps": round(vwap_deviation_pct * 100, 2),
             "beats_vwap": beats,
             "total_executions": len(executions),
-            "beat_rate": round(beats / len(executions) * 100, 1)
+            "beat_rate": round(beats / len(executions) * 100, 1),
         }
 
     def market_impact_estimate(
-        self,
-        executions: List[ExecutionRecord],
-        avg_daily_volume: int
+        self, executions: List[ExecutionRecord], avg_daily_volume: int
     ) -> Dict:
         """
         Estimate market impact of executions.
@@ -530,7 +544,7 @@ class ExecutionAnalyzer:
             "avg_daily_volume": avg_daily_volume,
             "pct_of_adv": round(pct_of_adv, 4),
             "estimated_impact_bps": round(estimated_impact_pct * 100, 2),
-            "participation_rate_category": self._categorize_participation(pct_of_adv)
+            "participation_rate_category": self._categorize_participation(pct_of_adv),
         }
 
     def _categorize_participation(self, pct_of_adv: float) -> str:
@@ -545,10 +559,7 @@ class ExecutionAnalyzer:
             return "high"
         return "very_high"
 
-    def best_execution_times(
-        self,
-        symbol: Optional[str] = None
-    ) -> Dict:
+    def best_execution_times(self, symbol: Optional[str] = None) -> Dict:
         """
         Analyze best times for execution.
 
@@ -573,8 +584,7 @@ class ExecutionAnalyzer:
 
         # Calculate average slippage per hour
         hourly_slippage = {
-            hour: np.mean(slippages)
-            for hour, slippages in by_hour.items()
+            hour: np.mean(slippages) for hour, slippages in by_hour.items()
         }
 
         if not hourly_slippage:
@@ -590,7 +600,7 @@ class ExecutionAnalyzer:
             "worst_hour_slippage_bps": round(hourly_slippage[worst_hour] * 100, 2),
             "hourly_slippage_bps": {
                 h: round(s * 100, 2) for h, s in sorted(hourly_slippage.items())
-            }
+            },
         }
 
     def fill_quality_analysis(self) -> Dict:
@@ -613,11 +623,14 @@ class ExecutionAnalyzer:
                 "count": len(type_execs),
                 "avg_fill_rate": round(np.mean([e.fill_rate for e in type_execs]), 4),
                 "complete_fill_pct": round(
-                    sum(1 for e in type_execs if e.is_complete_fill) / len(type_execs) * 100, 1
+                    sum(1 for e in type_execs if e.is_complete_fill)
+                    / len(type_execs)
+                    * 100,
+                    1,
                 ),
                 "avg_slippage_bps": round(
                     np.mean([e.slippage_bps for e in type_execs]), 2
-                )
+                ),
             }
 
         return {
@@ -626,7 +639,7 @@ class ExecutionAnalyzer:
             "overall_complete_fill_pct": round(
                 sum(1 for e in execs if e.is_complete_fill) / len(execs) * 100, 1
             ),
-            "by_order_type": type_stats
+            "by_order_type": type_stats,
         }
 
     def summary(self) -> Dict:
@@ -634,7 +647,7 @@ class ExecutionAnalyzer:
         stats = self.calculate_stats()
 
         # Symbols traded
-        symbols = set(e.symbol for e in self.executions)
+        symbols = {e.symbol for e in self.executions}
 
         return {
             "total_executions": stats.total_executions,
@@ -644,7 +657,9 @@ class ExecutionAnalyzer:
             "avg_slippage_bps": round(stats.avg_slippage_bps, 2),
             "total_cost": round(stats.total_cost, 2),
             "avg_fill_rate": round(stats.avg_fill_rate * 100, 1),
-            "complete_fills_pct": round(stats.complete_fills / max(1, stats.total_executions) * 100, 1)
+            "complete_fills_pct": round(
+                stats.complete_fills / max(1, stats.total_executions) * 100, 1
+            ),
         }
 
     def clear(self):

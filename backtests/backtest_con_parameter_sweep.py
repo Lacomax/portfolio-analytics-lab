@@ -184,9 +184,7 @@ class ConservativeParameterSweep:
 
         # Track correlations (simplified - just position count limit)
         def can_enter_position(symbol: str, is_crypto: bool) -> bool:
-            if len(positions) >= MAX_POSITIONS:
-                return False
-            return True
+            return not len(positions) >= MAX_POSITIONS
 
         def check_entry(signal, symbol: str, regime: str) -> Tuple[bool, str, float]:
             """CONSERVATIVE entry logic with parameter variations"""

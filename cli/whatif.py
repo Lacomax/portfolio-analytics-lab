@@ -28,6 +28,7 @@ from typing import Dict, List
 @dataclass
 class ScenarioResult:
     """Result of running a what-if scenario."""
+
     name: str
     description: str
     signals_used: int
@@ -45,63 +46,63 @@ class WhatIfSimulator:
 
     # Pre-defined scenarios
     SCENARIOS = {
-        'high-score': {
-            'name': 'High Score Only',
-            'description': 'Only trade signals with score >= 60',
-            'min_score': 60,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': None
+        "high-score": {
+            "name": "High Score Only",
+            "description": "Only trade signals with score >= 60",
+            "min_score": 60,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": None,
         },
-        'crypto-only': {
-            'name': 'Crypto Focus',
-            'description': 'Only trade cryptocurrency signals',
-            'min_score': 45,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': ['BTC-USD', 'ETH-USD', 'SOL-USD', 'DOGE-USD', 'XRP-USD']
+        "crypto-only": {
+            "name": "Crypto Focus",
+            "description": "Only trade cryptocurrency signals",
+            "min_score": 45,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": ["BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD", "XRP-USD"],
         },
-        'leveraged-etf': {
-            'name': 'Leveraged ETFs',
-            'description': 'Only trade leveraged ETFs',
-            'min_score': 50,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': ['TQQQ', 'SQQQ', 'SOXL', 'SOXS', 'UPRO', 'SPXS']
+        "leveraged-etf": {
+            "name": "Leveraged ETFs",
+            "description": "Only trade leveraged ETFs",
+            "min_score": 50,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": ["TQQQ", "SQQQ", "SOXL", "SOXS", "UPRO", "SPXS"],
         },
-        'excellent-only': {
-            'name': 'Excellent Quality',
-            'description': 'Only trade EXCELLENT quality signals',
-            'min_score': 40,
-            'quality': ['EXCELLENT'],
-            'asset_classes': None
+        "excellent-only": {
+            "name": "Excellent Quality",
+            "description": "Only trade EXCELLENT quality signals",
+            "min_score": 40,
+            "quality": ["EXCELLENT"],
+            "asset_classes": None,
         },
-        'conservative': {
-            'name': 'Conservative',
-            'description': 'High score + Excellent quality',
-            'min_score': 65,
-            'quality': ['EXCELLENT'],
-            'asset_classes': None
+        "conservative": {
+            "name": "Conservative",
+            "description": "High score + Excellent quality",
+            "min_score": 65,
+            "quality": ["EXCELLENT"],
+            "asset_classes": None,
         },
-        'hybrid': {
-            'name': 'Hybrid',
-            'description': 'Balanced threshold (CARVER stocks + SMART crypto)',
-            'min_score': 40,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': None
+        "hybrid": {
+            "name": "Hybrid",
+            "description": "Balanced threshold (CARVER stocks + SMART crypto)",
+            "min_score": 40,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": None,
         },
-        'tech-stocks': {
-            'name': 'Tech Stocks',
-            'description': 'Only trade tech stocks',
-            'min_score': 45,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NVDA', 'TSLA']
+        "tech-stocks": {
+            "name": "Tech Stocks",
+            "description": "Only trade tech stocks",
+            "min_score": 45,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA", "TSLA"],
         },
-        'morning-only': {
-            'name': 'Morning Trading',
-            'description': 'Only trade 9:30-11:00 AM',
-            'min_score': 45,
-            'quality': ['EXCELLENT', 'GOOD'],
-            'asset_classes': None,
-            'hours': (9, 11)
-        }
+        "morning-only": {
+            "name": "Morning Trading",
+            "description": "Only trade 9:30-11:00 AM",
+            "min_score": 45,
+            "quality": ["EXCELLENT", "GOOD"],
+            "asset_classes": None,
+            "hours": (9, 11),
+        },
     }
 
     def __init__(self, signals_db_path: str = None, paper_db_path: str = None):
@@ -123,11 +124,14 @@ class WhatIfSimulator:
                 conn.row_factory = sqlite3.Row
                 cutoff = (datetime.now() - timedelta(days=days)).isoformat()
 
-                rows = conn.execute("""
+                rows = conn.execute(
+                    """
                     SELECT * FROM signals
                     WHERE timestamp > ?
                     ORDER BY timestamp DESC
-                """, (cutoff,)).fetchall()
+                """,
+                    (cutoff,),
+                ).fetchall()
 
                 return [dict(row) for row in rows]
         except Exception:
@@ -151,54 +155,51 @@ class WhatIfSimulator:
 
     def estimate_win_probability(self, signal: Dict) -> float:
         """Estimate win probability based on signal quality."""
-        score = abs(signal.get('score', 0))
-        quality = signal.get('entry_quality', 'FAIR')
+        score = abs(signal.get("score", 0))
+        quality = signal.get("entry_quality", "FAIR")
 
         # Base probability from score
         base_prob = 0.45 + (score - 40) / 200
 
         # Quality adjustment
         quality_adj = {
-            'EXCELLENT': 0.10,
-            'GOOD': 0.05,
-            'FAIR': 0.00,
-            'POOR': -0.10
+            "EXCELLENT": 0.10,
+            "GOOD": 0.05,
+            "FAIR": 0.00,
+            "POOR": -0.10,
         }.get(quality, 0)
 
         prob = base_prob + quality_adj
         return max(0.35, min(0.80, prob))
 
     def run_scenario(
-        self,
-        signals: List[Dict],
-        scenario: Dict,
-        actual_pnl: float = 0
+        self, signals: List[Dict], scenario: Dict, actual_pnl: float = 0
     ) -> ScenarioResult:
         """Run a what-if scenario."""
-        min_score = scenario.get('min_score', 45)
-        quality_filter = scenario.get('quality', ['EXCELLENT', 'GOOD'])
-        asset_filter = scenario.get('asset_classes')
-        hours_filter = scenario.get('hours')
+        min_score = scenario.get("min_score", 45)
+        quality_filter = scenario.get("quality", ["EXCELLENT", "GOOD"])
+        asset_filter = scenario.get("asset_classes")
+        hours_filter = scenario.get("hours")
 
         filtered = []
         for signal in signals:
             # Score filter
-            if abs(signal.get('score', 0)) < min_score:
+            if abs(signal.get("score", 0)) < min_score:
                 continue
 
             # Quality filter
-            if signal.get('entry_quality') not in quality_filter:
+            if signal.get("entry_quality") not in quality_filter:
                 continue
 
             # Asset class filter
-            if asset_filter and signal.get('symbol') not in asset_filter:
+            if asset_filter and signal.get("symbol") not in asset_filter:
                 continue
 
             # Time filter
             if hours_filter:
-                timestamp = signal.get('timestamp', '')
+                timestamp = signal.get("timestamp", "")
                 try:
-                    hour = datetime.fromisoformat(timestamp.replace('Z', '')).hour
+                    hour = datetime.fromisoformat(timestamp.replace("Z", "")).hour
                     if not (hours_filter[0] <= hour < hours_filter[1]):
                         continue
                 except (ValueError, TypeError):
@@ -213,7 +214,7 @@ class WhatIfSimulator:
 
         for signal in filtered:
             win_prob = self.estimate_win_probability(signal)
-            rr = signal.get('risk_reward', 1.5)
+            rr = signal.get("risk_reward", 1.5)
 
             if win_prob > 0.5:
                 wins += 1
@@ -226,7 +227,9 @@ class WhatIfSimulator:
         win_rate = (wins / total * 100) if total > 0 else 0
 
         # Compare to actual
-        vs_actual = ((estimated_pnl - actual_pnl) / abs(actual_pnl) * 100) if actual_pnl else 0
+        vs_actual = (
+            ((estimated_pnl - actual_pnl) / abs(actual_pnl) * 100) if actual_pnl else 0
+        )
 
         # Generate recommendation
         if win_rate >= 65 and estimated_pnl > actual_pnl:
@@ -239,8 +242,8 @@ class WhatIfSimulator:
             recommendation = "STICK WITH CURRENT"
 
         return ScenarioResult(
-            name=scenario.get('name', 'Custom'),
-            description=scenario.get('description', ''),
+            name=scenario.get("name", "Custom"),
+            description=scenario.get("description", ""),
             signals_used=total,
             estimated_trades=total,
             estimated_wins=wins,
@@ -248,7 +251,7 @@ class WhatIfSimulator:
             win_rate=win_rate,
             estimated_pnl=estimated_pnl,
             vs_actual=vs_actual,
-            recommendation=recommendation
+            recommendation=recommendation,
         )
 
     def run_all_scenarios(self, days: int = 60) -> List[ScenarioResult]:
@@ -256,10 +259,10 @@ class WhatIfSimulator:
         signals = self.get_all_signals(days)
         trades = self.get_actual_trades()
 
-        actual_pnl = sum(t.get('pnl', 0) or 0 for t in trades)
+        actual_pnl = sum(t.get("pnl", 0) or 0 for t in trades)
 
         results = []
-        for scenario_id, scenario in self.SCENARIOS.items():
+        for _scenario_id, scenario in self.SCENARIOS.items():
             result = self.run_scenario(signals, scenario, actual_pnl)
             results.append(result)
 
@@ -275,13 +278,17 @@ class WhatIfSimulator:
 
         print(f"\nActual P&L: ${actual_pnl:+,.2f}\n")
 
-        print(f"{'Scenario':<20} {'Trades':>7} {'WR%':>6} {'Est P&L':>12} {'vs Actual':>10} {'Rec':<18}")
+        print(
+            f"{'Scenario':<20} {'Trades':>7} {'WR%':>6} {'Est P&L':>12} {'vs Actual':>10} {'Rec':<18}"
+        )
         print("-" * 80)
 
         for r in results:
             vs_str = f"{r.vs_actual:+.0f}%" if actual_pnl else "N/A"
-            print(f"{r.name:<20} {r.estimated_trades:>7} {r.win_rate:>5.1f}% "
-                  f"${r.estimated_pnl:>+10,.0f} {vs_str:>10} {r.recommendation:<18}")
+            print(
+                f"{r.name:<20} {r.estimated_trades:>7} {r.win_rate:>5.1f}% "
+                f"${r.estimated_pnl:>+10,.0f} {vs_str:>10} {r.recommendation:<18}"
+            )
 
         # Best scenario
         if results:
@@ -301,7 +308,7 @@ class WhatIfSimulator:
 
         signals = self.get_all_signals(60)
         trades = self.get_actual_trades()
-        actual_pnl = sum(t.get('pnl', 0) or 0 for t in trades)
+        actual_pnl = sum(t.get("pnl", 0) or 0 for t in trades)
 
         if not signals:
             print("\nNo signals found. Run the daemon first.")
@@ -313,7 +320,7 @@ class WhatIfSimulator:
         while True:
             print("\n" + "-" * 60)
             print("Available scenarios:")
-            for i, (key, scenario) in enumerate(self.SCENARIOS.items(), 1):
+            for i, (_key, scenario) in enumerate(self.SCENARIOS.items(), 1):
                 print(f"  {i}. {scenario['name']:<20} - {scenario['description']}")
             print(f"  {len(self.SCENARIOS) + 1}. Compare all")
             print(f"  {len(self.SCENARIOS) + 2}. Custom scenario")
@@ -332,16 +339,21 @@ class WhatIfSimulator:
             elif choice == len(self.SCENARIOS) + 2:
                 # Custom scenario
                 try:
-                    min_score = int(input("Minimum score for LONGs (-100 to +100): ") or "45")
-                    quality = input("Quality filter (EXCELLENT,GOOD,FAIR): ") or "EXCELLENT,GOOD"
-                    quality_list = [q.strip() for q in quality.split(',')]
+                    min_score = int(
+                        input("Minimum score for LONGs (-100 to +100): ") or "45"
+                    )
+                    quality = (
+                        input("Quality filter (EXCELLENT,GOOD,FAIR): ")
+                        or "EXCELLENT,GOOD"
+                    )
+                    quality_list = [q.strip() for q in quality.split(",")]
 
                     custom = {
-                        'name': 'Custom',
-                        'description': f'Score >= {min_score}, Quality = {quality}',
-                        'min_score': min_score,
-                        'quality': quality_list,
-                        'asset_classes': None
+                        "name": "Custom",
+                        "description": f"Score >= {min_score}, Quality = {quality}",
+                        "min_score": min_score,
+                        "quality": quality_list,
+                        "asset_classes": None,
                     }
 
                     result = self.run_scenario(signals, custom, actual_pnl)
@@ -369,15 +381,21 @@ class WhatIfSimulator:
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Test what-if scenarios on historical data'
+        description="Test what-if scenarios on historical data"
     )
-    parser.add_argument('--scenario', '-s', type=str,
-                        choices=list(WhatIfSimulator.SCENARIOS.keys()),
-                        help='Run specific scenario')
-    parser.add_argument('--compare', '-c', action='store_true',
-                        help='Compare all scenarios')
-    parser.add_argument('--days', '-d', type=int, default=60,
-                        help='Days of history to analyze')
+    parser.add_argument(
+        "--scenario",
+        "-s",
+        type=str,
+        choices=list(WhatIfSimulator.SCENARIOS.keys()),
+        help="Run specific scenario",
+    )
+    parser.add_argument(
+        "--compare", "-c", action="store_true", help="Compare all scenarios"
+    )
+    parser.add_argument(
+        "--days", "-d", type=int, default=60, help="Days of history to analyze"
+    )
 
     args = parser.parse_args()
 
@@ -386,12 +404,12 @@ def main():
     if args.compare:
         results = simulator.run_all_scenarios(args.days)
         trades = simulator.get_actual_trades()
-        actual_pnl = sum(t.get('pnl', 0) or 0 for t in trades)
+        actual_pnl = sum(t.get("pnl", 0) or 0 for t in trades)
         simulator.print_comparison(results, actual_pnl)
     elif args.scenario:
         signals = simulator.get_all_signals(args.days)
         trades = simulator.get_actual_trades()
-        actual_pnl = sum(t.get('pnl', 0) or 0 for t in trades)
+        actual_pnl = sum(t.get("pnl", 0) or 0 for t in trades)
         scenario = WhatIfSimulator.SCENARIOS[args.scenario]
         result = simulator.run_scenario(signals, scenario, actual_pnl)
 
@@ -404,5 +422,5 @@ def main():
         simulator.interactive_mode()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

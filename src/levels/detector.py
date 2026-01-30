@@ -24,6 +24,7 @@ import pandas as pd
 
 class LevelType(Enum):
     """Type of price level."""
+
     SUPPORT = "support"
     RESISTANCE = "resistance"
     PIVOT = "pivot"  # Both support and resistance (tested from both sides)
@@ -31,15 +32,17 @@ class LevelType(Enum):
 
 class LevelStrength(Enum):
     """Strength of a price level."""
-    WEAK = "weak"           # 1-2 touches
-    MODERATE = "moderate"   # 3-4 touches
-    STRONG = "strong"       # 5+ touches or high volume
-    MAJOR = "major"         # Very significant level (multiple confirmations)
+
+    WEAK = "weak"  # 1-2 touches
+    MODERATE = "moderate"  # 3-4 touches
+    STRONG = "strong"  # 5+ touches or high volume
+    MAJOR = "major"  # Very significant level (multiple confirmations)
 
 
 @dataclass
 class PriceLevel:
     """Represents a significant price level."""
+
     price: float
     level_type: LevelType
     strength: LevelStrength
@@ -58,13 +61,14 @@ class PriceLevel:
             "first_touch": self.first_touch_date,
             "last_touch": self.last_touch_date,
             "avg_volume": int(self.avg_volume_at_level),
-            "distance_pct": round(self.distance_pct, 2)
+            "distance_pct": round(self.distance_pct, 2),
         }
 
 
 @dataclass
 class LevelAnalysis:
     """Complete level analysis for a symbol."""
+
     symbol: str
     current_price: float
     supports: List[PriceLevel]
@@ -79,22 +83,27 @@ class LevelAnalysis:
         return {
             "symbol": self.symbol,
             "current_price": round(self.current_price, 2),
-            "nearest_support": self.nearest_support.to_dict() if self.nearest_support else None,
-            "nearest_resistance": self.nearest_resistance.to_dict() if self.nearest_resistance else None,
+            "nearest_support": self.nearest_support.to_dict()
+            if self.nearest_support
+            else None,
+            "nearest_resistance": self.nearest_resistance.to_dict()
+            if self.nearest_resistance
+            else None,
             "support_distance_pct": round(self.support_distance_pct, 2),
             "resistance_distance_pct": round(self.resistance_distance_pct, 2),
             "position_in_range": round(self.position_in_range, 1),
             "all_supports": [s.to_dict() for s in self.supports[:5]],  # Top 5
-            "all_resistances": [r.to_dict() for r in self.resistances[:5]]  # Top 5
+            "all_resistances": [r.to_dict() for r in self.resistances[:5]],  # Top 5
         }
 
 
 @dataclass
 class EntryQuality:
     """Evaluates the quality of an entry based on price levels."""
+
     direction: str  # LONG or SHORT
-    quality: str    # EXCELLENT, GOOD, FAIR, POOR, AVOID
-    score: int      # 0-100
+    quality: str  # EXCELLENT, GOOD, FAIR, POOR, AVOID
+    score: int  # 0-100
     risk_reward: float
     suggested_stop: float
     suggested_target: float
@@ -108,7 +117,7 @@ class EntryQuality:
             "risk_reward": round(self.risk_reward, 2),
             "suggested_stop": round(self.suggested_stop, 2),
             "suggested_target": round(self.suggested_target, 2),
-            "reasoning": self.reasoning
+            "reasoning": self.reasoning,
         }
 
 
@@ -127,7 +136,7 @@ class LevelDetector:
         level_tolerance_pct: float = 0.5,
         min_touches: int = 2,
         volume_cluster_threshold: float = 1.5,
-        lookback_periods: int = 100
+        lookback_periods: int = 100,
     ):
         """
         Initialize level detector.
@@ -145,11 +154,7 @@ class LevelDetector:
         self.volume_cluster_threshold = volume_cluster_threshold
         self.lookback_periods = lookback_periods
 
-    def find_levels(
-        self,
-        df: pd.DataFrame,
-        symbol: str = "UNKNOWN"
-    ) -> LevelAnalysis:
+    def find_levels(self, df: pd.DataFrame, symbol: str = "UNKNOWN") -> LevelAnalysis:
         """
         Find all significant price levels.
 
@@ -168,9 +173,11 @@ class LevelDetector:
         df = df.tail(self.lookback_periods).copy()
 
         if len(df) < 20:
-            return self._empty_analysis(symbol, df['close'].iloc[-1] if len(df) > 0 else 0)
+            return self._empty_analysis(
+                symbol, df["close"].iloc[-1] if len(df) > 0 else 0
+            )
 
-        current_price = df['close'].iloc[-1]
+        current_price = df["close"].iloc[-1]
 
         # Find levels using multiple methods
         swing_levels = self._find_swing_levels(df)
@@ -205,7 +212,9 @@ class LevelDetector:
 
         # Calculate distances
         support_dist = abs(nearest_support.distance_pct) if nearest_support else 100
-        resistance_dist = abs(nearest_resistance.distance_pct) if nearest_resistance else 100
+        resistance_dist = (
+            abs(nearest_resistance.distance_pct) if nearest_resistance else 100
+        )
 
         # Calculate position in range (0 = at support, 100 = at resistance)
         if nearest_support and nearest_resistance:
@@ -226,7 +235,7 @@ class LevelDetector:
             nearest_resistance=nearest_resistance,
             support_distance_pct=support_dist,
             resistance_distance_pct=resistance_dist,
-            position_in_range=max(0, min(100, position))
+            position_in_range=max(0, min(100, position)),
         )
 
     def _find_swing_levels(self, df: pd.DataFrame) -> List[PriceLevel]:
@@ -234,29 +243,33 @@ class LevelDetector:
         levels = []
         n = self.swing_lookback
 
-        highs = df['high'].values
-        lows = df['low'].values
+        highs = df["high"].values
+        lows = df["low"].values
         dates = df.index.astype(str).tolist()
-        volumes = df['volume'].values if 'volume' in df.columns else np.ones(len(df))
+        volumes = df["volume"].values if "volume" in df.columns else np.ones(len(df))
 
         for i in range(n, len(df) - n):
             # Check for swing high
-            if highs[i] == max(highs[i-n:i+n+1]):
-                levels.append({
-                    'price': highs[i],
-                    'date': dates[i],
-                    'volume': volumes[i],
-                    'type': 'high'
-                })
+            if highs[i] == max(highs[i - n : i + n + 1]):
+                levels.append(
+                    {
+                        "price": highs[i],
+                        "date": dates[i],
+                        "volume": volumes[i],
+                        "type": "high",
+                    }
+                )
 
             # Check for swing low
-            if lows[i] == min(lows[i-n:i+n+1]):
-                levels.append({
-                    'price': lows[i],
-                    'date': dates[i],
-                    'volume': volumes[i],
-                    'type': 'low'
-                })
+            if lows[i] == min(lows[i - n : i + n + 1]):
+                levels.append(
+                    {
+                        "price": lows[i],
+                        "date": dates[i],
+                        "volume": volumes[i],
+                        "type": "low",
+                    }
+                )
 
         return self._convert_to_price_levels(levels)
 
@@ -264,11 +277,11 @@ class LevelDetector:
         """Find price levels with high volume concentration."""
         levels = []
 
-        if 'volume' not in df.columns or df['volume'].sum() == 0:
+        if "volume" not in df.columns or df["volume"].sum() == 0:
             return levels
 
         # Create price bins
-        price_range = df['high'].max() - df['low'].min()
+        price_range = df["high"].max() - df["low"].min()
         if price_range == 0:
             return levels
 
@@ -279,13 +292,15 @@ class LevelDetector:
 
         for _, row in df.iterrows():
             # Distribute volume across the bar's range
-            bar_low = row['low']
-            bar_high = row['high']
-            bar_volume = row['volume']
+            bar_low = row["low"]
+            bar_high = row["high"]
+            bar_volume = row["volume"]
 
             if bar_high == bar_low:
                 price_bin = round(bar_low / bin_size) * bin_size
-                volume_profile[price_bin] = volume_profile.get(price_bin, 0) + bar_volume
+                volume_profile[price_bin] = (
+                    volume_profile.get(price_bin, 0) + bar_volume
+                )
             else:
                 num_bins = max(1, int((bar_high - bar_low) / bin_size))
                 vol_per_bin = bar_volume / num_bins
@@ -293,7 +308,9 @@ class LevelDetector:
                 for j in range(num_bins):
                     price = bar_low + j * bin_size
                     price_bin = round(price / bin_size) * bin_size
-                    volume_profile[price_bin] = volume_profile.get(price_bin, 0) + vol_per_bin
+                    volume_profile[price_bin] = (
+                        volume_profile.get(price_bin, 0) + vol_per_bin
+                    )
 
         # Find high-volume price levels
         if not volume_profile:
@@ -306,16 +323,20 @@ class LevelDetector:
 
         for price, volume in volume_profile.items():
             if volume > threshold:
-                levels.append({
-                    'price': price,
-                    'date': dates[-1],  # Recent
-                    'volume': volume,
-                    'type': 'volume_cluster'
-                })
+                levels.append(
+                    {
+                        "price": price,
+                        "date": dates[-1],  # Recent
+                        "volume": volume,
+                        "type": "volume_cluster",
+                    }
+                )
 
         return self._convert_to_price_levels(levels)
 
-    def _find_round_numbers(self, df: pd.DataFrame, current_price: float) -> List[PriceLevel]:
+    def _find_round_numbers(
+        self, df: pd.DataFrame, current_price: float
+    ) -> List[PriceLevel]:
         """Find psychologically significant round numbers."""
         levels = []
 
@@ -339,41 +360,43 @@ class LevelDetector:
 
         while price <= high_price:
             if price > 0:
-                levels.append({
-                    'price': price,
-                    'date': dates[-1],
-                    'volume': df['volume'].mean() if 'volume' in df.columns else 0,
-                    'type': 'round_number'
-                })
+                levels.append(
+                    {
+                        "price": price,
+                        "date": dates[-1],
+                        "volume": df["volume"].mean() if "volume" in df.columns else 0,
+                        "type": "round_number",
+                    }
+                )
             price += interval
 
-        return self._convert_to_price_levels(levels, base_strength=LevelStrength.MODERATE)
+        return self._convert_to_price_levels(
+            levels, base_strength=LevelStrength.MODERATE
+        )
 
     def _convert_to_price_levels(
-        self,
-        levels: List[Dict],
-        base_strength: LevelStrength = LevelStrength.WEAK
+        self, levels: List[Dict], base_strength: LevelStrength = LevelStrength.WEAK
     ) -> List[PriceLevel]:
         """Convert raw level dicts to PriceLevel objects."""
         result = []
 
         for level in levels:
-            result.append(PriceLevel(
-                price=level['price'],
-                level_type=LevelType.SUPPORT,  # Will be set later
-                strength=base_strength,
-                touches=1,
-                first_touch_date=level['date'],
-                last_touch_date=level['date'],
-                avg_volume_at_level=level['volume']
-            ))
+            result.append(
+                PriceLevel(
+                    price=level["price"],
+                    level_type=LevelType.SUPPORT,  # Will be set later
+                    strength=base_strength,
+                    touches=1,
+                    first_touch_date=level["date"],
+                    last_touch_date=level["date"],
+                    avg_volume_at_level=level["volume"],
+                )
+            )
 
         return result
 
     def _cluster_levels(
-        self,
-        levels: List[PriceLevel],
-        df: pd.DataFrame
+        self, levels: List[PriceLevel], df: pd.DataFrame
     ) -> List[PriceLevel]:
         """Cluster nearby levels and calculate touches."""
         if not levels:
@@ -388,7 +411,9 @@ class LevelDetector:
 
         for level in levels[1:]:
             if current_cluster:
-                cluster_avg = sum(l.price for l in current_cluster) / len(current_cluster)
+                cluster_avg = sum(lvl.price for lvl in current_cluster) / len(
+                    current_cluster
+                )
                 tolerance = cluster_avg * (self.level_tolerance_pct / 100)
 
                 if abs(level.price - cluster_avg) <= tolerance:
@@ -405,18 +430,21 @@ class LevelDetector:
             clustered.append(self._merge_cluster(current_cluster, df))
 
         # Filter by minimum touches
-        result = [l for l in clustered if l.touches >= self.min_touches]
+        result = [lvl for lvl in clustered if lvl.touches >= self.min_touches]
 
         return result
 
     def _merge_cluster(self, cluster: List[PriceLevel], df: pd.DataFrame) -> PriceLevel:
         """Merge a cluster of levels into one."""
         # Calculate weighted average price
-        total_volume = sum(l.avg_volume_at_level for l in cluster)
+        total_volume = sum(lvl.avg_volume_at_level for lvl in cluster)
         if total_volume > 0:
-            avg_price = sum(l.price * l.avg_volume_at_level for l in cluster) / total_volume
+            avg_price = (
+                sum(lvl.price * lvl.avg_volume_at_level for lvl in cluster)
+                / total_volume
+            )
         else:
-            avg_price = sum(l.price for l in cluster) / len(cluster)
+            avg_price = sum(lvl.price for lvl in cluster) / len(cluster)
 
         # Count actual touches on the merged price level
         touches = self._count_touches(df, avg_price)
@@ -432,7 +460,9 @@ class LevelDetector:
             strength = LevelStrength.WEAK
 
         # Get date range
-        dates = [l.first_touch_date for l in cluster] + [l.last_touch_date for l in cluster]
+        dates = [lvl.first_touch_date for lvl in cluster] + [
+            lvl.last_touch_date for lvl in cluster
+        ]
         dates.sort()
 
         return PriceLevel(
@@ -442,7 +472,7 @@ class LevelDetector:
             touches=touches,
             first_touch_date=dates[0],
             last_touch_date=dates[-1],
-            avg_volume_at_level=total_volume / len(cluster) if cluster else 0
+            avg_volume_at_level=total_volume / len(cluster) if cluster else 0,
         )
 
     def _count_touches(self, df: pd.DataFrame, price: float) -> int:
@@ -454,7 +484,7 @@ class LevelDetector:
 
         for _, row in df.iterrows():
             # Check if bar touched the level
-            touched = (row['low'] - tolerance <= price <= row['high'] + tolerance)
+            touched = row["low"] - tolerance <= price <= row["high"] + tolerance
 
             if touched and not in_zone:
                 touches += 1
@@ -469,7 +499,7 @@ class LevelDetector:
         price: float,
         direction: str,
         levels: LevelAnalysis,
-        atr: Optional[float] = None
+        atr: Optional[float] = None,
     ) -> EntryQuality:
         """
         Evaluate the quality of an entry based on price levels.
@@ -495,10 +525,7 @@ class LevelDetector:
             return self._evaluate_short_entry(price, levels, atr)
 
     def _evaluate_long_entry(
-        self,
-        price: float,
-        levels: LevelAnalysis,
-        atr: float
+        self, price: float, levels: LevelAnalysis, atr: float
     ) -> EntryQuality:
         """Evaluate long entry quality."""
         score = 50  # Start neutral
@@ -550,7 +577,9 @@ class LevelDetector:
             stop = price - (atr * 2)  # 2 ATR below
 
         if resistance:
-            target = resistance.price - (resistance.price * 0.002)  # Just below resistance
+            target = resistance.price - (
+                resistance.price * 0.002
+            )  # Just below resistance
         else:
             target = price + (atr * 3)  # 3 ATR above
 
@@ -590,14 +619,11 @@ class LevelDetector:
             risk_reward=rr,
             suggested_stop=stop,
             suggested_target=target,
-            reasoning="; ".join(reasons) if reasons else "No significant levels nearby"
+            reasoning="; ".join(reasons) if reasons else "No significant levels nearby",
         )
 
     def _evaluate_short_entry(
-        self,
-        price: float,
-        levels: LevelAnalysis,
-        atr: float
+        self, price: float, levels: LevelAnalysis, atr: float
     ) -> EntryQuality:
         """Evaluate short entry quality."""
         score = 50  # Start neutral
@@ -689,7 +715,7 @@ class LevelDetector:
             risk_reward=rr,
             suggested_stop=stop,
             suggested_target=target,
-            reasoning="; ".join(reasons) if reasons else "No significant levels nearby"
+            reasoning="; ".join(reasons) if reasons else "No significant levels nearby",
         )
 
     def _empty_analysis(self, symbol: str, price: float) -> LevelAnalysis:
@@ -703,7 +729,7 @@ class LevelDetector:
             nearest_resistance=None,
             support_distance_pct=100,
             resistance_distance_pct=100,
-            position_in_range=50
+            position_in_range=50,
         )
 
 
@@ -713,16 +739,22 @@ def get_level_summary(levels: LevelAnalysis) -> str:
 
     if levels.nearest_support:
         s = levels.nearest_support
-        lines.append(f"  Support: ${s.price:.2f} ({s.strength.value}, {s.touches} touches) -{abs(s.distance_pct):.1f}%")
+        lines.append(
+            f"  Support: ${s.price:.2f} ({s.strength.value}, {s.touches} touches) -{abs(s.distance_pct):.1f}%"
+        )
     else:
         lines.append("  Support: None nearby")
 
     if levels.nearest_resistance:
         r = levels.nearest_resistance
-        lines.append(f"  Resistance: ${r.price:.2f} ({r.strength.value}, {r.touches} touches) +{abs(r.distance_pct):.1f}%")
+        lines.append(
+            f"  Resistance: ${r.price:.2f} ({r.strength.value}, {r.touches} touches) +{abs(r.distance_pct):.1f}%"
+        )
     else:
         lines.append("  Resistance: None nearby")
 
-    lines.append(f"  Position in range: {levels.position_in_range:.0f}% (0=support, 100=resistance)")
+    lines.append(
+        f"  Position in range: {levels.position_in_range:.0f}% (0=support, 100=resistance)"
+    )
 
     return "\n".join(lines)

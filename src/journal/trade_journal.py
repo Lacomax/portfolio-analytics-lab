@@ -22,12 +22,14 @@ import numpy as np
 
 class TradeSide(Enum):
     """Trade direction"""
+
     LONG = "LONG"
     SHORT = "SHORT"
 
 
 class TradeStatus(Enum):
     """Trade status"""
+
     OPEN = "open"
     CLOSED = "closed"
     CANCELLED = "cancelled"
@@ -36,6 +38,7 @@ class TradeStatus(Enum):
 @dataclass
 class TradeRecord:
     """Complete trade record with all details"""
+
     trade_id: str
     symbol: str
     side: TradeSide
@@ -151,7 +154,7 @@ class TradeRecord:
         exit_time: Optional[datetime] = None,
         exit_reason: str = "manual",
         commission: float = 0.0,
-        slippage: float = 0.0
+        slippage: float = 0.0,
     ):
         """Close the trade"""
         self.exit_price = exit_price
@@ -189,7 +192,7 @@ class TradeRecord:
             "net_pnl": round(self.net_pnl, 2),
             "pnl_percent": round(self.pnl_percent, 2),
             "r_multiple": round(self.r_multiple, 2) if self.r_multiple else None,
-            "duration_minutes": self.duration_minutes
+            "duration_minutes": self.duration_minutes,
         }
 
     @classmethod
@@ -203,7 +206,9 @@ class TradeRecord:
             quantity=data["quantity"],
             entry_time=datetime.fromisoformat(data["entry_time"]),
             exit_price=data.get("exit_price"),
-            exit_time=datetime.fromisoformat(data["exit_time"]) if data.get("exit_time") else None,
+            exit_time=datetime.fromisoformat(data["exit_time"])
+            if data.get("exit_time")
+            else None,
             exit_reason=data.get("exit_reason"),
             stop_loss=data.get("stop_loss"),
             take_profit=data.get("take_profit"),
@@ -216,13 +221,14 @@ class TradeRecord:
             volatility=data.get("volatility"),
             commission=data.get("commission", 0.0),
             slippage=data.get("slippage", 0.0),
-            status=TradeStatus(data.get("status", "open"))
+            status=TradeStatus(data.get("status", "open")),
         )
 
 
 @dataclass
 class TradeStats:
     """Trade performance statistics"""
+
     total_trades: int = 0
     winning_trades: int = 0
     losing_trades: int = 0
@@ -283,16 +289,19 @@ class TradeStats:
             "max_consecutive_wins": self.max_consecutive_wins,
             "max_consecutive_losses": self.max_consecutive_losses,
             "current_streak": self.current_streak,
-            "avg_r_multiple": round(self.avg_r_multiple, 2) if self.avg_r_multiple else None,
+            "avg_r_multiple": round(self.avg_r_multiple, 2)
+            if self.avg_r_multiple
+            else None,
             "max_drawdown": round(self.max_drawdown, 2),
             "max_drawdown_pct": round(self.max_drawdown_pct, 2),
-            "recovery_factor": round(self.recovery_factor, 2)
+            "recovery_factor": round(self.recovery_factor, 2),
         }
 
 
 @dataclass
 class TradeFilter:
     """Filter criteria for querying trades"""
+
     symbols: Optional[List[str]] = None
     sides: Optional[List[TradeSide]] = None
     strategies: Optional[List[str]] = None
@@ -322,9 +331,8 @@ class TradeFilter:
         if self.statuses and trade.status not in self.statuses:
             return False
 
-        if self.tags:
-            if not any(tag in trade.tags for tag in self.tags):
-                return False
+        if self.tags and not any(tag in trade.tags for tag in self.tags):
+            return False
 
         if self.exit_reasons and trade.exit_reason not in self.exit_reasons:
             return False
@@ -398,7 +406,7 @@ class TradeJournal:
         market_regime: str = "",
         volatility: Optional[float] = None,
         commission: float = 0.0,
-        trade_id: Optional[str] = None
+        trade_id: Optional[str] = None,
     ) -> TradeRecord:
         """
         Open a new trade.
@@ -442,7 +450,7 @@ class TradeJournal:
             tags=tags or [],
             market_regime=market_regime,
             volatility=volatility,
-            commission=commission
+            commission=commission,
         )
 
         self.trades[trade_id] = trade
@@ -456,7 +464,7 @@ class TradeJournal:
         exit_reason: str = "manual",
         commission: float = 0.0,
         slippage: float = 0.0,
-        notes: str = ""
+        notes: str = "",
     ) -> Optional[TradeRecord]:
         """
         Close an existing trade.
@@ -485,7 +493,7 @@ class TradeJournal:
             exit_time=exit_time,
             exit_reason=exit_reason,
             commission=commission,
-            slippage=slippage
+            slippage=slippage,
         )
 
         if notes:
@@ -563,11 +571,21 @@ class TradeJournal:
         stats.total_commission = sum(t.commission for t in trades)
 
         # Ratios
-        stats.win_rate = (stats.winning_trades / stats.total_trades) * 100 if stats.total_trades > 0 else 0
-        stats.profit_factor = stats.gross_profit / stats.gross_loss if stats.gross_loss > 0 else float('inf')
+        stats.win_rate = (
+            (stats.winning_trades / stats.total_trades) * 100
+            if stats.total_trades > 0
+            else 0
+        )
+        stats.profit_factor = (
+            stats.gross_profit / stats.gross_loss
+            if stats.gross_loss > 0
+            else float("inf")
+        )
         stats.avg_win = stats.gross_profit / len(winners) if winners else 0
         stats.avg_loss = stats.gross_loss / len(losers) if losers else 0
-        stats.avg_trade = stats.net_profit / stats.total_trades if stats.total_trades > 0 else 0
+        stats.avg_trade = (
+            stats.net_profit / stats.total_trades if stats.total_trades > 0 else 0
+        )
 
         # Extremes
         pnls = [t.pnl for t in trades]
@@ -575,21 +593,33 @@ class TradeJournal:
         stats.largest_loss = min(pnls) if pnls else 0
 
         # Durations
-        win_durations = [t.duration_minutes for t in winners if t.duration_minutes is not None]
-        loss_durations = [t.duration_minutes for t in losers if t.duration_minutes is not None]
+        win_durations = [
+            t.duration_minutes for t in winners if t.duration_minutes is not None
+        ]
+        loss_durations = [
+            t.duration_minutes for t in losers if t.duration_minutes is not None
+        ]
         stats.avg_win_duration = np.mean(win_durations) if win_durations else 0
         stats.avg_loss_duration = np.mean(loss_durations) if loss_durations else 0
 
         # Streaks
-        stats.max_consecutive_wins, stats.max_consecutive_losses, stats.current_streak = self._calculate_streaks(trades)
+        (
+            stats.max_consecutive_wins,
+            stats.max_consecutive_losses,
+            stats.current_streak,
+        ) = self._calculate_streaks(trades)
 
         # R-multiple
         r_multiples = [t.r_multiple for t in trades if t.r_multiple is not None]
         stats.avg_r_multiple = np.mean(r_multiples) if r_multiples else None
 
         # Drawdown
-        stats.max_drawdown, stats.max_drawdown_pct = self._calculate_max_drawdown(trades)
-        stats.recovery_factor = stats.net_profit / stats.max_drawdown if stats.max_drawdown > 0 else 0
+        stats.max_drawdown, stats.max_drawdown_pct = self._calculate_max_drawdown(
+            trades
+        )
+        stats.recovery_factor = (
+            stats.net_profit / stats.max_drawdown if stats.max_drawdown > 0 else 0
+        )
 
         return stats
 
@@ -676,7 +706,7 @@ class TradeJournal:
 
     def get_by_symbol(self) -> Dict[str, TradeStats]:
         """Get stats grouped by symbol"""
-        symbols = set(t.symbol for t in self.trades.values())
+        symbols = {t.symbol for t in self.trades.values()}
         return {
             symbol: self.calculate_stats(TradeFilter(symbols=[symbol]))
             for symbol in symbols
@@ -684,7 +714,7 @@ class TradeJournal:
 
     def get_by_strategy(self) -> Dict[str, TradeStats]:
         """Get stats grouped by strategy"""
-        strategies = set(t.strategy for t in self.trades.values())
+        strategies = {t.strategy for t in self.trades.values()}
         return {
             strategy: self.calculate_stats(TradeFilter(strategies=[strategy]))
             for strategy in strategies
@@ -692,10 +722,9 @@ class TradeJournal:
 
     def get_by_exit_reason(self) -> Dict[str, TradeStats]:
         """Get stats grouped by exit reason"""
-        reasons = set(
-            t.exit_reason for t in self.trades.values()
-            if t.exit_reason is not None
-        )
+        reasons = {
+            t.exit_reason for t in self.trades.values() if t.exit_reason is not None
+        }
         return {
             reason: self.calculate_stats(TradeFilter(exit_reasons=[reason]))
             for reason in reasons
@@ -707,9 +736,9 @@ class TradeJournal:
             "initial_capital": self.initial_capital,
             "trades": [t.to_dict() for t in self.trades.values()],
             "stats": self.calculate_stats().to_dict(),
-            "exported_at": datetime.now().isoformat()
+            "exported_at": datetime.now().isoformat(),
         }
-        with open(filepath, 'w') as f:
+        with open(filepath, "w") as f:
             json.dump(data, f, indent=2)
 
     def export_csv(self, filepath: str):
@@ -741,7 +770,7 @@ class TradeJournal:
                 row.append(val)
             lines.append(",".join(row))
 
-        with open(filepath, 'w') as f:
+        with open(filepath, "w") as f:
             f.write("\n".join(lines))
 
     def import_json(self, filepath: str):
@@ -784,8 +813,10 @@ class TradeJournal:
             "net_profit": round(stats.net_profit, 2),
             "return_pct": round((stats.net_profit / self.initial_capital) * 100, 2),
             "win_rate": round(stats.win_rate, 1),
-            "profit_factor": round(stats.profit_factor, 2) if stats.profit_factor != float('inf') else None,
+            "profit_factor": round(stats.profit_factor, 2)
+            if stats.profit_factor != float("inf")
+            else None,
             "max_drawdown_pct": round(stats.max_drawdown_pct, 2),
             "avg_trade": round(stats.avg_trade, 2),
-            "current_streak": stats.current_streak
+            "current_streak": stats.current_streak,
         }

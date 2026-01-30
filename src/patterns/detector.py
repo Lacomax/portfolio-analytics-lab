@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 class PatternType(Enum):
     """Types of chart patterns"""
+
     # Reversal patterns
     DOUBLE_TOP = "double_top"
     DOUBLE_BOTTOM = "double_bottom"
@@ -47,6 +48,7 @@ class PatternType(Enum):
 
 class PatternDirection(Enum):
     """Pattern direction implication"""
+
     BULLISH = "bullish"
     BEARISH = "bearish"
     NEUTRAL = "neutral"
@@ -54,6 +56,7 @@ class PatternDirection(Enum):
 
 class PatternStatus(Enum):
     """Pattern completion status"""
+
     FORMING = "forming"
     COMPLETE = "complete"
     CONFIRMED = "confirmed"  # Breakout occurred
@@ -63,6 +66,7 @@ class PatternStatus(Enum):
 @dataclass
 class PivotPoint:
     """Local high or low point"""
+
     index: int
     price: float
     timestamp: Optional[datetime] = None
@@ -75,13 +79,14 @@ class PivotPoint:
             "price": self.price,
             "timestamp": self.timestamp.isoformat() if self.timestamp else None,
             "type": "high" if self.is_high else "low",
-            "strength": self.strength
+            "strength": self.strength,
         }
 
 
 @dataclass
 class TrendLine:
     """A trend line connecting pivot points"""
+
     start_point: PivotPoint
     end_point: PivotPoint
     slope: float
@@ -101,13 +106,14 @@ class TrendLine:
             "slope": round(self.slope, 6),
             "r_squared": round(self.r_squared, 4),
             "touches": self.touches,
-            "type": "support" if self.is_support else "resistance"
+            "type": "support" if self.is_support else "resistance",
         }
 
 
 @dataclass
 class SupportResistance:
     """Support or resistance level"""
+
     price: float
     strength: int  # Number of touches
     first_touch_index: int
@@ -120,13 +126,14 @@ class SupportResistance:
             "price": round(self.price, 2),
             "strength": self.strength,
             "type": "support" if self.is_support else "resistance",
-            "broken": self.broken
+            "broken": self.broken,
         }
 
 
 @dataclass
 class ChartPattern:
     """Detected chart pattern"""
+
     pattern_type: PatternType
     direction: PatternDirection
     status: PatternStatus
@@ -151,7 +158,7 @@ class ChartPattern:
             "target": round(self.target_price, 2) if self.target_price else None,
             "stop": round(self.stop_price, 2) if self.stop_price else None,
             "confidence": round(self.confidence, 2),
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
 
@@ -175,7 +182,7 @@ class PivotDetector:
         self,
         highs: np.ndarray,
         lows: np.ndarray,
-        timestamps: Optional[List[datetime]] = None
+        timestamps: Optional[List[datetime]] = None,
     ) -> Tuple[List[PivotPoint], List[PivotPoint]]:
         """
         Find pivot highs and lows.
@@ -201,33 +208,32 @@ class PivotDetector:
         for idx in high_indices:
             ts = timestamps[idx] if timestamps else None
             strength = self._calculate_strength(highs, idx, is_high=True)
-            pivot_highs.append(PivotPoint(
-                index=int(idx),
-                price=float(highs[idx]),
-                timestamp=ts,
-                is_high=True,
-                strength=strength
-            ))
+            pivot_highs.append(
+                PivotPoint(
+                    index=int(idx),
+                    price=float(highs[idx]),
+                    timestamp=ts,
+                    is_high=True,
+                    strength=strength,
+                )
+            )
 
         for idx in low_indices:
             ts = timestamps[idx] if timestamps else None
             strength = self._calculate_strength(lows, idx, is_high=False)
-            pivot_lows.append(PivotPoint(
-                index=int(idx),
-                price=float(lows[idx]),
-                timestamp=ts,
-                is_high=False,
-                strength=strength
-            ))
+            pivot_lows.append(
+                PivotPoint(
+                    index=int(idx),
+                    price=float(lows[idx]),
+                    timestamp=ts,
+                    is_high=False,
+                    strength=strength,
+                )
+            )
 
         return pivot_highs, pivot_lows
 
-    def _calculate_strength(
-        self,
-        prices: np.ndarray,
-        index: int,
-        is_high: bool
-    ) -> int:
+    def _calculate_strength(self, prices: np.ndarray, index: int, is_high: bool) -> int:
         """Calculate pivot strength based on surrounding prices"""
         strength = 0
         n = len(prices)
@@ -240,12 +246,18 @@ class PivotDetector:
                 break
 
             if is_high:
-                if prices[left_idx] < prices[index] and prices[right_idx] < prices[index]:
+                if (
+                    prices[left_idx] < prices[index]
+                    and prices[right_idx] < prices[index]
+                ):
                     strength += 1
                 else:
                     break
             else:
-                if prices[left_idx] > prices[index] and prices[right_idx] > prices[index]:
+                if (
+                    prices[left_idx] > prices[index]
+                    and prices[right_idx] > prices[index]
+                ):
                     strength += 1
                 else:
                     break
@@ -257,7 +269,7 @@ class PivotDetector:
         highs: np.ndarray,
         lows: np.ndarray,
         min_strength: int = 3,
-        timestamps: Optional[List[datetime]] = None
+        timestamps: Optional[List[datetime]] = None,
     ) -> Tuple[List[PivotPoint], List[PivotPoint]]:
         """Find only significant pivots above minimum strength"""
         pivot_highs, pivot_lows = self.find_pivots(highs, lows, timestamps)
@@ -275,11 +287,7 @@ class TrendLineDetector:
     Fits lines through pivot points and validates with price touches.
     """
 
-    def __init__(
-        self,
-        min_touches: int = 2,
-        tolerance_pct: float = 0.01
-    ):
+    def __init__(self, min_touches: int = 2, tolerance_pct: float = 0.01):
         """
         Initialize trend line detector.
 
@@ -291,10 +299,7 @@ class TrendLineDetector:
         self.tolerance_pct = tolerance_pct
 
     def find_trendlines(
-        self,
-        prices: np.ndarray,
-        pivots: List[PivotPoint],
-        is_support: bool = True
+        self, prices: np.ndarray, pivots: List[PivotPoint], is_support: bool = True
     ) -> List[TrendLine]:
         """
         Find valid trendlines through pivot points.
@@ -330,15 +335,17 @@ class TrendLineDetector:
                 )
 
                 if touches >= self.min_touches:
-                    trendlines.append(TrendLine(
-                        start_point=p1,
-                        end_point=p2,
-                        slope=slope,
-                        intercept=intercept,
-                        r_squared=r_squared,
-                        touches=touches,
-                        is_support=is_support
-                    ))
+                    trendlines.append(
+                        TrendLine(
+                            start_point=p1,
+                            end_point=p2,
+                            slope=slope,
+                            intercept=intercept,
+                            r_squared=r_squared,
+                            touches=touches,
+                            is_support=is_support,
+                        )
+                    )
 
         # Sort by touches and quality
         trendlines.sort(key=lambda x: (x.touches, x.r_squared), reverse=True)
@@ -346,11 +353,7 @@ class TrendLineDetector:
         return trendlines
 
     def _validate_trendline(
-        self,
-        prices: np.ndarray,
-        slope: float,
-        intercept: float,
-        is_support: bool
+        self, prices: np.ndarray, slope: float, intercept: float, is_support: bool
     ) -> Tuple[int, float]:
         """Validate trendline and count touches"""
         touches = 0
@@ -399,7 +402,7 @@ class PatternDetector:
         self,
         pivot_lookback: int = 5,
         price_tolerance: float = 0.02,
-        min_pattern_bars: int = 10
+        min_pattern_bars: int = 10,
     ):
         """
         Initialize pattern detector.
@@ -415,10 +418,7 @@ class PatternDetector:
         self.min_pattern_bars = min_pattern_bars
 
     def detect_double_top(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect double top pattern.
@@ -480,16 +480,13 @@ class PatternDetector:
                     target_price=target,
                     stop_price=max(peak1.price, peak2.price) * 1.01,
                     confidence=confidence,
-                    metadata={"pattern_height": pattern_height}
+                    metadata={"pattern_height": pattern_height},
                 )
 
         return None
 
     def detect_double_bottom(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect double bottom pattern.
@@ -514,7 +511,9 @@ class PatternDetector:
                     continue
 
                 # Find peak between troughs
-                peak = self._find_peak_between(pivot_highs, trough1.index, trough2.index)
+                peak = self._find_peak_between(
+                    pivot_highs, trough1.index, trough2.index
+                )
                 if not peak:
                     continue
 
@@ -544,16 +543,13 @@ class PatternDetector:
                     neckline=neckline,
                     target_price=target,
                     stop_price=min(trough1.price, trough2.price) * 0.99,
-                    confidence=confidence
+                    confidence=confidence,
                 )
 
         return None
 
     def detect_head_and_shoulders(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect head and shoulders pattern.
@@ -576,27 +572,39 @@ class PatternDetector:
                 continue
 
             # Shoulders should be at similar levels
-            shoulder_diff = abs(left_shoulder.price - right_shoulder.price) / left_shoulder.price
+            shoulder_diff = (
+                abs(left_shoulder.price - right_shoulder.price) / left_shoulder.price
+            )
             if shoulder_diff > self.price_tolerance * 2:
                 continue
 
             # Find neckline troughs
-            left_trough = self._find_valley_between(pivot_lows, left_shoulder.index, head.index)
-            right_trough = self._find_valley_between(pivot_lows, head.index, right_shoulder.index)
+            left_trough = self._find_valley_between(
+                pivot_lows, left_shoulder.index, head.index
+            )
+            right_trough = self._find_valley_between(
+                pivot_lows, head.index, right_shoulder.index
+            )
 
             if not left_trough or not right_trough:
                 continue
 
             # Calculate neckline (line through troughs)
-            neckline_slope = (right_trough.price - left_trough.price) / (right_trough.index - left_trough.index)
-            neckline_at_right = left_trough.price + neckline_slope * (right_shoulder.index - left_trough.index)
+            neckline_slope = (right_trough.price - left_trough.price) / (
+                right_trough.index - left_trough.index
+            )
+            neckline_at_right = left_trough.price + neckline_slope * (
+                right_shoulder.index - left_trough.index
+            )
 
             pattern_height = head.price - (left_trough.price + right_trough.price) / 2
             target = neckline_at_right - pattern_height
 
             status = PatternStatus.FORMING
             if len(closes) > right_shoulder.index:
-                current_neckline = left_trough.price + neckline_slope * (len(closes) - 1 - left_trough.index)
+                current_neckline = left_trough.price + neckline_slope * (
+                    len(closes) - 1 - left_trough.index
+                )
                 if closes[-1] < current_neckline:
                     status = PatternStatus.CONFIRMED
 
@@ -614,16 +622,13 @@ class PatternDetector:
                 target_price=target,
                 stop_price=head.price * 1.01,
                 confidence=confidence,
-                metadata={"neckline_slope": neckline_slope}
+                metadata={"neckline_slope": neckline_slope},
             )
 
         return None
 
     def detect_inverse_head_and_shoulders(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """Detect inverse head and shoulders (bullish reversal)"""
         pivot_highs, pivot_lows = self.pivot_detector.find_pivots(highs, lows)
@@ -640,25 +645,37 @@ class PatternDetector:
             if head.price >= left_shoulder.price or head.price >= right_shoulder.price:
                 continue
 
-            shoulder_diff = abs(left_shoulder.price - right_shoulder.price) / left_shoulder.price
+            shoulder_diff = (
+                abs(left_shoulder.price - right_shoulder.price) / left_shoulder.price
+            )
             if shoulder_diff > self.price_tolerance * 2:
                 continue
 
-            left_peak = self._find_peak_between(pivot_highs, left_shoulder.index, head.index)
-            right_peak = self._find_peak_between(pivot_highs, head.index, right_shoulder.index)
+            left_peak = self._find_peak_between(
+                pivot_highs, left_shoulder.index, head.index
+            )
+            right_peak = self._find_peak_between(
+                pivot_highs, head.index, right_shoulder.index
+            )
 
             if not left_peak or not right_peak:
                 continue
 
-            neckline_slope = (right_peak.price - left_peak.price) / (right_peak.index - left_peak.index)
-            neckline_at_right = left_peak.price + neckline_slope * (right_shoulder.index - left_peak.index)
+            neckline_slope = (right_peak.price - left_peak.price) / (
+                right_peak.index - left_peak.index
+            )
+            neckline_at_right = left_peak.price + neckline_slope * (
+                right_shoulder.index - left_peak.index
+            )
 
             pattern_height = (left_peak.price + right_peak.price) / 2 - head.price
             target = neckline_at_right + pattern_height
 
             status = PatternStatus.FORMING
             if len(closes) > right_shoulder.index:
-                current_neckline = left_peak.price + neckline_slope * (len(closes) - 1 - left_peak.index)
+                current_neckline = left_peak.price + neckline_slope * (
+                    len(closes) - 1 - left_peak.index
+                )
                 if closes[-1] > current_neckline:
                     status = PatternStatus.CONFIRMED
 
@@ -675,16 +692,13 @@ class PatternDetector:
                 neckline=(left_peak.price + right_peak.price) / 2,
                 target_price=target,
                 stop_price=head.price * 0.99,
-                confidence=confidence
+                confidence=confidence,
             )
 
         return None
 
     def detect_triangle(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect triangle patterns (ascending, descending, symmetrical).
@@ -770,17 +784,11 @@ class PatternDetector:
             pivots=pivots,
             target_price=target,
             confidence=confidence,
-            metadata={
-                "high_slope": high_slope,
-                "low_slope": low_slope
-            }
+            metadata={"high_slope": high_slope, "low_slope": low_slope},
         )
 
     def detect_wedge(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect wedge patterns (rising or falling).
@@ -841,17 +849,11 @@ class PatternDetector:
             pivots=pivots,
             target_price=target,
             confidence=confidence,
-            metadata={
-                "high_slope": high_slope,
-                "low_slope": low_slope
-            }
+            metadata={"high_slope": high_slope, "low_slope": low_slope},
         )
 
     def detect_channel(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Optional[ChartPattern]:
         """
         Detect price channels (parallel trendlines).
@@ -869,8 +871,12 @@ class PatternDetector:
         if len(high_prices) < 2 or len(low_prices) < 2:
             return None
 
-        high_slope, high_intercept, high_r, _, _ = stats.linregress(high_indices, high_prices)
-        low_slope, low_intercept, low_r, _, _ = stats.linregress(low_indices, low_prices)
+        high_slope, high_intercept, high_r, _, _ = stats.linregress(
+            high_indices, high_prices
+        )
+        low_slope, low_intercept, low_r, _, _ = stats.linregress(
+            low_indices, low_prices
+        )
 
         # Check if slopes are parallel (within tolerance)
         slope_diff = abs(high_slope - low_slope)
@@ -904,17 +910,11 @@ class PatternDetector:
             end_index=end_idx,
             pivots=pivot_highs[-2:] + pivot_lows[-2:],
             confidence=confidence,
-            metadata={
-                "channel_width": channel_width,
-                "slope": avg_slope
-            }
+            metadata={"channel_width": channel_width, "slope": avg_slope},
         )
 
     def _find_valley_between(
-        self,
-        pivot_lows: List[PivotPoint],
-        start_idx: int,
-        end_idx: int
+        self, pivot_lows: List[PivotPoint], start_idx: int, end_idx: int
     ) -> Optional[PivotPoint]:
         """Find lowest pivot low between two indices"""
         candidates = [p for p in pivot_lows if start_idx < p.index < end_idx]
@@ -923,10 +923,7 @@ class PatternDetector:
         return min(candidates, key=lambda p: p.price)
 
     def _find_peak_between(
-        self,
-        pivot_highs: List[PivotPoint],
-        start_idx: int,
-        end_idx: int
+        self, pivot_highs: List[PivotPoint], start_idx: int, end_idx: int
     ) -> Optional[PivotPoint]:
         """Find highest pivot high between two indices"""
         candidates = [p for p in pivot_highs if start_idx < p.index < end_idx]
@@ -935,10 +932,7 @@ class PatternDetector:
         return max(candidates, key=lambda p: p.price)
 
     def _calculate_pattern_confidence(
-        self,
-        pivots: List[PivotPoint],
-        highs: np.ndarray,
-        lows: np.ndarray
+        self, pivots: List[PivotPoint], highs: np.ndarray, lows: np.ndarray
     ) -> float:
         """Calculate pattern confidence based on pivot quality"""
         if not pivots:
@@ -950,18 +944,12 @@ class PatternDetector:
 
         # Pattern symmetry
         prices = [p.price for p in pivots]
-        if len(prices) >= 3:
-            symmetry = 1 - np.std(prices) / np.mean(prices)
-        else:
-            symmetry = 0.5
+        symmetry = 1 - np.std(prices) / np.mean(prices) if len(prices) >= 3 else 0.5
 
-        return (strength_score * 0.6 + symmetry * 0.4)
+        return strength_score * 0.6 + symmetry * 0.4
 
     def _calculate_triangle_confidence(
-        self,
-        high_slope: float,
-        low_slope: float,
-        pivots: List[PivotPoint]
+        self, high_slope: float, low_slope: float, pivots: List[PivotPoint]
     ) -> float:
         """Calculate triangle pattern confidence"""
         # Convergence rate
@@ -972,7 +960,7 @@ class PatternDetector:
         avg_strength = np.mean([p.strength for p in pivots]) if pivots else 1
         strength_score = min(avg_strength / 5, 1.0)
 
-        return (conv_score * 0.5 + strength_score * 0.5)
+        return conv_score * 0.5 + strength_score * 0.5
 
 
 class PatternScanner:
@@ -982,11 +970,7 @@ class PatternScanner:
     Combines multiple pattern detectors for comprehensive analysis.
     """
 
-    def __init__(
-        self,
-        pivot_lookback: int = 5,
-        price_tolerance: float = 0.02
-    ):
+    def __init__(self, pivot_lookback: int = 5, price_tolerance: float = 0.02):
         """
         Initialize pattern scanner.
 
@@ -995,8 +979,7 @@ class PatternScanner:
             price_tolerance: Tolerance for price comparisons
         """
         self.detector = PatternDetector(
-            pivot_lookback=pivot_lookback,
-            price_tolerance=price_tolerance
+            pivot_lookback=pivot_lookback, price_tolerance=price_tolerance
         )
 
     def scan(
@@ -1004,7 +987,7 @@ class PatternScanner:
         highs: np.ndarray,
         lows: np.ndarray,
         closes: np.ndarray,
-        timestamps: Optional[List[datetime]] = None
+        timestamps: Optional[List[datetime]] = None,
     ) -> List[ChartPattern]:
         """
         Scan for all patterns.
@@ -1045,10 +1028,7 @@ class PatternScanner:
         return patterns
 
     def get_summary(
-        self,
-        highs: np.ndarray,
-        lows: np.ndarray,
-        closes: np.ndarray
+        self, highs: np.ndarray, lows: np.ndarray, closes: np.ndarray
     ) -> Dict:
         """Get pattern scan summary"""
         patterns = self.scan(highs, lows, closes)
@@ -1058,7 +1038,7 @@ class PatternScanner:
             "patterns_found": len(patterns),
             "bullish_patterns": [],
             "bearish_patterns": [],
-            "neutral_patterns": []
+            "neutral_patterns": [],
         }
 
         for pattern in patterns:

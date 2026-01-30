@@ -38,6 +38,7 @@ class ExitReason(Enum):
 @dataclass
 class ManagedPosition:
     """A position managed by the Position Manager"""
+
     symbol: str
     side: PositionSide
     quantity: int
@@ -48,7 +49,7 @@ class ManagedPosition:
     trailing_stop_pct: float = 0.0
     trailing_stop_activated: bool = False
     highest_price: float = 0.0  # For trailing stop
-    lowest_price: float = float('inf')  # For short trailing stop
+    lowest_price: float = float("inf")  # For short trailing stop
     trade_id: Optional[int] = None
     thesis: str = ""
     current_price: float = 0.0
@@ -84,7 +85,6 @@ class ManagedPosition:
 
     def should_exit(self) -> tuple[bool, Optional[ExitReason]]:
         """Check if position should be exited"""
-        pnl_pct = self.unrealized_pnl_pct
 
         # Stop loss check
         if self.side == PositionSide.LONG:
@@ -129,7 +129,9 @@ class ManagedPosition:
                     gain_pct = (price - self.entry_price) / self.entry_price
                     if gain_pct >= 0.05:  # 5% gain triggers trailing stop
                         self.trailing_stop_activated = True
-                        logger.info(f"{self.symbol}: Trailing stop activated at +{gain_pct*100:.1f}%")
+                        logger.info(
+                            f"{self.symbol}: Trailing stop activated at +{gain_pct*100:.1f}%"
+                        )
         else:
             if price < self.lowest_price:
                 self.lowest_price = price
@@ -137,7 +139,9 @@ class ManagedPosition:
                     gain_pct = (self.entry_price - price) / self.entry_price
                     if gain_pct >= 0.05:
                         self.trailing_stop_activated = True
-                        logger.info(f"{self.symbol}: Trailing stop activated at +{gain_pct*100:.1f}%")
+                        logger.info(
+                            f"{self.symbol}: Trailing stop activated at +{gain_pct*100:.1f}%"
+                        )
 
     def to_dict(self) -> Dict:
         """Convert to dict for API response"""
@@ -152,13 +156,14 @@ class ManagedPosition:
             "stop_loss": round(self.stop_loss_price, 2),
             "take_profit": round(self.take_profit_price, 2),
             "trailing_active": self.trailing_stop_activated,
-            "age_min": self.age_minutes
+            "age_min": self.age_minutes,
         }
 
 
 @dataclass
 class PositionManagerConfig:
     """Configuration for Position Manager"""
+
     check_interval_seconds: int = 30
     default_stop_loss_pct: float = 0.15  # 15%
     default_take_profit_pct: float = 0.25  # 25%
@@ -186,7 +191,7 @@ class PositionManager:
         config: Optional[PositionManagerConfig] = None,
         price_fetcher: Optional[Callable] = None,
         order_executor: Optional[Callable] = None,
-        on_exit_callback: Optional[Callable] = None
+        on_exit_callback: Optional[Callable] = None,
     ):
         """
         Initialize Position Manager.
@@ -293,11 +298,20 @@ class PositionManager:
         # Calculate total portfolio value
         # Use config default if actual portfolio value not available
         from src.config import get_config
+
         config = get_config()
         # FIX: Use config.default_initial_capital property
-        portfolio_value = config.default_initial_capital if config.default_initial_capital > 0 else 10000
+        portfolio_value = (
+            config.default_initial_capital
+            if config.default_initial_capital > 0
+            else 10000
+        )
 
-        daily_loss_pct = abs(self.daily_pnl) / portfolio_value if self.daily_pnl < 0 and portfolio_value > 0 else 0
+        daily_loss_pct = (
+            abs(self.daily_pnl) / portfolio_value
+            if self.daily_pnl < 0 and portfolio_value > 0
+            else 0
+        )
 
         if daily_loss_pct >= self.config.daily_loss_limit_pct:
             self.daily_loss_limit_hit = True
@@ -323,7 +337,9 @@ class PositionManager:
         if self.order_executor:
             try:
                 action = "SELL" if pos.side == PositionSide.LONG else "COVER"
-                await self.order_executor(symbol, action, pos.quantity, pos.current_price)
+                await self.order_executor(
+                    symbol, action, pos.quantity, pos.current_price
+                )
             except Exception as e:
                 logger.error(f"Error executing close order for {symbol}: {e}")
                 return
@@ -351,7 +367,7 @@ class PositionManager:
             "entry_time": pos.entry_time.isoformat(),
             "exit_time": datetime.now().isoformat(),
             "age_minutes": pos.age_minutes,
-            "trade_id": pos.trade_id
+            "trade_id": pos.trade_id,
         }
         self.closed_positions.append(closed_record)
 
@@ -381,7 +397,7 @@ class PositionManager:
         take_profit_pct: Optional[float] = None,
         trailing_stop_pct: Optional[float] = None,
         thesis: str = "",
-        trade_id: Optional[int] = None
+        trade_id: Optional[int] = None,
     ) -> ManagedPosition:
         """
         Add a position to be managed.
@@ -427,7 +443,7 @@ class PositionManager:
             lowest_price=entry_price,
             current_price=entry_price,
             trade_id=trade_id,
-            thesis=thesis
+            thesis=thesis,
         )
 
         self.positions[symbol] = position
@@ -458,8 +474,14 @@ class PositionManager:
 
     def get_status(self) -> Dict:
         """Get position manager status"""
-        win_rate = self.winning_trades / self.total_trades * 100 if self.total_trades > 0 else 0
-        profit_factor = self.total_profit / self.total_loss if self.total_loss > 0 else float('inf')
+        win_rate = (
+            self.winning_trades / self.total_trades * 100
+            if self.total_trades > 0
+            else 0
+        )
+        profit_factor = (
+            self.total_profit / self.total_loss if self.total_loss > 0 else float("inf")
+        )
 
         return {
             "is_running": self.is_running,
@@ -469,8 +491,10 @@ class PositionManager:
             "total_trades": self.total_trades,
             "winning_trades": self.winning_trades,
             "win_rate": round(win_rate, 1),
-            "profit_factor": round(profit_factor, 2) if profit_factor != float('inf') else None,
-            "positions": [pos.to_dict() for pos in self.positions.values()]
+            "profit_factor": round(profit_factor, 2)
+            if profit_factor != float("inf")
+            else None,
+            "positions": [pos.to_dict() for pos in self.positions.values()],
         }
 
     def reset_daily_stats(self):

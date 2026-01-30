@@ -111,7 +111,7 @@ def extract_ib_trades(state: Dict) -> List[Dict]:
         trades.append(trade)
 
     # Current positions
-    for symbol, pos in state.get("positions", {}).items():
+    for _symbol, pos in state.get("positions", {}).items():
         pos["source"] = "IB_LIVE"
         pos["status"] = "OPEN"
         trades.append(pos)
@@ -257,10 +257,7 @@ def calculate_score_correlation(matched_trades: List[Dict]) -> Dict:
         denom1 = sum((v - v3_mean) ** 2 for v in v3_scores) ** 0.5
         denom2 = sum((v - ib_mean) ** 2 for v in ib_scores) ** 0.5
 
-        if denom1 > 0 and denom2 > 0:
-            corr = num / (denom1 * denom2)
-        else:
-            corr = 0
+        corr = num / (denom1 * denom2) if denom1 > 0 and denom2 > 0 else 0
 
         return {
             "count": n,

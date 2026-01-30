@@ -196,7 +196,7 @@ class ProductionBacktesterV2:
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
-            name: {} for name in self.results.keys()
+            name: {} for name in self.results
         }
 
         self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
@@ -362,9 +362,7 @@ class ProductionBacktesterV2:
         # A1 applies to SMART, and to HYBRID when trading crypto
         if pos.portfolio == "SMART":
             return True
-        if pos.portfolio == "HYBRID" and pos.is_crypto:
-            return True
-        return False
+        return bool(pos.portfolio == "HYBRID" and pos.is_crypto)
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
@@ -413,15 +411,19 @@ class ProductionBacktesterV2:
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware trailing for HYBRID, SMART, CARVER
                 if (
-                    pos.portfolio in ["HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score >= 20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score >= 20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price - (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price - (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price >= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -430,15 +432,19 @@ class ProductionBacktesterV2:
                 return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
                 if (
-                    pos.portfolio in ["HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score <= -20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score <= -20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price + (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price + (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price <= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -527,7 +533,7 @@ class ProductionBacktesterV2:
                 pass
 
             # Check exits
-            for pf_name, pf_positions in self.positions.items():
+            for _pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
                     should_exit, reason, exit_price, partial = self._check_exit(
@@ -542,7 +548,7 @@ class ProductionBacktesterV2:
                         del pf_positions[symbol]
 
             # Check entries
-            for pf_name in self.results.keys():
+            for pf_name in self.results:
                 if symbol in self.positions[pf_name]:
                     continue
                 if len(self.positions[pf_name]) >= MAX_POSITIONS:
@@ -597,7 +603,7 @@ class ProductionBacktesterV2:
         # Close remaining
         last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
-        for pf_name, pf_positions in self.positions.items():
+        for _pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
                 self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]

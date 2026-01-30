@@ -159,7 +159,6 @@ def main():
         all_symbols = load_symbols_from_file(default_file)
 
         # Extract tier
-        tier_markers = {1: "# TIER 1:", 2: "# TIER 2:", 3: "# TIER 3:", 4: "# TIER 4:"}
 
         # Simple tier extraction (symbols after tier marker until next marker)
         if args.tier == 1:

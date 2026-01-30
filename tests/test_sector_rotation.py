@@ -63,7 +63,7 @@ class TestSectorPerformance:
             volatility_20d=15.0,
             relative_strength=3.0,
             rank=1,
-            timestamp=datetime(2024, 1, 1)
+            timestamp=datetime(2024, 1, 1),
         )
 
     def test_create_performance(self, sample_performance):
@@ -87,7 +87,7 @@ class TestRotationSignal:
             from_sector=None,
             to_sector="XLK",
             strength=0.8,
-            reason="Rank improved"
+            reason="Rank improved",
         )
         assert signal.signal_type == "upgrade"
         assert signal.to_sector == "XLK"
@@ -99,7 +99,7 @@ class TestRotationSignal:
             from_sector="XLE",
             to_sector=None,
             strength=0.6,
-            reason="Rank fell"
+            reason="Rank fell",
         )
         d = signal.to_dict()
         assert d["signal_type"] == "downgrade"
@@ -112,14 +112,26 @@ class TestSectorRanking:
     def test_create_ranking(self):
         rankings = [
             SectorPerformance(
-                sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
             ),
             SectorPerformance(
-                sector="XLV", returns_1d=0.5, returns_5d=2.0,
-                returns_20d=4.0, returns_60d=8.0, volatility_20d=12.0,
-                relative_strength=3.0, rank=2, timestamp=datetime(2024, 1, 1)
+                sector="XLV",
+                returns_1d=0.5,
+                returns_5d=2.0,
+                returns_20d=4.0,
+                returns_60d=8.0,
+                volatility_20d=12.0,
+                relative_strength=3.0,
+                rank=2,
+                timestamp=datetime(2024, 1, 1),
             ),
         ]
         ranking = SectorRanking(
@@ -127,7 +139,7 @@ class TestSectorRanking:
             rankings=rankings,
             top_sectors=["XLK"],
             bottom_sectors=["XLV"],
-            rotation_momentum=0.5
+            rotation_momentum=0.5,
         )
         assert len(ranking.rankings) == 2
         assert ranking.top_sectors == ["XLK"]
@@ -135,9 +147,15 @@ class TestSectorRanking:
     def test_to_dict(self):
         rankings = [
             SectorPerformance(
-                sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
             ),
         ]
         ranking = SectorRanking(
@@ -145,7 +163,7 @@ class TestSectorRanking:
             rankings=rankings,
             top_sectors=["XLK"],
             bottom_sectors=[],
-            rotation_momentum=0.0
+            rotation_momentum=0.0,
         )
         d = ranking.to_dict()
         assert "rankings" in d
@@ -158,8 +176,7 @@ class TestRelativeStrengthRanker:
     @pytest.fixture
     def ranker(self):
         return RelativeStrengthRanker(
-            sectors=["XLK", "XLV", "XLF"],
-            lookback_periods=[5, 20]
+            sectors=["XLK", "XLV", "XLF"], lookback_periods=[5, 20]
         )
 
     @pytest.fixture
@@ -181,10 +198,10 @@ class TestRelativeStrengthRanker:
                 else:
                     trend = -0.001  # Downtrend
 
-                base_prices[sector] *= (1 + trend + np.random.randn() * 0.01)
+                base_prices[sector] *= 1 + trend + np.random.randn() * 0.01
                 sector_prices[sector] = base_prices[sector]
 
-            benchmark *= (1 + 0.0005 + np.random.randn() * 0.005)
+            benchmark *= 1 + 0.0005 + np.random.randn() * 0.005
             prices.append((sector_prices, benchmark))
 
         return prices
@@ -280,7 +297,6 @@ class TestRotationMomentum:
     def sample_rankings(self):
         """Generate sample rankings over time"""
         rankings = []
-        sectors = ["XLK", "XLV", "XLF", "XLE"]
 
         for i in range(30):
             # XLK steadily improves
@@ -290,28 +306,48 @@ class TestRotationMomentum:
 
             day_rankings = [
                 SectorPerformance(
-                    sector="XLK", returns_1d=0.5, returns_5d=2.0,
-                    returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                    relative_strength=4 - xlk_rank, rank=xlk_rank,
-                    timestamp=datetime(2024, 1, 1) + timedelta(days=i)
+                    sector="XLK",
+                    returns_1d=0.5,
+                    returns_5d=2.0,
+                    returns_20d=5.0,
+                    returns_60d=10.0,
+                    volatility_20d=15.0,
+                    relative_strength=4 - xlk_rank,
+                    rank=xlk_rank,
+                    timestamp=datetime(2024, 1, 1) + timedelta(days=i),
                 ),
                 SectorPerformance(
-                    sector="XLV", returns_1d=0.3, returns_5d=1.5,
-                    returns_20d=4.0, returns_60d=8.0, volatility_20d=12.0,
-                    relative_strength=2.0, rank=2,
-                    timestamp=datetime(2024, 1, 1) + timedelta(days=i)
+                    sector="XLV",
+                    returns_1d=0.3,
+                    returns_5d=1.5,
+                    returns_20d=4.0,
+                    returns_60d=8.0,
+                    volatility_20d=12.0,
+                    relative_strength=2.0,
+                    rank=2,
+                    timestamp=datetime(2024, 1, 1) + timedelta(days=i),
                 ),
                 SectorPerformance(
-                    sector="XLF", returns_1d=0.2, returns_5d=1.0,
-                    returns_20d=3.0, returns_60d=6.0, volatility_20d=18.0,
-                    relative_strength=1.0, rank=3,
-                    timestamp=datetime(2024, 1, 1) + timedelta(days=i)
+                    sector="XLF",
+                    returns_1d=0.2,
+                    returns_5d=1.0,
+                    returns_20d=3.0,
+                    returns_60d=6.0,
+                    volatility_20d=18.0,
+                    relative_strength=1.0,
+                    rank=3,
+                    timestamp=datetime(2024, 1, 1) + timedelta(days=i),
                 ),
                 SectorPerformance(
-                    sector="XLE", returns_1d=-0.5, returns_5d=-1.0,
-                    returns_20d=-2.0, returns_60d=-5.0, volatility_20d=25.0,
-                    relative_strength=-2.0, rank=xle_rank,
-                    timestamp=datetime(2024, 1, 1) + timedelta(days=i)
+                    sector="XLE",
+                    returns_1d=-0.5,
+                    returns_5d=-1.0,
+                    returns_20d=-2.0,
+                    returns_60d=-5.0,
+                    volatility_20d=25.0,
+                    relative_strength=-2.0,
+                    rank=xle_rank,
+                    timestamp=datetime(2024, 1, 1) + timedelta(days=i),
                 ),
             ]
             rankings.append(day_rankings)
@@ -338,13 +374,18 @@ class TestRotationMomentum:
             rank = max(1, 4 - i // 3)
             rankings = [
                 SectorPerformance(
-                    sector="XLK", returns_1d=0.5, returns_5d=2.0,
-                    returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                    relative_strength=5.0, rank=rank,
-                    timestamp=datetime(2024, 1, 1) + timedelta(days=i)
+                    sector="XLK",
+                    returns_1d=0.5,
+                    returns_5d=2.0,
+                    returns_20d=5.0,
+                    returns_60d=10.0,
+                    volatility_20d=15.0,
+                    relative_strength=5.0,
+                    rank=rank,
+                    timestamp=datetime(2024, 1, 1) + timedelta(days=i),
                 ),
             ]
-            signals = momentum.update(rankings)
+            momentum.update(rankings)
 
         # Should have generated upgrade signal
         upgrade_signals = [s for s in momentum.signals if s.signal_type == "upgrade"]
@@ -465,7 +506,10 @@ class TestSectorBreadth:
         market_returns = [0.1] * 25
         divergence = breadth.get_divergence(market_returns)
         # No divergence expected with consistent data
-        assert divergence is None or divergence in ["bullish_divergence", "bearish_divergence"]
+        assert divergence is None or divergence in [
+            "bullish_divergence",
+            "bearish_divergence",
+        ]
 
     def test_divergence_insufficient_data(self, breadth):
         breadth.update({"XLK": 0.5, "XLV": 0.3, "XLF": 0.2, "XLE": 0.1})
@@ -491,18 +535,50 @@ class TestBusinessCycleTracker:
     def test_update_early_expansion(self, tracker):
         # Tech, consumer disc, industrials, financials leading
         rankings = [
-            SectorPerformance(sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                            returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                            relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLY", returns_1d=0.8, returns_5d=2.5,
-                            returns_20d=4.5, returns_60d=9.0, volatility_20d=14.0,
-                            relative_strength=4.0, rank=2, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLI", returns_1d=0.6, returns_5d=2.0,
-                            returns_20d=4.0, returns_60d=8.0, volatility_20d=13.0,
-                            relative_strength=3.0, rank=3, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLF", returns_1d=0.5, returns_5d=1.5,
-                            returns_20d=3.5, returns_60d=7.0, volatility_20d=16.0,
-                            relative_strength=2.5, rank=4, timestamp=datetime(2024, 1, 1)),
+            SectorPerformance(
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLY",
+                returns_1d=0.8,
+                returns_5d=2.5,
+                returns_20d=4.5,
+                returns_60d=9.0,
+                volatility_20d=14.0,
+                relative_strength=4.0,
+                rank=2,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLI",
+                returns_1d=0.6,
+                returns_5d=2.0,
+                returns_20d=4.0,
+                returns_60d=8.0,
+                volatility_20d=13.0,
+                relative_strength=3.0,
+                rank=3,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLF",
+                returns_1d=0.5,
+                returns_5d=1.5,
+                returns_20d=3.5,
+                returns_60d=7.0,
+                volatility_20d=16.0,
+                relative_strength=2.5,
+                rank=4,
+                timestamp=datetime(2024, 1, 1),
+            ),
         ]
         phase, confidence = tracker.update(rankings)
 
@@ -512,18 +588,50 @@ class TestBusinessCycleTracker:
     def test_update_late_expansion(self, tracker):
         # Energy, materials, staples, healthcare leading
         rankings = [
-            SectorPerformance(sector="XLE", returns_1d=1.0, returns_5d=3.0,
-                            returns_20d=5.0, returns_60d=10.0, volatility_20d=20.0,
-                            relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLB", returns_1d=0.8, returns_5d=2.5,
-                            returns_20d=4.5, returns_60d=9.0, volatility_20d=18.0,
-                            relative_strength=4.0, rank=2, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLP", returns_1d=0.6, returns_5d=2.0,
-                            returns_20d=4.0, returns_60d=8.0, volatility_20d=10.0,
-                            relative_strength=3.0, rank=3, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLV", returns_1d=0.5, returns_5d=1.5,
-                            returns_20d=3.5, returns_60d=7.0, volatility_20d=12.0,
-                            relative_strength=2.5, rank=4, timestamp=datetime(2024, 1, 1)),
+            SectorPerformance(
+                sector="XLE",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=20.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLB",
+                returns_1d=0.8,
+                returns_5d=2.5,
+                returns_20d=4.5,
+                returns_60d=9.0,
+                volatility_20d=18.0,
+                relative_strength=4.0,
+                rank=2,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLP",
+                returns_1d=0.6,
+                returns_5d=2.0,
+                returns_20d=4.0,
+                returns_60d=8.0,
+                volatility_20d=10.0,
+                relative_strength=3.0,
+                rank=3,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLV",
+                returns_1d=0.5,
+                returns_5d=1.5,
+                returns_20d=3.5,
+                returns_60d=7.0,
+                volatility_20d=12.0,
+                relative_strength=2.5,
+                rank=4,
+                timestamp=datetime(2024, 1, 1),
+            ),
         ]
         phase, confidence = tracker.update(rankings)
 
@@ -532,18 +640,50 @@ class TestBusinessCycleTracker:
 
     def test_get_preferred_sectors(self, tracker):
         rankings = [
-            SectorPerformance(sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                            returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                            relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLY", returns_1d=0.8, returns_5d=2.5,
-                            returns_20d=4.5, returns_60d=9.0, volatility_20d=14.0,
-                            relative_strength=4.0, rank=2, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLI", returns_1d=0.6, returns_5d=2.0,
-                            returns_20d=4.0, returns_60d=8.0, volatility_20d=13.0,
-                            relative_strength=3.0, rank=3, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLF", returns_1d=0.5, returns_5d=1.5,
-                            returns_20d=3.5, returns_60d=7.0, volatility_20d=16.0,
-                            relative_strength=2.5, rank=4, timestamp=datetime(2024, 1, 1)),
+            SectorPerformance(
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLY",
+                returns_1d=0.8,
+                returns_5d=2.5,
+                returns_20d=4.5,
+                returns_60d=9.0,
+                volatility_20d=14.0,
+                relative_strength=4.0,
+                rank=2,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLI",
+                returns_1d=0.6,
+                returns_5d=2.0,
+                returns_20d=4.0,
+                returns_60d=8.0,
+                volatility_20d=13.0,
+                relative_strength=3.0,
+                rank=3,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLF",
+                returns_1d=0.5,
+                returns_5d=1.5,
+                returns_20d=3.5,
+                returns_60d=7.0,
+                volatility_20d=16.0,
+                relative_strength=2.5,
+                rank=4,
+                timestamp=datetime(2024, 1, 1),
+            ),
         ]
         tracker.update(rankings)
 
@@ -556,18 +696,50 @@ class TestBusinessCycleTracker:
 
     def test_phase_duration(self, tracker):
         rankings = [
-            SectorPerformance(sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                            returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                            relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLY", returns_1d=0.8, returns_5d=2.5,
-                            returns_20d=4.5, returns_60d=9.0, volatility_20d=14.0,
-                            relative_strength=4.0, rank=2, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLI", returns_1d=0.6, returns_5d=2.0,
-                            returns_20d=4.0, returns_60d=8.0, volatility_20d=13.0,
-                            relative_strength=3.0, rank=3, timestamp=datetime(2024, 1, 1)),
-            SectorPerformance(sector="XLF", returns_1d=0.5, returns_5d=1.5,
-                            returns_20d=3.5, returns_60d=7.0, volatility_20d=16.0,
-                            relative_strength=2.5, rank=4, timestamp=datetime(2024, 1, 1)),
+            SectorPerformance(
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLY",
+                returns_1d=0.8,
+                returns_5d=2.5,
+                returns_20d=4.5,
+                returns_60d=9.0,
+                volatility_20d=14.0,
+                relative_strength=4.0,
+                rank=2,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLI",
+                returns_1d=0.6,
+                returns_5d=2.0,
+                returns_20d=4.0,
+                returns_60d=8.0,
+                volatility_20d=13.0,
+                relative_strength=3.0,
+                rank=3,
+                timestamp=datetime(2024, 1, 1),
+            ),
+            SectorPerformance(
+                sector="XLF",
+                returns_1d=0.5,
+                returns_5d=1.5,
+                returns_20d=3.5,
+                returns_60d=7.0,
+                volatility_20d=16.0,
+                relative_strength=2.5,
+                rank=4,
+                timestamp=datetime(2024, 1, 1),
+            ),
         ]
         for i in range(5):
             tracker.update(rankings)
@@ -577,9 +749,17 @@ class TestBusinessCycleTracker:
 
     def test_reset(self, tracker):
         rankings = [
-            SectorPerformance(sector="XLK", returns_1d=1.0, returns_5d=3.0,
-                            returns_20d=5.0, returns_60d=10.0, volatility_20d=15.0,
-                            relative_strength=5.0, rank=1, timestamp=datetime(2024, 1, 1)),
+            SectorPerformance(
+                sector="XLK",
+                returns_1d=1.0,
+                returns_5d=3.0,
+                returns_20d=5.0,
+                returns_60d=10.0,
+                volatility_20d=15.0,
+                relative_strength=5.0,
+                rank=1,
+                timestamp=datetime(2024, 1, 1),
+            ),
         ]
         tracker.update(rankings)
         tracker.reset()
@@ -594,8 +774,7 @@ class TestSectorRotationAnalyzer:
     @pytest.fixture
     def analyzer(self):
         return SectorRotationAnalyzer(
-            sectors=["XLK", "XLV", "XLF", "XLE"],
-            lookback_periods=[5, 20]
+            sectors=["XLK", "XLV", "XLF", "XLE"], lookback_periods=[5, 20]
         )
 
     @pytest.fixture
@@ -617,17 +796,19 @@ class TestSectorRotationAnalyzer:
                 elif sector == "XLE":
                     daily_return -= 0.001  # Downward bias
 
-                base_prices[sector] *= (1 + daily_return)
+                base_prices[sector] *= 1 + daily_return
                 sector_prices[sector] = base_prices[sector]
                 sector_returns[sector] = daily_return * 100
 
-            benchmark *= (1 + np.random.randn() * 0.01)
-            data.append({
-                "prices": sector_prices,
-                "benchmark": benchmark,
-                "returns": sector_returns,
-                "timestamp": datetime(2024, 1, 1) + timedelta(days=i)
-            })
+            benchmark *= 1 + np.random.randn() * 0.01
+            data.append(
+                {
+                    "prices": sector_prices,
+                    "benchmark": benchmark,
+                    "returns": sector_returns,
+                    "timestamp": datetime(2024, 1, 1) + timedelta(days=i),
+                }
+            )
 
         return data
 
@@ -637,10 +818,7 @@ class TestSectorRotationAnalyzer:
         assert analyzer.momentum is not None
 
     def test_update_insufficient_data(self, analyzer):
-        result = analyzer.update(
-            {"XLK": 100, "XLV": 50, "XLF": 30, "XLE": 80},
-            400
-        )
+        result = analyzer.update({"XLK": 100, "XLV": 50, "XLF": 30, "XLE": 80}, 400)
         assert result["ranking"] is None
 
     def test_update_with_data(self, analyzer, sample_data):
@@ -649,7 +827,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         assert result["ranking"] is not None
@@ -661,7 +839,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         assert result["breadth"] is not None
@@ -673,7 +851,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         assert 0 <= result["rotation_intensity"] <= 1
@@ -684,7 +862,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         recs = analyzer.get_trade_recommendations(max_positions=2)
@@ -697,7 +875,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         summary = analyzer.get_sector_summary("XLK")
@@ -711,7 +889,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         summary = analyzer.get_sector_summary("UNKNOWN")
@@ -723,7 +901,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         signals = analyzer.get_recent_signals(5)
@@ -735,7 +913,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         summary = analyzer.get_summary()
@@ -750,7 +928,7 @@ class TestSectorRotationAnalyzer:
                 entry["prices"],
                 entry["benchmark"],
                 entry["returns"],
-                entry["timestamp"]
+                entry["timestamp"],
             )
 
         analyzer.reset()
@@ -763,8 +941,7 @@ class TestSectorRotationIntegration:
     def test_full_rotation_cycle(self):
         """Test a complete rotation cycle"""
         analyzer = SectorRotationAnalyzer(
-            sectors=["XLK", "XLV", "XLF", "XLE", "XLP"],
-            lookback_periods=[5, 20]
+            sectors=["XLK", "XLV", "XLF", "XLE", "XLP"], lookback_periods=[5, 20]
         )
 
         np.random.seed(42)
@@ -782,11 +959,11 @@ class TestSectorRotationIntegration:
                 else:
                     ret = np.random.randn() * 0.01
 
-                base_prices[sector] *= (1 + ret)
+                base_prices[sector] *= 1 + ret
                 sector_prices[sector] = base_prices[sector]
                 sector_returns[sector] = ret * 100
 
-            benchmark *= (1 + np.random.randn() * 0.005)
+            benchmark *= 1 + np.random.randn() * 0.005
             analyzer.update(sector_prices, benchmark, sector_returns)
 
         # Phase 2: Energy leads (late expansion)
@@ -802,11 +979,11 @@ class TestSectorRotationIntegration:
                 else:
                     ret = np.random.randn() * 0.01
 
-                base_prices[sector] *= (1 + ret)
+                base_prices[sector] *= 1 + ret
                 sector_prices[sector] = base_prices[sector]
                 sector_returns[sector] = ret * 100
 
-            benchmark *= (1 + np.random.randn() * 0.005)
+            benchmark *= 1 + np.random.randn() * 0.005
             analyzer.update(sector_prices, benchmark, sector_returns)
 
         # Should have detected rotation
@@ -816,17 +993,16 @@ class TestSectorRotationIntegration:
     def test_sector_performance_tracking(self):
         """Test accurate performance tracking"""
         analyzer = SectorRotationAnalyzer(
-            sectors=["XLK", "XLV"],
-            lookback_periods=[5, 20]
+            sectors=["XLK", "XLV"], lookback_periods=[5, 20]
         )
 
         # XLK consistently outperforms
         for i in range(70):
             prices = {
-                "XLK": 100 * (1.01 ** i),  # 1% daily gain
-                "XLV": 100 * (1.005 ** i),  # 0.5% daily gain
+                "XLK": 100 * (1.01**i),  # 1% daily gain
+                "XLV": 100 * (1.005**i),  # 0.5% daily gain
             }
-            benchmark = 400 * (1.007 ** i)
+            benchmark = 400 * (1.007**i)
 
             analyzer.update(prices, benchmark)
 
@@ -870,11 +1046,7 @@ class TestSectorRotationEdgeCases:
 
         for i in range(30):
             returns = {"XLK": -1.0, "XLV": -2.0}
-            analyzer.update(
-                {"XLK": 100 - i, "XLV": 100 - i * 2},
-                400 - i,
-                returns
-            )
+            analyzer.update({"XLK": 100 - i, "XLV": 100 - i * 2}, 400 - i, returns)
 
         summary = analyzer.get_summary()
         assert "top_sectors" in summary

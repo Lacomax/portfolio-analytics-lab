@@ -277,7 +277,7 @@ class MaxPortfolioBacktester:
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
-            name: {} for name in self.results.keys()
+            name: {} for name in self.results
         }
 
         self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
@@ -435,9 +435,8 @@ class MaxPortfolioBacktester:
             if regime == "BULL":
                 if rsi > 70 or close > sma20 * 1.05:
                     return "BULL_LATE"
-            elif regime == "BEAR":
-                if rsi < 30 or close < sma20 * 0.95:
-                    return "BEAR_LATE"
+            elif regime == "BEAR" and (rsi < 30 or close < sma20 * 0.95):
+                return "BEAR_LATE"
 
             return f"{regime}_ESTABLISHED"
         except Exception:
@@ -649,9 +648,7 @@ class MaxPortfolioBacktester:
             return True
         if pos.portfolio == "SMART":
             return True
-        if pos.portfolio == "HYBRID" and pos.is_crypto:
-            return True
-        return False
+        return bool(pos.portfolio == "HYBRID" and pos.is_crypto)
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
@@ -675,11 +672,11 @@ class MaxPortfolioBacktester:
             if (pos.portfolio == "MAX" and pos.is_crypto)
             else SMART_MAX_HOLD_BARS
         )
-        if pos.portfolio in ["MAX", "SMART"] or (
-            pos.portfolio == "HYBRID" and pos.is_crypto
-        ):
-            if (bar - pos.entry_bar) >= max_hold:
-                return True, "time_exit", price, partial_shares
+        if (
+            pos.portfolio in ["MAX", "SMART"]
+            or (pos.portfolio == "HYBRID" and pos.is_crypto)
+        ) and (bar - pos.entry_bar) >= max_hold:
+            return True, "time_exit", price, partial_shares
 
         # Breakeven
         if not pos.at_breakeven and pnl_pct >= BREAKEVEN_PCT * 100:
@@ -716,15 +713,19 @@ class MaxPortfolioBacktester:
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware V2 for MAX, HYBRID, SMART, CARVER
                 if (
-                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score >= 20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score >= 20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price - (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price - (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price >= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -733,15 +734,19 @@ class MaxPortfolioBacktester:
                 return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
                 if (
-                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score <= -20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score <= -20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price + (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price + (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price <= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -857,7 +862,7 @@ class MaxPortfolioBacktester:
                 pass
 
             # Check exits
-            for pf_name, pf_positions in self.positions.items():
+            for _pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
                     should_exit, reason, exit_price, partial = self._check_exit(
@@ -872,7 +877,7 @@ class MaxPortfolioBacktester:
                         del pf_positions[symbol]
 
             # Check entries
-            for pf_name in self.results.keys():
+            for pf_name in self.results:
                 if symbol in self.positions[pf_name]:
                     continue
                 if len(self.positions[pf_name]) >= MAX_POSITIONS:
@@ -964,7 +969,7 @@ class MaxPortfolioBacktester:
         # Close remaining
         last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
-        for pf_name, pf_positions in self.positions.items():
+        for _pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
                 self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]

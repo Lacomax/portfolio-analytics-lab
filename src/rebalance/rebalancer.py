@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 class TriggerType(Enum):
     """Types of rebalancing triggers."""
+
     THRESHOLD = "threshold"  # Drift exceeds threshold
     CALENDAR = "calendar"  # Scheduled rebalancing
     BAND = "band"  # Outside tolerance band
@@ -29,6 +30,7 @@ class TriggerType(Enum):
 
 class RebalanceStrategy(Enum):
     """Rebalancing strategies."""
+
     FULL = "full"  # Rebalance to exact targets
     PARTIAL = "partial"  # Only rebalance drifted positions
     THRESHOLD = "threshold"  # Only if drift > threshold
@@ -40,6 +42,7 @@ class RebalanceStrategy(Enum):
 @dataclass
 class RebalanceOrder:
     """Order to rebalance a position."""
+
     symbol: str
     side: str  # "buy" or "sell"
     shares: float
@@ -70,6 +73,7 @@ class RebalanceOrder:
 @dataclass
 class RebalanceResult:
     """Result of a rebalancing calculation."""
+
     trigger: TriggerType
     strategy: RebalanceStrategy
     orders: List[RebalanceOrder]
@@ -102,6 +106,7 @@ class RebalanceResult:
 @dataclass
 class RebalanceConfig:
     """Configuration for rebalancing."""
+
     # Thresholds
     drift_threshold: float = 0.05  # 5% drift triggers rebalance
     band_width: float = 0.03  # 3% tolerance band
@@ -367,7 +372,9 @@ class PortfolioRebalancer:
         total_costs = 0.0
 
         # Calculate orders for each position
-        all_symbols = set(list(self._target_weights.keys()) + list(self._current_positions.keys()))
+        all_symbols = set(
+            list(self._target_weights.keys()) + list(self._current_positions.keys())
+        )
 
         for symbol in all_symbols:
             target_weight = self._target_weights.get(symbol, 0)
@@ -684,7 +691,7 @@ class PortfolioRebalancer:
 
     def summary(self) -> Dict:
         """Get rebalancer summary."""
-        current_weights = self.get_current_weights()
+        self.get_current_weights()
 
         return {
             "portfolio_value": round(self.get_portfolio_value(), 2),
@@ -694,7 +701,9 @@ class PortfolioRebalancer:
             "max_drift": round(self.get_max_drift(), 4),
             "avg_drift": round(self.get_avg_drift(), 4),
             "needs_rebalance": self.needs_rebalance()[0],
-            "last_rebalance": self._config.last_rebalance.isoformat() if self._config.last_rebalance else None,
+            "last_rebalance": self._config.last_rebalance.isoformat()
+            if self._config.last_rebalance
+            else None,
             "rebalance_count": len(self._history),
         }
 

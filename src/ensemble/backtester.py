@@ -208,7 +208,7 @@ class EnsembleBacktester:
             # Get historical window
             window = df.iloc[i - lookback : i + 1].reset_index(drop=True)
             current_price = df.iloc[i]["close"]
-            next_price = df.iloc[i + 1]["close"]
+            df.iloc[i + 1]["close"]
             current_time = df.iloc[i]["time"]
 
             # Check if we need to exit current position
@@ -534,7 +534,7 @@ class EnsembleBacktester:
         results["Ensemble"] = self.run_backtest(df, source="ensemble")
 
         # Backtest individual strategies
-        for strategy_name in self.ensemble.strategies.keys():
+        for strategy_name in self.ensemble.strategies:
             print(f"  Running {strategy_name} backtest...")
             results[strategy_name] = self.run_backtest(df, source=strategy_name)
 
@@ -662,7 +662,7 @@ def run_full_backtest():
     ensemble_total = 0
     individual_totals = dict.fromkeys(backtester.ensemble.strategies.keys(), 0)
 
-    for market_type, results in all_results.items():
+    for _market_type, results in all_results.items():
         if "Ensemble" in results:
             ensemble_total += results["Ensemble"].total_pnl
 

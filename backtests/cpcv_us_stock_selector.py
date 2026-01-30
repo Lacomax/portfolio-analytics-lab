@@ -903,7 +903,6 @@ class CPCVValidator:
         # 3. Validate each symbol
         log.info(f"Running CPCV on {len(data)} symbols with {self.workers} workers...")
         all_metrics: List[SymbolMetrics] = []
-        failed = 0
         skipped = 0
 
         start_time = time.time()
@@ -917,11 +916,11 @@ class CPCVValidator:
 
         # Use ThreadPoolExecutor for parallel processing
         with ThreadPoolExecutor(max_workers=self.workers) as executor:
-            futures = {executor.submit(_validate_one, sym): sym for sym in data.keys()}
+            futures = {executor.submit(_validate_one, sym): sym for sym in data}
             done_count = 0
 
             for future in as_completed(futures):
-                sym = futures[future]
+                futures[future]
                 done_count += 1
 
                 if done_count % 25 == 0 or done_count == len(futures):
@@ -1148,10 +1147,7 @@ def main():
     )
 
     # Load symbols
-    if args.symbols:
-        symbols = args.symbols
-    else:
-        symbols = validator.load_us_symbols()
+    symbols = args.symbols or validator.load_us_symbols()
 
     # Download data
     data = validator.download_data(symbols)

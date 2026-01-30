@@ -510,11 +510,11 @@ def scan_movers(
         print("\nTOP LOSERS:")
         print(f"{'#':<3} {'Symbol':<10} {'Price':>10} {'Change':>10} {'Volume':>8}")
         print("-" * 45)
-        for i, l in enumerate(losers, 1):
-            vol_ind = "H" if l["volume_ratio"] > 1.5 else ""
+        for i, loser in enumerate(losers, 1):
+            vol_ind = "H" if loser["volume_ratio"] > 1.5 else ""
             print(
-                f"{i:<3} {l['symbol']:<10} ${l['price']:>9.2f} {l['change_pct']:>+9.2f}% "
-                f"{l['volume_ratio']:>6.1f}x {vol_ind}"
+                f"{i:<3} {loser['symbol']:<10} ${loser['price']:>9.2f} {loser['change_pct']:>+9.2f}% "
+                f"{loser['volume_ratio']:>6.1f}x {vol_ind}"
             )
 
     if high_volume:

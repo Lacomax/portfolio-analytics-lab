@@ -51,7 +51,7 @@ except ImportError:
     if env_path.exists():
         try:
             with open(env_path, encoding="utf-8") as f:
-                for line_num, line in enumerate(f, 1):
+                for _line_num, line in enumerate(f, 1):
                     line = line.strip()
                     if not line or line.startswith("#"):
                         continue
@@ -2342,10 +2342,7 @@ Kill switch - para trading"""
                     held_s = p["held"].rjust(3)
                     # P&L at stop: positive = secured profit, negative = at risk
                     pnl_at_stop = p.get("pnl_at_stop")
-                    if pnl_at_stop is not None:
-                        stop_s = f"[{pnl_at_stop:+.0f}]"
-                    else:
-                        stop_s = ""
+                    stop_s = f"[{pnl_at_stop:+.0f}]" if pnl_at_stop is not None else ""
                     return f"{sym} {dir_s} {qty_s}{pnl_s} {pct_s} {held_s} {stop_s}\n"
 
                 # Single <pre> block with all positions sorted by category

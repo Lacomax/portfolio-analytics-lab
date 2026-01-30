@@ -251,7 +251,6 @@ class OptimizedConservativeSweep:
                         pnl_pct = -pnl_pct
 
                     should_exit = False
-                    exit_reason = ""
                     exit_price = bar.price
 
                     # Breakeven
@@ -281,38 +280,38 @@ class OptimizedConservativeSweep:
                     # Stop checks
                     if pos.direction == "long":
                         if bar.price <= pos.stop_loss:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "stop_loss",
                                 pos.stop_loss,
                             )
                         elif pos.at_breakeven and bar.price <= pos.trailing_stop:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "trailing",
                                 pos.trailing_stop,
                             )
                         elif bar.price >= pos.target:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "target",
                                 pos.target,
                             )
                     else:
                         if bar.price >= pos.stop_loss:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "stop_loss",
                                 pos.stop_loss,
                             )
                         elif pos.at_breakeven and bar.price >= pos.trailing_stop:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "trailing",
                                 pos.trailing_stop,
                             )
                         elif bar.price <= pos.target:
-                            should_exit, exit_reason, exit_price = (
+                            should_exit, _exit_reason, exit_price = (
                                 True,
                                 "target",
                                 pos.target,

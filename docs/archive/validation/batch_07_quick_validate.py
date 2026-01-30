@@ -34,10 +34,7 @@ def load_batch_07_symbols():
             if not line or line.startswith("#"):
                 continue
             # Format: "N→SYMBOL", extract symbol part
-            if "→" in line:
-                symbol = line.split("→")[1].strip()
-            else:
-                symbol = line
+            symbol = line.split("→")[1].strip() if "→" in line else line
             symbols.append(symbol)
 
     return symbols

@@ -66,10 +66,7 @@ class FastBatch01Validator:
                     line = line.strip()
                     if not line:
                         continue
-                    if "→" in line:
-                        symbol = line.split("→")[1].strip()
-                    else:
-                        symbol = line
+                    symbol = line.split("→")[1].strip() if "→" in line else line
                     if symbol and symbol.isalpha():
                         symbols.append(symbol)
             return symbols
@@ -147,28 +144,27 @@ class FastBatch01Validator:
                 current_price = df["Close"].iloc[i]
 
                 # Exit logic
-                if in_position:
-                    if (
-                        (current_price <= signal.stop_loss)
-                        or (current_price >= signal.target)
-                        or (i - entry_bar > 40)
-                    ):
-                        pnl = (
-                            (signal.stop_loss - entry_price)
-                            if current_price <= signal.stop_loss
-                            else (
-                                (signal.target - entry_price)
-                                if current_price >= signal.target
-                                else (current_price - entry_price)
-                            )
+                if in_position and (
+                    (current_price <= signal.stop_loss)
+                    or (current_price >= signal.target)
+                    or (i - entry_bar > 40)
+                ):
+                    pnl = (
+                        (signal.stop_loss - entry_price)
+                        if current_price <= signal.stop_loss
+                        else (
+                            (signal.target - entry_price)
+                            if current_price >= signal.target
+                            else (current_price - entry_price)
                         )
-                        trades.append({"pnl": pnl})
-                        in_position = False
+                    )
+                    trades.append({"pnl": pnl})
+                    in_position = False
 
-                        # Track drawdown
-                        max_dd = max(
-                            max_dd, abs(pnl) / entry_price if entry_price > 0 else 0
-                        )
+                    # Track drawdown
+                    max_dd = max(
+                        max_dd, abs(pnl) / entry_price if entry_price > 0 else 0
+                    )
 
                 # Entry logic
                 if not in_position and signal:
@@ -184,7 +180,7 @@ class FastBatch01Validator:
         win_rate = (
             sum(1 for t in trades if t["pnl"] > 0) / num_trades if num_trades > 0 else 0
         )
-        avg_loss = abs(sum(t["pnl"] for t in trades if t["pnl"] < 0)) / max(
+        abs(sum(t["pnl"] for t in trades if t["pnl"] < 0)) / max(
             sum(1 for t in trades if t["pnl"] < 0), 1
         )
 
@@ -342,9 +338,8 @@ class FastBatch01Validator:
         for i, symbol in enumerate(symbols, 1):
             if self.validate_symbol(symbol):
                 passed_count += 1
-                status = "PASS"
             else:
-                status = "FAIL"
+                pass
 
             # Print progress
             if i % 10 == 0 or i == len(symbols):

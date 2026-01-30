@@ -372,10 +372,9 @@ class PortfolioComparator:
         # Tiered thresholds
         tiered_t1 = params.tiered_t1_pct
         tiered_t2 = 3.0  # Fixed tier 2
-        if params.name == "MAX":
-            if is_crypto_sym:
-                tiered_t1 = 2.0
-                tiered_t2 = 4.0
+        if params.name == "MAX" and is_crypto_sym:
+            tiered_t1 = 2.0
+            tiered_t2 = 4.0
 
         i = MIN_BARS_SIGNAL
         while i < len(df) - 1:
@@ -675,10 +674,7 @@ class PortfolioComparator:
         max_dd = 0
         for eq in equity:
             peak = max(peak, eq)
-            if peak > 0:
-                dd = min(100, (peak - eq) / peak * 100)
-            else:
-                dd = 0
+            dd = min(100, (peak - eq) / peak * 100) if peak > 0 else 0
             max_dd = max(max_dd, dd)
 
         return FoldResult(

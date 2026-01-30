@@ -111,15 +111,17 @@ class BacktestDecisionLogger:
 
         try:
             entry = {
-                'timestamp': self.current_timestamp.isoformat() if self.current_timestamp else datetime.now().isoformat(),
-                'type': decision_type,
-                'portfolio': portfolio,
-                'symbol': symbol,
+                "timestamp": self.current_timestamp.isoformat()
+                if self.current_timestamp
+                else datetime.now().isoformat(),
+                "type": decision_type,
+                "portfolio": portfolio,
+                "symbol": symbol,
             }
             entry.update(kwargs)
 
-            with open(self.output_path, 'a', encoding='utf-8') as f:
-                f.write(json.dumps(entry) + '\n')
+            with open(self.output_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
 
         except Exception as e:
             logger.warning(f"Error logging decision: {e}")
@@ -135,7 +137,7 @@ class BacktestDecisionLogger:
         price: float,
         stop_loss: float,
         target: float,
-        **kwargs
+        **kwargs,
     ):
         """
         Log signal detection.
@@ -153,7 +155,7 @@ class BacktestDecisionLogger:
             **kwargs: Additional fields
         """
         self._log(
-            'SIGNAL',
+            "SIGNAL",
             portfolio,
             symbol,
             bar_idx=bar_idx,
@@ -163,7 +165,7 @@ class BacktestDecisionLogger:
             price=price,
             stop_loss=stop_loss,
             target=target,
-            **kwargs
+            **kwargs,
         )
 
     def log_skip(
@@ -173,7 +175,7 @@ class BacktestDecisionLogger:
         bar_idx: int,
         reason: str,
         details: Optional[str] = None,
-        **kwargs
+        **kwargs,
     ):
         """
         Log decision to skip entry.
@@ -187,13 +189,13 @@ class BacktestDecisionLogger:
             **kwargs: Additional fields
         """
         self._log(
-            'SKIP',
+            "SKIP",
             portfolio,
             symbol,
             bar_idx=bar_idx,
             reason=reason,
             details=details,
-            **kwargs
+            **kwargs,
         )
 
     def log_entry(
@@ -206,7 +208,7 @@ class BacktestDecisionLogger:
         stop_loss: float,
         target: float,
         position_size_pct: float,
-        **kwargs
+        **kwargs,
     ):
         """
         Log position entry.
@@ -223,7 +225,7 @@ class BacktestDecisionLogger:
             **kwargs: Additional fields (e.g., fees, regime)
         """
         self._log(
-            'ENTER',
+            "ENTER",
             portfolio,
             symbol,
             bar_idx=bar_idx,
@@ -232,7 +234,7 @@ class BacktestDecisionLogger:
             stop_loss=stop_loss,
             target=target,
             position_size_pct=position_size_pct,
-            **kwargs
+            **kwargs,
         )
 
     def log_exit(
@@ -245,7 +247,7 @@ class BacktestDecisionLogger:
         pnl_pct: float,
         reason: str,
         hold_bars: int,
-        **kwargs
+        **kwargs,
     ):
         """
         Log position exit.
@@ -262,7 +264,7 @@ class BacktestDecisionLogger:
             **kwargs: Additional fields
         """
         self._log(
-            'EXIT',
+            "EXIT",
             portfolio,
             symbol,
             bar_idx=bar_idx,
@@ -271,7 +273,7 @@ class BacktestDecisionLogger:
             pnl_pct=pnl_pct,
             reason=reason,
             hold_bars=hold_bars,
-            **kwargs
+            **kwargs,
         )
 
     def log_trailing_reset(
@@ -283,7 +285,7 @@ class BacktestDecisionLogger:
         new_stop: float,
         current_price: float,
         reset_count: int,
-        **kwargs
+        **kwargs,
     ):
         """
         Log trailing stop reset (signal-aware trailing).
@@ -299,7 +301,7 @@ class BacktestDecisionLogger:
             **kwargs: Additional fields
         """
         self._log(
-            'TRAILING_RESET',
+            "TRAILING_RESET",
             portfolio,
             symbol,
             bar_idx=bar_idx,
@@ -307,7 +309,7 @@ class BacktestDecisionLogger:
             new_stop=new_stop,
             current_price=current_price,
             reset_count=reset_count,
-            **kwargs
+            **kwargs,
         )
 
     def get_stats(self) -> Dict[str, Any]:
@@ -320,25 +322,25 @@ class BacktestDecisionLogger:
         if not self.enabled or not self.output_path.exists():
             return {}
 
-        stats = {
-            'total': 0,
-            'by_type': {},
-            'by_portfolio': {}
-        }
+        stats = {"total": 0, "by_type": {}, "by_portfolio": {}}
 
         try:
-            with open(self.output_path, encoding='utf-8') as f:
+            with open(self.output_path, encoding="utf-8") as f:
                 for line in f:
                     entry = json.loads(line)
-                    stats['total'] += 1
+                    stats["total"] += 1
 
                     # Count by type
-                    decision_type = entry.get('type', 'UNKNOWN')
-                    stats['by_type'][decision_type] = stats['by_type'].get(decision_type, 0) + 1
+                    decision_type = entry.get("type", "UNKNOWN")
+                    stats["by_type"][decision_type] = (
+                        stats["by_type"].get(decision_type, 0) + 1
+                    )
 
                     # Count by portfolio
-                    portfolio = entry.get('portfolio', 'UNKNOWN')
-                    stats['by_portfolio'][portfolio] = stats['by_portfolio'].get(portfolio, 0) + 1
+                    portfolio = entry.get("portfolio", "UNKNOWN")
+                    stats["by_portfolio"][portfolio] = (
+                        stats["by_portfolio"].get(portfolio, 0) + 1
+                    )
 
         except Exception as e:
             logger.warning(f"Error reading decision log: {e}")
@@ -349,6 +351,7 @@ class BacktestDecisionLogger:
 # =============================================================================
 # Convenience Functions
 # =============================================================================
+
 
 def analyze_decisions(log_path: str) -> Dict[str, Any]:
     """
@@ -367,65 +370,69 @@ def analyze_decisions(log_path: str) -> Dict[str, Any]:
         return {}
 
     analysis = {
-        'total_decisions': 0,
-        'signals': 0,
-        'skips': 0,
-        'entries': 0,
-        'exits': 0,
-        'skip_reasons': {},
-        'exit_reasons': {},
-        'by_portfolio': {},
+        "total_decisions": 0,
+        "signals": 0,
+        "skips": 0,
+        "entries": 0,
+        "exits": 0,
+        "skip_reasons": {},
+        "exit_reasons": {},
+        "by_portfolio": {},
     }
 
     try:
-        with open(log_path, encoding='utf-8') as f:
+        with open(log_path, encoding="utf-8") as f:
             for line in f:
                 entry = json.loads(line)
-                analysis['total_decisions'] += 1
+                analysis["total_decisions"] += 1
 
-                decision_type = entry.get('type')
-                portfolio = entry.get('portfolio', 'UNKNOWN')
+                decision_type = entry.get("type")
+                portfolio = entry.get("portfolio", "UNKNOWN")
 
                 # Initialize portfolio stats
-                if portfolio not in analysis['by_portfolio']:
-                    analysis['by_portfolio'][portfolio] = {
-                        'signals': 0,
-                        'skips': 0,
-                        'entries': 0,
-                        'exits': 0
+                if portfolio not in analysis["by_portfolio"]:
+                    analysis["by_portfolio"][portfolio] = {
+                        "signals": 0,
+                        "skips": 0,
+                        "entries": 0,
+                        "exits": 0,
                     }
 
                 # Count by type
-                if decision_type == 'SIGNAL':
-                    analysis['signals'] += 1
-                    analysis['by_portfolio'][portfolio]['signals'] += 1
+                if decision_type == "SIGNAL":
+                    analysis["signals"] += 1
+                    analysis["by_portfolio"][portfolio]["signals"] += 1
 
-                elif decision_type == 'SKIP':
-                    analysis['skips'] += 1
-                    analysis['by_portfolio'][portfolio]['skips'] += 1
+                elif decision_type == "SKIP":
+                    analysis["skips"] += 1
+                    analysis["by_portfolio"][portfolio]["skips"] += 1
 
-                    reason = entry.get('reason', 'UNKNOWN')
-                    analysis['skip_reasons'][reason] = analysis['skip_reasons'].get(reason, 0) + 1
+                    reason = entry.get("reason", "UNKNOWN")
+                    analysis["skip_reasons"][reason] = (
+                        analysis["skip_reasons"].get(reason, 0) + 1
+                    )
 
-                elif decision_type == 'ENTER':
-                    analysis['entries'] += 1
-                    analysis['by_portfolio'][portfolio]['entries'] += 1
+                elif decision_type == "ENTER":
+                    analysis["entries"] += 1
+                    analysis["by_portfolio"][portfolio]["entries"] += 1
 
-                elif decision_type == 'EXIT':
-                    analysis['exits'] += 1
-                    analysis['by_portfolio'][portfolio]['exits'] += 1
+                elif decision_type == "EXIT":
+                    analysis["exits"] += 1
+                    analysis["by_portfolio"][portfolio]["exits"] += 1
 
-                    reason = entry.get('reason', 'UNKNOWN')
-                    analysis['exit_reasons'][reason] = analysis['exit_reasons'].get(reason, 0) + 1
+                    reason = entry.get("reason", "UNKNOWN")
+                    analysis["exit_reasons"][reason] = (
+                        analysis["exit_reasons"].get(reason, 0) + 1
+                    )
 
     except Exception as e:
         logger.error(f"Error analyzing decisions: {e}")
 
     # Calculate skip rate
-    if analysis['signals'] > 0:
-        analysis['skip_rate'] = analysis['skips'] / analysis['signals']
+    if analysis["signals"] > 0:
+        analysis["skip_rate"] = analysis["skips"] / analysis["signals"]
     else:
-        analysis['skip_rate'] = 0.0
+        analysis["skip_rate"] = 0.0
 
     return analysis
 
@@ -443,40 +450,46 @@ def print_decision_summary(log_path: str):
         print("No decision data found")
         return
 
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("BACKTEST DECISION SUMMARY")
-    print("="*60)
+    print("=" * 60)
 
-    print(f"\n📊 Overall Statistics:")
+    print("\n📊 Overall Statistics:")
     print(f"  Total decisions: {analysis['total_decisions']:,}")
     print(f"  Signals: {analysis['signals']:,}")
     print(f"  Skips: {analysis['skips']:,} ({analysis['skip_rate']:.1%})")
     print(f"  Entries: {analysis['entries']:,}")
     print(f"  Exits: {analysis['exits']:,}")
 
-    if analysis['skip_reasons']:
-        print(f"\n🚫 Skip Reasons:")
-        for reason, count in sorted(analysis['skip_reasons'].items(), key=lambda x: x[1], reverse=True):
-            pct = count / analysis['skips'] * 100 if analysis['skips'] > 0 else 0
+    if analysis["skip_reasons"]:
+        print("\n🚫 Skip Reasons:")
+        for reason, count in sorted(
+            analysis["skip_reasons"].items(), key=lambda x: x[1], reverse=True
+        ):
+            pct = count / analysis["skips"] * 100 if analysis["skips"] > 0 else 0
             print(f"  {reason:20}: {count:4} ({pct:5.1f}%)")
 
-    if analysis['exit_reasons']:
-        print(f"\n📤 Exit Reasons:")
-        for reason, count in sorted(analysis['exit_reasons'].items(), key=lambda x: x[1], reverse=True):
-            pct = count / analysis['exits'] * 100 if analysis['exits'] > 0 else 0
+    if analysis["exit_reasons"]:
+        print("\n📤 Exit Reasons:")
+        for reason, count in sorted(
+            analysis["exit_reasons"].items(), key=lambda x: x[1], reverse=True
+        ):
+            pct = count / analysis["exits"] * 100 if analysis["exits"] > 0 else 0
             print(f"  {reason:20}: {count:4} ({pct:5.1f}%)")
 
-    if analysis['by_portfolio']:
-        print(f"\n📈 By Portfolio:")
-        for portfolio, stats in analysis['by_portfolio'].items():
+    if analysis["by_portfolio"]:
+        print("\n📈 By Portfolio:")
+        for portfolio, stats in analysis["by_portfolio"].items():
             print(f"  {portfolio}:")
-            print(f"    Signals: {stats['signals']:4}  Skips: {stats['skips']:4}  "
-                  f"Entries: {stats['entries']:4}  Exits: {stats['exits']:4}")
+            print(
+                f"    Signals: {stats['signals']:4}  Skips: {stats['skips']:4}  "
+                f"Entries: {stats['entries']:4}  Exits: {stats['exits']:4}"
+            )
 
     print()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     import sys
 
     if len(sys.argv) > 1:

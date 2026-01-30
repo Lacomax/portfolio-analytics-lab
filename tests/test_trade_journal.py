@@ -40,7 +40,7 @@ def trade():
         stop_loss=145.0,
         take_profit=165.0,
         strategy="momentum",
-        setup_type="breakout"
+        setup_type="breakout",
     )
 
 
@@ -51,40 +51,59 @@ def populated_journal():
 
     # Add winning trades
     t1 = journal.open_trade(
-        symbol="AAPL", side="LONG", entry_price=150.0, quantity=100,
+        symbol="AAPL",
+        side="LONG",
+        entry_price=150.0,
+        quantity=100,
         entry_time=datetime.now() - timedelta(days=5),
-        stop_loss=145.0, strategy="momentum"
+        stop_loss=145.0,
+        strategy="momentum",
     )
     journal.close_trade(t1.trade_id, exit_price=160.0, exit_reason="take_profit")
 
     t2 = journal.open_trade(
-        symbol="MSFT", side="LONG", entry_price=300.0, quantity=50,
+        symbol="MSFT",
+        side="LONG",
+        entry_price=300.0,
+        quantity=50,
         entry_time=datetime.now() - timedelta(days=4),
-        stop_loss=290.0, strategy="breakout"
+        stop_loss=290.0,
+        strategy="breakout",
     )
     journal.close_trade(t2.trade_id, exit_price=320.0, exit_reason="take_profit")
 
     # Add losing trade
     t3 = journal.open_trade(
-        symbol="GOOGL", side="LONG", entry_price=140.0, quantity=75,
+        symbol="GOOGL",
+        side="LONG",
+        entry_price=140.0,
+        quantity=75,
         entry_time=datetime.now() - timedelta(days=3),
-        stop_loss=135.0, strategy="momentum"
+        stop_loss=135.0,
+        strategy="momentum",
     )
     journal.close_trade(t3.trade_id, exit_price=135.0, exit_reason="stop_loss")
 
     # Add short trade
     t4 = journal.open_trade(
-        symbol="AMZN", side="SHORT", entry_price=180.0, quantity=60,
+        symbol="AMZN",
+        side="SHORT",
+        entry_price=180.0,
+        quantity=60,
         entry_time=datetime.now() - timedelta(days=2),
-        stop_loss=185.0, strategy="reversal"
+        stop_loss=185.0,
+        strategy="reversal",
     )
     journal.close_trade(t4.trade_id, exit_price=170.0, exit_reason="take_profit")
 
     # Open trade (not closed)
     journal.open_trade(
-        symbol="META", side="LONG", entry_price=500.0, quantity=20,
+        symbol="META",
+        side="LONG",
+        entry_price=500.0,
+        quantity=20,
         entry_time=datetime.now() - timedelta(hours=1),
-        strategy="breakout"
+        strategy="breakout",
     )
 
     return journal
@@ -146,7 +165,7 @@ class TestTradeRecord:
             side=TradeSide.SHORT,
             entry_price=100.0,
             quantity=50,
-            entry_time=datetime.now()
+            entry_time=datetime.now(),
         )
         trade.exit_price = 95.0
         assert trade.pnl == 250.0  # (100 - 95) * 50
@@ -159,7 +178,7 @@ class TestTradeRecord:
             side=TradeSide.SHORT,
             entry_price=100.0,
             quantity=50,
-            entry_time=datetime.now()
+            entry_time=datetime.now(),
         )
         trade.exit_price = 105.0
         assert trade.pnl == -250.0  # (100 - 105) * 50
@@ -230,7 +249,7 @@ class TestTradeRecord:
             "entry_time": datetime.now().isoformat(),
             "exit_price": 160.0,
             "exit_time": datetime.now().isoformat(),
-            "status": "closed"
+            "status": "closed",
         }
         trade = TradeRecord.from_dict(data)
 
@@ -294,7 +313,7 @@ class TestTradeFilter:
         """Filter by date range"""
         f = TradeFilter(
             start_date=datetime.now() - timedelta(days=1),
-            end_date=datetime.now() + timedelta(days=1)
+            end_date=datetime.now() + timedelta(days=1),
         )
         assert f.matches(trade) is True
 
@@ -323,7 +342,7 @@ class TestTradeStats:
             losing_trades=4,
             win_rate=60.0,
             profit_factor=1.5,
-            net_profit=1000.0
+            net_profit=1000.0,
         )
         d = stats.to_dict()
 
@@ -351,10 +370,7 @@ class TestTradeJournal:
     def test_open_trade(self, journal):
         """Open a trade"""
         trade = journal.open_trade(
-            symbol="AAPL",
-            side="LONG",
-            entry_price=150.0,
-            quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
 
         assert trade.symbol == "AAPL"
@@ -364,8 +380,7 @@ class TestTradeJournal:
     def test_close_trade(self, journal):
         """Close a trade"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
         closed = journal.close_trade(trade.trade_id, exit_price=160.0)
 
@@ -376,8 +391,7 @@ class TestTradeJournal:
     def test_cancel_trade(self, journal):
         """Cancel a trade"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
         cancelled = journal.cancel_trade(trade.trade_id)
 
@@ -386,8 +400,7 @@ class TestTradeJournal:
     def test_get_trade(self, journal):
         """Get trade by ID"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
         retrieved = journal.get_trade(trade.trade_id)
 
@@ -396,8 +409,7 @@ class TestTradeJournal:
     def test_update_trade(self, journal):
         """Update trade fields"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
         updated = journal.update_trade(trade.trade_id, notes="Updated note")
 
@@ -522,7 +534,7 @@ class TestTradeJournalExport:
 
     def test_export_json(self, populated_journal):
         """Export to JSON"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
             filepath = f.name
 
         try:
@@ -539,7 +551,7 @@ class TestTradeJournalExport:
 
     def test_export_csv(self, populated_journal):
         """Export to CSV"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
             filepath = f.name
 
         try:
@@ -554,7 +566,7 @@ class TestTradeJournalExport:
 
     def test_import_json(self, journal, populated_journal):
         """Import from JSON"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
             filepath = f.name
 
         try:
@@ -600,9 +612,11 @@ class TestTradeJournalStreaks:
 
         for i in range(5):
             t = journal.open_trade(
-                symbol="SPY", side="LONG",
-                entry_price=100.0, quantity=10,
-                entry_time=datetime.now() + timedelta(hours=i)
+                symbol="SPY",
+                side="LONG",
+                entry_price=100.0,
+                quantity=10,
+                entry_time=datetime.now() + timedelta(hours=i),
             )
             journal.close_trade(t.trade_id, exit_price=110.0)  # Winner
 
@@ -616,9 +630,11 @@ class TestTradeJournalStreaks:
 
         for i in range(3):
             t = journal.open_trade(
-                symbol="SPY", side="LONG",
-                entry_price=100.0, quantity=10,
-                entry_time=datetime.now() + timedelta(hours=i)
+                symbol="SPY",
+                side="LONG",
+                entry_price=100.0,
+                quantity=10,
+                entry_time=datetime.now() + timedelta(hours=i),
             )
             journal.close_trade(t.trade_id, exit_price=90.0)  # Loser
 
@@ -638,8 +654,7 @@ class TestTradeJournalEdgeCases:
     def test_close_already_closed(self, journal):
         """Close already closed trade"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=100
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100
         )
         journal.close_trade(trade.trade_id, exit_price=160.0)
         result = journal.close_trade(trade.trade_id, exit_price=170.0)
@@ -661,8 +676,7 @@ class TestTradeJournalEdgeCases:
     def test_zero_quantity_trade(self, journal):
         """Handle zero quantity"""
         trade = journal.open_trade(
-            symbol="AAPL", side="LONG",
-            entry_price=150.0, quantity=0
+            symbol="AAPL", side="LONG", entry_price=150.0, quantity=0
         )
         trade.exit_price = 160.0
 
@@ -679,23 +693,36 @@ class TestTradeJournalIntegration:
 
         # Day 1: Win
         t1 = journal.open_trade(
-            symbol="AAPL", side="LONG", entry_price=150.0, quantity=100,
-            stop_loss=145.0, take_profit=165.0, strategy="momentum",
-            thesis="Strong earnings momentum"
+            symbol="AAPL",
+            side="LONG",
+            entry_price=150.0,
+            quantity=100,
+            stop_loss=145.0,
+            take_profit=165.0,
+            strategy="momentum",
+            thesis="Strong earnings momentum",
         )
         journal.close_trade(t1.trade_id, exit_price=160.0, exit_reason="take_profit")
 
         # Day 2: Loss
         t2 = journal.open_trade(
-            symbol="MSFT", side="LONG", entry_price=300.0, quantity=30,
-            stop_loss=290.0, strategy="breakout"
+            symbol="MSFT",
+            side="LONG",
+            entry_price=300.0,
+            quantity=30,
+            stop_loss=290.0,
+            strategy="breakout",
         )
         journal.close_trade(t2.trade_id, exit_price=290.0, exit_reason="stop_loss")
 
         # Day 3: Still open
-        t3 = journal.open_trade(
-            symbol="GOOGL", side="SHORT", entry_price=140.0, quantity=50,
-            stop_loss=145.0, strategy="reversal"
+        journal.open_trade(
+            symbol="GOOGL",
+            side="SHORT",
+            entry_price=140.0,
+            quantity=50,
+            stop_loss=145.0,
+            strategy="reversal",
         )
 
         # Check summary
@@ -723,15 +750,17 @@ class TestTradeJournalIntegration:
         # Add trades
         for i in range(10):
             t = journal1.open_trade(
-                symbol=f"SYM{i}", side="LONG",
-                entry_price=100.0 + i, quantity=10,
-                strategy="test"
+                symbol=f"SYM{i}",
+                side="LONG",
+                entry_price=100.0 + i,
+                quantity=10,
+                strategy="test",
             )
             if i < 8:  # Close most trades
                 journal1.close_trade(t.trade_id, exit_price=110.0 + i)
 
         # Export
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
             filepath = f.name
 
         try:

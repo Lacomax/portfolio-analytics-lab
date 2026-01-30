@@ -244,15 +244,12 @@ class SignalBacktester:
 
         htf_trend = self.get_htf_trend(timestamp)
 
-        if (
+        return bool(
             direction == "LONG"
             and htf_trend == "BULLISH"
             or direction == "SHORT"
             and htf_trend == "BEARISH"
-        ):
-            return True
-        else:
-            return False
+        )
 
     def fetch_historical_data(
         self, symbol: str, days: int = 60, interval: str = "5m"
@@ -391,22 +388,20 @@ class SignalBacktester:
         )
 
         # Apply trend filter
-        if major_trend_strength > 0.1:
-            if (
-                major_trend_up
-                and composite_score < 0
-                or not major_trend_up
-                and composite_score > 0
-            ):
-                composite_score *= 0.5
-        if major_trend_strength > 0.2:
-            if (
-                major_trend_up
-                and composite_score > 0
-                or not major_trend_up
-                and composite_score < 0
-            ):
-                composite_score *= 1.15
+        if major_trend_strength > 0.1 and (
+            major_trend_up
+            and composite_score < 0
+            or not major_trend_up
+            and composite_score > 0
+        ):
+            composite_score *= 0.5
+        if major_trend_strength > 0.2 and (
+            major_trend_up
+            and composite_score > 0
+            or not major_trend_up
+            and composite_score < 0
+        ):
+            composite_score *= 1.15
 
         # Reduce signal in choppy markets
         if trendiness < 30:

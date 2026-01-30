@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 class OrderType(Enum):
     """Order type - consistent lowercase values with analyzer.py"""
+
     MARKET = "market"
     LIMIT = "limit"
     STOP = "stop"
@@ -30,15 +31,16 @@ class OrderType(Enum):
 
 
 class ExecutionPhase(Enum):
-    INITIAL = "INITIAL"       # 50% position
-    SCALE_IN = "SCALE_IN"     # Additional 50%
+    INITIAL = "INITIAL"  # 50% position
+    SCALE_IN = "SCALE_IN"  # Additional 50%
     PARTIAL_EXIT = "PARTIAL"  # 50% profit take
-    FULL_EXIT = "FULL"        # Remaining position
+    FULL_EXIT = "FULL"  # Remaining position
 
 
 @dataclass
 class ExecutionPlan:
     """Plan for executing a trade"""
+
     symbol: str
     direction: str  # 'long' or 'short'
     total_shares: int
@@ -56,6 +58,7 @@ class ExecutionPlan:
 @dataclass
 class ExecutionState:
     """Current state of an execution"""
+
     symbol: str
     phase: ExecutionPhase
     filled_shares: int
@@ -124,7 +127,7 @@ class SmartExecution:
         scale_in_shares = total_shares - initial_shares
 
         # Calculate scale-in price (slight pullback from entry)
-        if direction == 'long':
+        if direction == "long":
             pullback_amount = current_price * (self.scale_in_pullback / 100)
             scale_in_price = current_price - pullback_amount
 
@@ -159,7 +162,7 @@ class SmartExecution:
             target_1=target_1,
             target_2=target_2,
             order_type=order_type,
-            max_slippage=max_slippage
+            max_slippage=max_slippage,
         )
 
     def start_execution(self, plan: ExecutionPlan) -> ExecutionState:
@@ -177,20 +180,18 @@ class SmartExecution:
             avg_fill_price=0.0,
             partial_exits=0,
             realized_pnl=0.0,
-            created_at=datetime.now()
+            created_at=datetime.now(),
         )
 
         self.active_executions[plan.symbol] = state
-        logger.info(f"Started execution for {plan.symbol}: {plan.initial_shares} shares initial")
+        logger.info(
+            f"Started execution for {plan.symbol}: {plan.initial_shares} shares initial"
+        )
 
         return state
 
     def record_fill(
-        self,
-        symbol: str,
-        shares: int,
-        fill_price: float,
-        expected_price: float
+        self, symbol: str, shares: int, fill_price: float, expected_price: float
     ) -> Tuple[bool, str]:
         """
         Record a fill and track slippage.
@@ -211,7 +212,9 @@ class SmartExecution:
         if state.filled_shares == 0:
             state.avg_fill_price = fill_price
         else:
-            total_cost = state.avg_fill_price * state.filled_shares + fill_price * shares
+            total_cost = (
+                state.avg_fill_price * state.filled_shares + fill_price * shares
+            )
             state.avg_fill_price = total_cost / (state.filled_shares + shares)
 
         # Update shares
@@ -222,15 +225,14 @@ class SmartExecution:
         if state.phase == ExecutionPhase.INITIAL:
             state.phase = ExecutionPhase.SCALE_IN
 
-        logger.info(f"Fill recorded: {symbol} {shares}@{fill_price:.2f} (slippage: {slippage:.2f}%)")
+        logger.info(
+            f"Fill recorded: {symbol} {shares}@{fill_price:.2f} (slippage: {slippage:.2f}%)"
+        )
 
         return True, f"Filled {shares} at {fill_price:.2f}"
 
     def check_scale_in(
-        self,
-        symbol: str,
-        current_price: float,
-        plan: ExecutionPlan
+        self, symbol: str, current_price: float, plan: ExecutionPlan
     ) -> Tuple[bool, int, float]:
         """
         Check if we should scale into position.
@@ -247,7 +249,7 @@ class SmartExecution:
             return False, 0, 0.0
 
         # Check if price hit scale-in level
-        if plan.direction == 'long':
+        if plan.direction == "long":
             if current_price <= plan.scale_in_price:
                 return True, plan.scale_in_shares, plan.scale_in_price
         else:
@@ -257,10 +259,7 @@ class SmartExecution:
         return False, 0, 0.0
 
     def check_partial_exit(
-        self,
-        symbol: str,
-        current_price: float,
-        plan: ExecutionPlan
+        self, symbol: str, current_price: float, plan: ExecutionPlan
     ) -> Tuple[bool, int, float]:
         """
         Check if we should take partial profit.
@@ -280,7 +279,7 @@ class SmartExecution:
             return False, 0, 0.0
 
         # Check if price hit first target
-        if plan.direction == 'long':
+        if plan.direction == "long":
             if current_price >= plan.target_1:
                 shares_to_exit = int(state.filled_shares * self.partial_exit_pct)
                 return True, shares_to_exit, plan.target_1
@@ -292,10 +291,7 @@ class SmartExecution:
         return False, 0, 0.0
 
     def record_partial_exit(
-        self,
-        symbol: str,
-        shares: int,
-        exit_price: float
+        self, symbol: str, shares: int, exit_price: float
     ) -> Tuple[bool, float]:
         """
         Record a partial exit.
@@ -319,11 +315,7 @@ class SmartExecution:
 
         return True, pnl
 
-    def complete_execution(
-        self,
-        symbol: str,
-        exit_price: float
-    ) -> Tuple[bool, float]:
+    def complete_execution(self, symbol: str, exit_price: float) -> Tuple[bool, float]:
         """
         Complete execution (full exit).
 
@@ -350,7 +342,7 @@ class SmartExecution:
         self,
         current_price: float,
         direction: str,
-        action: str  # 'entry' or 'exit'
+        action: str,  # 'entry' or 'exit'
     ) -> float:
         """
         Calculate limit price with small buffer.
@@ -361,13 +353,13 @@ class SmartExecution:
         buffer_pct = 0.1  # 0.1% buffer
         buffer = current_price * (buffer_pct / 100)
 
-        if action == 'entry':
-            if direction == 'long':
+        if action == "entry":
+            if direction == "long":
                 return current_price + buffer  # Pay slightly more
             else:
                 return current_price - buffer
         else:  # exit
-            if direction == 'long':
+            if direction == "long":
                 return current_price - buffer  # Accept slightly less
             else:
                 return current_price + buffer
@@ -380,7 +372,9 @@ class SmartExecution:
         """
         # Base slippage from history
         if self.slippage_history:
-            base_slippage = sum(self.slippage_history[-20:]) / min(20, len(self.slippage_history))
+            base_slippage = sum(self.slippage_history[-20:]) / min(
+                20, len(self.slippage_history)
+            )
         else:
             base_slippage = 0.1  # 0.1% default
 
@@ -400,18 +394,18 @@ class SmartExecution:
         """Get execution statistics."""
         if not self.slippage_history:
             return {
-                'avg_slippage': 0.0,
-                'max_slippage': 0.0,
-                'total_executions': 0,
-                'active_executions': len(self.active_executions)
+                "avg_slippage": 0.0,
+                "max_slippage": 0.0,
+                "total_executions": 0,
+                "active_executions": len(self.active_executions),
             }
 
         return {
-            'avg_slippage': sum(self.slippage_history) / len(self.slippage_history),
-            'max_slippage': max(self.slippage_history),
-            'min_slippage': min(self.slippage_history),
-            'total_fills': len(self.slippage_history),
-            'active_executions': len(self.active_executions)
+            "avg_slippage": sum(self.slippage_history) / len(self.slippage_history),
+            "max_slippage": max(self.slippage_history),
+            "min_slippage": min(self.slippage_history),
+            "total_fills": len(self.slippage_history),
+            "active_executions": len(self.active_executions),
         }
 
 
@@ -432,24 +426,24 @@ class OrderManager:
         shares: int,
         limit_price: float = None,
         stop_price: float = None,
-        time_in_force: str = "DAY"
+        time_in_force: str = "DAY",
     ) -> Dict:
         """Create a new order."""
         order_id = f"{symbol}_{datetime.now().strftime('%Y%m%d%H%M%S')}"
 
         order = {
-            'order_id': order_id,
-            'symbol': symbol,
-            'order_type': order_type.value,
-            'side': side,
-            'shares': shares,
-            'limit_price': limit_price,
-            'stop_price': stop_price,
-            'time_in_force': time_in_force,
-            'status': 'pending',
-            'created_at': datetime.now(),
-            'filled_shares': 0,
-            'avg_fill_price': None
+            "order_id": order_id,
+            "symbol": symbol,
+            "order_type": order_type.value,
+            "side": side,
+            "shares": shares,
+            "limit_price": limit_price,
+            "stop_price": stop_price,
+            "time_in_force": time_in_force,
+            "status": "pending",
+            "created_at": datetime.now(),
+            "filled_shares": 0,
+            "avg_fill_price": None,
         }
 
         self.pending_orders[order_id] = order
@@ -459,37 +453,36 @@ class OrderManager:
         """Cancel a pending order."""
         if order_id in self.pending_orders:
             order = self.pending_orders.pop(order_id)
-            order['status'] = 'cancelled'
+            order["status"] = "cancelled"
             self.order_history.append(order)
             return True
         return False
 
     def fill_order(
-        self,
-        order_id: str,
-        fill_price: float,
-        filled_shares: int = None
+        self, order_id: str, fill_price: float, filled_shares: int = None
     ) -> Optional[Dict]:
         """Mark an order as filled."""
         if order_id not in self.pending_orders:
             return None
 
         order = self.pending_orders.pop(order_id)
-        order['status'] = 'filled'
-        order['filled_at'] = datetime.now()
-        order['avg_fill_price'] = fill_price
-        order['filled_shares'] = filled_shares or order['shares']
+        order["status"] = "filled"
+        order["filled_at"] = datetime.now()
+        order["avg_fill_price"] = fill_price
+        order["filled_shares"] = filled_shares or order["shares"]
 
         self.order_history.append(order)
         return order
 
     def get_pending_for_symbol(self, symbol: str) -> List[Dict]:
         """Get all pending orders for a symbol."""
-        return [o for o in self.pending_orders.values() if o['symbol'] == symbol]
+        return [o for o in self.pending_orders.values() if o["symbol"] == symbol]
 
     def cancel_all_for_symbol(self, symbol: str) -> int:
         """Cancel all pending orders for a symbol."""
-        to_cancel = [oid for oid, o in self.pending_orders.items() if o['symbol'] == symbol]
+        to_cancel = [
+            oid for oid, o in self.pending_orders.items() if o["symbol"] == symbol
+        ]
         for oid in to_cancel:
             self.cancel_order(oid)
         return len(to_cancel)
@@ -510,7 +503,7 @@ def print_execution_example():
         total_shares=100,
         current_price=150.00,
         stop_loss=145.00,
-        target=160.00
+        target=160.00,
     )
 
     print("\n[EXECUTION PLAN]")
@@ -527,7 +520,7 @@ def print_execution_example():
     print("\n[SIMULATION]")
 
     # 1. Initial entry
-    state = executor.start_execution(plan)
+    executor.start_execution(plan)
     executor.record_fill("AAPL", plan.initial_shares, 150.05, 150.00)
     print(f"  1. Initial fill: {plan.initial_shares} @ $150.05")
 

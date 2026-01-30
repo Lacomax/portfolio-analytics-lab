@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class ScenarioType(Enum):
     """Types of stress scenarios."""
+
     HISTORICAL = "historical"
     HYPOTHETICAL = "hypothetical"
     FACTOR_SHOCK = "factor_shock"
@@ -34,6 +35,7 @@ class ScenarioType(Enum):
 
 class MarketRegime(Enum):
     """Market regime classifications."""
+
     NORMAL = "normal"
     STRESSED = "stressed"
     CRISIS = "crisis"
@@ -43,6 +45,7 @@ class MarketRegime(Enum):
 @dataclass
 class FactorShock:
     """Shock to a specific risk factor."""
+
     factor_name: str
     shock_magnitude: float  # In percentage points or absolute
     shock_type: str = "relative"  # "relative" or "absolute"
@@ -59,6 +62,7 @@ class FactorShock:
 @dataclass
 class StressScenario:
     """Definition of a stress scenario."""
+
     name: str
     scenario_type: ScenarioType
     description: str
@@ -87,6 +91,7 @@ class StressScenario:
 @dataclass
 class StressResult:
     """Result of a stress test."""
+
     scenario: StressScenario
     portfolio_loss: float
     portfolio_loss_pct: float
@@ -120,16 +125,14 @@ class StressResult:
             "regime": self.regime.value,
             "is_severe": self.is_severe,
             "is_critical": self.is_critical,
-            "top_losers": sorted(
-                self.asset_losses.items(),
-                key=lambda x: x[1]
-            )[:5],
+            "top_losers": sorted(self.asset_losses.items(), key=lambda x: x[1])[:5],
         }
 
 
 @dataclass
 class StressTestConfig:
     """Configuration for stress testing."""
+
     confidence_level: float = 0.99
     var_horizon_days: int = 10
     include_historical: bool = True
@@ -468,6 +471,7 @@ class HypotheticalScenario:
 @dataclass
 class ReverseStressTest:
     """Find scenarios that cause a specific loss level."""
+
     target_loss_pct: float
     found_scenarios: List[StressScenario] = field(default_factory=list)
     min_shock_required: Dict[str, float] = field(default_factory=dict)
@@ -485,6 +489,7 @@ class ReverseStressTest:
 @dataclass
 class PortfolioStressReport:
     """Comprehensive stress test report."""
+
     portfolio_value: float
     test_date: datetime
     results: List[StressResult]
@@ -517,15 +522,17 @@ class PortfolioStressReport:
         """Convert results to DataFrame."""
         data = []
         for r in self.results:
-            data.append({
-                "scenario": r.scenario.name,
-                "type": r.scenario.scenario_type.value,
-                "severity": r.scenario.severity,
-                "loss_pct": r.portfolio_loss_pct,
-                "loss_amount": r.portfolio_loss,
-                "var_breach": r.var_breach,
-                "max_drawdown": r.max_drawdown,
-            })
+            data.append(
+                {
+                    "scenario": r.scenario.name,
+                    "type": r.scenario.scenario_type.value,
+                    "severity": r.scenario.severity,
+                    "loss_pct": r.portfolio_loss_pct,
+                    "loss_amount": r.portfolio_loss,
+                    "var_breach": r.var_breach,
+                    "max_drawdown": r.max_drawdown,
+                }
+            )
         return pd.DataFrame(data).sort_values("loss_pct")
 
 
@@ -542,9 +549,8 @@ class StressTester:
         self._factor_sensitivities: Dict[str, Dict[str, float]] = {}
 
     def set_factor_sensitivities(
-        self,
-        sensitivities: Dict[str, Dict[str, float]]
-    ) -> 'StressTester':
+        self, sensitivities: Dict[str, Dict[str, float]]
+    ) -> "StressTester":
         """
         Set factor sensitivities for each asset.
 
@@ -620,7 +626,7 @@ class StressTester:
         var_99 = np.percentile(losses, 1)  # 1st percentile (worst)
 
         # Expected shortfall (average of worst losses)
-        worst_losses = [l for l in losses if l <= var_99]
+        worst_losses = [loss_val for loss_val in losses if loss_val <= var_99]
         es = np.mean(worst_losses) if worst_losses else var_99
 
         # Find worst case
@@ -644,7 +650,7 @@ class StressTester:
         self,
         portfolio: Dict[str, float],
         scenario: StressScenario,
-        portfolio_value: float
+        portfolio_value: float,
     ) -> StressResult:
         """Run a single stress scenario."""
         asset_losses = {}
@@ -692,11 +698,7 @@ class StressTester:
             regime=regime,
         )
 
-    def _calculate_asset_loss(
-        self,
-        asset: str,
-        scenario: StressScenario
-    ) -> float:
+    def _calculate_asset_loss(self, asset: str, scenario: StressScenario) -> float:
         """Calculate loss for a single asset under scenario."""
         sensitivities = self._factor_sensitivities.get(asset, {})
 
@@ -744,9 +746,7 @@ class StressTester:
         return {"equity": 1.0}
 
     def _estimate_var(
-        self,
-        portfolio: Dict[str, float],
-        portfolio_value: float
+        self, portfolio: Dict[str, float], portfolio_value: float
     ) -> float:
         """Estimate 99% VaR for the portfolio."""
         # Simplified VaR estimation
@@ -780,10 +780,7 @@ class StressTester:
         """
         pf_value = portfolio_value or 1_000_000
 
-        all_scenarios = (
-            HistoricalScenario.get_all() +
-            HypotheticalScenario.get_all()
-        )
+        all_scenarios = HistoricalScenario.get_all() + HypotheticalScenario.get_all()
 
         found_scenarios = []
         min_shocks = {}
@@ -826,10 +823,7 @@ class StressTester:
         result = self._run_single_scenario(portfolio, scenario, pf_value)
 
         # Sort assets by loss
-        sorted_losses = sorted(
-            result.asset_losses.items(),
-            key=lambda x: x[1]
-        )
+        sorted_losses = sorted(result.asset_losses.items(), key=lambda x: x[1])
 
         # Calculate contribution to loss
         total_loss = sum(abs(v) for v in result.asset_losses.values())
@@ -872,21 +866,20 @@ class StressTester:
 
         data = []
         for name in scenario_names:
-            scenario = (
-                HistoricalScenario.get(name) or
-                HypotheticalScenario.get(name)
-            )
+            scenario = HistoricalScenario.get(name) or HypotheticalScenario.get(name)
             if scenario:
                 result = self._run_single_scenario(portfolio, scenario, pf_value)
-                data.append({
-                    "scenario": name,
-                    "type": scenario.scenario_type.value,
-                    "loss_pct": result.portfolio_loss_pct,
-                    "loss_amount": result.portfolio_loss,
-                    "severity": scenario.severity,
-                    "probability": scenario.probability,
-                    "var_breach": result.var_breach,
-                })
+                data.append(
+                    {
+                        "scenario": name,
+                        "type": scenario.scenario_type.value,
+                        "loss_pct": result.portfolio_loss_pct,
+                        "loss_amount": result.portfolio_loss,
+                        "severity": scenario.severity,
+                        "probability": scenario.probability,
+                        "var_breach": result.var_breach,
+                    }
+                )
 
         return pd.DataFrame(data).sort_values("loss_pct")
 
@@ -910,8 +903,8 @@ class StressTester:
         pf_value = portfolio_value or 1_000_000
 
         scenarios = (
-            HistoricalScenario.get_all()[:3] +  # Top 3 historical
-            HypotheticalScenario.get_all()[:3]  # Top 3 hypothetical
+            HistoricalScenario.get_all()[:3]  # Top 3 historical
+            + HypotheticalScenario.get_all()[:3]  # Top 3 hypothetical
         )
 
         sector_results = {}

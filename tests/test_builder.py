@@ -41,6 +41,7 @@ from src.builder.strategy_builder import ComparisonOp
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_ohlcv_data():
     """Create sample OHLCV data for testing."""
@@ -53,13 +54,16 @@ def sample_ohlcv_data():
     returns = np.random.randn(n) * 0.02
     prices = base_price * np.cumprod(1 + returns)
 
-    df = pd.DataFrame({
-        "Open": prices * (1 + np.random.randn(n) * 0.005),
-        "High": prices * (1 + np.abs(np.random.randn(n) * 0.01)),
-        "Low": prices * (1 - np.abs(np.random.randn(n) * 0.01)),
-        "Close": prices,
-        "Volume": np.random.randint(1000000, 5000000, n),
-    }, index=dates)
+    df = pd.DataFrame(
+        {
+            "Open": prices * (1 + np.random.randn(n) * 0.005),
+            "High": prices * (1 + np.abs(np.random.randn(n) * 0.01)),
+            "Low": prices * (1 - np.abs(np.random.randn(n) * 0.01)),
+            "Close": prices,
+            "Volume": np.random.randint(1000000, 5000000, n),
+        },
+        index=dates,
+    )
 
     return df
 
@@ -70,23 +74,22 @@ def sample_ohlcv_with_datetime():
     np.random.seed(42)
     n = 100
     # Create intraday timestamps on weekdays
-    dates = pd.date_range(
-        start="2024-01-02 09:30:00",
-        periods=n,
-        freq="30min"
-    )
+    dates = pd.date_range(start="2024-01-02 09:30:00", periods=n, freq="30min")
 
     base_price = 100
     returns = np.random.randn(n) * 0.01
     prices = base_price * np.cumprod(1 + returns)
 
-    df = pd.DataFrame({
-        "Open": prices * (1 + np.random.randn(n) * 0.002),
-        "High": prices * (1 + np.abs(np.random.randn(n) * 0.005)),
-        "Low": prices * (1 - np.abs(np.random.randn(n) * 0.005)),
-        "Close": prices,
-        "Volume": np.random.randint(100000, 500000, n),
-    }, index=dates)
+    df = pd.DataFrame(
+        {
+            "Open": prices * (1 + np.random.randn(n) * 0.002),
+            "High": prices * (1 + np.abs(np.random.randn(n) * 0.005)),
+            "Low": prices * (1 - np.abs(np.random.randn(n) * 0.005)),
+            "Close": prices,
+            "Volume": np.random.randint(100000, 500000, n),
+        },
+        index=dates,
+    )
 
     return df
 
@@ -101,13 +104,16 @@ def trending_up_data():
     # Strong uptrend
     prices = 100 + np.arange(n) * 2 + np.random.randn(n) * 0.5
 
-    df = pd.DataFrame({
-        "Open": prices * 0.99,
-        "High": prices * 1.01,
-        "Low": prices * 0.98,
-        "Close": prices,
-        "Volume": np.random.randint(1000000, 5000000, n),
-    }, index=dates)
+    df = pd.DataFrame(
+        {
+            "Open": prices * 0.99,
+            "High": prices * 1.01,
+            "Low": prices * 0.98,
+            "Close": prices,
+            "Volume": np.random.randint(1000000, 5000000, n),
+        },
+        index=dates,
+    )
 
     return df
 
@@ -122,13 +128,16 @@ def trending_down_data():
     # Strong downtrend
     prices = 200 - np.arange(n) * 2 + np.random.randn(n) * 0.5
 
-    df = pd.DataFrame({
-        "Open": prices * 1.01,
-        "High": prices * 1.02,
-        "Low": prices * 0.99,
-        "Close": prices,
-        "Volume": np.random.randint(1000000, 5000000, n),
-    }, index=dates)
+    df = pd.DataFrame(
+        {
+            "Open": prices * 1.01,
+            "High": prices * 1.02,
+            "Low": prices * 0.99,
+            "Close": prices,
+            "Volume": np.random.randint(1000000, 5000000, n),
+        },
+        index=dates,
+    )
 
     return df
 
@@ -136,6 +145,7 @@ def trending_down_data():
 # =============================================================================
 # Indicator Tests
 # =============================================================================
+
 
 class TestIndicator:
     """Tests for Indicator class."""
@@ -291,6 +301,7 @@ class TestIndicator:
 
     def test_custom_indicator(self):
         """Test custom indicator factory."""
+
         def my_indicator(df):
             return df["Close"].rolling(5).mean()
 
@@ -303,6 +314,7 @@ class TestIndicator:
 # =============================================================================
 # Comparison Operator Tests
 # =============================================================================
+
 
 class TestIndicatorComparison:
     """Tests for indicator comparison operators."""
@@ -367,16 +379,13 @@ class TestIndicatorComparison:
 # Condition Tests
 # =============================================================================
 
+
 class TestCondition:
     """Tests for Condition class."""
 
     def test_condition_creation(self):
         """Test condition creation."""
-        cond = Condition(
-            left=Indicator.RSI(14),
-            operator=ComparisonOp.GT,
-            right=70
-        )
+        cond = Condition(left=Indicator.RSI(14), operator=ComparisonOp.GT, right=70)
         assert cond.left.indicator_type == IndicatorType.RSI
         assert cond.operator == ComparisonOp.GT
         assert cond.right == 70
@@ -404,6 +413,7 @@ class TestCondition:
 # =============================================================================
 # ConditionGroup Tests
 # =============================================================================
+
 
 class TestConditionGroup:
     """Tests for ConditionGroup class."""
@@ -455,16 +465,13 @@ class TestConditionGroup:
 # Signal Tests
 # =============================================================================
 
+
 class TestSignal:
     """Tests for Signal class."""
 
     def test_signal_creation(self):
         """Test signal creation."""
-        sig = Signal(
-            signal_type=SignalType.LONG,
-            strength=0.8,
-            price=100.0
-        )
+        sig = Signal(signal_type=SignalType.LONG, strength=0.8, price=100.0)
         assert sig.signal_type == SignalType.LONG
         assert sig.strength == 0.8
         assert sig.price == 100.0
@@ -477,7 +484,7 @@ class TestSignal:
             strength=0.5,
             timestamp=now,
             price=150.0,
-            metadata={"reason": "RSI oversold"}
+            metadata={"reason": "RSI oversold"},
         )
         d = sig.to_dict()
 
@@ -498,6 +505,7 @@ class TestSignal:
 # =============================================================================
 # TimeFilter Tests
 # =============================================================================
+
 
 class TestTimeFilter:
     """Tests for TimeFilter class."""
@@ -555,12 +563,7 @@ class TestTimeFilter:
 
     def test_custom_hours(self):
         """Test custom trading hours."""
-        tf = TimeFilter(
-            start_hour=8,
-            start_minute=0,
-            end_hour=14,
-            end_minute=30
-        )
+        tf = TimeFilter(start_hour=8, start_minute=0, end_hour=14, end_minute=30)
         # Tuesday at 8:00 AM
         dt = datetime(2024, 1, 2, 8, 0)
         assert tf.is_allowed(dt)
@@ -573,6 +576,7 @@ class TestTimeFilter:
 # =============================================================================
 # VolatilityFilter Tests
 # =============================================================================
+
 
 class TestVolatilityFilter:
     """Tests for VolatilityFilter class."""
@@ -616,6 +620,7 @@ class TestVolatilityFilter:
 # TrendFilter Tests
 # =============================================================================
 
+
 class TestTrendFilter:
     """Tests for TrendFilter class."""
 
@@ -653,8 +658,7 @@ class TestTrendFilter:
     def test_disabled_trend_filter(self):
         """Test disabled trend filter."""
         tf = TrendFilter(
-            require_uptrend_for_long=False,
-            require_downtrend_for_short=False
+            require_uptrend_for_long=False, require_downtrend_for_short=False
         )
         # Long in downtrend should be allowed
         assert tf.is_allowed(SignalType.LONG, 95.0, 100.0)
@@ -665,6 +669,7 @@ class TestTrendFilter:
 # =============================================================================
 # PositionSizer Tests
 # =============================================================================
+
 
 class TestPositionSizer:
     """Tests for PositionSizer class."""
@@ -683,10 +688,7 @@ class TestPositionSizer:
 
     def test_risk_percent_sizing(self):
         """Test risk percent position sizing."""
-        sizer = PositionSizer(
-            method=SizingMethod.RISK_PERCENT,
-            risk_percent=0.02
-        )
+        sizer = PositionSizer(method=SizingMethod.RISK_PERCENT, risk_percent=0.02)
         size = sizer.calculate_size(100000, 50.0, stop_loss_pct=0.02)
         # Risk = $2000, Stop = 2%, Size = $2000 / 0.02 = $100,000
         # But max is 20%, so capped at $20,000
@@ -694,10 +696,7 @@ class TestPositionSizer:
 
     def test_risk_percent_without_stop(self):
         """Test risk percent sizing without stop loss."""
-        sizer = PositionSizer(
-            method=SizingMethod.RISK_PERCENT,
-            risk_percent=0.01
-        )
+        sizer = PositionSizer(method=SizingMethod.RISK_PERCENT, risk_percent=0.01)
         size = sizer.calculate_size(100000, 50.0)
         # Default: risk * 10 = 0.01 * 100000 * 10 = $10,000
         assert size == 10000.0
@@ -721,7 +720,7 @@ class TestPositionSizer:
         sizer = PositionSizer(
             method=SizingMethod.FIXED_AMOUNT,
             fixed_amount=50000.0,
-            max_position_percent=0.10
+            max_position_percent=0.10,
         )
         size = sizer.calculate_size(100000, 50.0)
         assert size == 10000.0  # Capped at 10%
@@ -729,9 +728,7 @@ class TestPositionSizer:
     def test_min_position_constraint(self):
         """Test min position constraint."""
         sizer = PositionSizer(
-            method=SizingMethod.FIXED_AMOUNT,
-            fixed_amount=50.0,
-            min_position_size=500.0
+            method=SizingMethod.FIXED_AMOUNT, fixed_amount=50.0, min_position_size=500.0
         )
         size = sizer.calculate_size(100000, 50.0)
         assert size == 500.0  # Minimum enforced
@@ -740,6 +737,7 @@ class TestPositionSizer:
 # =============================================================================
 # RiskManager Tests
 # =============================================================================
+
 
 class TestRiskManager:
     """Tests for RiskManager class."""
@@ -821,6 +819,7 @@ class TestRiskManager:
 # Trade Tests
 # =============================================================================
 
+
 class TestTrade:
     """Tests for Trade class."""
 
@@ -839,7 +838,7 @@ class TestTrade:
             side="long",
             pnl=500.0,
             pnl_percent=0.0333,
-            exit_reason="Take profit"
+            exit_reason="Take profit",
         )
 
         assert trade.symbol == "AAPL"
@@ -861,7 +860,7 @@ class TestTrade:
             side="long",
             pnl=500.0,
             pnl_percent=0.0333,
-            exit_reason="Take profit"
+            exit_reason="Take profit",
         )
 
         d = trade.to_dict()
@@ -873,6 +872,7 @@ class TestTrade:
 # =============================================================================
 # StrategyResult Tests
 # =============================================================================
+
 
 class TestStrategyResult:
     """Tests for StrategyResult class."""
@@ -897,7 +897,7 @@ class TestStrategyResult:
             avg_loss=-200.0,
             best_trade=1000.0,
             worst_trade=-500.0,
-            avg_holding_period=4.5
+            avg_holding_period=4.5,
         )
 
         d = result.to_dict()
@@ -925,7 +925,7 @@ class TestStrategyResult:
             avg_loss=-150.0,
             best_trade=800.0,
             worst_trade=-300.0,
-            avg_holding_period=3.2
+            avg_holding_period=3.2,
         )
 
         summary = result.summary()
@@ -937,6 +937,7 @@ class TestStrategyResult:
 # =============================================================================
 # StrategyBuilder Tests
 # =============================================================================
+
 
 class TestStrategyBuilder:
     """Tests for StrategyBuilder class."""
@@ -951,9 +952,9 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("RSI Strategy")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .exit_long()
-                .when(Indicator.RSI(14) > 70)
+            .when(Indicator.RSI(14) > 70)
             .build()
         )
 
@@ -966,9 +967,9 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Multi-Condition")
             .entry_long()
-                .when(Indicator.RSI(14) > 50)
-                .and_(Indicator.PRICE() > Indicator.SMA(20))
-                .and_(Indicator.VOLUME() > Indicator.VOLUME_MA(20))
+            .when(Indicator.RSI(14) > 50)
+            .and_(Indicator.PRICE() > Indicator.SMA(20))
+            .and_(Indicator.VOLUME() > Indicator.VOLUME_MA(20))
             .build()
         )
 
@@ -980,8 +981,8 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Or Strategy")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
-                .or_(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
+            .when(Indicator.RSI(14) < 30)
+            .or_(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
             .build()
         )
 
@@ -992,13 +993,13 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Long Short")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .exit_long()
-                .when(Indicator.RSI(14) > 50)
+            .when(Indicator.RSI(14) > 50)
             .entry_short()
-                .when(Indicator.RSI(14) > 70)
+            .when(Indicator.RSI(14) > 70)
             .exit_short()
-                .when(Indicator.RSI(14) < 50)
+            .when(Indicator.RSI(14) < 50)
             .build()
         )
 
@@ -1012,7 +1013,7 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Time Filtered")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .filter_time(start_hour=9, end_hour=15)
             .build()
         )
@@ -1026,7 +1027,7 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Volatility Filtered")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .filter_volatility(min_atr_percent=0.5, max_atr_percent=3.0)
             .build()
         )
@@ -1039,7 +1040,7 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Trend Filtered")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .filter_trend(require_uptrend_for_long=True)
             .build()
         )
@@ -1052,11 +1053,9 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Sized")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .position_size(
-                SizingMethod.RISK_PERCENT,
-                risk_percent=0.01,
-                max_position_percent=0.15
+                SizingMethod.RISK_PERCENT, risk_percent=0.01, max_position_percent=0.15
             )
             .build()
         )
@@ -1070,12 +1069,8 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Risk Managed")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
-            .risk_manager(
-                stop_loss=0.02,
-                take_profit=0.04,
-                max_daily_loss=0.03
-            )
+            .when(Indicator.RSI(14) < 30)
+            .risk_manager(stop_loss=0.02, take_profit=0.04, max_daily_loss=0.03)
             .build()
         )
 
@@ -1088,16 +1083,16 @@ class TestStrategyBuilder:
         strategy = (
             StrategyBuilder("Complete Strategy")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
-                .and_(Indicator.PRICE() > Indicator.SMA(200))
+            .when(Indicator.RSI(14) < 30)
+            .and_(Indicator.PRICE() > Indicator.SMA(200))
             .exit_long()
-                .when(Indicator.RSI(14) > 70)
-                .or_(Indicator.PRICE() < Indicator.SMA(50))
+            .when(Indicator.RSI(14) > 70)
+            .or_(Indicator.PRICE() < Indicator.SMA(50))
             .entry_short()
-                .when(Indicator.RSI(14) > 70)
-                .and_(Indicator.PRICE() < Indicator.SMA(200))
+            .when(Indicator.RSI(14) > 70)
+            .and_(Indicator.PRICE() < Indicator.SMA(200))
             .exit_short()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .filter_time(start_hour=9, end_hour=16)
             .filter_volatility(min_atr_percent=0.3)
             .filter_trend(require_uptrend_for_long=True)
@@ -1120,6 +1115,7 @@ class TestStrategyBuilder:
 # Strategy Execution Tests
 # =============================================================================
 
+
 class TestStrategyExecution:
     """Tests for Strategy execution."""
 
@@ -1128,7 +1124,7 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Signal Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 40)
+            .when(Indicator.RSI(14) < 40)
             .build()
         )
 
@@ -1141,9 +1137,9 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Run Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 35)
+            .when(Indicator.RSI(14) < 35)
             .exit_long()
-                .when(Indicator.RSI(14) > 65)
+            .when(Indicator.RSI(14) > 65)
             .build()
         )
 
@@ -1158,9 +1154,9 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Trade Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 50)
+            .when(Indicator.RSI(14) < 50)
             .exit_long()
-                .when(Indicator.RSI(14) > 60)
+            .when(Indicator.RSI(14) > 60)
             .risk_manager(stop_loss=0.05, take_profit=0.10)
             .build()
         )
@@ -1175,9 +1171,9 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Equity Test")
             .entry_long()
-                .when(Indicator.PRICE() > Indicator.SMA(5))
+            .when(Indicator.PRICE() > Indicator.SMA(5))
             .exit_long()
-                .when(Indicator.PRICE() < Indicator.SMA(5))
+            .when(Indicator.PRICE() < Indicator.SMA(5))
             .build()
         )
 
@@ -1192,7 +1188,7 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Stop Loss Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 50)
+            .when(Indicator.RSI(14) < 50)
             .risk_manager(stop_loss=0.01, take_profit=0.10)  # Tight stop
             .build()
         )
@@ -1200,7 +1196,7 @@ class TestStrategyExecution:
         result = strategy.run(trending_down_data, initial_capital=100000)
 
         # Check trades for stop loss exits
-        stop_trades = [t for t in result.trades if t.exit_reason == "Stop loss"]
+        [t for t in result.trades if t.exit_reason == "Stop loss"]
         # May or may not have stop loss trades depending on data
         assert isinstance(result, StrategyResult)
 
@@ -1209,7 +1205,7 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Take Profit Test")
             .entry_long()
-                .when(Indicator.RSI(14) > 30)
+            .when(Indicator.RSI(14) > 30)
             .risk_manager(stop_loss=0.10, take_profit=0.02)  # Tight take profit
             .build()
         )
@@ -1217,7 +1213,7 @@ class TestStrategyExecution:
         result = strategy.run(trending_up_data, initial_capital=100000)
 
         # Check trades for take profit exits
-        tp_trades = [t for t in result.trades if t.exit_reason == "Take profit"]
+        [t for t in result.trades if t.exit_reason == "Take profit"]
         # May or may not have take profit trades depending on data
         assert isinstance(result, StrategyResult)
 
@@ -1226,9 +1222,9 @@ class TestStrategyExecution:
         strategy = (
             StrategyBuilder("Commission Test")
             .entry_long()
-                .when(Indicator.PRICE() > Indicator.SMA(5))
+            .when(Indicator.PRICE() > Indicator.SMA(5))
             .exit_long()
-                .when(Indicator.PRICE() < Indicator.SMA(5))
+            .when(Indicator.PRICE() < Indicator.SMA(5))
             .build()
         )
 
@@ -1244,6 +1240,7 @@ class TestStrategyExecution:
 # Indicator Calculation Tests
 # =============================================================================
 
+
 class TestIndicatorCalculation:
     """Tests for indicator calculations in Strategy."""
 
@@ -1252,7 +1249,7 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("SMA Test")
             .entry_long()
-                .when(Indicator.PRICE() > Indicator.SMA(20))
+            .when(Indicator.PRICE() > Indicator.SMA(20))
             .build()
         )
 
@@ -1269,7 +1266,7 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("EMA Test")
             .entry_long()
-                .when(Indicator.PRICE() > Indicator.EMA(12))
+            .when(Indicator.PRICE() > Indicator.EMA(12))
             .build()
         )
 
@@ -1283,7 +1280,7 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("RSI Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .build()
         )
 
@@ -1297,15 +1294,16 @@ class TestIndicatorCalculation:
     def test_macd_calculation(self, sample_ohlcv_data):
         """Test MACD calculation."""
         strategy = (
-            StrategyBuilder("MACD Test")
-            .entry_long()
-                .when(Indicator.MACD() > 0)
-            .build()
+            StrategyBuilder("MACD Test").entry_long().when(Indicator.MACD() > 0).build()
         )
 
         macd = strategy._calculate_indicator(Indicator.MACD(), sample_ohlcv_data)
-        signal = strategy._calculate_indicator(Indicator.MACD_SIGNAL(), sample_ohlcv_data)
-        hist = strategy._calculate_indicator(Indicator.MACD_HISTOGRAM(), sample_ohlcv_data)
+        signal = strategy._calculate_indicator(
+            Indicator.MACD_SIGNAL(), sample_ohlcv_data
+        )
+        hist = strategy._calculate_indicator(
+            Indicator.MACD_HISTOGRAM(), sample_ohlcv_data
+        )
 
         assert len(macd) == len(sample_ohlcv_data)
         assert len(signal) == len(sample_ohlcv_data)
@@ -1316,13 +1314,19 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("Bollinger Test")
             .entry_long()
-                .when(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
+            .when(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
             .build()
         )
 
-        upper = strategy._calculate_indicator(Indicator.BOLLINGER_UPPER(20), sample_ohlcv_data)
-        middle = strategy._calculate_indicator(Indicator.BOLLINGER_MIDDLE(20), sample_ohlcv_data)
-        lower = strategy._calculate_indicator(Indicator.BOLLINGER_LOWER(20), sample_ohlcv_data)
+        upper = strategy._calculate_indicator(
+            Indicator.BOLLINGER_UPPER(20), sample_ohlcv_data
+        )
+        middle = strategy._calculate_indicator(
+            Indicator.BOLLINGER_MIDDLE(20), sample_ohlcv_data
+        )
+        lower = strategy._calculate_indicator(
+            Indicator.BOLLINGER_LOWER(20), sample_ohlcv_data
+        )
 
         # Upper should be >= middle >= lower
         valid_idx = ~(upper.isna() | middle.isna() | lower.isna())
@@ -1332,10 +1336,7 @@ class TestIndicatorCalculation:
     def test_atr_calculation(self, sample_ohlcv_data):
         """Test ATR calculation."""
         strategy = (
-            StrategyBuilder("ATR Test")
-            .entry_long()
-                .when(Indicator.ATR(14) > 0)
-            .build()
+            StrategyBuilder("ATR Test").entry_long().when(Indicator.ATR(14) > 0).build()
         )
 
         atr = strategy._calculate_indicator(Indicator.ATR(14), sample_ohlcv_data)
@@ -1347,10 +1348,7 @@ class TestIndicatorCalculation:
     def test_roc_calculation(self, sample_ohlcv_data):
         """Test ROC calculation."""
         strategy = (
-            StrategyBuilder("ROC Test")
-            .entry_long()
-                .when(Indicator.ROC(12) > 0)
-            .build()
+            StrategyBuilder("ROC Test").entry_long().when(Indicator.ROC(12) > 0).build()
         )
 
         roc = strategy._calculate_indicator(Indicator.ROC(12), sample_ohlcv_data)
@@ -1361,7 +1359,7 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("Momentum Test")
             .entry_long()
-                .when(Indicator.MOMENTUM(10) > 0)
+            .when(Indicator.MOMENTUM(10) > 0)
             .build()
         )
 
@@ -1370,19 +1368,19 @@ class TestIndicatorCalculation:
 
     def test_custom_indicator(self, sample_ohlcv_data):
         """Test custom indicator calculation."""
+
         def my_indicator(df):
             return df["Close"].rolling(3).mean() / df["Close"].rolling(10).mean()
 
         strategy = (
             StrategyBuilder("Custom Test")
             .entry_long()
-                .when(Indicator.CUSTOM(my_indicator) > 1)
+            .when(Indicator.CUSTOM(my_indicator) > 1)
             .build()
         )
 
         result = strategy._calculate_indicator(
-            Indicator.CUSTOM(my_indicator),
-            sample_ohlcv_data
+            Indicator.CUSTOM(my_indicator), sample_ohlcv_data
         )
         assert len(result) == len(sample_ohlcv_data)
 
@@ -1391,7 +1389,7 @@ class TestIndicatorCalculation:
         strategy = (
             StrategyBuilder("Cache Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .build()
         )
 
@@ -1410,16 +1408,14 @@ class TestIndicatorCalculation:
 # Condition Evaluation Tests
 # =============================================================================
 
+
 class TestConditionEvaluation:
     """Tests for condition evaluation."""
 
     def test_evaluate_gt_condition(self, sample_ohlcv_data):
         """Test greater than condition."""
         strategy = (
-            StrategyBuilder("GT Test")
-            .entry_long()
-                .when(Indicator.RSI(14) > 50)
-            .build()
+            StrategyBuilder("GT Test").entry_long().when(Indicator.RSI(14) > 50).build()
         )
 
         cond = Indicator.RSI(14) > 50
@@ -1430,10 +1426,7 @@ class TestConditionEvaluation:
     def test_evaluate_lt_condition(self, sample_ohlcv_data):
         """Test less than condition."""
         strategy = (
-            StrategyBuilder("LT Test")
-            .entry_long()
-                .when(Indicator.RSI(14) < 50)
-            .build()
+            StrategyBuilder("LT Test").entry_long().when(Indicator.RSI(14) < 50).build()
         )
 
         cond = Indicator.RSI(14) < 50
@@ -1445,7 +1438,7 @@ class TestConditionEvaluation:
         strategy = (
             StrategyBuilder("Ind Test")
             .entry_long()
-                .when(Indicator.SMA(10) > Indicator.SMA(20))
+            .when(Indicator.SMA(10) > Indicator.SMA(20))
             .build()
         )
 
@@ -1458,14 +1451,14 @@ class TestConditionEvaluation:
         strategy = (
             StrategyBuilder("Cross Test")
             .entry_long()
-                .when(Indicator.SMA(5).crosses_above(Indicator.SMA(20)))
+            .when(Indicator.SMA(5).crosses_above(Indicator.SMA(20)))
             .build()
         )
 
         cond = Indicator.SMA(5).crosses_above(Indicator.SMA(20))
         # First index should return False (no previous data)
         result = strategy._evaluate_condition(cond, sample_ohlcv_data, 0)
-        assert result == False
+        assert not result
 
         # Later index may be True or False
         result = strategy._evaluate_condition(cond, sample_ohlcv_data, 50)
@@ -1476,15 +1469,13 @@ class TestConditionEvaluation:
         strategy = (
             StrategyBuilder("AND Test")
             .entry_long()
-                .when(Indicator.RSI(14) > 40)
-                .and_(Indicator.RSI(14) < 60)
+            .when(Indicator.RSI(14) > 40)
+            .and_(Indicator.RSI(14) < 60)
             .build()
         )
 
         result = strategy._evaluate_condition_group(
-            strategy.entry_long_conditions,
-            sample_ohlcv_data,
-            50
+            strategy.entry_long_conditions, sample_ohlcv_data, 50
         )
         assert isinstance(result, bool)
 
@@ -1497,10 +1488,7 @@ class TestConditionEvaluation:
         group = group.or_(cond2)
 
         strategy = (
-            StrategyBuilder("OR Test")
-            .entry_long()
-                .when(Indicator.RSI(14) > 50)
-            .build()
+            StrategyBuilder("OR Test").entry_long().when(Indicator.RSI(14) > 50).build()
         )
 
         result = strategy._evaluate_condition_group(group, sample_ohlcv_data, 50)
@@ -1508,33 +1496,31 @@ class TestConditionEvaluation:
 
     def test_evaluate_empty_group(self, sample_ohlcv_data):
         """Test empty condition group."""
-        strategy = (
-            StrategyBuilder("Empty Test")
-            .build()
-        )
+        strategy = StrategyBuilder("Empty Test").build()
 
         group = ConditionGroup()
         result = strategy._evaluate_condition_group(group, sample_ohlcv_data, 50)
-        assert result == True  # Empty group is True
+        assert result  # Empty group is True
 
     def test_evaluate_with_nan(self, sample_ohlcv_data):
         """Test condition evaluation with NaN values."""
         strategy = (
             StrategyBuilder("NaN Test")
             .entry_long()
-                .when(Indicator.SMA(20) > 100)
+            .when(Indicator.SMA(20) > 100)
             .build()
         )
 
         cond = Indicator.SMA(20) > 100
         # First few values should have NaN SMA
         result = strategy._evaluate_condition(cond, sample_ohlcv_data, 5)
-        assert result == False  # NaN should return False
+        assert not result  # NaN should return False
 
 
 # =============================================================================
 # ConditionBuilder Tests
 # =============================================================================
+
 
 class TestConditionBuilder:
     """Tests for ConditionBuilder fluent interface."""
@@ -1575,9 +1561,9 @@ class TestConditionBuilder:
         strategy = (
             StrategyBuilder("Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .exit_long()
-                .when(Indicator.RSI(14) > 70)
+            .when(Indicator.RSI(14) > 70)
             .build()
         )
 
@@ -1589,7 +1575,7 @@ class TestConditionBuilder:
         strategy = (
             StrategyBuilder("Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .filter_time(start_hour=10)
             .build()
         )
@@ -1602,7 +1588,7 @@ class TestConditionBuilder:
         strategy = (
             StrategyBuilder("Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .position_size(SizingMethod.FIXED_AMOUNT, fixed_amount=5000)
             .build()
         )
@@ -1614,7 +1600,7 @@ class TestConditionBuilder:
         strategy = (
             StrategyBuilder("Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .risk_manager(stop_loss=0.03)
             .build()
         )
@@ -1626,6 +1612,7 @@ class TestConditionBuilder:
 # Integration Tests
 # =============================================================================
 
+
 class TestIntegration:
     """Integration tests for complete workflows."""
 
@@ -1634,12 +1621,12 @@ class TestIntegration:
         strategy = (
             StrategyBuilder("Momentum Breakout")
             .entry_long()
-                .when(Indicator.RSI(14) > 50)
-                .and_(Indicator.PRICE() > Indicator.SMA(20))
-                .and_(Indicator.VOLUME() > Indicator.VOLUME_MA(20))
+            .when(Indicator.RSI(14) > 50)
+            .and_(Indicator.PRICE() > Indicator.SMA(20))
+            .and_(Indicator.VOLUME() > Indicator.VOLUME_MA(20))
             .exit_long()
-                .when(Indicator.RSI(14) < 40)
-                .or_(Indicator.PRICE() < Indicator.SMA(20))
+            .when(Indicator.RSI(14) < 40)
+            .or_(Indicator.PRICE() < Indicator.SMA(20))
             .position_size(SizingMethod.RISK_PERCENT, risk_percent=0.02)
             .risk_manager(stop_loss=0.02, take_profit=0.04)
             .build()
@@ -1655,11 +1642,11 @@ class TestIntegration:
         strategy = (
             StrategyBuilder("Mean Reversion")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
-                .and_(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
+            .when(Indicator.RSI(14) < 30)
+            .and_(Indicator.PRICE() < Indicator.BOLLINGER_LOWER(20))
             .exit_long()
-                .when(Indicator.RSI(14) > 50)
-                .or_(Indicator.PRICE() > Indicator.BOLLINGER_MIDDLE(20))
+            .when(Indicator.RSI(14) > 50)
+            .or_(Indicator.PRICE() > Indicator.BOLLINGER_MIDDLE(20))
             .position_size(SizingMethod.VOLATILITY_ADJUSTED)
             .risk_manager(stop_loss=0.03, take_profit=0.06)
             .build()
@@ -1673,13 +1660,13 @@ class TestIntegration:
         strategy = (
             StrategyBuilder("MA Crossover")
             .entry_long()
-                .when(Indicator.EMA(10).crosses_above(Indicator.EMA(30)))
+            .when(Indicator.EMA(10).crosses_above(Indicator.EMA(30)))
             .exit_long()
-                .when(Indicator.EMA(10).crosses_below(Indicator.EMA(30)))
+            .when(Indicator.EMA(10).crosses_below(Indicator.EMA(30)))
             .entry_short()
-                .when(Indicator.EMA(10).crosses_below(Indicator.EMA(30)))
+            .when(Indicator.EMA(10).crosses_below(Indicator.EMA(30)))
             .exit_short()
-                .when(Indicator.EMA(10).crosses_above(Indicator.EMA(30)))
+            .when(Indicator.EMA(10).crosses_above(Indicator.EMA(30)))
             .build()
         )
 
@@ -1691,9 +1678,9 @@ class TestIntegration:
         strategy = (
             StrategyBuilder("Filtered Strategy")
             .entry_long()
-                .when(Indicator.RSI(14) < 40)
+            .when(Indicator.RSI(14) < 40)
             .exit_long()
-                .when(Indicator.RSI(14) > 60)
+            .when(Indicator.RSI(14) > 60)
             .filter_time(start_hour=10, end_hour=15)
             .filter_volatility(min_atr_percent=0.1, max_atr_percent=5.0)
             .filter_trend(require_uptrend_for_long=True, trend_ma_period=20)
@@ -1710,9 +1697,9 @@ class TestIntegration:
         strategy1 = (
             StrategyBuilder("Conservative")
             .entry_long()
-                .when(Indicator.RSI(14) < 25)
+            .when(Indicator.RSI(14) < 25)
             .exit_long()
-                .when(Indicator.RSI(14) > 75)
+            .when(Indicator.RSI(14) > 75)
             .risk_manager(stop_loss=0.01, take_profit=0.02)
             .build()
         )
@@ -1720,9 +1707,9 @@ class TestIntegration:
         strategy2 = (
             StrategyBuilder("Aggressive")
             .entry_long()
-                .when(Indicator.RSI(14) < 45)
+            .when(Indicator.RSI(14) < 45)
             .exit_long()
-                .when(Indicator.RSI(14) > 55)
+            .when(Indicator.RSI(14) > 55)
             .risk_manager(stop_loss=0.05, take_profit=0.10)
             .build()
         )
@@ -1739,6 +1726,7 @@ class TestIntegration:
 # Edge Cases
 # =============================================================================
 
+
 class TestEdgeCases:
     """Test edge cases and error handling."""
 
@@ -1747,7 +1735,7 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("Empty Test")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .build()
         )
 
@@ -1761,17 +1749,20 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("Single Row")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .build()
         )
 
-        df = pd.DataFrame({
-            "Open": [100],
-            "High": [101],
-            "Low": [99],
-            "Close": [100.5],
-            "Volume": [1000000],
-        }, index=pd.date_range("2024-01-01", periods=1))
+        df = pd.DataFrame(
+            {
+                "Open": [100],
+                "High": [101],
+                "Low": [99],
+                "Close": [100.5],
+                "Volume": [1000000],
+            },
+            index=pd.date_range("2024-01-01", periods=1),
+        )
 
         result = strategy.run(df)
         assert result.total_trades == 0
@@ -1781,17 +1772,20 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("NaN Test")
             .entry_long()
-                .when(Indicator.SMA(1000) > 100)  # Period longer than data
+            .when(Indicator.SMA(1000) > 100)  # Period longer than data
             .build()
         )
 
-        df = pd.DataFrame({
-            "Open": [100] * 50,
-            "High": [101] * 50,
-            "Low": [99] * 50,
-            "Close": [100.5] * 50,
-            "Volume": [1000000] * 50,
-        }, index=pd.date_range("2024-01-01", periods=50))
+        df = pd.DataFrame(
+            {
+                "Open": [100] * 50,
+                "High": [101] * 50,
+                "Low": [99] * 50,
+                "Close": [100.5] * 50,
+                "Volume": [1000000] * 50,
+            },
+            index=pd.date_range("2024-01-01", periods=50),
+        )
 
         result = strategy.run(df)
         assert result.total_trades == 0
@@ -1800,13 +1794,16 @@ class TestEdgeCases:
         """Test strategy with no entry conditions."""
         strategy = StrategyBuilder("No Entry").build()
 
-        df = pd.DataFrame({
-            "Open": [100] * 10,
-            "High": [101] * 10,
-            "Low": [99] * 10,
-            "Close": [100.5] * 10,
-            "Volume": [1000000] * 10,
-        }, index=pd.date_range("2024-01-01", periods=10))
+        df = pd.DataFrame(
+            {
+                "Open": [100] * 10,
+                "High": [101] * 10,
+                "Low": [99] * 10,
+                "Close": [100.5] * 10,
+                "Volume": [1000000] * 10,
+            },
+            index=pd.date_range("2024-01-01", periods=10),
+        )
 
         result = strategy.run(df)
         assert result.total_trades == 0
@@ -1816,17 +1813,20 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("Constant")
             .entry_long()
-                .when(Indicator.RSI(14) < 30)
+            .when(Indicator.RSI(14) < 30)
             .build()
         )
 
-        df = pd.DataFrame({
-            "Open": [100.0] * 30,
-            "High": [100.0] * 30,
-            "Low": [100.0] * 30,
-            "Close": [100.0] * 30,
-            "Volume": [1000000] * 30,
-        }, index=pd.date_range("2024-01-01", periods=30))
+        df = pd.DataFrame(
+            {
+                "Open": [100.0] * 30,
+                "High": [100.0] * 30,
+                "Low": [100.0] * 30,
+                "Close": [100.0] * 30,
+                "Volume": [1000000] * 30,
+            },
+            index=pd.date_range("2024-01-01", periods=30),
+        )
 
         # Should handle gracefully (RSI will be 0 or undefined)
         result = strategy.run(df)
@@ -1837,17 +1837,20 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("Zero Volume")
             .entry_long()
-                .when(Indicator.VOLUME() > Indicator.VOLUME_MA(5))
+            .when(Indicator.VOLUME() > Indicator.VOLUME_MA(5))
             .build()
         )
 
-        df = pd.DataFrame({
-            "Open": [100] * 20,
-            "High": [101] * 20,
-            "Low": [99] * 20,
-            "Close": [100.5] * 20,
-            "Volume": [0] * 20,
-        }, index=pd.date_range("2024-01-01", periods=20))
+        df = pd.DataFrame(
+            {
+                "Open": [100] * 20,
+                "High": [101] * 20,
+                "Low": [99] * 20,
+                "Close": [100.5] * 20,
+                "Volume": [0] * 20,
+            },
+            index=pd.date_range("2024-01-01", periods=20),
+        )
 
         result = strategy.run(df)
         assert isinstance(result, StrategyResult)
@@ -1857,17 +1860,20 @@ class TestEdgeCases:
         strategy = (
             StrategyBuilder("Lowercase")
             .entry_long()
-                .when(Indicator.PRICE() > Indicator.SMA(5))
+            .when(Indicator.PRICE() > Indicator.SMA(5))
             .build()
         )
 
-        df = pd.DataFrame({
-            "open": [100] * 20,
-            "high": [101] * 20,
-            "low": [99] * 20,
-            "close": [100.5] * 20,
-            "volume": [1000000] * 20,
-        }, index=pd.date_range("2024-01-01", periods=20))
+        df = pd.DataFrame(
+            {
+                "open": [100] * 20,
+                "high": [101] * 20,
+                "low": [99] * 20,
+                "close": [100.5] * 20,
+                "volume": [1000000] * 20,
+            },
+            index=pd.date_range("2024-01-01", periods=20),
+        )
 
         result = strategy.run(df)
         assert isinstance(result, StrategyResult)
@@ -1876,6 +1882,7 @@ class TestEdgeCases:
 # =============================================================================
 # Performance Metrics Tests
 # =============================================================================
+
 
 class TestPerformanceMetrics:
     """Tests for performance metric calculations."""
@@ -1890,7 +1897,7 @@ class TestPerformanceMetrics:
 
         winning = len([t for t in trades if t.pnl > 0])
         win_rate = winning / len(trades)
-        assert win_rate == pytest.approx(2/3)
+        assert win_rate == pytest.approx(2 / 3)
 
     def test_profit_factor_calculation(self):
         """Test profit factor calculation."""
@@ -1922,7 +1929,7 @@ class TestPerformanceMetrics:
         strategy = (
             StrategyBuilder("Profitable")
             .entry_long()
-                .when(Indicator.RSI(14) > 30)
+            .when(Indicator.RSI(14) > 30)
             .risk_manager(stop_loss=0.10, take_profit=0.20)
             .build()
         )

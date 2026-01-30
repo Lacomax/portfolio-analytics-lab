@@ -82,7 +82,7 @@ def backtest_symbol(symbol: str, df: pd.DataFrame) -> Dict:
 
         # Check exit first
         if position:
-            pnl_pct = (price - position["entry"]) / position["entry"] * 100
+            (price - position["entry"]) / position["entry"] * 100
 
             # Stop loss
             if price <= position["stop"]:
@@ -142,22 +142,26 @@ def backtest_symbol(symbol: str, df: pd.DataFrame) -> Dict:
                 signal = scorer.generate_signal(df_slice, symbol)
 
                 # Entry criteria: Score > 40, Quality EXCELLENT or GOOD
-                if abs(signal.score) >= 40 and signal.entry_quality in [
-                    "EXCELLENT",
-                    "GOOD",
-                ]:
-                    if signal.score > 0:  # LONG
-                        shares = (equity * MAX_POSITION_PCT) / price
-                        stop = price - (2 * atr_val)
-                        target = price + (3 * atr_val)
+                if (
+                    abs(signal.score) >= 40
+                    and signal.entry_quality
+                    in [
+                        "EXCELLENT",
+                        "GOOD",
+                    ]
+                    and signal.score > 0
+                ):  # LONG
+                    shares = (equity * MAX_POSITION_PCT) / price
+                    stop = price - (2 * atr_val)
+                    target = price + (3 * atr_val)
 
-                        position = {
-                            "entry": price,
-                            "shares": shares,
-                            "stop": stop,
-                            "target": target,
-                            "bar": i,
-                        }
+                    position = {
+                        "entry": price,
+                        "shares": shares,
+                        "stop": stop,
+                        "target": target,
+                        "bar": i,
+                    }
             except Exception:
                 pass
 

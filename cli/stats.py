@@ -20,7 +20,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 # =============================================================================
 # SYMBOL CLASSIFICATION
@@ -46,7 +46,7 @@ def classify_symbol(symbol: str) -> str:
 # =============================================================================
 
 
-def calc_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+def calc_stats(trades: list[dict[str, Any]]) -> dict[str, Any]:
     """Calculate comprehensive statistics for a list of trades."""
     if not trades:
         return {
@@ -91,7 +91,7 @@ def calc_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def calc_region_stats(trades: List[Dict[str, Any]], region: str) -> Dict[str, Any]:
+def calc_region_stats(trades: list[dict[str, Any]], region: str) -> dict[str, Any]:
     """Calculate statistics for a specific region."""
     region_trades = [t for t in trades if t.get("region") == region]
     if not region_trades:
@@ -117,7 +117,7 @@ def calc_region_stats(trades: List[Dict[str, Any]], region: str) -> Dict[str, An
 # =============================================================================
 
 
-def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Load all trades and portfolio state from paper_trading_v3.json.
 
     Returns:
@@ -170,7 +170,7 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
 # =============================================================================
 
 
-def print_portfolio_table(trades: List[Dict[str, Any]], portfolio: str) -> None:
+def print_portfolio_table(trades: list[dict[str, Any]], portfolio: str) -> None:
     """Print stats table for a single portfolio."""
     pf_trades = [t for t in trades if t["portfolio"] == portfolio]
 
@@ -178,7 +178,7 @@ def print_portfolio_table(trades: List[Dict[str, Any]], portfolio: str) -> None:
         print(f"\n{portfolio}: No trades found")
         return
 
-    dates = sorted(set(t["exit_date"] for t in pf_trades))
+    dates = sorted({t["exit_date"] for t in pf_trades})
 
     # Header
     print(f"\n{'='*120}")
@@ -232,8 +232,8 @@ def print_portfolio_table(trades: List[Dict[str, Any]], portfolio: str) -> None:
 
 
 def print_summary(
-    trades: List[Dict[str, Any]],
-    portfolio_state: Optional[Dict[str, Dict[str, Any]]] = None,
+    trades: list[dict[str, Any]],
+    portfolio_state: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Print summary comparison of all portfolios."""
     print("\n" + "=" * 80)
@@ -283,7 +283,7 @@ def print_summary(
     )
 
 
-def print_region_breakdown(trades: List[Dict[str, Any]]) -> None:
+def print_region_breakdown(trades: list[dict[str, Any]]) -> None:
     """Print breakdown by region."""
     print("\n" + "=" * 90)
     print("  REGION BREAKDOWN (All Portfolios)")
@@ -309,7 +309,7 @@ def print_region_breakdown(trades: List[Dict[str, Any]]) -> None:
         )
 
 
-def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
+def print_daily_breakdown(trades: list[dict[str, Any]]) -> None:
     """Print breakdown by day."""
     print("\n" + "=" * 70)
     print("  DAILY BREAKDOWN (All Portfolios)")
@@ -317,7 +317,7 @@ def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
     print(f"{'Date':<12}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'MaxW':>10}{'MaxL':>10}")
     print("-" * 70)
 
-    dates = sorted(set(t["exit_date"] for t in trades))
+    dates = sorted({t["exit_date"] for t in trades})
     for date in dates:
         day_trades = [t for t in trades if t["exit_date"] == date]
         stats = calc_stats(day_trades)
@@ -326,7 +326,7 @@ def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
         )
 
 
-def output_json(trades: List[Dict[str, Any]]) -> None:
+def output_json(trades: list[dict[str, Any]]) -> None:
     """Output all stats as JSON."""
     result = {
         "generated": datetime.now().isoformat(),
@@ -344,7 +344,7 @@ def output_json(trades: List[Dict[str, Any]]) -> None:
         region_trades = [t for t in trades if t["region"] == region]
         result["regions"][region] = calc_stats(region_trades)
 
-    dates = sorted(set(t["exit_date"] for t in trades))
+    dates = sorted({t["exit_date"] for t in trades})
     for date in dates:
         day_trades = [t for t in trades if t["exit_date"] == date]
         result["daily"][date] = calc_stats(day_trades)

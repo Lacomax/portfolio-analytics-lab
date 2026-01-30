@@ -177,9 +177,9 @@ def main():
         "failed": len(failed),
         "errors": len(errors),
         "pass_rate": len(passed) / len(results) * 100,
-        "passed_symbols": sorted(list(passed.keys())),
-        "failed_symbols": sorted(list(failed.keys())),
-        "error_symbols": sorted(list(errors.keys())),
+        "passed_symbols": sorted(passed.keys()),
+        "failed_symbols": sorted(failed.keys()),
+        "error_symbols": sorted(errors.keys()),
         "results": results,
     }
 

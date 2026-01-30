@@ -99,10 +99,7 @@ def map_all_sectors():
             else:
                 tier = "Tier 4: Regional Fallback"
         except Exception:
-            if sector:
-                tier = "Tier 2: Built-in Mapping"
-            else:
-                tier = "Tier 4: Regional Fallback"
+            tier = "Tier 2: Built-in Mapping" if sector else "Tier 4: Regional Fallback"
 
         # Store mapping data
         results["mapped"][symbol] = {

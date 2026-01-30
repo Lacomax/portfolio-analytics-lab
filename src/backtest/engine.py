@@ -26,18 +26,20 @@ logger = logging.getLogger(__name__)
 
 # Load from config.yaml (backtest section)
 _cfg = get_config()
-_backtest_cfg = _cfg._raw.get('backtest', {})
+_backtest_cfg = _cfg._raw.get("backtest", {})
 
 
 class TradeType(Enum):
     """Trade types"""
+
     LONG = "LONG"
     SHORT = "SHORT"
 
 
 class ExitReason(Enum):
     """Exit reasons"""
-    SIGNAL = "signal"           # Strategy signal to exit
+
+    SIGNAL = "signal"  # Strategy signal to exit
     STOP_LOSS = "stop_loss"
     TAKE_PROFIT = "take_profit"
     TIME_STOP = "time_stop"
@@ -47,6 +49,7 @@ class ExitReason(Enum):
 @dataclass
 class Trade:
     """A completed trade"""
+
     entry_time: datetime
     exit_time: datetime
     entry_price: float
@@ -72,8 +75,12 @@ class Trade:
 
     def to_dict(self) -> Dict:
         return {
-            "entry_time": self.entry_time.isoformat() if isinstance(self.entry_time, datetime) else str(self.entry_time),
-            "exit_time": self.exit_time.isoformat() if isinstance(self.exit_time, datetime) else str(self.exit_time),
+            "entry_time": self.entry_time.isoformat()
+            if isinstance(self.entry_time, datetime)
+            else str(self.entry_time),
+            "exit_time": self.exit_time.isoformat()
+            if isinstance(self.exit_time, datetime)
+            else str(self.exit_time),
             "entry_price": round(self.entry_price, 2),
             "exit_price": round(self.exit_price, 2),
             "type": self.trade_type.value,
@@ -82,29 +89,35 @@ class Trade:
             "return_pct": round(self.return_pct, 2),
             "exit_reason": self.exit_reason.value,
             "bars_held": self.bars_held,
-            "is_winner": self.is_winner
+            "is_winner": self.is_winner,
         }
 
 
 @dataclass
 class BacktestConfig:
     """Configuration for backtesting - loads defaults from config.yaml"""
-    initial_capital: float = _backtest_cfg.get('initial_capital', 10000.0)
-    position_size_pct: float = _backtest_cfg.get('position_size_pct', 0.20)
-    max_positions: int = _backtest_cfg.get('max_positions', 5)
-    stop_loss_pct: float = _backtest_cfg.get('stop_loss_pct', 0.08)
-    take_profit_pct: float = _backtest_cfg.get('take_profit_pct', 0.15)
-    max_bars_held: int = _backtest_cfg.get('max_bars_held', 50)
+
+    initial_capital: float = _backtest_cfg.get("initial_capital", 10000.0)
+    position_size_pct: float = _backtest_cfg.get("position_size_pct", 0.20)
+    max_positions: int = _backtest_cfg.get("max_positions", 5)
+    stop_loss_pct: float = _backtest_cfg.get("stop_loss_pct", 0.08)
+    take_profit_pct: float = _backtest_cfg.get("take_profit_pct", 0.15)
+    max_bars_held: int = _backtest_cfg.get("max_bars_held", 50)
     # Commission: use percentage if configured, otherwise flat fee
-    commission_per_trade: float = _backtest_cfg.get('commission_pct', 0.0014) if _backtest_cfg.get('use_percentage_commission', True) else 1.0
-    slippage_pct: float = _backtest_cfg.get('slippage_pct', 0.0002)
+    commission_per_trade: float = (
+        _backtest_cfg.get("commission_pct", 0.0014)
+        if _backtest_cfg.get("use_percentage_commission", True)
+        else 1.0
+    )
+    slippage_pct: float = _backtest_cfg.get("slippage_pct", 0.0002)
     allow_shorting: bool = True
-    pyramiding: int = _backtest_cfg.get('pyramiding', 1)
+    pyramiding: int = _backtest_cfg.get("pyramiding", 1)
 
 
 @dataclass
 class Position:
     """An open position"""
+
     entry_bar: int
     entry_time: datetime
     entry_price: float
@@ -117,6 +130,7 @@ class Position:
 @dataclass
 class BacktestResult:
     """Results from a backtest"""
+
     # Basic stats
     initial_capital: float
     final_capital: float
@@ -157,7 +171,7 @@ class BacktestResult:
                 "final_capital": round(self.final_capital, 2),
                 "total_return": round(self.total_return, 2),
                 "total_return_pct": round(self.total_return_pct, 2),
-                "sharpe_ratio": round(self.sharpe_ratio, 2)
+                "sharpe_ratio": round(self.sharpe_ratio, 2),
             },
             "trades": {
                 "total": self.num_trades,
@@ -169,17 +183,21 @@ class BacktestResult:
                 "avg_loss": round(self.avg_loss, 2),
                 "largest_win": round(self.largest_win, 2),
                 "largest_loss": round(self.largest_loss, 2),
-                "avg_bars_held": round(self.avg_bars_held, 1)
+                "avg_bars_held": round(self.avg_bars_held, 1),
             },
             "risk": {
                 "max_drawdown": round(self.max_drawdown, 2),
-                "max_drawdown_pct": round(self.max_drawdown_pct, 2)
+                "max_drawdown_pct": round(self.max_drawdown_pct, 2),
             },
             "period": {
-                "start": self.start_date.isoformat() if isinstance(self.start_date, datetime) else str(self.start_date),
-                "end": self.end_date.isoformat() if isinstance(self.end_date, datetime) else str(self.end_date),
-                "trading_days": self.trading_days
-            }
+                "start": self.start_date.isoformat()
+                if isinstance(self.start_date, datetime)
+                else str(self.start_date),
+                "end": self.end_date.isoformat()
+                if isinstance(self.end_date, datetime)
+                else str(self.end_date),
+                "trading_days": self.trading_days,
+            },
         }
 
     def summary(self) -> str:
@@ -240,7 +258,7 @@ class BacktestEngine:
         self,
         data: pd.DataFrame,
         signal_generator: Callable[[pd.DataFrame], pd.DataFrame],
-        signal_column: str = "signal"
+        signal_column: str = "signal",
     ) -> BacktestResult:
         """
         Run backtest on historical data.
@@ -265,13 +283,15 @@ class BacktestEngine:
         df = signal_generator(data.copy())
 
         if signal_column not in df.columns:
-            raise ValueError(f"Signal column '{signal_column}' not found after applying strategy")
+            raise ValueError(
+                f"Signal column '{signal_column}' not found after applying strategy"
+            )
 
         # Run simulation
         for bar_idx in range(len(df)):
             bar = df.iloc[bar_idx]
             bar_time = bar["time"]
-            bar_open = bar["open"]
+            bar["open"]
             bar_high = bar["high"]
             bar_low = bar["low"]
             bar_close = bar["close"]
@@ -296,18 +316,14 @@ class BacktestEngine:
                     len(df) - 1,
                     final_bar["time"],
                     final_bar["close"],
-                    ExitReason.END_OF_DATA
+                    ExitReason.END_OF_DATA,
                 )
 
         # Calculate results
         return self._calculate_results(df)
 
     def _process_signal(
-        self,
-        bar_idx: int,
-        bar_time: datetime,
-        price: float,
-        signal: int
+        self, bar_idx: int, bar_time: datetime, price: float, signal: int
     ):
         """Process a trading signal"""
         # Determine trade type
@@ -349,7 +365,7 @@ class BacktestEngine:
             trade_type=trade_type,
             quantity=quantity,
             stop_loss=stop_loss,
-            take_profit=take_profit
+            take_profit=take_profit,
         )
 
         # Deduct commission
@@ -363,7 +379,7 @@ class BacktestEngine:
         bar_time: datetime,
         bar_high: float,
         bar_low: float,
-        bar_close: float
+        bar_close: float,
     ):
         """Check positions for exits"""
         for symbol in list(self.positions.keys()):
@@ -372,27 +388,45 @@ class BacktestEngine:
             # Check time stop
             bars_held = bar_idx - pos.entry_bar
             if bars_held >= self.config.max_bars_held:
-                self._close_position(symbol, bar_idx, bar_time, bar_close, ExitReason.TIME_STOP)
+                self._close_position(
+                    symbol, bar_idx, bar_time, bar_close, ExitReason.TIME_STOP
+                )
                 continue
 
             # Check stop loss and take profit
             if pos.trade_type == TradeType.LONG:
                 # Stop loss hit
                 if bar_low <= pos.stop_loss:
-                    self._close_position(symbol, bar_idx, bar_time, pos.stop_loss, ExitReason.STOP_LOSS)
+                    self._close_position(
+                        symbol, bar_idx, bar_time, pos.stop_loss, ExitReason.STOP_LOSS
+                    )
                     continue
                 # Take profit hit
                 if bar_high >= pos.take_profit:
-                    self._close_position(symbol, bar_idx, bar_time, pos.take_profit, ExitReason.TAKE_PROFIT)
+                    self._close_position(
+                        symbol,
+                        bar_idx,
+                        bar_time,
+                        pos.take_profit,
+                        ExitReason.TAKE_PROFIT,
+                    )
                     continue
             else:  # SHORT
                 # Stop loss hit
                 if bar_high >= pos.stop_loss:
-                    self._close_position(symbol, bar_idx, bar_time, pos.stop_loss, ExitReason.STOP_LOSS)
+                    self._close_position(
+                        symbol, bar_idx, bar_time, pos.stop_loss, ExitReason.STOP_LOSS
+                    )
                     continue
                 # Take profit hit
                 if bar_low <= pos.take_profit:
-                    self._close_position(symbol, bar_idx, bar_time, pos.take_profit, ExitReason.TAKE_PROFIT)
+                    self._close_position(
+                        symbol,
+                        bar_idx,
+                        bar_time,
+                        pos.take_profit,
+                        ExitReason.TAKE_PROFIT,
+                    )
                     continue
 
     def _close_position(
@@ -401,7 +435,7 @@ class BacktestEngine:
         bar_idx: int,
         bar_time: datetime,
         exit_price: float,
-        exit_reason: ExitReason
+        exit_reason: ExitReason,
     ):
         """Close a position"""
         if symbol not in self.positions:
@@ -443,7 +477,7 @@ class BacktestEngine:
             exit_reason=exit_reason,
             bars_held=bar_idx - pos.entry_bar,
             commission=commission,
-            slippage=slippage_cost
+            slippage=slippage_cost,
         )
         self.trades.append(trade)
 
@@ -453,7 +487,9 @@ class BacktestEngine:
         # Remove position
         del self.positions[symbol]
 
-        logger.debug(f"Closed {pos.trade_type.value} at {exit_price:.2f}, P&L: ${net_pnl:.2f}")
+        logger.debug(
+            f"Closed {pos.trade_type.value} at {exit_price:.2f}, P&L: ${net_pnl:.2f}"
+        )
 
     def _update_equity(self, current_price: float):
         """Update equity curve"""
@@ -504,15 +540,17 @@ class BacktestEngine:
         largest_win = max((t.pnl for t in winners), default=0)
         largest_loss = abs(min((t.pnl for t in losers), default=0))
 
-        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
-        if profit_factor == float('inf'):
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
+        if profit_factor == float("inf"):
             profit_factor = 999.99
 
         avg_bars = np.mean([t.bars_held for t in self.trades])
 
         # Risk metrics
         max_drawdown = max(self.drawdown_curve) if self.drawdown_curve else 0
-        max_drawdown_pct = (max_drawdown / self.peak_equity * 100) if self.peak_equity > 0 else 0
+        max_drawdown_pct = (
+            (max_drawdown / self.peak_equity * 100) if self.peak_equity > 0 else 0
+        )
 
         # Sharpe ratio
         if len(self.equity_curve) > 1:
@@ -557,7 +595,7 @@ class BacktestEngine:
             trading_days=trading_days,
             trades=self.trades,
             equity_curve=self.equity_curve,
-            drawdown_curve=self.drawdown_curve
+            drawdown_curve=self.drawdown_curve,
         )
 
     def _empty_result(self, df: pd.DataFrame) -> BacktestResult:
@@ -588,14 +626,14 @@ class BacktestEngine:
             trading_days=len(df),
             trades=[],
             equity_curve=self.equity_curve,
-            drawdown_curve=self.drawdown_curve
+            drawdown_curve=self.drawdown_curve,
         )
 
     def run_multiple(
         self,
         data: pd.DataFrame,
         strategies: Dict[str, Callable],
-        signal_column: str = "signal"
+        signal_column: str = "signal",
     ) -> Dict[str, BacktestResult]:
         """
         Run backtest for multiple strategies.
@@ -619,10 +657,7 @@ class BacktestEngine:
 
         return results
 
-    def compare_strategies(
-        self,
-        results: Dict[str, BacktestResult]
-    ) -> pd.DataFrame:
+    def compare_strategies(self, results: Dict[str, BacktestResult]) -> pd.DataFrame:
         """
         Compare multiple strategy results.
 
@@ -635,15 +670,19 @@ class BacktestEngine:
         comparison = []
 
         for name, result in results.items():
-            comparison.append({
-                "strategy": name,
-                "return_pct": result.total_return_pct,
-                "sharpe": result.sharpe_ratio,
-                "win_rate": result.win_rate * 100,
-                "profit_factor": result.profit_factor,
-                "max_dd_pct": result.max_drawdown_pct,
-                "trades": result.num_trades,
-                "avg_trade": result.total_return / result.num_trades if result.num_trades > 0 else 0
-            })
+            comparison.append(
+                {
+                    "strategy": name,
+                    "return_pct": result.total_return_pct,
+                    "sharpe": result.sharpe_ratio,
+                    "win_rate": result.win_rate * 100,
+                    "profit_factor": result.profit_factor,
+                    "max_dd_pct": result.max_drawdown_pct,
+                    "trades": result.num_trades,
+                    "avg_trade": result.total_return / result.num_trades
+                    if result.num_trades > 0
+                    else 0,
+                }
+            )
 
         return pd.DataFrame(comparison).sort_values("sharpe", ascending=False)

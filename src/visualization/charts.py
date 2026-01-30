@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 class ChartStyle(Enum):
     """Chart style presets."""
+
     DEFAULT = "default"
     DARK = "dark"
     LIGHT = "light"
@@ -39,6 +40,7 @@ class ChartStyle(Enum):
 
 class ChartFormat(Enum):
     """Export formats."""
+
     PNG = "png"
     SVG = "svg"
     PDF = "pdf"
@@ -49,6 +51,7 @@ class ChartFormat(Enum):
 @dataclass
 class ColorPalette:
     """Color palette for charts."""
+
     primary: str = "#2196F3"
     secondary: str = "#FF9800"
     positive: str = "#4CAF50"
@@ -64,7 +67,7 @@ class ColorPalette:
     loss_bar: str = "#E57373"
 
     @classmethod
-    def dark_mode(cls) -> 'ColorPalette':
+    def dark_mode(cls) -> "ColorPalette":
         """Dark mode color palette."""
         return cls(
             primary="#64B5F6",
@@ -83,7 +86,7 @@ class ColorPalette:
         )
 
     @classmethod
-    def colorblind_safe(cls) -> 'ColorPalette':
+    def colorblind_safe(cls) -> "ColorPalette":
         """Colorblind-safe palette using blue-orange."""
         return cls(
             primary="#0077BB",
@@ -105,6 +108,7 @@ class ColorPalette:
 @dataclass
 class ChartConfig:
     """Configuration for chart rendering."""
+
     width: int = 1200
     height: int = 800
     dpi: int = 100
@@ -134,6 +138,7 @@ class ChartConfig:
 @dataclass
 class TradeData:
     """Trade data for visualization."""
+
     entry_time: datetime
     exit_time: datetime
     entry_price: float
@@ -153,6 +158,7 @@ class TradeData:
 @dataclass
 class BacktestData:
     """Backtest data container for visualization."""
+
     equity_curve: pd.Series
     drawdown_curve: Optional[pd.Series] = None
     trades: List[TradeData] = field(default_factory=list)
@@ -166,9 +172,17 @@ class BacktestData:
         if self.drawdown_curve is None and len(self.equity_curve) > 0:
             self.drawdown_curve = self._calculate_drawdown()
         if self.start_date is None and len(self.equity_curve) > 0:
-            self.start_date = self.equity_curve.index[0] if hasattr(self.equity_curve.index[0], 'date') else None
+            self.start_date = (
+                self.equity_curve.index[0]
+                if hasattr(self.equity_curve.index[0], "date")
+                else None
+            )
         if self.end_date is None and len(self.equity_curve) > 0:
-            self.end_date = self.equity_curve.index[-1] if hasattr(self.equity_curve.index[-1], 'date') else None
+            self.end_date = (
+                self.equity_curve.index[-1]
+                if hasattr(self.equity_curve.index[-1], "date")
+                else None
+            )
 
     def _calculate_drawdown(self) -> pd.Series:
         """Calculate drawdown series from equity curve."""
@@ -186,7 +200,7 @@ class ChartBase(ABC):
         self._rendered: bool = False
 
     @abstractmethod
-    def set_data(self, data: Any) -> 'ChartBase':
+    def set_data(self, data: Any) -> "ChartBase":
         """Set chart data."""
         pass
 
@@ -206,8 +220,8 @@ class ChartBase(ABC):
 
     def _generate_html(self, data: Dict[str, Any]) -> str:
         """Generate HTML representation of chart."""
-        chart_type = data.get('chart_type', 'unknown')
-        title = data.get('title', 'Chart')
+        data.get("chart_type", "unknown")
+        title = data.get("title", "Chart")
 
         html = f"""<!DOCTYPE html>
 <html>
@@ -244,12 +258,12 @@ class EquityCurveChart(ChartBase):
         super().__init__(config)
         self._benchmark_label: str = "Benchmark"
 
-    def set_data(self, data: BacktestData) -> 'EquityCurveChart':
+    def set_data(self, data: BacktestData) -> "EquityCurveChart":
         """Set backtest data for equity curve."""
         self._data = data
         return self
 
-    def set_benchmark_label(self, label: str) -> 'EquityCurveChart':
+    def set_benchmark_label(self, label: str) -> "EquityCurveChart":
         """Set benchmark label."""
         self._benchmark_label = label
         return self
@@ -262,51 +276,57 @@ class EquityCurveChart(ChartBase):
         equity = self._data.equity_curve
 
         # Calculate statistics
-        total_return = (equity.iloc[-1] / equity.iloc[0] - 1) * 100 if len(equity) > 0 else 0
+        total_return = (
+            (equity.iloc[-1] / equity.iloc[0] - 1) * 100 if len(equity) > 0 else 0
+        )
 
         # Prepare data points
         data_points = []
         for i, (idx, value) in enumerate(equity.items()):
             point = {
-                'index': i,
-                'date': str(idx),
-                'equity': float(value),
-                'return_pct': float((value / equity.iloc[0] - 1) * 100) if len(equity) > 0 else 0
+                "index": i,
+                "date": str(idx),
+                "equity": float(value),
+                "return_pct": float((value / equity.iloc[0] - 1) * 100)
+                if len(equity) > 0
+                else 0,
             }
             data_points.append(point)
 
         result = {
-            'chart_type': 'equity_curve',
-            'title': 'Equity Curve',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height,
-                'colors': {
-                    'equity_line': self.config.palette.equity_line,
-                    'benchmark_line': self.config.palette.benchmark_line,
-                    'background': self.config.palette.background,
-                }
+            "chart_type": "equity_curve",
+            "title": "Equity Curve",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height,
+                "colors": {
+                    "equity_line": self.config.palette.equity_line,
+                    "benchmark_line": self.config.palette.benchmark_line,
+                    "background": self.config.palette.background,
+                },
             },
-            'data': {
-                'equity': data_points,
-                'initial_capital': float(self._data.initial_capital),
-                'final_capital': float(self._data.final_capital),
-                'total_return_pct': float(total_return),
+            "data": {
+                "equity": data_points,
+                "initial_capital": float(self._data.initial_capital),
+                "final_capital": float(self._data.final_capital),
+                "total_return_pct": float(total_return),
             },
-            'statistics': self._calculate_statistics(equity),
+            "statistics": self._calculate_statistics(equity),
         }
 
         # Add benchmark if available
         if self._data.benchmark_curve is not None:
             benchmark_points = []
             for i, (idx, value) in enumerate(self._data.benchmark_curve.items()):
-                benchmark_points.append({
-                    'index': i,
-                    'date': str(idx),
-                    'value': float(value),
-                })
-            result['data']['benchmark'] = benchmark_points
-            result['data']['benchmark_label'] = self._benchmark_label
+                benchmark_points.append(
+                    {
+                        "index": i,
+                        "date": str(idx),
+                        "value": float(value),
+                    }
+                )
+            result["data"]["benchmark"] = benchmark_points
+            result["data"]["benchmark_label"] = self._benchmark_label
 
         self._rendered = True
         return result
@@ -319,13 +339,13 @@ class EquityCurveChart(ChartBase):
         returns = equity.pct_change().dropna()
 
         stats = {
-            'total_return_pct': float((equity.iloc[-1] / equity.iloc[0] - 1) * 100),
-            'annualized_return_pct': float(self._annualized_return(returns) * 100),
-            'volatility_pct': float(returns.std() * np.sqrt(252) * 100),
-            'sharpe_ratio': float(self._sharpe_ratio(returns)),
-            'sortino_ratio': float(self._sortino_ratio(returns)),
-            'max_drawdown_pct': float(self._max_drawdown(equity) * 100),
-            'calmar_ratio': float(self._calmar_ratio(returns, equity)),
+            "total_return_pct": float((equity.iloc[-1] / equity.iloc[0] - 1) * 100),
+            "annualized_return_pct": float(self._annualized_return(returns) * 100),
+            "volatility_pct": float(returns.std() * np.sqrt(252) * 100),
+            "sharpe_ratio": float(self._sharpe_ratio(returns)),
+            "sortino_ratio": float(self._sortino_ratio(returns)),
+            "max_drawdown_pct": float(self._max_drawdown(equity) * 100),
+            "calmar_ratio": float(self._calmar_ratio(returns, equity)),
         }
 
         return stats
@@ -375,7 +395,7 @@ class EquityCurveChart(ChartBase):
 class DrawdownChart(ChartBase):
     """Drawdown visualization (underwater chart)."""
 
-    def set_data(self, data: BacktestData) -> 'DrawdownChart':
+    def set_data(self, data: BacktestData) -> "DrawdownChart":
         """Set backtest data for drawdown chart."""
         self._data = data
         return self
@@ -395,37 +415,45 @@ class DrawdownChart(ChartBase):
         # Prepare data points
         data_points = []
         for i, (idx, value) in enumerate(drawdown.items()):
-            data_points.append({
-                'index': i,
-                'date': str(idx),
-                'drawdown_pct': float(value * 100),
-            })
+            data_points.append(
+                {
+                    "index": i,
+                    "date": str(idx),
+                    "drawdown_pct": float(value * 100),
+                }
+            )
 
         # Find drawdown periods
         drawdown_periods = self._find_drawdown_periods(drawdown)
 
         result = {
-            'chart_type': 'drawdown',
-            'title': 'Drawdown (Underwater Chart)',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height // 2,
-                'colors': {
-                    'drawdown_fill': self.config.palette.drawdown_fill,
-                    'negative': self.config.palette.negative,
-                    'background': self.config.palette.background,
-                }
+            "chart_type": "drawdown",
+            "title": "Drawdown (Underwater Chart)",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height // 2,
+                "colors": {
+                    "drawdown_fill": self.config.palette.drawdown_fill,
+                    "negative": self.config.palette.negative,
+                    "background": self.config.palette.background,
+                },
             },
-            'data': {
-                'drawdown': data_points,
+            "data": {
+                "drawdown": data_points,
             },
-            'statistics': {
-                'max_drawdown_pct': float(abs(drawdown.min()) * 100),
-                'avg_drawdown_pct': float(abs(drawdown.mean()) * 100),
-                'current_drawdown_pct': float(abs(drawdown.iloc[-1]) * 100) if len(drawdown) > 0 else 0,
-                'time_in_drawdown_pct': float((drawdown < 0).sum() / len(drawdown) * 100) if len(drawdown) > 0 else 0,
+            "statistics": {
+                "max_drawdown_pct": float(abs(drawdown.min()) * 100),
+                "avg_drawdown_pct": float(abs(drawdown.mean()) * 100),
+                "current_drawdown_pct": float(abs(drawdown.iloc[-1]) * 100)
+                if len(drawdown) > 0
+                else 0,
+                "time_in_drawdown_pct": float(
+                    (drawdown < 0).sum() / len(drawdown) * 100
+                )
+                if len(drawdown) > 0
+                else 0,
             },
-            'drawdown_periods': drawdown_periods,
+            "drawdown_periods": drawdown_periods,
         }
 
         self._rendered = True
@@ -447,16 +475,20 @@ class DrawdownChart(ChartBase):
                 peak_dd = dd
             elif dd >= 0 and in_drawdown:
                 in_drawdown = False
-                periods.append({
-                    'start': str(start_idx),
-                    'end': str(idx),
-                    'depth_pct': float(abs(peak_dd) * 100),
-                    'duration_bars': i - list(drawdown.index).index(start_idx) if start_idx in drawdown.index else 0,
-                })
+                periods.append(
+                    {
+                        "start": str(start_idx),
+                        "end": str(idx),
+                        "depth_pct": float(abs(peak_dd) * 100),
+                        "duration_bars": i - list(drawdown.index).index(start_idx)
+                        if start_idx in drawdown.index
+                        else 0,
+                    }
+                )
                 peak_dd = 0
 
         # Sort by depth and return top 5
-        periods.sort(key=lambda x: x['depth_pct'], reverse=True)
+        periods.sort(key=lambda x: x["depth_pct"], reverse=True)
         return periods[:5]
 
 
@@ -467,12 +499,12 @@ class TradeChart(ChartBase):
         super().__init__(config)
         self._price_data: Optional[pd.DataFrame] = None
 
-    def set_data(self, data: BacktestData) -> 'TradeChart':
+    def set_data(self, data: BacktestData) -> "TradeChart":
         """Set backtest data with trades."""
         self._data = data
         return self
 
-    def set_price_data(self, ohlcv: pd.DataFrame) -> 'TradeChart':
+    def set_price_data(self, ohlcv: pd.DataFrame) -> "TradeChart":
         """Set OHLCV price data for background."""
         self._price_data = ohlcv
         return self
@@ -492,17 +524,17 @@ class TradeChart(ChartBase):
 
         for trade in trades:
             entry_marker = {
-                'date': str(trade.entry_time),
-                'price': float(trade.entry_price),
-                'pnl': float(trade.pnl),
-                'return_pct': float(trade.return_pct),
+                "date": str(trade.entry_time),
+                "price": float(trade.entry_price),
+                "pnl": float(trade.pnl),
+                "return_pct": float(trade.return_pct),
             }
             exit_marker = {
-                'date': str(trade.exit_time),
-                'price': float(trade.exit_price),
-                'pnl': float(trade.pnl),
-                'return_pct': float(trade.return_pct),
-                'exit_reason': trade.exit_reason,
+                "date": str(trade.exit_time),
+                "price": float(trade.exit_price),
+                "pnl": float(trade.pnl),
+                "return_pct": float(trade.return_pct),
+                "exit_reason": trade.exit_reason,
             }
 
             if trade.trade_type == "LONG":
@@ -513,42 +545,44 @@ class TradeChart(ChartBase):
                 short_exits.append(exit_marker)
 
         result = {
-            'chart_type': 'trades',
-            'title': 'Trade Entry/Exit Points',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height,
-                'colors': {
-                    'long_entry': self.config.palette.positive,
-                    'long_exit': self.config.palette.primary,
-                    'short_entry': self.config.palette.negative,
-                    'short_exit': self.config.palette.secondary,
-                    'profit': self.config.palette.positive,
-                    'loss': self.config.palette.negative,
-                }
+            "chart_type": "trades",
+            "title": "Trade Entry/Exit Points",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height,
+                "colors": {
+                    "long_entry": self.config.palette.positive,
+                    "long_exit": self.config.palette.primary,
+                    "short_entry": self.config.palette.negative,
+                    "short_exit": self.config.palette.secondary,
+                    "profit": self.config.palette.positive,
+                    "loss": self.config.palette.negative,
+                },
             },
-            'data': {
-                'long_entries': long_entries,
-                'long_exits': long_exits,
-                'short_entries': short_entries,
-                'short_exits': short_exits,
+            "data": {
+                "long_entries": long_entries,
+                "long_exits": long_exits,
+                "short_entries": short_entries,
+                "short_exits": short_exits,
             },
-            'statistics': self._calculate_trade_stats(trades),
+            "statistics": self._calculate_trade_stats(trades),
         }
 
         # Add price data if available
         if self._price_data is not None:
             price_points = []
             for idx, row in self._price_data.iterrows():
-                price_points.append({
-                    'date': str(idx),
-                    'open': float(row.get('open', row.get('Open', 0))),
-                    'high': float(row.get('high', row.get('High', 0))),
-                    'low': float(row.get('low', row.get('Low', 0))),
-                    'close': float(row.get('close', row.get('Close', 0))),
-                    'volume': float(row.get('volume', row.get('Volume', 0))),
-                })
-            result['data']['price'] = price_points
+                price_points.append(
+                    {
+                        "date": str(idx),
+                        "open": float(row.get("open", row.get("Open", 0))),
+                        "high": float(row.get("high", row.get("High", 0))),
+                        "low": float(row.get("low", row.get("Low", 0))),
+                        "close": float(row.get("close", row.get("Close", 0))),
+                        "volume": float(row.get("volume", row.get("Volume", 0))),
+                    }
+                )
+            result["data"]["price"] = price_points
 
         self._rendered = True
         return result
@@ -557,35 +591,41 @@ class TradeChart(ChartBase):
         """Calculate trade statistics."""
         if not trades:
             return {
-                'total_trades': 0,
-                'win_rate': 0,
-                'avg_return_pct': 0,
+                "total_trades": 0,
+                "win_rate": 0,
+                "avg_return_pct": 0,
             }
 
         winners = [t for t in trades if t.is_winner]
         losers = [t for t in trades if not t.is_winner]
 
         return {
-            'total_trades': len(trades),
-            'winning_trades': len(winners),
-            'losing_trades': len(losers),
-            'win_rate': float(len(winners) / len(trades) * 100),
-            'avg_return_pct': float(np.mean([t.return_pct for t in trades])),
-            'avg_winner_pct': float(np.mean([t.return_pct for t in winners])) if winners else 0,
-            'avg_loser_pct': float(np.mean([t.return_pct for t in losers])) if losers else 0,
-            'largest_winner_pct': float(max([t.return_pct for t in trades])),
-            'largest_loser_pct': float(min([t.return_pct for t in trades])),
-            'profit_factor': float(
+            "total_trades": len(trades),
+            "winning_trades": len(winners),
+            "losing_trades": len(losers),
+            "win_rate": float(len(winners) / len(trades) * 100),
+            "avg_return_pct": float(np.mean([t.return_pct for t in trades])),
+            "avg_winner_pct": float(np.mean([t.return_pct for t in winners]))
+            if winners
+            else 0,
+            "avg_loser_pct": float(np.mean([t.return_pct for t in losers]))
+            if losers
+            else 0,
+            "largest_winner_pct": float(max([t.return_pct for t in trades])),
+            "largest_loser_pct": float(min([t.return_pct for t in trades])),
+            "profit_factor": float(
                 abs(sum([t.pnl for t in winners])) / abs(sum([t.pnl for t in losers]))
-            ) if losers and sum([t.pnl for t in losers]) != 0 else 0,
-            'avg_bars_held': float(np.mean([t.bars_held for t in trades])),
+            )
+            if losers and sum([t.pnl for t in losers]) != 0
+            else 0,
+            "avg_bars_held": float(np.mean([t.bars_held for t in trades])),
         }
 
 
 class ReturnHeatmap(ChartBase):
     """Monthly/yearly return heatmap."""
 
-    def set_data(self, data: BacktestData) -> 'ReturnHeatmap':
+    def set_data(self, data: BacktestData) -> "ReturnHeatmap":
         """Set backtest data for heatmap."""
         self._data = data
         return self
@@ -598,34 +638,46 @@ class ReturnHeatmap(ChartBase):
         equity = self._data.equity_curve
 
         # Calculate returns
-        returns = equity.pct_change().dropna()
+        equity.pct_change().dropna()
 
         # Group by year and month
         monthly_returns = self._calculate_monthly_returns(equity)
         yearly_returns = self._calculate_yearly_returns(equity)
 
         result = {
-            'chart_type': 'return_heatmap',
-            'title': 'Monthly Returns Heatmap',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height // 2,
-                'colors': {
-                    'positive': self.config.palette.positive,
-                    'negative': self.config.palette.negative,
-                    'neutral': self.config.palette.neutral,
-                }
+            "chart_type": "return_heatmap",
+            "title": "Monthly Returns Heatmap",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height // 2,
+                "colors": {
+                    "positive": self.config.palette.positive,
+                    "negative": self.config.palette.negative,
+                    "neutral": self.config.palette.neutral,
+                },
             },
-            'data': {
-                'monthly_returns': monthly_returns,
-                'yearly_returns': yearly_returns,
+            "data": {
+                "monthly_returns": monthly_returns,
+                "yearly_returns": yearly_returns,
             },
-            'statistics': {
-                'best_month': max(monthly_returns, key=lambda x: x['return_pct']) if monthly_returns else None,
-                'worst_month': min(monthly_returns, key=lambda x: x['return_pct']) if monthly_returns else None,
-                'positive_months': len([m for m in monthly_returns if m['return_pct'] > 0]),
-                'negative_months': len([m for m in monthly_returns if m['return_pct'] < 0]),
-                'avg_monthly_return': float(np.mean([m['return_pct'] for m in monthly_returns])) if monthly_returns else 0,
+            "statistics": {
+                "best_month": max(monthly_returns, key=lambda x: x["return_pct"])
+                if monthly_returns
+                else None,
+                "worst_month": min(monthly_returns, key=lambda x: x["return_pct"])
+                if monthly_returns
+                else None,
+                "positive_months": len(
+                    [m for m in monthly_returns if m["return_pct"] > 0]
+                ),
+                "negative_months": len(
+                    [m for m in monthly_returns if m["return_pct"] < 0]
+                ),
+                "avg_monthly_return": float(
+                    np.mean([m["return_pct"] for m in monthly_returns])
+                )
+                if monthly_returns
+                else 0,
             },
         }
 
@@ -636,27 +688,29 @@ class ReturnHeatmap(ChartBase):
         """Calculate monthly returns."""
         monthly = []
 
-        if not hasattr(equity.index, 'year'):
+        if not hasattr(equity.index, "year"):
             # Index is not datetime, try to group by position
             return monthly
 
         # Group by year-month
-        equity_df = pd.DataFrame({'equity': equity})
-        equity_df['year'] = equity.index.year
-        equity_df['month'] = equity.index.month
+        equity_df = pd.DataFrame({"equity": equity})
+        equity_df["year"] = equity.index.year
+        equity_df["month"] = equity.index.month
 
-        grouped = equity_df.groupby(['year', 'month'])
+        grouped = equity_df.groupby(["year", "month"])
 
         for (year, month), group in grouped:
             if len(group) > 0:
-                start_val = group['equity'].iloc[0]
-                end_val = group['equity'].iloc[-1]
+                start_val = group["equity"].iloc[0]
+                end_val = group["equity"].iloc[-1]
                 ret = (end_val / start_val - 1) * 100 if start_val > 0 else 0
-                monthly.append({
-                    'year': int(year),
-                    'month': int(month),
-                    'return_pct': float(ret),
-                })
+                monthly.append(
+                    {
+                        "year": int(year),
+                        "month": int(month),
+                        "return_pct": float(ret),
+                    }
+                )
 
         return monthly
 
@@ -664,23 +718,25 @@ class ReturnHeatmap(ChartBase):
         """Calculate yearly returns."""
         yearly = []
 
-        if not hasattr(equity.index, 'year'):
+        if not hasattr(equity.index, "year"):
             return yearly
 
-        equity_df = pd.DataFrame({'equity': equity})
-        equity_df['year'] = equity.index.year
+        equity_df = pd.DataFrame({"equity": equity})
+        equity_df["year"] = equity.index.year
 
-        grouped = equity_df.groupby('year')
+        grouped = equity_df.groupby("year")
 
         for year, group in grouped:
             if len(group) > 0:
-                start_val = group['equity'].iloc[0]
-                end_val = group['equity'].iloc[-1]
+                start_val = group["equity"].iloc[0]
+                end_val = group["equity"].iloc[-1]
                 ret = (end_val / start_val - 1) * 100 if start_val > 0 else 0
-                yearly.append({
-                    'year': int(year),
-                    'return_pct': float(ret),
-                })
+                yearly.append(
+                    {
+                        "year": int(year),
+                        "return_pct": float(ret),
+                    }
+                )
 
         return yearly
 
@@ -688,7 +744,7 @@ class ReturnHeatmap(ChartBase):
 class TradeDistributionChart(ChartBase):
     """Trade distribution histograms."""
 
-    def set_data(self, data: BacktestData) -> 'TradeDistributionChart':
+    def set_data(self, data: BacktestData) -> "TradeDistributionChart":
         """Set backtest data for distribution chart."""
         self._data = data
         return self
@@ -702,10 +758,10 @@ class TradeDistributionChart(ChartBase):
 
         if not trades:
             return {
-                'chart_type': 'trade_distribution',
-                'title': 'Trade Distribution',
-                'data': {'return_histogram': [], 'pnl_histogram': []},
-                'statistics': {},
+                "chart_type": "trade_distribution",
+                "title": "Trade Distribution",
+                "data": {"return_histogram": [], "pnl_histogram": []},
+                "statistics": {},
             }
 
         # Return distribution
@@ -721,37 +777,39 @@ class TradeDistributionChart(ChartBase):
         duration_hist = self._create_histogram(durations, bins=15)
 
         result = {
-            'chart_type': 'trade_distribution',
-            'title': 'Trade Return Distribution',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height,
-                'colors': {
-                    'profit_bar': self.config.palette.profit_bar,
-                    'loss_bar': self.config.palette.loss_bar,
-                }
+            "chart_type": "trade_distribution",
+            "title": "Trade Return Distribution",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height,
+                "colors": {
+                    "profit_bar": self.config.palette.profit_bar,
+                    "loss_bar": self.config.palette.loss_bar,
+                },
             },
-            'data': {
-                'return_histogram': return_hist,
-                'pnl_histogram': pnl_hist,
-                'duration_histogram': duration_hist,
+            "data": {
+                "return_histogram": return_hist,
+                "pnl_histogram": pnl_hist,
+                "duration_histogram": duration_hist,
             },
-            'statistics': {
-                'return_mean': float(np.mean(returns)),
-                'return_std': float(np.std(returns)),
-                'return_skew': float(self._skewness(returns)),
-                'return_kurtosis': float(self._kurtosis(returns)),
-                'pnl_mean': float(np.mean(pnls)),
-                'pnl_std': float(np.std(pnls)),
-                'duration_mean': float(np.mean(durations)),
-                'duration_std': float(np.std(durations)),
+            "statistics": {
+                "return_mean": float(np.mean(returns)),
+                "return_std": float(np.std(returns)),
+                "return_skew": float(self._skewness(returns)),
+                "return_kurtosis": float(self._kurtosis(returns)),
+                "pnl_mean": float(np.mean(pnls)),
+                "pnl_std": float(np.std(pnls)),
+                "duration_mean": float(np.mean(durations)),
+                "duration_std": float(np.std(durations)),
             },
         }
 
         self._rendered = True
         return result
 
-    def _create_histogram(self, data: List[float], bins: int = 20) -> List[Dict[str, Any]]:
+    def _create_histogram(
+        self, data: List[float], bins: int = 20
+    ) -> List[Dict[str, Any]]:
         """Create histogram data."""
         if not data:
             return []
@@ -760,12 +818,14 @@ class TradeDistributionChart(ChartBase):
 
         histogram = []
         for i in range(len(hist)):
-            histogram.append({
-                'bin_start': float(bin_edges[i]),
-                'bin_end': float(bin_edges[i + 1]),
-                'count': int(hist[i]),
-                'is_positive': bin_edges[i] >= 0,
-            })
+            histogram.append(
+                {
+                    "bin_start": float(bin_edges[i]),
+                    "bin_end": float(bin_edges[i + 1]),
+                    "count": int(hist[i]),
+                    "is_positive": bin_edges[i] >= 0,
+                }
+            )
 
         return histogram
 
@@ -778,7 +838,9 @@ class TradeDistributionChart(ChartBase):
         std = np.std(data)
         if std == 0:
             return 0.0
-        return float(n / ((n - 1) * (n - 2)) * sum(((x - mean) / std) ** 3 for x in data))
+        return float(
+            n / ((n - 1) * (n - 2)) * sum(((x - mean) / std) ** 3 for x in data)
+        )
 
     def _kurtosis(self, data: List[float]) -> float:
         """Calculate excess kurtosis."""
@@ -790,13 +852,13 @@ class TradeDistributionChart(ChartBase):
         if std == 0:
             return 0.0
         m4 = sum((x - mean) ** 4 for x in data) / n
-        return float(m4 / (std ** 4) - 3)
+        return float(m4 / (std**4) - 3)
 
 
 class MonthlyReturnsChart(ChartBase):
     """Monthly returns bar chart."""
 
-    def set_data(self, data: BacktestData) -> 'MonthlyReturnsChart':
+    def set_data(self, data: BacktestData) -> "MonthlyReturnsChart":
         """Set backtest data for monthly returns."""
         self._data = data
         return self
@@ -811,36 +873,46 @@ class MonthlyReturnsChart(ChartBase):
         # Calculate monthly returns
         monthly_returns = []
 
-        if hasattr(equity.index, 'to_period'):
-            monthly_equity = equity.resample('ME').last()
+        if hasattr(equity.index, "to_period"):
+            monthly_equity = equity.resample("ME").last()
             monthly_rets = monthly_equity.pct_change().dropna()
 
             for idx, ret in monthly_rets.items():
-                monthly_returns.append({
-                    'date': str(idx),
-                    'return_pct': float(ret * 100),
-                    'is_positive': ret >= 0,
-                })
+                monthly_returns.append(
+                    {
+                        "date": str(idx),
+                        "return_pct": float(ret * 100),
+                        "is_positive": ret >= 0,
+                    }
+                )
 
         result = {
-            'chart_type': 'monthly_returns',
-            'title': 'Monthly Returns',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height // 2,
-                'colors': {
-                    'positive': self.config.palette.profit_bar,
-                    'negative': self.config.palette.loss_bar,
-                }
+            "chart_type": "monthly_returns",
+            "title": "Monthly Returns",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height // 2,
+                "colors": {
+                    "positive": self.config.palette.profit_bar,
+                    "negative": self.config.palette.loss_bar,
+                },
             },
-            'data': {
-                'monthly_returns': monthly_returns,
+            "data": {
+                "monthly_returns": monthly_returns,
             },
-            'statistics': {
-                'positive_months': len([m for m in monthly_returns if m['is_positive']]),
-                'negative_months': len([m for m in monthly_returns if not m['is_positive']]),
-                'best_month': max(monthly_returns, key=lambda x: x['return_pct']) if monthly_returns else None,
-                'worst_month': min(monthly_returns, key=lambda x: x['return_pct']) if monthly_returns else None,
+            "statistics": {
+                "positive_months": len(
+                    [m for m in monthly_returns if m["is_positive"]]
+                ),
+                "negative_months": len(
+                    [m for m in monthly_returns if not m["is_positive"]]
+                ),
+                "best_month": max(monthly_returns, key=lambda x: x["return_pct"])
+                if monthly_returns
+                else None,
+                "worst_month": min(monthly_returns, key=lambda x: x["return_pct"])
+                if monthly_returns
+                else None,
             },
         }
 
@@ -855,7 +927,7 @@ class PerformanceDashboard(ChartBase):
         super().__init__(config)
         self._charts: List[ChartBase] = []
 
-    def set_data(self, data: BacktestData) -> 'PerformanceDashboard':
+    def set_data(self, data: BacktestData) -> "PerformanceDashboard":
         """Set backtest data for dashboard."""
         self._data = data
 
@@ -869,7 +941,7 @@ class PerformanceDashboard(ChartBase):
 
         return self
 
-    def add_chart(self, chart: ChartBase) -> 'PerformanceDashboard':
+    def add_chart(self, chart: ChartBase) -> "PerformanceDashboard":
         """Add custom chart to dashboard."""
         self._charts.append(chart)
         return self
@@ -891,15 +963,15 @@ class PerformanceDashboard(ChartBase):
         summary = self._calculate_summary()
 
         result = {
-            'chart_type': 'dashboard',
-            'title': 'Performance Dashboard',
-            'config': {
-                'width': self.config.width,
-                'height': self.config.height * 2,
+            "chart_type": "dashboard",
+            "title": "Performance Dashboard",
+            "config": {
+                "width": self.config.width,
+                "height": self.config.height * 2,
             },
-            'charts': rendered_charts,
-            'summary': summary,
-            'generated_at': datetime.now().isoformat(),
+            "charts": rendered_charts,
+            "summary": summary,
+            "generated_at": datetime.now().isoformat(),
         }
 
         self._rendered = True
@@ -913,7 +985,9 @@ class PerformanceDashboard(ChartBase):
         returns = equity.pct_change().dropna()
 
         # Basic metrics
-        total_return = (equity.iloc[-1] / equity.iloc[0] - 1) * 100 if len(equity) > 0 else 0
+        total_return = (
+            (equity.iloc[-1] / equity.iloc[0] - 1) * 100 if len(equity) > 0 else 0
+        )
 
         # Risk metrics
         max_dd = 0
@@ -930,23 +1004,27 @@ class PerformanceDashboard(ChartBase):
             losers = [t for t in trades if not t.is_winner]
             win_rate = len(winners) / len(trades) * 100
             if losers and sum([t.pnl for t in losers]) != 0:
-                profit_factor = abs(sum([t.pnl for t in winners])) / abs(sum([t.pnl for t in losers]))
+                profit_factor = abs(sum([t.pnl for t in winners])) / abs(
+                    sum([t.pnl for t in losers])
+                )
 
         return {
-            'performance': {
-                'total_return_pct': float(total_return),
-                'annualized_return_pct': float(self._annualized_return(returns) * 100),
-                'volatility_pct': float(returns.std() * np.sqrt(252) * 100) if len(returns) > 0 else 0,
+            "performance": {
+                "total_return_pct": float(total_return),
+                "annualized_return_pct": float(self._annualized_return(returns) * 100),
+                "volatility_pct": float(returns.std() * np.sqrt(252) * 100)
+                if len(returns) > 0
+                else 0,
             },
-            'risk': {
-                'max_drawdown_pct': float(max_dd),
-                'sharpe_ratio': float(self._sharpe_ratio(returns)),
-                'sortino_ratio': float(self._sortino_ratio(returns)),
+            "risk": {
+                "max_drawdown_pct": float(max_dd),
+                "sharpe_ratio": float(self._sharpe_ratio(returns)),
+                "sortino_ratio": float(self._sortino_ratio(returns)),
             },
-            'trades': {
-                'total_trades': len(trades),
-                'win_rate_pct': float(win_rate),
-                'profit_factor': float(profit_factor),
+            "trades": {
+                "total_trades": len(trades),
+                "win_rate_pct": float(win_rate),
+                "profit_factor": float(profit_factor),
             },
         }
 
@@ -1082,14 +1160,16 @@ class PerformanceDashboard(ChartBase):
         """Generate HTML for metrics."""
         html = ""
         for key, value in metrics.items():
-            label = key.replace('_', ' ').title()
+            label = key.replace("_", " ").title()
             if isinstance(value, float):
-                value_class = 'positive' if value > 0 else 'negative' if value < 0 else ''
+                value_class = (
+                    "positive" if value > 0 else "negative" if value < 0 else ""
+                )
                 value_str = f"{value:.2f}"
-                if 'pct' in key.lower() or 'rate' in key.lower():
-                    value_str += '%'
+                if "pct" in key.lower() or "rate" in key.lower():
+                    value_str += "%"
             else:
-                value_class = ''
+                value_class = ""
                 value_str = str(value)
             html += f'<div class="metric"><span class="metric-label">{label}</span><span class="metric-value {value_class}">{value_str}</span></div>'
         return html
@@ -1098,8 +1178,8 @@ class PerformanceDashboard(ChartBase):
         """Generate HTML for charts."""
         html = ""
         for chart in charts:
-            title = chart.get('title', 'Chart')
-            stats = chart.get('statistics', {})
+            title = chart.get("title", "Chart")
+            stats = chart.get("statistics", {})
             html += f"""
             <div class="chart-card">
                 <div class="chart-title">{title}</div>
@@ -1148,24 +1228,32 @@ class BacktestVisualizer:
         # Handle different result formats
         trades = []
 
-        if hasattr(result, 'trades'):
+        if hasattr(result, "trades"):
             for t in result.trades:
                 trade = TradeData(
-                    entry_time=t.entry_time if hasattr(t, 'entry_time') else datetime.now(),
-                    exit_time=t.exit_time if hasattr(t, 'exit_time') else datetime.now(),
-                    entry_price=t.entry_price if hasattr(t, 'entry_price') else 0,
-                    exit_price=t.exit_price if hasattr(t, 'exit_price') else 0,
-                    pnl=t.pnl if hasattr(t, 'pnl') else 0,
-                    return_pct=t.return_pct if hasattr(t, 'return_pct') else 0,
-                    trade_type=t.trade_type.value if hasattr(t, 'trade_type') else "LONG",
-                    quantity=t.quantity if hasattr(t, 'quantity') else 1,
-                    exit_reason=t.exit_reason.value if hasattr(t, 'exit_reason') else "signal",
-                    bars_held=t.bars_held if hasattr(t, 'bars_held') else 0,
+                    entry_time=t.entry_time
+                    if hasattr(t, "entry_time")
+                    else datetime.now(),
+                    exit_time=t.exit_time
+                    if hasattr(t, "exit_time")
+                    else datetime.now(),
+                    entry_price=t.entry_price if hasattr(t, "entry_price") else 0,
+                    exit_price=t.exit_price if hasattr(t, "exit_price") else 0,
+                    pnl=t.pnl if hasattr(t, "pnl") else 0,
+                    return_pct=t.return_pct if hasattr(t, "return_pct") else 0,
+                    trade_type=t.trade_type.value
+                    if hasattr(t, "trade_type")
+                    else "LONG",
+                    quantity=t.quantity if hasattr(t, "quantity") else 1,
+                    exit_reason=t.exit_reason.value
+                    if hasattr(t, "exit_reason")
+                    else "signal",
+                    bars_held=t.bars_held if hasattr(t, "bars_held") else 0,
                 )
                 trades.append(trade)
 
         # Get equity curve
-        if hasattr(result, 'equity_curve'):
+        if hasattr(result, "equity_curve"):
             if isinstance(result.equity_curve, pd.Series):
                 equity = result.equity_curve
             else:
@@ -1175,7 +1263,7 @@ class BacktestVisualizer:
 
         # Get drawdown curve
         drawdown = None
-        if hasattr(result, 'drawdown_curve'):
+        if hasattr(result, "drawdown_curve"):
             if isinstance(result.drawdown_curve, pd.Series):
                 drawdown = result.drawdown_curve
             else:
@@ -1185,12 +1273,20 @@ class BacktestVisualizer:
             equity_curve=equity,
             drawdown_curve=drawdown,
             trades=trades,
-            initial_capital=result.initial_capital if hasattr(result, 'initial_capital') else 100000,
-            final_capital=result.final_capital if hasattr(result, 'final_capital') else equity.iloc[-1] if len(equity) > 0 else 100000,
+            initial_capital=result.initial_capital
+            if hasattr(result, "initial_capital")
+            else 100000,
+            final_capital=result.final_capital
+            if hasattr(result, "final_capital")
+            else equity.iloc[-1]
+            if len(equity) > 0
+            else 100000,
         )
 
 
-def export_chart(chart: ChartBase, format: ChartFormat = ChartFormat.JSON) -> Union[str, bytes]:
+def export_chart(
+    chart: ChartBase, format: ChartFormat = ChartFormat.JSON
+) -> Union[str, bytes]:
     """Export chart to specified format."""
     if format == ChartFormat.JSON:
         return chart.to_json()
@@ -1199,7 +1295,9 @@ def export_chart(chart: ChartBase, format: ChartFormat = ChartFormat.JSON) -> Un
     else:
         # For PNG, SVG, PDF - return JSON with note about matplotlib requirement
         data = chart.render()
-        data['export_note'] = f"Full {format.value.upper()} export requires matplotlib. Install with: pip install matplotlib"
+        data["export_note"] = (
+            f"Full {format.value.upper()} export requires matplotlib. Install with: pip install matplotlib"
+        )
         return json.dumps(data, indent=2, default=str)
 
 

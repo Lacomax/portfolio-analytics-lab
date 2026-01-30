@@ -89,7 +89,7 @@ class TestSignalAwareTrailingConfig:
 
         # Should include at least these portfolios
         expected = {"hybrid", "smart", "carver"}
-        configured = set(p.lower() for p in portfolios)
+        configured = {p.lower() for p in portfolios}
 
         # Check overlap (some expected portfolios should be configured)
         assert len(expected & configured) > 0 or not signal_aware_cfg.get(
@@ -157,7 +157,7 @@ class TestSignalValidation:
 
     def test_long_position_bullish_signal_valid(self):
         """Test that long position with bullish signal is valid for reset."""
-        position = MockPosition(direction="long")
+        MockPosition(direction="long")
         new_score = 30  # Bullish (positive)
         min_score = 20
 
@@ -170,9 +170,8 @@ class TestSignalValidation:
 
     def test_long_position_bearish_signal_invalid(self):
         """Test that long position with bearish signal is NOT valid for reset."""
-        position = MockPosition(direction="long")
+        MockPosition(direction="long")
         new_score = -30  # Bearish (negative)
-        min_score = 20
 
         # Direction does NOT match (long position, negative score)
         direction_valid = new_score > 0
@@ -182,7 +181,7 @@ class TestSignalValidation:
 
     def test_short_position_bearish_signal_valid(self):
         """Test that short position with bearish signal is valid for reset."""
-        position = MockPosition(direction="short")
+        MockPosition(direction="short")
         new_score = -30  # Bearish (negative)
         min_score = 20
 
@@ -195,7 +194,7 @@ class TestSignalValidation:
 
     def test_short_position_bullish_signal_invalid(self):
         """Test that short position with bullish signal is NOT valid for reset."""
-        position = MockPosition(direction="short")
+        MockPosition(direction="short")
         new_score = 30  # Bullish (positive)
 
         # Direction does NOT match (short position, positive score)
@@ -206,7 +205,7 @@ class TestSignalValidation:
 
     def test_weak_signal_not_valid(self):
         """Test that weak signal (below min_score) is NOT valid for reset."""
-        position = MockPosition(direction="long")
+        MockPosition(direction="long")
         new_score = 15  # Weak positive
         min_score = 20
 
@@ -294,7 +293,6 @@ class TestTrailingResetIntegration:
 
         # Trailing stop hit at bar 50
         current_bar = 50
-        current_price = 102.5  # Just below trailing stop of 103.0
 
         # Simulate signal check - signal still bullish
         new_score = 35
@@ -357,7 +355,6 @@ class TestTrailingResetIntegration:
             last_reset_bar=40,
         )
 
-        current_bar = 100  # Well past cooldown
         max_resets = 2
 
         can_reset = position.trailing_resets < max_resets
@@ -381,7 +378,7 @@ class TestEdgeCases:
 
     def test_exactly_min_score_allows_reset(self):
         """Test that exactly min_score allows reset."""
-        position = MockPosition(direction="long")
+        MockPosition(direction="long")
         new_score = 20  # Exactly min_score
         min_score = 20
 

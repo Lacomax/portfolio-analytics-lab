@@ -376,9 +376,9 @@ def main():
     args = parser.parse_args()
 
     if args.symbol:
-        results = analyze_4h_european(symbols=[args.symbol], save_results=args.save)
+        analyze_4h_european(symbols=[args.symbol], save_results=args.save)
     else:
-        results = analyze_4h_european(save_results=args.save)
+        analyze_4h_european(save_results=args.save)
 
 
 if __name__ == "__main__":

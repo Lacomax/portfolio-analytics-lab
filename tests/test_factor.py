@@ -28,10 +28,11 @@ from src.factor import (
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_dates():
     """Generate sample date index."""
-    return pd.date_range(start='2020-01-01', periods=252, freq='D')
+    return pd.date_range(start="2020-01-01", periods=252, freq="D")
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def market_returns(sample_dates):
     return pd.Series(
         np.random.normal(0.0004, 0.012, len(sample_dates)),
         index=sample_dates,
-        name='market'
+        name="market",
     )
 
 
@@ -52,7 +53,7 @@ def smb_returns(sample_dates):
     return pd.Series(
         np.random.normal(0.0001, 0.006, len(sample_dates)),
         index=sample_dates,
-        name='smb'
+        name="smb",
     )
 
 
@@ -63,7 +64,7 @@ def hml_returns(sample_dates):
     return pd.Series(
         np.random.normal(0.0001, 0.005, len(sample_dates)),
         index=sample_dates,
-        name='hml'
+        name="hml",
     )
 
 
@@ -74,7 +75,7 @@ def rmw_returns(sample_dates):
     return pd.Series(
         np.random.normal(0.0001, 0.004, len(sample_dates)),
         index=sample_dates,
-        name='rmw'
+        name="rmw",
     )
 
 
@@ -85,7 +86,7 @@ def cma_returns(sample_dates):
     return pd.Series(
         np.random.normal(0.0001, 0.004, len(sample_dates)),
         index=sample_dates,
-        name='cma'
+        name="cma",
     )
 
 
@@ -97,35 +98,37 @@ def portfolio_returns(market_returns, smb_returns, hml_returns):
     alpha = 0.0002
     noise = np.random.normal(0, 0.003, len(market_returns))
 
-    returns = alpha + 1.2 * market_returns + 0.3 * smb_returns - 0.2 * hml_returns + noise
-    return pd.Series(returns, index=market_returns.index, name='portfolio')
+    returns = (
+        alpha + 1.2 * market_returns + 0.3 * smb_returns - 0.2 * hml_returns + noise
+    )
+    return pd.Series(returns, index=market_returns.index, name="portfolio")
 
 
 @pytest.fixture
 def rf_rate(sample_dates):
     """Generate risk-free rate series."""
-    return pd.Series(
-        np.full(len(sample_dates), 0.0001),
-        index=sample_dates,
-        name='rf'
-    )
+    return pd.Series(np.full(len(sample_dates), 0.0001), index=sample_dates, name="rf")
 
 
 @pytest.fixture
 def asset_returns(sample_dates):
     """Generate multiple asset returns."""
     np.random.seed(48)
-    return pd.DataFrame({
-        'AAPL': np.random.normal(0.0005, 0.015, len(sample_dates)),
-        'MSFT': np.random.normal(0.0004, 0.014, len(sample_dates)),
-        'GOOGL': np.random.normal(0.0004, 0.016, len(sample_dates)),
-        'AMZN': np.random.normal(0.0005, 0.018, len(sample_dates)),
-    }, index=sample_dates)
+    return pd.DataFrame(
+        {
+            "AAPL": np.random.normal(0.0005, 0.015, len(sample_dates)),
+            "MSFT": np.random.normal(0.0004, 0.014, len(sample_dates)),
+            "GOOGL": np.random.normal(0.0004, 0.016, len(sample_dates)),
+            "AMZN": np.random.normal(0.0005, 0.018, len(sample_dates)),
+        },
+        index=sample_dates,
+    )
 
 
 # =============================================================================
 # Factor Tests
 # =============================================================================
+
 
 class TestFactor:
     """Tests for Factor class."""
@@ -136,7 +139,7 @@ class TestFactor:
             name="MKT",
             factor_type=FactorType.MARKET,
             returns=market_returns,
-            description="Market excess return"
+            description="Market excess return",
         )
         assert factor.name == "MKT"
         assert factor.factor_type == FactorType.MARKET
@@ -144,21 +147,27 @@ class TestFactor:
 
     def test_mean_return(self, market_returns):
         """Test mean return calculation."""
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         assert isinstance(factor.mean_return, float)
         # Mean should be close to 0.0004 based on seed
         assert abs(factor.mean_return - 0.0004) < 0.002
 
     def test_volatility(self, market_returns):
         """Test volatility calculation."""
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         assert factor.volatility > 0
         # Should be close to 0.012 based on seed
         assert abs(factor.volatility - 0.012) < 0.005
 
     def test_sharpe_ratio(self, market_returns):
         """Test Sharpe ratio calculation."""
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         # Sharpe should be positive given positive mean
         assert isinstance(factor.sharpe_ratio, float)
 
@@ -170,12 +179,16 @@ class TestFactor:
 
     def test_t_statistic(self, market_returns):
         """Test t-statistic calculation."""
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         assert isinstance(factor.t_statistic, float)
 
     def test_is_significant(self, market_returns):
         """Test significance testing."""
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         result = factor.is_significant(alpha=0.05)
         assert isinstance(result, bool)
 
@@ -216,17 +229,14 @@ class TestFactorType:
 # FactorExposure Tests
 # =============================================================================
 
+
 class TestFactorExposure:
     """Tests for FactorExposure class."""
 
     def test_exposure_creation(self):
         """Test factor exposure creation."""
         exposure = FactorExposure(
-            factor_name="MKT",
-            beta=1.2,
-            t_statistic=5.5,
-            p_value=0.001,
-            std_error=0.22
+            factor_name="MKT", beta=1.2, t_statistic=5.5, p_value=0.001, std_error=0.22
         )
         assert exposure.factor_name == "MKT"
         assert exposure.beta == 1.2
@@ -235,22 +245,14 @@ class TestFactorExposure:
     def test_not_significant(self):
         """Test non-significant exposure."""
         exposure = FactorExposure(
-            factor_name="SMB",
-            beta=0.1,
-            t_statistic=1.2,
-            p_value=0.15,
-            std_error=0.08
+            factor_name="SMB", beta=0.1, t_statistic=1.2, p_value=0.15, std_error=0.08
         )
         assert exposure.is_significant is False
 
     def test_repr(self):
         """Test string representation."""
         exposure = FactorExposure(
-            factor_name="MKT",
-            beta=1.2,
-            t_statistic=5.5,
-            p_value=0.001,
-            std_error=0.22
+            factor_name="MKT", beta=1.2, t_statistic=5.5, p_value=0.001, std_error=0.22
         )
         repr_str = repr(exposure)
         assert "MKT" in repr_str
@@ -262,6 +264,7 @@ class TestFactorExposure:
 # FactorReturn Tests
 # =============================================================================
 
+
 class TestFactorReturn:
     """Tests for FactorReturn class."""
 
@@ -272,7 +275,7 @@ class TestFactorReturn:
             total_return=0.02,
             alpha=0.001,
             factor_contributions={"MKT": 0.015, "SMB": 0.003},
-            residual=0.001
+            residual=0.001,
         )
         assert factor_return.total_return == 0.02
         assert factor_return.alpha == 0.001
@@ -284,7 +287,7 @@ class TestFactorReturn:
             total_return=0.02,
             alpha=0.001,
             factor_contributions={"MKT": 0.015, "SMB": 0.003},
-            residual=0.001
+            residual=0.001,
         )
         assert factor_return.explained_return == 0.018
 
@@ -295,7 +298,7 @@ class TestFactorReturn:
             total_return=0.02,
             alpha=0.001,
             factor_contributions={"MKT": 0.018},
-            residual=0.001
+            residual=0.001,
         )
         # r_squared should be reasonable
         assert 0 <= factor_return.r_squared <= 1
@@ -304,6 +307,7 @@ class TestFactorReturn:
 # =============================================================================
 # FactorModel Tests
 # =============================================================================
+
 
 class TestFactorModel:
     """Tests for FactorModel base class."""
@@ -318,7 +322,9 @@ class TestFactorModel:
     def test_add_factor(self, market_returns):
         """Test adding factor to model."""
         model = FactorModel()
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         model.add_factor(factor)
         assert "MKT" in model.factors
         assert model._fitted is False
@@ -326,7 +332,9 @@ class TestFactorModel:
     def test_remove_factor(self, market_returns):
         """Test removing factor from model."""
         model = FactorModel()
-        factor = Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        factor = Factor(
+            name="MKT", factor_type=FactorType.MARKET, returns=market_returns
+        )
         model.add_factor(factor)
         model.remove_factor("MKT")
         assert "MKT" not in model.factors
@@ -337,12 +345,20 @@ class TestFactorModel:
         with pytest.raises(ValueError, match="No factors"):
             model.fit(portfolio_returns)
 
-    def test_fit_model(self, market_returns, smb_returns, hml_returns, portfolio_returns):
+    def test_fit_model(
+        self, market_returns, smb_returns, hml_returns, portfolio_returns
+    ):
         """Test fitting the factor model."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
-        model.add_factor(Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns))
-        model.add_factor(Factor(name="HML", factor_type=FactorType.VALUE, returns=hml_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
+        model.add_factor(
+            Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns)
+        )
+        model.add_factor(
+            Factor(name="HML", factor_type=FactorType.VALUE, returns=hml_returns)
+        )
 
         model.fit(portfolio_returns)
 
@@ -355,44 +371,64 @@ class TestFactorModel:
     def test_fit_returns_self(self, market_returns, portfolio_returns):
         """Test fit returns self for chaining."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
         result = model.fit(portfolio_returns)
         assert result is model
 
     def test_predict_not_fitted(self, market_returns):
         """Test prediction without fitting raises error."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
         with pytest.raises(ValueError, match="must be fitted"):
             model.predict()
 
     def test_predict(self, market_returns, smb_returns, hml_returns, portfolio_returns):
         """Test prediction."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
-        model.add_factor(Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
+        model.add_factor(
+            Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns)
+        )
         model.fit(portfolio_returns)
 
         predictions = model.predict()
         assert len(predictions) == len(market_returns)
         assert isinstance(predictions, pd.Series)
 
-    def test_decompose_returns(self, market_returns, smb_returns, hml_returns, portfolio_returns):
+    def test_decompose_returns(
+        self, market_returns, smb_returns, hml_returns, portfolio_returns
+    ):
         """Test return decomposition."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
-        model.add_factor(Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
+        model.add_factor(
+            Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns)
+        )
         model.fit(portfolio_returns)
 
         decomposition = model.decompose_returns(portfolio_returns)
         assert len(decomposition) > 0
         assert isinstance(decomposition[0], FactorReturn)
 
-    def test_get_factor_contribution_summary(self, market_returns, smb_returns, portfolio_returns):
+    def test_get_factor_contribution_summary(
+        self, market_returns, smb_returns, portfolio_returns
+    ):
         """Test factor contribution summary."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
-        model.add_factor(Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
+        model.add_factor(
+            Factor(name="SMB", factor_type=FactorType.SIZE, returns=smb_returns)
+        )
         model.fit(portfolio_returns)
 
         summary = model.get_factor_contribution_summary(portfolio_returns)
@@ -405,6 +441,7 @@ class TestFactorModel:
 # Fama-French Model Tests
 # =============================================================================
 
+
 class TestFamaFrench3Factor:
     """Tests for Fama-French 3-Factor model."""
 
@@ -413,7 +450,7 @@ class TestFamaFrench3Factor:
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         assert model.name == "Fama-French 3-Factor"
         assert len(model.factors) == 3
@@ -421,23 +458,27 @@ class TestFamaFrench3Factor:
         assert "SMB" in model.factors
         assert "HML" in model.factors
 
-    def test_model_with_rf_rate(self, market_returns, smb_returns, hml_returns, rf_rate):
+    def test_model_with_rf_rate(
+        self, market_returns, smb_returns, hml_returns, rf_rate
+    ):
         """Test 3-factor model with risk-free rate."""
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
             hml_returns=hml_returns,
-            rf_rate=rf_rate
+            rf_rate=rf_rate,
         )
         assert "MKT" in model.factors
         # Market factor should have lower mean after subtracting rf
 
-    def test_fit_and_predict(self, market_returns, smb_returns, hml_returns, portfolio_returns):
+    def test_fit_and_predict(
+        self, market_returns, smb_returns, hml_returns, portfolio_returns
+    ):
         """Test fitting and predicting with 3-factor model."""
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         model.fit(portfolio_returns)
 
@@ -451,22 +492,31 @@ class TestFamaFrench3Factor:
 class TestFamaFrench5Factor:
     """Tests for Fama-French 5-Factor model."""
 
-    def test_model_creation(self, market_returns, smb_returns, hml_returns, rmw_returns, cma_returns):
+    def test_model_creation(
+        self, market_returns, smb_returns, hml_returns, rmw_returns, cma_returns
+    ):
         """Test 5-factor model creation."""
         model = FamaFrench5Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
             hml_returns=hml_returns,
             rmw_returns=rmw_returns,
-            cma_returns=cma_returns
+            cma_returns=cma_returns,
         )
         assert model.name == "Fama-French 5-Factor"
         assert len(model.factors) == 5
         assert "RMW" in model.factors
         assert "CMA" in model.factors
 
-    def test_model_with_rf_rate(self, market_returns, smb_returns, hml_returns,
-                                 rmw_returns, cma_returns, rf_rate):
+    def test_model_with_rf_rate(
+        self,
+        market_returns,
+        smb_returns,
+        hml_returns,
+        rmw_returns,
+        cma_returns,
+        rf_rate,
+    ):
         """Test 5-factor model with risk-free rate."""
         model = FamaFrench5Factor(
             market_returns=market_returns,
@@ -474,19 +524,26 @@ class TestFamaFrench5Factor:
             hml_returns=hml_returns,
             rmw_returns=rmw_returns,
             cma_returns=cma_returns,
-            rf_rate=rf_rate
+            rf_rate=rf_rate,
         )
         assert len(model.factors) == 5
 
-    def test_fit_5factor(self, market_returns, smb_returns, hml_returns,
-                         rmw_returns, cma_returns, portfolio_returns):
+    def test_fit_5factor(
+        self,
+        market_returns,
+        smb_returns,
+        hml_returns,
+        rmw_returns,
+        cma_returns,
+        portfolio_returns,
+    ):
         """Test fitting 5-factor model."""
         model = FamaFrench5Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
             hml_returns=hml_returns,
             rmw_returns=rmw_returns,
-            cma_returns=cma_returns
+            cma_returns=cma_returns,
         )
         model.fit(portfolio_returns)
 
@@ -498,6 +555,7 @@ class TestFamaFrench5Factor:
 # =============================================================================
 # CustomFactorModel Tests
 # =============================================================================
+
 
 class TestCustomFactorModel:
     """Tests for CustomFactorModel."""
@@ -512,9 +570,7 @@ class TestCustomFactorModel:
         """Test adding custom factor."""
         model = CustomFactorModel()
         model.add_custom_factor(
-            name="CUSTOM1",
-            returns=market_returns,
-            description="My custom factor"
+            name="CUSTOM1", returns=market_returns, description="My custom factor"
         )
         assert "CUSTOM1" in model.factors
         assert model.factors["CUSTOM1"].factor_type == FactorType.CUSTOM
@@ -523,20 +579,21 @@ class TestCustomFactorModel:
         """Test adding custom factor with specific type."""
         model = CustomFactorModel()
         model.add_custom_factor(
-            name="MOM",
-            returns=market_returns,
-            factor_type=FactorType.MOMENTUM
+            name="MOM", returns=market_returns, factor_type=FactorType.MOMENTUM
         )
         assert model.factors["MOM"].factor_type == FactorType.MOMENTUM
 
     def test_from_dataframe(self, sample_dates):
         """Test creating model from DataFrame."""
         np.random.seed(50)
-        factor_data = pd.DataFrame({
-            'factor1': np.random.normal(0, 0.01, len(sample_dates)),
-            'factor2': np.random.normal(0, 0.01, len(sample_dates)),
-            'factor3': np.random.normal(0, 0.01, len(sample_dates)),
-        }, index=sample_dates)
+        factor_data = pd.DataFrame(
+            {
+                "factor1": np.random.normal(0, 0.01, len(sample_dates)),
+                "factor2": np.random.normal(0, 0.01, len(sample_dates)),
+                "factor3": np.random.normal(0, 0.01, len(sample_dates)),
+            },
+            index=sample_dates,
+        )
 
         model = CustomFactorModel.from_dataframe(factor_data, name="DF Model")
         assert model.name == "DF Model"
@@ -548,6 +605,7 @@ class TestCustomFactorModel:
 # FactorRiskAttribution Tests
 # =============================================================================
 
+
 class TestFactorRiskAttribution:
     """Tests for FactorRiskAttribution."""
 
@@ -557,7 +615,7 @@ class TestFactorRiskAttribution:
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         model.fit(portfolio_returns)
         return model
@@ -565,45 +623,58 @@ class TestFactorRiskAttribution:
     def test_risk_attribution_creation(self, fitted_model, portfolio_returns):
         """Test risk attribution creation."""
         attrib = FactorRiskAttribution(
-            model=fitted_model,
-            portfolio_returns=portfolio_returns
+            model=fitted_model, portfolio_returns=portfolio_returns
         )
         assert attrib.model is fitted_model
 
     def test_unfitted_model_raises_error(self, market_returns, portfolio_returns):
         """Test that unfitted model raises error."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
 
         with pytest.raises(ValueError, match="must be fitted"):
             FactorRiskAttribution(model=model, portfolio_returns=portfolio_returns)
 
     def test_total_variance(self, fitted_model, portfolio_returns):
         """Test total variance calculation."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         assert attrib.total_variance > 0
 
     def test_systematic_variance(self, fitted_model, portfolio_returns):
         """Test systematic variance calculation."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         assert attrib.systematic_variance >= 0
-        assert attrib.systematic_variance <= attrib.total_variance * 1.5  # Allow some tolerance
+        assert (
+            attrib.systematic_variance <= attrib.total_variance * 1.5
+        )  # Allow some tolerance
 
     def test_idiosyncratic_variance(self, fitted_model, portfolio_returns):
         """Test idiosyncratic variance calculation."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         assert attrib.idiosyncratic_variance >= 0
 
     def test_risk_percentages(self, fitted_model, portfolio_returns):
         """Test risk percentage calculations."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         # Percentages should roughly sum to 100 (with some numerical tolerance)
         total_pct = attrib.systematic_risk_pct + attrib.idiosyncratic_risk_pct
         assert abs(total_pct - 100) < 5
 
     def test_factor_risk_contributions(self, fitted_model, portfolio_returns):
         """Test factor risk contributions."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         contributions = attrib.get_factor_risk_contributions()
 
         assert "MKT" in contributions
@@ -612,13 +683,17 @@ class TestFactorRiskAttribution:
 
     def test_tracking_error(self, fitted_model, portfolio_returns, market_returns):
         """Test tracking error calculation."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         te = attrib.get_tracking_error(market_returns)
         assert te >= 0
 
     def test_information_ratio(self, fitted_model, portfolio_returns, market_returns):
         """Test information ratio calculation."""
-        attrib = FactorRiskAttribution(model=fitted_model, portfolio_returns=portfolio_returns)
+        attrib = FactorRiskAttribution(
+            model=fitted_model, portfolio_returns=portfolio_returns
+        )
         ir = attrib.get_information_ratio(market_returns)
         assert isinstance(ir, float)
 
@@ -626,6 +701,7 @@ class TestFactorRiskAttribution:
 # =============================================================================
 # FactorPortfolioOptimizer Tests
 # =============================================================================
+
 
 class TestFactorPortfolioOptimizer:
     """Tests for FactorPortfolioOptimizer."""
@@ -636,7 +712,7 @@ class TestFactorPortfolioOptimizer:
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         model.fit(portfolio_returns)
         return FactorPortfolioOptimizer(model)
@@ -648,7 +724,9 @@ class TestFactorPortfolioOptimizer:
     def test_unfitted_model_raises_error(self, market_returns):
         """Test unfitted model raises error."""
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market_returns)
+        )
 
         with pytest.raises(ValueError, match="must be fitted"):
             FactorPortfolioOptimizer(model)
@@ -679,8 +757,7 @@ class TestFactorPortfolioOptimizer:
     def test_factor_neutral_specific_factors(self, optimizer, asset_returns):
         """Test neutralizing specific factors."""
         weights = optimizer.factor_neutral_portfolio(
-            asset_returns,
-            factors_to_neutralize=["MKT", "SMB"]
+            asset_returns, factors_to_neutralize=["MKT", "SMB"]
         )
         assert isinstance(weights, dict)
 
@@ -688,6 +765,7 @@ class TestFactorPortfolioOptimizer:
 # =============================================================================
 # FactorReport Tests
 # =============================================================================
+
 
 class TestFactorReport:
     """Tests for FactorReport."""
@@ -698,17 +776,14 @@ class TestFactorReport:
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         model.fit(portfolio_returns)
         return model
 
     def test_report_creation(self, fitted_model, portfolio_returns):
         """Test report creation."""
-        report = FactorReport(
-            model=fitted_model,
-            portfolio_returns=portfolio_returns
-        )
+        report = FactorReport(model=fitted_model, portfolio_returns=portfolio_returns)
         assert report.model is fitted_model
 
     def test_generate_report(self, fitted_model, portfolio_returns):
@@ -746,12 +821,14 @@ class TestFactorReport:
         assert "beta" in exposures["MKT"]
         assert "t_statistic" in exposures["MKT"]
 
-    def test_report_with_benchmark(self, fitted_model, portfolio_returns, market_returns):
+    def test_report_with_benchmark(
+        self, fitted_model, portfolio_returns, market_returns
+    ):
         """Test report with benchmark returns."""
         report = FactorReport(
             model=fitted_model,
             portfolio_returns=portfolio_returns,
-            benchmark_returns=market_returns
+            benchmark_returns=market_returns,
         )
         result = report.generate()
 
@@ -770,12 +847,14 @@ class TestFactorReport:
         assert "Alpha" in summary
         assert "Factor Exposures" in summary
 
-    def test_report_autofits_model(self, market_returns, smb_returns, hml_returns, portfolio_returns):
+    def test_report_autofits_model(
+        self, market_returns, smb_returns, hml_returns, portfolio_returns
+    ):
         """Test report auto-fits unfitted model."""
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
         # Model is not fitted yet
         assert model._fitted is False
@@ -792,12 +871,13 @@ class TestFactorReport:
 # Edge Cases and Integration Tests
 # =============================================================================
 
+
 class TestEdgeCases:
     """Edge cases and integration tests."""
 
     def test_short_data_series(self):
         """Test with very short data series."""
-        dates = pd.date_range(start='2020-01-01', periods=5, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=5, freq="D")
         returns = pd.Series([0.01, -0.01, 0.02, -0.02, 0.01], index=dates)
 
         factor = Factor(name="short", factor_type=FactorType.CUSTOM, returns=returns)
@@ -806,14 +886,20 @@ class TestEdgeCases:
     def test_missing_data_handling(self, sample_dates):
         """Test handling of missing data."""
         np.random.seed(51)
-        market = pd.Series(np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates)
-        portfolio = pd.Series(np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates)
+        market = pd.Series(
+            np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates
+        )
+        portfolio = pd.Series(
+            np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates
+        )
 
         # Introduce NaN
         market.iloc[10:15] = np.nan
 
         model = FactorModel()
-        model.add_factor(Factor(name="MKT", factor_type=FactorType.MARKET, returns=market))
+        model.add_factor(
+            Factor(name="MKT", factor_type=FactorType.MARKET, returns=market)
+        )
         model.fit(portfolio)
 
         # Should still fit with aligned non-NaN data
@@ -822,17 +908,27 @@ class TestEdgeCases:
     def test_multicollinearity_handling(self, sample_dates):
         """Test handling of highly correlated factors."""
         np.random.seed(52)
-        base = pd.Series(np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates)
+        base = pd.Series(
+            np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates
+        )
 
         # Create highly correlated factors
         factor1 = base + np.random.normal(0, 0.001, len(sample_dates))
         factor2 = base + np.random.normal(0, 0.001, len(sample_dates))
-        portfolio = 0.5 * factor1 + 0.5 * factor2 + np.random.normal(0, 0.001, len(sample_dates))
+        portfolio = (
+            0.5 * factor1
+            + 0.5 * factor2
+            + np.random.normal(0, 0.001, len(sample_dates))
+        )
         portfolio = pd.Series(portfolio, index=sample_dates)
 
         model = FactorModel()
-        model.add_factor(Factor(name="F1", factor_type=FactorType.CUSTOM, returns=factor1))
-        model.add_factor(Factor(name="F2", factor_type=FactorType.CUSTOM, returns=factor2))
+        model.add_factor(
+            Factor(name="F1", factor_type=FactorType.CUSTOM, returns=factor1)
+        )
+        model.add_factor(
+            Factor(name="F2", factor_type=FactorType.CUSTOM, returns=factor2)
+        )
 
         # Should handle multicollinearity gracefully
         model.fit(portfolio)
@@ -844,29 +940,37 @@ class TestEdgeCases:
 
         model = CustomFactorModel()
 
-        for factor_type in [FactorType.MARKET, FactorType.SIZE, FactorType.VALUE,
-                           FactorType.MOMENTUM, FactorType.QUALITY]:
-            returns = pd.Series(np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates)
+        for factor_type in [
+            FactorType.MARKET,
+            FactorType.SIZE,
+            FactorType.VALUE,
+            FactorType.MOMENTUM,
+            FactorType.QUALITY,
+        ]:
+            returns = pd.Series(
+                np.random.normal(0, 0.01, len(sample_dates)), index=sample_dates
+            )
             model.add_custom_factor(
-                name=factor_type.value,
-                returns=returns,
-                factor_type=factor_type
+                name=factor_type.value, returns=returns, factor_type=factor_type
             )
 
         assert len(model.factors) == 5
 
-        portfolio = pd.Series(np.random.normal(0, 0.015, len(sample_dates)), index=sample_dates)
+        portfolio = pd.Series(
+            np.random.normal(0, 0.015, len(sample_dates)), index=sample_dates
+        )
         model.fit(portfolio)
         assert model._fitted is True
 
-    def test_full_workflow(self, market_returns, smb_returns, hml_returns,
-                          portfolio_returns, asset_returns):
+    def test_full_workflow(
+        self, market_returns, smb_returns, hml_returns, portfolio_returns, asset_returns
+    ):
         """Test complete factor analysis workflow."""
         # 1. Create model
         model = FamaFrench3Factor(
             market_returns=market_returns,
             smb_returns=smb_returns,
-            hml_returns=hml_returns
+            hml_returns=hml_returns,
         )
 
         # 2. Fit model
@@ -887,7 +991,7 @@ class TestEdgeCases:
 
         # 6. Portfolio optimization
         optimizer = FactorPortfolioOptimizer(model)
-        weights = optimizer.target_exposure({"MKT": 1.0, "SMB": 0.0, "HML": 0.0}, asset_returns)
+        optimizer.target_exposure({"MKT": 1.0, "SMB": 0.0, "HML": 0.0}, asset_returns)
 
         # 7. Generate report
         report = FactorReport(model=model, portfolio_returns=portfolio_returns)

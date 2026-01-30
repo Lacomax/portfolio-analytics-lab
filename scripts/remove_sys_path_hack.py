@@ -156,7 +156,7 @@ def main():
 
     if modified_files and not args.verbose:
         print(f"\nFiles {'modified' if args.apply else 'to modify'}:")
-        for path, removals in modified_files:
+        for path, _removals in modified_files:
             print(f"  - {path}")
 
     if not args.apply and total_modified > 0:

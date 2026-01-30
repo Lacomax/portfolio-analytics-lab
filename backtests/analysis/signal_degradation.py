@@ -39,23 +39,20 @@ logger = logging.getLogger(__name__)
 
 
 # Quality mapping for regression analysis
-QUALITY_MAP = {
-    'EXCELLENT': 4,
-    'GOOD': 3,
-    'FAIR': 2,
-    'POOR': 1,
-    'UNKNOWN': 0
-}
+QUALITY_MAP = {"EXCELLENT": 4, "GOOD": 3, "FAIR": 2, "POOR": 1, "UNKNOWN": 0}
 
 
 @dataclass
 class QualityHistory:
     """Quality history for a position."""
+
     symbol: str
     entry_bar: int
     entry_quality: str
     entry_score: float
-    history: List[Tuple[int, str, float]] = field(default_factory=list)  # (bar, quality, score)
+    history: List[Tuple[int, str, float]] = field(
+        default_factory=list
+    )  # (bar, quality, score)
     exit_bar: Optional[int] = None
     exit_quality: Optional[str] = None
     exit_score: Optional[float] = None
@@ -112,11 +109,7 @@ class SignalDegradationTracker:
         self.completed: List[QualityHistory] = []
 
     def track_entry(
-        self,
-        symbol: str,
-        entry_bar: int,
-        entry_quality: str,
-        entry_score: float
+        self, symbol: str, entry_bar: int, entry_quality: str, entry_score: float
     ):
         """Track position entry."""
         self.positions[symbol] = QualityHistory(
@@ -124,27 +117,16 @@ class SignalDegradationTracker:
             entry_bar=entry_bar,
             entry_quality=entry_quality,
             entry_score=entry_score,
-            history=[(entry_bar, entry_quality, entry_score)]
+            history=[(entry_bar, entry_quality, entry_score)],
         )
 
-    def track_update(
-        self,
-        symbol: str,
-        bar: int,
-        quality: str,
-        score: float
-    ):
+    def track_update(self, symbol: str, bar: int, quality: str, score: float):
         """Track quality update during position."""
         if symbol in self.positions:
             self.positions[symbol].history.append((bar, quality, score))
 
     def track_exit(
-        self,
-        symbol: str,
-        bar: int,
-        quality: str,
-        score: float,
-        exit_reason: str
+        self, symbol: str, bar: int, quality: str, score: float, exit_reason: str
     ):
         """Track position exit."""
         if symbol in self.positions:
@@ -167,10 +149,10 @@ class SignalDegradationTracker:
         """
         if not self.completed:
             return {
-                'total_positions': 0,
-                'mean_degradation_rate': 0.0,
-                'pct_degraded_before_exit': 0.0,
-                'transitions': {}
+                "total_positions": 0,
+                "mean_degradation_rate": 0.0,
+                "pct_degraded_before_exit": 0.0,
+                "transitions": {},
             }
 
         # Calculate degradation rates
@@ -199,77 +181,87 @@ class SignalDegradationTracker:
 
         for pos in self.completed:
             if pos.degraded_before_exit:
-                exit_reasons_degraded[pos.exit_reason] = exit_reasons_degraded.get(pos.exit_reason, 0) + 1
+                exit_reasons_degraded[pos.exit_reason] = (
+                    exit_reasons_degraded.get(pos.exit_reason, 0) + 1
+                )
             else:
-                exit_reasons_maintained[pos.exit_reason] = exit_reasons_maintained.get(pos.exit_reason, 0) + 1
+                exit_reasons_maintained[pos.exit_reason] = (
+                    exit_reasons_maintained.get(pos.exit_reason, 0) + 1
+                )
 
         return {
-            'total_positions': len(self.completed),
-            'mean_degradation_rate': mean_degradation,
-            'median_degradation_rate': median_degradation,
-            'pct_degraded_before_exit': pct_degraded * 100,
-            'degraded_count': degraded_count,
-            'maintained_count': len(self.completed) - degraded_count,
-            'transitions': transitions,
-            'entry_distribution': entry_dist,
-            'exit_reasons_degraded': exit_reasons_degraded,
-            'exit_reasons_maintained': exit_reasons_maintained,
+            "total_positions": len(self.completed),
+            "mean_degradation_rate": mean_degradation,
+            "median_degradation_rate": median_degradation,
+            "pct_degraded_before_exit": pct_degraded * 100,
+            "degraded_count": degraded_count,
+            "maintained_count": len(self.completed) - degraded_count,
+            "transitions": transitions,
+            "entry_distribution": entry_dist,
+            "exit_reasons_degraded": exit_reasons_degraded,
+            "exit_reasons_maintained": exit_reasons_maintained,
         }
 
 
 def print_degradation_analysis(analysis: Dict):
     """Print signal degradation analysis."""
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("SIGNAL DEGRADATION ANALYSIS")
-    print("="*60)
+    print("=" * 60)
 
-    print(f"\nOverview:")
+    print("\nOverview:")
     print(f"  Total positions:          {analysis['total_positions']}")
-    print(f"  Degraded before exit:     {analysis['degraded_count']} ({analysis['pct_degraded_before_exit']:.1f}%)")
+    print(
+        f"  Degraded before exit:     {analysis['degraded_count']} ({analysis['pct_degraded_before_exit']:.1f}%)"
+    )
     print(f"  Maintained quality:       {analysis['maintained_count']}")
 
-    print(f"\nDegradation Rate:")
+    print("\nDegradation Rate:")
     print(f"  Mean:   {analysis['mean_degradation_rate']:.4f} quality/bar")
     print(f"  Median: {analysis['median_degradation_rate']:.4f} quality/bar")
 
-    if analysis['transitions']:
-        print(f"\nQuality Transitions:")
-        for transition, count in sorted(analysis['transitions'].items(), key=lambda x: x[1], reverse=True):
-            pct = count / analysis['total_positions'] * 100
+    if analysis["transitions"]:
+        print("\nQuality Transitions:")
+        for transition, count in sorted(
+            analysis["transitions"].items(), key=lambda x: x[1], reverse=True
+        ):
+            pct = count / analysis["total_positions"] * 100
             print(f"  {transition:20}: {count:3} ({pct:5.1f}%)")
 
-    if analysis['entry_distribution']:
-        print(f"\nEntry Quality Distribution:")
-        for quality, count in sorted(analysis['entry_distribution'].items(), key=lambda x: x[1], reverse=True):
-            pct = count / analysis['total_positions'] * 100
+    if analysis["entry_distribution"]:
+        print("\nEntry Quality Distribution:")
+        for quality, count in sorted(
+            analysis["entry_distribution"].items(), key=lambda x: x[1], reverse=True
+        ):
+            pct = count / analysis["total_positions"] * 100
             print(f"  {quality:15}: {count:3} ({pct:5.1f}%)")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Example usage
-    print("Signal Degradation Tracker Example\n" + "="*50)
+    print("Signal Degradation Tracker Example\n" + "=" * 50)
 
     tracker = SignalDegradationTracker()
 
     # Simulate some positions
     # Position 1: EXCELLENT → GOOD → FAIR (degrades)
-    tracker.track_entry('AAPL', 0, 'EXCELLENT', 80)
-    tracker.track_update('AAPL', 10, 'EXCELLENT', 75)
-    tracker.track_update('AAPL', 20, 'GOOD', 55)
-    tracker.track_update('AAPL', 30, 'FAIR', 35)
-    tracker.track_exit('AAPL', 35, 'FAIR', 30, 'STOP_HIT')
+    tracker.track_entry("AAPL", 0, "EXCELLENT", 80)
+    tracker.track_update("AAPL", 10, "EXCELLENT", 75)
+    tracker.track_update("AAPL", 20, "GOOD", 55)
+    tracker.track_update("AAPL", 30, "FAIR", 35)
+    tracker.track_exit("AAPL", 35, "FAIR", 30, "STOP_HIT")
 
     # Position 2: EXCELLENT → EXCELLENT (maintains)
-    tracker.track_entry('MSFT', 0, 'EXCELLENT', 85)
-    tracker.track_update('MSFT', 10, 'EXCELLENT', 82)
-    tracker.track_update('MSFT', 20, 'EXCELLENT', 80)
-    tracker.track_exit('MSFT', 25, 'EXCELLENT', 78, 'TARGET_HIT')
+    tracker.track_entry("MSFT", 0, "EXCELLENT", 85)
+    tracker.track_update("MSFT", 10, "EXCELLENT", 82)
+    tracker.track_update("MSFT", 20, "EXCELLENT", 80)
+    tracker.track_exit("MSFT", 25, "EXCELLENT", 78, "TARGET_HIT")
 
     # Position 3: GOOD → FAIR (degrades)
-    tracker.track_entry('GOOGL', 0, 'GOOD', 60)
-    tracker.track_update('GOOGL', 15, 'GOOD', 55)
-    tracker.track_update('GOOGL', 30, 'FAIR', 40)
-    tracker.track_exit('GOOGL', 35, 'FAIR', 38, 'STOP_HIT')
+    tracker.track_entry("GOOGL", 0, "GOOD", 60)
+    tracker.track_update("GOOGL", 15, "GOOD", 55)
+    tracker.track_update("GOOGL", 30, "FAIR", 40)
+    tracker.track_exit("GOOGL", 35, "FAIR", 38, "STOP_HIT")
 
     # Analyze
     analysis = tracker.analyze()

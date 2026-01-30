@@ -389,10 +389,10 @@ class ParameterizedSimulator:
         atr_values = calculate_atr(highs, lows, closes, period=14)
 
         trail_mult = params.trail_crypto if is_crypto else params.trail_stock
+
         # Use unified commission calculator from src/core
-        calc_commission = lambda shares, price: self._calc_commission(
-            shares, price, symbol
-        )
+        def calc_commission(shares, price):
+            return self._calc_commission(shares, price, symbol)
 
         i = MIN_BARS_SIGNAL
         while i < len(df) - 1:
@@ -858,8 +858,10 @@ def batch_simulate_entries(
     is_crypto = fold.is_crypto
     n_bars = len(fold.closes)
     symbol = fold.symbol
+
     # Use src/core commission for V4 parity
-    calc_comm = lambda shares, price: _calc_comm(shares, price, symbol)
+    def calc_comm(shares, price):
+        return _calc_comm(shares, price, symbol)
 
     # Pre-build parameter vectors (n_params,)
     min_scores = np.array([p.min_score for p in param_grid], dtype=np.float64)

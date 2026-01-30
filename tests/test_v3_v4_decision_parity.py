@@ -201,7 +201,7 @@ class TestExitParity:
             atr=1000.0,
         )
 
-        decision = evaluate_exit(
+        evaluate_exit(
             position=position,
             current_price=44500.0,
             config=config,

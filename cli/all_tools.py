@@ -15,48 +15,124 @@ import argparse
 TOOLS = {
     "Signal Generation": [
         ("cli/scan.py", "Scan for trading signals", "python cli/scan.py simple"),
-        ("cli/scan.py market", "Strategy-based market scan", "python cli/scan.py market --strategy alpha"),
-        ("cli/trader.py daemon", "24/7 signal scanner ($0 cost)", "python cli/trader.py daemon --profile crypto"),
+        (
+            "cli/scan.py market",
+            "Strategy-based market scan",
+            "python cli/scan.py market --strategy alpha",
+        ),
+        (
+            "cli/trader.py daemon",
+            "24/7 signal scanner ($0 cost)",
+            "python cli/trader.py daemon --profile crypto",
+        ),
     ],
     "Trade Execution": [
-        ("cli/trade.py", "Unified trade operations", "python cli/trade.py check AAPL long"),
-        ("cli/trade.py enter", "Enter trades with validation", "python cli/trade.py enter AAPL long 100"),
+        (
+            "cli/trade.py",
+            "Unified trade operations",
+            "python cli/trade.py check AAPL long",
+        ),
+        (
+            "cli/trade.py enter",
+            "Enter trades with validation",
+            "python cli/trade.py enter AAPL long 100",
+        ),
         ("cli/trade.py exit", "Exit positions", "python cli/trade.py exit AAPL"),
-        ("paper_trader_v3.py", "V3 Paper trading (4 portfolio)", "python paper_trader_v3.py --status"),
-        ("paper_trader_ib_live.py", "IBKR Independent Live Trader", "python paper_trader_ib_live.py --status"),
+        (
+            "paper_trader_v3.py",
+            "V3 Paper trading (4 portfolio)",
+            "python paper_trader_v3.py --status",
+        ),
+        (
+            "paper_trader_ib_live.py",
+            "IBKR Independent Live Trader",
+            "python paper_trader_ib_live.py --status",
+        ),
     ],
     "Portfolio & Status": [
         ("cli/status.py", "System status overview", "python cli/status.py --full"),
-        ("cli/status.py --health", "Health check with auto-fix", "python cli/status.py --health --fix"),
-        ("cli/portfolio.py", "Portfolio management", "python cli/portfolio.py --positions"),
+        (
+            "cli/status.py --health",
+            "Health check with auto-fix",
+            "python cli/status.py --health --fix",
+        ),
+        (
+            "cli/portfolio.py",
+            "Portfolio management",
+            "python cli/portfolio.py --positions",
+        ),
         ("cli/portfolio.py equity", "Equity curve", "python cli/portfolio.py equity"),
     ],
     "Analysis & Reports": [
         ("cli/report.py", "Performance reports", "python cli/report.py --daily"),
         ("cli/symbols.py", "Symbol statistics", "python cli/symbols.py AAPL --stats"),
-        ("cli/sector_heatmap.py", "Sector performance heatmap", "python cli/sector_heatmap.py"),
-        ("analysis/equity_curve.py", "Equity curve visualization", "python analysis/equity_curve.py"),
+        (
+            "cli/sector_heatmap.py",
+            "Sector performance heatmap",
+            "python cli/sector_heatmap.py",
+        ),
+        (
+            "analysis/equity_curve.py",
+            "Equity curve visualization",
+            "python analysis/equity_curve.py",
+        ),
     ],
     "Risk Management": [
-        ("cli/trade.py check", "Pre-trade risk check", "python cli/trade.py check AAPL long"),
-        ("cli/portfolio.py risk", "Portfolio risk analysis", "python cli/portfolio.py risk"),
-        ("cli/alert_monitor.py", "Risk alert monitoring", "python cli/alert_monitor.py --check"),
+        (
+            "cli/trade.py check",
+            "Pre-trade risk check",
+            "python cli/trade.py check AAPL long",
+        ),
+        (
+            "cli/portfolio.py risk",
+            "Portfolio risk analysis",
+            "python cli/portfolio.py risk",
+        ),
+        (
+            "cli/alert_monitor.py",
+            "Risk alert monitoring",
+            "python cli/alert_monitor.py --check",
+        ),
     ],
     "Backtesting & Validation": [
-        ("backtests/backtest.py", "Strategy backtesting", "python backtests/backtest.py --symbol SPY"),
-        ("validation/walk_forward_validate.py", "Walk-forward validation", "python validation/walk_forward_validate.py AAPL"),
+        (
+            "backtests/backtest.py",
+            "Strategy backtesting",
+            "python backtests/backtest.py --symbol SPY",
+        ),
+        (
+            "validation/walk_forward_validate.py",
+            "Walk-forward validation",
+            "python validation/walk_forward_validate.py AAPL",
+        ),
         ("cli/whatif.py", "What-if scenarios", "python cli/whatif.py --compare"),
     ],
     "Daemon & Automation": [
         ("daemon_watchdog.py", "Auto-restart daemons", "python daemon_watchdog.py"),
-        ("daemon_watchdog.py --status", "Check daemon status", "python daemon_watchdog.py --status"),
+        (
+            "daemon_watchdog.py --status",
+            "Check daemon status",
+            "python daemon_watchdog.py --status",
+        ),
         ("paper_trader_v3.py", "V3 paper trader daemon", "python paper_trader_v3.py"),
         ("telegram_daemon.py", "Telegram bot daemon", "python telegram_daemon.py"),
-        ("cli/morning_routine.py", "Daily startup routine", "python cli/morning_routine.py"),
+        (
+            "cli/morning_routine.py",
+            "Daily startup routine",
+            "python cli/morning_routine.py",
+        ),
     ],
     "Utilities": [
-        ("cli/symbols.py", "Symbol management", "python cli/symbols.py --list validated"),
-        ("cli/symbols.py discover", "Discover new symbols", "python cli/symbols.py discover --sector tech"),
+        (
+            "cli/symbols.py",
+            "Symbol management",
+            "python cli/symbols.py --list validated",
+        ),
+        (
+            "cli/symbols.py discover",
+            "Discover new symbols",
+            "python cli/symbols.py discover --sector tech",
+        ),
     ],
 }
 
@@ -70,7 +146,7 @@ def print_all_tools():
     for category, tools in TOOLS.items():
         print(f"\n{category}:")
         print("-" * 60)
-        for name, desc, example in tools:
+        for name, desc, _example in tools:
             print(f"  {name:<30} {desc}")
 
     print("\n" + "=" * 70)

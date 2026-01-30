@@ -21,46 +21,51 @@ from typing import Any, Callable, Dict, List, Optional
 
 class OrderType(Enum):
     """Order type classification."""
+
     MARKET = "market"
     LIMIT = "limit"
     STOP = "stop"
     STOP_LIMIT = "stop_limit"
     TRAILING_STOP = "trailing_stop"
     MOC = "market_on_close"  # Market on close
-    LOC = "limit_on_close"   # Limit on close
+    LOC = "limit_on_close"  # Limit on close
 
 
 class OrderSide(Enum):
     """Order side."""
+
     BUY = "buy"
     SELL = "sell"
 
 
 class OrderStatus(Enum):
     """Order lifecycle status."""
-    PENDING = "pending"           # Created, not yet submitted
-    SUBMITTED = "submitted"       # Sent to broker
-    ACKNOWLEDGED = "acknowledged" # Broker received
-    PARTIAL_FILL = "partial_fill" # Partially filled
-    FILLED = "filled"             # Completely filled
-    CANCELLED = "cancelled"       # Cancelled by user
-    REJECTED = "rejected"         # Rejected by broker
-    EXPIRED = "expired"           # Order expired (GTD, DAY)
+
+    PENDING = "pending"  # Created, not yet submitted
+    SUBMITTED = "submitted"  # Sent to broker
+    ACKNOWLEDGED = "acknowledged"  # Broker received
+    PARTIAL_FILL = "partial_fill"  # Partially filled
+    FILLED = "filled"  # Completely filled
+    CANCELLED = "cancelled"  # Cancelled by user
+    REJECTED = "rejected"  # Rejected by broker
+    EXPIRED = "expired"  # Order expired (GTD, DAY)
 
 
 class TimeInForce(Enum):
     """Order duration/validity."""
-    DAY = "day"           # Valid for trading day only
-    GTC = "gtc"           # Good til cancelled
-    GTD = "gtd"           # Good til date
-    IOC = "ioc"           # Immediate or cancel
-    FOK = "fok"           # Fill or kill (all or nothing)
-    OPG = "opg"           # At the opening
+
+    DAY = "day"  # Valid for trading day only
+    GTC = "gtc"  # Good til cancelled
+    GTD = "gtd"  # Good til date
+    IOC = "ioc"  # Immediate or cancel
+    FOK = "fok"  # Fill or kill (all or nothing)
+    OPG = "opg"  # At the opening
 
 
 @dataclass
 class Fill:
     """Represents a trade execution (fill)."""
+
     fill_id: str
     order_id: str
     symbol: str
@@ -97,13 +102,14 @@ class Fill:
             "net_value": round(self.net_value, 2),
             "timestamp": self.timestamp.isoformat(),
             "exchange": self.exchange,
-            "liquidity": self.liquidity
+            "liquidity": self.liquidity,
         }
 
 
 @dataclass
 class Order:
     """Trading order with full lifecycle tracking."""
+
     order_id: str
     symbol: str
     side: OrderSide
@@ -139,7 +145,7 @@ class Order:
             OrderStatus.PENDING,
             OrderStatus.SUBMITTED,
             OrderStatus.ACKNOWLEDGED,
-            OrderStatus.PARTIAL_FILL
+            OrderStatus.PARTIAL_FILL,
         ]
 
     @property
@@ -149,7 +155,7 @@ class Order:
             OrderStatus.FILLED,
             OrderStatus.CANCELLED,
             OrderStatus.REJECTED,
-            OrderStatus.EXPIRED
+            OrderStatus.EXPIRED,
         ]
 
     @property
@@ -188,7 +194,11 @@ class Order:
 
     def can_modify(self) -> bool:
         """Check if order can be modified."""
-        return self.status in [OrderStatus.PENDING, OrderStatus.SUBMITTED, OrderStatus.ACKNOWLEDGED]
+        return self.status in [
+            OrderStatus.PENDING,
+            OrderStatus.SUBMITTED,
+            OrderStatus.ACKNOWLEDGED,
+        ]
 
     def can_cancel(self) -> bool:
         """Check if order can be cancelled."""
@@ -196,7 +206,7 @@ class Order:
             OrderStatus.PENDING,
             OrderStatus.SUBMITTED,
             OrderStatus.ACKNOWLEDGED,
-            OrderStatus.PARTIAL_FILL
+            OrderStatus.PARTIAL_FILL,
         ]
 
     def to_dict(self) -> Dict:
@@ -212,22 +222,27 @@ class Order:
             "status": self.status.value,
             "filled_quantity": self.filled_quantity,
             "remaining_quantity": self.remaining_quantity,
-            "avg_fill_price": round(self.avg_fill_price, 4) if self.avg_fill_price else None,
+            "avg_fill_price": round(self.avg_fill_price, 4)
+            if self.avg_fill_price
+            else None,
             "fill_rate": round(self.fill_rate * 100, 1),
             "total_value": round(self.total_value, 2),
             "total_commission": round(self.total_commission, 2),
             "created_at": self.created_at.isoformat(),
-            "submitted_at": self.submitted_at.isoformat() if self.submitted_at else None,
+            "submitted_at": self.submitted_at.isoformat()
+            if self.submitted_at
+            else None,
             "filled_at": self.filled_at.isoformat() if self.filled_at else None,
             "strategy": self.strategy,
             "is_active": self.is_active,
-            "fills": [f.to_dict() for f in self.fills]
+            "fills": [f.to_dict() for f in self.fills],
         }
 
 
 @dataclass
 class OrderBook:
     """Collection of orders with tracking."""
+
     orders: Dict[str, Order] = field(default_factory=dict)
     fills: List[Fill] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
@@ -270,7 +285,7 @@ class OrderBook:
             "active_count": len(self.active_orders),
             "completed_count": len(self.completed_orders),
             "total_fills": len(self.fills),
-            "created_at": self.created_at.isoformat()
+            "created_at": self.created_at.isoformat(),
         }
 
 
@@ -308,7 +323,7 @@ class OrderManager:
             "on_order_filled": [],
             "on_order_cancelled": [],
             "on_order_rejected": [],
-            "on_fill": []
+            "on_fill": [],
         }
 
     # ==================== Order Creation ====================
@@ -323,7 +338,7 @@ class OrderManager:
         stop_price: Optional[float] = None,
         time_in_force: TimeInForce = TimeInForce.DAY,
         strategy: str = "",
-        tags: Optional[Dict[str, str]] = None
+        tags: Optional[Dict[str, str]] = None,
     ) -> Order:
         """
         Create a new order.
@@ -356,7 +371,7 @@ class OrderManager:
             stop_price=stop_price,
             time_in_force=time_in_force,
             strategy=strategy,
-            tags=tags or {}
+            tags=tags or {},
         )
 
         self._order_book.add_order(order)
@@ -365,11 +380,7 @@ class OrderManager:
         return order
 
     def create_market_order(
-        self,
-        symbol: str,
-        side: OrderSide,
-        quantity: float,
-        strategy: str = ""
+        self, symbol: str, side: OrderSide, quantity: float, strategy: str = ""
     ) -> Order:
         """Create a market order."""
         return self.create_order(
@@ -377,7 +388,7 @@ class OrderManager:
             side=side,
             quantity=quantity,
             order_type=OrderType.MARKET,
-            strategy=strategy
+            strategy=strategy,
         )
 
     def create_limit_order(
@@ -387,7 +398,7 @@ class OrderManager:
         quantity: float,
         limit_price: float,
         time_in_force: TimeInForce = TimeInForce.DAY,
-        strategy: str = ""
+        strategy: str = "",
     ) -> Order:
         """Create a limit order."""
         return self.create_order(
@@ -397,7 +408,7 @@ class OrderManager:
             order_type=OrderType.LIMIT,
             limit_price=limit_price,
             time_in_force=time_in_force,
-            strategy=strategy
+            strategy=strategy,
         )
 
     def create_stop_order(
@@ -406,7 +417,7 @@ class OrderManager:
         side: OrderSide,
         quantity: float,
         stop_price: float,
-        strategy: str = ""
+        strategy: str = "",
     ) -> Order:
         """Create a stop order."""
         return self.create_order(
@@ -415,7 +426,7 @@ class OrderManager:
             quantity=quantity,
             order_type=OrderType.STOP,
             stop_price=stop_price,
-            strategy=strategy
+            strategy=strategy,
         )
 
     def create_stop_limit_order(
@@ -425,7 +436,7 @@ class OrderManager:
         quantity: float,
         stop_price: float,
         limit_price: float,
-        strategy: str = ""
+        strategy: str = "",
     ) -> Order:
         """Create a stop-limit order."""
         return self.create_order(
@@ -435,7 +446,7 @@ class OrderManager:
             order_type=OrderType.STOP_LIMIT,
             stop_price=stop_price,
             limit_price=limit_price,
-            strategy=strategy
+            strategy=strategy,
         )
 
     def create_bracket_order(
@@ -446,7 +457,7 @@ class OrderManager:
         entry_price: float,
         take_profit: float,
         stop_loss: float,
-        strategy: str = ""
+        strategy: str = "",
     ) -> List[Order]:
         """
         Create a bracket order (entry + take profit + stop loss).
@@ -459,7 +470,7 @@ class OrderManager:
             side=side,
             quantity=quantity,
             limit_price=entry_price,
-            strategy=strategy
+            strategy=strategy,
         )
 
         # Take profit (opposite side)
@@ -469,7 +480,7 @@ class OrderManager:
             side=tp_side,
             quantity=quantity,
             limit_price=take_profit,
-            strategy=strategy
+            strategy=strategy,
         )
         take_profit_order.parent_order_id = entry.order_id
 
@@ -479,7 +490,7 @@ class OrderManager:
             side=tp_side,
             quantity=quantity,
             stop_price=stop_loss,
-            strategy=strategy
+            strategy=strategy,
         )
         stop_loss_order.parent_order_id = entry.order_id
 
@@ -541,7 +552,7 @@ class OrderManager:
         quantity: float,
         price: float,
         commission: float = 0.0,
-        exchange: str = ""
+        exchange: str = "",
     ) -> Optional[Fill]:
         """
         Record a fill for an order.
@@ -580,7 +591,7 @@ class OrderManager:
             quantity=actual_qty,
             price=price,
             commission=commission,
-            exchange=exchange
+            exchange=exchange,
         )
 
         self._order_book.add_fill(fill)
@@ -592,32 +603,20 @@ class OrderManager:
         return fill
 
     def partial_fill(
-        self,
-        order_id: str,
-        quantity: float,
-        price: float,
-        commission: float = 0.0
+        self, order_id: str, quantity: float, price: float, commission: float = 0.0
     ) -> Optional[Fill]:
         """Convenience method for partial fill."""
         return self.fill_order(order_id, quantity, price, commission)
 
     def fully_fill(
-        self,
-        order_id: str,
-        price: float,
-        commission: float = 0.0
+        self, order_id: str, price: float, commission: float = 0.0
     ) -> Optional[Fill]:
         """Fill remaining quantity at given price."""
         order = self.get_order(order_id)
         if not order:
             return None
 
-        return self.fill_order(
-            order_id,
-            order.remaining_quantity,
-            price,
-            commission
-        )
+        return self.fill_order(order_id, order.remaining_quantity, price, commission)
 
     # ==================== Order Modification ====================
 
@@ -626,7 +625,7 @@ class OrderManager:
         order_id: str,
         quantity: Optional[float] = None,
         limit_price: Optional[float] = None,
-        stop_price: Optional[float] = None
+        stop_price: Optional[float] = None,
     ) -> bool:
         """
         Modify an existing order.
@@ -659,7 +658,11 @@ class OrderManager:
             order.limit_price = limit_price
 
         if stop_price is not None:
-            if order.order_type not in [OrderType.STOP, OrderType.STOP_LIMIT, OrderType.TRAILING_STOP]:
+            if order.order_type not in [
+                OrderType.STOP,
+                OrderType.STOP_LIMIT,
+                OrderType.TRAILING_STOP,
+            ]:
                 return False
             order.stop_price = stop_price
 
@@ -763,7 +766,7 @@ class OrderManager:
         symbol: Optional[str] = None,
         status: Optional[OrderStatus] = None,
         side: Optional[OrderSide] = None,
-        strategy: Optional[str] = None
+        strategy: Optional[str] = None,
     ) -> List[Order]:
         """
         Query orders with filters.
@@ -798,8 +801,11 @@ class OrderManager:
 
     def get_filled_orders(self, symbol: Optional[str] = None) -> List[Order]:
         """Get all filled orders."""
-        orders = [o for o in self._order_book.orders.values()
-                  if o.status == OrderStatus.FILLED]
+        orders = [
+            o
+            for o in self._order_book.orders.values()
+            if o.status == OrderStatus.FILLED
+        ]
         if symbol:
             orders = [o for o in orders if o.symbol == symbol]
         return orders
@@ -808,7 +814,7 @@ class OrderManager:
         self,
         symbol: Optional[str] = None,
         order_id: Optional[str] = None,
-        since: Optional[datetime] = None
+        since: Optional[datetime] = None,
     ) -> List[Fill]:
         """
         Query fills with filters.
@@ -864,7 +870,7 @@ class OrderManager:
             "total_fills": total_fills,
             "total_volume": total_volume,
             "total_value": round(total_value, 2),
-            "total_commission": round(total_commission, 2)
+            "total_commission": round(total_commission, 2),
         }
 
     def get_position_summary(self, symbol: str) -> Dict:
@@ -887,15 +893,9 @@ class OrderManager:
         net_quantity = buy_qty - sell_qty
         net_value = sell_value - buy_value  # P&L if flat
 
-        if buy_qty > 0:
-            avg_buy_price = buy_value / buy_qty
-        else:
-            avg_buy_price = 0
+        avg_buy_price = buy_value / buy_qty if buy_qty > 0 else 0
 
-        if sell_qty > 0:
-            avg_sell_price = sell_value / sell_qty
-        else:
-            avg_sell_price = 0
+        avg_sell_price = sell_value / sell_qty if sell_qty > 0 else 0
 
         return {
             "symbol": symbol,
@@ -906,7 +906,7 @@ class OrderManager:
             "sell_value": round(sell_value, 2),
             "avg_buy_price": round(avg_buy_price, 4),
             "avg_sell_price": round(avg_sell_price, 4),
-            "realized_pnl": round(net_value, 2) if net_quantity == 0 else None
+            "realized_pnl": round(net_value, 2) if net_quantity == 0 else None,
         }
 
     # ==================== Expiration Management ====================
@@ -967,7 +967,4 @@ class OrderManager:
 
     def summary(self) -> Dict:
         """Get manager summary."""
-        return {
-            **self.get_statistics(),
-            "order_book": self._order_book.to_dict()
-        }
+        return {**self.get_statistics(), "order_book": self._order_book.to_dict()}

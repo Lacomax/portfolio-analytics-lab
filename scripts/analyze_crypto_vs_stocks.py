@@ -468,8 +468,8 @@ def generate_report(
     lines.append("## Recommendations\n")
 
     # Compare crypto vs stocks
-    crypto_wr = by_type.get("crypto", {}).get("win_rate", 0)
-    stock_wr = by_type.get("us_stock", {}).get("win_rate", 0)
+    by_type.get("crypto", {}).get("win_rate", 0)
+    by_type.get("us_stock", {}).get("win_rate", 0)
     crypto_pnl = by_type.get("crypto", {}).get("total_pnl", 0)
     stock_pnl = by_type.get("us_stock", {}).get("total_pnl", 0)
 

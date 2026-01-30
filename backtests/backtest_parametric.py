@@ -739,7 +739,7 @@ class ParametricBacktester:
                 return False, None
 
             new_score = signal["score"]
-            new_direction = signal["direction"]
+            signal["direction"]
 
             # Check direction alignment
             if position.direction == "long" and new_score <= 0:
@@ -796,7 +796,7 @@ class ParametricBacktester:
                 return True, None
 
             new_score = signal["score"]
-            new_direction = signal["direction"]
+            signal["direction"]
 
             # Check for OPPOSING signal (not just neutral)
             # For LONG position: opposing = SHORT with score < -min_opposing_score
@@ -1326,7 +1326,7 @@ def main():
             serializable = []
             for item in all_results:
                 test_name = item[0]
-                results = [r for r in item[1:]]
+                results = list(item[1:])
                 serializable.append({"test": test_name, "results": results})
             json.dump(serializable, f, indent=2, default=str)
         print(f"\nResults saved to: {output_file}")

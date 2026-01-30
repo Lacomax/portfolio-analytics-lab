@@ -41,14 +41,15 @@ logger = logging.getLogger(__name__)
 
 
 class DataSource(Enum):
-    YAHOO = "yahoo"      # Free, 15-min delay
-    IBKR = "ibkr"        # Paid, real-time
-    AUTO = "auto"        # Auto-select best available
+    YAHOO = "yahoo"  # Free, 15-min delay
+    IBKR = "ibkr"  # Paid, real-time
+    AUTO = "auto"  # Auto-select best available
 
 
 @dataclass
 class DataSourceInfo:
     """Information about a data source"""
+
     name: str
     delay: str
     cost: str
@@ -79,8 +80,12 @@ class RateLimiter:
     def backoff_wait(self):
         """Wait with exponential backoff after error."""
         self.consecutive_errors += 1
-        wait_time = self.backoff_base * (2 ** min(self.consecutive_errors, 5))  # Max 32 seconds
-        logger.warning(f"Rate limit backoff: waiting {wait_time:.1f}s (attempt {self.consecutive_errors})")
+        wait_time = self.backoff_base * (
+            2 ** min(self.consecutive_errors, 5)
+        )  # Max 32 seconds
+        logger.warning(
+            f"Rate limit backoff: waiting {wait_time:.1f}s (attempt {self.consecutive_errors})"
+        )
         time.sleep(wait_time)
 
     def reset_errors(self):
@@ -90,6 +95,7 @@ class RateLimiter:
 
 def rate_limited(limiter: RateLimiter):
     """Decorator to apply rate limiting to a function."""
+
     def decorator(func: Callable):
         @wraps(func)
         def wrapper(*args, **kwargs):
@@ -101,7 +107,9 @@ def rate_limited(limiter: RateLimiter):
             except Exception:
                 limiter.backoff_wait()
                 raise
+
         return wrapper
+
     return decorator
 
 
@@ -120,7 +128,7 @@ class HybridFetcher:
     def __init__(
         self,
         source: str = None,  # None = use config
-        use_config: bool = True
+        use_config: bool = True,
     ):
         """
         Initialize the hybrid fetcher.
@@ -144,17 +152,18 @@ class HybridFetcher:
         if use_config:
             try:
                 from src.config import get_config
+
                 cfg = get_config()
                 ds_cfg = cfg.data_source
 
                 self.ibkr_config = {
-                    'host': ds_cfg.ibkr.host,
-                    'port': ds_cfg.ibkr.port,
-                    'client_id': ds_cfg.ibkr.client_id,
-                    'timeout': ds_cfg.ibkr.timeout,
-                    'auto_reconnect': ds_cfg.ibkr.auto_reconnect,
-                    'max_reconnect_attempts': ds_cfg.ibkr.max_reconnect_attempts,
-                    'readonly': ds_cfg.ibkr.readonly
+                    "host": ds_cfg.ibkr.host,
+                    "port": ds_cfg.ibkr.port,
+                    "client_id": ds_cfg.ibkr.client_id,
+                    "timeout": ds_cfg.ibkr.timeout,
+                    "auto_reconnect": ds_cfg.ibkr.auto_reconnect,
+                    "max_reconnect_attempts": ds_cfg.ibkr.max_reconnect_attempts,
+                    "readonly": ds_cfg.ibkr.readonly,
                 }
                 self.fallback_enabled = ds_cfg.fallback_enabled
                 self.fallback_log = ds_cfg.fallback_log
@@ -163,18 +172,18 @@ class HybridFetcher:
                 max_rpm = min(ds_cfg.rate_limit.yahoo_max_per_minute, 5)
                 self.yahoo_limiter = RateLimiter(
                     max_per_minute=max_rpm,
-                    backoff_base=max(ds_cfg.rate_limit.backoff_base_seconds, 2.0)
+                    backoff_base=max(ds_cfg.rate_limit.backoff_base_seconds, 2.0),
                 )
 
                 # Initialize market data cache if enabled
-                cache_cfg = cfg._raw.get('market_data_cache', {})
-                self.cache_enabled = cache_cfg.get('enabled', False)
+                cache_cfg = cfg._raw.get("market_data_cache", {})
+                self.cache_enabled = cache_cfg.get("enabled", False)
                 if self.cache_enabled:
                     try:
                         from src.persistence.market_data_store import MarketDataStore
+
                         self.cache_store = MarketDataStore(
-                            db_path=cache_cfg.get('db_path'),
-                            config=cache_cfg
+                            db_path=cache_cfg.get("db_path"), config=cache_cfg
                         )
                         logger.info("✅ Market data cache enabled")
                     except Exception as cache_err:
@@ -187,9 +196,9 @@ class HybridFetcher:
 
             except Exception as e:
                 logger.warning(f"Could not load config, using defaults: {e}")
-                source = source or 'auto'
+                source = source or "auto"
 
-        self.source = DataSource(source or 'auto')
+        self.source = DataSource(source or "auto")
 
         # Check available sources
         self._check_sources()
@@ -207,47 +216,59 @@ class HybridFetcher:
         # Check Yahoo
         try:
             import yfinance  # noqa: F401 - Availability check
-            self.sources_available['yahoo'] = True
+
+            self.sources_available["yahoo"] = True
         except ImportError:
-            self.sources_available['yahoo'] = False
+            self.sources_available["yahoo"] = False
             logger.warning("yfinance not installed - Yahoo data unavailable")
 
         # Check IBKR
         try:
             from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector  # noqa: F401
-            self.sources_available['ibkr'] = IB_ASYNC_AVAILABLE
+
+            self.sources_available["ibkr"] = IB_ASYNC_AVAILABLE
             if not IB_ASYNC_AVAILABLE:
                 logger.info("ib-async not installed - IBKR data unavailable")
         except ImportError:
-            self.sources_available['ibkr'] = False
+            self.sources_available["ibkr"] = False
             logger.info("IBKR connector not available")
 
-        logger.info(f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}")
+        logger.info(
+            f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}"
+        )
 
     def get_source_info(self) -> Dict[str, DataSourceInfo]:
         """Get information about available data sources."""
         return {
-            'yahoo': DataSourceInfo(
+            "yahoo": DataSourceInfo(
                 name="Yahoo Finance",
                 delay="15 minutes (stocks), real-time (crypto)",
                 cost="FREE",
                 intervals=["1m", "2m", "5m", "15m", "30m", "1h", "1d"],
                 realtime=False,
-                available=self.sources_available.get('yahoo', False)
+                available=self.sources_available.get("yahoo", False),
             ),
-            'ibkr': DataSourceInfo(
+            "ibkr": DataSourceInfo(
                 name="Interactive Brokers",
                 delay="Real-time (streaming)",
                 cost="$3-10/month for US stocks",
-                intervals=["1 sec", "5 secs", "1 min", "5 mins", "15 mins", "1 hour", "1 day"],
+                intervals=[
+                    "1 sec",
+                    "5 secs",
+                    "1 min",
+                    "5 mins",
+                    "15 mins",
+                    "1 hour",
+                    "1 day",
+                ],
                 realtime=True,
-                available=self.sources_available.get('ibkr', False)
-            )
+                available=self.sources_available.get("ibkr", False),
+            ),
         }
 
     def is_ibkr_available(self) -> bool:
         """Check if IBKR is available and connected."""
-        if not self.sources_available.get('ibkr'):
+        if not self.sources_available.get("ibkr"):
             return False
 
         # Check if we have a connected connector
@@ -266,11 +287,11 @@ class HybridFetcher:
             from ibkr.connector import IBKRConnector
 
             self._ibkr_connector = IBKRConnector(
-                host=self.ibkr_config.get('host', '127.0.0.1'),
-                port=self.ibkr_config.get('port', 7497),
-                client_id=self.ibkr_config.get('client_id', 1),
-                timeout=self.ibkr_config.get('timeout', 10),
-                auto_reconnect=False  # We manage reconnects
+                host=self.ibkr_config.get("host", "127.0.0.1"),
+                port=self.ibkr_config.get("port", 7497),
+                client_id=self.ibkr_config.get("client_id", 1),
+                timeout=self.ibkr_config.get("timeout", 10),
+                auto_reconnect=False,  # We manage reconnects
             )
 
             if self._ibkr_connector.connect():
@@ -289,10 +310,10 @@ class HybridFetcher:
     def fetch(
         self,
         symbol: str,
-        interval: str = '5m',
-        period: str = '1d',
+        interval: str = "5m",
+        period: str = "1d",
         source: Optional[str] = None,
-        use_cache: Optional[bool] = None
+        use_cache: Optional[bool] = None,
     ) -> Optional[pd.DataFrame]:
         """
         Fetch market data with automatic fallback and caching.
@@ -319,9 +340,13 @@ class HybridFetcher:
                     period_days = self._period_to_days(period)
 
                     # Get cached data
-                    df = self.cache_store.get_ohlcv(symbol, interval, period_days=period_days)
+                    df = self.cache_store.get_ohlcv(
+                        symbol, interval, period_days=period_days
+                    )
                     if df is not None and not df.empty:
-                        logger.debug(f"📦 CACHE HIT: {symbol} {interval} (saved API call)")
+                        logger.debug(
+                            f"📦 CACHE HIT: {symbol} {interval} (saved API call)"
+                        )
                         return df
                     logger.debug(f"💾 Cache hit but empty: {symbol} {interval}")
                 else:
@@ -332,16 +357,13 @@ class HybridFetcher:
         # Determine source
         use_source = source or self.source.value
 
-        if use_source == 'auto':
+        if use_source == "auto":
             # Priority: IBKR > Yahoo
-            if self.is_ibkr_available():
-                use_source = 'ibkr'
-            else:
-                use_source = 'yahoo'
+            use_source = "ibkr" if self.is_ibkr_available() else "yahoo"
 
         # Fetch from selected source
         df = None
-        if use_source == 'ibkr':
+        if use_source == "ibkr":
             df = self._fetch_ibkr(symbol, interval, period)
             if df is None and self.fallback_enabled:
                 if self.fallback_log:
@@ -364,6 +386,7 @@ class HybridFetcher:
         """Check if symbol is a cryptocurrency."""
         # HIGH-6 FIX (2026-01-20): Use centralized utility
         from src.utils.symbol_utils import is_crypto
+
         return is_crypto(symbol)
 
     def _period_to_days(self, period: str) -> int:
@@ -380,7 +403,8 @@ class HybridFetcher:
 
         # Parse the number and unit
         import re
-        match = re.match(r'(\d+)([a-z]+)', period)
+
+        match = re.match(r"(\d+)([a-z]+)", period)
         if not match:
             logger.warning(f"Invalid period format: {period}, defaulting to 1 day")
             return 1
@@ -389,13 +413,13 @@ class HybridFetcher:
         unit = match.group(2)
 
         # Convert to days
-        if unit in ['d', 'day', 'days']:
+        if unit in ["d", "day", "days"]:
             return num
-        elif unit in ['w', 'wk', 'week', 'weeks']:
+        elif unit in ["w", "wk", "week", "weeks"]:
             return num * 7
-        elif unit in ['mo', 'month', 'months']:
+        elif unit in ["mo", "month", "months"]:
             return num * 30  # Approximate
-        elif unit in ['y', 'yr', 'year', 'years']:
+        elif unit in ["y", "yr", "year", "years"]:
             return num * 365
         else:
             logger.warning(f"Unknown period unit: {unit}, defaulting to {num} days")
@@ -404,8 +428,8 @@ class HybridFetcher:
     def fetch_batch(
         self,
         symbols: List[str],
-        interval: str = '5m',
-        period: str = '1d',
+        interval: str = "5m",
+        period: str = "1d",
     ) -> Dict[str, Optional[pd.DataFrame]]:
         """
         Fetch market data for multiple symbols in a single batch call.
@@ -440,9 +464,9 @@ class HybridFetcher:
                     tickers=symbols,
                     period=period,
                     interval=interval,
-                    group_by='ticker',
+                    group_by="ticker",
                     threads=False,  # FIXED: Sequential only (no parallel)
-                    progress=False
+                    progress=False,
                 )
 
             with ThreadPoolExecutor(max_workers=1) as executor:
@@ -452,25 +476,33 @@ class HybridFetcher:
                     # For bulk queries: 60s + 2s per symbol (up to 90s total)
                     # This prevents hanging on large batches
                     batch_timeout = min(60 + (len(symbols) * 2), 90)
-                    logger.debug(f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols")
+                    logger.debug(
+                        f"Batch fetch timeout: {batch_timeout}s for {len(symbols)} symbols"
+                    )
                     df_batch = future.result(timeout=batch_timeout)
                 except FuturesTimeoutError:
-                    logger.warning(f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(symbols)} symbols - returning partial data")
+                    logger.warning(
+                        f"Batch fetch TIMEOUT ({batch_timeout}s) for {len(symbols)} symbols - returning partial data"
+                    )
                     self.yahoo_limiter.backoff_wait()
                     # Don't return empty - let partial results through
-                    return {sym: None for sym in symbols}
+                    return dict.fromkeys(symbols)
                 except Exception as e:
-                    logger.warning(f"Batch fetch ERROR: {type(e).__name__} for {len(symbols)} symbols: {str(e)[:100]}")
+                    logger.warning(
+                        f"Batch fetch ERROR: {type(e).__name__} for {len(symbols)} symbols: {str(e)[:100]}"
+                    )
                     self.yahoo_limiter.backoff_wait()
-                    return {sym: None for sym in symbols}
+                    return dict.fromkeys(symbols)
 
             if df_batch is None:
                 logger.warning(f"Batch fetch returned None for {len(symbols)} symbols")
-                return {sym: None for sym in symbols}
+                return dict.fromkeys(symbols)
 
             if df_batch.empty:
-                logger.warning(f"Batch fetch returned EMPTY DataFrame for {len(symbols)} symbols")
-                return {sym: None for sym in symbols}
+                logger.warning(
+                    f"Batch fetch returned EMPTY DataFrame for {len(symbols)} symbols"
+                )
+                return dict.fromkeys(symbols)
 
             # Parse results per symbol with timeout protection (2026-01-23)
             results = {}
@@ -486,14 +518,16 @@ class HybridFetcher:
                         # yfinance returns columns like [('BP.L', 'Open'), ('BP.L', 'Close'), ...]
                         # Level 0 = ticker name, Level 1 = price type (Open/High/Low/Close/Volume)
                         # We need Level 1 to get the price columns for consistent processing
-                        if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+                        if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
                             # Extract price column names (level 1), NOT ticker (level 0)
                             df.columns = df.columns.get_level_values(1)
-                            logger.debug(f"Flattened MultiIndex columns for single symbol {symbol}: {list(df.columns)}")
+                            logger.debug(
+                                f"Flattened MultiIndex columns for single symbol {symbol}: {list(df.columns)}"
+                            )
                     else:
                         # Multi-ticker format: df[(symbol, 'Close')]
                         try:
-                            if hasattr(df_batch.columns, 'get_level_values'):
+                            if hasattr(df_batch.columns, "get_level_values"):
                                 if symbol not in df_batch.columns.get_level_values(0):
                                     results[symbol] = None
                                     failed += 1
@@ -519,13 +553,15 @@ class HybridFetcher:
                         continue
 
                     # Ensure df is a DataFrame (yfinance sometimes returns tuples for broken symbols)
-                    if not hasattr(df, 'columns'):
-                        logger.warning(f"Invalid data type for {symbol}: {type(df).__name__} instead of DataFrame")
+                    if not hasattr(df, "columns"):
+                        logger.warning(
+                            f"Invalid data type for {symbol}: {type(df).__name__} instead of DataFrame"
+                        )
                         results[symbol] = None
                         failed += 1
                         continue
 
-                    if hasattr(df, 'empty') and df.empty:
+                    if hasattr(df, "empty") and df.empty:
                         results[symbol] = None
                         failed += 1
                         continue
@@ -534,13 +570,19 @@ class HybridFetcher:
                     try:
                         df.columns = [c.lower() for c in df.columns]
                     except Exception as e:
-                        logger.warning(f"Cannot lowercase columns for {symbol}: {type(e).__name__}: {e}")
+                        logger.warning(
+                            f"Cannot lowercase columns for {symbol}: {type(e).__name__}: {e}"
+                        )
                         results[symbol] = None
                         failed += 1
                         continue
 
                     # Keep only OHLCV
-                    available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+                    available_cols = [
+                        c
+                        for c in ["open", "high", "low", "close", "volume"]
+                        if c in df.columns
+                    ]
                     if not available_cols:
                         results[symbol] = None
                         failed += 1
@@ -568,29 +610,34 @@ class HybridFetcher:
                         # FIX (2026-01-23): Better logging for debugging data issues
                         bar_count = len(df)
                         if bar_count < 50:
-                            logger.warning(f"Low bar count: {bar_count} bars for {symbol} (may affect ATR/ER calculation)")
+                            logger.warning(
+                                f"Low bar count: {bar_count} bars for {symbol} (may affect ATR/ER calculation)"
+                            )
                         else:
                             logger.debug(f"Batch: {bar_count} bars for {symbol}")
 
                 except Exception as e:
-                    logger.warning(f"Error parsing batch data for {symbol}: {type(e).__name__}: {str(e)[:80]}")
+                    logger.warning(
+                        f"Error parsing batch data for {symbol}: {type(e).__name__}: {str(e)[:80]}"
+                    )
                     results[symbol] = None
                     failed += 1
 
             self.yahoo_limiter.reset_errors()
-            logger.info(f"Batch fetch completed: {successful}/{len(symbols)} successful, {failed} failed")
+            logger.info(
+                f"Batch fetch completed: {successful}/{len(symbols)} successful, {failed} failed"
+            )
             return results
 
         except Exception as e:
             self.yahoo_limiter.backoff_wait()
-            logger.error(f"Batch fetch CRITICAL error for {len(symbols)} symbols: {type(e).__name__}: {str(e)[:150]}")
-            return {sym: None for sym in symbols}
+            logger.error(
+                f"Batch fetch CRITICAL error for {len(symbols)} symbols: {type(e).__name__}: {str(e)[:150]}"
+            )
+            return dict.fromkeys(symbols)
 
     def _fetch_yahoo(
-        self,
-        symbol: str,
-        interval: str,
-        period: str
+        self, symbol: str, interval: str, period: str
     ) -> Optional[pd.DataFrame]:
         """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
@@ -610,7 +657,9 @@ class HybridFetcher:
                 try:
                     df = future.result(timeout=YAHOO_FETCH_TIMEOUT)
                 except FuturesTimeoutError:
-                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
+                    logger.warning(
+                        f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}"
+                    )
                     self.yahoo_limiter.backoff_wait()
                     return None
 
@@ -619,14 +668,16 @@ class HybridFetcher:
                 return None
 
             # Handle multi-index columns FIRST (Yahoo returns MultiIndex for some symbols)
-            if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+            if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
                 df.columns = df.columns.droplevel(1)
 
             # Then standardize columns to lowercase
             df.columns = [c.lower() for c in df.columns]
 
             # Keep only OHLCV
-            available_cols = [c for c in ['open', 'high', 'low', 'close', 'volume'] if c in df.columns]
+            available_cols = [
+                c for c in ["open", "high", "low", "close", "volume"] if c in df.columns
+            ]
             df = df[available_cols]
 
             # Clean bad ticks before returning
@@ -643,10 +694,7 @@ class HybridFetcher:
 
     @retry_with_backoff(RetryConfig(max_retries=5, base_delay=1.0))
     def _fetch_ibkr(
-        self,
-        symbol: str,
-        interval: str,
-        period: str
+        self, symbol: str, interval: str, period: str
     ) -> Optional[pd.DataFrame]:
         """
         Fetch from Interactive Brokers with exponential backoff.
@@ -662,94 +710,101 @@ class HybridFetcher:
             # NOTE: IBKR does NOT support 4 hours bar size! Valid: 1h, 2h, 3h, 8h
             # For 4h data, we fall back to Yahoo Finance
             interval_map = {
-                '1m': '1 min',
-                '5m': '5 mins',
-                '15m': '15 mins',
-                '30m': '30 mins',
-                '1h': '1 hour',
-                '2h': '2 hours',
-                '1d': '1 day'
+                "1m": "1 min",
+                "5m": "5 mins",
+                "15m": "15 mins",
+                "30m": "30 mins",
+                "1h": "1 hour",
+                "2h": "2 hours",
+                "1d": "1 day",
             }
             ib_interval = interval_map.get(interval)
             if ib_interval is None:
-                logger.debug(f"IBKR does not support interval {interval}, falling back to Yahoo")
+                logger.debug(
+                    f"IBKR does not support interval {interval}, falling back to Yahoo"
+                )
                 return None  # Fall back to Yahoo for unsupported intervals like 4h
 
             # Convert period to IBKR format
             period_map = {
-                '1d': '1 D',
-                '2d': '2 D',
-                '5d': '5 D',
-                '10d': '10 D',
-                '30d': '1 M',
-                '60d': '2 M',   # EU/Asia 4h data needs 60 days
-                '1mo': '1 M',
-                '3mo': '3 M',
-                '6mo': '6 M',
-                '1y': '1 Y'
+                "1d": "1 D",
+                "2d": "2 D",
+                "5d": "5 D",
+                "10d": "10 D",
+                "30d": "1 M",
+                "60d": "2 M",  # EU/Asia 4h data needs 60 days
+                "1mo": "1 M",
+                "3mo": "3 M",
+                "6mo": "6 M",
+                "1y": "1 Y",
             }
-            ib_period = period_map.get(period, '5 D')  # Default to 5 days instead of 1
+            ib_period = period_map.get(period, "5 D")  # Default to 5 days instead of 1
 
             # Determine security type and exchange
-            if symbol.endswith('-USD'):
+            if symbol.endswith("-USD"):
                 # Crypto - determine exchange (PAXOS vs ZEROHASH)
-                sec_type = 'CRYPTO'
-                currency = 'USD'
-                base_symbol = symbol.replace('-USD', '')
+                sec_type = "CRYPTO"
+                currency = "USD"
+                base_symbol = symbol.replace("-USD", "")
 
                 # ZEROHASH cryptos (added March-April 2025)
-                zerohash_cryptos = {'DOGE', 'SOL', 'ADA', 'XRP', 'AVAX', 'LINK', 'SUI'}
+                zerohash_cryptos = {"DOGE", "SOL", "ADA", "XRP", "AVAX", "LINK", "SUI"}
                 # PAXOS cryptos (original)
-                paxos_cryptos = {'BTC', 'ETH', 'LTC', 'BCH', 'SOL', 'LINK'}
 
-                if base_symbol in zerohash_cryptos:
-                    exchange = 'ZEROHASH'
-                else:
-                    exchange = 'PAXOS'
+                exchange = "ZEROHASH" if base_symbol in zerohash_cryptos else "PAXOS"
 
-            elif '.' in symbol:
+            elif "." in symbol:
                 # European/Asian stock
-                sec_type = 'STK'
-                suffix = symbol.split('.')[-1]
-                base_symbol = symbol.split('.')[0]
+                sec_type = "STK"
+                suffix = symbol.split(".")[-1]
+                base_symbol = symbol.split(".")[0]
 
                 # LSE symbols that need period suffix in IBKR
                 # (BP, BA need "BP.", "BA." but HSBA, RIO, BARC work without)
-                lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
-                if suffix == 'L' and base_symbol in lse_period_symbols:
-                    base_symbol = base_symbol + '.'
+                lse_period_symbols = {"BP", "BA", "RR", "NG", "VOD", "BT"}
+                if suffix == "L" and base_symbol in lse_period_symbols:
+                    base_symbol = base_symbol + "."
 
                 # Exchange mapping
                 exchange_map = {
-                    'L': 'LSE',      # London
-                    'MC': 'SMART',   # Madrid -> SMART routing
-                    'PA': 'SMART',   # Paris -> SMART routing
-                    'MI': 'SMART',   # Milan -> SMART routing
-                    'DE': 'SMART',   # Germany -> SMART routing
-                    'AS': 'SMART',   # Amsterdam -> SMART routing
-                    'SW': 'SMART',   # Swiss -> SMART routing
-                    'HK': 'SEHK',    # Hong Kong
-                    'T': 'TSEJ',     # Tokyo
-                    'SI': 'SGX',     # Singapore
-                    'NS': 'NSE',     # India NSE
-                    'AX': 'ASX',     # Australia
-                    'KS': 'KSE',     # Korea
+                    "L": "LSE",  # London
+                    "MC": "SMART",  # Madrid -> SMART routing
+                    "PA": "SMART",  # Paris -> SMART routing
+                    "MI": "SMART",  # Milan -> SMART routing
+                    "DE": "SMART",  # Germany -> SMART routing
+                    "AS": "SMART",  # Amsterdam -> SMART routing
+                    "SW": "SMART",  # Swiss -> SMART routing
+                    "HK": "SEHK",  # Hong Kong
+                    "T": "TSEJ",  # Tokyo
+                    "SI": "SGX",  # Singapore
+                    "NS": "NSE",  # India NSE
+                    "AX": "ASX",  # Australia
+                    "KS": "KSE",  # Korea
                 }
-                exchange = exchange_map.get(suffix, 'SMART')
+                exchange = exchange_map.get(suffix, "SMART")
 
                 # Currency mapping
                 currency_map = {
-                    'L': 'GBP', 'MC': 'EUR', 'PA': 'EUR', 'MI': 'EUR',
-                    'DE': 'EUR', 'AS': 'EUR', 'SW': 'CHF',
-                    'HK': 'HKD', 'T': 'JPY', 'SI': 'SGD', 'NS': 'INR',
-                    'AX': 'AUD', 'KS': 'KRW'
+                    "L": "GBP",
+                    "MC": "EUR",
+                    "PA": "EUR",
+                    "MI": "EUR",
+                    "DE": "EUR",
+                    "AS": "EUR",
+                    "SW": "CHF",
+                    "HK": "HKD",
+                    "T": "JPY",
+                    "SI": "SGD",
+                    "NS": "INR",
+                    "AX": "AUD",
+                    "KS": "KRW",
                 }
-                currency = currency_map.get(suffix, 'USD')
+                currency = currency_map.get(suffix, "USD")
             else:
                 # US stock
-                sec_type = 'STK'
-                exchange = 'SMART'
-                currency = 'USD'
+                sec_type = "STK"
+                exchange = "SMART"
+                currency = "USD"
                 base_symbol = symbol
 
             bars = self._ibkr_connector.get_historical_data(
@@ -758,7 +813,7 @@ class HybridFetcher:
                 bar_size=ib_interval,
                 security_type=sec_type,
                 exchange=exchange,
-                currency=currency
+                currency=currency,
             )
 
             if not bars:
@@ -767,10 +822,10 @@ class HybridFetcher:
 
             # Convert to DataFrame
             df = pd.DataFrame(bars)
-            df = df.rename(columns={'time': 'datetime'})
-            if 'datetime' in df.columns:
-                df.set_index('datetime', inplace=True)
-            df = df[['open', 'high', 'low', 'close', 'volume']]
+            df = df.rename(columns={"time": "datetime"})
+            if "datetime" in df.columns:
+                df.set_index("datetime", inplace=True)
+            df = df[["open", "high", "low", "close", "volume"]]
 
             # Clean bad ticks before returning
             df = self._clean_bad_ticks(df, symbol)
@@ -778,7 +833,13 @@ class HybridFetcher:
             logger.debug(f"IBKR: {len(df)} bars for {symbol} ({interval})")
             return df
 
-        except (ConnectionError, TimeoutError, OSError, ConnectionResetError, BrokenPipeError) as e:
+        except (
+            ConnectionError,
+            TimeoutError,
+            OSError,
+            ConnectionResetError,
+            BrokenPipeError,
+        ) as e:
             # FIX (2026-01-23): Only mark disconnected on actual connection errors
             logger.error(f"IBKR connection error for {symbol}: {e}")
             self._ibkr_connected = False  # Mark as disconnected
@@ -811,8 +872,8 @@ class HybridFetcher:
             return df
 
         # FIX (2026-01-23): Check for zero volume bars (data quality issue)
-        if 'volume' in df.columns:
-            zero_volume = df['volume'] == 0
+        if "volume" in df.columns:
+            zero_volume = df["volume"] == 0
             num_zero_vol = zero_volume.sum()
             if num_zero_vol > 0:
                 logger.debug(
@@ -821,10 +882,12 @@ class HybridFetcher:
                 # Only remove if it's a small fraction (after-hours data, gaps)
                 if num_zero_vol / len(df) < 0.30:
                     df = df[~zero_volume].copy()
-                    logger.debug(f"Removed {num_zero_vol} zero-volume bars from {symbol}")
+                    logger.debug(
+                        f"Removed {num_zero_vol} zero-volume bars from {symbol}"
+                    )
 
         # Calculate rolling median (robust to outliers)
-        close = df['close']
+        close = df["close"]
         rolling_median = close.rolling(window=20, center=False).median()
 
         # Detect outliers: price deviates >10% from median
@@ -866,9 +929,9 @@ class HybridFetcher:
 
     def get_current_price(self, symbol: str) -> Optional[float]:
         """Get current price for a symbol."""
-        df = self.fetch(symbol, interval='1m', period='1d')
+        df = self.fetch(symbol, interval="1m", period="1d")
         if df is not None and len(df) > 0:
-            return float(df['close'].iloc[-1])
+            return float(df["close"].iloc[-1])
         return None
 
     def __del__(self):
@@ -949,7 +1012,7 @@ def print_cost_comparison():
     print("=" * 70)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
 
     print_cost_comparison()
@@ -961,7 +1024,7 @@ if __name__ == '__main__':
     print(f"Fetcher: {fetcher}")
 
     # Show available sources
-    for name, info in fetcher.get_source_info().items():
+    for _name, info in fetcher.get_source_info().items():
         status = "✅" if info.available else "❌"
         print(f"{status} {info.name}: {info.delay} ({info.cost})")
 
@@ -969,7 +1032,7 @@ if __name__ == '__main__':
     print("Fetching sample data (Yahoo)...")
 
     # Test Yahoo
-    df = fetcher.fetch('AAPL', interval='5m', period='1d', source='yahoo')
+    df = fetcher.fetch("AAPL", interval="5m", period="1d", source="yahoo")
     if df is not None:
         print(f"\nYahoo AAPL 5m: {len(df)} bars")
         print(df.tail(3))

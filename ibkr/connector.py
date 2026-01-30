@@ -49,19 +49,39 @@ try:
         StopOrder,
         util,  # noqa: F401 - Used for IBKR utilities
     )
+
     IB_ASYNC_AVAILABLE = True
 except ImportError:
     IB_ASYNC_AVAILABLE = False
     # Create dummy classes for type hints
-    class IB: pass
-    class Contract: pass
-    class Stock: pass
-    class Future: pass
-    class Crypto: pass
-    class Order: pass
-    class MarketOrder: pass
-    class LimitOrder: pass
-    class StopOrder: pass
+
+    class IB:
+        pass
+
+    class Contract:
+        pass
+
+    class Stock:
+        pass
+
+    class Future:
+        pass
+
+    class Crypto:
+        pass
+
+    class Order:
+        pass
+
+    class MarketOrder:
+        pass
+
+    class LimitOrder:
+        pass
+
+    class StopOrder:
+        pass
+
     print("WARNING: ib-async not installed. Install with: pip install ib-async")
 
 
@@ -71,6 +91,7 @@ logger = logging.getLogger(__name__)
 
 class ConnectionStatus(Enum):
     """Estados de conexión"""
+
     DISCONNECTED = "disconnected"
     CONNECTING = "connecting"
     CONNECTED = "connected"
@@ -81,6 +102,7 @@ class ConnectionStatus(Enum):
 @dataclass
 class AccountInfo:
     """Información de cuenta IB"""
+
     account_id: str
     net_liquidation: float
     total_cash: float
@@ -92,14 +114,14 @@ class AccountInfo:
 
     def to_dict(self) -> Dict:
         return {
-            'account_id': self.account_id,
-            'net_liquidation': self.net_liquidation,
-            'total_cash': self.total_cash,
-            'buying_power': self.buying_power,
-            'gross_position_value': self.gross_position_value,
-            'maintenance_margin': self.maintenance_margin,
-            'available_funds': self.available_funds,
-            'excess_liquidity': self.excess_liquidity
+            "account_id": self.account_id,
+            "net_liquidation": self.net_liquidation,
+            "total_cash": self.total_cash,
+            "buying_power": self.buying_power,
+            "gross_position_value": self.gross_position_value,
+            "maintenance_margin": self.maintenance_margin,
+            "available_funds": self.available_funds,
+            "excess_liquidity": self.excess_liquidity,
         }
 
 
@@ -110,15 +132,17 @@ class IBKRConnector:
     Gestiona toda la comunicación con TWS/IB Gateway
     """
 
-    def __init__(self,
-                 host: str = '127.0.0.1',
-                 port: int = 4002,  # FIX: Changed default from 7497 (TWS) to 4002 (Gateway paper) to match config.yaml
-                 client_id: int = 1,
-                 timeout: int = 30,
-                 auto_reconnect: bool = True,
-                 max_reconnect_attempts: int = 5,
-                 readonly: bool = False,
-                 account_id: Optional[str] = None):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 4002,  # FIX: Changed default from 7497 (TWS) to 4002 (Gateway paper) to match config.yaml
+        client_id: int = 1,
+        timeout: int = 30,
+        auto_reconnect: bool = True,
+        max_reconnect_attempts: int = 5,
+        readonly: bool = False,
+        account_id: Optional[str] = None,
+    ):
         """
         Inicializa el conector IBKR
 
@@ -133,7 +157,9 @@ class IBKRConnector:
             account_id: ID de cuenta (opcional, se detecta automáticamente si no se especifica)
         """
         if not IB_ASYNC_AVAILABLE:
-            raise ImportError("ib-async is required. Install with: pip install ib-async")
+            raise ImportError(
+                "ib-async is required. Install with: pip install ib-async"
+            )
 
         self.host = host
         self.port = port
@@ -184,17 +210,23 @@ class IBKRConnector:
         """
         from ibkr.exceptions import IBKRConnectionError
 
-        max_attempts = max_retries if max_retries is not None else self.max_reconnect_attempts
+        max_attempts = (
+            max_retries if max_retries is not None else self.max_reconnect_attempts
+        )
 
         for attempt in range(max_attempts):
             try:
                 if attempt > 0:
                     # Exponential backoff: 1s, 2s, 4s, 8s, 16s (max 16s)
-                    wait_time = min(2 ** attempt, 16)
-                    logger.info(f"Retry attempt {attempt + 1}/{max_attempts} in {wait_time}s...")
+                    wait_time = min(2**attempt, 16)
+                    logger.info(
+                        f"Retry attempt {attempt + 1}/{max_attempts} in {wait_time}s..."
+                    )
                     time.sleep(wait_time)
 
-                logger.info(f"Connecting to IB at {self.host}:{self.port} (attempt {attempt + 1}/{max_attempts})...")
+                logger.info(
+                    f"Connecting to IB at {self.host}:{self.port} (attempt {attempt + 1}/{max_attempts})..."
+                )
                 self.status = ConnectionStatus.CONNECTING
 
                 # Create IB instance if needed
@@ -212,7 +244,7 @@ class IBKRConnector:
                     port=self.port,
                     clientId=self.client_id,
                     timeout=self.timeout,
-                    readonly=self.readonly
+                    readonly=self.readonly,
                 )
 
                 # Verify connection
@@ -224,7 +256,9 @@ class IBKRConnector:
                     accounts = self.ib.managedAccounts()
                     if accounts:
                         self.account_id = accounts[0]
-                        logger.info(f"[OK] Connected to account: {self.account_id} (attempt {attempt + 1})")
+                        logger.info(
+                            f"[OK] Connected to account: {self.account_id} (attempt {attempt + 1})"
+                        )
                     else:
                         logger.warning("[WARN] No managed accounts found")
 
@@ -249,8 +283,8 @@ class IBKRConnector:
                         f"Failed to connect after {max_attempts} attempts",
                         host=self.host,
                         port=self.port,
-                        last_error=str(e)
-                    )
+                        last_error=str(e),
+                    ) from e
 
         return False
 
@@ -287,7 +321,9 @@ class IBKRConnector:
             current_time = self.ib.reqCurrentTime()
 
             if current_time:
-                logger.debug(f"[OK] Heartbeat check passed (server time: {current_time})")
+                logger.debug(
+                    f"[OK] Heartbeat check passed (server time: {current_time})"
+                )
                 return True
             else:
                 logger.warning("[WARN] Heartbeat failed - no response")
@@ -348,13 +384,17 @@ class IBKRConnector:
             return False
 
         if self.reconnect_attempts >= self.max_reconnect_attempts:
-            logger.error(f"Max reconnection attempts ({self.max_reconnect_attempts}) reached")
+            logger.error(
+                f"Max reconnection attempts ({self.max_reconnect_attempts}) reached"
+            )
             return False
 
         try:
             self._reconnecting = True
             self.reconnect_attempts += 1
-            logger.info(f"Reconnecting... (attempt {self.reconnect_attempts}/{self.max_reconnect_attempts})")
+            logger.info(
+                f"Reconnecting... (attempt {self.reconnect_attempts}/{self.max_reconnect_attempts})"
+            )
             self.status = ConnectionStatus.RECONNECTING
 
             # Desconectar primero si está conectado (with flag set, won't trigger callback loop)
@@ -363,6 +403,7 @@ class IBKRConnector:
 
             # Pequeña pausa antes de reconectar
             import time
+
             time.sleep(2)
 
             # Intentar conectar
@@ -397,13 +438,13 @@ class IBKRConnector:
             # Crear AccountInfo
             account_info = AccountInfo(
                 account_id=self.account_id,
-                net_liquidation=values.get('NetLiquidation', 0.0),
-                total_cash=values.get('TotalCashValue', 0.0),
-                buying_power=values.get('BuyingPower', 0.0),
-                gross_position_value=values.get('GrossPositionValue', 0.0),
-                maintenance_margin=values.get('MaintMarginReq', 0.0),
-                available_funds=values.get('AvailableFunds', 0.0),
-                excess_liquidity=values.get('ExcessLiquidity', 0.0)
+                net_liquidation=values.get("NetLiquidation", 0.0),
+                total_cash=values.get("TotalCashValue", 0.0),
+                buying_power=values.get("BuyingPower", 0.0),
+                gross_position_value=values.get("GrossPositionValue", 0.0),
+                maintenance_margin=values.get("MaintMarginReq", 0.0),
+                available_funds=values.get("AvailableFunds", 0.0),
+                excess_liquidity=values.get("ExcessLiquidity", 0.0),
             )
 
             return account_info
@@ -428,16 +469,26 @@ class IBKRConnector:
 
             result = []
             for pos in positions:
-                result.append({
-                    'contract': pos.contract,
-                    'symbol': pos.contract.symbol,
-                    'position': pos.position,
-                    'avg_cost': pos.avgCost,
-                    'market_price': pos.marketPrice if hasattr(pos, 'marketPrice') else None,
-                    'market_value': pos.marketValue if hasattr(pos, 'marketValue') else None,
-                    'unrealized_pnl': pos.unrealizedPNL if hasattr(pos, 'unrealizedPNL') else None,
-                    'realized_pnl': pos.realizedPNL if hasattr(pos, 'realizedPNL') else None
-                })
+                result.append(
+                    {
+                        "contract": pos.contract,
+                        "symbol": pos.contract.symbol,
+                        "position": pos.position,
+                        "avg_cost": pos.avgCost,
+                        "market_price": pos.marketPrice
+                        if hasattr(pos, "marketPrice")
+                        else None,
+                        "market_value": pos.marketValue
+                        if hasattr(pos, "marketValue")
+                        else None,
+                        "unrealized_pnl": pos.unrealizedPNL
+                        if hasattr(pos, "unrealizedPNL")
+                        else None,
+                        "realized_pnl": pos.realizedPNL
+                        if hasattr(pos, "realizedPNL")
+                        else None,
+                    }
+                )
 
             return result
 
@@ -445,8 +496,13 @@ class IBKRConnector:
             logger.error(f"Error getting positions: {e}")
             return []
 
-    def create_contract(self, symbol: str, security_type: str = 'STK',
-                       exchange: str = 'SMART', currency: str = 'USD') -> Contract:
+    def create_contract(
+        self,
+        symbol: str,
+        security_type: str = "STK",
+        exchange: str = "SMART",
+        currency: str = "USD",
+    ) -> Contract:
         """
         Crea un contrato para operar
 
@@ -459,13 +515,14 @@ class IBKRConnector:
         Returns:
             Contract object
         """
-        if security_type == 'STK':
+        if security_type == "STK":
             contract = Stock(symbol, exchange, currency)
-        elif security_type == 'FUT':
+        elif security_type == "FUT":
             contract = Future(symbol, exchange=exchange, currency=currency)
-        elif security_type == 'CRYPTO':
+        elif security_type == "CRYPTO":
             # Crypto contracts require specific exchange (PAXOS or ZEROHASH)
             from ib_async import Crypto
+
             contract = Crypto(symbol, exchange, currency)
         else:
             # Contrato genérico
@@ -481,8 +538,13 @@ class IBKRConnector:
 
         return contract
 
-    def get_market_data(self, symbol: str, security_type: str = 'STK',
-                       exchange: str = 'SMART', currency: str = 'USD') -> Optional[Dict]:
+    def get_market_data(
+        self,
+        symbol: str,
+        security_type: str = "STK",
+        exchange: str = "SMART",
+        currency: str = "USD",
+    ) -> Optional[Dict]:
         """
         Obtiene datos de mercado en tiempo real
 
@@ -505,15 +567,15 @@ class IBKRConnector:
 
             # Extraer datos
             market_data = {
-                'symbol': symbol,
-                'bid': ticker.bid if ticker.bid else None,
-                'ask': ticker.ask if ticker.ask else None,
-                'last': ticker.last if ticker.last else None,
-                'close': ticker.close if ticker.close else None,
-                'volume': ticker.volume if ticker.volume else None,
-                'high': ticker.high if ticker.high else None,
-                'low': ticker.low if ticker.low else None,
-                'timestamp': datetime.now()
+                "symbol": symbol,
+                "bid": ticker.bid if ticker.bid else None,
+                "ask": ticker.ask if ticker.ask else None,
+                "last": ticker.last if ticker.last else None,
+                "close": ticker.close if ticker.close else None,
+                "volume": ticker.volume if ticker.volume else None,
+                "high": ticker.high if ticker.high else None,
+                "low": ticker.low if ticker.low else None,
+                "timestamp": datetime.now(),
             }
 
             return market_data
@@ -522,11 +584,17 @@ class IBKRConnector:
             logger.error(f"Error getting market data: {e}")
             return None
 
-    def get_historical_data(self, symbol: str, duration: str = "1 D",
-                           bar_size: str = "1 min", security_type: str = 'STK',
-                           exchange: str = 'SMART', currency: str = 'USD',
-                           use_rth: bool = True,
-                           what_to_show: Optional[str] = None) -> Optional[List[Dict]]:
+    def get_historical_data(
+        self,
+        symbol: str,
+        duration: str = "1 D",
+        bar_size: str = "1 min",
+        security_type: str = "STK",
+        exchange: str = "SMART",
+        currency: str = "USD",
+        use_rth: bool = True,
+        what_to_show: Optional[str] = None,
+    ) -> Optional[List[Dict]]:
         """
         Obtiene datos históricos
 
@@ -556,35 +624,34 @@ class IBKRConnector:
             # Auto-detect whatToShow based on security type
             # IB crypto requires AGGTRADES instead of TRADES (Error 10299)
             if what_to_show is None:
-                if security_type == 'CRYPTO':
-                    what_to_show = 'AGGTRADES'
-                else:
-                    what_to_show = 'TRADES'
+                what_to_show = "AGGTRADES" if security_type == "CRYPTO" else "TRADES"
 
             # Solicitar datos históricos
             bars = self.ib.reqHistoricalData(
                 contract,
-                endDateTime='',
+                endDateTime="",
                 durationStr=duration,
                 barSizeSetting=bar_size,
                 whatToShow=what_to_show,
                 useRTH=use_rth,  # Regular Trading Hours (False for crypto/extended hours)
-                formatDate=1
+                formatDate=1,
             )
 
             # Convertir a lista de dicts
             result = []
             for bar in bars:
-                result.append({
-                    'time': bar.date,
-                    'open': bar.open,
-                    'high': bar.high,
-                    'low': bar.low,
-                    'close': bar.close,
-                    'volume': bar.volume,
-                    'average': bar.average if hasattr(bar, 'average') else None,
-                    'barCount': bar.barCount if hasattr(bar, 'barCount') else None
-                })
+                result.append(
+                    {
+                        "time": bar.date,
+                        "open": bar.open,
+                        "high": bar.high,
+                        "low": bar.low,
+                        "close": bar.close,
+                        "volume": bar.volume,
+                        "average": bar.average if hasattr(bar, "average") else None,
+                        "barCount": bar.barCount if hasattr(bar, "barCount") else None,
+                    }
+                )
 
             logger.info(f"Retrieved {len(result)} historical bars for {symbol}")
             return result
@@ -601,14 +668,14 @@ class IBKRConnector:
             Dict con información de salud de la conexión
         """
         health = {
-            'connected': self.is_connected(),
-            'status': self.status.value,
-            'account_id': self.account_id,
-            'account_type': self.account_type,
-            'host': self.host,
-            'port': self.port,
-            'client_id': self.client_id,
-            'reconnect_attempts': self.reconnect_attempts
+            "connected": self.is_connected(),
+            "status": self.status.value,
+            "account_id": self.account_id,
+            "account_type": self.account_type,
+            "host": self.host,
+            "port": self.port,
+            "client_id": self.client_id,
+            "reconnect_attempts": self.reconnect_attempts,
         }
 
         if self.is_connected():
@@ -616,8 +683,8 @@ class IBKRConnector:
             try:
                 account_info = self.get_account_summary()
                 if account_info:
-                    health['net_liquidation'] = account_info.net_liquidation
-                    health['buying_power'] = account_info.buying_power
+                    health["net_liquidation"] = account_info.net_liquidation
+                    health["buying_power"] = account_info.buying_power
             except (AttributeError, KeyError):
                 pass
 
@@ -685,13 +752,12 @@ class IBKRConnector:
 if __name__ == "__main__":
     # Configurar logging
     logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s | %(levelname)-8s | %(message)s'
+        level=logging.INFO, format="%(asctime)s | %(levelname)-8s | %(message)s"
     )
 
-    print("="*70)
+    print("=" * 70)
     print("IBKR CONNECTOR - Test")
-    print("="*70)
+    print("=" * 70)
 
     if not IB_ASYNC_AVAILABLE:
         print("\n❌ ib-async not installed")
@@ -701,10 +767,10 @@ if __name__ == "__main__":
 
     # Crear connector para paper trading
     connector = IBKRConnector(
-        host='127.0.0.1',
+        host="127.0.0.1",
         port=7497,  # Paper trading TWS
         client_id=1,
-        auto_reconnect=True
+        auto_reconnect=True,
     )
 
     print(f"\n{connector}")
@@ -749,4 +815,4 @@ if __name__ == "__main__":
         print("3. Add 127.0.0.1 to Trusted IPs")
         print("4. Check port number (7497 for paper, 7496 for live)")
 
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)

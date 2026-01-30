@@ -22,6 +22,7 @@ import pandas as pd
 
 class AttributionMethod(Enum):
     """Attribution analysis methods."""
+
     BRINSON = "brinson"
     FACTOR = "factor"
     HOLDING_PERIOD = "holding_period"
@@ -32,6 +33,7 @@ class AttributionMethod(Enum):
 @dataclass
 class FactorContribution:
     """Contribution from a single factor."""
+
     name: str
     exposure: float  # Factor exposure/loading
     factor_return: float  # Factor return
@@ -49,13 +51,14 @@ class FactorContribution:
             "factor_return": round(self.factor_return, 4),
             "contribution": round(self.contribution, 4),
             "t_stat": round(self.t_stat, 2),
-            "is_significant": self.is_significant
+            "is_significant": self.is_significant,
         }
 
 
 @dataclass
 class AttributionResult:
     """Complete attribution analysis result."""
+
     total_return: float
     benchmark_return: float
     active_return: float
@@ -80,7 +83,11 @@ class AttributionResult:
         """R-squared (variance explained)."""
         if self.total_return == 0:
             return 0.0
-        return (self.explained_return / self.total_return) ** 2 if self.total_return != 0 else 0
+        return (
+            (self.explained_return / self.total_return) ** 2
+            if self.total_return != 0
+            else 0
+        )
 
     @property
     def information_ratio(self) -> float:
@@ -97,19 +104,24 @@ class AttributionResult:
             "selection_effect": round(self.selection_effect, 4),
             "interaction_effect": round(self.interaction_effect, 4),
             "factor_contributions": [f.to_dict() for f in self.factor_contributions],
-            "sector_contributions": {k: round(v, 4) for k, v in self.sector_contributions.items()},
+            "sector_contributions": {
+                k: round(v, 4) for k, v in self.sector_contributions.items()
+            },
             "residual": round(self.residual, 4),
             "r_squared": round(self.r_squared, 4),
             "method": self.method.value,
-            "period_start": self.period_start.isoformat() if self.period_start else None,
+            "period_start": self.period_start.isoformat()
+            if self.period_start
+            else None,
             "period_end": self.period_end.isoformat() if self.period_end else None,
-            "timestamp": self.timestamp.isoformat()
+            "timestamp": self.timestamp.isoformat(),
         }
 
 
 @dataclass
 class TimeSeriesAttribution:
     """Time series of attribution results."""
+
     periods: List[AttributionResult]
     cumulative_return: float = 0.0
     cumulative_benchmark: float = 0.0
@@ -148,7 +160,7 @@ class TimeSeriesAttribution:
             "avg_allocation_effect": round(self.avg_allocation_effect, 4),
             "avg_selection_effect": round(self.avg_selection_effect, 4),
             "hit_rate": round(self.hit_rate, 4),
-            "periods": [p.to_dict() for p in self.periods]
+            "periods": [p.to_dict() for p in self.periods],
         }
 
 
@@ -196,7 +208,7 @@ class PerformanceAttribution:
         benchmark_weights: Dict[str, float],
         benchmark_returns: Dict[str, float],
         period_start: Optional[datetime] = None,
-        period_end: Optional[datetime] = None
+        period_end: Optional[datetime] = None,
     ) -> AttributionResult:
         """
         Brinson-Hood-Beebower attribution.
@@ -278,7 +290,7 @@ class PerformanceAttribution:
             residual=residual,
             method=AttributionMethod.BRINSON,
             period_start=period_start,
-            period_end=period_end
+            period_end=period_end,
         )
 
     def brinson_fachler(
@@ -286,7 +298,7 @@ class PerformanceAttribution:
         portfolio_weights: Dict[str, float],
         portfolio_returns: Dict[str, float],
         benchmark_weights: Dict[str, float],
-        benchmark_returns: Dict[str, float]
+        benchmark_returns: Dict[str, float],
     ) -> AttributionResult:
         """
         Brinson-Fachler attribution (modified allocation effect).
@@ -341,7 +353,7 @@ class PerformanceAttribution:
             interaction_effect=0.0,  # No interaction in Brinson-Fachler
             sector_contributions=sector_contributions,
             residual=residual,
-            method=AttributionMethod.BRINSON
+            method=AttributionMethod.BRINSON,
         )
 
     # ==================== Factor Attribution ====================
@@ -351,7 +363,7 @@ class PerformanceAttribution:
         portfolio_returns: pd.Series,
         factor_exposures: Dict[str, float],
         factor_returns: Dict[str, pd.Series],
-        benchmark_return: Optional[float] = None
+        benchmark_return: Optional[float] = None,
     ) -> AttributionResult:
         """
         Factor-based performance attribution.
@@ -368,8 +380,10 @@ class PerformanceAttribution:
         """
         if len(portfolio_returns) == 0:
             return AttributionResult(
-                total_return=0, benchmark_return=0, active_return=0,
-                method=AttributionMethod.FACTOR
+                total_return=0,
+                benchmark_return=0,
+                active_return=0,
+                method=AttributionMethod.FACTOR,
             )
 
         total_return = (1 + portfolio_returns).prod() - 1
@@ -389,18 +403,25 @@ class PerformanceAttribution:
                 # Calculate t-stat (simplified)
                 if len(factor_ret_series) > 1:
                     corr = portfolio_returns.corr(factor_ret_series)
-                    t_stat = corr * np.sqrt(len(factor_ret_series) - 2) / \
-                             np.sqrt(1 - corr**2) if abs(corr) < 1 else 0
+                    t_stat = (
+                        corr
+                        * np.sqrt(len(factor_ret_series) - 2)
+                        / np.sqrt(1 - corr**2)
+                        if abs(corr) < 1
+                        else 0
+                    )
                 else:
                     t_stat = 0
 
-                contributions.append(FactorContribution(
-                    name=factor,
-                    exposure=exposure,
-                    factor_return=factor_ret,
-                    contribution=contribution,
-                    t_stat=t_stat if np.isfinite(t_stat) else 0
-                ))
+                contributions.append(
+                    FactorContribution(
+                        name=factor,
+                        exposure=exposure,
+                        factor_return=factor_ret,
+                        contribution=contribution,
+                        t_stat=t_stat if np.isfinite(t_stat) else 0,
+                    )
+                )
 
         residual = total_return - total_factor_contribution
 
@@ -410,13 +431,11 @@ class PerformanceAttribution:
             active_return=total_return - benchmark_return,
             factor_contributions=contributions,
             residual=residual,
-            method=AttributionMethod.FACTOR
+            method=AttributionMethod.FACTOR,
         )
 
     def regression_attribution(
-        self,
-        portfolio_returns: pd.Series,
-        factor_returns: pd.DataFrame
+        self, portfolio_returns: pd.Series, factor_returns: pd.DataFrame
     ) -> AttributionResult:
         """
         Regression-based factor attribution.
@@ -432,14 +451,16 @@ class PerformanceAttribution:
         """
         if len(portfolio_returns) < 10 or len(factor_returns.columns) == 0:
             return AttributionResult(
-                total_return=0, benchmark_return=0, active_return=0,
-                method=AttributionMethod.FACTOR
+                total_return=0,
+                benchmark_return=0,
+                active_return=0,
+                method=AttributionMethod.FACTOR,
             )
 
         # Simple OLS regression
         # Add constant for alpha
         X = factor_returns.copy()
-        X['const'] = 1.0
+        X["const"] = 1.0
 
         # Align indices
         common_idx = portfolio_returns.index.intersection(X.index)
@@ -448,8 +469,10 @@ class PerformanceAttribution:
 
         if len(y) < len(X[0]) + 1:
             return AttributionResult(
-                total_return=0, benchmark_return=0, active_return=0,
-                method=AttributionMethod.FACTOR
+                total_return=0,
+                benchmark_return=0,
+                active_return=0,
+                method=AttributionMethod.FACTOR,
             )
 
         # OLS: beta = (X'X)^-1 X'y
@@ -463,8 +486,8 @@ class PerformanceAttribution:
             y_pred = np.dot(X, betas)
             residuals = y - y_pred
             ssr = np.sum(residuals**2)
-            sst = np.sum((y - np.mean(y))**2)
-            r_squared = 1 - ssr/sst if sst > 0 else 0
+            sst = np.sum((y - np.mean(y)) ** 2)
+            1 - ssr / sst if sst > 0 else 0
 
             # Standard errors
             mse = ssr / (len(y) - len(betas))
@@ -476,15 +499,15 @@ class PerformanceAttribution:
                 total_return=float((1 + portfolio_returns).prod() - 1),
                 benchmark_return=0,
                 active_return=0,
-                method=AttributionMethod.FACTOR
+                method=AttributionMethod.FACTOR,
             )
 
         # Build contributions
         contributions = []
-        factor_names = list(factor_returns.columns) + ['alpha']
+        factor_names = list(factor_returns.columns) + ["alpha"]
 
         for i, factor in enumerate(factor_names):
-            if factor == 'alpha' or factor == 'const':
+            if factor == "alpha" or factor == "const":
                 exposure = betas[i]
                 factor_ret = 1.0  # Alpha is its own return
                 contribution = exposure
@@ -493,13 +516,15 @@ class PerformanceAttribution:
                 factor_ret = float((1 + factor_returns[factor]).prod() - 1)
                 contribution = exposure * factor_ret
 
-            contributions.append(FactorContribution(
-                name=factor,
-                exposure=exposure,
-                factor_return=factor_ret if factor != 'alpha' else exposure,
-                contribution=contribution,
-                t_stat=float(t_stats[i]) if np.isfinite(t_stats[i]) else 0
-            ))
+            contributions.append(
+                FactorContribution(
+                    name=factor,
+                    exposure=exposure,
+                    factor_return=factor_ret if factor != "alpha" else exposure,
+                    contribution=contribution,
+                    t_stat=float(t_stats[i]) if np.isfinite(t_stats[i]) else 0,
+                )
+            )
 
         total_return = float((1 + portfolio_returns).prod() - 1)
         total_contribution = sum(c.contribution for c in contributions[:-1])
@@ -510,15 +535,13 @@ class PerformanceAttribution:
             active_return=total_return,
             factor_contributions=contributions,
             residual=total_return - total_contribution - contributions[-1].contribution,
-            method=AttributionMethod.FACTOR
+            method=AttributionMethod.FACTOR,
         )
 
     # ==================== Holding Period Attribution ====================
 
     def holding_period_attribution(
-        self,
-        trades: List[Dict],
-        prices: Dict[str, pd.Series]
+        self, trades: List[Dict], prices: Dict[str, pd.Series]
     ) -> AttributionResult:
         """
         Attribution by holding period.
@@ -536,11 +559,11 @@ class PerformanceAttribution:
         sector_contributions = {}
 
         for trade in trades:
-            symbol = trade.get('symbol', '')
-            entry_price = trade.get('entry_price', 0)
-            exit_price = trade.get('exit_price', entry_price)
-            quantity = trade.get('quantity', 0)
-            sector = trade.get('sector', 'Unknown')
+            trade.get("symbol", "")
+            entry_price = trade.get("entry_price", 0)
+            exit_price = trade.get("exit_price", entry_price)
+            quantity = trade.get("quantity", 0)
+            sector = trade.get("sector", "Unknown")
 
             pnl = (exit_price - entry_price) * quantity
             total_pnl += pnl
@@ -552,8 +575,7 @@ class PerformanceAttribution:
 
         # Normalize to return
         initial_capital = sum(
-            t.get('entry_price', 0) * t.get('quantity', 0)
-            for t in trades
+            t.get("entry_price", 0) * t.get("quantity", 0) for t in trades
         )
 
         if initial_capital > 0:
@@ -569,7 +591,7 @@ class PerformanceAttribution:
             benchmark_return=0,
             active_return=total_return,
             sector_contributions=sector_contributions,
-            method=AttributionMethod.HOLDING_PERIOD
+            method=AttributionMethod.HOLDING_PERIOD,
         )
 
     # ==================== Time Series Attribution ====================
@@ -580,7 +602,7 @@ class PerformanceAttribution:
         benchmark_returns: pd.Series,
         portfolio_weights: Optional[pd.DataFrame] = None,
         benchmark_weights: Optional[pd.DataFrame] = None,
-        frequency: str = 'D'
+        frequency: str = "D",
     ) -> TimeSeriesAttribution:
         """
         Period-by-period attribution analysis.
@@ -601,12 +623,12 @@ class PerformanceAttribution:
         bench_rets = benchmark_returns.loc[common_idx]
 
         # Resample if needed
-        if frequency == 'W':
-            port_rets = port_rets.resample('W').apply(lambda x: (1+x).prod() - 1)
-            bench_rets = bench_rets.resample('W').apply(lambda x: (1+x).prod() - 1)
-        elif frequency == 'M':
-            port_rets = port_rets.resample('ME').apply(lambda x: (1+x).prod() - 1)
-            bench_rets = bench_rets.resample('ME').apply(lambda x: (1+x).prod() - 1)
+        if frequency == "W":
+            port_rets = port_rets.resample("W").apply(lambda x: (1 + x).prod() - 1)
+            bench_rets = bench_rets.resample("W").apply(lambda x: (1 + x).prod() - 1)
+        elif frequency == "M":
+            port_rets = port_rets.resample("ME").apply(lambda x: (1 + x).prod() - 1)
+            bench_rets = bench_rets.resample("ME").apply(lambda x: (1 + x).prod() - 1)
 
         periods = []
         for date in port_rets.index:
@@ -620,7 +642,7 @@ class PerformanceAttribution:
                 active_return=float(active_ret),
                 period_start=date,
                 period_end=date,
-                method=AttributionMethod.TIME_SERIES
+                method=AttributionMethod.TIME_SERIES,
             )
             periods.append(period_result)
 
@@ -633,7 +655,7 @@ class PerformanceAttribution:
             periods=periods,
             cumulative_return=cumulative_return,
             cumulative_benchmark=cumulative_benchmark,
-            cumulative_active=cumulative_active
+            cumulative_active=cumulative_active,
         )
 
     # ==================== Risk-Adjusted Attribution ====================
@@ -642,7 +664,7 @@ class PerformanceAttribution:
         self,
         portfolio_returns: pd.Series,
         benchmark_returns: pd.Series,
-        factor_returns: Optional[pd.DataFrame] = None
+        factor_returns: Optional[pd.DataFrame] = None,
     ) -> Dict:
         """
         Risk-adjusted performance attribution.
@@ -665,14 +687,14 @@ class PerformanceAttribution:
                 "information_ratio": 0,
                 "alpha": 0,
                 "beta": 0,
-                "tracking_error": 0
+                "tracking_error": 0,
             }
 
         # Basic stats
         port_mean = portfolio_returns.mean() * 252
         port_std = portfolio_returns.std() * np.sqrt(252)
         bench_mean = benchmark_returns.mean() * 252
-        bench_std = benchmark_returns.std() * np.sqrt(252)
+        benchmark_returns.std() * np.sqrt(252)
 
         # Sharpe ratio
         sharpe = (port_mean - self.risk_free_rate) / port_std if port_std > 0 else 0
@@ -686,7 +708,11 @@ class PerformanceAttribution:
             covariance = portfolio_returns.cov(benchmark_returns)
             variance = benchmark_returns.var()
             beta = covariance / variance if variance > 0 else 1
-            alpha = port_mean - self.risk_free_rate - beta * (bench_mean - self.risk_free_rate)
+            alpha = (
+                port_mean
+                - self.risk_free_rate
+                - beta * (bench_mean - self.risk_free_rate)
+            )
         else:
             beta = 1
             alpha = 0
@@ -697,19 +723,26 @@ class PerformanceAttribution:
         # Tracking error and information ratio
         active_returns = portfolio_returns - benchmark_returns
         tracking_error = active_returns.std() * np.sqrt(252)
-        info_ratio = active_returns.mean() * 252 / tracking_error if tracking_error > 0 else 0
+        info_ratio = (
+            active_returns.mean() * 252 / tracking_error if tracking_error > 0 else 0
+        )
 
         # Up/down capture
         up_days = benchmark_returns > 0
         down_days = benchmark_returns < 0
 
         if up_days.sum() > 0:
-            up_capture = portfolio_returns[up_days].mean() / benchmark_returns[up_days].mean()
+            up_capture = (
+                portfolio_returns[up_days].mean() / benchmark_returns[up_days].mean()
+            )
         else:
             up_capture = 1
 
         if down_days.sum() > 0:
-            down_capture = portfolio_returns[down_days].mean() / benchmark_returns[down_days].mean()
+            down_capture = (
+                portfolio_returns[down_days].mean()
+                / benchmark_returns[down_days].mean()
+            )
         else:
             down_capture = 1
 
@@ -723,7 +756,9 @@ class PerformanceAttribution:
             "tracking_error": round(tracking_error, 4),
             "up_capture": round(up_capture, 4),
             "down_capture": round(down_capture, 4),
-            "capture_ratio": round(up_capture / down_capture if down_capture != 0 else 0, 4)
+            "capture_ratio": round(
+                up_capture / down_capture if down_capture != 0 else 0, 4
+            ),
         }
 
     # ==================== Sector Attribution ====================
@@ -732,7 +767,7 @@ class PerformanceAttribution:
         self,
         portfolio_holdings: pd.DataFrame,
         sector_returns: Dict[str, float],
-        benchmark_sector_weights: Dict[str, float]
+        benchmark_sector_weights: Dict[str, float],
     ) -> AttributionResult:
         """
         Sector-based attribution.
@@ -747,32 +782,40 @@ class PerformanceAttribution:
         """
         if portfolio_holdings.empty:
             return AttributionResult(
-                total_return=0, benchmark_return=0, active_return=0,
-                method=AttributionMethod.SECTOR
+                total_return=0,
+                benchmark_return=0,
+                active_return=0,
+                method=AttributionMethod.SECTOR,
             )
 
         # Aggregate to sector level
-        sector_data = portfolio_holdings.groupby('sector').agg({
-            'weight': 'sum',
-            'return': lambda x: np.average(x, weights=portfolio_holdings.loc[x.index, 'weight'])
-        }).to_dict('index')
+        sector_data = (
+            portfolio_holdings.groupby("sector")
+            .agg(
+                {
+                    "weight": "sum",
+                    "return": lambda x: np.average(
+                        x, weights=portfolio_holdings.loc[x.index, "weight"]
+                    ),
+                }
+            )
+            .to_dict("index")
+        )
 
-        portfolio_weights = {s: d['weight'] for s, d in sector_data.items()}
-        portfolio_returns = {s: d['return'] for s, d in sector_data.items()}
+        portfolio_weights = {s: d["weight"] for s, d in sector_data.items()}
+        portfolio_returns = {s: d["return"] for s, d in sector_data.items()}
 
         return self.brinson_attribution(
             portfolio_weights,
             portfolio_returns,
             benchmark_sector_weights,
-            sector_returns
+            sector_returns,
         )
 
     # ==================== Analysis Helpers ====================
 
     def decompose_returns(
-        self,
-        total_return: float,
-        contributions: List[Tuple[str, float]]
+        self, total_return: float, contributions: List[Tuple[str, float]]
     ) -> Dict:
         """
         Decompose total return into labeled contributions.
@@ -792,7 +835,9 @@ class PerformanceAttribution:
             "contributions": {label: round(val, 4) for label, val in contributions},
             "total_explained": round(total_explained, 4),
             "residual": round(residual, 4),
-            "pct_explained": round(total_explained / total_return * 100 if total_return else 0, 2)
+            "pct_explained": round(
+                total_explained / total_return * 100 if total_return else 0, 2
+            ),
         }
 
     def compare_methods(
@@ -802,7 +847,7 @@ class PerformanceAttribution:
         portfolio_weights: Dict[str, float],
         benchmark_weights: Dict[str, float],
         sector_returns: Dict[str, float],
-        factor_returns: Optional[pd.DataFrame] = None
+        factor_returns: Optional[pd.DataFrame] = None,
     ) -> Dict[str, AttributionResult]:
         """
         Compare different attribution methods.
@@ -812,30 +857,27 @@ class PerformanceAttribution:
         results = {}
 
         # Brinson
-        results['brinson'] = self.brinson_attribution(
+        results["brinson"] = self.brinson_attribution(
             portfolio_weights,
             {s: sector_returns.get(s, 0) for s in portfolio_weights},
             benchmark_weights,
-            sector_returns
+            sector_returns,
         )
 
         # Time series
-        results['time_series'] = self.time_series_attribution(
+        results["time_series"] = self.time_series_attribution(
             portfolio_returns, benchmark_returns
         )
 
         # Factor (if provided)
         if factor_returns is not None:
-            results['factor'] = self.regression_attribution(
+            results["factor"] = self.regression_attribution(
                 portfolio_returns, factor_returns
             )
 
         return results
 
-    def attribution_summary(
-        self,
-        result: AttributionResult
-    ) -> str:
+    def attribution_summary(self, result: AttributionResult) -> str:
         """
         Generate human-readable attribution summary.
 
@@ -862,16 +904,22 @@ class PerformanceAttribution:
         if result.factor_contributions:
             lines.append("")
             lines.append("Factor Contributions:")
-            for fc in sorted(result.factor_contributions,
-                           key=lambda x: abs(x.contribution), reverse=True):
+            for fc in sorted(
+                result.factor_contributions,
+                key=lambda x: abs(x.contribution),
+                reverse=True,
+            ):
                 sig = "*" if fc.is_significant else ""
                 lines.append(f"  {fc.name:15} {fc.contribution*100:+.2f}%{sig}")
 
         if result.sector_contributions:
             lines.append("")
             lines.append("Sector Contributions:")
-            for sector, contrib in sorted(result.sector_contributions.items(),
-                                         key=lambda x: abs(x[1]), reverse=True)[:5]:
+            for sector, contrib in sorted(
+                result.sector_contributions.items(),
+                key=lambda x: abs(x[1]),
+                reverse=True,
+            )[:5]:
                 lines.append(f"  {sector:15} {contrib*100:+.2f}%")
 
         return "\n".join(lines)

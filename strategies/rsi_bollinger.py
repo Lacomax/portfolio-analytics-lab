@@ -59,15 +59,17 @@ class RSIBollingerStrategy:
     - Traders que prefieren calidad sobre cantidad de señales
     """
 
-    def __init__(self,
-                 rsi_period: int = 14,
-                 rsi_oversold: int = 30,
-                 rsi_overbought: int = 70,
-                 bb_period: int = 20,
-                 bb_std: float = 2.0,
-                 volume_threshold: float = 1.2,
-                 band_proximity: float = 0.005,  # 0.5%
-                 use_volume_filter: bool = True):
+    def __init__(
+        self,
+        rsi_period: int = 14,
+        rsi_oversold: int = 30,
+        rsi_overbought: int = 70,
+        bb_period: int = 20,
+        bb_std: float = 2.0,
+        volume_threshold: float = 1.2,
+        band_proximity: float = 0.005,  # 0.5%
+        use_volume_filter: bool = True,
+    ):
         """
         Inicializa estrategia RSI + Bollinger Bands
 
@@ -104,7 +106,9 @@ class RSIBollingerStrategy:
         rsi = 100 - (100 / (1 + rs))
         return rsi.fillna(50)
 
-    def calculate_bollinger_bands(self, prices: pd.Series) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    def calculate_bollinger_bands(
+        self, prices: pd.Series
+    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
         """
         Calcula Bollinger Bands
 
@@ -119,7 +123,9 @@ class RSIBollingerStrategy:
 
         return upper, middle, lower
 
-    def calculate_band_position(self, price: float, upper: float, lower: float) -> float:
+    def calculate_band_position(
+        self, price: float, upper: float, lower: float
+    ) -> float:
         """
         Calcula posición del precio dentro de las bandas (0-1)
 
@@ -146,42 +152,46 @@ class RSIBollingerStrategy:
         df = df.copy()
 
         # Inicializar columnas de señales
-        df['signal_rsi_bb'] = 0
-        df['confidence_rsi_bb'] = 0.0
+        df["signal_rsi_bb"] = 0
+        df["confidence_rsi_bb"] = 0.0
 
         # Calcular indicadores
-        df['rsi'] = self.calculate_rsi(df['close'])
-        df['bb_upper'], df['bb_middle'], df['bb_lower'] = self.calculate_bollinger_bands(df['close'])
+        df["rsi"] = self.calculate_rsi(df["close"])
+        df["bb_upper"], df["bb_middle"], df["bb_lower"] = (
+            self.calculate_bollinger_bands(df["close"])
+        )
 
         # Calcular volumen promedio
-        df['volume_avg'] = df['volume'].rolling(window=20).mean()
+        df["volume_avg"] = df["volume"].rolling(window=20).mean()
 
         # Calcular posición del precio en las bandas
-        df['bb_position'] = 0.0
+        df["bb_position"] = 0.0
         for i in range(len(df)):
-            if not pd.isna(df.loc[i, 'bb_upper']) and not pd.isna(df.loc[i, 'bb_lower']):
-                df.loc[i, 'bb_position'] = self.calculate_band_position(
-                    df.loc[i, 'close'],
-                    df.loc[i, 'bb_upper'],
-                    df.loc[i, 'bb_lower']
+            if not pd.isna(df.loc[i, "bb_upper"]) and not pd.isna(
+                df.loc[i, "bb_lower"]
+            ):
+                df.loc[i, "bb_position"] = self.calculate_band_position(
+                    df.loc[i, "close"], df.loc[i, "bb_upper"], df.loc[i, "bb_lower"]
                 )
 
         # Generar señales
         for i in range(self.bb_period, len(df)):
             # Saltar si faltan datos
-            if (pd.isna(df.loc[i, 'rsi']) or
-                pd.isna(df.loc[i, 'bb_upper']) or
-                pd.isna(df.loc[i, 'bb_lower'])):
+            if (
+                pd.isna(df.loc[i, "rsi"])
+                or pd.isna(df.loc[i, "bb_upper"])
+                or pd.isna(df.loc[i, "bb_lower"])
+            ):
                 continue
 
-            price = df.loc[i, 'close']
-            rsi = df.loc[i, 'rsi']
-            bb_upper = df.loc[i, 'bb_upper']
-            bb_middle = df.loc[i, 'bb_middle']
-            bb_lower = df.loc[i, 'bb_lower']
-            bb_position = df.loc[i, 'bb_position']
-            volume = df.loc[i, 'volume']
-            avg_volume = df.loc[i, 'volume_avg']
+            price = df.loc[i, "close"]
+            rsi = df.loc[i, "rsi"]
+            bb_upper = df.loc[i, "bb_upper"]
+            df.loc[i, "bb_middle"]
+            bb_lower = df.loc[i, "bb_lower"]
+            bb_position = df.loc[i, "bb_position"]
+            volume = df.loc[i, "volume"]
+            avg_volume = df.loc[i, "volume_avg"]
 
             # Verificar filtro de volumen
             volume_ok = True
@@ -194,12 +204,14 @@ class RSIBollingerStrategy:
             # 2. RSI en zona de sobreventa (< 30)
             # 3. Volumen alto (confirmación)
 
-            near_lower_band = bb_position < (0 + self.band_proximity * 10)  # 0.005 * 10 = 0.05 position
+            near_lower_band = bb_position < (
+                0 + self.band_proximity * 10
+            )  # 0.005 * 10 = 0.05 position
             price_at_lower = price <= bb_lower * (1 + self.band_proximity)
             rsi_oversold = rsi < self.rsi_oversold
 
             if (near_lower_band or price_at_lower) and rsi_oversold and volume_ok:
-                df.loc[i, 'signal_rsi_bb'] = 1
+                df.loc[i, "signal_rsi_bb"] = 1
 
                 # Calcular confianza basada en:
                 # - Qué tan sobrevendido está el RSI
@@ -216,8 +228,8 @@ class RSIBollingerStrategy:
                 # Volume confirmation
                 volume_strength = 0.2 if volume_ok else 0
 
-                confidence = (0.4 * rsi_strength + 0.4 * band_strength + volume_strength)
-                df.loc[i, 'confidence_rsi_bb'] = min(max(confidence, 0.3), 0.95)
+                confidence = 0.4 * rsi_strength + 0.4 * band_strength + volume_strength
+                df.loc[i, "confidence_rsi_bb"] = min(max(confidence, 0.3), 0.95)
 
             # === SEÑAL SHORT ===
             # Condiciones:
@@ -230,7 +242,7 @@ class RSIBollingerStrategy:
             rsi_overbought = rsi > self.rsi_overbought
 
             if (near_upper_band or price_at_upper) and rsi_overbought and volume_ok:
-                df.loc[i, 'signal_rsi_bb'] = -1
+                df.loc[i, "signal_rsi_bb"] = -1
 
                 # Calcular confianza
                 rsi_strength = (rsi - self.rsi_overbought) / (100 - self.rsi_overbought)
@@ -240,8 +252,8 @@ class RSIBollingerStrategy:
 
                 volume_strength = 0.2 if volume_ok else 0
 
-                confidence = (0.4 * rsi_strength + 0.4 * band_strength + volume_strength)
-                df.loc[i, 'confidence_rsi_bb'] = min(max(confidence, 0.3), 0.95)
+                confidence = 0.4 * rsi_strength + 0.4 * band_strength + volume_strength
+                df.loc[i, "confidence_rsi_bb"] = min(max(confidence, 0.3), 0.95)
 
         return df
 
@@ -253,20 +265,20 @@ class RSIBollingerStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_rsi_bb']
-        confidence = df_with_signals.loc[last_idx, 'confidence_rsi_bb']
+        signal = df_with_signals.loc[last_idx, "signal_rsi_bb"]
+        confidence = df_with_signals.loc[last_idx, "confidence_rsi_bb"]
 
-        price = df_with_signals.loc[last_idx, 'close']
-        rsi = df_with_signals.loc[last_idx, 'rsi']
-        bb_upper = df_with_signals.loc[last_idx, 'bb_upper']
-        bb_middle = df_with_signals.loc[last_idx, 'bb_middle']
-        bb_lower = df_with_signals.loc[last_idx, 'bb_lower']
-        bb_position = df_with_signals.loc[last_idx, 'bb_position']
+        price = df_with_signals.loc[last_idx, "close"]
+        rsi = df_with_signals.loc[last_idx, "rsi"]
+        bb_upper = df_with_signals.loc[last_idx, "bb_upper"]
+        bb_middle = df_with_signals.loc[last_idx, "bb_middle"]
+        bb_lower = df_with_signals.loc[last_idx, "bb_lower"]
+        bb_position = df_with_signals.loc[last_idx, "bb_position"]
 
         # Interpretar posición en bandas
         if bb_position < 0.2:
@@ -299,19 +311,19 @@ class RSIBollingerStrategy:
         distance_to_lower = ((price - bb_lower) / price) * 100
 
         return {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'price': price,
-            'rsi': rsi,
-            'bb_upper': bb_upper,
-            'bb_middle': bb_middle,
-            'bb_lower': bb_lower,
-            'bb_position': bb_position,
-            'band_zone': band_zone,
-            'distance_to_upper': distance_to_upper,
-            'distance_to_middle': distance_to_middle,
-            'distance_to_lower': distance_to_lower
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "price": price,
+            "rsi": rsi,
+            "bb_upper": bb_upper,
+            "bb_middle": bb_middle,
+            "bb_lower": bb_lower,
+            "bb_position": bb_position,
+            "band_zone": band_zone,
+            "distance_to_upper": distance_to_upper,
+            "distance_to_middle": distance_to_middle,
+            "distance_to_lower": distance_to_lower,
         }
 
     def __repr__(self):
@@ -323,9 +335,9 @@ class RSIBollingerStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("RSI + BOLLINGER BANDS STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
     print("\n⭐ PRIORITY 1 STRATEGY - Most reliable per 2025 research")
     print("   Expected Win Rate: 60-65%")
     print("   Expected Sharpe: >1.5")
@@ -342,7 +354,7 @@ if __name__ == "__main__":
     prices = [18000]
     mean_price = 18000
 
-    for i in range(1, n):
+    for _i in range(1, n):
         # Mean reversion tendency
         deviation = prices[-1] - mean_price
         reversion = -0.05 * deviation
@@ -352,14 +364,16 @@ if __name__ == "__main__":
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 20, n)),
-        'low': prices - np.abs(np.random.normal(0, 20, n)),
-        'close': prices + np.random.normal(0, 10, n),
-        'volume': np.random.randint(100, 2000, n)  # Variable volume
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 20, n)),
+            "low": prices - np.abs(np.random.normal(0, 20, n)),
+            "close": prices + np.random.normal(0, 10, n),
+            "volume": np.random.randint(100, 2000, n),  # Variable volume
+        }
+    )
 
     # Crear estrategia
     strategy = RSIBollingerStrategy()
@@ -368,8 +382,8 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar señales
-    long_signals = (df_with_signals['signal_rsi_bb'] == 1).sum()
-    short_signals = (df_with_signals['signal_rsi_bb'] == -1).sum()
+    long_signals = (df_with_signals["signal_rsi_bb"] == 1).sum()
+    short_signals = (df_with_signals["signal_rsi_bb"] == -1).sum()
 
     print("📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
@@ -377,7 +391,7 @@ if __name__ == "__main__":
     print(f"   Total: {long_signals + short_signals}")
 
     # Estadísticas de RSI
-    avg_rsi = df_with_signals['rsi'].mean()
+    avg_rsi = df_with_signals["rsi"].mean()
     print("\n📈 Estadísticas RSI:")
     print(f"   Average: {avg_rsi:.1f}")
     print(f"   Oversold signals: {(df_with_signals['rsi'] < 30).sum()}")
@@ -399,4 +413,4 @@ if __name__ == "__main__":
     print(f"   - From lower band: {current_signal['distance_to_lower']:+.2f}%")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

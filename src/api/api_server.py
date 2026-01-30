@@ -23,17 +23,19 @@ from src.config import get_config
 
 # Load from config.yaml (api section)
 _cfg = get_config()
-_api_cfg = _cfg._raw.get('api', {})
+_api_cfg = _cfg._raw.get("api", {})
 
 
 class OrderSide(Enum):
     """Order side enumeration."""
+
     BUY = "buy"
     SELL = "sell"
 
 
 class OrderType(Enum):
     """Order type enumeration."""
+
     MARKET = "market"
     LIMIT = "limit"
     STOP = "stop"
@@ -42,6 +44,7 @@ class OrderType(Enum):
 
 class OrderStatus(Enum):
     """Order status enumeration."""
+
     PENDING = "pending"
     SUBMITTED = "submitted"
     PARTIAL = "partial"
@@ -52,6 +55,7 @@ class OrderStatus(Enum):
 
 class TimeInForce(Enum):
     """Time in force enumeration."""
+
     DAY = "day"
     GTC = "gtc"  # Good till cancelled
     IOC = "ioc"  # Immediate or cancel
@@ -61,15 +65,16 @@ class TimeInForce(Enum):
 @dataclass
 class APIConfig:
     """Configuration for the REST API server - loads defaults from config.yaml."""
-    host: str = _api_cfg.get('host', "0.0.0.0")
-    port: int = _api_cfg.get('port', 8080)
+
+    host: str = _api_cfg.get("host", "0.0.0.0")
+    port: int = _api_cfg.get("port", 8080)
     debug: bool = False
     api_key_required: bool = True
-    rate_limit_requests: int = _api_cfg.get('rate_limit_requests', 100)
-    rate_limit_window_seconds: int = _api_cfg.get('rate_limit_window_seconds', 60)
+    rate_limit_requests: int = _api_cfg.get("rate_limit_requests", 100)
+    rate_limit_window_seconds: int = _api_cfg.get("rate_limit_window_seconds", 60)
     cors_origins: List[str] = field(default_factory=lambda: ["*"])
-    max_request_size_mb: int = _api_cfg.get('max_request_size_mb', 10)
-    request_timeout_seconds: int = _api_cfg.get('request_timeout_seconds', 30)
+    max_request_size_mb: int = _api_cfg.get("max_request_size_mb", 10)
+    request_timeout_seconds: int = _api_cfg.get("request_timeout_seconds", 30)
     enable_swagger: bool = True
     log_requests: bool = True
 
@@ -77,6 +82,7 @@ class APIConfig:
 @dataclass
 class APIResponse:
     """Standard API response wrapper."""
+
     success: bool
     data: Optional[Any] = None
     error: Optional[str] = None
@@ -97,6 +103,7 @@ class APIResponse:
 @dataclass
 class OrderRequest:
     """Request to submit an order."""
+
     symbol: str
     side: OrderSide
     order_type: OrderType
@@ -114,9 +121,15 @@ class OrderRequest:
             errors.append("Symbol is required")
         if self.quantity <= 0:
             errors.append("Quantity must be positive")
-        if self.order_type in [OrderType.LIMIT, OrderType.STOP_LIMIT] and self.price is None:
+        if (
+            self.order_type in [OrderType.LIMIT, OrderType.STOP_LIMIT]
+            and self.price is None
+        ):
             errors.append("Price required for limit orders")
-        if self.order_type in [OrderType.STOP, OrderType.STOP_LIMIT] and self.stop_price is None:
+        if (
+            self.order_type in [OrderType.STOP, OrderType.STOP_LIMIT]
+            and self.stop_price is None
+        ):
             errors.append("Stop price required for stop orders")
         return errors
 
@@ -124,6 +137,7 @@ class OrderRequest:
 @dataclass
 class PositionResponse:
     """Position information response."""
+
     symbol: str
     quantity: float
     average_cost: float
@@ -154,6 +168,7 @@ class PositionResponse:
 @dataclass
 class PortfolioResponse:
     """Portfolio summary response."""
+
     total_value: float
     cash_balance: float
     positions_value: float
@@ -186,6 +201,7 @@ class PortfolioResponse:
 @dataclass
 class TradeHistoryResponse:
     """Trade history entry."""
+
     trade_id: str
     symbol: str
     side: str
@@ -218,6 +234,7 @@ class TradeHistoryResponse:
 @dataclass
 class AlertRequest:
     """Alert configuration request."""
+
     alert_type: str  # price, pnl, drawdown, volume
     symbol: Optional[str] = None
     condition: str = "above"  # above, below, crosses
@@ -232,6 +249,7 @@ class AlertRequest:
 @dataclass
 class BacktestRequest:
     """Backtest configuration request."""
+
     strategy: str
     symbols: List[str]
     start_date: datetime
@@ -245,6 +263,7 @@ class BacktestRequest:
 @dataclass
 class BacktestResponse:
     """Backtest results response."""
+
     strategy: str
     total_return: float
     annual_return: float
@@ -277,6 +296,7 @@ class BacktestResponse:
 @dataclass
 class HealthResponse:
     """System health response."""
+
     status: str  # healthy, degraded, unhealthy
     uptime_seconds: float
     version: str
@@ -320,8 +340,7 @@ class RateLimiter:
 
         # Clean old requests
         self._requests[client_id] = [
-            ts for ts in self._requests[client_id]
-            if now - ts < self.window_seconds
+            ts for ts in self._requests[client_id] if now - ts < self.window_seconds
         ]
 
         # Check limit
@@ -339,8 +358,7 @@ class RateLimiter:
             return self.max_requests
 
         valid_requests = [
-            ts for ts in self._requests[client_id]
-            if now - ts < self.window_seconds
+            ts for ts in self._requests[client_id] if now - ts < self.window_seconds
         ]
         return max(0, self.max_requests - len(valid_requests))
 
@@ -382,7 +400,9 @@ class APIKeyManager:
         metadata = self.validate_key(key)
         if not metadata:
             return False
-        return permission in metadata["permissions"] or "admin" in metadata["permissions"]
+        return (
+            permission in metadata["permissions"] or "admin" in metadata["permissions"]
+        )
 
     def revoke_key(self, key: str) -> bool:
         """Revoke an API key."""
@@ -399,7 +419,9 @@ class APIKeyManager:
                 "name": meta["name"],
                 "permissions": meta["permissions"],
                 "created_at": meta["created_at"].isoformat(),
-                "last_used": meta["last_used"].isoformat() if meta["last_used"] else None,
+                "last_used": meta["last_used"].isoformat()
+                if meta["last_used"]
+                else None,
                 "active": meta["active"],
             }
             for meta in self._keys.values()
@@ -429,8 +451,7 @@ class TradingAPI:
         """
         self.config = config or APIConfig()
         self.rate_limiter = RateLimiter(
-            self.config.rate_limit_requests,
-            self.config.rate_limit_window_seconds
+            self.config.rate_limit_requests, self.config.rate_limit_window_seconds
         )
         self.key_manager = APIKeyManager()
         self._start_time = datetime.now()
@@ -594,7 +615,9 @@ class TradingAPI:
         params = params or {}
 
         # Extract API key
-        api_key = headers.get("X-API-Key") or headers.get("Authorization", "").replace("Bearer ", "")
+        api_key = headers.get("X-API-Key") or headers.get("Authorization", "").replace(
+            "Bearer ", ""
+        )
 
         # Check rate limit
         client_id = api_key or headers.get("X-Forwarded-For", "unknown")
@@ -715,7 +738,9 @@ class TradingAPI:
             memory_usage_mb=0.0,  # Would get actual value
             cpu_usage_percent=0.0,  # Would get actual value
             active_connections=1,
-            pending_orders=len([o for o in self._orders.values() if o["status"] == "pending"]),
+            pending_orders=len(
+                [o for o in self._orders.values() if o["status"] == "pending"]
+            ),
             open_positions=len(self._positions),
         ).to_dict()
 
@@ -732,8 +757,7 @@ class TradingAPI:
     def get_portfolio(self, body: Dict = None, params: Dict = None) -> Dict:
         """Get portfolio summary."""
         positions_value = sum(
-            p["quantity"] * p["current_price"]
-            for p in self._positions.values()
+            p["quantity"] * p["current_price"] for p in self._positions.values()
         )
         total_value = self._portfolio["cash"] + positions_value
         unrealized_pnl = sum(
@@ -758,7 +782,9 @@ class TradingAPI:
 
     def get_positions(self, body: Dict = None, params: Dict = None) -> List[Dict]:
         """Get all positions."""
-        return [self._position_to_response(p).to_dict() for p in self._positions.values()]
+        return [
+            self._position_to_response(p).to_dict() for p in self._positions.values()
+        ]
 
     def get_position(self, body: Dict = None, params: Dict = None) -> Dict:
         """Get position for symbol."""
@@ -770,7 +796,9 @@ class TradingAPI:
     def _position_to_response(self, position: Dict) -> PositionResponse:
         """Convert internal position to response."""
         market_value = position["quantity"] * position["current_price"]
-        unrealized_pnl = position["quantity"] * (position["current_price"] - position["average_cost"])
+        unrealized_pnl = position["quantity"] * (
+            position["current_price"] - position["average_cost"]
+        )
         return PositionResponse(
             symbol=position["symbol"],
             quantity=position["quantity"],
@@ -778,8 +806,11 @@ class TradingAPI:
             current_price=position["current_price"],
             market_value=market_value,
             unrealized_pnl=unrealized_pnl,
-            unrealized_pnl_percent=(unrealized_pnl / (position["quantity"] * position["average_cost"]) * 100)
-                if position["quantity"] > 0 else 0.0,
+            unrealized_pnl_percent=(
+                unrealized_pnl / (position["quantity"] * position["average_cost"]) * 100
+            )
+            if position["quantity"] > 0
+            else 0.0,
             realized_pnl=position.get("realized_pnl", 0.0),
             opened_at=position.get("opened_at", datetime.now()),
             last_updated=position.get("last_updated", datetime.now()),
@@ -873,7 +904,9 @@ class TradingAPI:
             else:
                 if quantity > 0:
                     # Average cost for buys
-                    total_cost = pos["quantity"] * pos["average_cost"] + quantity * fill_price
+                    total_cost = (
+                        pos["quantity"] * pos["average_cost"] + quantity * fill_price
+                    )
                     pos["average_cost"] = total_cost / new_qty
                 pos["quantity"] = new_qty
                 pos["last_updated"] = datetime.now()
@@ -891,17 +924,19 @@ class TradingAPI:
         self._portfolio["cash"] -= quantity * fill_price
 
         # Record trade
-        self._trades.append({
-            "trade_id": secrets.token_hex(8),
-            "order_id": order_id,
-            "symbol": symbol,
-            "side": order["side"],
-            "quantity": abs(quantity),
-            "price": fill_price,
-            "total_value": abs(quantity) * fill_price,
-            "commission": abs(quantity) * fill_price * 0.001,
-            "executed_at": datetime.now().isoformat(),
-        })
+        self._trades.append(
+            {
+                "trade_id": secrets.token_hex(8),
+                "order_id": order_id,
+                "symbol": symbol,
+                "side": order["side"],
+                "quantity": abs(quantity),
+                "price": fill_price,
+                "total_value": abs(quantity) * fill_price,
+                "commission": abs(quantity) * fill_price * 0.001,
+                "executed_at": datetime.now().isoformat(),
+            }
+        )
 
     # Trade history endpoints
 
@@ -958,7 +993,7 @@ class TradingAPI:
         if alert_id not in self._alerts:
             raise ValueError(f"Alert not found: {alert_id}")
 
-        alert = self._alerts.pop(alert_id)
+        self._alerts.pop(alert_id)
         return {"deleted": True, "alert_id": alert_id}
 
     # Backtest endpoint

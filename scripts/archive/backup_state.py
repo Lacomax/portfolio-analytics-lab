@@ -84,11 +84,10 @@ def create_backup(dry_run: bool = False) -> Dict:
             )
         else:
             try:
-                with open(decisions_file, "rb") as f_in:
-                    with gzip.open(
-                        backup_path / "v3_decisions.jsonl.gz", "wb"
-                    ) as f_out:
-                        shutil.copyfileobj(f_in, f_out)
+                with open(decisions_file, "rb") as f_in, gzip.open(
+                    backup_path / "v3_decisions.jsonl.gz", "wb"
+                ) as f_out:
+                    shutil.copyfileobj(f_in, f_out)
                 size_kb = decisions_file.stat().st_size / 1024
                 print(
                     f"  Backed up: v3_decisions.jsonl ({size_kb:.1f} KB) -> compressed"

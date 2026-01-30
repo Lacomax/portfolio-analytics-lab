@@ -16,21 +16,23 @@ from scipy import stats
 
 class FactorType(Enum):
     """Types of factors for factor models."""
-    MARKET = "market"           # Market excess return
-    SIZE = "size"               # Small minus Big (SMB)
-    VALUE = "value"             # High minus Low (HML)
-    MOMENTUM = "momentum"       # Winners minus Losers (WML)
+
+    MARKET = "market"  # Market excess return
+    SIZE = "size"  # Small minus Big (SMB)
+    VALUE = "value"  # High minus Low (HML)
+    MOMENTUM = "momentum"  # Winners minus Losers (WML)
     PROFITABILITY = "profitability"  # Robust minus Weak (RMW)
-    INVESTMENT = "investment"   # Conservative minus Aggressive (CMA)
-    QUALITY = "quality"         # Quality factor
-    VOLATILITY = "volatility"   # Low volatility factor
-    LIQUIDITY = "liquidity"     # Liquidity factor
-    CUSTOM = "custom"           # User-defined factor
+    INVESTMENT = "investment"  # Conservative minus Aggressive (CMA)
+    QUALITY = "quality"  # Quality factor
+    VOLATILITY = "volatility"  # Low volatility factor
+    LIQUIDITY = "liquidity"  # Liquidity factor
+    CUSTOM = "custom"  # User-defined factor
 
 
 @dataclass
 class Factor:
     """Represents a single factor in the model."""
+
     name: str
     factor_type: FactorType
     returns: pd.Series
@@ -71,6 +73,7 @@ class Factor:
 @dataclass
 class FactorExposure:
     """Factor exposure (beta) for a portfolio or asset."""
+
     factor_name: str
     beta: float
     t_statistic: float
@@ -90,6 +93,7 @@ class FactorExposure:
 @dataclass
 class FactorReturn:
     """Factor return attribution for a single period."""
+
     date: datetime
     total_return: float
     alpha: float
@@ -106,8 +110,8 @@ class FactorReturn:
         """Local R-squared for this observation."""
         if self.total_return == 0:
             return 0.0
-        explained = self.alpha + self.explained_return
-        return 1 - (self.residual ** 2) / (self.total_return ** 2)
+        self.alpha + self.explained_return
+        return 1 - (self.residual**2) / (self.total_return**2)
 
 
 class FactorModel:
@@ -149,7 +153,7 @@ class FactorModel:
             del self.factors[factor_name]
             self._fitted = False
 
-    def fit(self, portfolio_returns: pd.Series) -> 'FactorModel':
+    def fit(self, portfolio_returns: pd.Series) -> "FactorModel":
         """Fit the factor model to portfolio returns.
 
         Args:
@@ -162,14 +166,16 @@ class FactorModel:
             raise ValueError("No factors added to model")
 
         # Align all data
-        factor_data = pd.DataFrame({
-            name: factor.returns for name, factor in self.factors.items()
-        })
+        factor_data = pd.DataFrame(
+            {name: factor.returns for name, factor in self.factors.items()}
+        )
 
         # Align portfolio returns with factors
         aligned_data = pd.concat([portfolio_returns, factor_data], axis=1).dropna()
         if len(aligned_data) < 10:
-            raise ValueError("Insufficient data for regression (need at least 10 observations)")
+            raise ValueError(
+                "Insufficient data for regression (need at least 10 observations)"
+            )
 
         y = aligned_data.iloc[:, 0].values
         X = aligned_data.iloc[:, 1:].values
@@ -181,8 +187,8 @@ class FactorModel:
         try:
             # Use pseudo-inverse for numerical stability
             coeffs, residuals, rank, s = np.linalg.lstsq(X_with_const, y, rcond=None)
-        except np.linalg.LinAlgError:
-            raise ValueError("Regression failed - check for multicollinearity")
+        except np.linalg.LinAlgError as e:
+            raise ValueError("Regression failed - check for multicollinearity") from e
 
         # Extract results
         self.alpha = coeffs[0]
@@ -194,7 +200,7 @@ class FactorModel:
         self.residual_std = float(np.std(residuals))
 
         # R-squared
-        ss_res = np.sum(residuals ** 2)
+        ss_res = np.sum(residuals**2)
         ss_tot = np.sum((y - np.mean(y)) ** 2)
         self.r_squared = 1 - ss_res / ss_tot if ss_tot > 0 else 0.0
 
@@ -207,10 +213,7 @@ class FactorModel:
             self.adj_r_squared = self.r_squared
 
         # Standard errors
-        if n - k - 1 > 0:
-            mse = ss_res / (n - k - 1)
-        else:
-            mse = ss_res / max(1, n - 1)
+        mse = ss_res / (n - k - 1) if n - k - 1 > 0 else ss_res / max(1, n - 1)
 
         try:
             var_covar = mse * np.linalg.inv(X_with_const.T @ X_with_const)
@@ -221,7 +224,9 @@ class FactorModel:
         # Alpha t-stat and p-value
         if std_errors[0] > 0 and not np.isnan(std_errors[0]):
             self.alpha_t_stat = self.alpha / std_errors[0]
-            self.alpha_p_value = 2 * (1 - stats.t.cdf(abs(self.alpha_t_stat), n - k - 1))
+            self.alpha_p_value = 2 * (
+                1 - stats.t.cdf(abs(self.alpha_t_stat), n - k - 1)
+            )
         else:
             self.alpha_t_stat = 0.0
             self.alpha_p_value = 1.0
@@ -245,7 +250,7 @@ class FactorModel:
                 beta=beta,
                 t_statistic=t_stat,
                 p_value=p_value,
-                std_error=std_err if not np.isnan(std_err) else 0.0
+                std_error=std_err if not np.isnan(std_err) else 0.0,
             )
 
         self._fitted = True
@@ -264,9 +269,9 @@ class FactorModel:
             raise ValueError("Model must be fitted before prediction")
 
         if factor_returns is None:
-            factor_returns = pd.DataFrame({
-                name: factor.returns for name, factor in self.factors.items()
-            })
+            factor_returns = pd.DataFrame(
+                {name: factor.returns for name, factor in self.factors.items()}
+            )
 
         predictions = pd.Series(index=factor_returns.index, dtype=float)
         predictions[:] = self.alpha
@@ -290,9 +295,9 @@ class FactorModel:
             raise ValueError("Model must be fitted before decomposition")
 
         # Align data
-        factor_data = pd.DataFrame({
-            name: factor.returns for name, factor in self.factors.items()
-        })
+        factor_data = pd.DataFrame(
+            {name: factor.returns for name, factor in self.factors.items()}
+        )
         aligned_data = pd.concat([portfolio_returns, factor_data], axis=1).dropna()
 
         decomposition = []
@@ -307,17 +312,21 @@ class FactorModel:
             explained = sum(contributions.values())
             residual = total_ret - self.alpha - explained
 
-            decomposition.append(FactorReturn(
-                date=idx.to_pydatetime() if hasattr(idx, 'to_pydatetime') else idx,
-                total_return=total_ret,
-                alpha=self.alpha,
-                factor_contributions=contributions,
-                residual=residual
-            ))
+            decomposition.append(
+                FactorReturn(
+                    date=idx.to_pydatetime() if hasattr(idx, "to_pydatetime") else idx,
+                    total_return=total_ret,
+                    alpha=self.alpha,
+                    factor_contributions=contributions,
+                    residual=residual,
+                )
+            )
 
         return decomposition
 
-    def get_factor_contribution_summary(self, portfolio_returns: pd.Series) -> Dict[str, float]:
+    def get_factor_contribution_summary(
+        self, portfolio_returns: pd.Series
+    ) -> Dict[str, float]:
         """Get summary of factor contributions to total return.
 
         Args:
@@ -329,8 +338,10 @@ class FactorModel:
         decomposition = self.decompose_returns(portfolio_returns)
 
         summary = {"alpha": self.alpha * len(decomposition)}
-        for name in self.exposures.keys():
-            summary[name] = sum(d.factor_contributions.get(name, 0) for d in decomposition)
+        for name in self.exposures:
+            summary[name] = sum(
+                d.factor_contributions.get(name, 0) for d in decomposition
+            )
         summary["residual"] = sum(d.residual for d in decomposition)
 
         return summary
@@ -344,7 +355,7 @@ class FamaFrench3Factor(FactorModel):
         market_returns: pd.Series,
         smb_returns: pd.Series,
         hml_returns: pd.Series,
-        rf_rate: Optional[pd.Series] = None
+        rf_rate: Optional[pd.Series] = None,
     ):
         """Initialize Fama-French 3-factor model.
 
@@ -363,26 +374,32 @@ class FamaFrench3Factor(FactorModel):
         else:
             market_excess = market_returns
 
-        self.add_factor(Factor(
-            name="MKT",
-            factor_type=FactorType.MARKET,
-            returns=market_excess,
-            description="Market excess return"
-        ))
+        self.add_factor(
+            Factor(
+                name="MKT",
+                factor_type=FactorType.MARKET,
+                returns=market_excess,
+                description="Market excess return",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="SMB",
-            factor_type=FactorType.SIZE,
-            returns=smb_returns,
-            description="Small minus Big"
-        ))
+        self.add_factor(
+            Factor(
+                name="SMB",
+                factor_type=FactorType.SIZE,
+                returns=smb_returns,
+                description="Small minus Big",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="HML",
-            factor_type=FactorType.VALUE,
-            returns=hml_returns,
-            description="High minus Low (Book-to-Market)"
-        ))
+        self.add_factor(
+            Factor(
+                name="HML",
+                factor_type=FactorType.VALUE,
+                returns=hml_returns,
+                description="High minus Low (Book-to-Market)",
+            )
+        )
 
 
 class FamaFrench5Factor(FactorModel):
@@ -395,7 +412,7 @@ class FamaFrench5Factor(FactorModel):
         hml_returns: pd.Series,
         rmw_returns: pd.Series,
         cma_returns: pd.Series,
-        rf_rate: Optional[pd.Series] = None
+        rf_rate: Optional[pd.Series] = None,
     ):
         """Initialize Fama-French 5-factor model.
 
@@ -416,40 +433,50 @@ class FamaFrench5Factor(FactorModel):
         else:
             market_excess = market_returns
 
-        self.add_factor(Factor(
-            name="MKT",
-            factor_type=FactorType.MARKET,
-            returns=market_excess,
-            description="Market excess return"
-        ))
+        self.add_factor(
+            Factor(
+                name="MKT",
+                factor_type=FactorType.MARKET,
+                returns=market_excess,
+                description="Market excess return",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="SMB",
-            factor_type=FactorType.SIZE,
-            returns=smb_returns,
-            description="Small minus Big"
-        ))
+        self.add_factor(
+            Factor(
+                name="SMB",
+                factor_type=FactorType.SIZE,
+                returns=smb_returns,
+                description="Small minus Big",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="HML",
-            factor_type=FactorType.VALUE,
-            returns=hml_returns,
-            description="High minus Low (Book-to-Market)"
-        ))
+        self.add_factor(
+            Factor(
+                name="HML",
+                factor_type=FactorType.VALUE,
+                returns=hml_returns,
+                description="High minus Low (Book-to-Market)",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="RMW",
-            factor_type=FactorType.PROFITABILITY,
-            returns=rmw_returns,
-            description="Robust minus Weak (Profitability)"
-        ))
+        self.add_factor(
+            Factor(
+                name="RMW",
+                factor_type=FactorType.PROFITABILITY,
+                returns=rmw_returns,
+                description="Robust minus Weak (Profitability)",
+            )
+        )
 
-        self.add_factor(Factor(
-            name="CMA",
-            factor_type=FactorType.INVESTMENT,
-            returns=cma_returns,
-            description="Conservative minus Aggressive (Investment)"
-        ))
+        self.add_factor(
+            Factor(
+                name="CMA",
+                factor_type=FactorType.INVESTMENT,
+                returns=cma_returns,
+                description="Conservative minus Aggressive (Investment)",
+            )
+        )
 
 
 class CustomFactorModel(FactorModel):
@@ -468,7 +495,7 @@ class CustomFactorModel(FactorModel):
         name: str,
         returns: pd.Series,
         description: str = "",
-        factor_type: FactorType = FactorType.CUSTOM
+        factor_type: FactorType = FactorType.CUSTOM,
     ) -> None:
         """Add a custom factor to the model.
 
@@ -478,19 +505,19 @@ class CustomFactorModel(FactorModel):
             description: Factor description
             factor_type: Type of factor
         """
-        self.add_factor(Factor(
-            name=name,
-            factor_type=factor_type,
-            returns=returns,
-            description=description
-        ))
+        self.add_factor(
+            Factor(
+                name=name,
+                factor_type=factor_type,
+                returns=returns,
+                description=description,
+            )
+        )
 
     @classmethod
     def from_dataframe(
-        cls,
-        factor_data: pd.DataFrame,
-        name: str = "Custom Factor Model"
-    ) -> 'CustomFactorModel':
+        cls, factor_data: pd.DataFrame, name: str = "Custom Factor Model"
+    ) -> "CustomFactorModel":
         """Create a custom factor model from a DataFrame.
 
         Args:
@@ -503,9 +530,7 @@ class CustomFactorModel(FactorModel):
         model = cls(name=name)
         for col in factor_data.columns:
             model.add_custom_factor(
-                name=col,
-                returns=factor_data[col],
-                description=f"Factor: {col}"
+                name=col, returns=factor_data[col], description=f"Factor: {col}"
             )
         return model
 
@@ -530,9 +555,9 @@ class FactorRiskAttribution:
     @property
     def systematic_variance(self) -> float:
         """Variance explained by factors."""
-        factor_data = pd.DataFrame({
-            name: factor.returns for name, factor in self.model.factors.items()
-        })
+        factor_data = pd.DataFrame(
+            {name: factor.returns for name, factor in self.model.factors.items()}
+        )
         aligned = pd.concat([self.portfolio_returns, factor_data], axis=1).dropna()
 
         if len(aligned) < 2:
@@ -542,8 +567,9 @@ class FactorRiskAttribution:
         factor_cov = aligned.iloc[:, 1:].cov()
 
         # Get beta vector
-        betas = np.array([self.model.exposures[name].beta
-                         for name in factor_cov.columns])
+        betas = np.array(
+            [self.model.exposures[name].beta for name in factor_cov.columns]
+        )
 
         # Systematic variance = beta' * Cov * beta
         systematic_var = betas @ factor_cov.values @ betas
@@ -572,9 +598,9 @@ class FactorRiskAttribution:
         Returns:
             Dictionary of factor name to risk contribution percentage
         """
-        factor_data = pd.DataFrame({
-            name: factor.returns for name, factor in self.model.factors.items()
-        })
+        factor_data = pd.DataFrame(
+            {name: factor.returns for name, factor in self.model.factors.items()}
+        )
         aligned = pd.concat([self.portfolio_returns, factor_data], axis=1).dropna()
 
         if len(aligned) < 2:
@@ -613,7 +639,9 @@ class FactorRiskAttribution:
         Returns:
             Annualized tracking error
         """
-        aligned = pd.concat([self.portfolio_returns, benchmark_returns], axis=1).dropna()
+        aligned = pd.concat(
+            [self.portfolio_returns, benchmark_returns], axis=1
+        ).dropna()
         if len(aligned) < 2:
             return 0.0
 
@@ -629,7 +657,9 @@ class FactorRiskAttribution:
         Returns:
             Information ratio
         """
-        aligned = pd.concat([self.portfolio_returns, benchmark_returns], axis=1).dropna()
+        aligned = pd.concat(
+            [self.portfolio_returns, benchmark_returns], axis=1
+        ).dropna()
         if len(aligned) < 2:
             return 0.0
 
@@ -659,9 +689,7 @@ class FactorPortfolioOptimizer:
         self.model = model
 
     def target_exposure(
-        self,
-        target_betas: Dict[str, float],
-        asset_returns: pd.DataFrame
+        self, target_betas: Dict[str, float], asset_returns: pd.DataFrame
     ) -> Dict[str, float]:
         """Find weights to achieve target factor exposures.
 
@@ -694,10 +722,7 @@ class FactorPortfolioOptimizer:
         assets = list(asset_betas.keys())
         factors = list(target_betas.keys())
 
-        B = np.array([
-            [asset_betas[a].get(f, 0) for a in assets]
-            for f in factors
-        ])
+        B = np.array([[asset_betas[a].get(f, 0) for a in assets] for f in factors])
 
         target = np.array([target_betas[f] for f in factors])
 
@@ -715,7 +740,7 @@ class FactorPortfolioOptimizer:
         self,
         factor_name: str,
         asset_returns: pd.DataFrame,
-        constraints: Optional[Dict[str, Tuple[float, float]]] = None
+        constraints: Optional[Dict[str, Tuple[float, float]]] = None,
     ) -> Dict[str, float]:
         """Find weights to minimize exposure to a specific factor.
 
@@ -769,7 +794,7 @@ class FactorPortfolioOptimizer:
     def factor_neutral_portfolio(
         self,
         asset_returns: pd.DataFrame,
-        factors_to_neutralize: Optional[List[str]] = None
+        factors_to_neutralize: Optional[List[str]] = None,
     ) -> Dict[str, float]:
         """Create a portfolio with zero exposure to specified factors.
 
@@ -807,9 +832,13 @@ class FactorReport:
         report = {
             "model_name": self.model.name,
             "analysis_period": {
-                "start": self.portfolio_returns.index.min().isoformat() if hasattr(self.portfolio_returns.index.min(), 'isoformat') else str(self.portfolio_returns.index.min()),
-                "end": self.portfolio_returns.index.max().isoformat() if hasattr(self.portfolio_returns.index.max(), 'isoformat') else str(self.portfolio_returns.index.max()),
-                "observations": len(self.portfolio_returns)
+                "start": self.portfolio_returns.index.min().isoformat()
+                if hasattr(self.portfolio_returns.index.min(), "isoformat")
+                else str(self.portfolio_returns.index.min()),
+                "end": self.portfolio_returns.index.max().isoformat()
+                if hasattr(self.portfolio_returns.index.max(), "isoformat")
+                else str(self.portfolio_returns.index.max()),
+                "observations": len(self.portfolio_returns),
             },
             "model_statistics": {
                 "r_squared": self.model.r_squared,
@@ -819,10 +848,10 @@ class FactorReport:
                 "alpha_t_statistic": self.model.alpha_t_stat,
                 "alpha_p_value": self.model.alpha_p_value,
                 "alpha_significant": self.model.alpha_p_value < 0.05,
-                "residual_std": self.model.residual_std
+                "residual_std": self.model.residual_std,
             },
             "factor_exposures": {},
-            "factor_statistics": {}
+            "factor_statistics": {},
         }
 
         # Factor exposures
@@ -831,7 +860,7 @@ class FactorReport:
                 "beta": exposure.beta,
                 "t_statistic": exposure.t_statistic,
                 "p_value": exposure.p_value,
-                "significant": exposure.is_significant
+                "significant": exposure.is_significant,
             }
 
         # Factor statistics
@@ -841,7 +870,7 @@ class FactorReport:
                 "volatility": factor.volatility,
                 "sharpe_ratio": factor.sharpe_ratio,
                 "t_statistic": factor.t_statistic,
-                "significant": factor.is_significant()
+                "significant": factor.is_significant(),
             }
 
         # Risk attribution
@@ -853,18 +882,24 @@ class FactorReport:
                 "idiosyncratic_variance": risk_attrib.idiosyncratic_variance,
                 "systematic_risk_pct": risk_attrib.systematic_risk_pct,
                 "idiosyncratic_risk_pct": risk_attrib.idiosyncratic_risk_pct,
-                "factor_contributions": risk_attrib.get_factor_risk_contributions()
+                "factor_contributions": risk_attrib.get_factor_risk_contributions(),
             }
 
             if self.benchmark_returns is not None:
-                report["risk_attribution"]["tracking_error"] = risk_attrib.get_tracking_error(self.benchmark_returns)
-                report["risk_attribution"]["information_ratio"] = risk_attrib.get_information_ratio(self.benchmark_returns)
+                report["risk_attribution"]["tracking_error"] = (
+                    risk_attrib.get_tracking_error(self.benchmark_returns)
+                )
+                report["risk_attribution"]["information_ratio"] = (
+                    risk_attrib.get_information_ratio(self.benchmark_returns)
+                )
         except Exception:
             report["risk_attribution"] = None
 
         # Return contribution summary
         try:
-            contributions = self.model.get_factor_contribution_summary(self.portfolio_returns)
+            contributions = self.model.get_factor_contribution_summary(
+                self.portfolio_returns
+            )
             report["return_contributions"] = contributions
         except Exception:
             report["return_contributions"] = None
@@ -895,24 +930,32 @@ class FactorReport:
             f"  P-value: {report['model_statistics']['alpha_p_value']:.4f}",
             f"  Significant: {'Yes' if report['model_statistics']['alpha_significant'] else 'No'}",
             "",
-            "Factor Exposures:"
+            "Factor Exposures:",
         ]
 
-        for name, exp in report['factor_exposures'].items():
-            sig_marker = "*" if exp['significant'] else ""
-            lines.append(f"  {name}: β={exp['beta']:.4f}{sig_marker} (t={exp['t_statistic']:.2f})")
+        for name, exp in report["factor_exposures"].items():
+            sig_marker = "*" if exp["significant"] else ""
+            lines.append(
+                f"  {name}: β={exp['beta']:.4f}{sig_marker} (t={exp['t_statistic']:.2f})"
+            )
 
-        if report.get('risk_attribution'):
-            lines.extend([
-                "",
-                "Risk Attribution:",
-                f"  Systematic Risk: {report['risk_attribution']['systematic_risk_pct']:.1f}%",
-                f"  Idiosyncratic Risk: {report['risk_attribution']['idiosyncratic_risk_pct']:.1f}%"
-            ])
+        if report.get("risk_attribution"):
+            lines.extend(
+                [
+                    "",
+                    "Risk Attribution:",
+                    f"  Systematic Risk: {report['risk_attribution']['systematic_risk_pct']:.1f}%",
+                    f"  Idiosyncratic Risk: {report['risk_attribution']['idiosyncratic_risk_pct']:.1f}%",
+                ]
+            )
 
-            if 'tracking_error' in report['risk_attribution']:
-                lines.append(f"  Tracking Error: {report['risk_attribution']['tracking_error']:.4f}")
-            if 'information_ratio' in report['risk_attribution']:
-                lines.append(f"  Information Ratio: {report['risk_attribution']['information_ratio']:.4f}")
+            if "tracking_error" in report["risk_attribution"]:
+                lines.append(
+                    f"  Tracking Error: {report['risk_attribution']['tracking_error']:.4f}"
+                )
+            if "information_ratio" in report["risk_attribution"]:
+                lines.append(
+                    f"  Information Ratio: {report['risk_attribution']['information_ratio']:.4f}"
+                )
 
         return "\n".join(lines)

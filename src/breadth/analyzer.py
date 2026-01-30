@@ -19,15 +19,16 @@ from src.config import get_config
 
 # Load config for breadth analyzer defaults
 _cfg = get_config()
-_breadth_cfg = _cfg._raw.get('breadth', {})
-_mcclellan_cfg = _breadth_cfg.get('mcclellan', {})
-_signal_cfg = _breadth_cfg.get('signal_generator', {})
+_breadth_cfg = _cfg._raw.get("breadth", {})
+_mcclellan_cfg = _breadth_cfg.get("mcclellan", {})
+_signal_cfg = _breadth_cfg.get("signal_generator", {})
 
 logger = logging.getLogger(__name__)
 
 
 class BreadthIndicatorType(Enum):
     """Types of breadth indicators"""
+
     ADVANCE_DECLINE_LINE = "ad_line"
     ADVANCE_DECLINE_RATIO = "ad_ratio"
     MCCLELLAN_OSCILLATOR = "mcclellan_osc"
@@ -44,6 +45,7 @@ class BreadthIndicatorType(Enum):
 
 class MarketBreadthSignal(Enum):
     """Breadth-based market signals"""
+
     STRONG_BULLISH = "strong_bullish"
     BULLISH = "bullish"
     NEUTRAL = "neutral"
@@ -54,6 +56,7 @@ class MarketBreadthSignal(Enum):
 
 class DivergenceType(Enum):
     """Types of breadth divergences"""
+
     BULLISH = "bullish"  # Price making lows, breadth improving
     BEARISH = "bearish"  # Price making highs, breadth deteriorating
     NONE = "none"
@@ -62,6 +65,7 @@ class DivergenceType(Enum):
 @dataclass
 class BreadthReading:
     """Single breadth indicator reading"""
+
     timestamp: datetime
     indicator_type: BreadthIndicatorType
     value: float
@@ -80,13 +84,14 @@ class BreadthReading:
             "advances": self.advances,
             "declines": self.declines,
             "unchanged": self.unchanged,
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
 
 @dataclass
 class BreadthDivergence:
     """Detected divergence between price and breadth"""
+
     timestamp: datetime
     divergence_type: DivergenceType
     indicator: BreadthIndicatorType
@@ -103,7 +108,7 @@ class BreadthDivergence:
             "price_trend": self.price_trend,
             "breadth_trend": self.breadth_trend,
             "strength": round(self.strength, 4),
-            "periods": self.periods
+            "periods": self.periods,
         }
 
 
@@ -124,7 +129,7 @@ class AdvanceDeclineCalculator:
         advances: int,
         declines: int,
         unchanged: int = 0,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Tuple[float, float]:
         """
         Update A/D calculations with new data.
@@ -148,21 +153,20 @@ class AdvanceDeclineCalculator:
 
         # Calculate A/D ratio
         total = advances + declines
-        if total > 0:
-            ad_ratio = advances / total
-        else:
-            ad_ratio = 0.5
+        ad_ratio = advances / total if total > 0 else 0.5
 
         # Store history
-        self.history.append({
-            "timestamp": ts,
-            "advances": advances,
-            "declines": declines,
-            "unchanged": unchanged,
-            "net_advances": net_advances,
-            "cumulative_ad": self.cumulative_ad,
-            "ad_ratio": ad_ratio
-        })
+        self.history.append(
+            {
+                "timestamp": ts,
+                "advances": advances,
+                "declines": declines,
+                "unchanged": unchanged,
+                "net_advances": net_advances,
+                "cumulative_ad": self.cumulative_ad,
+                "ad_ratio": ad_ratio,
+            }
+        )
 
         return self.cumulative_ad, ad_ratio
 
@@ -187,7 +191,8 @@ class AdvanceDeclineCalculator:
 
         recent = self.history[-window:]
         thrust_days = sum(
-            1 for h in recent
+            1
+            for h in recent
             if h["ad_ratio"] > 0.65  # More than 65% advances
         )
 
@@ -209,8 +214,8 @@ class McClellanCalculator:
 
     def __init__(
         self,
-        fast_period: int = _mcclellan_cfg.get('fast_period', 19),
-        slow_period: int = _mcclellan_cfg.get('slow_period', 39)
+        fast_period: int = _mcclellan_cfg.get("fast_period", 19),
+        slow_period: int = _mcclellan_cfg.get("slow_period", 39),
     ):
         """
         Initialize McClellan calculator - defaults from config.yaml.
@@ -233,10 +238,7 @@ class McClellanCalculator:
         self.history: List[Dict] = []
 
     def update(
-        self,
-        advances: int,
-        declines: int,
-        timestamp: Optional[datetime] = None
+        self, advances: int, declines: int, timestamp: Optional[datetime] = None
     ) -> Tuple[float, float]:
         """
         Update McClellan calculations.
@@ -259,8 +261,12 @@ class McClellanCalculator:
             self.fast_ema = float(net_advances)
             self.slow_ema = float(net_advances)
         else:
-            self.fast_ema = (net_advances - self.fast_ema) * self.fast_mult + self.fast_ema
-            self.slow_ema = (net_advances - self.slow_ema) * self.slow_mult + self.slow_ema
+            self.fast_ema = (
+                net_advances - self.fast_ema
+            ) * self.fast_mult + self.fast_ema
+            self.slow_ema = (
+                net_advances - self.slow_ema
+            ) * self.slow_mult + self.slow_ema
 
         # McClellan Oscillator
         oscillator = self.fast_ema - self.slow_ema
@@ -269,14 +275,16 @@ class McClellanCalculator:
         self.summation_index += oscillator
 
         # Store history
-        self.history.append({
-            "timestamp": ts,
-            "net_advances": net_advances,
-            "fast_ema": self.fast_ema,
-            "slow_ema": self.slow_ema,
-            "oscillator": oscillator,
-            "summation": self.summation_index
-        })
+        self.history.append(
+            {
+                "timestamp": ts,
+                "net_advances": net_advances,
+                "fast_ema": self.fast_ema,
+                "slow_ema": self.slow_ema,
+                "oscillator": oscillator,
+                "summation": self.summation_index,
+            }
+        )
 
         return oscillator, self.summation_index
 
@@ -325,11 +333,7 @@ class MarketBreadthAnalyzer:
     Combines multiple breadth indicators for market health assessment.
     """
 
-    def __init__(
-        self,
-        mcclellan_fast: int = 19,
-        mcclellan_slow: int = 39
-    ):
+    def __init__(self, mcclellan_fast: int = 19, mcclellan_slow: int = 39):
         """
         Initialize breadth analyzer.
 
@@ -351,7 +355,7 @@ class MarketBreadthAnalyzer:
         advances: int,
         declines: int,
         unchanged: int = 0,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> BreadthReading:
         """
         Update with advance/decline data.
@@ -368,9 +372,7 @@ class MarketBreadthAnalyzer:
         ts = timestamp or datetime.now()
 
         # Update calculators
-        ad_line, ad_ratio = self.ad_calculator.update(
-            advances, declines, unchanged, ts
-        )
+        ad_line, ad_ratio = self.ad_calculator.update(advances, declines, unchanged, ts)
         self.mcclellan.update(advances, declines, ts)
 
         # Determine signal
@@ -387,15 +389,12 @@ class MarketBreadthAnalyzer:
             metadata={
                 "ad_ratio": ad_ratio,
                 "mcclellan_osc": self.mcclellan.history[-1]["oscillator"],
-                "mcclellan_sum": self.mcclellan.history[-1]["summation"]
-            }
+                "mcclellan_sum": self.mcclellan.history[-1]["summation"],
+            },
         )
 
     def update_highs_lows(
-        self,
-        new_highs: int,
-        new_lows: int,
-        timestamp: Optional[datetime] = None
+        self, new_highs: int, new_lows: int, timestamp: Optional[datetime] = None
     ) -> BreadthReading:
         """
         Update with new highs/lows data.
@@ -420,14 +419,16 @@ class MarketBreadthAnalyzer:
             hl_ratio = 0.5
             hl_index = 0.0
 
-        self.highs_lows_history.append({
-            "timestamp": ts,
-            "new_highs": new_highs,
-            "new_lows": new_lows,
-            "net_highs": net_highs,
-            "hl_ratio": hl_ratio,
-            "hl_index": hl_index
-        })
+        self.highs_lows_history.append(
+            {
+                "timestamp": ts,
+                "new_highs": new_highs,
+                "new_lows": new_lows,
+                "net_highs": net_highs,
+                "hl_ratio": hl_ratio,
+                "hl_index": hl_index,
+            }
+        )
 
         signal = self._get_hl_signal(hl_ratio)
 
@@ -440,8 +441,8 @@ class MarketBreadthAnalyzer:
                 "new_highs": new_highs,
                 "new_lows": new_lows,
                 "hl_ratio": hl_ratio,
-                "hl_index": hl_index
-            }
+                "hl_index": hl_index,
+            },
         )
 
     def update_percent_above_ma(
@@ -449,7 +450,7 @@ class MarketBreadthAnalyzer:
         total_stocks: int,
         above_ma50: int,
         above_ma200: int,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> BreadthReading:
         """
         Update percentage of stocks above moving averages.
@@ -472,14 +473,16 @@ class MarketBreadthAnalyzer:
             pct_above_50 = 50.0
             pct_above_200 = 50.0
 
-        self.percent_above_ma_history.append({
-            "timestamp": ts,
-            "total_stocks": total_stocks,
-            "above_ma50": above_ma50,
-            "above_ma200": above_ma200,
-            "pct_above_50": pct_above_50,
-            "pct_above_200": pct_above_200
-        })
+        self.percent_above_ma_history.append(
+            {
+                "timestamp": ts,
+                "total_stocks": total_stocks,
+                "above_ma50": above_ma50,
+                "above_ma200": above_ma200,
+                "pct_above_50": pct_above_50,
+                "pct_above_200": pct_above_200,
+            }
+        )
 
         signal = self._get_ma_pct_signal(pct_above_50, pct_above_200)
 
@@ -491,8 +494,8 @@ class MarketBreadthAnalyzer:
             metadata={
                 "pct_above_50": pct_above_50,
                 "pct_above_200": pct_above_200,
-                "total_stocks": total_stocks
-            }
+                "total_stocks": total_stocks,
+            },
         )
 
     def update_trin(
@@ -501,7 +504,7 @@ class MarketBreadthAnalyzer:
         declines: int,
         advancing_volume: float,
         declining_volume: float,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> BreadthReading:
         """
         Calculate TRIN (Arms Index).
@@ -531,14 +534,16 @@ class MarketBreadthAnalyzer:
         else:
             trin = 1.0
 
-        self.trin_history.append({
-            "timestamp": ts,
-            "trin": trin,
-            "advances": advances,
-            "declines": declines,
-            "advancing_volume": advancing_volume,
-            "declining_volume": declining_volume
-        })
+        self.trin_history.append(
+            {
+                "timestamp": ts,
+                "trin": trin,
+                "advances": advances,
+                "declines": declines,
+                "advancing_volume": advancing_volume,
+                "declining_volume": declining_volume,
+            }
+        )
 
         signal = self._get_trin_signal(trin)
 
@@ -551,18 +556,15 @@ class MarketBreadthAnalyzer:
             declines=declines,
             metadata={
                 "advancing_volume": advancing_volume,
-                "declining_volume": declining_volume
-            }
+                "declining_volume": declining_volume,
+            },
         )
 
     def add_price(self, price: float):
         """Add price observation for divergence detection"""
         self.price_history.append(price)
 
-    def detect_divergence(
-        self,
-        lookback: int = 20
-    ) -> Optional[BreadthDivergence]:
+    def detect_divergence(self, lookback: int = 20) -> Optional[BreadthDivergence]:
         """
         Detect divergences between price and breadth.
 
@@ -608,7 +610,7 @@ class MarketBreadthAnalyzer:
                 price_trend="up" if price_trend > 0 else "down",
                 breadth_trend="up" if breadth_trend > 0 else "down",
                 strength=strength,
-                periods=lookback
+                periods=lookback,
             )
 
         return None
@@ -631,7 +633,9 @@ class MarketBreadthAnalyzer:
 
         # McClellan signal
         if self.mcclellan.history:
-            signals.append(self._signal_to_score(self.mcclellan.get_oscillator_signal()))
+            signals.append(
+                self._signal_to_score(self.mcclellan.get_oscillator_signal())
+            )
             weights.append(1.5)  # Higher weight for McClellan
 
         # Highs/Lows signal
@@ -644,7 +648,9 @@ class MarketBreadthAnalyzer:
         if self.percent_above_ma_history:
             pct_50 = self.percent_above_ma_history[-1]["pct_above_50"]
             pct_200 = self.percent_above_ma_history[-1]["pct_above_200"]
-            signals.append(self._signal_to_score(self._get_ma_pct_signal(pct_50, pct_200)))
+            signals.append(
+                self._signal_to_score(self._get_ma_pct_signal(pct_50, pct_200))
+            )
             weights.append(1.2)
 
         # TRIN signal
@@ -667,7 +673,7 @@ class MarketBreadthAnalyzer:
         summary = {
             "timestamp": datetime.now().isoformat(),
             "composite_signal": self.get_composite_signal().value,
-            "indicators": {}
+            "indicators": {},
         }
 
         if self.ad_calculator.history:
@@ -677,7 +683,7 @@ class MarketBreadthAnalyzer:
                 "ad_ratio": round(latest["ad_ratio"], 4),
                 "advances": latest["advances"],
                 "declines": latest["declines"],
-                "thrust": round(self.ad_calculator.get_thrust(), 4)
+                "thrust": round(self.ad_calculator.get_thrust(), 4),
             }
 
         if self.mcclellan.history:
@@ -686,7 +692,7 @@ class MarketBreadthAnalyzer:
                 "oscillator": round(latest["oscillator"], 2),
                 "summation_index": round(latest["summation"], 2),
                 "overbought": self.mcclellan.is_overbought(),
-                "oversold": self.mcclellan.is_oversold()
+                "oversold": self.mcclellan.is_oversold(),
             }
 
         if self.highs_lows_history:
@@ -695,21 +701,21 @@ class MarketBreadthAnalyzer:
                 "new_highs": latest["new_highs"],
                 "new_lows": latest["new_lows"],
                 "hl_ratio": round(latest["hl_ratio"], 4),
-                "hl_index": round(latest["hl_index"], 2)
+                "hl_index": round(latest["hl_index"], 2),
             }
 
         if self.percent_above_ma_history:
             latest = self.percent_above_ma_history[-1]
             summary["indicators"]["percent_above_ma"] = {
                 "above_ma50_pct": round(latest["pct_above_50"], 2),
-                "above_ma200_pct": round(latest["pct_above_200"], 2)
+                "above_ma200_pct": round(latest["pct_above_200"], 2),
             }
 
         if self.trin_history:
             latest = self.trin_history[-1]
             summary["indicators"]["trin"] = {
                 "value": round(latest["trin"], 4),
-                "interpretation": "bullish" if latest["trin"] < 1 else "bearish"
+                "interpretation": "bullish" if latest["trin"] < 1 else "bearish",
             }
 
         # Check for divergence
@@ -755,9 +761,7 @@ class MarketBreadthAnalyzer:
             return MarketBreadthSignal.NEUTRAL
 
     def _get_ma_pct_signal(
-        self,
-        pct_above_50: float,
-        pct_above_200: float
+        self, pct_above_50: float, pct_above_200: float
     ) -> MarketBreadthSignal:
         """Get signal from MA percentage"""
         avg_pct = (pct_above_50 + pct_above_200) / 2
@@ -797,14 +801,13 @@ class MarketBreadthAnalyzer:
 
         # Simple linear regression slope
         n = len(values)
-        slope = (n * np.sum(x * y) - np.sum(x) * np.sum(y)) / (n * np.sum(x**2) - np.sum(x)**2)
+        slope = (n * np.sum(x * y) - np.sum(x) * np.sum(y)) / (
+            n * np.sum(x**2) - np.sum(x) ** 2
+        )
 
         # Normalize by standard deviation
         std = np.std(y)
-        if std > 0:
-            normalized_slope = slope * n / std
-        else:
-            normalized_slope = 0.0
+        normalized_slope = slope * n / std if std > 0 else 0.0
 
         return normalized_slope
 
@@ -816,7 +819,7 @@ class MarketBreadthAnalyzer:
             MarketBreadthSignal.NEUTRAL: 0.0,
             MarketBreadthSignal.BEARISH: -1.0,
             MarketBreadthSignal.STRONG_BEARISH: -2.0,
-            MarketBreadthSignal.DIVERGENCE_WARNING: 0.0
+            MarketBreadthSignal.DIVERGENCE_WARNING: 0.0,
         }
         return scores.get(signal, 0.0)
 
@@ -843,10 +846,10 @@ class BreadthSignalGenerator:
 
     def __init__(
         self,
-        thrust_threshold: float = _signal_cfg.get('thrust_threshold', 0.8),
-        divergence_lookback: int = _signal_cfg.get('divergence_lookback', 20),
-        oversold_threshold: float = _signal_cfg.get('oversold_threshold', -100),
-        overbought_threshold: float = _signal_cfg.get('overbought_threshold', 100)
+        thrust_threshold: float = _signal_cfg.get("thrust_threshold", 0.8),
+        divergence_lookback: int = _signal_cfg.get("divergence_lookback", 20),
+        oversold_threshold: float = _signal_cfg.get("oversold_threshold", -100),
+        overbought_threshold: float = _signal_cfg.get("overbought_threshold", 100),
     ):
         """
         Initialize signal generator - defaults from config.yaml.
@@ -876,7 +879,7 @@ class BreadthSignalGenerator:
         above_ma50: int = 0,
         above_ma200: int = 0,
         price: Optional[float] = None,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> List[BreadthReading]:
         """
         Update with comprehensive breadth data.
@@ -900,24 +903,18 @@ class BreadthSignalGenerator:
         readings = []
 
         # A/D Line
-        reading = self.analyzer.update_advance_decline(
-            advances, declines, 0, timestamp
-        )
+        reading = self.analyzer.update_advance_decline(advances, declines, 0, timestamp)
         readings.append(reading)
 
         # Highs/Lows
         if new_highs > 0 or new_lows > 0:
-            reading = self.analyzer.update_highs_lows(
-                new_highs, new_lows, timestamp
-            )
+            reading = self.analyzer.update_highs_lows(new_highs, new_lows, timestamp)
             readings.append(reading)
 
         # TRIN
         if advancing_volume > 0 or declining_volume > 0:
             reading = self.analyzer.update_trin(
-                advances, declines,
-                advancing_volume, declining_volume,
-                timestamp
+                advances, declines, advancing_volume, declining_volume, timestamp
             )
             readings.append(reading)
 
@@ -944,40 +941,44 @@ class BreadthSignalGenerator:
         signals = {
             "composite": self.analyzer.get_composite_signal().value,
             "signals": [],
-            "warnings": []
+            "warnings": [],
         }
 
         # Check for thrust
         thrust = self.analyzer.ad_calculator.get_thrust()
         if thrust >= self.thrust_threshold:
-            signals["signals"].append({
-                "type": "breadth_thrust",
-                "direction": "bullish",
-                "strength": thrust
-            })
+            signals["signals"].append(
+                {"type": "breadth_thrust", "direction": "bullish", "strength": thrust}
+            )
 
         # Check McClellan extremes
         if self.analyzer.mcclellan.is_overbought(self.overbought_threshold):
-            signals["warnings"].append({
-                "type": "overbought",
-                "indicator": "mcclellan_oscillator",
-                "value": self.analyzer.mcclellan.history[-1]["oscillator"]
-            })
+            signals["warnings"].append(
+                {
+                    "type": "overbought",
+                    "indicator": "mcclellan_oscillator",
+                    "value": self.analyzer.mcclellan.history[-1]["oscillator"],
+                }
+            )
         elif self.analyzer.mcclellan.is_oversold(self.oversold_threshold):
-            signals["signals"].append({
-                "type": "oversold_bounce",
-                "direction": "bullish",
-                "value": self.analyzer.mcclellan.history[-1]["oscillator"]
-            })
+            signals["signals"].append(
+                {
+                    "type": "oversold_bounce",
+                    "direction": "bullish",
+                    "value": self.analyzer.mcclellan.history[-1]["oscillator"],
+                }
+            )
 
         # Check for divergence
         divergence = self.analyzer.detect_divergence(self.divergence_lookback)
         if divergence:
-            signals["warnings"].append({
-                "type": "divergence",
-                "direction": divergence.divergence_type.value,
-                "strength": divergence.strength
-            })
+            signals["warnings"].append(
+                {
+                    "type": "divergence",
+                    "direction": divergence.divergence_type.value,
+                    "strength": divergence.strength,
+                }
+            )
 
         return signals
 

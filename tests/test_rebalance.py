@@ -239,7 +239,7 @@ class TestDriftCalculation:
         rebalancer = PortfolioRebalancer()
         rebalancer.set_target_weights({"AAPL": 0.5, "MSFT": 0.3, "GOOGL": 0.2})
         rebalancer.update_position("AAPL", 100, price=100.0)  # 10000
-        rebalancer.update_position("MSFT", 50, price=100.0)   # 5000
+        rebalancer.update_position("MSFT", 50, price=100.0)  # 5000
         rebalancer.update_position("GOOGL", 25, price=100.0)  # 2500
         rebalancer.set_cash(2500.0)
         # Total = 20000
@@ -307,7 +307,7 @@ class TestRebalanceCalculation:
         rebalancer = PortfolioRebalancer()
         rebalancer.set_target_weights({"AAPL": 0.5, "MSFT": 0.3, "GOOGL": 0.2})
         rebalancer.update_position("AAPL", 100, price=100.0)  # 10000 (50%)
-        rebalancer.update_position("MSFT", 30, price=100.0)   # 3000 (15%)
+        rebalancer.update_position("MSFT", 30, price=100.0)  # 3000 (15%)
         rebalancer.update_position("GOOGL", 50, price=100.0)  # 5000 (25%)
         rebalancer.set_cash(2000.0)
         # Total = 20000
@@ -321,7 +321,7 @@ class TestRebalanceCalculation:
 
     def test_threshold_rebalance(self, rebalancer):
         """Test threshold rebalancing."""
-        result = rebalancer.calculate_rebalance(RebalanceStrategy.THRESHOLD)
+        rebalancer.calculate_rebalance(RebalanceStrategy.THRESHOLD)
         # Only large drifts should generate orders
 
     def test_orders_have_correct_sides(self, rebalancer):
@@ -366,12 +366,16 @@ class TestTaxAwareRebalancing:
         rebalancer = PortfolioRebalancer()
         rebalancer.set_target_weights({"AAPL": 0.3, "MSFT": 0.7})
         rebalancer.update_position(
-            "AAPL", 100, price=150.0,
+            "AAPL",
+            100,
+            price=150.0,
             cost_basis=100.0,
             purchase_date=datetime.now() - timedelta(days=400),
         )
         rebalancer.update_position(
-            "MSFT", 50, price=200.0,
+            "MSFT",
+            50,
+            price=200.0,
             cost_basis=250.0,
             purchase_date=datetime.now() - timedelta(days=100),
         )
@@ -437,7 +441,7 @@ class TestApplyRebalance:
     def test_apply_updates_positions(self, rebalancer):
         """Test applying rebalance updates positions."""
         result = rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
-        initial_aapl = rebalancer._current_positions.get("AAPL", 0)
+        rebalancer._current_positions.get("AAPL", 0)
 
         rebalancer.apply_rebalance(result)
 
@@ -497,7 +501,10 @@ class TestCallbacks:
     def test_remove_callback(self, rebalancer):
         """Test removing callback."""
         results = []
-        callback = lambda r: results.append(r)
+
+        def callback(r):
+            return results.append(r)
+
         rebalancer.add_callback(callback)
         rebalancer.remove_callback(callback)
 
@@ -626,7 +633,7 @@ class TestEdgeCases:
         """Test no target weights."""
         rebalancer = PortfolioRebalancer()
         rebalancer.update_position("AAPL", 100, price=100.0)
-        result = rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
+        rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
         # Should still work, possibly selling all
 
     def test_new_position_target(self):
@@ -637,7 +644,7 @@ class TestEdgeCases:
         rebalancer.update_price("MSFT", 100.0)
         rebalancer.set_cash(5000.0)
 
-        result = rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
+        rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
         # Should have buy order for MSFT
 
     def test_zero_price(self):
@@ -645,7 +652,7 @@ class TestEdgeCases:
         rebalancer = PortfolioRebalancer()
         rebalancer.set_target_weights({"AAPL": 0.5, "MSFT": 0.5})
         rebalancer.update_position("AAPL", 100, price=0)  # Zero price
-        result = rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
+        rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
         # Should handle gracefully
 
 
@@ -662,18 +669,20 @@ class TestIntegration:
         rebalancer = PortfolioRebalancer(config=config)
 
         # Set targets
-        rebalancer.set_target_weights({
-            "AAPL": 0.30,
-            "MSFT": 0.25,
-            "GOOGL": 0.25,
-            "AMZN": 0.20,
-        })
+        rebalancer.set_target_weights(
+            {
+                "AAPL": 0.30,
+                "MSFT": 0.25,
+                "GOOGL": 0.25,
+                "AMZN": 0.20,
+            }
+        )
 
         # Set initial positions (drifted)
         rebalancer.update_position("AAPL", 100, price=150.0)  # 15000
-        rebalancer.update_position("MSFT", 50, price=300.0)   # 15000
+        rebalancer.update_position("MSFT", 50, price=300.0)  # 15000
         rebalancer.update_position("GOOGL", 30, price=140.0)  # 4200
-        rebalancer.update_position("AMZN", 20, price=180.0)   # 3600
+        rebalancer.update_position("AMZN", 20, price=180.0)  # 3600
         rebalancer.set_cash(2200.0)
         # Total = 40000
 
@@ -696,7 +705,7 @@ class TestIntegration:
         rebalancer = PortfolioRebalancer()
         rebalancer.set_target_weights({"AAPL": 0.5, "MSFT": 0.3, "GOOGL": 0.2})
         rebalancer.update_position("AAPL", 100, price=100.0)  # 40%
-        rebalancer.update_position("MSFT", 60, price=100.0)   # 24%
+        rebalancer.update_position("MSFT", 60, price=100.0)  # 24%
         rebalancer.update_position("GOOGL", 90, price=100.0)  # 36%
 
         full = rebalancer.calculate_rebalance(RebalanceStrategy.FULL)
@@ -723,6 +732,6 @@ class TestIntegration:
         rebalancer.update_price("AAPL", 120.0)
 
         # Week 2
-        result2 = rebalancer.calculate_rebalance()
+        rebalancer.calculate_rebalance()
 
         assert len(rebalancer.get_history()) >= 2

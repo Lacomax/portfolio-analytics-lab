@@ -49,19 +49,21 @@ class MACDTripleStrategy:
     - Alta volatilidad intradía
     """
 
-    def __init__(self,
-                 macd_fast: int = 3,          # Linda Raschke optimized (was 12)
-                 macd_slow: int = 10,         # Linda Raschke optimized (was 26)
-                 macd_signal: int = 16,       # Linda Raschke optimized (was 9)
-                 rsi_period: int = 14,
-                 rsi_long_threshold: int = 55,
-                 rsi_short_threshold: int = 45,
-                 stoch_period: int = 14,
-                 stoch_smooth_k: int = 3,
-                 stoch_smooth_d: int = 3,
-                 stoch_long_threshold: int = 20,    # More conservative (was 40)
-                 stoch_short_threshold: int = 80,   # More conservative (was 60)
-                 ema_filter_period: int = 50):
+    def __init__(
+        self,
+        macd_fast: int = 3,  # Linda Raschke optimized (was 12)
+        macd_slow: int = 10,  # Linda Raschke optimized (was 26)
+        macd_signal: int = 16,  # Linda Raschke optimized (was 9)
+        rsi_period: int = 14,
+        rsi_long_threshold: int = 55,
+        rsi_short_threshold: int = 45,
+        stoch_period: int = 14,
+        stoch_smooth_k: int = 3,
+        stoch_smooth_d: int = 3,
+        stoch_long_threshold: int = 20,  # More conservative (was 40)
+        stoch_short_threshold: int = 80,  # More conservative (was 60)
+        ema_filter_period: int = 50,
+    ):
         """
         Inicializa la estrategia MACD Triple con parámetros optimizados Linda Raschke
 
@@ -96,7 +98,9 @@ class MACDTripleStrategy:
 
         self.name = "MACD_Triple"
 
-    def calculate_macd(self, prices: pd.Series) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    def calculate_macd(
+        self, prices: pd.Series
+    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
         """Calcula MACD, señal e histograma"""
         ema_fast = prices.ewm(span=self.macd_fast, adjust=False).mean()
         ema_slow = prices.ewm(span=self.macd_slow, adjust=False).mean()
@@ -125,10 +129,10 @@ class MACDTripleStrategy:
             %K, %D
         """
         # Calcular %K raw
-        lowest_low = df['low'].rolling(window=self.stoch_period).min()
-        highest_high = df['high'].rolling(window=self.stoch_period).max()
+        lowest_low = df["low"].rolling(window=self.stoch_period).min()
+        highest_high = df["high"].rolling(window=self.stoch_period).max()
 
-        k_raw = 100 * (df['close'] - lowest_low) / (highest_high - lowest_low)
+        k_raw = 100 * (df["close"] - lowest_low) / (highest_high - lowest_low)
 
         # Suavizar %K
         k_smooth = k_raw.rolling(window=self.stoch_smooth_k).mean()
@@ -151,40 +155,52 @@ class MACDTripleStrategy:
         df = df.copy()
 
         # Inicializar columnas de señales
-        df['signal_macd_triple'] = 0
-        df['confidence_macd_triple'] = 0.0
+        df["signal_macd_triple"] = 0
+        df["confidence_macd_triple"] = 0.0
 
         # Calcular indicadores
-        df['macd'], df['macd_signal'], df['macd_hist'] = self.calculate_macd(df['close'])
-        df['rsi'] = self.calculate_rsi(df['close'], self.rsi_period)
-        df['stoch_k'], df['stoch_d'] = self.calculate_stochastic(df)
-        df['ema_filter'] = df['close'].ewm(span=self.ema_filter_period, adjust=False).mean()
+        df["macd"], df["macd_signal"], df["macd_hist"] = self.calculate_macd(
+            df["close"]
+        )
+        df["rsi"] = self.calculate_rsi(df["close"], self.rsi_period)
+        df["stoch_k"], df["stoch_d"] = self.calculate_stochastic(df)
+        df["ema_filter"] = (
+            df["close"].ewm(span=self.ema_filter_period, adjust=False).mean()
+        )
 
         # Detectar cruces de MACD
-        df['macd_cross_up'] = ((df['macd'] > df['macd_signal']) &
-                                (df['macd'].shift(1) <= df['macd_signal'].shift(1)))
-        df['macd_cross_down'] = ((df['macd'] < df['macd_signal']) &
-                                  (df['macd'].shift(1) >= df['macd_signal'].shift(1)))
+        df["macd_cross_up"] = (df["macd"] > df["macd_signal"]) & (
+            df["macd"].shift(1) <= df["macd_signal"].shift(1)
+        )
+        df["macd_cross_down"] = (df["macd"] < df["macd_signal"]) & (
+            df["macd"].shift(1) >= df["macd_signal"].shift(1)
+        )
 
         # Detectar cruces de Stochastic
-        df['stoch_cross_up'] = ((df['stoch_k'] > df['stoch_d']) &
-                                 (df['stoch_k'].shift(1) <= df['stoch_d'].shift(1)))
-        df['stoch_cross_down'] = ((df['stoch_k'] < df['stoch_d']) &
-                                   (df['stoch_k'].shift(1) >= df['stoch_d'].shift(1)))
+        df["stoch_cross_up"] = (df["stoch_k"] > df["stoch_d"]) & (
+            df["stoch_k"].shift(1) <= df["stoch_d"].shift(1)
+        )
+        df["stoch_cross_down"] = (df["stoch_k"] < df["stoch_d"]) & (
+            df["stoch_k"].shift(1) >= df["stoch_d"].shift(1)
+        )
 
         # Generar señales
         for i in range(self.ema_filter_period, len(df)):
             # Saltar si faltan datos
-            if pd.isna(df.loc[i, 'macd']) or pd.isna(df.loc[i, 'rsi']) or pd.isna(df.loc[i, 'stoch_k']):
+            if (
+                pd.isna(df.loc[i, "macd"])
+                or pd.isna(df.loc[i, "rsi"])
+                or pd.isna(df.loc[i, "stoch_k"])
+            ):
                 continue
 
-            price = df.loc[i, 'close']
-            ema = df.loc[i, 'ema_filter']
-            macd = df.loc[i, 'macd']
-            macd_sig = df.loc[i, 'macd_signal']
-            rsi = df.loc[i, 'rsi']
-            stoch_k = df.loc[i, 'stoch_k']
-            stoch_d = df.loc[i, 'stoch_d']
+            price = df.loc[i, "close"]
+            ema = df.loc[i, "ema_filter"]
+            macd = df.loc[i, "macd"]
+            macd_sig = df.loc[i, "macd_signal"]
+            rsi = df.loc[i, "rsi"]
+            stoch_k = df.loc[i, "stoch_k"]
+            df.loc[i, "stoch_d"]
 
             # === SEÑAL LONG ===
             # Condiciones:
@@ -193,22 +209,28 @@ class MACDTripleStrategy:
             # 3. Stochastic < threshold (zona baja)
             # 4. Precio > EMA (filtro de tendencia)
 
-            macd_bullish = df.loc[i, 'macd_cross_up'] or (macd > macd_sig and df.loc[i, 'macd_hist'] > 0)
+            macd_bullish = df.loc[i, "macd_cross_up"] or (
+                macd > macd_sig and df.loc[i, "macd_hist"] > 0
+            )
             rsi_ok_long = rsi < self.rsi_long_threshold
             stoch_ok_long = stoch_k < self.stoch_long_threshold
             trend_filter_long = price > ema
 
             if macd_bullish and rsi_ok_long and stoch_ok_long and trend_filter_long:
-                df.loc[i, 'signal_macd_triple'] = 1
+                df.loc[i, "signal_macd_triple"] = 1
 
                 # Calcular confianza basada en convergencia
                 # Más confianza si todos los indicadores están muy alineados
                 macd_strength = min(abs(macd - macd_sig) / abs(macd_sig + 0.0001), 1.0)
                 rsi_strength = (self.rsi_long_threshold - rsi) / self.rsi_long_threshold
-                stoch_strength = (self.stoch_long_threshold - stoch_k) / self.stoch_long_threshold
+                stoch_strength = (
+                    self.stoch_long_threshold - stoch_k
+                ) / self.stoch_long_threshold
 
-                confidence = (0.4 * macd_strength + 0.3 * rsi_strength + 0.3 * stoch_strength)
-                df.loc[i, 'confidence_macd_triple'] = min(max(confidence, 0.3), 0.95)
+                confidence = (
+                    0.4 * macd_strength + 0.3 * rsi_strength + 0.3 * stoch_strength
+                )
+                df.loc[i, "confidence_macd_triple"] = min(max(confidence, 0.3), 0.95)
 
             # === SEÑAL SHORT ===
             # Condiciones:
@@ -217,21 +239,29 @@ class MACDTripleStrategy:
             # 3. Stochastic > threshold (zona alta)
             # 4. Precio < EMA (filtro de tendencia)
 
-            macd_bearish = df.loc[i, 'macd_cross_down'] or (macd < macd_sig and df.loc[i, 'macd_hist'] < 0)
+            macd_bearish = df.loc[i, "macd_cross_down"] or (
+                macd < macd_sig and df.loc[i, "macd_hist"] < 0
+            )
             rsi_ok_short = rsi > self.rsi_short_threshold
             stoch_ok_short = stoch_k > self.stoch_short_threshold
             trend_filter_short = price < ema
 
             if macd_bearish and rsi_ok_short and stoch_ok_short and trend_filter_short:
-                df.loc[i, 'signal_macd_triple'] = -1
+                df.loc[i, "signal_macd_triple"] = -1
 
                 # Calcular confianza
                 macd_strength = min(abs(macd - macd_sig) / abs(macd_sig + 0.0001), 1.0)
-                rsi_strength = (rsi - self.rsi_short_threshold) / (100 - self.rsi_short_threshold)
-                stoch_strength = (stoch_k - self.stoch_short_threshold) / (100 - self.stoch_short_threshold)
+                rsi_strength = (rsi - self.rsi_short_threshold) / (
+                    100 - self.rsi_short_threshold
+                )
+                stoch_strength = (stoch_k - self.stoch_short_threshold) / (
+                    100 - self.stoch_short_threshold
+                )
 
-                confidence = (0.4 * macd_strength + 0.3 * rsi_strength + 0.3 * stoch_strength)
-                df.loc[i, 'confidence_macd_triple'] = min(max(confidence, 0.3), 0.95)
+                confidence = (
+                    0.4 * macd_strength + 0.3 * rsi_strength + 0.3 * stoch_strength
+                )
+                df.loc[i, "confidence_macd_triple"] = min(max(confidence, 0.3), 0.95)
 
         return df
 
@@ -243,13 +273,13 @@ class MACDTripleStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_macd_triple']
-        confidence = df_with_signals.loc[last_idx, 'confidence_macd_triple']
+        signal = df_with_signals.loc[last_idx, "signal_macd_triple"]
+        confidence = df_with_signals.loc[last_idx, "confidence_macd_triple"]
 
         # Generar razón
         if signal == 1:
@@ -260,14 +290,14 @@ class MACDTripleStrategy:
             reason = "No signal - waiting for convergence"
 
         return {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'macd': df_with_signals.loc[last_idx, 'macd'],
-            'macd_signal': df_with_signals.loc[last_idx, 'macd_signal'],
-            'rsi': df_with_signals.loc[last_idx, 'rsi'],
-            'stoch_k': df_with_signals.loc[last_idx, 'stoch_k'],
-            'stoch_d': df_with_signals.loc[last_idx, 'stoch_d']
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "macd": df_with_signals.loc[last_idx, "macd"],
+            "macd_signal": df_with_signals.loc[last_idx, "macd_signal"],
+            "rsi": df_with_signals.loc[last_idx, "rsi"],
+            "stoch_k": df_with_signals.loc[last_idx, "stoch_k"],
+            "stoch_d": df_with_signals.loc[last_idx, "stoch_d"],
         }
 
     def __repr__(self):
@@ -279,9 +309,9 @@ class MACDTripleStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("MACD TRIPLE STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
 
     # Generar datos de prueba
     import numpy as np
@@ -295,14 +325,16 @@ if __name__ == "__main__":
     noise = np.random.normal(0, 50, n)
     prices = trend + noise
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='1min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 20, n)),
-        'low': prices - np.abs(np.random.normal(0, 20, n)),
-        'close': prices + np.random.normal(0, 10, n),
-        'volume': np.random.randint(100, 1000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="1min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 20, n)),
+            "low": prices - np.abs(np.random.normal(0, 20, n)),
+            "close": prices + np.random.normal(0, 10, n),
+            "volume": np.random.randint(100, 1000, n),
+        }
+    )
 
     # Crear estrategia
     strategy = MACDTripleStrategy()
@@ -311,8 +343,8 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar señales
-    long_signals = (df_with_signals['signal_macd_triple'] == 1).sum()
-    short_signals = (df_with_signals['signal_macd_triple'] == -1).sum()
+    long_signals = (df_with_signals["signal_macd_triple"] == 1).sum()
+    short_signals = (df_with_signals["signal_macd_triple"] == -1).sum()
 
     print("\n📊 Señales generadas:")
     print(f"   LONG:  {long_signals}")
@@ -330,4 +362,4 @@ if __name__ == "__main__":
     print(f"   Stoch K: {current_signal['stoch_k']:.1f}")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

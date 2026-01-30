@@ -37,6 +37,7 @@ import pandas as pd
 
 class Trend(Enum):
     """Trend direction"""
+
     STRONG_UP = "strong_up"
     UP = "up"
     NEUTRAL = "neutral"
@@ -47,6 +48,7 @@ class Trend(Enum):
 @dataclass
 class TimeframeTrend:
     """Trend analysis for a single timeframe"""
+
     timeframe: str
     trend: Trend
     strength: float  # 0-1
@@ -61,13 +63,14 @@ class TimeframeTrend:
             "strength": round(self.strength, 2),
             "ma_position": self.ma_position,
             "momentum": self.momentum,
-            "support_resistance": self.support_resistance
+            "support_resistance": self.support_resistance,
         }
 
 
 @dataclass
 class TimeframeAlignment:
     """Multi-timeframe alignment analysis"""
+
     symbol: str
     direction: str  # "LONG", "SHORT", "NEUTRAL"
     score: float  # 0-1 alignment score
@@ -89,7 +92,7 @@ class TimeframeAlignment:
             "recommendation": self.recommendation,
             "timeframes": {k: v.to_dict() for k, v in self.timeframes.items()},
             "warnings": self.warnings,
-            "timestamp": self.timestamp.strftime("%H:%M:%S")
+            "timestamp": self.timestamp.strftime("%H:%M:%S"),
         }
 
 
@@ -102,12 +105,7 @@ class MultiTimeframeAnalyzer:
     """
 
     # Timeframe weights (higher timeframes matter more)
-    TIMEFRAME_WEIGHTS = {
-        "5m": 0.15,
-        "15m": 0.20,
-        "1h": 0.30,
-        "daily": 0.35
-    }
+    TIMEFRAME_WEIGHTS = {"5m": 0.15, "15m": 0.20, "1h": 0.30, "daily": 0.35}
 
     def __init__(
         self,
@@ -115,7 +113,7 @@ class MultiTimeframeAnalyzer:
         slow_ma_period: int = 50,
         trend_ma_period: int = 200,
         rsi_period: int = 14,
-        min_alignment_score: float = 0.6
+        min_alignment_score: float = 0.6,
     ):
         """
         Initialize the multi-timeframe analyzer.
@@ -134,9 +132,7 @@ class MultiTimeframeAnalyzer:
         self.min_alignment = min_alignment_score
 
     def analyze_single_timeframe(
-        self,
-        df: pd.DataFrame,
-        timeframe: str
+        self, df: pd.DataFrame, timeframe: str
     ) -> TimeframeTrend:
         """
         Analyze trend for a single timeframe.
@@ -155,20 +151,19 @@ class MultiTimeframeAnalyzer:
                 strength=0.5,
                 ma_position="unknown",
                 momentum="flat",
-                support_resistance="middle"
+                support_resistance="middle",
             )
 
-        close = df['close'].values
-        high = df['high'].values if 'high' in df else close
-        low = df['low'].values if 'low' in df else close
+        close = df["close"].values
+        high = df["high"].values if "high" in df else close
+        low = df["low"].values if "low" in df else close
 
         # Calculate moving averages
-        fast_ma = np.mean(close[-self.fast_ma:])
-        slow_ma = np.mean(close[-self.slow_ma:])
+        fast_ma = np.mean(close[-self.fast_ma :])
+        slow_ma = np.mean(close[-self.slow_ma :])
 
-        trend_ma = None
         if len(close) >= self.trend_ma:
-            trend_ma = np.mean(close[-self.trend_ma:])
+            np.mean(close[-self.trend_ma :])
 
         current_price = close[-1]
 
@@ -186,7 +181,7 @@ class MultiTimeframeAnalyzer:
         # Calculate momentum (slope of fast MA)
         if len(close) >= self.fast_ma + 5:
             ma_now = fast_ma
-            ma_prev = np.mean(close[-(self.fast_ma + 5):-5])
+            ma_prev = np.mean(close[-(self.fast_ma + 5) : -5])
             slope = (ma_now - ma_prev) / ma_prev * 100
 
             if slope > 0.5:
@@ -232,7 +227,7 @@ class MultiTimeframeAnalyzer:
             strength=strength,
             ma_position=ma_position,
             momentum=momentum,
-            support_resistance=sr_position
+            support_resistance=sr_position,
         )
 
     def analyze(
@@ -241,7 +236,7 @@ class MultiTimeframeAnalyzer:
         data_5m: Optional[pd.DataFrame] = None,
         data_15m: Optional[pd.DataFrame] = None,
         data_1h: Optional[pd.DataFrame] = None,
-        data_daily: Optional[pd.DataFrame] = None
+        data_daily: Optional[pd.DataFrame] = None,
     ) -> TimeframeAlignment:
         """
         Analyze alignment across all available timeframes.
@@ -279,7 +274,7 @@ class MultiTimeframeAnalyzer:
                 aligned_count=0,
                 total_count=0,
                 recommendation="Insufficient data for multi-timeframe analysis",
-                warnings=["No timeframe data available"]
+                warnings=["No timeframe data available"],
             )
 
         # Count trends
@@ -328,7 +323,9 @@ class MultiTimeframeAnalyzer:
         elif direction != "NEUTRAL":
             recommendation = f"WEAK {direction}: Only {aligned_count}/{total_count} aligned. Wait for better setup."
         else:
-            recommendation = "NEUTRAL: Timeframes conflicting. No clear direction. Avoid trading."
+            recommendation = (
+                "NEUTRAL: Timeframes conflicting. No clear direction. Avoid trading."
+            )
 
         # Add warnings
         if "daily" in timeframes and "5m" in timeframes:
@@ -336,8 +333,15 @@ class MultiTimeframeAnalyzer:
             m5_trend = timeframes["5m"].trend
 
             # Warn if 5m is fighting the daily trend
-            if daily_trend in [Trend.UP, Trend.STRONG_UP] and m5_trend in [Trend.DOWN, Trend.STRONG_DOWN] or daily_trend in [Trend.DOWN, Trend.STRONG_DOWN] and m5_trend in [Trend.UP, Trend.STRONG_UP]:
-                warnings.append("5m trend opposes daily trend - counter-trend trade risk")
+            if (
+                daily_trend in [Trend.UP, Trend.STRONG_UP]
+                and m5_trend in [Trend.DOWN, Trend.STRONG_DOWN]
+                or daily_trend in [Trend.DOWN, Trend.STRONG_DOWN]
+                and m5_trend in [Trend.UP, Trend.STRONG_UP]
+            ):
+                warnings.append(
+                    "5m trend opposes daily trend - counter-trend trade risk"
+                )
 
         # Warn about extreme positions
         for tf_name, tf_trend in timeframes.items():
@@ -355,7 +359,7 @@ class MultiTimeframeAnalyzer:
             aligned_count=aligned_count,
             total_count=total_count,
             recommendation=recommendation,
-            warnings=warnings[:3]  # Limit warnings
+            warnings=warnings[:3],  # Limit warnings
         )
 
     def quick_check(
@@ -363,7 +367,7 @@ class MultiTimeframeAnalyzer:
         df_lower: pd.DataFrame,
         df_higher: pd.DataFrame,
         lower_tf: str = "5m",
-        higher_tf: str = "1h"
+        higher_tf: str = "1h",
     ) -> Dict:
         """
         Quick check if lower timeframe aligns with higher timeframe.
@@ -396,11 +400,15 @@ class MultiTimeframeAnalyzer:
         elif lower_bullish and higher_bearish:
             aligned = False
             direction = "CONFLICT"
-            message = f"CONFLICT: {lower_tf} bullish but {higher_tf} bearish - avoid long"
+            message = (
+                f"CONFLICT: {lower_tf} bullish but {higher_tf} bearish - avoid long"
+            )
         elif lower_bearish and higher_bullish:
             aligned = False
             direction = "CONFLICT"
-            message = f"CONFLICT: {lower_tf} bearish but {higher_tf} bullish - avoid short"
+            message = (
+                f"CONFLICT: {lower_tf} bearish but {higher_tf} bullish - avoid short"
+            )
         else:
             aligned = False
             direction = "NEUTRAL"
@@ -413,13 +421,11 @@ class MultiTimeframeAnalyzer:
             "lower_trend": lower.trend.value,
             "higher_trend": higher.trend.value,
             "lower_strength": round(lower.strength, 2),
-            "higher_strength": round(higher.strength, 2)
+            "higher_strength": round(higher.strength, 2),
         }
 
     def get_trade_filter(
-        self,
-        intended_direction: str,
-        alignment: TimeframeAlignment
+        self, intended_direction: str, alignment: TimeframeAlignment
     ) -> Dict:
         """
         Determine if a trade should be filtered based on timeframe alignment.
@@ -436,31 +442,31 @@ class MultiTimeframeAnalyzer:
                 return {
                     "action": "PROCEED",
                     "reason": f"Strong alignment ({alignment.score:.0%}) with intended {intended_direction}",
-                    "size_adjustment": 1.0  # Full size
+                    "size_adjustment": 1.0,  # Full size
                 }
             elif alignment.score >= 0.5:
                 return {
                     "action": "PROCEED_REDUCED",
                     "reason": f"Moderate alignment ({alignment.score:.0%}) - reduce position size",
-                    "size_adjustment": 0.7  # 70% size
+                    "size_adjustment": 0.7,  # 70% size
                 }
             else:
                 return {
                     "action": "CAUTION",
                     "reason": f"Weak alignment ({alignment.score:.0%}) - consider waiting",
-                    "size_adjustment": 0.5  # 50% size
+                    "size_adjustment": 0.5,  # 50% size
                 }
         elif alignment.direction == "NEUTRAL":
             return {
                 "action": "CAUTION",
                 "reason": "No clear multi-timeframe trend",
-                "size_adjustment": 0.5
+                "size_adjustment": 0.5,
             }
         else:
             return {
                 "action": "AVOID",
                 "reason": f"Trade direction {intended_direction} conflicts with MTF trend {alignment.direction}",
-                "size_adjustment": 0.0
+                "size_adjustment": 0.0,
             }
 
 
@@ -475,31 +481,37 @@ def resample_to_timeframe(df: pd.DataFrame, target_tf: str) -> pd.DataFrame:
     Returns:
         Resampled DataFrame
     """
-    if 'time' not in df.columns:
+    if "time" not in df.columns:
         return df
 
     df = df.copy()
-    df.set_index('time', inplace=True)
+    df.set_index("time", inplace=True)
 
     resample_map = {
-        '15m': '15T',
-        '15min': '15T',
-        '1h': '1H',
-        '1hr': '1H',
-        '4h': '4H',
-        'daily': 'D',
-        '1d': 'D'
+        "15m": "15T",
+        "15min": "15T",
+        "1h": "1H",
+        "1hr": "1H",
+        "4h": "4H",
+        "daily": "D",
+        "1d": "D",
     }
 
-    freq = resample_map.get(target_tf.lower(), '1H')
+    freq = resample_map.get(target_tf.lower(), "1H")
 
-    resampled = df.resample(freq).agg({
-        'open': 'first',
-        'high': 'max',
-        'low': 'min',
-        'close': 'last',
-        'volume': 'sum'
-    }).dropna()
+    resampled = (
+        df.resample(freq)
+        .agg(
+            {
+                "open": "first",
+                "high": "max",
+                "low": "min",
+                "close": "last",
+                "volume": "sum",
+            }
+        )
+        .dropna()
+    )
 
     resampled.reset_index(inplace=True)
     return resampled
@@ -521,19 +533,21 @@ if __name__ == "__main__":
         base = 100.0
         trend_factor = 0.0003 if trend == "up" else -0.0003 if trend == "down" else 0
         prices = [base]
-        for i in range(1, bars):
+        for _i in range(1, bars):
             change = trend_factor + np.random.normal(0, 0.002)
             prices.append(prices[-1] * (1 + change))
 
         prices = np.array(prices)
-        return pd.DataFrame({
-            'time': pd.date_range(end=datetime.now(), periods=bars, freq='5min'),
-            'open': prices * 0.999,
-            'high': prices * 1.002,
-            'low': prices * 0.998,
-            'close': prices,
-            'volume': np.random.randint(1000, 10000, bars)
-        })
+        return pd.DataFrame(
+            {
+                "time": pd.date_range(end=datetime.now(), periods=bars, freq="5min"),
+                "open": prices * 0.999,
+                "high": prices * 1.002,
+                "low": prices * 0.998,
+                "close": prices,
+                "volume": np.random.randint(1000, 10000, bars),
+            }
+        )
 
     # Create data with aligned trends
     data_5m = generate_trending_data(200, "up")
@@ -548,7 +562,7 @@ if __name__ == "__main__":
         data_5m=data_5m,
         data_15m=data_15m,
         data_1h=data_1h,
-        data_daily=data_daily
+        data_daily=data_daily,
     )
 
     print(f"\nSymbol: {alignment.symbol}")
@@ -565,7 +579,9 @@ if __name__ == "__main__":
 
     print("\nTimeframe Details:")
     for tf, trend in alignment.timeframes.items():
-        print(f"  {tf}: {trend.trend.value} (strength: {trend.strength:.2f}, {trend.momentum})")
+        print(
+            f"  {tf}: {trend.trend.value} (strength: {trend.strength:.2f}, {trend.momentum})"
+        )
 
     # Test trade filter
     print("\n" + "-" * 70)

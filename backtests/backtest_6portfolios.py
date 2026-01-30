@@ -187,7 +187,7 @@ class FourPortfolioBacktester:
 
         # Positions per portfolio
         self.positions: Dict[str, Dict[str, Position]] = {
-            name: {} for name in self.results.keys()
+            name: {} for name in self.results
         }
 
         # Equity per portfolio
@@ -288,10 +288,7 @@ class FourPortfolioBacktester:
         # Direction check
         if direction == "long" and signal_score < 0:
             return False
-        if direction == "short" and signal_score > 0:
-            return False
-
-        return True
+        return not (direction == "short" and signal_score > 0)
 
     def _run_symbol(self, symbol: str):
         """Process one symbol through all portfolios."""
@@ -301,7 +298,6 @@ class FourPortfolioBacktester:
 
         print(f"  {symbol}: {len(df)} bars")
 
-        is_crypto = "-USD" in symbol
         atr_values = calculate_atr(
             df["High"].values, df["Low"].values, df["Close"].values, 14
         )
@@ -312,7 +308,7 @@ class FourPortfolioBacktester:
             df_slice = df.iloc[: i + 1].copy()
 
             # Check exits for all portfolios
-            for pf_name, pf_positions in self.positions.items():
+            for _pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
                     should_exit, reason, exit_price = self._check_exit(
@@ -330,7 +326,7 @@ class FourPortfolioBacktester:
                 pass
 
             # Try entries for each portfolio
-            for pf_name in self.results.keys():
+            for pf_name in self.results:
                 if symbol in self.positions[pf_name]:
                     continue
                 if len(self.positions[pf_name]) >= MAX_POSITIONS:
@@ -384,7 +380,7 @@ class FourPortfolioBacktester:
         # Close remaining positions
         last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
-        for pf_name, pf_positions in self.positions.items():
+        for _pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
                 self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]

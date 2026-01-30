@@ -565,10 +565,7 @@ def should_trade(regime: str, entry_time, vix_value: float) -> bool:
     except Exception:
         pass
 
-    if vix_value < 15:
-        return False
-
-    return True
+    return not vix_value < 15
 
 
 def backtest_oos_period(
@@ -911,10 +908,7 @@ Examples:
     args = parser.parse_args()
 
     # Get symbols
-    if args.symbols:
-        symbols = args.symbols
-    else:
-        symbols = PRESETS.get(args.preset, PRESETS["validated"])
+    symbols = args.symbols or PRESETS.get(args.preset, PRESETS["validated"])
 
     # Run validation
     if args.mode == "costs":

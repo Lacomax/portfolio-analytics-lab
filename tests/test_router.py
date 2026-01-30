@@ -334,7 +334,7 @@ class TestTWAPSlicing:
 
         times = [s.scheduled_time for s in plan.slices]
         for i in range(1, len(times)):
-            assert times[i] > times[i-1]
+            assert times[i] > times[i - 1]
 
 
 class TestVWAPSlicing:
@@ -444,8 +444,8 @@ class TestAggressiveSlicing:
         )
 
         # First slices should be larger
-        first_half = sum(s.quantity for s in plan.slices[:len(plan.slices)//2])
-        second_half = sum(s.quantity for s in plan.slices[len(plan.slices)//2:])
+        first_half = sum(s.quantity for s in plan.slices[: len(plan.slices) // 2])
+        second_half = sum(s.quantity for s in plan.slices[len(plan.slices) // 2 :])
         assert first_half > second_half
 
 
@@ -469,8 +469,8 @@ class TestPassiveSlicing:
         )
 
         # Last slices should be larger
-        first_half = sum(s.quantity for s in plan.slices[:len(plan.slices)//2])
-        second_half = sum(s.quantity for s in plan.slices[len(plan.slices)//2:])
+        first_half = sum(s.quantity for s in plan.slices[: len(plan.slices) // 2])
+        second_half = sum(s.quantity for s in plan.slices[len(plan.slices) // 2 :])
         assert second_half > first_half
 
 
@@ -534,7 +534,7 @@ class TestVenueSelection:
         )
 
         # Smart routing may use multiple venues
-        venues = set(s.venue for s in plan.slices)
+        venues = {s.venue for s in plan.slices}
         assert len(venues) >= 1
 
 
@@ -739,7 +739,10 @@ class TestCallbacks:
     def test_remove_callback(self, router):
         """Test removing callback."""
         events = []
-        callback = lambda e, d: events.append((e, d))
+
+        def callback(e, d):
+            return events.append((e, d))
+
         router.add_callback(callback)
         router.remove_callback(callback)
 

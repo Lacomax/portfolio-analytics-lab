@@ -59,19 +59,21 @@ def sample_trades():
     trades = []
     for i in range(50):
         pnl = np.random.normal(100, 500)
-        trades.append({
-            "trade_id": i + 1,
-            "symbol": np.random.choice(["AAPL", "GOOGL", "MSFT"]),
-            "side": np.random.choice(["buy", "sell"]),
-            "quantity": 100,
-            "entry_price": 150.0,
-            "exit_price": 150.0 + pnl / 100,
-            "entry_time": datetime(2024, 1, 1) + timedelta(days=i),
-            "exit_time": datetime(2024, 1, 1) + timedelta(days=i + 3),
-            "pnl": pnl,
-            "pnl_pct": pnl / 15000,
-            "holding_bars": np.random.randint(1, 20),
-        })
+        trades.append(
+            {
+                "trade_id": i + 1,
+                "symbol": np.random.choice(["AAPL", "GOOGL", "MSFT"]),
+                "side": np.random.choice(["buy", "sell"]),
+                "quantity": 100,
+                "entry_price": 150.0,
+                "exit_price": 150.0 + pnl / 100,
+                "entry_time": datetime(2024, 1, 1) + timedelta(days=i),
+                "exit_time": datetime(2024, 1, 1) + timedelta(days=i + 3),
+                "pnl": pnl,
+                "pnl_pct": pnl / 15000,
+                "holding_bars": np.random.randint(1, 20),
+            }
+        )
     return trades
 
 
@@ -267,7 +269,12 @@ class TestTradeReport:
             avg_bars_held=5.5,
             trades_by_symbol={"AAPL": 40, "GOOGL": 30, "MSFT": 30},
             trades_by_side={"buy": 60, "sell": 40},
-            trades_by_month={"2024-01": 25, "2024-02": 25, "2024-03": 25, "2024-04": 25},
+            trades_by_month={
+                "2024-01": 25,
+                "2024-02": 25,
+                "2024-03": 25,
+                "2024-04": 25,
+            },
             win_streak=5,
             loss_streak=3,
         )
@@ -358,7 +365,7 @@ class TestReportConfig:
         config = ReportConfig()
 
         assert config.default_format == ReportFormat.JSON
-        assert config.include_charts == True
+        assert config.include_charts
 
     def test_custom_config(self):
         """Test custom configuration."""
@@ -381,7 +388,9 @@ class TestReportConfig:
 class TestPerformanceReportGeneration:
     """Tests for generating performance reports."""
 
-    def test_generate_performance_report(self, engine, sample_equity_curve, sample_trades):
+    def test_generate_performance_report(
+        self, engine, sample_equity_curve, sample_trades
+    ):
         """Test generating performance report."""
         report = engine.generate_performance_report(
             sample_equity_curve,
@@ -408,7 +417,9 @@ class TestPerformanceReportGeneration:
         assert report is not None
         assert report.total_return == 1000
 
-    def test_performance_report_metrics(self, engine, sample_equity_curve, sample_trades):
+    def test_performance_report_metrics(
+        self, engine, sample_equity_curve, sample_trades
+    ):
         """Test that all metrics are calculated."""
         report = engine.generate_performance_report(
             sample_equity_curve,
@@ -531,7 +542,9 @@ class TestRiskReportGeneration:
 class TestFullReportGeneration:
     """Tests for generating full reports."""
 
-    def test_create_full_report(self, engine, sample_equity_curve, sample_trades, sample_positions):
+    def test_create_full_report(
+        self, engine, sample_equity_curve, sample_trades, sample_positions
+    ):
         """Test creating full report."""
         report = engine.create_full_report(
             title="Q1 2024 Report",
@@ -635,7 +648,9 @@ class TestReportFormatting:
         assert len(lines) > 1
         assert "Section" in lines[0]
 
-    def test_default_format(self, configured_engine, sample_equity_curve, sample_trades):
+    def test_default_format(
+        self, configured_engine, sample_equity_curve, sample_trades
+    ):
         """Test using default format from config."""
         report = configured_engine.create_full_report(
             title="Test",
@@ -659,6 +674,7 @@ class TestCustomSections:
 
     def test_register_custom_section(self, engine):
         """Test registering custom section."""
+
         def my_section(equity, trades, returns, positions):
             return {"custom_metric": 42}
 
@@ -668,6 +684,7 @@ class TestCustomSections:
 
     def test_unregister_custom_section(self, engine):
         """Test unregistering custom section."""
+
         def my_section(equity, trades, returns, positions):
             return {}
 
@@ -678,6 +695,7 @@ class TestCustomSections:
 
     def test_custom_section_in_report(self, engine, sample_equity_curve, sample_trades):
         """Test custom section appears in report."""
+
         def my_section(equity, trades, returns, positions):
             return {"special_value": 123}
 
@@ -692,8 +710,11 @@ class TestCustomSections:
         section_titles = [s.title for s in report.sections]
         assert "Special Section" in section_titles
 
-    def test_custom_section_error_handled(self, engine, sample_equity_curve, sample_trades):
+    def test_custom_section_error_handled(
+        self, engine, sample_equity_curve, sample_trades
+    ):
         """Test that custom section errors are handled."""
+
         def bad_section(equity, trades, returns, positions):
             raise RuntimeError("Custom error")
 
@@ -728,7 +749,9 @@ class TestReportHistory:
         history = engine.get_report_history()
         assert len(history) == 1
 
-    def test_multiple_reports_in_history(self, engine, sample_equity_curve, sample_trades):
+    def test_multiple_reports_in_history(
+        self, engine, sample_equity_curve, sample_trades
+    ):
         """Test multiple reports in history."""
         for i in range(5):
             engine.create_full_report(
@@ -896,10 +919,13 @@ class TestIntegration:
         assert len(json.loads(json_output)["sections"]) >= 4
         assert "# Annual Report 2024" in markdown
 
-    def test_generate_all_report_types(self, engine, sample_equity_curve, sample_trades, sample_positions):
+    def test_generate_all_report_types(
+        self, engine, sample_equity_curve, sample_trades, sample_positions
+    ):
         """Test generating all report types."""
         returns = [
-            (sample_equity_curve[i] - sample_equity_curve[i-1]) / sample_equity_curve[i-1]
+            (sample_equity_curve[i] - sample_equity_curve[i - 1])
+            / sample_equity_curve[i - 1]
             for i in range(1, len(sample_equity_curve))
         ]
 

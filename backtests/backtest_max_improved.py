@@ -739,9 +739,8 @@ class ImprovedMaxBacktester:
             if regime == "BULL":
                 if rsi > 70 or close > sma20 * 1.05:
                     return "BULL_LATE"
-            elif regime == "BEAR":
-                if rsi < 30 or close < sma20 * 0.95:
-                    return "BEAR_LATE"
+            elif regime == "BEAR" and (rsi < 30 or close < sma20 * 0.95):
+                return "BEAR_LATE"
 
             return f"{regime}_ESTABLISHED"
         except Exception:
@@ -784,9 +783,7 @@ class ImprovedMaxBacktester:
         """A1 partial exit: SMART, MAX, and HYBRID-crypto."""
         if pos.portfolio in ["SMART", "MAX"]:
             return True
-        if pos.portfolio == "HYBRID" and pos.is_crypto:
-            return True
-        return False
+        return bool(pos.portfolio == "HYBRID" and pos.is_crypto)
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
@@ -809,11 +806,11 @@ class ImprovedMaxBacktester:
         else:
             max_hold = SMART_MAX_HOLD_BARS
 
-        if pos.portfolio in ["SMART", "MAX"] or (
-            pos.portfolio == "HYBRID" and pos.is_crypto
-        ):
-            if (bar - pos.entry_bar) >= max_hold:
-                return True, "time_exit", price, partial_shares
+        if (
+            pos.portfolio in ["SMART", "MAX"]
+            or (pos.portfolio == "HYBRID" and pos.is_crypto)
+        ) and (bar - pos.entry_bar) >= max_hold:
+            return True, "time_exit", price, partial_shares
 
         # Breakeven
         if not pos.at_breakeven and pnl_pct >= BREAKEVEN_PCT * 100:
@@ -850,15 +847,19 @@ class ImprovedMaxBacktester:
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware trailing for HYBRID, SMART, CARVER, MAX
                 if (
-                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score >= 20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score >= 20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price - (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price - (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price >= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -867,15 +868,19 @@ class ImprovedMaxBacktester:
                 return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
                 if (
-                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
-                    and pos.trailing_resets < 2
+                    (
+                        pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                        and pos.trailing_resets < 2
+                    )
+                    and bar - pos.last_reset_bar >= 6
+                    and signal
+                    and signal.score <= -20
                 ):
-                    if bar - pos.last_reset_bar >= 6 and signal and signal.score <= -20:
-                        pos.trailing_resets += 1
-                        pos.last_reset_bar = bar
-                        pos.trailing_stop = price + (atr_val * trail_mult)
-                        self.results[pos.portfolio].trailing_resets += 1
-                        return False, "", 0.0, partial_shares
+                    pos.trailing_resets += 1
+                    pos.last_reset_bar = bar
+                    pos.trailing_stop = price + (atr_val * trail_mult)
+                    self.results[pos.portfolio].trailing_resets += 1
+                    return False, "", 0.0, partial_shares
                 return True, "trailing", pos.trailing_stop, partial_shares
             if price <= pos.target:
                 return True, "target", pos.target, partial_shares
@@ -1198,7 +1203,7 @@ class ImprovedMaxBacktester:
         print(f"{'='*130}\n")
 
         regions = ["CRYPTO", "US", "EUROPE", "ASIA"]
-        header2 = f"{'Portfolio':<14} " + " | ".join(
+        f"{'Portfolio':<14} " + " | ".join(
             f"{'Trades':>5} {'WR%':>5} {'P&L':>8}" for _ in regions
         )
         region_labels = "              " + " | ".join(f"  {r:^16}" for r in regions)

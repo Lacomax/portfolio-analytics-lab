@@ -71,10 +71,7 @@ class ComprehensiveBatch01Validator:
                     if not line:
                         continue
                     # Format: "1→AAP" or just "AAP"
-                    if "→" in line:
-                        symbol = line.split("→")[1].strip()
-                    else:
-                        symbol = line
+                    symbol = line.split("→")[1].strip() if "→" in line else line
                     if symbol:
                         symbols.append(symbol)
             return symbols

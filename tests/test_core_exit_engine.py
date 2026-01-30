@@ -22,10 +22,15 @@ def make_config(**overrides) -> TradingConfig:
 
 def make_position(**kwargs) -> Position:
     """Create a Position with sensible defaults for testing."""
-    defaults = dict(
-        symbol="AAPL", direction="long", entry_price=100.0,
-        shares=10, stop_loss=90.0, target=130.0, atr=5.0,
-    )
+    defaults = {
+        "symbol": "AAPL",
+        "direction": "long",
+        "entry_price": 100.0,
+        "shares": 10,
+        "stop_loss": 90.0,
+        "target": 130.0,
+        "atr": 5.0,
+    }
     defaults.update(kwargs)
     return Position(**defaults)
 
@@ -33,6 +38,7 @@ def make_position(**kwargs) -> Position:
 # =============================================================================
 # Stop Loss
 # =============================================================================
+
 
 class TestStopLoss:
     def test_long_stop_loss_hit(self):
@@ -61,7 +67,9 @@ class TestStopLoss:
 
     def test_short_stop_loss_hit(self):
         """Short: price rises above stop → STOP_LOSS."""
-        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
+        p = make_position(
+            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
+        )
         config = make_config()
         result = evaluate_exit(p, 111.0, config)
         assert result.should_exit
@@ -69,7 +77,9 @@ class TestStopLoss:
         assert result.exit_price == 111.0  # max(price, stop)
 
     def test_short_stop_not_hit(self):
-        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
+        p = make_position(
+            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
+        )
         config = make_config()
         result = evaluate_exit(p, 105.0, config)
         assert not result.should_exit
@@ -83,7 +93,9 @@ class TestStopLoss:
 
     def test_gap_up_short_fill_at_price(self):
         """Short gap up: exit at max(current_price, stop)."""
-        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
+        p = make_position(
+            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
+        )
         config = make_config()
         result = evaluate_exit(p, 120.0, config)  # Big gap up
         assert result.exit_price == 120.0  # Fill at actual price
@@ -92,6 +104,7 @@ class TestStopLoss:
 # =============================================================================
 # Target Exit
 # =============================================================================
+
 
 class TestTargetExit:
     def test_long_target_hit(self):
@@ -112,7 +125,9 @@ class TestTargetExit:
         assert result.exit_price == 130.0  # Filled at target, not current
 
     def test_short_target_hit(self):
-        p = make_position(direction="short", entry_price=100.0, stop_loss=110.0, target=80.0)
+        p = make_position(
+            direction="short", entry_price=100.0, stop_loss=110.0, target=80.0
+        )
         config = make_config()
         result = evaluate_exit(p, 80.0, config)
         assert result.should_exit
@@ -131,6 +146,7 @@ class TestTargetExit:
 # =============================================================================
 # Breakeven
 # =============================================================================
+
 
 class TestBreakeven:
     def test_moves_to_breakeven_at_threshold(self):
@@ -168,13 +184,17 @@ class TestBreakeven:
 # Trailing Stop (ATR-based)
 # =============================================================================
 
+
 class TestTrailingStop:
     def test_trailing_stop_follows_price_up(self):
         """After breakeven, trailing stop follows price up."""
         p = make_position(entry_price=100.0, atr=5.0, entry_commission=0.0)
-        config = make_config(exit=ExitConfig(
-            breakeven_pct=0.75, atr_trail_stock=2.0,
-        ))
+        config = make_config(
+            exit=ExitConfig(
+                breakeven_pct=0.75,
+                atr_trail_stock=2.0,
+            )
+        )
         # Move to breakeven
         evaluate_exit(p, 101.0, config)
         assert p.at_breakeven
@@ -220,8 +240,12 @@ class TestTrailingStop:
     def test_short_trailing_stop_follows_down(self):
         """For shorts, trailing stop follows price down."""
         p = make_position(
-            direction="short", entry_price=100.0, stop_loss=110.0,
-            target=80.0, atr=5.0, entry_commission=0.0,
+            direction="short",
+            entry_price=100.0,
+            stop_loss=110.0,
+            target=80.0,
+            atr=5.0,
+            entry_commission=0.0,
         )
         config = make_config(exit=ExitConfig(breakeven_pct=0.50))
         # Price drops (short profit)
@@ -236,15 +260,20 @@ class TestTrailingStop:
 # Tiered Trailing
 # =============================================================================
 
+
 class TestTieredTrailing:
     def test_tier1_tightens_multiplier(self):
         """At +1.5% profit, ATR multiplier tightens to 1.0x."""
         p = make_position(entry_price=100.0, atr=5.0, entry_commission=0.0)
-        config = make_config(exit=ExitConfig(
-            breakeven_pct=0.50, tiered_enabled=True,
-            tier1_profit_pct=1.5, tier1_multiplier=1.0,
-            atr_trail_stock=2.0,
-        ))
+        config = make_config(
+            exit=ExitConfig(
+                breakeven_pct=0.50,
+                tiered_enabled=True,
+                tier1_profit_pct=1.5,
+                tier1_multiplier=1.0,
+                atr_trail_stock=2.0,
+            )
+        )
         # First reach breakeven
         evaluate_exit(p, 101.0, config)
         # Now at +2% (above tier1 threshold)
@@ -257,12 +286,17 @@ class TestTieredTrailing:
     def test_tier2_even_tighter(self):
         """At +3% profit, ATR multiplier tightens to 0.75x."""
         p = make_position(entry_price=100.0, atr=5.0, entry_commission=0.0)
-        config = make_config(exit=ExitConfig(
-            breakeven_pct=0.50, tiered_enabled=True,
-            tier1_profit_pct=1.5, tier1_multiplier=1.0,
-            tier2_profit_pct=3.0, tier2_multiplier=0.75,
-            atr_trail_stock=2.0,
-        ))
+        config = make_config(
+            exit=ExitConfig(
+                breakeven_pct=0.50,
+                tiered_enabled=True,
+                tier1_profit_pct=1.5,
+                tier1_multiplier=1.0,
+                tier2_profit_pct=3.0,
+                tier2_multiplier=0.75,
+                atr_trail_stock=2.0,
+            )
+        )
         evaluate_exit(p, 101.0, config)  # Breakeven
         evaluate_exit(p, 104.0, config)  # +4%, above tier2
         # Trail should use 0.75x ATR = 3.75
@@ -279,20 +313,28 @@ class TestTieredTrailing:
         """
         # With tiered enabled → tighter trail at high profit
         p_tiered = make_position(entry_price=100.0, atr=5.0, entry_commission=0.0)
-        config_tiered = make_config(exit=ExitConfig(
-            breakeven_pct=0.50, tiered_enabled=True,
-            tier2_profit_pct=3.0, tier2_multiplier=0.75,
-            atr_trail_stock=2.0,
-        ))
+        config_tiered = make_config(
+            exit=ExitConfig(
+                breakeven_pct=0.50,
+                tiered_enabled=True,
+                tier2_profit_pct=3.0,
+                tier2_multiplier=0.75,
+                atr_trail_stock=2.0,
+            )
+        )
         evaluate_exit(p_tiered, 101.0, config_tiered)
         evaluate_exit(p_tiered, 104.0, config_tiered)
         trail_tiered = p_tiered.trailing_stop
 
         # Without tiered → wider trail (base multiplier)
         p_base = make_position(entry_price=100.0, atr=5.0, entry_commission=0.0)
-        config_base = make_config(exit=ExitConfig(
-            breakeven_pct=0.50, tiered_enabled=False, atr_trail_stock=2.0,
-        ))
+        config_base = make_config(
+            exit=ExitConfig(
+                breakeven_pct=0.50,
+                tiered_enabled=False,
+                atr_trail_stock=2.0,
+            )
+        )
         evaluate_exit(p_base, 101.0, config_base)
         evaluate_exit(p_base, 104.0, config_base)
         trail_base = p_base.trailing_stop
@@ -305,14 +347,18 @@ class TestTieredTrailing:
 # Crypto Time Exit
 # =============================================================================
 
+
 class TestCryptoTimeExit:
     def test_crypto_time_exit_after_24h(self):
         """Crypto positions exit after 24h."""
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=25)
         p = make_position(
-            symbol="BTC-USD", entry_price=50000.0, stop_loss=48000.0,
-            target=55000.0, entry_time=entry_time,
+            symbol="BTC-USD",
+            entry_price=50000.0,
+            stop_loss=48000.0,
+            target=55000.0,
+            entry_time=entry_time,
         )
         config = make_config(crypto=CryptoConfig(max_hold_hours=24))
         result = evaluate_exit(p, 51000.0, config, now=now)
@@ -325,8 +371,11 @@ class TestCryptoTimeExit:
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=23)
         p = make_position(
-            symbol="BTC-USD", entry_price=50000.0, stop_loss=48000.0,
-            target=55000.0, entry_time=entry_time,
+            symbol="BTC-USD",
+            entry_price=50000.0,
+            stop_loss=48000.0,
+            target=55000.0,
+            entry_time=entry_time,
         )
         config = make_config(crypto=CryptoConfig(max_hold_hours=24))
         result = evaluate_exit(p, 51000.0, config, now=now)
@@ -339,7 +388,8 @@ class TestCryptoTimeExit:
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=30)
         p = make_position(
-            symbol="AAPL", entry_time=entry_time,
+            symbol="AAPL",
+            entry_time=entry_time,
         )
         config = make_config(crypto=CryptoConfig(max_hold_hours=24))
         result = evaluate_exit(p, 101.0, config, now=now)
@@ -349,8 +399,11 @@ class TestCryptoTimeExit:
     def test_crypto_bar_based_time_exit(self):
         """Bar-based time exit for backtests (4h bars assumed)."""
         p = make_position(
-            symbol="ETH-USD", entry_price=3000.0, stop_loss=2800.0,
-            target=3500.0, entry_bar=0,
+            symbol="ETH-USD",
+            entry_price=3000.0,
+            stop_loss=2800.0,
+            target=3500.0,
+            entry_bar=0,
         )
         config = make_config(crypto=CryptoConfig(max_hold_hours=24))
         # 7 bars * 4h = 28h > 24h → should exit
@@ -363,15 +416,19 @@ class TestCryptoTimeExit:
 # SMART A4 Time Exit
 # =============================================================================
 
+
 class TestSmartTimeExit:
     def test_smart_time_exit_after_48h_unprofitable(self):
         """SMART positions exit after 48h if not profitable."""
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=49)
         p = make_position(
-            symbol="AAPL", entry_time=entry_time,
+            symbol="AAPL",
+            entry_time=entry_time,
         )
-        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
+        config = make_config(
+            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
+        )
         result = evaluate_exit(p, 100.50, config, now=now, portfolio_name="smart")
         assert result.should_exit
         assert result.exit_reason == "TIME_EXIT"
@@ -381,9 +438,12 @@ class TestSmartTimeExit:
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=49)
         p = make_position(
-            symbol="AAPL", entry_time=entry_time,
+            symbol="AAPL",
+            entry_time=entry_time,
         )
-        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
+        config = make_config(
+            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
+        )
         # +2% profit → above min_profit → no time exit
         result = evaluate_exit(p, 102.0, config, now=now, portfolio_name="smart")
         # Should not time-exit because profitable
@@ -405,7 +465,9 @@ class TestSmartTimeExit:
         entry_time = datetime(2026, 1, 27, 10, 0, 0)
         now = entry_time + timedelta(hours=49)
         p = make_position(symbol="AAPL", entry_time=entry_time)
-        config = make_config(smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0))
+        config = make_config(
+            smart=SmartConfig(max_hold_hours=48, time_exit_min_profit_pct=1.0)
+        )
         result = evaluate_exit(p, 100.50, config, now=now, portfolio_name="hybrid")
         assert result.should_exit
         assert result.exit_reason == "TIME_EXIT"
@@ -415,13 +477,17 @@ class TestSmartTimeExit:
 # SMART A1: Partial Exit
 # =============================================================================
 
+
 class TestSmartPartialExit:
     def test_partial_exit_at_threshold(self):
         """50% shares exited at +2.5% profit."""
         p = make_position(entry_price=100.0, shares=100)
-        config = make_config(smart=SmartConfig(
-            partial_exit_pct=2.5, min_partial_exit_shares=0.01,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                partial_exit_pct=2.5,
+                min_partial_exit_shares=0.01,
+            )
+        )
         result = check_smart_partial_exit(p, 103.0, config)  # +3%
         assert result.should_exit
         assert result.is_partial
@@ -446,9 +512,12 @@ class TestSmartPartialExit:
     def test_partial_respects_min_shares(self):
         """Partial exit skipped if shares too small."""
         p = make_position(entry_price=100.0, shares=0.01)  # Very small position
-        config = make_config(smart=SmartConfig(
-            partial_exit_pct=2.5, min_partial_exit_shares=0.01,
-        ))
+        config = make_config(
+            smart=SmartConfig(
+                partial_exit_pct=2.5,
+                min_partial_exit_shares=0.01,
+            )
+        )
         result = check_smart_partial_exit(p, 103.0, config)
         # Half of 0.01 = 0.005 < min 0.01 → no partial
         assert not result.should_exit
@@ -457,6 +526,7 @@ class TestSmartPartialExit:
 # =============================================================================
 # ATR trail multiplier correctness (BUG FIX verification)
 # =============================================================================
+
 
 class TestATRMultiplierBugFix:
     """Verify the correct ATR multipliers are used (not the inverted ones)."""
@@ -486,11 +556,14 @@ class TestATRMultiplierBugFix:
 # No-exit scenario
 # =============================================================================
 
+
 class TestNoExit:
     def test_price_in_range_no_exit(self):
         """Price between stop and target → no exit."""
         p = make_position(
-            entry_price=100.0, stop_loss=90.0, target=130.0,
+            entry_price=100.0,
+            stop_loss=90.0,
+            target=130.0,
         )
         config = make_config()
         result = evaluate_exit(p, 105.0, config)
@@ -508,6 +581,7 @@ class TestNoExit:
 # =============================================================================
 # Property-based tests
 # =============================================================================
+
 
 class TestExitProperties:
     def test_stop_only_triggers_once(self):

@@ -131,7 +131,7 @@ class TestAlphaSignal:
         d = signal.to_dict()
         assert d["symbol"] == "AAPL"
         assert d["value"] == 0.5
-        assert d["is_valid"] == True
+        assert d["is_valid"]
 
 
 # =============================================================================
@@ -221,7 +221,7 @@ class TestAlphaConfig:
         config = AlphaConfig()
 
         assert config.combination_method == CombinationMethod.EQUAL_WEIGHT
-        assert config.normalize_scores == True
+        assert config.normalize_scores
 
     def test_custom_config(self):
         """Test custom configuration."""
@@ -281,7 +281,7 @@ class TestSourceRegistration:
         model_with_sources.set_source_active("momentum", False)
 
         sources = model_with_sources.get_sources()
-        assert sources["momentum"].active == False
+        assert not sources["momentum"].active
 
 
 # =============================================================================
@@ -330,11 +330,13 @@ class TestSignalAddition:
 
     def test_add_multiple_signals(self, model):
         """Test adding multiple signals."""
-        signals = model.add_signals([
-            {"symbol": "AAPL", "value": 0.5, "source": "momentum"},
-            {"symbol": "GOOGL", "value": 0.3, "source": "momentum"},
-            {"symbol": "MSFT", "value": -0.2, "source": "sentiment"},
-        ])
+        signals = model.add_signals(
+            [
+                {"symbol": "AAPL", "value": 0.5, "source": "momentum"},
+                {"symbol": "GOOGL", "value": 0.3, "source": "momentum"},
+                {"symbol": "MSFT", "value": -0.2, "source": "sentiment"},
+            ]
+        )
 
         assert len(signals) == 3
 
@@ -592,7 +594,7 @@ class TestSignalMetrics:
 
         model.update_signal_metrics("test")
 
-        metrics = model.get_signal_metrics("test")
+        model.get_signal_metrics("test")
         # May or may not have enough data
         # Just check it doesn't crash
 
@@ -725,6 +727,7 @@ class TestCallbacks:
 
     def test_callback_exception_handled(self, model):
         """Test that callback exceptions are handled."""
+
         def bad_callback(event, data):
             raise RuntimeError("Callback error")
 

@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 class AlertLevel(Enum):
     """Alert severity levels."""
+
     INFO = "info"
     WARNING = "warning"
     CRITICAL = "critical"
@@ -24,6 +25,7 @@ class AlertLevel(Enum):
 
 class TradingState(Enum):
     """Trading state."""
+
     NORMAL = "normal"  # Full trading allowed
     CAUTIOUS = "cautious"  # Reduced position sizes
     RESTRICTED = "restricted"  # Only closing trades allowed
@@ -33,6 +35,7 @@ class TradingState(Enum):
 @dataclass
 class DrawdownAlert:
     """Alert for drawdown conditions."""
+
     level: AlertLevel
     message: str
     current_drawdown: float
@@ -44,6 +47,7 @@ class DrawdownAlert:
 @dataclass
 class DrawdownLevel:
     """Drawdown threshold configuration."""
+
     pct: float
     level: AlertLevel
     state: TradingState
@@ -63,10 +67,30 @@ class DrawdownProtector:
     """
 
     DEFAULT_LEVELS = [
-        DrawdownLevel(2.0, AlertLevel.INFO, TradingState.NORMAL, 1.0, "Monitor closely"),
-        DrawdownLevel(3.5, AlertLevel.WARNING, TradingState.CAUTIOUS, 0.75, "Reduce new positions by 25%"),
-        DrawdownLevel(5.0, AlertLevel.CRITICAL, TradingState.RESTRICTED, 0.5, "Close only - no new positions"),
-        DrawdownLevel(7.5, AlertLevel.EMERGENCY, TradingState.HALTED, 0.0, "Stop all trading immediately"),
+        DrawdownLevel(
+            2.0, AlertLevel.INFO, TradingState.NORMAL, 1.0, "Monitor closely"
+        ),
+        DrawdownLevel(
+            3.5,
+            AlertLevel.WARNING,
+            TradingState.CAUTIOUS,
+            0.75,
+            "Reduce new positions by 25%",
+        ),
+        DrawdownLevel(
+            5.0,
+            AlertLevel.CRITICAL,
+            TradingState.RESTRICTED,
+            0.5,
+            "Close only - no new positions",
+        ),
+        DrawdownLevel(
+            7.5,
+            AlertLevel.EMERGENCY,
+            TradingState.HALTED,
+            0.0,
+            "Stop all trading immediately",
+        ),
     ]
 
     def __init__(
@@ -74,7 +98,7 @@ class DrawdownProtector:
         initial_capital: float = 100000.0,
         levels: Optional[List[DrawdownLevel]] = None,
         cooldown_period: timedelta = timedelta(hours=24),
-        recovery_threshold: float = 0.5
+        recovery_threshold: float = 0.5,
     ):
         """
         Initialize the protector.
@@ -103,12 +127,14 @@ class DrawdownProtector:
 
         # Callbacks
         self._on_alert: Optional[Callable[[DrawdownAlert], None]] = None
-        self._on_state_change: Optional[Callable[[TradingState, TradingState], None]] = None
+        self._on_state_change: Optional[
+            Callable[[TradingState, TradingState], None]
+        ] = None
 
     def set_callbacks(
         self,
         on_alert: Optional[Callable[[DrawdownAlert], None]] = None,
-        on_state_change: Optional[Callable[[TradingState, TradingState], None]] = None
+        on_state_change: Optional[Callable[[TradingState, TradingState], None]] = None,
     ) -> None:
         """Set callback functions for alerts and state changes."""
         self._on_alert = on_alert
@@ -119,7 +145,9 @@ class DrawdownProtector:
         """Current drawdown from high water mark as percentage."""
         if self.high_water_mark <= 0:
             return 0.0
-        return ((self.high_water_mark - self.current_value) / self.high_water_mark) * 100
+        return (
+            (self.high_water_mark - self.current_value) / self.high_water_mark
+        ) * 100
 
     @property
     def max_drawdown(self) -> float:
@@ -152,7 +180,7 @@ class DrawdownProtector:
                     f"Portfolio recovered to new high of ${portfolio_value:.2f} (was ${old_hwm:.2f})",
                     0.0,
                     0.0,
-                    "Resume normal trading"
+                    "Resume normal trading",
                 )
 
         drawdown = self.current_drawdown
@@ -165,18 +193,19 @@ class DrawdownProtector:
 
         # Check for state change
         if new_state != self.current_state:
-            old_state = self.current_state
             self._transition_state(new_state)
 
             # Find the level for alert
-            level = next((l for l in self.levels if l.state == new_state), self.levels[0])
+            level = next(
+                (lvl for lvl in self.levels if lvl.state == new_state), self.levels[0]
+            )
 
             alert = self._create_alert(
                 level.level,
                 f"Drawdown {drawdown:.2f}% - {level.action}",
                 drawdown,
                 level.pct,
-                level.action
+                level.action,
             )
 
             if new_state == TradingState.HALTED:
@@ -204,7 +233,7 @@ class DrawdownProtector:
         message: str,
         current_dd: float,
         threshold: float,
-        action: str
+        action: str,
     ) -> DrawdownAlert:
         """Create and record an alert."""
         alert = DrawdownAlert(
@@ -213,7 +242,7 @@ class DrawdownProtector:
             current_drawdown=current_dd,
             threshold=threshold,
             timestamp=datetime.now(),
-            action_required=action
+            action_required=action,
         )
         self.alerts.append(alert)
 
@@ -230,12 +259,11 @@ class DrawdownProtector:
             Tuple of (can_trade, reason, size_multiplier)
         """
         # Check cooldown period
-        if self.current_state == TradingState.HALTED:
-            if self.last_halt_time:
-                time_since_halt = datetime.now() - self.last_halt_time
-                if time_since_halt < self.cooldown_period:
-                    remaining = self.cooldown_period - time_since_halt
-                    return False, f"Trading halted. Resume in {remaining}", 0.0
+        if self.current_state == TradingState.HALTED and self.last_halt_time:
+            time_since_halt = datetime.now() - self.last_halt_time
+            if time_since_halt < self.cooldown_period:
+                remaining = self.cooldown_period - time_since_halt
+                return False, f"Trading halted. Resume in {remaining}", 0.0
 
         # Get current level
         for level in reversed(self.levels):
@@ -261,36 +289,35 @@ class DrawdownProtector:
         can_trade, reason, multiplier = self.can_trade()
 
         return {
-            'current_value': self.current_value,
-            'high_water_mark': self.high_water_mark,
-            'current_drawdown': self.current_drawdown,
-            'max_drawdown': self.max_drawdown,
-            'state': self.current_state.value,
-            'can_trade': can_trade,
-            'reason': reason,
-            'size_multiplier': multiplier,
-            'alerts_count': len(self.alerts),
-            'last_alert': self.alerts[-1].message if self.alerts else None
+            "current_value": self.current_value,
+            "high_water_mark": self.high_water_mark,
+            "current_drawdown": self.current_drawdown,
+            "max_drawdown": self.max_drawdown,
+            "state": self.current_state.value,
+            "can_trade": can_trade,
+            "reason": reason,
+            "size_multiplier": multiplier,
+            "alerts_count": len(self.alerts),
+            "last_alert": self.alerts[-1].message if self.alerts else None,
         }
 
     def get_recovery_info(self) -> Dict[str, Any]:
         """Get recovery information if in drawdown."""
         if self.current_drawdown == 0:
-            return {
-                'in_drawdown': False,
-                'message': "At high water mark"
-            }
+            return {"in_drawdown": False, "message": "At high water mark"}
 
         amount_down = self.high_water_mark - self.current_value
-        pct_needed = (amount_down / self.current_value) * 100  # % gain needed to recover
+        pct_needed = (
+            amount_down / self.current_value
+        ) * 100  # % gain needed to recover
 
         return {
-            'in_drawdown': True,
-            'current_drawdown': self.current_drawdown,
-            'amount_to_recover': amount_down,
-            'gain_needed_pct': pct_needed,
-            'high_water_mark': self.high_water_mark,
-            'message': f"Need {pct_needed:.2f}% gain (${amount_down:.2f}) to reach new highs"
+            "in_drawdown": True,
+            "current_drawdown": self.current_drawdown,
+            "amount_to_recover": amount_down,
+            "gain_needed_pct": pct_needed,
+            "high_water_mark": self.high_water_mark,
+            "message": f"Need {pct_needed:.2f}% gain (${amount_down:.2f}) to reach new highs",
         }
 
     def reset(self, new_capital: Optional[float] = None) -> None:
@@ -315,7 +342,7 @@ class ConsecutiveLossProtector:
         self,
         max_consecutive_losses: int = 3,
         cooldown_period: timedelta = None,  # H3-RSK FIX: Default from config
-        size_reduction_per_loss: float = 0.25
+        size_reduction_per_loss: float = 0.25,
     ):
         """
         Initialize the protector.
@@ -328,8 +355,9 @@ class ConsecutiveLossProtector:
         # H3-RSK FIX: Use config value for cooldown (30 min default) instead of hardcoded 4 hours
         if cooldown_period is None:
             from src.config import get_config
+
             _cfg = get_config()
-            cooldown_minutes = _cfg._raw.get('cooldown', {}).get('pause_minutes', 30)
+            cooldown_minutes = _cfg._raw.get("cooldown", {}).get("pause_minutes", 30)
             cooldown_period = timedelta(minutes=cooldown_minutes)
         self.max_consecutive_losses = max_consecutive_losses
         self.cooldown_period = cooldown_period
@@ -361,11 +389,19 @@ class ConsecutiveLossProtector:
             if self.consecutive_losses >= self.max_consecutive_losses:
                 self.last_pause_time = datetime.now()
                 self.total_pauses += 1
-                return False, f"{self.consecutive_losses} consecutive losses - PAUSE", 0.0
+                return (
+                    False,
+                    f"{self.consecutive_losses} consecutive losses - PAUSE",
+                    0.0,
+                )
 
             # Reduce size
             multiplier = 1.0 - (self.consecutive_losses * self.size_reduction_per_loss)
-            return True, f"Loss {self.consecutive_losses}/{self.max_consecutive_losses}", max(0.25, multiplier)
+            return (
+                True,
+                f"Loss {self.consecutive_losses}/{self.max_consecutive_losses}",
+                max(0.25, multiplier),
+            )
 
     def can_trade(self) -> Tuple[bool, str]:
         """Check if trading is allowed."""
@@ -374,7 +410,10 @@ class ConsecutiveLossProtector:
                 elapsed = datetime.now() - self.last_pause_time
                 if elapsed < self.cooldown_period:
                     remaining = self.cooldown_period - elapsed
-                    return False, f"Paused for {self.consecutive_losses} consecutive losses. Resume in {remaining}"
+                    return (
+                        False,
+                        f"Paused for {self.consecutive_losses} consecutive losses. Resume in {remaining}",
+                    )
 
             # Reset after cooldown
             self.consecutive_losses = 0
@@ -401,8 +440,10 @@ if __name__ == "__main__":
     for value in values:
         alert = protector.update(value)
         status = protector.get_status()
-        print(f"  Value: ${value:,.0f} | DD: {status['current_drawdown']:.2f}% | "
-              f"State: {status['state']} | Can Trade: {status['can_trade']}")
+        print(
+            f"  Value: ${value:,.0f} | DD: {status['current_drawdown']:.2f}% | "
+            f"State: {status['state']} | Can Trade: {status['can_trade']}"
+        )
         if alert:
             print(f"    ALERT: {alert.message}")
 

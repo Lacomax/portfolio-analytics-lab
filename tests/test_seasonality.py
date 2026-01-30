@@ -24,11 +24,14 @@ from src.seasonality.analyzer import DayOfWeek, Month
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def daily_prices():
     """Create daily price data with some seasonal patterns."""
     np.random.seed(42)
-    dates = pd.date_range(start='2020-01-01', end='2023-12-31', freq='B')  # Business days
+    dates = pd.date_range(
+        start="2020-01-01", end="2023-12-31", freq="B"
+    )  # Business days
 
     # Base random walk
     base = 100 + np.cumsum(np.random.randn(len(dates)) * 0.5)
@@ -53,13 +56,15 @@ def daily_prices():
 def intraday_prices():
     """Create intraday price data."""
     np.random.seed(42)
-    dates = pd.date_range(start='2023-01-01', periods=1000, freq='h')
+    dates = pd.date_range(start="2023-01-01", periods=1000, freq="h")
 
     # Base with some hourly patterns
     base = 100 + np.cumsum(np.random.randn(len(dates)) * 0.1)
 
     # Add opening hour volatility
-    opening_effect = np.array([0.01 * np.random.randn() if d.hour == 9 else 0 for d in dates])
+    opening_effect = np.array(
+        [0.01 * np.random.randn() if d.hour == 9 else 0 for d in dates]
+    )
 
     prices = base * (1 + np.cumsum(opening_effect))
     return pd.Series(prices, index=dates)
@@ -74,6 +79,7 @@ def analyzer():
 # ============================================================================
 # DayOfWeekPattern Tests
 # ============================================================================
+
 
 class TestDayOfWeekPattern:
     """Tests for DayOfWeekPattern class."""
@@ -108,14 +114,15 @@ class TestDayOfWeekPattern:
         )
         d = pattern.to_dict()
 
-        assert d['day'] == 'FRIDAY'
-        assert d['mean_return'] == 0.2  # Converted to percentage
-        assert d['is_significant'] is True
+        assert d["day"] == "FRIDAY"
+        assert d["mean_return"] == 0.2  # Converted to percentage
+        assert d["is_significant"] is True
 
 
 # ============================================================================
 # MonthOfYearPattern Tests
 # ============================================================================
+
 
 class TestMonthOfYearPattern:
     """Tests for MonthOfYearPattern class."""
@@ -149,13 +156,14 @@ class TestMonthOfYearPattern:
         )
         d = pattern.to_dict()
 
-        assert d['month'] == 'SEPTEMBER'
-        assert d['mean_return'] == -2.0  # Percentage
+        assert d["month"] == "SEPTEMBER"
+        assert d["mean_return"] == -2.0  # Percentage
 
 
 # ============================================================================
 # IntradayPattern Tests
 # ============================================================================
+
 
 class TestIntradayPattern:
     """Tests for IntradayPattern class."""
@@ -187,13 +195,14 @@ class TestIntradayPattern:
         )
         d = pattern.to_dict()
 
-        assert d['hour'] == 15
-        assert d['relative_volume'] == 0.8
+        assert d["hour"] == 15
+        assert d["relative_volume"] == 0.8
 
 
 # ============================================================================
 # HolidayEffect Tests
 # ============================================================================
+
 
 class TestHolidayEffect:
     """Tests for HolidayEffect class."""
@@ -225,13 +234,14 @@ class TestHolidayEffect:
         )
         d = effect.to_dict()
 
-        assert d['holiday'] == "Thanksgiving"
-        assert d['pre_holiday_return'] == 0.5  # Percentage
+        assert d["holiday"] == "Thanksgiving"
+        assert d["pre_holiday_return"] == 0.5  # Percentage
 
 
 # ============================================================================
 # TurnOfMonthEffect Tests
 # ============================================================================
+
 
 class TestTurnOfMonthEffect:
     """Tests for TurnOfMonthEffect class."""
@@ -263,13 +273,14 @@ class TestTurnOfMonthEffect:
         )
         d = effect.to_dict()
 
-        assert d['combined_tom_return'] == 0.3  # 0.1 + 0.2
-        assert d['optimal_window'] == 2
+        assert d["combined_tom_return"] == 0.3  # 0.1 + 0.2
+        assert d["optimal_window"] == 2
 
 
 # ============================================================================
 # SeasonalStrategy Tests
 # ============================================================================
+
 
 class TestSeasonalStrategy:
     """Tests for SeasonalStrategy class."""
@@ -301,20 +312,21 @@ class TestSeasonalStrategy:
         )
         d = strategy.to_dict()
 
-        assert d['name'] == "Monday Fade"
-        assert d['expected_return'] == 1.0  # Percentage
+        assert d["name"] == "Monday Fade"
+        assert d["expected_return"] == 1.0  # Percentage
 
 
 # ============================================================================
 # SeasonalityAnalyzer Tests
 # ============================================================================
 
+
 class TestSeasonalityAnalyzer:
     """Tests for SeasonalityAnalyzer class."""
 
     def test_calculate_returns_log(self, analyzer, daily_prices):
         """Test log returns calculation."""
-        returns = analyzer.calculate_returns(daily_prices, method='log')
+        returns = analyzer.calculate_returns(daily_prices, method="log")
 
         assert isinstance(returns, pd.Series)
         assert len(returns) == len(daily_prices) - 1
@@ -322,7 +334,7 @@ class TestSeasonalityAnalyzer:
 
     def test_calculate_returns_simple(self, analyzer, daily_prices):
         """Test simple returns calculation."""
-        returns = analyzer.calculate_returns(daily_prices, method='simple')
+        returns = analyzer.calculate_returns(daily_prices, method="simple")
 
         assert isinstance(returns, pd.Series)
         assert len(returns) == len(daily_prices) - 1
@@ -337,8 +349,13 @@ class TestSeasonalityAnalyzer:
 
         # Check all days are present
         days = {p.day for p in patterns}
-        expected_days = {DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
-                        DayOfWeek.THURSDAY, DayOfWeek.FRIDAY}
+        expected_days = {
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY,
+        }
         assert days == expected_days
 
         # All patterns should have valid statistics
@@ -375,7 +392,9 @@ class TestSeasonalityAnalyzer:
     def test_analyze_intraday_with_volume(self, analyzer, intraday_prices):
         """Test intraday analysis with volume."""
         returns = analyzer.calculate_returns(intraday_prices)
-        volume = pd.Series(np.random.randint(1000, 10000, len(returns)), index=returns.index)
+        volume = pd.Series(
+            np.random.randint(1000, 10000, len(returns)), index=returns.index
+        )
 
         patterns = analyzer.analyze_intraday(returns, volume)
 
@@ -413,13 +432,15 @@ class TestSeasonalityAnalyzer:
         month_patterns = analyzer.analyze_month_of_year(returns)
         tom_effect = analyzer.analyze_turn_of_month(returns)
 
-        strategies = analyzer.generate_strategies(day_patterns, month_patterns, tom_effect)
+        strategies = analyzer.generate_strategies(
+            day_patterns, month_patterns, tom_effect
+        )
 
         # Strategies should be generated
         for s in strategies:
             assert s.name != ""
             assert s.trades_per_year > 0
-            assert s.signal_type in ['long', 'short', 'both']
+            assert s.signal_type in ["long", "short", "both"]
 
     def test_full_analysis(self, analyzer, daily_prices):
         """Test full analysis."""
@@ -436,10 +457,10 @@ class TestSeasonalityAnalyzer:
         report = analyzer.full_analysis(daily_prices, symbol="TEST")
         d = report.to_dict()
 
-        assert d['symbol'] == "TEST"
-        assert 'day_of_week' in d
-        assert 'month_of_year' in d
-        assert 'strategies' in d
+        assert d["symbol"] == "TEST"
+        assert "day_of_week" in d
+        assert "month_of_year" in d
+        assert "strategies" in d
 
     def test_has_intraday_detection(self, analyzer, daily_prices, intraday_prices):
         """Test intraday data detection."""
@@ -461,10 +482,10 @@ class TestSeasonalityAnalyzer:
             period2_end=datetime(2023, 12, 31),
         )
 
-        assert 'day_of_week' in result
-        assert 'month_of_year' in result
-        assert 'day_consistency' in result
-        assert 'month_consistency' in result
+        assert "day_of_week" in result
+        assert "month_of_year" in result
+        assert "day_consistency" in result
+        assert "month_consistency" in result
 
     def test_find_anomaly_days(self, analyzer, daily_prices):
         """Test anomaly detection."""
@@ -472,13 +493,13 @@ class TestSeasonalityAnalyzer:
         anomalies = analyzer.find_anomaly_days(returns, threshold_std=2.0)
 
         assert isinstance(anomalies, pd.DataFrame)
-        assert 'date' in anomalies.columns
-        assert 'return' in anomalies.columns
-        assert 'z_score' in anomalies.columns
+        assert "date" in anomalies.columns
+        assert "return" in anomalies.columns
+        assert "z_score" in anomalies.columns
 
         # All z-scores should be > 2 or < -2
         if len(anomalies) > 0:
-            assert all(abs(anomalies['z_score']) >= 2.0)
+            assert all(abs(anomalies["z_score"]) >= 2.0)
 
     def test_seasonality_score(self, analyzer, daily_prices):
         """Test seasonality score calculation."""
@@ -495,12 +516,13 @@ class TestSeasonalityAnalyzer:
 # Edge Cases Tests
 # ============================================================================
 
+
 class TestEdgeCases:
     """Test edge cases and error handling."""
 
     def test_short_data(self, analyzer):
         """Test with very short data."""
-        dates = pd.date_range(start='2023-01-01', periods=20, freq='D')
+        dates = pd.date_range(start="2023-01-01", periods=20, freq="D")
         prices = pd.Series(range(100, 120), index=dates)
 
         returns = analyzer.calculate_returns(prices)
@@ -511,7 +533,7 @@ class TestEdgeCases:
 
     def test_single_month_data(self, analyzer):
         """Test with data from only one month."""
-        dates = pd.date_range(start='2023-01-01', periods=20, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=20, freq="B")
         prices = pd.Series(np.random.randn(20).cumsum() + 100, index=dates)
 
         returns = analyzer.calculate_returns(prices)
@@ -522,7 +544,7 @@ class TestEdgeCases:
 
     def test_missing_days(self, analyzer):
         """Test with missing trading days."""
-        dates = pd.date_range(start='2023-01-01', periods=100, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         # Remove some dates
         dates = dates[::2]  # Every other day
 
@@ -536,15 +558,15 @@ class TestEdgeCases:
 
     def test_constant_prices(self, analyzer):
         """Test with constant prices (no returns)."""
-        dates = pd.date_range(start='2023-01-01', periods=100, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         prices = pd.Series([100] * 100, index=dates)
 
-        returns = analyzer.calculate_returns(prices)
+        analyzer.calculate_returns(prices)
         # Returns should be all zeros (or NaN for log)
 
     def test_empty_holidays(self, analyzer):
         """Test holiday analysis with empty holiday dict."""
-        dates = pd.date_range(start='2023-01-01', periods=100, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         prices = pd.Series(np.random.randn(100).cumsum() + 100, index=dates)
 
         returns = analyzer.calculate_returns(prices)
@@ -565,6 +587,7 @@ class TestEdgeCases:
 # Integration Tests
 # ============================================================================
 
+
 class TestIntegration:
     """Integration tests for seasonality module."""
 
@@ -584,8 +607,8 @@ class TestIntegration:
 
         # 4. Convert to dict for export
         d = report.to_dict()
-        assert 'symbol' in d
-        assert 'analysis_start' in d
+        assert "symbol" in d
+        assert "analysis_start" in d
 
     def test_strategy_backtesting_scenario(self, analyzer, daily_prices):
         """Test using seasonality for strategy development."""
@@ -599,17 +622,19 @@ class TestIntegration:
         strategy_returns = returns[returns.index.dayofweek == best_day.day.value]
 
         # Strategy should have positive expectancy if pattern is real
-        assert strategy_returns.mean() == pytest.approx(best_day.mean_return, abs=0.0001)
+        assert strategy_returns.mean() == pytest.approx(
+            best_day.mean_return, abs=0.0001
+        )
 
     def test_multiple_symbols(self, analyzer):
         """Test analyzing multiple symbols."""
         np.random.seed(42)
 
-        symbols = ['AAPL', 'MSFT', 'GOOG']
+        symbols = ["AAPL", "MSFT", "GOOG"]
         reports = {}
 
         for symbol in symbols:
-            dates = pd.date_range(start='2020-01-01', periods=500, freq='B')
+            dates = pd.date_range(start="2020-01-01", periods=500, freq="B")
             prices = pd.Series(np.random.randn(500).cumsum() + 100, index=dates)
 
             reports[symbol] = analyzer.full_analysis(prices, symbol=symbol)
@@ -626,12 +651,16 @@ class TestIntegration:
         np.random.seed(42)
 
         # Bull market
-        dates_bull = pd.date_range(start='2020-01-01', periods=250, freq='B')
-        prices_bull = pd.Series(np.cumsum(np.random.randn(250) * 0.5 + 0.1) + 100, index=dates_bull)
+        dates_bull = pd.date_range(start="2020-01-01", periods=250, freq="B")
+        prices_bull = pd.Series(
+            np.cumsum(np.random.randn(250) * 0.5 + 0.1) + 100, index=dates_bull
+        )
 
         # Bear market
-        dates_bear = pd.date_range(start='2022-01-01', periods=250, freq='B')
-        prices_bear = pd.Series(np.cumsum(np.random.randn(250) * 0.5 - 0.1) + 100, index=dates_bear)
+        dates_bear = pd.date_range(start="2022-01-01", periods=250, freq="B")
+        prices_bear = pd.Series(
+            np.cumsum(np.random.randn(250) * 0.5 - 0.1) + 100, index=dates_bear
+        )
 
         report_bull = analyzer.full_analysis(prices_bull, symbol="BULL")
         report_bear = analyzer.full_analysis(prices_bear, symbol="BEAR")
@@ -647,7 +676,7 @@ class TestDataTypes:
     def test_datetime_index(self, analyzer):
         """Test with different datetime index types."""
         # Regular DatetimeIndex
-        dates = pd.date_range(start='2023-01-01', periods=100, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         prices = pd.Series(np.random.randn(100).cumsum() + 100, index=dates)
 
         report = analyzer.full_analysis(prices)
@@ -655,7 +684,7 @@ class TestDataTypes:
 
     def test_string_dates(self, analyzer):
         """Test with string dates converted to datetime."""
-        dates = pd.to_datetime(['2023-01-' + str(i).zfill(2) for i in range(1, 31)])
+        dates = pd.to_datetime(["2023-01-" + str(i).zfill(2) for i in range(1, 31)])
         prices = pd.Series(np.random.randn(30).cumsum() + 100, index=dates)
 
         returns = analyzer.calculate_returns(prices)
@@ -663,7 +692,7 @@ class TestDataTypes:
 
     def test_numpy_array_conversion(self, analyzer):
         """Test conversion from numpy arrays."""
-        dates = pd.date_range(start='2023-01-01', periods=100, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         prices_array = np.random.randn(100).cumsum() + 100
 
         prices = pd.Series(prices_array, index=dates)
@@ -680,7 +709,7 @@ class TestStatisticalSignificance:
         np.random.seed(42)
 
         # Create data with a clear pattern
-        dates = pd.date_range(start='2020-01-01', periods=1000, freq='B')
+        dates = pd.date_range(start="2020-01-01", periods=1000, freq="B")
 
         # Friday has consistently positive returns
         returns_data = np.random.randn(len(dates)) * 0.01
@@ -697,7 +726,7 @@ class TestStatisticalSignificance:
 
     def test_sample_size_requirements(self, analyzer):
         """Test that insufficient samples are handled."""
-        dates = pd.date_range(start='2023-01-01', periods=5, freq='B')
+        dates = pd.date_range(start="2023-01-01", periods=5, freq="B")
         prices = pd.Series([100, 101, 102, 103, 104], index=dates)
 
         returns = analyzer.calculate_returns(prices)

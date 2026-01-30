@@ -557,8 +557,6 @@ def generate_signals(data: Dict[str, pd.DataFrame]) -> Dict[str, List[dict]]:
     for symbol, df in data.items():
         symbol_signals = []
         closes = df["Close"].values
-        highs = df["High"].values
-        lows = df["Low"].values
         volumes = df["Volume"].values
         atrs = df["ATR"].values
 
@@ -795,27 +793,26 @@ def run_backtest(
                 if (
                     portfolio in ["SMART", "HYBRID", "MAX"]
                     and not pos.partial_exit_done
-                ):
-                    if unreal_pct >= (pe_pct * 100):
-                        # Exit 50%
-                        exit_shares = pos.shares * 0.5
-                        if exit_shares >= SMART_MIN_PARTIAL_SHARES:
-                            partial_pnl = (
-                                exit_shares * (current_price - pos.entry_price)
-                                if pos.direction == "long"
-                                else exit_shares * (pos.entry_price - current_price)
-                            )
-                            fees = calculate_commission(
-                                exit_shares,
-                                current_price,
-                                symbol,
-                                is_crypto_sym,
-                                is_lev,
-                            )
-                            results[portfolio].equity += partial_pnl - fees
-                            results[portfolio].partial_exits += 1
-                            pos.shares -= exit_shares
-                            pos.partial_exit_done = True
+                ) and unreal_pct >= (pe_pct * 100):
+                    # Exit 50%
+                    exit_shares = pos.shares * 0.5
+                    if exit_shares >= SMART_MIN_PARTIAL_SHARES:
+                        partial_pnl = (
+                            exit_shares * (current_price - pos.entry_price)
+                            if pos.direction == "long"
+                            else exit_shares * (pos.entry_price - current_price)
+                        )
+                        fees = calculate_commission(
+                            exit_shares,
+                            current_price,
+                            symbol,
+                            is_crypto_sym,
+                            is_lev,
+                        )
+                        results[portfolio].equity += partial_pnl - fees
+                        results[portfolio].partial_exits += 1
+                        pos.shares -= exit_shares
+                        pos.partial_exit_done = True
 
                 # Check exits
                 exit_reason = None

@@ -23,14 +23,16 @@ import numpy as np
 
 class DrawdownSeverity(Enum):
     """Drawdown severity levels."""
-    NORMAL = "normal"       # Below warning threshold
-    WARNING = "warning"     # Above warning, below critical
-    CRITICAL = "critical"   # Above critical threshold
+
+    NORMAL = "normal"  # Below warning threshold
+    WARNING = "warning"  # Above warning, below critical
+    CRITICAL = "critical"  # Above critical threshold
     CIRCUIT_BREAKER = "circuit_breaker"  # Trading halted
 
 
 class RecoveryStatus(Enum):
     """Recovery status."""
+
     IN_DRAWDOWN = "in_drawdown"
     RECOVERING = "recovering"
     RECOVERED = "recovered"
@@ -39,6 +41,7 @@ class RecoveryStatus(Enum):
 @dataclass
 class DrawdownEvent:
     """Single drawdown event with full tracking."""
+
     start_date: datetime
     start_value: float  # Peak value
     trough_date: Optional[datetime] = None
@@ -86,13 +89,14 @@ class DrawdownEvent:
             "duration_days": self.duration_days,
             "recovery_days": self.recovery_days,
             "is_active": self.is_active,
-            "total_duration_days": self.total_duration_days
+            "total_duration_days": self.total_duration_days,
         }
 
 
 @dataclass
 class DrawdownMetrics:
     """Comprehensive drawdown statistics."""
+
     current_drawdown: float
     current_drawdown_pct: float
     max_drawdown: float
@@ -125,13 +129,14 @@ class DrawdownMetrics:
             "current_value": round(self.current_value, 2),
             "severity": self.severity.value,
             "calmar_ratio": round(self.calmar_ratio, 2) if self.calmar_ratio else None,
-            "ulcer_index": round(self.ulcer_index, 4) if self.ulcer_index else None
+            "ulcer_index": round(self.ulcer_index, 4) if self.ulcer_index else None,
         }
 
 
 @dataclass
 class PositionDrawdown:
     """Drawdown tracking for a single position."""
+
     symbol: str
     entry_price: float
     entry_date: datetime
@@ -158,12 +163,18 @@ class PositionDrawdown:
 
         # Calculate drawdown from peak
         if self.peak_price > 0:
-            self.current_drawdown_pct = ((self.peak_price - price) / self.peak_price) * 100
-            self.max_drawdown_pct = max(self.max_drawdown_pct, self.current_drawdown_pct)
+            self.current_drawdown_pct = (
+                (self.peak_price - price) / self.peak_price
+            ) * 100
+            self.max_drawdown_pct = max(
+                self.max_drawdown_pct, self.current_drawdown_pct
+            )
 
         # Calculate unrealized P&L
         if self.entry_price > 0:
-            self.unrealized_pnl_pct = ((price - self.entry_price) / self.entry_price) * 100
+            self.unrealized_pnl_pct = (
+                (price - self.entry_price) / self.entry_price
+            ) * 100
 
     def to_dict(self) -> Dict:
         return {
@@ -173,13 +184,14 @@ class PositionDrawdown:
             "current_price": round(self.current_price, 4),
             "current_drawdown_pct": round(self.current_drawdown_pct, 2),
             "max_drawdown_pct": round(self.max_drawdown_pct, 2),
-            "unrealized_pnl_pct": round(self.unrealized_pnl_pct, 2)
+            "unrealized_pnl_pct": round(self.unrealized_pnl_pct, 2),
         }
 
 
 @dataclass
 class RiskAlert:
     """Risk alert from drawdown breach."""
+
     timestamp: datetime
     alert_type: str  # "warning", "critical", "circuit_breaker"
     message: str
@@ -194,7 +206,7 @@ class RiskAlert:
             "message": self.message,
             "drawdown_pct": round(self.drawdown_pct, 2),
             "threshold_pct": round(self.threshold_pct, 2),
-            "symbol": self.symbol
+            "symbol": self.symbol,
         }
 
 
@@ -228,7 +240,7 @@ class DrawdownManager:
         circuit_breaker_threshold: float = 15.0,
         position_warning_threshold: float = 8.0,
         min_drawdown_threshold: float = 0.5,  # Minimum to count as drawdown
-        history_size: int = 1000
+        history_size: int = 1000,
     ):
         """
         Initialize drawdown manager.
@@ -272,7 +284,7 @@ class DrawdownManager:
             "on_critical": [],
             "on_circuit_breaker": [],
             "on_recovery": [],
-            "on_new_peak": []
+            "on_new_peak": [],
         }
 
         # Circuit breaker state
@@ -282,9 +294,7 @@ class DrawdownManager:
     # ==================== Value Updates ====================
 
     def update_value(
-        self,
-        value: float,
-        timestamp: Optional[datetime] = None
+        self, value: float, timestamp: Optional[datetime] = None
     ) -> DrawdownSeverity:
         """
         Update portfolio value and check drawdown.
@@ -349,16 +359,11 @@ class DrawdownManager:
             start_date=self._peak_date or timestamp,
             start_value=self._peak_value,
             trough_date=None,  # Will be set in _update_drawdown
-            trough_value=None  # Will be set in _update_drawdown
+            trough_value=None,  # Will be set in _update_drawdown
         )
         self._drawdown_events.append(self._current_drawdown)
 
-    def _update_drawdown(
-        self,
-        value: float,
-        timestamp: datetime,
-        drawdown_pct: float
-    ):
+    def _update_drawdown(self, value: float, timestamp: datetime, drawdown_pct: float):
         """Update current drawdown event."""
         if not self._current_drawdown:
             return
@@ -406,36 +411,40 @@ class DrawdownManager:
             return
 
         if severity == DrawdownSeverity.WARNING and (
-            self._last_alert_severity is None or
-            self._last_alert_severity == DrawdownSeverity.NORMAL
+            self._last_alert_severity is None
+            or self._last_alert_severity == DrawdownSeverity.NORMAL
         ):
             self._generate_alert(
                 "warning",
                 f"Portfolio drawdown warning: {drawdown_pct:.2f}%",
                 drawdown_pct,
-                self._warning_threshold
+                self._warning_threshold,
             )
             self._notify("on_warning", {"drawdown_pct": drawdown_pct})
 
         elif severity == DrawdownSeverity.CRITICAL and (
-            self._last_alert_severity in [None, DrawdownSeverity.NORMAL, DrawdownSeverity.WARNING]
+            self._last_alert_severity
+            in [None, DrawdownSeverity.NORMAL, DrawdownSeverity.WARNING]
         ):
             self._generate_alert(
                 "critical",
                 f"Portfolio drawdown critical: {drawdown_pct:.2f}%",
                 drawdown_pct,
-                self._critical_threshold
+                self._critical_threshold,
             )
             self._notify("on_critical", {"drawdown_pct": drawdown_pct})
 
-        elif severity == DrawdownSeverity.CIRCUIT_BREAKER and not self._circuit_breaker_active:
+        elif (
+            severity == DrawdownSeverity.CIRCUIT_BREAKER
+            and not self._circuit_breaker_active
+        ):
             self._circuit_breaker_active = True
             self._circuit_breaker_triggered_at = datetime.now()
             self._generate_alert(
                 "circuit_breaker",
                 f"CIRCUIT BREAKER TRIGGERED: {drawdown_pct:.2f}% drawdown",
                 drawdown_pct,
-                self._circuit_breaker_threshold
+                self._circuit_breaker_threshold,
             )
             self._notify("on_circuit_breaker", {"drawdown_pct": drawdown_pct})
 
@@ -447,7 +456,7 @@ class DrawdownManager:
         message: str,
         drawdown_pct: float,
         threshold_pct: float,
-        symbol: Optional[str] = None
+        symbol: Optional[str] = None,
     ):
         """Generate a risk alert."""
         alert = RiskAlert(
@@ -456,23 +465,20 @@ class DrawdownManager:
             message=message,
             drawdown_pct=drawdown_pct,
             threshold_pct=threshold_pct,
-            symbol=symbol
+            symbol=symbol,
         )
         self._alerts.append(alert)
 
     # ==================== Position Tracking ====================
 
     def add_position(
-        self,
-        symbol: str,
-        entry_price: float,
-        entry_date: Optional[datetime] = None
+        self, symbol: str, entry_price: float, entry_date: Optional[datetime] = None
     ):
         """Add a position to track."""
         self._positions[symbol] = PositionDrawdown(
             symbol=symbol,
             entry_price=entry_price,
-            entry_date=entry_date or datetime.now()
+            entry_date=entry_date or datetime.now(),
         )
 
     def update_position(self, symbol: str, current_price: float):
@@ -490,7 +496,7 @@ class DrawdownManager:
                 f"{symbol} position drawdown: {position.current_drawdown_pct:.2f}%",
                 position.current_drawdown_pct,
                 self._position_warning_threshold,
-                symbol=symbol
+                symbol=symbol,
             )
 
     def remove_position(self, symbol: str):
@@ -504,11 +510,7 @@ class DrawdownManager:
     def get_worst_positions(self, n: int = 5) -> List[PositionDrawdown]:
         """Get n positions with worst drawdown."""
         positions = list(self._positions.values())
-        return sorted(
-            positions,
-            key=lambda p: p.current_drawdown_pct,
-            reverse=True
-        )[:n]
+        return sorted(positions, key=lambda p: p.current_drawdown_pct, reverse=True)[:n]
 
     # ==================== Metrics ====================
 
@@ -526,7 +528,11 @@ class DrawdownManager:
             longest_days = max(dd.duration_days for dd in self._drawdown_events)
             avg_days = np.mean([dd.duration_days for dd in completed_drawdowns])
 
-            recoveries = [dd.recovery_days for dd in completed_drawdowns if dd.recovery_days is not None]
+            recoveries = [
+                dd.recovery_days
+                for dd in completed_drawdowns
+                if dd.recovery_days is not None
+            ]
             avg_recovery = np.mean(recoveries) if recoveries else 0.0
         else:
             # Use current drawdown if no completed ones
@@ -535,10 +541,16 @@ class DrawdownManager:
                 max_dd = self._current_drawdown.max_drawdown
             else:
                 max_dd_pct = current_dd_pct
-                max_dd = self._peak_value - self._current_value if self._peak_value > 0 else 0
+                max_dd = (
+                    self._peak_value - self._current_value
+                    if self._peak_value > 0
+                    else 0
+                )
 
             avg_dd_pct = current_dd_pct
-            longest_days = self._current_drawdown.duration_days if self._current_drawdown else 0
+            longest_days = (
+                self._current_drawdown.duration_days if self._current_drawdown else 0
+            )
             avg_days = 0.0
             avg_recovery = 0.0
 
@@ -571,7 +583,7 @@ class DrawdownManager:
             current_value=self._current_value,
             severity=severity,
             calmar_ratio=calmar,
-            ulcer_index=ulcer
+            ulcer_index=ulcer,
         )
 
     def _calculate_calmar_ratio(self) -> Optional[float]:
@@ -622,7 +634,7 @@ class DrawdownManager:
         drawdowns = ((running_max - values) / running_max) * 100
 
         # Ulcer Index = sqrt(mean(squared drawdowns))
-        ulcer_index = np.sqrt(np.mean(drawdowns ** 2))
+        ulcer_index = np.sqrt(np.mean(drawdowns**2))
 
         return ulcer_index
 
@@ -642,14 +654,16 @@ class DrawdownManager:
             running_max.append(max(running_max[-1], v))
 
         series = []
-        for i, (ts, val, peak) in enumerate(zip(timestamps, values, running_max)):
+        for _i, (ts, val, peak) in enumerate(zip(timestamps, values, running_max)):
             dd_pct = ((peak - val) / peak * 100) if peak > 0 else 0
-            series.append({
-                "timestamp": ts.isoformat(),
-                "value": round(val, 2),
-                "peak": round(peak, 2),
-                "drawdown_pct": round(dd_pct, 2)
-            })
+            series.append(
+                {
+                    "timestamp": ts.isoformat(),
+                    "value": round(val, 2),
+                    "peak": round(peak, 2),
+                    "drawdown_pct": round(dd_pct, 2),
+                }
+            )
 
         return series
 
@@ -674,24 +688,28 @@ class DrawdownManager:
 
             dd_pct = ((running_max - val) / running_max * 100) if running_max > 0 else 0
 
-            curve.append({
-                "timestamp": ts.isoformat(),
-                "days_underwater": days_underwater,
-                "drawdown_pct": round(dd_pct, 2)
-            })
+            curve.append(
+                {
+                    "timestamp": ts.isoformat(),
+                    "days_underwater": days_underwater,
+                    "drawdown_pct": round(dd_pct, 2),
+                }
+            )
 
         return curve
 
     def get_recovery_analysis(self) -> Dict:
         """Analyze recovery patterns."""
-        completed = [dd for dd in self._drawdown_events if not dd.is_active and dd.recovery_days]
+        completed = [
+            dd for dd in self._drawdown_events if not dd.is_active and dd.recovery_days
+        ]
 
         if not completed:
             return {
                 "num_recoveries": 0,
                 "avg_recovery_days": 0,
                 "max_recovery_days": 0,
-                "min_recovery_days": 0
+                "min_recovery_days": 0,
             }
 
         recovery_days = [dd.recovery_days for dd in completed]
@@ -701,13 +719,11 @@ class DrawdownManager:
             "avg_recovery_days": round(np.mean(recovery_days), 1),
             "max_recovery_days": max(recovery_days),
             "min_recovery_days": min(recovery_days),
-            "median_recovery_days": round(np.median(recovery_days), 1)
+            "median_recovery_days": round(np.median(recovery_days), 1),
         }
 
     def get_drawdown_events(
-        self,
-        min_drawdown_pct: float = 0,
-        include_active: bool = True
+        self, min_drawdown_pct: float = 0, include_active: bool = True
     ) -> List[DrawdownEvent]:
         """
         Get drawdown events meeting criteria.
@@ -740,9 +756,11 @@ class DrawdownManager:
 
         # Find similar historical drawdowns
         similar = [
-            dd for dd in self._drawdown_events
-            if not dd.is_active and dd.recovery_days and
-            abs(dd.max_drawdown_pct - current_dd_pct) < 2  # Within 2%
+            dd
+            for dd in self._drawdown_events
+            if not dd.is_active
+            and dd.recovery_days
+            and abs(dd.max_drawdown_pct - current_dd_pct) < 2  # Within 2%
         ]
 
         if similar:
@@ -813,9 +831,7 @@ class DrawdownManager:
     # ==================== Alerts ====================
 
     def get_alerts(
-        self,
-        since: Optional[datetime] = None,
-        alert_type: Optional[str] = None
+        self, since: Optional[datetime] = None, alert_type: Optional[str] = None
     ) -> List[RiskAlert]:
         """Get risk alerts."""
         alerts = self._alerts
@@ -862,7 +878,7 @@ class DrawdownManager:
             "num_alerts": len(self._alerts),
             "peak_value": self._peak_value,
             "current_value": self._current_value,
-            "data_points": len(self._values)
+            "data_points": len(self._values),
         }
 
 
@@ -888,7 +904,7 @@ def calculate_max_drawdown(values: List[float]) -> Tuple[float, int, int]:
     max_dd = drawdowns[max_dd_idx]
 
     # Find peak before the max drawdown point
-    peak_idx = np.argmax(values[:max_dd_idx + 1])
+    peak_idx = np.argmax(values[: max_dd_idx + 1])
 
     return float(max_dd), int(peak_idx), int(max_dd_idx)
 
@@ -909,10 +925,6 @@ def calculate_drawdown_series(values: List[float]) -> List[float]:
     values = np.array(values)
     running_max = np.maximum.accumulate(values)
 
-    drawdowns = np.where(
-        running_max > 0,
-        (running_max - values) / running_max * 100,
-        0
-    )
+    drawdowns = np.where(running_max > 0, (running_max - values) / running_max * 100, 0)
 
     return list(drawdowns)

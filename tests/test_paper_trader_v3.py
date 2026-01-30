@@ -195,7 +195,7 @@ class TestTelegramNotifier:
         """Test notifier is disabled when credentials missing."""
         mock_env.return_value = None
         notifier = TelegramNotifier()
-        assert notifier.enabled == False
+        assert not notifier.enabled
 
     @patch("os.environ.get")
     def test_notifier_enabled_with_credentials(self, mock_env):
@@ -206,7 +206,7 @@ class TestTelegramNotifier:
             else d
         )
         notifier = TelegramNotifier()
-        assert notifier.enabled == True
+        assert notifier.enabled
 
 
 class TestStateValidation:

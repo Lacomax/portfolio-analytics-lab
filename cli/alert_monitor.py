@@ -71,7 +71,7 @@ try:
         _watchlist_data = json.load(f)
     # Extract all symbols from all regions
     DEFAULT_WATCHLIST = []
-    for region, symbols in _watchlist_data.items():
+    for _region, symbols in _watchlist_data.items():
         if isinstance(symbols, list):
             DEFAULT_WATCHLIST.extend(symbols)
     # Add market reference symbols if not present

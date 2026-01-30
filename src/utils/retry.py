@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class RetryConfig:
     """Configuration for retry behavior."""
+
     max_retries: int = 3
     base_delay: float = 1.0  # seconds
     max_delay: float = 60.0  # seconds
@@ -29,7 +30,7 @@ class RetryConfig:
 
 def retry_with_backoff(
     config: Optional[RetryConfig] = None,
-    on_retry: Optional[Callable[[int, Exception], None]] = None
+    on_retry: Optional[Callable[[int, Exception], None]] = None,
 ) -> Callable:
     """
     Decorator for retrying functions with exponential backoff.
@@ -60,13 +61,14 @@ def retry_with_backoff(
                     if attempt < config.max_retries:
                         # Calculate delay with exponential backoff
                         delay = min(
-                            config.base_delay * (config.exponential_base ** attempt),
-                            config.max_delay
+                            config.base_delay * (config.exponential_base**attempt),
+                            config.max_delay,
                         )
 
                         # Add jitter to prevent thundering herd
                         if config.jitter:
                             import random
+
                             delay = delay * (0.5 + random.random())
 
                         logger.warning(
@@ -86,12 +88,14 @@ def retry_with_backoff(
             raise last_exception
 
         return wrapper
+
     return decorator
 
 
 @dataclass
 class CircuitBreakerConfig:
     """Configuration for circuit breaker."""
+
     failure_threshold: int = 5  # Number of failures before opening
     success_threshold: int = 3  # Number of successes before closing
     timeout: float = 30.0  # Seconds before attempting to close
@@ -99,6 +103,7 @@ class CircuitBreakerConfig:
 
 class CircuitBreakerState:
     """Tracks circuit breaker state."""
+
     CLOSED = "closed"
     OPEN = "open"
     HALF_OPEN = "half_open"
@@ -111,6 +116,7 @@ class CircuitBreaker:
 
     Prevents cascading failures by failing fast when a service is unavailable.
     """
+
     config: CircuitBreakerConfig = field(default_factory=CircuitBreakerConfig)
     _state: str = field(default=CircuitBreakerState.CLOSED, init=False)
     _failure_count: int = field(default=0, init=False)
@@ -164,12 +170,12 @@ class CircuitBreaker:
 
     def __call__(self, func: Callable) -> Callable:
         """Use as decorator."""
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             if not self.is_allowed():
                 raise CircuitOpenError(
-                    f"Circuit breaker is open. Try again in "
-                    f"{self.config.timeout}s"
+                    f"Circuit breaker is open. Try again in " f"{self.config.timeout}s"
                 )
 
             try:
@@ -185,6 +191,7 @@ class CircuitBreaker:
 
 class CircuitOpenError(Exception):
     """Raised when circuit breaker is open."""
+
     pass
 
 
@@ -196,7 +203,7 @@ class RateLimiter:
     def __init__(
         self,
         rate: float = 10.0,  # tokens per second
-        burst: int = 20  # maximum burst size
+        burst: int = 20,  # maximum burst size
     ):
         self.rate = rate
         self.burst = burst
@@ -234,16 +241,19 @@ class RateLimiter:
 
     def __call__(self, func: Callable) -> Callable:
         """Use as decorator."""
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             if not self.wait_for_token():
                 raise RateLimitError("Rate limit exceeded")
             return func(*args, **kwargs)
+
         return wrapper
 
 
 class RateLimitError(Exception):
     """Raised when rate limit is exceeded."""
+
     pass
 
 
@@ -257,7 +267,7 @@ class APIClient:
         retry_config: Optional[RetryConfig] = None,
         circuit_config: Optional[CircuitBreakerConfig] = None,
         rate_limit: float = 10.0,
-        rate_burst: int = 20
+        rate_burst: int = 20,
     ):
         self.retry_config = retry_config or RetryConfig()
         self.circuit_breaker = CircuitBreaker(circuit_config or CircuitBreakerConfig())
@@ -288,8 +298,9 @@ class APIClient:
 
                 if attempt < self.retry_config.max_retries:
                     delay = min(
-                        self.retry_config.base_delay * (self.retry_config.exponential_base ** attempt),
-                        self.retry_config.max_delay
+                        self.retry_config.base_delay
+                        * (self.retry_config.exponential_base**attempt),
+                        self.retry_config.max_delay,
                     )
                     time.sleep(delay)
 
@@ -303,6 +314,7 @@ if __name__ == "__main__":
     @retry_with_backoff(RetryConfig(max_retries=3, base_delay=0.1))
     def flaky_function():
         import random
+
         if random.random() < 0.7:
             raise ValueError("Random failure")
         return "Success!"
@@ -320,7 +332,7 @@ if __name__ == "__main__":
     def failing_function():
         raise ConnectionError("Service unavailable")
 
-    for i in range(5):
+    for _i in range(5):
         try:
             failing_function()
         except CircuitOpenError as e:

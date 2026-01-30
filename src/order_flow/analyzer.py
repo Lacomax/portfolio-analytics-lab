@@ -15,6 +15,7 @@ import numpy as np
 
 class FlowDirection(Enum):
     """Order flow direction classification"""
+
     STRONG_BUYING = "strong_buying"
     BUYING = "buying"
     NEUTRAL = "neutral"
@@ -25,6 +26,7 @@ class FlowDirection(Enum):
 @dataclass
 class VolumeBar:
     """Single bar of volume data"""
+
     timestamp: datetime
     open: float
     high: float
@@ -67,6 +69,7 @@ class VolumeBar:
 @dataclass
 class VolumeProfile:
     """Volume distribution at price levels"""
+
     price_levels: List[float]
     volume_at_price: List[int]
     poc: float  # Point of Control (highest volume price)
@@ -86,6 +89,7 @@ class VolumeProfile:
 @dataclass
 class OrderFlowSignal:
     """Order flow trading signal"""
+
     timestamp: datetime
     direction: FlowDirection
     strength: float  # 0-1
@@ -118,10 +122,7 @@ class OBVCalculator:
         self.history: List[Dict[str, Any]] = []
 
     def update(
-        self,
-        close: float,
-        volume: int,
-        timestamp: Optional[datetime] = None
+        self, close: float, volume: int, timestamp: Optional[datetime] = None
     ) -> float:
         """
         Update OBV with new bar data.
@@ -143,12 +144,14 @@ class OBVCalculator:
 
         self.prev_close = close
 
-        self.history.append({
-            "timestamp": timestamp or datetime.now(),
-            "close": close,
-            "volume": volume,
-            "obv": self.obv,
-        })
+        self.history.append(
+            {
+                "timestamp": timestamp or datetime.now(),
+                "close": close,
+                "volume": volume,
+                "obv": self.obv,
+            }
+        )
 
         return self.obv
 
@@ -177,11 +180,7 @@ class OBVCalculator:
             return "bearish"
         return "neutral"
 
-    def get_divergence(
-        self,
-        prices: List[float],
-        lookback: int = 20
-    ) -> Optional[str]:
+    def get_divergence(self, prices: List[float], lookback: int = 20) -> Optional[str]:
         """
         Detect OBV-price divergence.
 
@@ -244,7 +243,7 @@ class VWAPCalculator:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> float:
         """
         Update VWAP with new bar data.
@@ -279,12 +278,14 @@ class VWAPCalculator:
         if self.cumulative_volume > 0:
             self.vwap = self.cumulative_tp_volume / self.cumulative_volume
 
-        self.history.append({
-            "timestamp": ts,
-            "typical_price": typical_price,
-            "volume": volume,
-            "vwap": self.vwap,
-        })
+        self.history.append(
+            {
+                "timestamp": ts,
+                "typical_price": typical_price,
+                "volume": volume,
+                "vwap": self.vwap,
+            }
+        )
 
         return self.vwap
 
@@ -309,8 +310,7 @@ class VWAPCalculator:
         return (price - self.vwap) / self.vwap * 100
 
     def get_bands(
-        self,
-        std_multipliers: List[float] = [1.0, 2.0]
+        self, std_multipliers: Optional[List[float]] = None
     ) -> Dict[str, List[float]]:
         """
         Calculate VWAP standard deviation bands.
@@ -321,14 +321,13 @@ class VWAPCalculator:
         Returns:
             Dictionary with upper and lower bands
         """
+        if std_multipliers is None:
+            std_multipliers = [1.0, 2.0]
         if len(self.history) < 2:
             return {"upper": [], "lower": []}
 
         # Calculate standard deviation of typical prices from VWAP
-        deviations = [
-            (h["typical_price"] - self.vwap) ** 2
-            for h in self.history
-        ]
+        deviations = [(h["typical_price"] - self.vwap) ** 2 for h in self.history]
         std = np.sqrt(np.mean(deviations))
 
         upper = [self.vwap + m * std for m in std_multipliers]
@@ -362,7 +361,7 @@ class AccumulationDistribution:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> float:
         """
         Update A/D line with new bar data.
@@ -390,12 +389,14 @@ class AccumulationDistribution:
         # Update A/D line
         self.ad_line += mf_volume
 
-        self.history.append({
-            "timestamp": timestamp or datetime.now(),
-            "mf_multiplier": mf_multiplier,
-            "mf_volume": mf_volume,
-            "ad_line": self.ad_line,
-        })
+        self.history.append(
+            {
+                "timestamp": timestamp or datetime.now(),
+                "mf_multiplier": mf_multiplier,
+                "mf_volume": mf_volume,
+                "ad_line": self.ad_line,
+            }
+        )
 
         return self.ad_line
 
@@ -465,7 +466,7 @@ class MoneyFlowIndex:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None
+        timestamp: Optional[datetime] = None,
     ) -> Optional[float]:
         """
         Update MFI with new bar data.
@@ -507,11 +508,13 @@ class MoneyFlowIndex:
             else:
                 self.mfi = 100.0
 
-            self.history.append({
-                "timestamp": timestamp or datetime.now(),
-                "typical_price": typical_price,
-                "mfi": self.mfi,
-            })
+            self.history.append(
+                {
+                    "timestamp": timestamp or datetime.now(),
+                    "typical_price": typical_price,
+                    "mfi": self.mfi,
+                }
+            )
 
         return self.mfi
 
@@ -532,11 +535,7 @@ class MoneyFlowIndex:
 
         return None
 
-    def get_divergence(
-        self,
-        prices: List[float],
-        lookback: int = 14
-    ) -> Optional[str]:
+    def get_divergence(self, prices: List[float], lookback: int = 14) -> Optional[str]:
         """Detect MFI-price divergence"""
         if len(self.history) < lookback or len(prices) < lookback:
             return None
@@ -572,11 +571,7 @@ class OrderFlowImbalance:
     using volume delta and trade imbalance ratios.
     """
 
-    def __init__(
-        self,
-        lookback: int = 20,
-        imbalance_threshold: float = 0.6
-    ):
+    def __init__(self, lookback: int = 20, imbalance_threshold: float = 0.6):
         """
         Args:
             lookback: Number of bars for imbalance calculation
@@ -587,10 +582,7 @@ class OrderFlowImbalance:
         self.bars: deque = deque(maxlen=lookback)
         self.history: List[Dict[str, Any]] = []
 
-    def update(
-        self,
-        bar: VolumeBar
-    ) -> Tuple[float, FlowDirection]:
+    def update(self, bar: VolumeBar) -> Tuple[float, FlowDirection]:
         """
         Update with new bar and calculate imbalance.
 
@@ -624,13 +616,15 @@ class OrderFlowImbalance:
         else:
             direction = FlowDirection.NEUTRAL
 
-        self.history.append({
-            "timestamp": bar.timestamp,
-            "imbalance": imbalance,
-            "direction": direction.value,
-            "up_volume": up_volume,
-            "down_volume": down_volume,
-        })
+        self.history.append(
+            {
+                "timestamp": bar.timestamp,
+                "imbalance": imbalance,
+                "direction": direction.value,
+                "up_volume": up_volume,
+                "down_volume": down_volume,
+            }
+        )
 
         return imbalance, direction
 
@@ -689,7 +683,7 @@ class VolumeBreakoutDetector:
         self,
         lookback: int = 20,
         spike_multiplier: float = 2.0,
-        surge_multiplier: float = 3.0
+        surge_multiplier: float = 3.0,
     ):
         """
         Args:
@@ -704,10 +698,7 @@ class VolumeBreakoutDetector:
         self.history: List[Dict[str, Any]] = []
 
     def update(
-        self,
-        volume: int,
-        price: float,
-        timestamp: Optional[datetime] = None
+        self, volume: int, price: float, timestamp: Optional[datetime] = None
     ) -> Optional[Dict[str, Any]]:
         """
         Check for volume breakout.
@@ -849,7 +840,9 @@ class VolumeProfileBuilder:
 
         while cumulative < value_area_volume:
             # Expand to side with more volume
-            up_vol = volume_at_price[high_idx + 1] if high_idx < self.num_levels - 1 else 0
+            up_vol = (
+                volume_at_price[high_idx + 1] if high_idx < self.num_levels - 1 else 0
+            )
             down_vol = volume_at_price[low_idx - 1] if low_idx > 0 else 0
 
             if up_vol >= down_vol and high_idx < self.num_levels - 1:
@@ -890,7 +883,7 @@ class OrderFlowAnalyzer:
         obv_lookback: int = 20,
         mfi_period: int = 14,
         imbalance_lookback: int = 20,
-        volume_lookback: int = 20
+        volume_lookback: int = 20,
     ):
         """
         Args:
@@ -911,10 +904,7 @@ class OrderFlowAnalyzer:
         self.signals: List[OrderFlowSignal] = []
         self.prices: List[float] = []
 
-    def update(
-        self,
-        bar: VolumeBar
-    ) -> Dict[str, Any]:
+    def update(self, bar: VolumeBar) -> Dict[str, Any]:
         """
         Update all indicators with new bar data.
 
@@ -955,41 +945,55 @@ class OrderFlowAnalyzer:
         # MFI overbought/oversold
         mfi_signal = self.mfi.get_signal()
         if mfi_signal:
-            direction = FlowDirection.SELLING if mfi_signal == "overbought" else FlowDirection.BUYING
-            self.signals.append(OrderFlowSignal(
-                timestamp=bar.timestamp,
-                direction=direction,
-                strength=abs(self.mfi.mfi - 50) / 50 if self.mfi.mfi else 0.5,
-                indicator="mfi",
-                value=self.mfi.mfi or 0,
-                threshold=80 if mfi_signal == "overbought" else 20,
-            ))
+            direction = (
+                FlowDirection.SELLING
+                if mfi_signal == "overbought"
+                else FlowDirection.BUYING
+            )
+            self.signals.append(
+                OrderFlowSignal(
+                    timestamp=bar.timestamp,
+                    direction=direction,
+                    strength=abs(self.mfi.mfi - 50) / 50 if self.mfi.mfi else 0.5,
+                    indicator="mfi",
+                    value=self.mfi.mfi or 0,
+                    threshold=80 if mfi_signal == "overbought" else 20,
+                )
+            )
 
         # Volume breakout
         breakouts = self.volume_breakout.get_recent_breakouts(1)
         if breakouts and breakouts[-1].get("timestamp") == bar.timestamp:
-            self.signals.append(OrderFlowSignal(
-                timestamp=bar.timestamp,
-                direction=FlowDirection.BUYING if bar.is_up else FlowDirection.SELLING,
-                strength=min(breakouts[-1]["volume_ratio"] / 5, 1.0),
-                indicator="volume_breakout",
-                value=breakouts[-1]["volume_ratio"],
-                threshold=2.0,
-            ))
+            self.signals.append(
+                OrderFlowSignal(
+                    timestamp=bar.timestamp,
+                    direction=FlowDirection.BUYING
+                    if bar.is_up
+                    else FlowDirection.SELLING,
+                    strength=min(breakouts[-1]["volume_ratio"] / 5, 1.0),
+                    indicator="volume_breakout",
+                    value=breakouts[-1]["volume_ratio"],
+                    threshold=2.0,
+                )
+            )
 
         # OBV divergence
         if len(self.prices) >= self.obv_lookback:
             div = self.obv.get_divergence(self.prices, self.obv_lookback)
             if div:
-                direction = FlowDirection.BUYING if "bullish" in div else FlowDirection.SELLING
-                self.signals.append(OrderFlowSignal(
-                    timestamp=bar.timestamp,
-                    direction=direction,
-                    strength=0.7,
-                    indicator="obv_divergence",
-                    value=0,
-                    threshold=0,
-                ))
+                direction = (
+                    FlowDirection.BUYING if "bullish" in div else FlowDirection.SELLING
+                )
+                self.signals.append(
+                    OrderFlowSignal(
+                        timestamp=bar.timestamp,
+                        direction=direction,
+                        strength=0.7,
+                        indicator="obv_divergence",
+                        value=0,
+                        threshold=0,
+                    )
+                )
 
     def get_composite_signal(self) -> Tuple[FlowDirection, float]:
         """

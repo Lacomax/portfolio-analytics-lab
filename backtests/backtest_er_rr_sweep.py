@@ -289,7 +289,7 @@ def run_single_backtest(
 
     # Get common date range
     common_dates = None
-    for symbol, df in all_data.items():
+    for _symbol, df in all_data.items():
         dates = set(df.index)
         if common_dates is None:
             common_dates = dates
@@ -299,7 +299,7 @@ def run_single_backtest(
     if not common_dates:
         return result
 
-    common_dates = sorted(list(common_dates))
+    common_dates = sorted(common_dates)
 
     # Simulate trading
     positions = {}  # symbol -> Trade
@@ -317,7 +317,7 @@ def run_single_backtest(
         else ATR_MULTIPLIER_TRAIL_STOCK
     )
 
-    for i, date in enumerate(common_dates[50:], 50):  # Skip warmup
+    for _i, date in enumerate(common_dates[50:], 50):  # Skip warmup
         # Update existing positions
         symbols_to_close = []
         for symbol, pos in list(positions.items()):

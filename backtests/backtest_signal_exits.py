@@ -308,7 +308,7 @@ class SignalExitBacktester:
             return False, "", None
 
         score = current_signal["score"]
-        direction = current_signal["direction"]
+        current_signal["direction"]
 
         # Calculate opposition score
         if position.direction == "long":

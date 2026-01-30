@@ -193,7 +193,7 @@ def run_er_backtest(
     if not common_dates:
         return result
 
-    common_dates = sorted(list(common_dates))
+    common_dates = sorted(common_dates)
 
     # Simulate
     positions = {}
@@ -203,7 +203,7 @@ def run_er_backtest(
     commission_rate = COMMISSION_CRYPTO if asset_type == "crypto" else COMMISSION_STOCK
     trail_mult = 1.5 if asset_type == "crypto" else 2.5
 
-    for i, date in enumerate(common_dates[50:], 50):
+    for _i, date in enumerate(common_dates[50:], 50):
         # Update positions
         for symbol in list(positions.keys()):
             if symbol not in all_data or date not in all_data[symbol].index:

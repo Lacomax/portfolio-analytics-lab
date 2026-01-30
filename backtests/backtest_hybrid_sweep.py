@@ -722,9 +722,6 @@ def run_correlation_sweep(months: int = 3) -> List[SweepResult]:
     print("Note: Correlation affects multi-position scenarios in live trading.")
     print("This test documents recommended thresholds based on asset behavior.")
 
-    stock_corrs = [0.60, 0.70, 0.80]
-    crypto_corrs = [0.85, 0.90, 0.95]
-
     print("\n" + "-" * 60)
     print("RECOMMENDED CORRELATION THRESHOLDS:")
     print("-" * 60)

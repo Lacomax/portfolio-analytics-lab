@@ -496,7 +496,7 @@ class V4ParityBacktest:
 
         # Convert TradingSignal to dict for compatibility
         direction = "long" if "LONG" in trading_signal.direction else "short"
-        atr_mult = (
+        (
             self.config.exit.atr_trail_crypto
             if is_crypto(symbol)
             else self.config.exit.atr_trail_stock
@@ -894,7 +894,7 @@ class V4ParityBacktest:
                 price = float(df_slice["close"].iloc[-1])
 
                 # Update existing positions
-                for pname, portfolio in self.portfolios.items():
+                for _pname, portfolio in self.portfolios.items():
                     exit_reason = self.update_position(
                         portfolio, symbol, price, bar_time
                     )

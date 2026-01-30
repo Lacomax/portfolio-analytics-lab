@@ -2,7 +2,6 @@
 Comprehensive tests for the Market Scanner module.
 """
 
-
 import numpy as np
 import pytest
 
@@ -413,11 +412,15 @@ class TestVolatilityFilters:
         # Low volatility
         for i in range(20):
             price = 100 + np.random.normal(0, 0.1)
-            scanner.update("LOW_VOL", price, high=price+0.1, low=price-0.1, volume=1000000)
+            scanner.update(
+                "LOW_VOL", price, high=price + 0.1, low=price - 0.1, volume=1000000
+            )
         # High volatility
         for i in range(20):
             price = 100 + np.random.normal(0, 5)
-            scanner.update("HIGH_VOL", price, high=price+3, low=price-3, volume=1000000)
+            scanner.update(
+                "HIGH_VOL", price, high=price + 3, low=price - 3, volume=1000000
+            )
         return scanner
 
     def test_volatility_low_filter(self, scanner):
@@ -457,7 +460,13 @@ class TestSetupDetection:
         """Test momentum long detection."""
         # Clear uptrend
         for i in range(60):
-            scanner.update("AAPL", 100 + i * 0.5, high=101+i*0.5, low=99+i*0.5, volume=1000000)
+            scanner.update(
+                "AAPL",
+                100 + i * 0.5,
+                high=101 + i * 0.5,
+                low=99 + i * 0.5,
+                volume=1000000,
+            )
 
         results = scanner.scan_for_setup(SetupType.MOMENTUM_LONG)
         symbols = [r.symbol for r in results]
@@ -527,15 +536,18 @@ class TestCustomFilters:
 
     def test_custom_filter_function(self, scanner):
         """Test custom filter function."""
+
         def my_filter(prices, highs, lows, volumes):
             if len(prices) < 5:
                 return False, 0.0
             return prices[-1] > prices[-5], 0.8
 
-        scanner.add_filter(ScanFilter(
-            filter_type=FilterType.CUSTOM,
-            custom_func=my_filter,
-        ))
+        scanner.add_filter(
+            ScanFilter(
+                filter_type=FilterType.CUSTOM,
+                custom_func=my_filter,
+            )
+        )
         results = scanner.scan()
         assert len(results) > 0
 
@@ -563,7 +575,10 @@ class TestCallbacks:
     def test_remove_callback(self, scanner):
         """Test removing callback."""
         results_received = []
-        callback = lambda r: results_received.extend(r)
+
+        def callback(r):
+            return results_received.extend(r)
+
         scanner.add_callback(callback)
         scanner.remove_callback(callback)
 
@@ -662,7 +677,7 @@ class TestEdgeCases:
         """Test scanning with insufficient data."""
         scanner = MarketScanner()
         scanner.update("AAPL", 100.0)
-        results = scanner.scan()
+        scanner.scan()
         # May or may not return results
 
     def test_scan_no_filters(self):
@@ -670,7 +685,7 @@ class TestEdgeCases:
         scanner = MarketScanner(config=ScannerConfig(min_score=0))
         for i in range(10):
             scanner.update("AAPL", 100 + i, volume=500000)
-        results = scanner.scan()
+        scanner.scan()
         # Should use default filters
 
     def test_zero_volume(self):
@@ -679,7 +694,7 @@ class TestEdgeCases:
         for i in range(20):
             scanner.update("AAPL", 100 + i, volume=0)
         scanner.add_filter(ScanFilter(FilterType.VOLUME_SURGE, 2.0))
-        results = scanner.scan()
+        scanner.scan()
         # Should handle gracefully
 
 
@@ -735,7 +750,13 @@ class TestIntegration:
 
         # Create momentum scenario
         for i in range(60):
-            scanner.update("MSFT", 100 + i * 0.5, high=101+i*0.5, low=99+i*0.5, volume=1000000)
+            scanner.update(
+                "MSFT",
+                100 + i * 0.5,
+                high=101 + i * 0.5,
+                low=99 + i * 0.5,
+                volume=1000000,
+            )
 
         # Scan for breakouts
         breakouts = scanner.scan_for_setup(SetupType.BREAKOUT)

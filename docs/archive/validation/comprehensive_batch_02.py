@@ -76,10 +76,7 @@ class ComprehensiveBatch02:
                     line = line.strip()
                     if not line:
                         continue
-                    if "→" in line:
-                        symbol = line.split("→")[1].strip()
-                    else:
-                        symbol = line
+                    symbol = line.split("→")[1].strip() if "→" in line else line
                     if symbol and symbol.replace("-", "").replace(".", "").isalnum():
                         symbols.append(symbol)
             return symbols

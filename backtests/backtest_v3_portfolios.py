@@ -264,10 +264,7 @@ class V3Backtester:
         if signal["quality"] not in thresholds["min_quality"]:
             return False
 
-        if abs(signal["score"]) < thresholds["min_score"]:
-            return False
-
-        return True
+        return not abs(signal["score"]) < thresholds["min_score"]
 
     def _enter_position(
         self, portfolio: Portfolio, signal: Dict, timestamp: datetime

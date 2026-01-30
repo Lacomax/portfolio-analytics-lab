@@ -64,7 +64,7 @@ def load_validated_symbols() -> Dict[str, List[str]]:
     # Parse from detailed symbols array
     for item in data.get("symbols", []):
         symbol = item["symbol"]
-        timeframe = item["timeframe"]
+        item["timeframe"]
         region = item["region"]
 
         if region == "us":

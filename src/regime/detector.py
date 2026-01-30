@@ -366,10 +366,7 @@ class RegimeDetector:
 
         # Calculate DX and ADX
         di_sum = plus_di + minus_di
-        if di_sum == 0:
-            dx = 0
-        else:
-            dx = 100 * abs(plus_di - minus_di) / di_sum
+        dx = 0 if di_sum == 0 else 100 * abs(plus_di - minus_di) / di_sum
 
         adx = dx  # Simplified - would need more smoothing for true ADX
 

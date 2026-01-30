@@ -23,6 +23,7 @@ import pandas as pd
 
 class SignalType(Enum):
     """Signal direction"""
+
     BUY = "buy"
     SELL = "sell"
     HOLD = "hold"
@@ -33,6 +34,7 @@ class SignalType(Enum):
 
 class StrategyMode(Enum):
     """Strategy execution mode"""
+
     BACKTEST = "backtest"
     PAPER = "paper"
     LIVE = "live"
@@ -41,6 +43,7 @@ class StrategyMode(Enum):
 @dataclass
 class Signal:
     """Trading signal with metadata"""
+
     signal_type: SignalType
     symbol: str
     strength: float = 1.0  # 0-1 confidence
@@ -59,7 +62,9 @@ class Signal:
     @property
     def is_exit(self) -> bool:
         return self.signal_type in [
-            SignalType.EXIT_LONG, SignalType.EXIT_SHORT, SignalType.EXIT_ALL
+            SignalType.EXIT_LONG,
+            SignalType.EXIT_SHORT,
+            SignalType.EXIT_ALL,
         ]
 
     @property
@@ -81,13 +86,14 @@ class Signal:
             "take_profit": self.take_profit,
             "timestamp": self.timestamp.isoformat(),
             "reason": self.reason,
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
 
 @dataclass
 class StrategyConfig:
     """Strategy configuration"""
+
     name: str
     symbols: List[str]
     timeframe: str = "5m"
@@ -114,13 +120,14 @@ class StrategyConfig:
             "take_profit_pct": self.take_profit_pct,
             "min_signal_strength": self.min_signal_strength,
             "regime_filter": self.regime_filter,
-            "parameters": self.parameters
+            "parameters": self.parameters,
         }
 
 
 @dataclass
 class StrategyState:
     """Current strategy state"""
+
     is_active: bool = True
     current_positions: Dict[str, Dict] = field(default_factory=dict)
     pending_signals: List[Signal] = field(default_factory=list)
@@ -161,7 +168,7 @@ class StrategyState:
             "total_signals": self.total_signals,
             "executed_signals": self.executed_signals,
             "win_rate": round(self.win_rate * 100, 1),
-            "total_pnl": round(self.total_pnl, 2)
+            "total_pnl": round(self.total_pnl, 2),
         }
 
 
@@ -188,7 +195,9 @@ class Strategy(ABC):
                 pass
     """
 
-    def __init__(self, config: StrategyConfig, mode: StrategyMode = StrategyMode.BACKTEST):
+    def __init__(
+        self, config: StrategyConfig, mode: StrategyMode = StrategyMode.BACKTEST
+    ):
         self.config = config
         self.mode = mode
         self.state = StrategyState()
@@ -198,7 +207,7 @@ class Strategy(ABC):
             "on_signal": [],
             "on_fill": [],
             "on_exit": [],
-            "on_error": []
+            "on_error": [],
         }
 
     @property
@@ -297,8 +306,7 @@ class Strategy(ABC):
 
         new_row = pd.DataFrame([bar])
         self._data[symbol] = pd.concat(
-            [self._data[symbol], new_row],
-            ignore_index=True
+            [self._data[symbol], new_row], ignore_index=True
         ).tail(500)  # Keep last 500 bars
 
     def _should_generate_signal(self, symbol: str) -> bool:
@@ -311,10 +319,7 @@ class Strategy(ABC):
             return False
 
         # Check data availability
-        if symbol not in self._data or len(self._data[symbol]) < 20:
-            return False
-
-        return True
+        return not (symbol not in self._data or len(self._data[symbol]) < 20)
 
     # ==================== Signal Processing ====================
 
@@ -356,9 +361,8 @@ class Strategy(ABC):
                 return False
 
         # Check for existing position for exits
-        if signal.is_exit:
-            if not self.state.has_position(signal.symbol):
-                return False
+        if signal.is_exit and not self.state.has_position(signal.symbol):
+            return False
 
         return True
 
@@ -388,9 +392,13 @@ class Strategy(ABC):
 
             if signal.take_profit is None:
                 if signal.is_long:
-                    signal.take_profit = signal.price * (1 + self.config.take_profit_pct)
+                    signal.take_profit = signal.price * (
+                        1 + self.config.take_profit_pct
+                    )
                 else:
-                    signal.take_profit = signal.price * (1 - self.config.take_profit_pct)
+                    signal.take_profit = signal.price * (
+                        1 - self.config.take_profit_pct
+                    )
 
         return signal
 
@@ -421,14 +429,14 @@ class Strategy(ABC):
                 "entry_price": fill_price,
                 "quantity": quantity,
                 "side": "long",
-                "entry_time": datetime.now()
+                "entry_time": datetime.now(),
             }
         elif side == "sell" and symbol not in self.state.current_positions:
             self.state.current_positions[symbol] = {
                 "entry_price": fill_price,
                 "quantity": quantity,
                 "side": "short",
-                "entry_time": datetime.now()
+                "entry_time": datetime.now(),
             }
 
         self._notify("on_fill", symbol, fill_price, quantity, side)
@@ -524,7 +532,7 @@ class Strategy(ABC):
             "mode": self.mode.value,
             "config": self.config.to_dict(),
             "state": self.state.to_dict(),
-            "data_symbols": list(self._data.keys())
+            "data_symbols": list(self._data.keys()),
         }
 
 
@@ -538,7 +546,7 @@ class TrendFollowingStrategy(Strategy):
         if len(data) < 50:
             return {}
 
-        close = data['close'].values
+        close = data["close"].values
 
         # Simple moving averages
         sma_fast = self._sma(close, self.config.parameters.get("fast_period", 10))
@@ -551,7 +559,7 @@ class TrendFollowingStrategy(Strategy):
             "sma_fast": sma_fast,
             "sma_slow": sma_slow,
             "rsi": rsi,
-            "trend": "up" if sma_fast > sma_slow else "down"
+            "trend": "up" if sma_fast > sma_slow else "down",
         }
 
     def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
@@ -562,11 +570,15 @@ class TrendFollowingStrategy(Strategy):
         sma_fast = indicators.get("sma_fast", 0)
         sma_slow = indicators.get("sma_slow", 0)
         rsi = indicators.get("rsi", 50)
-        current_price = data['close'].iloc[-1]
+        current_price = data["close"].iloc[-1]
 
         # Crossover detection
-        prev_fast = self._sma(data['close'].values[:-1], self.config.parameters.get("fast_period", 10))
-        prev_slow = self._sma(data['close'].values[:-1], self.config.parameters.get("slow_period", 30))
+        prev_fast = self._sma(
+            data["close"].values[:-1], self.config.parameters.get("fast_period", 10)
+        )
+        prev_slow = self._sma(
+            data["close"].values[:-1], self.config.parameters.get("slow_period", 30)
+        )
 
         # Bullish crossover
         if prev_fast <= prev_slow and sma_fast > sma_slow and rsi < 70:
@@ -575,7 +587,7 @@ class TrendFollowingStrategy(Strategy):
                 symbol=symbol,
                 strength=min(1.0, (sma_fast - sma_slow) / sma_slow * 100),
                 price=current_price,
-                reason=f"Bullish MA crossover, RSI={rsi:.1f}"
+                reason=f"Bullish MA crossover, RSI={rsi:.1f}",
             )
 
         # Bearish crossover
@@ -585,7 +597,7 @@ class TrendFollowingStrategy(Strategy):
                 symbol=symbol,
                 strength=min(1.0, (sma_slow - sma_fast) / sma_fast * 100),
                 price=current_price,
-                reason=f"Bearish MA crossover, RSI={rsi:.1f}"
+                reason=f"Bearish MA crossover, RSI={rsi:.1f}",
             )
 
         return None
@@ -599,7 +611,7 @@ class TrendFollowingStrategy(Strategy):
         if len(data) < period + 1:
             return 50.0
 
-        deltas = np.diff(data[-period-1:])
+        deltas = np.diff(data[-period - 1 :])
         gains = np.where(deltas > 0, deltas, 0)
         losses = np.where(deltas < 0, -deltas, 0)
 
@@ -623,7 +635,7 @@ class MeanReversionStrategy(Strategy):
         if len(data) < 20:
             return {}
 
-        close = data['close'].values
+        close = data["close"].values
         period = self.config.parameters.get("bb_period", 20)
         std_dev = self.config.parameters.get("bb_std", 2.0)
 
@@ -638,7 +650,9 @@ class MeanReversionStrategy(Strategy):
             "bb_upper": upper,
             "bb_lower": lower,
             "bb_width": (upper - lower) / sma,
-            "position_in_band": (close[-1] - lower) / (upper - lower) if upper != lower else 0.5
+            "position_in_band": (close[-1] - lower) / (upper - lower)
+            if upper != lower
+            else 0.5,
         }
 
     def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
@@ -646,7 +660,7 @@ class MeanReversionStrategy(Strategy):
         if not indicators:
             return None
 
-        current_price = data['close'].iloc[-1]
+        current_price = data["close"].iloc[-1]
         bb_upper = indicators.get("bb_upper", current_price)
         bb_lower = indicators.get("bb_lower", current_price)
         position = indicators.get("position_in_band", 0.5)
@@ -658,7 +672,7 @@ class MeanReversionStrategy(Strategy):
                 symbol=symbol,
                 strength=min(1.0, (bb_lower - current_price) / bb_lower * 10),
                 price=current_price,
-                reason=f"Price below lower BB, position={position:.2f}"
+                reason=f"Price below lower BB, position={position:.2f}",
             )
 
         # Overbought - sell signal
@@ -668,7 +682,7 @@ class MeanReversionStrategy(Strategy):
                 symbol=symbol,
                 strength=min(1.0, (current_price - bb_upper) / bb_upper * 10),
                 price=current_price,
-                reason=f"Price above upper BB, position={position:.2f}"
+                reason=f"Price above upper BB, position={position:.2f}",
             )
 
         return None

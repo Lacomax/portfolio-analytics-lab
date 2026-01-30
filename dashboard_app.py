@@ -192,9 +192,13 @@ with tab_overview:
         # Update layout
         fig.update_layout(
             hovermode="x unified",
-            legend=dict(
-                orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
-            ),
+            legend={
+                "orientation": "h",
+                "yanchor": "bottom",
+                "y": 1.02,
+                "xanchor": "right",
+                "x": 1,
+            },
             height=350,
         )
 
@@ -543,7 +547,7 @@ with tab_risk:
         st.subheader("Portfolio Heat")
         st.markdown("**Heat**: Total risk if all stops are hit")
 
-        for idx, row in summary_df.iterrows():
+        for _idx, row in summary_df.iterrows():
             portfolio_name = row["Portfolio"]
             # Calculate heat from positions
             portfolio_state = None
@@ -606,7 +610,7 @@ with tab_analytics:
                 text=heatmap_data.values,
                 texttemplate="%{text:.1f}%",
                 textfont={"size": 14},
-                colorbar=dict(title="Win Rate %"),
+                colorbar={"title": "Win Rate %"},
             )
         )
 

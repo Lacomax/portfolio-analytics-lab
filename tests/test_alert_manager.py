@@ -71,9 +71,7 @@ class TestAlertTrigger:
 
     def test_to_dict(self):
         trigger = AlertTrigger(
-            timestamp=datetime.now(),
-            value=150.0,
-            message="Price alert triggered"
+            timestamp=datetime.now(), value=150.0, message="Price alert triggered"
         )
         d = trigger.to_dict()
 
@@ -91,7 +89,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
 
         assert alert.alert_id == "ALT-001"
@@ -104,7 +102,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
         assert alert.is_active is True
 
@@ -118,7 +116,7 @@ class TestAlert:
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
             target_value=150.0,
-            expires_at=datetime.now() - timedelta(hours=1)
+            expires_at=datetime.now() - timedelta(hours=1),
         )
         assert alert.is_expired is True
 
@@ -128,7 +126,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
 
         assert alert.check(151.0) is True
@@ -140,7 +138,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_BELOW,
             condition=AlertCondition.LESS_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
 
         assert alert.check(149.0) is True
@@ -152,7 +150,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_CROSSES_ABOVE,
             condition=AlertCondition.CROSSES_ABOVE,
-            target_value=150.0
+            target_value=150.0,
         )
 
         # First check sets last_check_value
@@ -170,7 +168,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_CROSSES_BELOW,
             condition=AlertCondition.CROSSES_BELOW,
-            target_value=150.0
+            target_value=150.0,
         )
 
         # First check sets last_check_value
@@ -185,7 +183,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.EQUALS,
-            target_value=150.0
+            target_value=150.0,
         )
 
         assert alert.check(150.0) is True
@@ -198,7 +196,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
 
         alert.trigger(155.0)
@@ -215,7 +213,7 @@ class TestAlert:
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
             target_value=150.0,
-            repeat=True
+            repeat=True,
         )
 
         alert.trigger(155.0)
@@ -230,7 +228,7 @@ class TestAlert:
             symbol="AAPL",
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
-            target_value=150.0
+            target_value=150.0,
         )
 
         alert.cancel()
@@ -245,7 +243,7 @@ class TestAlert:
             condition=AlertCondition.GREATER_THAN,
             target_value=150.0,
             repeat=True,
-            cooldown_seconds=60
+            cooldown_seconds=60,
         )
 
         # First trigger
@@ -262,7 +260,7 @@ class TestAlert:
             alert_type=AlertType.PRICE_ABOVE,
             condition=AlertCondition.GREATER_THAN,
             target_value=150.0,
-            message="Price hit target"
+            message="Price hit target",
         )
         d = alert.to_dict()
 
@@ -276,9 +274,7 @@ class TestAlertManagerCreation:
 
     def test_create_price_alert_above(self, manager):
         alert = manager.create_price_alert(
-            symbol="AAPL",
-            condition="above",
-            target_price=150.0
+            symbol="AAPL", condition="above", target_price=150.0
         )
 
         assert alert.symbol == "AAPL"
@@ -288,9 +284,7 @@ class TestAlertManagerCreation:
 
     def test_create_price_alert_below(self, manager):
         alert = manager.create_price_alert(
-            symbol="AAPL",
-            condition="below",
-            target_price=140.0
+            symbol="AAPL", condition="below", target_price=140.0
         )
 
         assert alert.alert_type == AlertType.PRICE_BELOW
@@ -298,9 +292,7 @@ class TestAlertManagerCreation:
 
     def test_create_price_alert_crosses_above(self, manager):
         alert = manager.create_price_alert(
-            symbol="AAPL",
-            condition="crosses_above",
-            target_price=150.0
+            symbol="AAPL", condition="crosses_above", target_price=150.0
         )
 
         assert alert.alert_type == AlertType.PRICE_CROSSES_ABOVE
@@ -308,9 +300,7 @@ class TestAlertManagerCreation:
 
     def test_create_price_alert_crosses_below(self, manager):
         alert = manager.create_price_alert(
-            symbol="AAPL",
-            condition="crosses_below",
-            target_price=140.0
+            symbol="AAPL", condition="crosses_below", target_price=140.0
         )
 
         assert alert.alert_type == AlertType.PRICE_CROSSES_BELOW
@@ -319,10 +309,7 @@ class TestAlertManagerCreation:
     def test_create_price_alert_with_expiry(self, manager):
         expires = datetime.now() + timedelta(days=7)
         alert = manager.create_price_alert(
-            symbol="AAPL",
-            condition="above",
-            target_price=150.0,
-            expires_at=expires
+            symbol="AAPL", condition="above", target_price=150.0, expires_at=expires
         )
 
         assert alert.expires_at == expires
@@ -330,17 +317,12 @@ class TestAlertManagerCreation:
     def test_create_price_alert_invalid_condition(self, manager):
         with pytest.raises(ValueError):
             manager.create_price_alert(
-                symbol="AAPL",
-                condition="invalid",
-                target_price=150.0
+                symbol="AAPL", condition="invalid", target_price=150.0
             )
 
     def test_create_percent_change_alert(self, manager):
         alert = manager.create_percent_change_alert(
-            symbol="AAPL",
-            reference_price=150.0,
-            percent_threshold=5.0,
-            direction="up"
+            symbol="AAPL", reference_price=150.0, percent_threshold=5.0, direction="up"
         )
 
         assert alert.alert_type == AlertType.PERCENT_CHANGE
@@ -352,7 +334,7 @@ class TestAlertManagerCreation:
             symbol="AAPL",
             reference_price=150.0,
             percent_threshold=5.0,
-            direction="down"
+            direction="down",
         )
 
         assert alert.target_value == 142.5  # 150 * 0.95
@@ -360,10 +342,7 @@ class TestAlertManagerCreation:
 
     def test_create_indicator_alert(self, manager):
         alert = manager.create_indicator_alert(
-            symbol="AAPL",
-            indicator="RSI",
-            condition=">",
-            target_value=70.0
+            symbol="AAPL", indicator="RSI", condition=">", target_value=70.0
         )
 
         assert alert.alert_type == AlertType.INDICATOR
@@ -373,10 +352,7 @@ class TestAlertManagerCreation:
     def test_create_indicator_alert_invalid_condition(self, manager):
         with pytest.raises(ValueError):
             manager.create_indicator_alert(
-                symbol="AAPL",
-                indicator="RSI",
-                condition="invalid",
-                target_value=70.0
+                symbol="AAPL", indicator="RSI", condition="invalid", target_value=70.0
             )
 
     def test_create_custom_alert(self, manager):
@@ -384,9 +360,7 @@ class TestAlertManagerCreation:
             return price > 200 or price < 100
 
         alert = manager.create_custom_alert(
-            symbol="AAPL",
-            condition_fn=is_volatile,
-            message="Volatility alert"
+            symbol="AAPL", condition_fn=is_volatile, message="Volatility alert"
         )
 
         assert alert.alert_type == AlertType.CUSTOM
@@ -585,8 +559,7 @@ class TestAlertManagerManagement:
     def test_cleanup_expired(self, manager):
         # Create expired alert
         alert1 = manager.create_price_alert(
-            "AAPL", "above", 150.0,
-            expires_at=datetime.now() - timedelta(hours=1)
+            "AAPL", "above", 150.0, expires_at=datetime.now() - timedelta(hours=1)
         )
 
         # Create active alert
@@ -665,9 +638,8 @@ class TestAlertEdgeCases:
     """Edge case tests"""
 
     def test_expired_alert_not_triggered(self, manager):
-        alert = manager.create_price_alert(
-            "AAPL", "above", 150.0,
-            expires_at=datetime.now() - timedelta(minutes=1)
+        manager.create_price_alert(
+            "AAPL", "above", 150.0, expires_at=datetime.now() - timedelta(minutes=1)
         )
 
         triggered = manager.check_price("AAPL", 200.0)
@@ -717,7 +689,9 @@ class TestAlertIntegration:
         # Create various alerts
         manager.create_price_alert("AAPL", "above", 150.0, message="AAPL breakout")
         manager.create_price_alert("AAPL", "below", 140.0, message="AAPL breakdown")
-        manager.create_indicator_alert("AAPL", "RSI", ">", 70.0, message="AAPL overbought")
+        manager.create_indicator_alert(
+            "AAPL", "RSI", ">", 70.0, message="AAPL overbought"
+        )
 
         # Simulate price updates
         manager.check_price("AAPL", 145.0)  # No triggers

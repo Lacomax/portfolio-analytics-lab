@@ -274,7 +274,7 @@ def test_paper_orders():
                 # Immediately close the position (sell 1 share)
                 logger.info("Closing test position...")
                 close_order = MarketOrder("SELL", 1)
-                close_trade = connector.ib.placeOrder(qualified[0], close_order)
+                connector.ib.placeOrder(qualified[0], close_order)
 
                 time.sleep(2)
                 connector.ib.sleep(0.5)

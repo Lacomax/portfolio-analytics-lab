@@ -471,7 +471,7 @@ class TestMetricsCalculation:
         for _ in range(10):
             allocator.record_return("test_1", 0.01)
         strategy = allocator.get_strategy("test_1")
-        expected = (1.01 ** 10) - 1
+        expected = (1.01**10) - 1
         assert strategy.metrics.total_return == pytest.approx(expected, rel=0.01)
 
     def test_volatility_calculation(self, allocator):
@@ -543,9 +543,9 @@ class TestEqualWeightAllocation:
     def test_equal_weight(self, allocator):
         """Test equal weight allocation."""
         result = allocator.calculate_allocations(AllocationMethod.EQUAL_WEIGHT)
-        assert result.allocations["a"] == pytest.approx(1/3)
-        assert result.allocations["b"] == pytest.approx(1/3)
-        assert result.allocations["c"] == pytest.approx(1/3)
+        assert result.allocations["a"] == pytest.approx(1 / 3)
+        assert result.allocations["b"] == pytest.approx(1 / 3)
+        assert result.allocations["c"] == pytest.approx(1 / 3)
 
     def test_equal_weight_two_strategies(self):
         """Test equal weight with two strategies."""
@@ -827,6 +827,7 @@ class TestCustomAllocator:
 
     def test_custom_allocator(self, allocator):
         """Test custom allocation function."""
+
         def my_allocator(strategies, alloc):
             # Always 70/30 split
             return {"a": 0.7, "b": 0.3}, "Custom 70/30 split"
@@ -967,7 +968,7 @@ class TestAutoRebalance:
 
     def test_auto_rebalance_not_needed(self, allocator):
         """Test auto rebalance skips when not needed."""
-        event = allocator.auto_rebalance()
+        allocator.auto_rebalance()
         # May or may not rebalance depending on drift
         # Just verify it doesn't crash
 
@@ -1004,7 +1005,7 @@ class TestCorrelationMatrix:
     def test_correlation_insufficient_data(self, allocator):
         """Test correlation with insufficient data."""
         allocator.record_return("a", 0.01)
-        corr = allocator.get_correlation_matrix()
+        allocator.get_correlation_matrix()
         # May return empty or partial
 
 
@@ -1098,6 +1099,7 @@ class TestCallbacks:
 
     def test_callback_exception_handled(self, allocator):
         """Test callback exception doesn't break allocator."""
+
         def bad_callback(e):
             raise Exception("Callback error")
 
@@ -1110,7 +1112,9 @@ class TestCallbacks:
     def test_remove_callback(self, allocator):
         """Test removing a callback."""
         events = []
-        callback = lambda e: events.append(e)
+
+        def callback(e):
+            return events.append(e)
 
         allocator.add_callback(callback)
         allocator.remove_callback(callback)
@@ -1167,7 +1171,9 @@ class TestThreadSafety:
             except Exception as e:
                 errors.append(e)
 
-        threads = [threading.Thread(target=register_strategy, args=(i,)) for i in range(50)]
+        threads = [
+            threading.Thread(target=register_strategy, args=(i,)) for i in range(50)
+        ]
         for t in threads:
             t.start()
         for t in threads:
@@ -1263,7 +1269,9 @@ class TestAllocationMethods:
             allocator.register_strategy(name=f"Strategy{i}", strategy_id=f"s{i}")
             # Add some varied data
             for _ in range(30):
-                allocator.record_return(f"s{i}", np.random.normal(0.001, 0.01 * (i + 1)))
+                allocator.record_return(
+                    f"s{i}", np.random.normal(0.001, 0.01 * (i + 1))
+                )
             for _ in range(20):
                 allocator.record_trade(f"s{i}", np.random.normal(0.01, 0.05))
         return allocator

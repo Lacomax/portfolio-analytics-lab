@@ -31,15 +31,17 @@ from typing import Dict, List, Optional
 
 class AlertSeverity(Enum):
     """Severity levels for risk alerts"""
-    INFO = "INFO"           # Informational only
-    WARNING = "WARNING"     # Approaching threshold
-    CRITICAL = "CRITICAL"   # Immediate action needed
-    EMERGENCY = "EMERGENCY" # Circuit breaker triggered
+
+    INFO = "INFO"  # Informational only
+    WARNING = "WARNING"  # Approaching threshold
+    CRITICAL = "CRITICAL"  # Immediate action needed
+    EMERGENCY = "EMERGENCY"  # Circuit breaker triggered
 
 
 @dataclass
 class Position:
     """Represents an open trading position"""
+
     symbol: str
     direction: str  # LONG or SHORT
     entry_price: float
@@ -100,6 +102,7 @@ class Position:
 @dataclass
 class RiskAlert:
     """A risk alert from the monitor"""
+
     severity: AlertSeverity
     category: str
     symbol: Optional[str]
@@ -114,13 +117,14 @@ class RiskAlert:
             "category": self.category,
             "symbol": self.symbol,
             "message": self.message,
-            "details": self.details
+            "details": self.details,
         }
 
 
 @dataclass
 class RiskConfig:
     """Configuration for risk monitoring thresholds"""
+
     # Stop loss proximity alerts
     stop_warning_pct: float = 2.0  # Alert when within 2% of stop
     stop_critical_pct: float = 1.0  # Critical when within 1% of stop
@@ -162,7 +166,7 @@ class RiskMonitor:
         positions: Optional[Dict[str, Position]] = None,
         config: Optional[RiskConfig] = None,
         portfolio_value: float = 100000.0,
-        daily_pnl: float = 0.0
+        daily_pnl: float = 0.0,
     ):
         """
         Initialize the risk monitor.
@@ -188,7 +192,7 @@ class RiskMonitor:
         alerts = []
 
         # Check each position
-        for symbol, position in self.positions.items():
+        for _symbol, position in self.positions.items():
             alerts.extend(self.check_position_risks(position))
 
         # Check portfolio-level risks
@@ -202,7 +206,7 @@ class RiskMonitor:
             AlertSeverity.EMERGENCY: 0,
             AlertSeverity.CRITICAL: 1,
             AlertSeverity.WARNING: 2,
-            AlertSeverity.INFO: 3
+            AlertSeverity.INFO: 3,
         }
         alerts.sort(key=lambda a: severity_order[a.severity])
 
@@ -217,61 +221,66 @@ class RiskMonitor:
             dist = position.distance_to_stop
 
             if dist <= self.config.stop_critical_pct:
-                alerts.append(RiskAlert(
-                    severity=AlertSeverity.CRITICAL,
-                    category="STOP_LOSS",
-                    symbol=position.symbol,
-                    message=f"{position.symbol}: Within {dist:.1f}% of stop loss! Consider exit.",
-                    details={
-                        "current_price": position.current_price,
-                        "stop_loss": position.stop_loss,
-                        "distance_pct": dist,
-                        "pnl_pct": position.pnl_pct
-                    }
-                ))
+                alerts.append(
+                    RiskAlert(
+                        severity=AlertSeverity.CRITICAL,
+                        category="STOP_LOSS",
+                        symbol=position.symbol,
+                        message=f"{position.symbol}: Within {dist:.1f}% of stop loss! Consider exit.",
+                        details={
+                            "current_price": position.current_price,
+                            "stop_loss": position.stop_loss,
+                            "distance_pct": dist,
+                            "pnl_pct": position.pnl_pct,
+                        },
+                    )
+                )
             elif dist <= self.config.stop_warning_pct:
-                alerts.append(RiskAlert(
-                    severity=AlertSeverity.WARNING,
-                    category="STOP_LOSS",
-                    symbol=position.symbol,
-                    message=f"{position.symbol}: Approaching stop loss ({dist:.1f}% away)",
-                    details={
-                        "current_price": position.current_price,
-                        "stop_loss": position.stop_loss,
-                        "distance_pct": dist
-                    }
-                ))
+                alerts.append(
+                    RiskAlert(
+                        severity=AlertSeverity.WARNING,
+                        category="STOP_LOSS",
+                        symbol=position.symbol,
+                        message=f"{position.symbol}: Approaching stop loss ({dist:.1f}% away)",
+                        details={
+                            "current_price": position.current_price,
+                            "stop_loss": position.stop_loss,
+                            "distance_pct": dist,
+                        },
+                    )
+                )
 
         # Check target proximity
         if position.distance_to_target is not None:
             dist = position.distance_to_target
 
             if dist <= self.config.target_warning_pct:
-                alerts.append(RiskAlert(
-                    severity=AlertSeverity.INFO,
-                    category="TARGET",
-                    symbol=position.symbol,
-                    message=f"{position.symbol}: Approaching target! ({dist:.1f}% away)",
-                    details={
-                        "current_price": position.current_price,
-                        "target": position.target,
-                        "distance_pct": dist,
-                        "pnl_pct": position.pnl_pct
-                    }
-                ))
+                alerts.append(
+                    RiskAlert(
+                        severity=AlertSeverity.INFO,
+                        category="TARGET",
+                        symbol=position.symbol,
+                        message=f"{position.symbol}: Approaching target! ({dist:.1f}% away)",
+                        details={
+                            "current_price": position.current_price,
+                            "target": position.target,
+                            "distance_pct": dist,
+                            "pnl_pct": position.pnl_pct,
+                        },
+                    )
+                )
 
         # Check position P&L
         if position.pnl_pct <= -7:  # Close to typical stop loss
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.WARNING,
-                category="PNL",
-                symbol=position.symbol,
-                message=f"{position.symbol}: Significant loss ({position.pnl_pct:.1f}%)",
-                details={
-                    "pnl": position.pnl,
-                    "pnl_pct": position.pnl_pct
-                }
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.WARNING,
+                    category="PNL",
+                    symbol=position.symbol,
+                    message=f"{position.symbol}: Significant loss ({position.pnl_pct:.1f}%)",
+                    details={"pnl": position.pnl, "pnl_pct": position.pnl_pct},
+                )
+            )
 
         return alerts
 
@@ -284,56 +293,67 @@ class RiskMonitor:
 
         # Check number of positions
         if len(self.positions) >= self.config.max_positions:
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.WARNING,
-                category="POSITION_COUNT",
-                symbol=None,
-                message=f"Max positions reached ({len(self.positions)}/{self.config.max_positions}). No new trades.",
-                details={"positions": list(self.positions.keys())}
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.WARNING,
+                    category="POSITION_COUNT",
+                    symbol=None,
+                    message=f"Max positions reached ({len(self.positions)}/{self.config.max_positions}). No new trades.",
+                    details={"positions": list(self.positions.keys())},
+                )
+            )
 
         # Check position concentration
         for symbol, position in self.positions.items():
             position_pct = position.position_value / self.portfolio_value * 100
 
             if position_pct > self.config.max_position_pct:
-                alerts.append(RiskAlert(
-                    severity=AlertSeverity.WARNING,
-                    category="CONCENTRATION",
-                    symbol=symbol,
-                    message=f"{symbol}: Position too large ({position_pct:.1f}% of portfolio)",
-                    details={
-                        "position_value": position.position_value,
-                        "portfolio_pct": position_pct,
-                        "max_allowed": self.config.max_position_pct
-                    }
-                ))
+                alerts.append(
+                    RiskAlert(
+                        severity=AlertSeverity.WARNING,
+                        category="CONCENTRATION",
+                        symbol=symbol,
+                        message=f"{symbol}: Position too large ({position_pct:.1f}% of portfolio)",
+                        details={
+                            "position_value": position.position_value,
+                            "portfolio_pct": position_pct,
+                            "max_allowed": self.config.max_position_pct,
+                        },
+                    )
+                )
 
         # Check total portfolio exposure
         total_exposure = sum(p.position_value for p in self.positions.values())
         exposure_pct = total_exposure / self.portfolio_value * 100
 
         if exposure_pct > 90:
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.WARNING,
-                category="EXPOSURE",
-                symbol=None,
-                message=f"High portfolio exposure ({exposure_pct:.1f}%). Limited cash for new trades.",
-                details={"exposure_pct": exposure_pct}
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.WARNING,
+                    category="EXPOSURE",
+                    symbol=None,
+                    message=f"High portfolio exposure ({exposure_pct:.1f}%). Limited cash for new trades.",
+                    details={"exposure_pct": exposure_pct},
+                )
+            )
 
         # Check unrealized P&L
         total_unrealized = sum(p.pnl for p in self.positions.values())
         unrealized_pct = total_unrealized / self.portfolio_value * 100
 
         if unrealized_pct <= -3:
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.WARNING,
-                category="UNREALIZED_PNL",
-                symbol=None,
-                message=f"Significant unrealized losses ({unrealized_pct:.1f}%)",
-                details={"total_unrealized": total_unrealized, "pct": unrealized_pct}
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.WARNING,
+                    category="UNREALIZED_PNL",
+                    symbol=None,
+                    message=f"Significant unrealized losses ({unrealized_pct:.1f}%)",
+                    details={
+                        "total_unrealized": total_unrealized,
+                        "pct": unrealized_pct,
+                    },
+                )
+            )
 
         return alerts
 
@@ -351,28 +371,32 @@ class RiskMonitor:
 
         # Check for emergency (circuit breaker)
         if daily_pnl_pct <= -self.config.max_daily_loss_pct:
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.EMERGENCY,
-                category="CIRCUIT_BREAKER",
-                symbol=None,
-                message=f"CIRCUIT BREAKER: Daily loss limit hit ({daily_pnl_pct:.1f}%). STOP ALL TRADING.",
-                details={
-                    "daily_pnl": total_daily_pnl,
-                    "daily_pnl_pct": daily_pnl_pct,
-                    "limit": self.config.max_daily_loss_pct
-                }
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.EMERGENCY,
+                    category="CIRCUIT_BREAKER",
+                    symbol=None,
+                    message=f"CIRCUIT BREAKER: Daily loss limit hit ({daily_pnl_pct:.1f}%). STOP ALL TRADING.",
+                    details={
+                        "daily_pnl": total_daily_pnl,
+                        "daily_pnl_pct": daily_pnl_pct,
+                        "limit": self.config.max_daily_loss_pct,
+                    },
+                )
+            )
         elif daily_pnl_pct <= -self.config.daily_loss_warning_pct:
-            alerts.append(RiskAlert(
-                severity=AlertSeverity.CRITICAL,
-                category="DAILY_LOSS",
-                symbol=None,
-                message=f"Approaching daily loss limit ({daily_pnl_pct:.1f}%/{-self.config.max_daily_loss_pct}%)",
-                details={
-                    "daily_pnl": total_daily_pnl,
-                    "daily_pnl_pct": daily_pnl_pct
-                }
-            ))
+            alerts.append(
+                RiskAlert(
+                    severity=AlertSeverity.CRITICAL,
+                    category="DAILY_LOSS",
+                    symbol=None,
+                    message=f"Approaching daily loss limit ({daily_pnl_pct:.1f}%/{-self.config.max_daily_loss_pct}%)",
+                    details={
+                        "daily_pnl": total_daily_pnl,
+                        "daily_pnl_pct": daily_pnl_pct,
+                    },
+                )
+            )
 
         return alerts
 
@@ -397,23 +421,34 @@ class RiskMonitor:
 
         summary = {
             "timestamp": datetime.now().strftime("%H:%M:%S"),
-            "status": "OK" if not any(a.severity in [AlertSeverity.CRITICAL, AlertSeverity.EMERGENCY] for a in alerts) else "ALERT",
+            "status": "OK"
+            if not any(
+                a.severity in [AlertSeverity.CRITICAL, AlertSeverity.EMERGENCY]
+                for a in alerts
+            )
+            else "ALERT",
             "alerts": {
                 "emergency": severity_counts["EMERGENCY"],
                 "critical": severity_counts["CRITICAL"],
                 "warning": severity_counts["WARNING"],
-                "info": severity_counts["INFO"]
+                "info": severity_counts["INFO"],
             },
             "portfolio": {
                 "positions": len(self.positions),
                 "unrealized_pnl": round(total_unrealized, 2),
                 "daily_pnl": round(total_daily_pnl, 2),
-                "exposure_pct": round(total_exposure / self.portfolio_value * 100, 1) if self.portfolio_value > 0 else 0
-            }
+                "exposure_pct": round(total_exposure / self.portfolio_value * 100, 1)
+                if self.portfolio_value > 0
+                else 0,
+            },
         }
 
         # Add critical alerts to summary
-        critical_alerts = [a.to_dict() for a in alerts if a.severity in [AlertSeverity.CRITICAL, AlertSeverity.EMERGENCY]]
+        critical_alerts = [
+            a.to_dict()
+            for a in alerts
+            if a.severity in [AlertSeverity.CRITICAL, AlertSeverity.EMERGENCY]
+        ]
         if critical_alerts:
             summary["critical_alerts"] = critical_alerts
 
@@ -448,7 +483,7 @@ if __name__ == "__main__":
             current_price=475.0,  # Small loss
             quantity=50,
             stop_loss=472.0,  # Close to stop
-            target=495.0
+            target=495.0,
         ),
         "QQQ": Position(
             symbol="QQQ",
@@ -457,7 +492,7 @@ if __name__ == "__main__":
             current_price=428.0,  # Gaining
             quantity=30,
             stop_loss=400.0,
-            target=430.0  # Close to target
+            target=430.0,  # Close to target
         ),
         "TSLA": Position(
             symbol="TSLA",
@@ -466,15 +501,15 @@ if __name__ == "__main__":
             current_price=245.0,  # Winning short
             quantity=20,
             stop_loss=260.0,
-            target=230.0
-        )
+            target=230.0,
+        ),
     }
 
     # Create monitor
     monitor = RiskMonitor(
         positions=positions,
         portfolio_value=100000.0,
-        daily_pnl=-1500.0  # Down $1500 so far
+        daily_pnl=-1500.0,  # Down $1500 so far
     )
 
     # Run checks

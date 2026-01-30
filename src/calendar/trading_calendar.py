@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 # Load config for volatility windows
 try:
     from src.config import get_config
+
     _cfg = get_config()
     OPENING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_opening_minutes
     CLOSING_VOLATILITY_MINUTES = _cfg.market_hours.avoid_closing_minutes
@@ -36,19 +37,20 @@ except Exception:
 
 try:
     import pytz
-    ET = pytz.timezone('US/Eastern')
-    CET = pytz.timezone('Europe/Paris')  # Also covers Frankfurt, Milan, Madrid
-    GMT = pytz.timezone('Europe/London')
-    JST = pytz.timezone('Asia/Tokyo')
-    SGT = pytz.timezone('Asia/Singapore')
-    HKT = pytz.timezone('Asia/Hong_Kong')
-    IST = pytz.timezone('Asia/Kolkata')
-    KST = pytz.timezone('Asia/Seoul')
-    AEST = pytz.timezone('Australia/Sydney')
-    SAST = pytz.timezone('Africa/Johannesburg')
-    ART = pytz.timezone('America/Argentina/Buenos_Aires')
+
+    ET = pytz.timezone("US/Eastern")
+    CET = pytz.timezone("Europe/Paris")  # Also covers Frankfurt, Milan, Madrid
+    GMT = pytz.timezone("Europe/London")
+    JST = pytz.timezone("Asia/Tokyo")
+    SGT = pytz.timezone("Asia/Singapore")
+    HKT = pytz.timezone("Asia/Hong_Kong")
+    IST = pytz.timezone("Asia/Kolkata")
+    KST = pytz.timezone("Asia/Seoul")
+    AEST = pytz.timezone("Australia/Sydney")
+    SAST = pytz.timezone("Africa/Johannesburg")
+    ART = pytz.timezone("America/Argentina/Buenos_Aires")
     # User's local timezone (Munich, Germany)
-    USER_TZ = pytz.timezone('Europe/Berlin')
+    USER_TZ = pytz.timezone("Europe/Berlin")
     PYTZ_AVAILABLE = True
 except ImportError:
     ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = USER_TZ = None
@@ -60,6 +62,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class TradingWindow:
     """Result of trading window check"""
+
     can_trade: bool
     reason: str
     next_safe_time: Optional[datetime]
@@ -69,6 +72,7 @@ class TradingWindow:
 @dataclass
 class MarketHours:
     """Market trading hours"""
+
     open_time: time
     close_time: time
     timezone: any  # pytz timezone
@@ -80,143 +84,153 @@ class MarketHours:
 # Market hours definitions
 MARKET_HOURS: Dict[str, MarketHours] = {
     # US Markets
-    'US': MarketHours(
+    "US": MarketHours(
         open_time=time(9, 30),
         close_time=time(16, 0),
         timezone=ET,
         lunch_start=time(12, 0),
         lunch_end=time(13, 0),
-        name="NYSE/NASDAQ"
+        name="NYSE/NASDAQ",
     ),
     # European Markets
-    'UK': MarketHours(
+    "UK": MarketHours(
         open_time=time(8, 0),
         close_time=time(16, 30),
         timezone=GMT,
         lunch_start=None,  # No lunch break
         lunch_end=None,
-        name="London Stock Exchange"
+        name="London Stock Exchange",
     ),
-    'EU': MarketHours(
+    "EU": MarketHours(
         open_time=time(9, 0),
         close_time=time(17, 30),
         timezone=CET,
         lunch_start=None,  # No lunch break for major EU exchanges
         lunch_end=None,
-        name="Euronext (Paris/Amsterdam/Milan/Madrid/Frankfurt)"
+        name="Euronext (Paris/Amsterdam/Milan/Madrid/Frankfurt)",
     ),
     # Asian Markets
-    'JP': MarketHours(
+    "JP": MarketHours(
         open_time=time(9, 0),
         close_time=time(15, 0),
         timezone=JST,
         lunch_start=time(11, 30),
         lunch_end=time(12, 30),
-        name="Tokyo Stock Exchange"
+        name="Tokyo Stock Exchange",
     ),
-    'SG': MarketHours(
+    "SG": MarketHours(
         open_time=time(9, 0),
         close_time=time(17, 0),
         timezone=SGT,
         lunch_start=time(12, 0),
         lunch_end=time(13, 0),
-        name="Singapore Exchange"
+        name="Singapore Exchange",
     ),
-    'HK': MarketHours(
+    "HK": MarketHours(
         open_time=time(9, 30),
         close_time=time(16, 0),
         timezone=HKT,
         lunch_start=time(12, 0),
         lunch_end=time(13, 0),
-        name="Hong Kong Stock Exchange"
+        name="Hong Kong Stock Exchange",
     ),
     # Emerging Markets
-    'IN': MarketHours(
+    "IN": MarketHours(
         open_time=time(9, 15),
         close_time=time(15, 30),
         timezone=IST,
         lunch_start=None,  # No lunch break
         lunch_end=None,
-        name="NSE/BSE India"
+        name="NSE/BSE India",
     ),
     # South Korea
-    'KR': MarketHours(
+    "KR": MarketHours(
         open_time=time(9, 0),
         close_time=time(15, 30),
         timezone=KST,
         lunch_start=None,
         lunch_end=None,
-        name="Korea Stock Exchange"
+        name="Korea Stock Exchange",
     ),
     # Australia
-    'AU': MarketHours(
+    "AU": MarketHours(
         open_time=time(10, 0),
         close_time=time(16, 0),
         timezone=AEST,
         lunch_start=None,
         lunch_end=None,
-        name="ASX Australia"
+        name="ASX Australia",
     ),
     # South Africa
-    'ZA': MarketHours(
+    "ZA": MarketHours(
         open_time=time(9, 0),
         close_time=time(17, 0),
         timezone=SAST,
         lunch_start=None,
         lunch_end=None,
-        name="JSE South Africa"
+        name="JSE South Africa",
     ),
     # Argentina
-    'AR': MarketHours(
+    "AR": MarketHours(
         open_time=time(11, 0),
         close_time=time(17, 0),
         timezone=ART,
         lunch_start=None,
         lunch_end=None,
-        name="BYMA Argentina"
+        name="BYMA Argentina",
     ),
 }
 
 # Symbol suffix to market mapping
 SYMBOL_MARKET_MAP = {
     # UK
-    '.L': 'UK',
+    ".L": "UK",
     # Europe (Euronext and others)
-    '.PA': 'EU',  # Paris
-    '.AS': 'EU',  # Amsterdam
-    '.MI': 'EU',  # Milan
-    '.MC': 'EU',  # Madrid
-    '.DE': 'EU',  # Frankfurt (Xetra)
-    '.SW': 'EU',  # Swiss (SIX)
+    ".PA": "EU",  # Paris
+    ".AS": "EU",  # Amsterdam
+    ".MI": "EU",  # Milan
+    ".MC": "EU",  # Madrid
+    ".DE": "EU",  # Frankfurt (Xetra)
+    ".SW": "EU",  # Swiss (SIX)
     # North America
-    '.CA': 'US',  # Canada/Toronto (same hours as US, ET timezone)
+    ".CA": "US",  # Canada/Toronto (same hours as US, ET timezone)
     # Asia
-    '.T': 'JP',   # Tokyo
-    '.SI': 'SG',  # Singapore
-    '.HK': 'HK',  # Hong Kong
-    '.KS': 'KR',  # South Korea (KOSPI)
+    ".T": "JP",  # Tokyo
+    ".SI": "SG",  # Singapore
+    ".HK": "HK",  # Hong Kong
+    ".KS": "KR",  # South Korea (KOSPI)
     # Oceania
-    '.AX': 'AU',  # Australia (ASX)
+    ".AX": "AU",  # Australia (ASX)
     # Africa
-    '.JO': 'ZA',  # South Africa (JSE)
+    ".JO": "ZA",  # South Africa (JSE)
     # Latin America
-    '.BA': 'AR',  # Argentina (BYMA)
+    ".BA": "AR",  # Argentina (BYMA)
     # Emerging Asia
-    '.NS': 'IN',  # NSE India
-    '.BO': 'IN',  # BSE India
+    ".NS": "IN",  # NSE India
+    ".BO": "IN",  # BSE India
 }
 
 
 # FOMC Dates 2025-2026
 FOMC_DATES = [
     # 2025
-    datetime(2025, 1, 29), datetime(2025, 3, 19), datetime(2025, 5, 7),
-    datetime(2025, 6, 18), datetime(2025, 7, 30), datetime(2025, 9, 17),
-    datetime(2025, 11, 5), datetime(2025, 12, 17),
+    datetime(2025, 1, 29),
+    datetime(2025, 3, 19),
+    datetime(2025, 5, 7),
+    datetime(2025, 6, 18),
+    datetime(2025, 7, 30),
+    datetime(2025, 9, 17),
+    datetime(2025, 11, 5),
+    datetime(2025, 12, 17),
     # 2026
-    datetime(2026, 1, 28), datetime(2026, 3, 18), datetime(2026, 5, 6),
-    datetime(2026, 6, 17), datetime(2026, 7, 29), datetime(2026, 9, 16),
-    datetime(2026, 11, 4), datetime(2026, 12, 16),
+    datetime(2026, 1, 28),
+    datetime(2026, 3, 18),
+    datetime(2026, 5, 6),
+    datetime(2026, 6, 17),
+    datetime(2026, 7, 29),
+    datetime(2026, 9, 16),
+    datetime(2026, 11, 4),
+    datetime(2026, 12, 16),
 ]
 
 
@@ -227,8 +241,8 @@ def get_market_for_symbol(symbol: str) -> str:
     Returns: Market code ('US', 'UK', 'EU', 'JP', 'SG', 'HK', 'IN', 'CRYPTO')
     """
     # Crypto
-    if symbol.endswith('-USD') or symbol.endswith('USDT'):
-        return 'CRYPTO'
+    if symbol.endswith("-USD") or symbol.endswith("USDT"):
+        return "CRYPTO"
 
     # Check suffix mapping
     for suffix, market in SYMBOL_MARKET_MAP.items():
@@ -236,7 +250,7 @@ def get_market_for_symbol(symbol: str) -> str:
             return market
 
     # Default to US for symbols without suffix
-    return 'US'
+    return "US"
 
 
 class TradingCalendar:
@@ -283,11 +297,12 @@ class TradingCalendar:
 
         try:
             import yfinance as yf
+
             ticker = yf.Ticker(symbol)
             cal = ticker.calendar
             if cal is not None and not cal.empty:
-                if 'Earnings Date' in cal.columns:
-                    ed = cal['Earnings Date'].iloc[0]
+                if "Earnings Date" in cal.columns:
+                    ed = cal["Earnings Date"].iloc[0]
                     if isinstance(ed, str):
                         ed = datetime.fromisoformat(ed)
                     self.earnings_cache[symbol] = (datetime.now(), ed)
@@ -298,10 +313,12 @@ class TradingCalendar:
         self.earnings_cache[symbol] = (datetime.now(), None)
         return None
 
-    def is_near_earnings(self, symbol: str, days_buffer: int = 3) -> Tuple[bool, Optional[datetime]]:
+    def is_near_earnings(
+        self, symbol: str, days_buffer: int = 3
+    ) -> Tuple[bool, Optional[datetime]]:
         """Check if symbol is within days_buffer of earnings."""
         market = get_market_for_symbol(symbol)
-        if market == 'CRYPTO':  # Crypto has no earnings
+        if market == "CRYPTO":  # Crypto has no earnings
             return False, None
 
         earnings = self.get_earnings_date(symbol)
@@ -322,13 +339,13 @@ class TradingCalendar:
         Returns:
             True if market is open, False otherwise
         """
-        market = get_market_for_symbol(symbol) if symbol else 'US'
+        market = get_market_for_symbol(symbol) if symbol else "US"
 
         # Crypto is always open
-        if market == 'CRYPTO':
+        if market == "CRYPTO":
             return True
 
-        market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
         tz = market_hours.timezone
 
         # Get current time in market timezone
@@ -358,7 +375,9 @@ class TradingCalendar:
 
         return True
 
-    def is_dangerous_hour(self, symbol: str = None, dt: datetime = None) -> Tuple[bool, str]:
+    def is_dangerous_hour(
+        self, symbol: str = None, dt: datetime = None
+    ) -> Tuple[bool, str]:
         """
         Check for dangerous trading hours (opening/closing volatility).
 
@@ -368,13 +387,13 @@ class TradingCalendar:
 
         Returns: (is_dangerous, reason)
         """
-        market = get_market_for_symbol(symbol) if symbol else 'US'
+        market = get_market_for_symbol(symbol) if symbol else "US"
 
         # Crypto has no dangerous hours
-        if market == 'CRYPTO':
+        if market == "CRYPTO":
             return False, "OK"
 
-        market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
         tz = market_hours.timezone
 
         # Get time in market timezone
@@ -394,7 +413,7 @@ class TradingCalendar:
         close_time = market_hours.close_time
 
         # Get timezone abbreviation for messages (e.g., EST, CET, GMT)
-        tz_abbr = now.strftime('%Z') if hasattr(now, 'strftime') else ''
+        tz_abbr = now.strftime("%Z") if hasattr(now, "strftime") else ""
 
         # Opening volatility (configurable, default 30 min)
         open_end_min = open_time.minute + OPENING_VOLATILITY_MINUTES
@@ -402,21 +421,34 @@ class TradingCalendar:
         open_end_min = open_end_min % 60
         open_end = time(open_end_hour, open_end_min)
         if open_time <= t < open_end:
-            return True, f"Opening volatility ({open_time.strftime('%H:%M')}-{open_end.strftime('%H:%M')} {tz_abbr})"
+            return (
+                True,
+                f"Opening volatility ({open_time.strftime('%H:%M')}-{open_end.strftime('%H:%M')} {tz_abbr})",
+            )
 
         # Lunch hour (if market has lunch break)
         if market_hours.lunch_start and market_hours.lunch_end:
             if market_hours.lunch_start <= t < market_hours.lunch_end:
-                return True, f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})"
+                return (
+                    True,
+                    f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})",
+                )
 
         # Closing volatility (configurable, default 30 min)
         if close_time.minute >= CLOSING_VOLATILITY_MINUTES:
-            close_start = time(close_time.hour, close_time.minute - CLOSING_VOLATILITY_MINUTES)
+            close_start = time(
+                close_time.hour, close_time.minute - CLOSING_VOLATILITY_MINUTES
+            )
         else:
             close_start_hour = (close_time.hour - 1) % 24  # Handle underflow
-            close_start = time(close_start_hour, close_time.minute + (60 - CLOSING_VOLATILITY_MINUTES))
+            close_start = time(
+                close_start_hour, close_time.minute + (60 - CLOSING_VOLATILITY_MINUTES)
+            )
         if close_start <= t < close_time:
-            return True, f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')} {tz_abbr})"
+            return (
+                True,
+                f"Closing volatility ({close_start.strftime('%H:%M')}-{close_time.strftime('%H:%M')} {tz_abbr})",
+            )
 
         # Friday afternoon (last 2 hours) - weekend risk
         if weekday == 4:
@@ -427,7 +459,9 @@ class TradingCalendar:
 
         return False, "OK"
 
-    def should_close_for_eod(self, symbol: str, minutes_before_close: int = None) -> Tuple[bool, str]:
+    def should_close_for_eod(
+        self, symbol: str, minutes_before_close: int = None
+    ) -> Tuple[bool, str]:
         """
         Check if position should be closed due to end-of-day (EOD).
 
@@ -447,17 +481,14 @@ class TradingCalendar:
         market = get_market_for_symbol(symbol)
 
         # Crypto never closes
-        if market == 'CRYPTO':
+        if market == "CRYPTO":
             return False, "Crypto markets 24/7"
 
-        market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
         tz = market_hours.timezone
 
         # Get current time in market timezone
-        if PYTZ_AVAILABLE and tz:
-            now = datetime.now(tz)
-        else:
-            now = datetime.now()
+        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now()
 
         # Weekend - no need to close
         if now.weekday() >= 5:
@@ -474,14 +505,19 @@ class TradingCalendar:
         # Check if we're in the EOD window (last N minutes before close)
         if eod_start <= t < close_time:
             # 2026-01-22: Convert close time to user's timezone (Europe/Berlin)
-            close_time_str = close_time.strftime('%H:%M')
+            close_time_str = close_time.strftime("%H:%M")
             if PYTZ_AVAILABLE and USER_TZ and tz:
                 try:
                     # Create a datetime with the close time in the market's timezone
-                    close_dt = now.replace(hour=close_time.hour, minute=close_time.minute, second=0, microsecond=0)
+                    close_dt = now.replace(
+                        hour=close_time.hour,
+                        minute=close_time.minute,
+                        second=0,
+                        microsecond=0,
+                    )
                     # Convert to user's timezone
                     close_dt_local = close_dt.astimezone(USER_TZ)
-                    close_time_str = close_dt_local.strftime('%H:%M')
+                    close_time_str = close_dt_local.strftime("%H:%M")
                 except Exception:
                     pass  # Fall back to market local time
             return True, f"EOD close ({market} closes {close_time_str})"
@@ -500,22 +536,19 @@ class TradingCalendar:
         """
         market = get_market_for_symbol(symbol)
 
-        if market == 'CRYPTO':
+        if market == "CRYPTO":
             return {
-                'market': 'CRYPTO',
-                'name': '24/7 Crypto Markets',
-                'is_open': True,
-                'local_time': datetime.now().strftime('%H:%M'),
-                'next_open': None
+                "market": "CRYPTO",
+                "name": "24/7 Crypto Markets",
+                "is_open": True,
+                "local_time": datetime.now().strftime("%H:%M"),
+                "next_open": None,
             }
 
-        market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
         tz = market_hours.timezone
 
-        if PYTZ_AVAILABLE and tz:
-            now = datetime.now(tz)
-        else:
-            now = datetime.now()
+        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now()
 
         is_open = self.is_market_open(symbol)
 
@@ -532,23 +565,23 @@ class TradingCalendar:
                 hour=market_hours.open_time.hour,
                 minute=market_hours.open_time.minute,
                 second=0,
-                microsecond=0
+                microsecond=0,
             )
 
         return {
-            'market': market,
-            'name': market_hours.name,
-            'is_open': is_open,
-            'local_time': now.strftime('%H:%M %Z'),
-            'hours': f"{market_hours.open_time.strftime('%H:%M')}-{market_hours.close_time.strftime('%H:%M')}",
-            'lunch': f"{market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')}" if market_hours.lunch_start else None,
-            'next_open': next_open.strftime('%Y-%m-%d %H:%M %Z') if next_open else None
+            "market": market,
+            "name": market_hours.name,
+            "is_open": is_open,
+            "local_time": now.strftime("%H:%M %Z"),
+            "hours": f"{market_hours.open_time.strftime('%H:%M')}-{market_hours.close_time.strftime('%H:%M')}",
+            "lunch": f"{market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')}"
+            if market_hours.lunch_start
+            else None,
+            "next_open": next_open.strftime("%Y-%m-%d %H:%M %Z") if next_open else None,
         }
 
     def is_safe_to_trade(
-        self,
-        symbol: str,
-        asset_type: str = "stocks"
+        self, symbol: str, asset_type: str = "stocks"
     ) -> TradingWindow:
         """
         Comprehensive check: is it safe to trade now?
@@ -569,7 +602,7 @@ class TradingCalendar:
         market = get_market_for_symbol(symbol)
 
         # Crypto is always tradeable (except for macro events)
-        if market == 'CRYPTO' or asset_type == 'crypto':
+        if market == "CRYPTO" or asset_type == "crypto":
             # Skip market hours check for crypto
             pass
         else:
@@ -579,8 +612,13 @@ class TradingCalendar:
                 can_trade = False
                 reason = "Market closed"
                 status = self.get_market_status(symbol)
-                if status['next_open']:
-                    next_safe = datetime.strptime(status['next_open'].split(' ')[0] + ' ' + status['next_open'].split(' ')[1], '%Y-%m-%d %H:%M')
+                if status["next_open"]:
+                    next_safe = datetime.strptime(
+                        status["next_open"].split(" ")[0]
+                        + " "
+                        + status["next_open"].split(" ")[1],
+                        "%Y-%m-%d %H:%M",
+                    )
 
             # Dangerous hours
             dangerous, danger_reason = self.is_dangerous_hour(symbol)
@@ -588,32 +626,41 @@ class TradingCalendar:
                 can_trade = False
                 reason = danger_reason
                 # Calculate next safe time based on market
-                market_hours = MARKET_HOURS.get(market, MARKET_HOURS['US'])
+                market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
                 tz = market_hours.timezone
-                if PYTZ_AVAILABLE and tz:
-                    now_local = datetime.now(tz)
-                else:
-                    now_local = now
+                now_local = datetime.now(tz) if PYTZ_AVAILABLE and tz else now
                 t = now_local.time()
 
                 open_time = market_hours.open_time
-                close_time = market_hours.close_time
 
                 # After opening volatility (handle minute and hour overflow)
                 open_end_min = open_time.minute + 30
-                open_end_hour = (open_time.hour + (open_end_min // 60)) % 24  # Handle hour overflow
+                open_end_hour = (
+                    open_time.hour + (open_end_min // 60)
+                ) % 24  # Handle hour overflow
                 open_end_min = open_end_min % 60
                 if open_time <= t < time(open_end_hour, open_end_min):
-                    next_safe = now_local.replace(hour=open_end_hour, minute=open_end_min, second=0)
+                    next_safe = now_local.replace(
+                        hour=open_end_hour, minute=open_end_min, second=0
+                    )
                 # During lunch
-                elif market_hours.lunch_start and market_hours.lunch_start <= t < market_hours.lunch_end:
-                    next_safe = now_local.replace(hour=market_hours.lunch_end.hour, minute=market_hours.lunch_end.minute, second=0)
+                elif (
+                    market_hours.lunch_start
+                    and market_hours.lunch_start <= t < market_hours.lunch_end
+                ):
+                    next_safe = now_local.replace(
+                        hour=market_hours.lunch_end.hour,
+                        minute=market_hours.lunch_end.minute,
+                        second=0,
+                    )
                 # Near close - next day
                 else:
                     next_day = now_local + timedelta(days=1)
                     while next_day.weekday() >= 5:
                         next_day += timedelta(days=1)
-                    next_safe = next_day.replace(hour=open_end_hour, minute=open_end_min, second=0)
+                    next_safe = next_day.replace(
+                        hour=open_end_hour, minute=open_end_min, second=0
+                    )
 
         # FOMC (blocks all trading including crypto)
         if self.is_fomc_day():
@@ -622,11 +669,8 @@ class TradingCalendar:
             next_safe = (now + timedelta(days=1)).replace(hour=10, minute=0)
 
         # CPI (wait until after 10:00 ET) - mainly affects US
-        if self.is_cpi_day() and market in ['US', 'CRYPTO']:
-            if PYTZ_AVAILABLE and ET:
-                now_et = datetime.now(ET)
-            else:
-                now_et = now
+        if self.is_cpi_day() and market in ["US", "CRYPTO"]:
+            now_et = datetime.now(ET) if PYTZ_AVAILABLE and ET else now
             if now_et.hour < 10:
                 warnings.append("CPI release at 8:30 AM ET")
                 if now_et.hour < 9:
@@ -635,11 +679,8 @@ class TradingCalendar:
                     next_safe = now.replace(hour=10, minute=0, second=0)
 
         # NFP (wait until after 10:00 ET) - mainly affects US
-        if self.is_nfp_day() and market in ['US', 'CRYPTO']:
-            if PYTZ_AVAILABLE and ET:
-                now_et = datetime.now(ET)
-            else:
-                now_et = now
+        if self.is_nfp_day() and market in ["US", "CRYPTO"]:
+            now_et = datetime.now(ET) if PYTZ_AVAILABLE and ET else now
             if now_et.hour < 10:
                 warnings.append("NFP release at 8:30 AM ET")
                 if now_et.hour < 9:
@@ -648,7 +689,7 @@ class TradingCalendar:
                     next_safe = now.replace(hour=10, minute=0, second=0)
 
         # Earnings check (stocks only)
-        if asset_type == "stocks" and market != 'CRYPTO':
+        if asset_type == "stocks" and market != "CRYPTO":
             near_earnings, earnings_date = self.is_near_earnings(symbol)
             if near_earnings and earnings_date:
                 days_to = (earnings_date - now).days
@@ -665,7 +706,7 @@ class TradingCalendar:
             can_trade=can_trade,
             reason=reason,
             next_safe_time=next_safe,
-            warnings=warnings
+            warnings=warnings,
         )
 
     def get_upcoming_events(self, days: int = 7) -> List[dict]:
@@ -677,11 +718,9 @@ class TradingCalendar:
         # FOMC
         for fomc in FOMC_DATES:
             if now <= fomc <= end:
-                events.append({
-                    "name": "FOMC Meeting",
-                    "date": fomc,
-                    "impact": "CRITICAL"
-                })
+                events.append(
+                    {"name": "FOMC Meeting", "date": fomc, "impact": "CRITICAL"}
+                )
 
         # CPI (2nd Tuesday)
         for month_offset in range(2):
@@ -690,11 +729,9 @@ class TradingCalendar:
             days_until_tue = (1 - first_day.weekday()) % 7
             second_tue = first_day + timedelta(days=days_until_tue + 7)
             if now <= second_tue <= end:
-                events.append({
-                    "name": "CPI Release",
-                    "date": second_tue,
-                    "impact": "HIGH"
-                })
+                events.append(
+                    {"name": "CPI Release", "date": second_tue, "impact": "HIGH"}
+                )
 
         # NFP (1st Friday)
         for month_offset in range(2):
@@ -703,13 +740,11 @@ class TradingCalendar:
             days_until_fri = (4 - first_day.weekday()) % 7
             first_fri = first_day + timedelta(days=days_until_fri)
             if now <= first_fri <= end:
-                events.append({
-                    "name": "NFP Release",
-                    "date": first_fri,
-                    "impact": "HIGH"
-                })
+                events.append(
+                    {"name": "NFP Release", "date": first_fri, "impact": "HIGH"}
+                )
 
-        events.sort(key=lambda x: x['date'])
+        events.sort(key=lambda x: x["date"])
         return events
 
 
@@ -729,21 +764,23 @@ def print_calendar_status():
     print("-" * 70)
 
     test_symbols = [
-        ('AAPL', 'US'),
-        ('BA.L', 'UK'),
-        ('BNP.PA', 'EU'),
-        ('9984.T', 'JP'),
-        ('D05.SI', 'SG'),
-        ('1810.HK', 'HK'),
-        ('TCS.NS', 'IN'),
-        ('BTC-USD', 'CRYPTO'),
+        ("AAPL", "US"),
+        ("BA.L", "UK"),
+        ("BNP.PA", "EU"),
+        ("9984.T", "JP"),
+        ("D05.SI", "SG"),
+        ("1810.HK", "HK"),
+        ("TCS.NS", "IN"),
+        ("BTC-USD", "CRYPTO"),
     ]
 
     for symbol, market in test_symbols:
         status = cal.get_market_status(symbol)
-        is_open = "[OPEN]  " if status['is_open'] else "[CLOSED]"
-        lunch = f" (Lunch: {status['lunch']})" if status.get('lunch') else ""
-        print(f"  {market:6} {symbol:10} {is_open:12} | {status['local_time']:15} | Hours: {status.get('hours', 'N/A')}{lunch}")
+        is_open = "[OPEN]  " if status["is_open"] else "[CLOSED]"
+        lunch = f" (Lunch: {status['lunch']})" if status.get("lunch") else ""
+        print(
+            f"  {market:6} {symbol:10} {is_open:12} | {status['local_time']:15} | Hours: {status.get('hours', 'N/A')}{lunch}"
+        )
 
     print("\nTODAY:")
     print(f"  FOMC: {'YES!' if cal.is_fomc_day() else 'No'}")
@@ -761,7 +798,7 @@ def print_calendar_status():
     print("\nTRADING WINDOW CHECK:")
     print("-" * 70)
     for symbol, market in test_symbols:
-        asset_type = 'crypto' if market == 'CRYPTO' else 'stocks'
+        asset_type = "crypto" if market == "CRYPTO" else "stocks"
         window = cal.is_safe_to_trade(symbol, asset_type)
         status = "[OK]     " if window.can_trade else "[BLOCKED]"
         print(f"  {symbol:10} {status:12} {window.reason}")

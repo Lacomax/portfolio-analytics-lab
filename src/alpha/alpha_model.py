@@ -23,11 +23,12 @@ from src.config import get_config
 
 # Load config for alpha model defaults
 _cfg = get_config()
-_alpha_cfg = _cfg._raw.get('alpha_model', {})
+_alpha_cfg = _cfg._raw.get("alpha_model", {})
 
 
 class CombinationMethod(Enum):
     """Methods for combining alpha signals."""
+
     EQUAL_WEIGHT = "equal_weight"
     CUSTOM_WEIGHT = "custom_weight"
     INFORMATION_RATIO = "information_ratio"
@@ -39,6 +40,7 @@ class CombinationMethod(Enum):
 @dataclass
 class AlphaSignal:
     """An individual alpha signal."""
+
     signal_id: str
     symbol: str
     value: float  # Raw signal value (-1 to 1 typically)
@@ -75,6 +77,7 @@ class AlphaSignal:
 @dataclass
 class AlphaScore:
     """Combined alpha score for a symbol."""
+
     symbol: str
     score: float  # Combined alpha score
     raw_score: float  # Before normalization
@@ -103,6 +106,7 @@ class AlphaScore:
 @dataclass
 class SignalWeight:
     """Weight configuration for a signal source."""
+
     source: str
     weight: float
     decay_half_life: Optional[float] = None  # Seconds
@@ -123,6 +127,7 @@ class SignalWeight:
 @dataclass
 class SignalMetrics:
     """Performance metrics for a signal source."""
+
     source: str
     information_ratio: float
     hit_rate: float
@@ -148,14 +153,15 @@ class SignalMetrics:
 @dataclass
 class AlphaConfig:
     """Alpha model configuration - defaults from config.yaml"""
+
     combination_method: CombinationMethod = CombinationMethod.EQUAL_WEIGHT
-    normalize_scores: bool = _alpha_cfg.get('normalize_scores', True)
+    normalize_scores: bool = _alpha_cfg.get("normalize_scores", True)
     score_range: Tuple[float, float] = (-1.0, 1.0)
-    default_signal_expiry: float = _alpha_cfg.get('default_signal_expiry', 3600)
-    min_signals_required: int = _alpha_cfg.get('min_signals_required', 1)
-    decay_enabled: bool = _alpha_cfg.get('decay_enabled', True)
-    correlation_threshold: float = _alpha_cfg.get('correlation_threshold', 0.8)
-    update_weights_period: int = _alpha_cfg.get('update_weights_period', 1000)
+    default_signal_expiry: float = _alpha_cfg.get("default_signal_expiry", 3600)
+    min_signals_required: int = _alpha_cfg.get("min_signals_required", 1)
+    decay_enabled: bool = _alpha_cfg.get("decay_enabled", True)
+    correlation_threshold: float = _alpha_cfg.get("correlation_threshold", 0.8)
+    update_weights_period: int = _alpha_cfg.get("update_weights_period", 1000)
 
 
 class AlphaModel:
@@ -182,7 +188,9 @@ class AlphaModel:
         self._signal_history: List[AlphaSignal] = []
         self._alpha_scores: Dict[str, AlphaScore] = {}
         self._signal_metrics: Dict[str, SignalMetrics] = {}
-        self._returns_history: Dict[str, List[Tuple[datetime, float]]] = defaultdict(list)
+        self._returns_history: Dict[str, List[Tuple[datetime, float]]] = defaultdict(
+            list
+        )
         self._callbacks: List[Callable] = []
         self._signal_count = 0
 
@@ -280,7 +288,9 @@ class AlphaModel:
         if expiry_seconds is not None:
             expiry = datetime.now() + timedelta(seconds=expiry_seconds)
         elif self._config.default_signal_expiry:
-            expiry = datetime.now() + timedelta(seconds=self._config.default_signal_expiry)
+            expiry = datetime.now() + timedelta(
+                seconds=self._config.default_signal_expiry
+            )
 
         self._signal_count += 1
         signal = AlphaSignal(
@@ -352,7 +362,9 @@ class AlphaModel:
 
         return self._alpha_scores.copy()
 
-    def get_ranked_symbols(self, n: int = 10, ascending: bool = False) -> List[AlphaScore]:
+    def get_ranked_symbols(
+        self, n: int = 10, ascending: bool = False
+    ) -> List[AlphaScore]:
         """
         Get top/bottom ranked symbols by alpha score.
 
@@ -389,7 +401,9 @@ class AlphaModel:
             raw_score, confidence, breakdown = self._combine_equal_weight(valid_signals)
 
         elif method == CombinationMethod.CUSTOM_WEIGHT:
-            raw_score, confidence, breakdown = self._combine_custom_weight(valid_signals)
+            raw_score, confidence, breakdown = self._combine_custom_weight(
+                valid_signals
+            )
 
         elif method == CombinationMethod.INFORMATION_RATIO:
             raw_score, confidence, breakdown = self._combine_ir_weight(valid_signals)
@@ -439,7 +453,9 @@ class AlphaModel:
         total_confidence = 0
 
         for signal in signals:
-            if self._signal_weights.get(signal.source, SignalWeight(signal.source, 1.0)).active:
+            if self._signal_weights.get(
+                signal.source, SignalWeight(signal.source, 1.0)
+            ).active:
                 value = self._apply_decay(signal)
                 total_value += value * signal.confidence
                 total_confidence += signal.confidence
@@ -469,8 +485,7 @@ class AlphaModel:
 
         for signal in signals:
             weight_config = self._signal_weights.get(
-                signal.source,
-                SignalWeight(signal.source, 1.0)
+                signal.source, SignalWeight(signal.source, 1.0)
             )
 
             if not weight_config.active:
@@ -483,7 +498,9 @@ class AlphaModel:
             total_weight += weight
             total_confidence += signal.confidence
 
-            breakdown[signal.source] = breakdown.get(signal.source, 0) + value * weight_config.weight
+            breakdown[signal.source] = (
+                breakdown.get(signal.source, 0) + value * weight_config.weight
+            )
 
         if total_weight > 0:
             raw_score = total_weighted / total_weight
@@ -508,7 +525,9 @@ class AlphaModel:
         total_confidence = 0
 
         for signal in signals:
-            if not self._signal_weights.get(signal.source, SignalWeight(signal.source, 1.0)).active:
+            if not self._signal_weights.get(
+                signal.source, SignalWeight(signal.source, 1.0)
+            ).active:
                 continue
 
             # Get IR for this source
@@ -547,7 +566,9 @@ class AlphaModel:
         total_confidence = 0
 
         for signal in signals:
-            if not self._signal_weights.get(signal.source, SignalWeight(signal.source, 1.0)).active:
+            if not self._signal_weights.get(
+                signal.source, SignalWeight(signal.source, 1.0)
+            ).active:
                 continue
 
             # Get volatility for this source
@@ -589,12 +610,14 @@ class AlphaModel:
         total_confidence = 0
 
         for i, signal in enumerate(sorted_signals):
-            if not self._signal_weights.get(signal.source, SignalWeight(signal.source, 1.0)).active:
+            if not self._signal_weights.get(
+                signal.source, SignalWeight(signal.source, 1.0)
+            ).active:
                 continue
 
             # Convert rank to score (-1 to 1)
             rank_score = 2 * (i / (n - 1)) - 1 if n > 1 else 0
-            value = self._apply_decay(signal)
+            self._apply_decay(signal)
 
             # Weight by confidence
             total_rank_weighted += rank_score * signal.confidence
@@ -672,10 +695,10 @@ class AlphaModel:
         std = np.std(all_scores)
 
         z_score = (score - mean) / std if std > 0 else 0
-        percentile = float(np.percentile(
-            [1 if x <= score else 0 for x in all_scores],
-            100
-        )) * 100
+        percentile = (
+            float(np.percentile([1 if x <= score else 0 for x in all_scores], 100))
+            * 100
+        )
 
         # More accurate percentile
         below = sum(1 for x in all_scores if x <= score)
@@ -691,7 +714,9 @@ class AlphaModel:
         if not self._active_signals[symbol]:
             self._alpha_scores.pop(symbol, None)
 
-    def record_return(self, symbol: str, return_value: float, timestamp: Optional[datetime] = None):
+    def record_return(
+        self, symbol: str, return_value: float, timestamp: Optional[datetime] = None
+    ):
         """Record actual return for a symbol."""
         timestamp = timestamp or datetime.now()
         self._returns_history[symbol].append((timestamp, return_value))
@@ -742,10 +767,7 @@ class AlphaModel:
             correlation = 0
 
         # Information ratio
-        if volatility > 0:
-            ir = np.mean(signal_arr * returns_arr) / volatility
-        else:
-            ir = 0
+        ir = np.mean(signal_arr * returns_arr) / volatility if volatility > 0 else 0
 
         self._signal_metrics[source] = SignalMetrics(
             source=source,
@@ -753,7 +775,9 @@ class AlphaModel:
             hit_rate=float(hit_rate),
             avg_return=float(avg_return),
             volatility=float(volatility),
-            correlation_with_returns=float(correlation) if not np.isnan(correlation) else 0,
+            correlation_with_returns=float(correlation)
+            if not np.isnan(correlation)
+            else 0,
             num_signals=len(signal_values),
         )
 
@@ -790,7 +814,7 @@ class AlphaModel:
 
         # Calculate pairwise correlations
         matrix = {}
-        for i, source1 in enumerate(sources):
+        for _i, source1 in enumerate(sources):
             matrix[source1] = {}
             for source2 in sources:
                 if source1 == source2:
@@ -804,7 +828,9 @@ class AlphaModel:
                         matrix[source1][source2] = 0.0
                     else:
                         corr = np.corrcoef(vals1[:min_len], vals2[:min_len])[0, 1]
-                        matrix[source1][source2] = float(corr) if not np.isnan(corr) else 0.0
+                        matrix[source1][source2] = (
+                            float(corr) if not np.isnan(corr) else 0.0
+                        )
 
         return matrix
 

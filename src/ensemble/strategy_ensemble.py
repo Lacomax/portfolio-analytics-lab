@@ -270,7 +270,7 @@ class StrategyEnsemble:
 
     def _init_performance(self):
         """Initialize performance tracking for all strategies"""
-        for name in self.strategies.keys():
+        for name in self.strategies:
             self.performance[name] = StrategyPerformance(strategy_name=name)
 
         # Load historical performance if available
@@ -340,7 +340,7 @@ class StrategyEnsemble:
         # Count votes
         long_votes = sum(1 for s in valid_signals if s.signal == 1)
         short_votes = sum(1 for s in valid_signals if s.signal == -1)
-        neutral_votes = len(strategy_signals) - long_votes - short_votes
+        len(strategy_signals) - long_votes - short_votes
 
         # Calculate weighted scores based on voting mode
         if self.voting_mode == "weighted":

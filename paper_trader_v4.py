@@ -57,6 +57,7 @@ except ImportError:
         "filelock package not installed! State file corruption may occur. "
         "Install with: pip install filelock",
         RuntimeWarning,
+        stacklevel=2,
     )
 
 # Core imports - ALL trading logic delegated to src.core
@@ -540,7 +541,7 @@ class Portfolio:
             num_leveraged=counts.get("leveraged", 0),
             open_symbols=list(self.positions.keys()),
             recent_trades=list(self.trades),
-            recently_closed_symbols={s: dt for s, dt in self.recently_closed.items()},
+            recently_closed_symbols=dict(self.recently_closed.items()),
             peak_equity=self.peak_equity,
             consecutive_losses=self.consecutive_losses,
         )
@@ -1953,10 +1954,7 @@ class PaperTraderV4:
             )  # Leave 2% buffer for commission
             max_affordable_shares = available_for_shares / entry_price
 
-            if is_crypto:
-                shares = max_affordable_shares
-            else:
-                shares = int(max_affordable_shares)
+            shares = max_affordable_shares if is_crypto else int(max_affordable_shares)
 
             if shares < (0.01 if is_crypto else 1):
                 logger.debug(f"Insufficient cash for even 1 share of {symbol}")
@@ -2717,7 +2715,7 @@ class PaperTraderV4:
         if not self._should_close_us_positions():
             return
 
-        for pname, portfolio in self.portfolios.items():
+        for _pname, portfolio in self.portfolios.items():
             for symbol in list(portfolio.positions.keys()):
                 if not self._is_crypto(symbol) and not self._is_leveraged_etf(symbol):
                     if self._is_us_stock(symbol):
@@ -2783,7 +2781,7 @@ class PaperTraderV4:
 
         for symbol, requester in requests.items():
             closed = False
-            for pname, portfolio in self.portfolios.items():
+            for _pname, portfolio in self.portfolios.items():
                 if symbol in portfolio.positions:
                     self._exit_position(portfolio, symbol, f"MANUAL ({requester})")
                     closed = True
@@ -2944,7 +2942,7 @@ class PaperTraderV4:
         print(f"  Last scan: {self.last_scan_time}")
         print("=" * 80)
 
-        for pname, portfolio in self.portfolios.items():
+        for _pname, portfolio in self.portfolios.items():
             equity = portfolio.get_equity()
             total_pnl = equity - portfolio.initial_capital
             pnl_pct = (total_pnl / portfolio.initial_capital) * 100

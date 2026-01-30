@@ -86,7 +86,9 @@ def main():
                 # Try to extract win rate
                 if "Win Rate:" in output:
                     try:
-                        wr_line = [l for l in output.split("\n") if "Win Rate:" in l][0]
+                        wr_line = [
+                            line for line in output.split("\n") if "Win Rate:" in line
+                        ][0]
                         wr = wr_line.split(":")[1].strip().split()[0].rstrip("%")
                         validation_result["win_rate"] = float(wr)
                     except (ValueError, IndexError):
@@ -95,9 +97,9 @@ def main():
                 # Try to extract sharpe
                 if "Sharpe:" in output:
                     try:
-                        sharpe_line = [l for l in output.split("\n") if "Sharpe:" in l][
-                            0
-                        ]
+                        sharpe_line = [
+                            line for line in output.split("\n") if "Sharpe:" in line
+                        ][0]
                         sharpe = sharpe_line.split(":")[1].strip().split()[0]
                         validation_result["sharpe"] = float(sharpe)
                     except (ValueError, IndexError):

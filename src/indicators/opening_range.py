@@ -26,18 +26,19 @@ ArrayLike = Union[np.ndarray, pd.Series]
 @dataclass
 class OpeningRangeResult:
     """Result from Opening Range calculation."""
-    range_high: float           # High of the opening range
-    range_low: float            # Low of the opening range
-    range_size: float           # Size of the range (high - low)
+
+    range_high: float  # High of the opening range
+    range_low: float  # Low of the opening range
+    range_size: float  # Size of the range (high - low)
     breakout_direction: Optional[str]  # 'long', 'short', or None
-    breakout_price: Optional[float]    # Price at breakout
-    stop_loss: float            # Stop loss level
-    target_1: float             # First target (1.5x range)
-    target_2: float             # Second target (2x range)
-    signal_strength: int        # -100 to +100 score
-    is_valid: bool              # True if we have valid data
-    range_complete: bool        # True if opening range period is over
-    message: str                # Human-readable status
+    breakout_price: Optional[float]  # Price at breakout
+    stop_loss: float  # Stop loss level
+    target_1: float  # First target (1.5x range)
+    target_2: float  # Second target (2x range)
+    signal_strength: int  # -100 to +100 score
+    is_valid: bool  # True if we have valid data
+    range_complete: bool  # True if opening range period is over
+    message: str  # Human-readable status
 
 
 def _to_numpy(data: ArrayLike) -> np.ndarray:
@@ -64,7 +65,7 @@ def calculate_opening_range(
     market_open_time: time = time(9, 30),
     target_multiplier_1: float = 1.5,
     target_multiplier_2: float = 2.0,
-    min_volume_ratio: float = 1.3
+    min_volume_ratio: float = 1.3,
 ) -> OpeningRangeResult:
     """
     Calculate Opening Range and detect breakouts.
@@ -85,16 +86,23 @@ def calculate_opening_range(
         OpeningRangeResult with range levels and signals
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
 
     if len(h) < 3:
         return OpeningRangeResult(
-            range_high=0, range_low=0, range_size=0,
-            breakout_direction=None, breakout_price=None,
-            stop_loss=0, target_1=0, target_2=0,
-            signal_strength=0, is_valid=False, range_complete=False,
-            message="Insufficient data"
+            range_high=0,
+            range_low=0,
+            range_size=0,
+            breakout_direction=None,
+            breakout_price=None,
+            stop_loss=0,
+            target_1=0,
+            target_2=0,
+            signal_strength=0,
+            is_valid=False,
+            range_complete=False,
+            message="Insufficient data",
         )
 
     # Convert timestamps to list for easier iteration
@@ -108,36 +116,54 @@ def calculate_opening_range(
     for i, ts in enumerate(ts_list):
         bar_time = _get_bar_time(ts)
         # Check if bar is within opening_minutes of market open
-        minutes_from_open = (bar_time.hour - market_open_time.hour) * 60 + (bar_time.minute - market_open_time.minute)
+        minutes_from_open = (bar_time.hour - market_open_time.hour) * 60 + (
+            bar_time.minute - market_open_time.minute
+        )
         if 0 <= minutes_from_open < opening_minutes:
             opening_bars_idx.append(i)
 
     if not opening_bars_idx:
         return OpeningRangeResult(
-            range_high=0, range_low=0, range_size=0,
-            breakout_direction=None, breakout_price=None,
-            stop_loss=0, target_1=0, target_2=0,
-            signal_strength=0, is_valid=False, range_complete=False,
-            message="No bars in opening range window"
+            range_high=0,
+            range_low=0,
+            range_size=0,
+            breakout_direction=None,
+            breakout_price=None,
+            stop_loss=0,
+            target_1=0,
+            target_2=0,
+            signal_strength=0,
+            is_valid=False,
+            range_complete=False,
+            message="No bars in opening range window",
         )
 
     # Calculate opening range
     range_high = float(np.max(h[opening_bars_idx]))
-    range_low = float(np.min(l[opening_bars_idx]))
+    range_low = float(np.min(lo[opening_bars_idx]))
     range_size = range_high - range_low
 
     if range_size < 0.001:  # Avoid division by zero
         return OpeningRangeResult(
-            range_high=range_high, range_low=range_low, range_size=0,
-            breakout_direction=None, breakout_price=None,
-            stop_loss=0, target_1=0, target_2=0,
-            signal_strength=0, is_valid=False, range_complete=False,
-            message="Range too small"
+            range_high=range_high,
+            range_low=range_low,
+            range_size=0,
+            breakout_direction=None,
+            breakout_price=None,
+            stop_loss=0,
+            target_1=0,
+            target_2=0,
+            signal_strength=0,
+            is_valid=False,
+            range_complete=False,
+            message="Range too small",
         )
 
     # Check if opening range period is complete
     last_bar_time = _get_bar_time(ts_list[-1])
-    minutes_from_open = (last_bar_time.hour - market_open_time.hour) * 60 + (last_bar_time.minute - market_open_time.minute)
+    minutes_from_open = (last_bar_time.hour - market_open_time.hour) * 60 + (
+        last_bar_time.minute - market_open_time.minute
+    )
     range_complete = minutes_from_open >= opening_minutes
 
     # Calculate targets
@@ -161,8 +187,8 @@ def calculate_opening_range(
 
         if post_range_idx:
             current_close = c[-1]
-            current_high = h[-1]
-            current_low = l[-1]
+            h[-1]
+            lo[-1]
 
             # Check volume confirmation if provided
             volume_confirmed = True
@@ -174,7 +200,7 @@ def calculate_opening_range(
 
             # Bullish breakout: close above range high
             if current_close > range_high:
-                breakout_direction = 'long'
+                breakout_direction = "long"
                 breakout_price = current_close
                 stop_loss = range_low
                 target_1 = target_1_long
@@ -197,7 +223,7 @@ def calculate_opening_range(
 
             # Bearish breakout: close below range low
             elif current_close < range_low:
-                breakout_direction = 'short'
+                breakout_direction = "short"
                 breakout_price = current_close
                 stop_loss = range_high
                 target_1 = target_1_short
@@ -228,19 +254,23 @@ def calculate_opening_range(
         breakout_direction=breakout_direction,
         breakout_price=breakout_price,
         stop_loss=stop_loss,
-        target_1=target_1 if target_1 != 0 else (target_1_long if breakout_direction != 'short' else target_1_short),
-        target_2=target_2 if target_2 != 0 else (target_2_long if breakout_direction != 'short' else target_2_short),
+        target_1=target_1
+        if target_1 != 0
+        else (target_1_long if breakout_direction != "short" else target_1_short),
+        target_2=target_2
+        if target_2 != 0
+        else (target_2_long if breakout_direction != "short" else target_2_short),
         signal_strength=signal_strength,
         is_valid=True,
         range_complete=range_complete,
-        message=message
+        message=message,
     )
 
 
 def is_within_orb_window(
     current_time: datetime,
     market_open_time: time = time(9, 30),
-    max_hours_active: float = 2.0
+    max_hours_active: float = 2.0,
 ) -> bool:
     """
     Check if current time is within the ORB active window.
@@ -256,7 +286,9 @@ def is_within_orb_window(
         True if within ORB window
     """
     bar_time = current_time.time()
-    minutes_from_open = (bar_time.hour - market_open_time.hour) * 60 + (bar_time.minute - market_open_time.minute)
+    minutes_from_open = (bar_time.hour - market_open_time.hour) * 60 + (
+        bar_time.minute - market_open_time.minute
+    )
     return 0 <= minutes_from_open <= max_hours_active * 60
 
 
@@ -273,7 +305,7 @@ def get_orb_risk_reward(orb_result: OpeningRangeResult) -> float:
     if not orb_result.breakout_price or not orb_result.stop_loss:
         return 0.0
 
-    if orb_result.breakout_direction == 'long':
+    if orb_result.breakout_direction == "long":
         risk = orb_result.breakout_price - orb_result.stop_loss
         reward = orb_result.target_1 - orb_result.breakout_price
     else:

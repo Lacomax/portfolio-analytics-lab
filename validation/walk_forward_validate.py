@@ -497,8 +497,8 @@ def validate_symbol(
     # For 5m interval, we need to use shorter windows due to data limits
     if interval == "5m":
         # 5m data limited to 60 days, use days instead of months
-        actual_train = min(train_months * 30, 40)  # ~40 days train
-        actual_test = min(test_months * 30, 15)  # ~15 days test
+        min(train_months * 30, 40)  # ~40 days train
+        min(test_months * 30, 15)  # ~15 days test
         train_months = 1  # Approximately
         test_months = 1
 

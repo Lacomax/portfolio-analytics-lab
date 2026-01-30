@@ -143,7 +143,7 @@ class SignalScanner:
         # Create price series with some trend
         trend = np.random.choice([-0.0003, 0, 0.0003])
         prices = [base]
-        for i in range(1, bars):
+        for _i in range(1, bars):
             change = trend + np.random.normal(0, 0.003)
             prices.append(prices[-1] * (1 + change))
 

@@ -88,10 +88,7 @@ def _build_portfolio_thresholds():
     for portfolio in ["conservative", "hybrid", "smart", "carver"]:
         min_quality, min_score = _cfg.get_entry_threshold(portfolio)
         # Map quality string to list (GOOD includes both EXCELLENT and GOOD)
-        if min_quality == "GOOD":
-            quality_list = ["EXCELLENT", "GOOD"]
-        else:
-            quality_list = ["EXCELLENT"]
+        quality_list = ["EXCELLENT", "GOOD"] if min_quality == "GOOD" else ["EXCELLENT"]
         thresholds[portfolio.upper()] = {
             "quality": quality_list,
             "min_score": min_score,
@@ -648,7 +645,7 @@ def run_portfolio_backtest(
     trade_exit_idx = 0
 
     # ATR multipliers (same as paper_trader_v3)
-    is_crypto = symbol.endswith("-USD")
+    symbol.endswith("-USD")
     stop_atr_mult = 2.0
     target_atr_mult = 3.0
 
@@ -958,7 +955,7 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
         if isinstance(obj, dict):
             if "symbol" in obj and obj["symbol"] in result_map:
                 result = result_map[obj["symbol"]]
-                old_validated = obj.get("validated", False)
+                obj.get("validated", False)
                 obj["validated"] = bool(
                     result.passed
                 )  # Convert to Python bool for JSON

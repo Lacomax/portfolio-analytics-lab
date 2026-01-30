@@ -72,7 +72,7 @@ class MorningRoutine:
                 watchlist_data = json.load(f)
             # Extract all symbols from regions
             self.watchlist = []
-            for region, symbols in watchlist_data.items():
+            for _region, symbols in watchlist_data.items():
                 if isinstance(symbols, list):
                     self.watchlist.extend(symbols)
             # Add market reference symbols

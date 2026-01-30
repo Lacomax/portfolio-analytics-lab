@@ -28,9 +28,30 @@ logger = logging.getLogger(__name__)
 
 # Base crypto symbols (without -USD suffix)
 CRYPTO_BASE_SYMBOLS: Set[str] = {
-    'BTC', 'ETH', 'SOL', 'DOGE', 'AVAX', 'LINK', 'DOT', 'ATOM',
-    'XRP', 'ADA', 'LTC', 'BCH', 'SHIB', 'AAVE', 'UNI', 'NEAR',
-    'FET', 'RENDER', 'AXS', 'MANA', 'SAND', 'ETC', 'BNB', 'MATIC'
+    "BTC",
+    "ETH",
+    "SOL",
+    "DOGE",
+    "AVAX",
+    "LINK",
+    "DOT",
+    "ATOM",
+    "XRP",
+    "ADA",
+    "LTC",
+    "BCH",
+    "SHIB",
+    "AAVE",
+    "UNI",
+    "NEAR",
+    "FET",
+    "RENDER",
+    "AXS",
+    "MANA",
+    "SAND",
+    "ETC",
+    "BNB",
+    "MATIC",
 }
 
 
@@ -54,17 +75,16 @@ def is_crypto(symbol: str) -> bool:
     """
     upper = symbol.upper()
     # Standard crypto format: ends with -USD
-    if upper.endswith('-USD'):
+    if upper.endswith("-USD"):
         return True
     # Base symbol (used by IBKR)
-    if upper in CRYPTO_BASE_SYMBOLS:
-        return True
-    return False
+    return upper in CRYPTO_BASE_SYMBOLS
 
 
 # =============================================================================
 # LEVERAGED ETF DETECTION
 # =============================================================================
+
 
 def is_leveraged_etf(symbol: str) -> bool:
     """
@@ -87,14 +107,29 @@ def is_leveraged_etf(symbol: str) -> bool:
     """
     try:
         from src.config import get_config
+
         _cfg = get_config()
         leveraged_etfs = set(_cfg.leveraged_etfs)
     except Exception:
         # Fallback to hardcoded list if config fails
         leveraged_etfs = {
-            'SOXL', 'SOXS', 'LABD', 'LABU', 'TZA', 'TQQQ', 'SQQQ',
-            'UVXY', 'BOIL', 'JDST', 'DUST', 'TNA', 'SPXL', 'SPXS',
-            'UPRO', 'SPXU', 'SVXY'
+            "SOXL",
+            "SOXS",
+            "LABD",
+            "LABU",
+            "TZA",
+            "TQQQ",
+            "SQQQ",
+            "UVXY",
+            "BOIL",
+            "JDST",
+            "DUST",
+            "TNA",
+            "SPXL",
+            "SPXS",
+            "UPRO",
+            "SPXU",
+            "SVXY",
         }
     return symbol.upper() in leveraged_etfs
 
@@ -106,27 +141,59 @@ def is_leveraged_etf(symbol: str) -> bool:
 # European symbols (London, Madrid, Paris, Milan, Frankfurt)
 EUROPEAN_SYMBOLS: Set[str] = {
     # UK (London Stock Exchange)
-    'BA.L', 'RIO.L', 'BARC.L', 'HSBA.L', 'BP.L', 'SHEL.L', 'GSK.L', 'AZN.L',
+    "BA.L",
+    "RIO.L",
+    "BARC.L",
+    "HSBA.L",
+    "BP.L",
+    "SHEL.L",
+    "GSK.L",
+    "AZN.L",
     # Spain (Madrid)
-    'TEF.MC', 'SAN.MC', 'ITX.MC', 'IBE.MC',
+    "TEF.MC",
+    "SAN.MC",
+    "ITX.MC",
+    "IBE.MC",
     # France (Paris)
-    'BNP.PA', 'OR.PA', 'SAN.PA', 'TTE.PA',
+    "BNP.PA",
+    "OR.PA",
+    "SAN.PA",
+    "TTE.PA",
     # Italy (Milan)
-    'ENEL.MI', 'ENI.MI', 'UCG.MI', 'ISP.MI',
+    "ENEL.MI",
+    "ENI.MI",
+    "UCG.MI",
+    "ISP.MI",
     # Germany (Frankfurt)
-    'SAP.DE', 'SIE.DE', 'VOW3.DE', 'BMW.DE',
+    "SAP.DE",
+    "SIE.DE",
+    "VOW3.DE",
+    "BMW.DE",
 }
 
 # Asian symbols (Tokyo, Singapore, Hong Kong, India)
 ASIAN_SYMBOLS: Set[str] = {
     # Japan (Tokyo)
-    '9432.T', '9984.T', '6758.T', '7203.T', '8306.T',
+    "9432.T",
+    "9984.T",
+    "6758.T",
+    "7203.T",
+    "8306.T",
     # Singapore
-    'D05.SI', 'U11.SI', 'O39.SI', 'Z74.SI',
+    "D05.SI",
+    "U11.SI",
+    "O39.SI",
+    "Z74.SI",
     # Hong Kong
-    '1810.HK', '9988.HK', '0700.HK', '0005.HK',
+    "1810.HK",
+    "9988.HK",
+    "0700.HK",
+    "0005.HK",
     # India
-    'TCS.NS', 'RELIANCE.NS', 'INFY.NS', 'HDFCBANK.NS',
+    "TCS.NS",
+    "RELIANCE.NS",
+    "INFY.NS",
+    "HDFCBANK.NS",
 }
 
 # Emerging market symbols (Brazil, Mexico, South Africa, Argentina)
@@ -134,19 +201,46 @@ ASIAN_SYMBOLS: Set[str] = {
 # Includes both local tickers and US-traded ADRs
 EMERGING_SYMBOLS: Set[str] = {
     # Brazil - Local tickers (São Paulo - B3)
-    'VALE3.SA', 'PETR4.SA', 'ITUB4.SA', 'BBDC4.SA',
+    "VALE3.SA",
+    "PETR4.SA",
+    "ITUB4.SA",
+    "BBDC4.SA",
     # Brazil - US-traded ADRs
-    'VALE', 'PBR', 'ITUB', 'BBD', 'NU', 'PAGS', 'STNE',
+    "VALE",
+    "PBR",
+    "ITUB",
+    "BBD",
+    "NU",
+    "PAGS",
+    "STNE",
     # Mexico - Local tickers (BMV)
-    'AMXL.MX', 'WALMEX.MX', 'FEMSAUBD.MX',
+    "AMXL.MX",
+    "WALMEX.MX",
+    "FEMSAUBD.MX",
     # Mexico - US-traded ADRs
-    'FMX', 'AMX', 'CEMEX', 'BSMX',
+    "FMX",
+    "AMX",
+    "CEMEX",
+    "BSMX",
     # South Africa - Local tickers (JSE)
-    'NPN.JO', 'SOL.JO', 'BTI.JO',
+    "NPN.JO",
+    "SOL.JO",
+    "BTI.JO",
     # South Africa - US-traded ADRs
-    'GOLD', 'GFI', 'HMY', 'SBSW', 'SIBANYE', 'AU',
+    "GOLD",
+    "GFI",
+    "HMY",
+    "SBSW",
+    "SIBANYE",
+    "AU",
     # Argentina - US-traded ADRs (no local exchange access)
-    'GGAL', 'YPF', 'BMA', 'PAM', 'SUPV', 'TEO', 'LOMA',
+    "GGAL",
+    "YPF",
+    "BMA",
+    "PAM",
+    "SUPV",
+    "TEO",
+    "LOMA",
 }
 
 
@@ -192,7 +286,7 @@ def is_emerging(symbol: str) -> bool:
     if upper in EMERGING_SYMBOLS:
         return True
     # Also check by suffix for unlisted symbols
-    emerging_suffixes = ('.SA', '.MX', '.JO')
+    emerging_suffixes = (".SA", ".MX", ".JO")
     return any(upper.endswith(s) for s in emerging_suffixes)
 
 
@@ -212,9 +306,7 @@ def is_us_stock(symbol: str) -> bool:
         return False
     if is_asian(symbol):
         return False
-    if is_emerging(symbol):
-        return False
-    return True
+    return not is_emerging(symbol)
 
 
 def get_region(symbol: str) -> str:
@@ -228,11 +320,11 @@ def get_region(symbol: str) -> str:
         Region string: 'crypto', 'european', 'asian', 'emerging', or 'us'
     """
     if is_crypto(symbol):
-        return 'crypto'
+        return "crypto"
     if is_european(symbol):
-        return 'european'
+        return "european"
     if is_asian(symbol):
-        return 'asian'
+        return "asian"
     if is_emerging(symbol):
-        return 'emerging'
-    return 'us'
+        return "emerging"
+    return "us"

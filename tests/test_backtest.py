@@ -23,6 +23,7 @@ from src.backtest.engine import ExitReason, Position
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_config():
     """Sample backtest configuration."""
@@ -35,7 +36,7 @@ def sample_config():
         max_bars_held=50,
         commission_per_trade=1.0,
         slippage_pct=0.001,
-        allow_shorting=True
+        allow_shorting=True,
     )
 
 
@@ -45,7 +46,7 @@ def sample_data():
     np.random.seed(42)
     n_bars = 100
 
-    dates = pd.date_range(start='2024-01-01', periods=n_bars, freq='D')
+    dates = pd.date_range(start="2024-01-01", periods=n_bars, freq="D")
     base_price = 100.0
 
     # Random walk price
@@ -58,21 +59,23 @@ def sample_data():
     opens = np.roll(closes, 1)
     opens[0] = base_price
 
-    return pd.DataFrame({
-        'time': dates,
-        'open': opens,
-        'high': highs,
-        'low': lows,
-        'close': closes,
-        'volume': np.random.randint(10000, 100000, n_bars)
-    })
+    return pd.DataFrame(
+        {
+            "time": dates,
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": np.random.randint(10000, 100000, n_bars),
+        }
+    )
 
 
 @pytest.fixture
 def trending_data():
     """Generate trending data for testing."""
     n_bars = 100
-    dates = pd.date_range(start='2024-01-01', periods=n_bars, freq='D')
+    dates = pd.date_range(start="2024-01-01", periods=n_bars, freq="D")
 
     # Strong uptrend
     base_price = 100.0
@@ -85,25 +88,27 @@ def trending_data():
     opens = np.roll(closes, 1)
     opens[0] = base_price
 
-    return pd.DataFrame({
-        'time': dates,
-        'open': opens,
-        'high': highs,
-        'low': lows,
-        'close': closes,
-        'volume': np.random.randint(10000, 100000, n_bars)
-    })
+    return pd.DataFrame(
+        {
+            "time": dates,
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": np.random.randint(10000, 100000, n_bars),
+        }
+    )
 
 
 def simple_strategy(df: pd.DataFrame) -> pd.DataFrame:
     """Simple moving average crossover strategy."""
     df = df.copy()
-    df['sma_fast'] = df['close'].rolling(5).mean()
-    df['sma_slow'] = df['close'].rolling(20).mean()
+    df["sma_fast"] = df["close"].rolling(5).mean()
+    df["sma_slow"] = df["close"].rolling(20).mean()
 
-    df['signal'] = 0
-    df.loc[df['sma_fast'] > df['sma_slow'], 'signal'] = 1
-    df.loc[df['sma_fast'] < df['sma_slow'], 'signal'] = -1
+    df["signal"] = 0
+    df.loc[df["sma_fast"] > df["sma_slow"], "signal"] = 1
+    df.loc[df["sma_fast"] < df["sma_slow"], "signal"] = -1
 
     return df
 
@@ -111,30 +116,31 @@ def simple_strategy(df: pd.DataFrame) -> pd.DataFrame:
 def always_buy_strategy(df: pd.DataFrame) -> pd.DataFrame:
     """Strategy that always generates buy signals."""
     df = df.copy()
-    df['signal'] = 1
+    df["signal"] = 1
     return df
 
 
 def never_trade_strategy(df: pd.DataFrame) -> pd.DataFrame:
     """Strategy that never trades."""
     df = df.copy()
-    df['signal'] = 0
+    df["signal"] = 0
     return df
 
 
 def alternating_strategy(df: pd.DataFrame) -> pd.DataFrame:
     """Strategy that alternates between buy and sell."""
     df = df.copy()
-    df['signal'] = 0
+    df["signal"] = 0
     for i in range(0, len(df), 10):
         if i < len(df):
-            df.iloc[i, df.columns.get_loc('signal')] = 1 if (i // 10) % 2 == 0 else -1
+            df.iloc[i, df.columns.get_loc("signal")] = 1 if (i // 10) % 2 == 0 else -1
     return df
 
 
 # =============================================================================
 # TradeType Tests
 # =============================================================================
+
 
 class TestTradeType:
     """Tests for TradeType enum."""
@@ -151,6 +157,7 @@ class TestTradeType:
 # =============================================================================
 # ExitReason Tests
 # =============================================================================
+
 
 class TestExitReason:
     """Tests for ExitReason enum."""
@@ -171,6 +178,7 @@ class TestExitReason:
 # Trade Tests
 # =============================================================================
 
+
 class TestTrade:
     """Tests for Trade dataclass."""
 
@@ -188,7 +196,7 @@ class TestTrade:
             return_pct=10.0,
             exit_reason=ExitReason.TAKE_PROFIT,
             bars_held=4,
-            commission=2.0
+            commission=2.0,
         )
 
     def test_creation(self, sample_trade):
@@ -211,7 +219,7 @@ class TestTrade:
             pnl=-1000.0,
             return_pct=-10.0,
             exit_reason=ExitReason.STOP_LOSS,
-            bars_held=4
+            bars_held=4,
         )
         assert loser.is_winner is False
 
@@ -223,16 +231,17 @@ class TestTrade:
     def test_to_dict(self, sample_trade):
         """Test dictionary conversion."""
         d = sample_trade.to_dict()
-        assert 'entry_price' in d
-        assert 'exit_price' in d
-        assert 'pnl' in d
-        assert 'is_winner' in d
-        assert d['is_winner'] is True
+        assert "entry_price" in d
+        assert "exit_price" in d
+        assert "pnl" in d
+        assert "is_winner" in d
+        assert d["is_winner"] is True
 
 
 # =============================================================================
 # BacktestConfig Tests
 # =============================================================================
+
 
 class TestBacktestConfig:
     """Tests for BacktestConfig dataclass."""
@@ -244,8 +253,8 @@ class TestBacktestConfig:
         """
         config = BacktestConfig()
         assert config.initial_capital == 10000.0  # Updated from 10000
-        assert config.position_size_pct == 0.20   # Updated from 0.10
-        assert config.max_positions == 5          # Updated from 3
+        assert config.position_size_pct == 0.20  # Updated from 0.10
+        assert config.max_positions == 5  # Updated from 3
         assert config.stop_loss_pct == 0.08
         assert config.take_profit_pct == 0.15
         assert config.allow_shorting is True
@@ -260,6 +269,7 @@ class TestBacktestConfig:
 # Position Tests
 # =============================================================================
 
+
 class TestPosition:
     """Tests for Position dataclass."""
 
@@ -272,7 +282,7 @@ class TestPosition:
             trade_type=TradeType.LONG,
             quantity=100,
             stop_loss=92.0,
-            take_profit=115.0
+            take_profit=115.0,
         )
         assert pos.entry_price == 100.0
         assert pos.stop_loss == 92.0
@@ -282,6 +292,7 @@ class TestPosition:
 # =============================================================================
 # BacktestResult Tests
 # =============================================================================
+
 
 class TestBacktestResult:
     """Tests for BacktestResult dataclass."""
@@ -313,7 +324,7 @@ class TestBacktestResult:
             trading_days=90,
             trades=[],
             equity_curve=[10000, 10500, 11000, 12000],
-            drawdown_curve=[0, 0, -200, 0]
+            drawdown_curve=[0, 0, -200, 0],
         )
 
     def test_creation(self, sample_result):
@@ -325,25 +336,26 @@ class TestBacktestResult:
     def test_to_dict(self, sample_result):
         """Test dictionary conversion."""
         d = sample_result.to_dict()
-        assert 'performance' in d
-        assert 'trades' in d
-        assert 'risk' in d
-        assert 'period' in d
+        assert "performance" in d
+        assert "trades" in d
+        assert "risk" in d
+        assert "period" in d
 
-        assert d['performance']['total_return_pct'] == 20.0
-        assert d['trades']['win_rate_pct'] == 70.0
+        assert d["performance"]["total_return_pct"] == 20.0
+        assert d["trades"]["win_rate_pct"] == 70.0
 
     def test_summary(self, sample_result):
         """Test summary generation."""
         summary = sample_result.summary()
-        assert 'Backtest Summary' in summary
-        assert '10,000.00' in summary  # Initial capital
-        assert '12,000.00' in summary  # Final capital (20% return)
+        assert "Backtest Summary" in summary
+        assert "10,000.00" in summary  # Initial capital
+        assert "12,000.00" in summary  # Final capital (20% return)
 
 
 # =============================================================================
 # BacktestEngine Tests
 # =============================================================================
+
 
 class TestBacktestEngine:
     """Tests for BacktestEngine class."""
@@ -409,10 +421,7 @@ class TestBacktestEngine:
     def test_missing_columns_error(self, sample_config):
         """Test error on missing required columns."""
         engine = BacktestEngine(sample_config)
-        bad_data = pd.DataFrame({
-            'time': [datetime.now()],
-            'close': [100.0]
-        })
+        bad_data = pd.DataFrame({"time": [datetime.now()], "close": [100.0]})
 
         with pytest.raises(ValueError, match="Missing required column"):
             engine.run(bad_data, simple_strategy)
@@ -433,10 +442,10 @@ class TestBacktestEngine:
 
         def custom_strategy(df):
             df = df.copy()
-            df['my_signal'] = 1
+            df["my_signal"] = 1
             return df
 
-        result = engine.run(sample_data, custom_strategy, signal_column='my_signal')
+        result = engine.run(sample_data, custom_strategy, signal_column="my_signal")
         assert result.num_trades > 0
 
     def test_shorting_disabled(self, sample_data):
@@ -446,7 +455,7 @@ class TestBacktestEngine:
 
         def short_strategy(df):
             df = df.copy()
-            df['signal'] = -1  # All sell signals
+            df["signal"] = -1  # All sell signals
             return df
 
         result = engine.run(sample_data, short_strategy)
@@ -470,7 +479,7 @@ class TestBacktestEngine:
 
         if result.num_trades > 0:
             # Capital should be reduced by commissions
-            expected_commission = result.num_trades * 10.0
+            result.num_trades * 10.0
             # Final capital should account for commissions
             assert result.final_capital <= result.initial_capital + result.total_return
 
@@ -502,75 +511,80 @@ class TestBacktestEngine:
     def test_stop_loss_triggered(self):
         """Test stop loss triggering."""
         # Create data with a big drop
-        dates = pd.date_range(start='2024-01-01', periods=20, freq='D')
+        dates = pd.date_range(start="2024-01-01", periods=20, freq="D")
         closes = [100] * 5 + [100 - i * 5 for i in range(15)]  # Drops from 100 to 30
 
-        data = pd.DataFrame({
-            'time': dates,
-            'open': closes,
-            'high': [c * 1.01 for c in closes],
-            'low': [c * 0.99 for c in closes],
-            'close': closes,
-            'volume': [10000] * 20
-        })
-
-        config = BacktestConfig(
-            stop_loss_pct=0.08,
-            position_size_pct=0.10
+        data = pd.DataFrame(
+            {
+                "time": dates,
+                "open": closes,
+                "high": [c * 1.01 for c in closes],
+                "low": [c * 0.99 for c in closes],
+                "close": closes,
+                "volume": [10000] * 20,
+            }
         )
+
+        config = BacktestConfig(stop_loss_pct=0.08, position_size_pct=0.10)
         engine = BacktestEngine(config)
 
         def buy_once(df):
             df = df.copy()
-            df['signal'] = 0
-            df.iloc[0, df.columns.get_loc('signal')] = 1
+            df["signal"] = 0
+            df.iloc[0, df.columns.get_loc("signal")] = 1
             return df
 
         result = engine.run(data, buy_once)
 
         # Should have trade that hit stop loss
         if result.num_trades > 0:
-            stop_loss_trades = [t for t in result.trades if t.exit_reason == ExitReason.STOP_LOSS]
-            assert len(stop_loss_trades) >= 0  # May or may not hit depending on exact math
+            stop_loss_trades = [
+                t for t in result.trades if t.exit_reason == ExitReason.STOP_LOSS
+            ]
+            assert (
+                len(stop_loss_trades) >= 0
+            )  # May or may not hit depending on exact math
 
     def test_take_profit_triggered(self):
         """Test take profit triggering."""
         # Create data with a big gain
-        dates = pd.date_range(start='2024-01-01', periods=20, freq='D')
+        dates = pd.date_range(start="2024-01-01", periods=20, freq="D")
         closes = [100] * 5 + [100 + i * 5 for i in range(15)]  # Rises from 100 to 170
 
-        data = pd.DataFrame({
-            'time': dates,
-            'open': closes,
-            'high': [c * 1.02 for c in closes],
-            'low': [c * 0.98 for c in closes],
-            'close': closes,
-            'volume': [10000] * 20
-        })
-
-        config = BacktestConfig(
-            take_profit_pct=0.15,
-            position_size_pct=0.10
+        data = pd.DataFrame(
+            {
+                "time": dates,
+                "open": closes,
+                "high": [c * 1.02 for c in closes],
+                "low": [c * 0.98 for c in closes],
+                "close": closes,
+                "volume": [10000] * 20,
+            }
         )
+
+        config = BacktestConfig(take_profit_pct=0.15, position_size_pct=0.10)
         engine = BacktestEngine(config)
 
         def buy_once(df):
             df = df.copy()
-            df['signal'] = 0
-            df.iloc[0, df.columns.get_loc('signal')] = 1
+            df["signal"] = 0
+            df.iloc[0, df.columns.get_loc("signal")] = 1
             return df
 
         result = engine.run(data, buy_once)
 
         # Should have trade that hit take profit
         if result.num_trades > 0:
-            take_profit_trades = [t for t in result.trades if t.exit_reason == ExitReason.TAKE_PROFIT]
+            take_profit_trades = [
+                t for t in result.trades if t.exit_reason == ExitReason.TAKE_PROFIT
+            ]
             assert len(take_profit_trades) >= 0
 
 
 # =============================================================================
 # Integration Tests
 # =============================================================================
+
 
 class TestIntegration:
     """Integration tests for backtest engine."""
@@ -595,11 +609,11 @@ class TestIntegration:
 
         # 5. Get summary
         summary = result.summary()
-        assert 'Backtest Summary' in summary
+        assert "Backtest Summary" in summary
 
         # 6. Get dict
         d = result.to_dict()
-        assert 'performance' in d
+        assert "performance" in d
 
     def test_multiple_backtests(self, sample_config, sample_data):
         """Test running multiple backtests."""
@@ -618,16 +632,12 @@ class TestIntegration:
         """Test with different configurations."""
         # Conservative config
         conservative = BacktestConfig(
-            position_size_pct=0.05,
-            stop_loss_pct=0.05,
-            take_profit_pct=0.10
+            position_size_pct=0.05, stop_loss_pct=0.05, take_profit_pct=0.10
         )
 
         # Aggressive config
         aggressive = BacktestConfig(
-            position_size_pct=0.20,
-            stop_loss_pct=0.15,
-            take_profit_pct=0.30
+            position_size_pct=0.20, stop_loss_pct=0.15, take_profit_pct=0.30
         )
 
         engine_cons = BacktestEngine(conservative)

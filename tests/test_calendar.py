@@ -175,7 +175,7 @@ class TestEconomicEvent:
         d = event.to_dict()
         assert d["name"] == "GDP Report"
         assert d["event_type"] == "gdp"
-        assert d["is_upcoming"] == True
+        assert d["is_upcoming"]
 
 
 # =============================================================================
@@ -547,14 +547,18 @@ class TestExposureReduction:
             timestamp=datetime.now() + timedelta(minutes=30),
         )
 
-        should_reduce, events = configured_calendar.should_reduce_exposure(hours_ahead=1.0)
+        should_reduce, events = configured_calendar.should_reduce_exposure(
+            hours_ahead=1.0
+        )
 
         assert should_reduce
         assert len(events) >= 1
 
     def test_no_reduction_when_no_events(self, configured_calendar):
         """Test no reduction when no upcoming events."""
-        should_reduce, events = configured_calendar.should_reduce_exposure(hours_ahead=1.0)
+        should_reduce, events = configured_calendar.should_reduce_exposure(
+            hours_ahead=1.0
+        )
 
         assert not should_reduce
         assert len(events) == 0

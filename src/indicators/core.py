@@ -26,6 +26,7 @@ def _to_numpy(data: ArrayLike) -> np.ndarray:
 # Moving Averages
 # =============================================================================
 
+
 def sma(data: ArrayLike, period: int) -> np.ndarray:
     """
     Simple Moving Average.
@@ -46,7 +47,7 @@ def sma(data: ArrayLike, period: int) -> np.ndarray:
     # Use cumsum for efficiency
     cumsum = np.cumsum(arr)
     cumsum[period:] = cumsum[period:] - cumsum[:-period]
-    result[period-1:] = cumsum[period-1:] / period
+    result[period - 1 :] = cumsum[period - 1 :] / period
 
     return result
 
@@ -72,11 +73,11 @@ def ema(data: ArrayLike, period: int, adjust: bool = True) -> np.ndarray:
     alpha = 2.0 / (period + 1)
 
     # Initialize with SMA
-    result[period-1] = np.mean(arr[:period])
+    result[period - 1] = np.mean(arr[:period])
 
     # Calculate EMA
     for i in range(period, len(arr)):
-        result[i] = alpha * arr[i] + (1 - alpha) * result[i-1]
+        result[i] = alpha * arr[i] + (1 - alpha) * result[i - 1]
 
     return result
 
@@ -84,6 +85,7 @@ def ema(data: ArrayLike, period: int, adjust: bool = True) -> np.ndarray:
 # =============================================================================
 # Oscillators
 # =============================================================================
+
 
 def rsi(data: ArrayLike, period: int = 14) -> np.ndarray:
     """
@@ -138,7 +140,7 @@ def stochastic(
     low: ArrayLike,
     close: ArrayLike,
     k_period: int = 14,
-    d_period: int = 3
+    d_period: int = 3,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Stochastic Oscillator.
@@ -154,14 +156,14 @@ def stochastic(
         Tuple of (%K, %D) values
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
 
     k_values = np.full(len(c), np.nan)
 
     for i in range(k_period - 1, len(c)):
-        highest_high = np.max(h[i - k_period + 1:i + 1])
-        lowest_low = np.min(l[i - k_period + 1:i + 1])
+        highest_high = np.max(h[i - k_period + 1 : i + 1])
+        lowest_low = np.min(lo[i - k_period + 1 : i + 1])
 
         if highest_high == lowest_low:
             k_values[i] = 50.0
@@ -175,10 +177,7 @@ def stochastic(
 
 
 def williams_r(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    period: int = 14
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
 ) -> np.ndarray:
     """
     Williams %R.
@@ -193,14 +192,14 @@ def williams_r(
         Williams %R values (-100 to 0)
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
 
     result = np.full(len(c), np.nan)
 
     for i in range(period - 1, len(c)):
-        highest_high = np.max(h[i - period + 1:i + 1])
-        lowest_low = np.min(l[i - period + 1:i + 1])
+        highest_high = np.max(h[i - period + 1 : i + 1])
+        lowest_low = np.min(lo[i - period + 1 : i + 1])
 
         if highest_high == lowest_low:
             result[i] = -50.0
@@ -211,10 +210,7 @@ def williams_r(
 
 
 def cci(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    period: int = 20
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 20
 ) -> np.ndarray:
     """
     Commodity Channel Index.
@@ -229,11 +225,11 @@ def cci(
         CCI values
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
 
     # Typical price
-    tp = (h + l + c) / 3
+    tp = (h + lo + c) / 3
 
     # SMA of typical price
     tp_sma = sma(tp, period)
@@ -242,7 +238,7 @@ def cci(
     result = np.full(len(c), np.nan)
 
     for i in range(period - 1, len(c)):
-        mean_dev = np.mean(np.abs(tp[i - period + 1:i + 1] - tp_sma[i]))
+        mean_dev = np.mean(np.abs(tp[i - period + 1 : i + 1] - tp_sma[i]))
 
         if mean_dev == 0:
             result[i] = 0.0
@@ -256,11 +252,12 @@ def cci(
 # Trend Indicators
 # =============================================================================
 
+
 def macd(
     data: ArrayLike,
     fast_period: int = 12,
     slow_period: int = 26,
-    signal_period: int = 9
+    signal_period: int = 9,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Moving Average Convergence Divergence.
@@ -292,10 +289,12 @@ def macd(
         alpha = 2.0 / (signal_period + 1)
         # Initialize with SMA of first signal_period valid MACD values
         start_idx = first_valid + signal_period - 1
-        signal_line[start_idx] = np.mean(macd_line[first_valid:first_valid + signal_period])
+        signal_line[start_idx] = np.mean(
+            macd_line[first_valid : first_valid + signal_period]
+        )
         # Continue EMA calculation
         for i in range(start_idx + 1, n):
-            signal_line[i] = alpha * macd_line[i] + (1 - alpha) * signal_line[i-1]
+            signal_line[i] = alpha * macd_line[i] + (1 - alpha) * signal_line[i - 1]
 
     histogram = macd_line - signal_line
 
@@ -303,10 +302,7 @@ def macd(
 
 
 def adx(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    period: int = 14
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Average Directional Index.
@@ -321,7 +317,7 @@ def adx(
         Tuple of (ADX, +DI, -DI)
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
     n = len(c)
 
@@ -334,11 +330,11 @@ def adx(
 
     # True Range
     tr = np.zeros(n)
-    tr[0] = h[0] - l[0]
+    tr[0] = h[0] - lo[0]
     for i in range(1, n):
-        hl = h[i] - l[i]
-        hc = abs(h[i] - c[i-1])
-        lc = abs(l[i] - c[i-1])
+        hl = h[i] - lo[i]
+        hc = abs(h[i] - c[i - 1])
+        lc = abs(lo[i] - c[i - 1])
         tr[i] = max(hl, hc, lc)
 
     # +DM and -DM
@@ -346,8 +342,8 @@ def adx(
     minus_dm = np.zeros(n)
 
     for i in range(1, n):
-        up_move = h[i] - h[i-1]
-        down_move = l[i-1] - l[i]
+        up_move = h[i] - h[i - 1]
+        down_move = lo[i - 1] - lo[i]
 
         if up_move > down_move and up_move > 0:
             plus_dm[i] = up_move
@@ -359,14 +355,18 @@ def adx(
     plus_dm_smooth = np.zeros(n)
     minus_dm_smooth = np.zeros(n)
 
-    atr_smooth[period] = np.sum(tr[1:period+1])
-    plus_dm_smooth[period] = np.sum(plus_dm[1:period+1])
-    minus_dm_smooth[period] = np.sum(minus_dm[1:period+1])
+    atr_smooth[period] = np.sum(tr[1 : period + 1])
+    plus_dm_smooth[period] = np.sum(plus_dm[1 : period + 1])
+    minus_dm_smooth[period] = np.sum(minus_dm[1 : period + 1])
 
     for i in range(period + 1, n):
-        atr_smooth[i] = atr_smooth[i-1] - (atr_smooth[i-1] / period) + tr[i]
-        plus_dm_smooth[i] = plus_dm_smooth[i-1] - (plus_dm_smooth[i-1] / period) + plus_dm[i]
-        minus_dm_smooth[i] = minus_dm_smooth[i-1] - (minus_dm_smooth[i-1] / period) + minus_dm[i]
+        atr_smooth[i] = atr_smooth[i - 1] - (atr_smooth[i - 1] / period) + tr[i]
+        plus_dm_smooth[i] = (
+            plus_dm_smooth[i - 1] - (plus_dm_smooth[i - 1] / period) + plus_dm[i]
+        )
+        minus_dm_smooth[i] = (
+            minus_dm_smooth[i - 1] - (minus_dm_smooth[i - 1] / period) + minus_dm[i]
+        )
 
     # +DI and -DI
     for i in range(period, n):
@@ -382,10 +382,10 @@ def adx(
             dx[i] = 100 * abs(plus_di[i] - minus_di[i]) / di_sum
 
     # ADX (smoothed DX)
-    adx_values[2*period-1] = np.mean(dx[period:2*period])
+    adx_values[2 * period - 1] = np.mean(dx[period : 2 * period])
 
-    for i in range(2*period, n):
-        adx_values[i] = (adx_values[i-1] * (period - 1) + dx[i]) / period
+    for i in range(2 * period, n):
+        adx_values[i] = (adx_values[i - 1] * (period - 1) + dx[i]) / period
 
     return adx_values, plus_di, minus_di
 
@@ -394,10 +394,9 @@ def adx(
 # Volatility Indicators
 # =============================================================================
 
+
 def bollinger_bands(
-    data: ArrayLike,
-    period: int = 20,
-    num_std: float = 2.0
+    data: ArrayLike, period: int = 20, num_std: float = 2.0
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Bollinger Bands.
@@ -418,7 +417,7 @@ def bollinger_bands(
     lower = np.full(n, np.nan)
 
     for i in range(period - 1, n):
-        std = np.std(arr[i - period + 1:i + 1], ddof=0)
+        std = np.std(arr[i - period + 1 : i + 1], ddof=0)
         upper[i] = middle[i] + num_std * std
         lower[i] = middle[i] - num_std * std
 
@@ -426,10 +425,7 @@ def bollinger_bands(
 
 
 def atr(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    period: int = 14
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
 ) -> np.ndarray:
     """
     Average True Range.
@@ -444,7 +440,7 @@ def atr(
         ATR values
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
     n = len(c)
 
@@ -455,25 +451,27 @@ def atr(
 
     # Calculate True Range
     tr = np.zeros(n)
-    tr[0] = h[0] - l[0]
+    tr[0] = h[0] - lo[0]
 
     for i in range(1, n):
-        hl = h[i] - l[i]
-        hc = abs(h[i] - c[i-1])
-        lc = abs(l[i] - c[i-1])
+        hl = h[i] - lo[i]
+        hc = abs(h[i] - c[i - 1])
+        lc = abs(lo[i] - c[i - 1])
         tr[i] = max(hl, hc, lc)
 
     # Initial ATR
-    result[period] = np.mean(tr[1:period+1])
+    result[period] = np.mean(tr[1 : period + 1])
 
     # Smoothed ATR (Wilder's method)
     for i in range(period + 1, n):
-        result[i] = (result[i-1] * (period - 1) + tr[i]) / period
+        result[i] = (result[i - 1] * (period - 1) + tr[i]) / period
 
     return result
 
 
-def efficiency_ratio(data: ArrayLike, period: int = 10, min_floor: float = 0.05) -> float:
+def efficiency_ratio(
+    data: ArrayLike, period: int = 10, min_floor: float = 0.05
+) -> float:
     """
     Perry Kaufman Efficiency Ratio (H2 FIX: centralized implementation).
 
@@ -497,7 +495,7 @@ def efficiency_ratio(data: ArrayLike, period: int = 10, min_floor: float = 0.05)
         return 0.5  # Neutral default for insufficient data
 
     # Use last period+1 values
-    close = arr[-(period + 1):]
+    close = arr[-(period + 1) :]
 
     # Net directional change (signal)
     direction = abs(close[-1] - close[0])
@@ -521,6 +519,7 @@ def efficiency_ratio(data: ArrayLike, period: int = 10, min_floor: float = 0.05)
 # Volume Indicators
 # =============================================================================
 
+
 def obv(close: ArrayLike, volume: ArrayLike) -> np.ndarray:
     """
     On-Balance Volume.
@@ -539,21 +538,18 @@ def obv(close: ArrayLike, volume: ArrayLike) -> np.ndarray:
     result[0] = v[0]
 
     for i in range(1, len(c)):
-        if c[i] > c[i-1]:
-            result[i] = result[i-1] + v[i]
-        elif c[i] < c[i-1]:
-            result[i] = result[i-1] - v[i]
+        if c[i] > c[i - 1]:
+            result[i] = result[i - 1] + v[i]
+        elif c[i] < c[i - 1]:
+            result[i] = result[i - 1] - v[i]
         else:
-            result[i] = result[i-1]
+            result[i] = result[i - 1]
 
     return result
 
 
 def vwap(
-    high: ArrayLike,
-    low: ArrayLike,
-    close: ArrayLike,
-    volume: ArrayLike
+    high: ArrayLike, low: ArrayLike, close: ArrayLike, volume: ArrayLike
 ) -> np.ndarray:
     """
     Volume Weighted Average Price.
@@ -568,12 +564,12 @@ def vwap(
         VWAP values
     """
     h = _to_numpy(high)
-    l = _to_numpy(low)
+    lo = _to_numpy(low)
     c = _to_numpy(close)
     v = _to_numpy(volume)
 
     # Typical price
-    tp = (h + l + c) / 3
+    tp = (h + lo + c) / 3
 
     # Cumulative
     cumulative_tp_vol = np.cumsum(tp * v)
@@ -588,6 +584,7 @@ def vwap(
 # =============================================================================
 # Momentum Indicators
 # =============================================================================
+
 
 def momentum(data: ArrayLike, period: int = 10) -> np.ndarray:
     """

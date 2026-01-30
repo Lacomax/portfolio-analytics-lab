@@ -61,6 +61,7 @@ except ImportError:
         "filelock package not installed! State file corruption may occur. "
         "Install with: pip install filelock",
         RuntimeWarning,
+        stacklevel=2,
     )
 
 # Local imports
@@ -2242,21 +2243,21 @@ class PaperTraderV3:
         if symbol in EUROPEAN_SYMBOLS:
             return True
         # Also check by suffix (.L = London, .MC = Madrid, .PA = Paris, .DE = Germany, .MI = Milan, .AS = Amsterdam, .SW = Swiss)
-        if any(
-            symbol.endswith(ext)
-            for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
-        ):
-            return True
-        return False
+        return bool(
+            any(
+                symbol.endswith(ext)
+                for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
+            )
+        )
 
     def _is_asian(self, symbol: str) -> bool:
         # Check explicit set first
         if symbol in ASIAN_SYMBOLS:
             return True
         # Also check by suffix (.T = Tokyo, .HK = Hong Kong, .SI = Singapore, .NS = India, .KS = Korea)
-        if any(symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"]):
-            return True
-        return False
+        return bool(
+            any(symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"])
+        )
 
     def _is_emerging(self, symbol: str) -> bool:
         """Check if symbol is from emerging markets (Argentina, Chile, South Africa, Australia, etc.)."""
@@ -2264,9 +2265,7 @@ class PaperTraderV3:
         if symbol in EMERGING_SYMBOLS:
             return True
         # Also check by suffix (.BA = Argentina, .SN = Chile, .JO = South Africa, .AX = Australia)
-        if any(symbol.endswith(ext) for ext in [".BA", ".SN", ".JO", ".AX"]):
-            return True
-        return False
+        return bool(any(symbol.endswith(ext) for ext in [".BA", ".SN", ".JO", ".AX"]))
 
     def _is_us_stock(self, symbol: str) -> bool:
         if self._is_crypto(symbol):
@@ -2276,9 +2275,7 @@ class PaperTraderV3:
         if self._is_asian(symbol):
             return False
         # FIX (2026-01-23): Exclude emerging markets from US stock classification
-        if self._is_emerging(symbol):
-            return False
-        return True
+        return not self._is_emerging(symbol)
 
     def _get_timeframe(self, symbol: str) -> str:
         return self.validated_symbols.get(
@@ -2902,9 +2899,8 @@ class PaperTraderV3:
         if symbol in INVERSE_ETFS:
             if trend == "BULL" and direction == "long":
                 return False, "Inverse ETF blocked in BULL"
-        elif symbol in BULL_ETFS:
-            if trend != "BULL" and direction == "long":
-                return False, f"Bull ETF blocked in {trend}"
+        elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+            return False, f"Bull ETF blocked in {trend}"
 
         # Sector regime filter
         can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
@@ -3110,9 +3106,8 @@ class PaperTraderV3:
         if symbol in INVERSE_ETFS:
             if trend == "BULL" and direction == "long":
                 return False, "Inverse ETF blocked in BULL"
-        elif symbol in BULL_ETFS:
-            if trend != "BULL" and direction == "long":
-                return False, f"Bull ETF blocked in {trend}"
+        elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+            return False, f"Bull ETF blocked in {trend}"
 
         # Sector regime filter
         can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
@@ -3245,9 +3240,8 @@ class PaperTraderV3:
         if symbol in INVERSE_ETFS:
             if trend == "BULL" and direction == "long":
                 return False, "Inverse ETF blocked in BULL"
-        elif symbol in BULL_ETFS:
-            if trend != "BULL" and direction == "long":
-                return False, f"Bull ETF blocked in {trend}"
+        elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+            return False, f"Bull ETF blocked in {trend}"
 
         # Sector regime filter
         can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
@@ -3361,10 +3355,7 @@ class PaperTraderV3:
         direction = "long" if score > 0 else "short"
 
         # Differentiated score threshold
-        if is_crypto:
-            min_score = MAX_CRYPTO_MIN_SCORE
-        else:
-            min_score = MAX_STOCK_MIN_SCORE
+        min_score = MAX_CRYPTO_MIN_SCORE if is_crypto else MAX_STOCK_MIN_SCORE
 
         # Score threshold (differentiated)
         if abs(score) < min_score:
@@ -4703,7 +4694,7 @@ class PaperTraderV3:
                 fetch_tasks[timeframe] = (future, symbols_to_fetch, period)
 
             # Process results as they complete (streaming approach)
-            for timeframe, (future, symbols_to_fetch, period) in fetch_tasks.items():
+            for timeframe, (future, symbols_to_fetch, _period) in fetch_tasks.items():
                 try:
                     # Wait for this timeframe's fetch to complete
                     batch_data = future.result(
@@ -4714,7 +4705,7 @@ class PaperTraderV3:
                     )
                 except Exception as e:
                     logger.error(f"✗ Batch fetch FAILED for {timeframe}: {e}")
-                    batch_data = {s: None for s in symbols_to_fetch}
+                    batch_data = dict.fromkeys(symbols_to_fetch)
 
                 # STREAMING: Process signals from this timeframe
                 for symbol in symbols_to_fetch:

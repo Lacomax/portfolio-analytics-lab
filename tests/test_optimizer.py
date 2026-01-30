@@ -207,7 +207,7 @@ class TestParameterSpace:
         assert values[0] >= 0.0001
         assert values[-1] <= 0.1
         # Values should be geometrically spaced
-        ratios = [values[i+1] / values[i] for i in range(len(values)-1)]
+        ratios = [values[i + 1] / values[i] for i in range(len(values) - 1)]
         assert np.std(ratios) < np.mean(ratios) * 0.1
 
     def test_get_values_choice(self):
@@ -361,7 +361,7 @@ class TestWalkForwardResult:
 
         assert len(result.windows) == 2
         assert result.efficiency_ratio == 0.67
-        assert result.is_overfit == False
+        assert not result.is_overfit
 
     def test_walk_forward_to_dict(self):
         """Test converting to dictionary."""
@@ -395,7 +395,7 @@ class TestOptimizerConfig:
 
         assert config.method == OptimizationMethod.GRID_SEARCH
         assert config.objective == ObjectiveFunction.SHARPE_RATIO
-        assert config.maximize == True
+        assert config.maximize
         assert config.n_folds == 5
 
     def test_custom_config(self):
@@ -472,7 +472,9 @@ class TestGridSearch:
     def test_grid_search_basic(self, configured_optimizer):
         """Test basic grid search."""
         configured_optimizer.add_parameter("lookback", "int", low=10, high=30, step=10)
-        configured_optimizer.add_parameter("threshold", "float", low=0.03, high=0.07, step=0.02)
+        configured_optimizer.add_parameter(
+            "threshold", "float", low=0.03, high=0.07, step=0.02
+        )
 
         result = configured_optimizer.optimize(
             deterministic_objective,
@@ -486,7 +488,9 @@ class TestGridSearch:
     def test_grid_search_finds_optimum(self, configured_optimizer):
         """Test that grid search finds near-optimal parameters."""
         configured_optimizer.add_parameter("lookback", "int", low=15, high=35, step=5)
-        configured_optimizer.add_parameter("threshold", "float", low=0.03, high=0.07, step=0.02)
+        configured_optimizer.add_parameter(
+            "threshold", "float", low=0.03, high=0.07, step=0.02
+        )
 
         result = configured_optimizer.optimize(
             deterministic_objective,
@@ -506,7 +510,9 @@ class TestGridSearch:
             bonus = 0.5 if params.get("mode") == "fast" else 0
             return {"sharpe_ratio": 1.0 + bonus, "num_trades": 50, "max_drawdown": -0.1}
 
-        result = optimizer.optimize(mode_objective, method=OptimizationMethod.GRID_SEARCH)
+        result = optimizer.optimize(
+            mode_objective, method=OptimizationMethod.GRID_SEARCH
+        )
 
         assert result.parameters["mode"] == "fast"
 
@@ -657,10 +663,12 @@ class TestConstraints:
 
         # When all results are filtered, optimize raises ValueError
         try:
-            result = optimizer.optimize(low_trade_objective)
+            optimizer.optimize(low_trade_objective)
             # If it returns, check results are filtered
             results = optimizer.get_all_results()
-            assert len(results) == 0 or all(r.metrics.get("num_trades", 0) >= 100 for r in results)
+            assert len(results) == 0 or all(
+                r.metrics.get("num_trades", 0) >= 100 for r in results
+            )
         except ValueError:
             # Expected when all results filtered out
             results = optimizer.get_all_results()
@@ -677,7 +685,7 @@ class TestConstraints:
 
         # When all results are filtered, optimize raises ValueError
         try:
-            result = optimizer.optimize(high_dd_objective)
+            optimizer.optimize(high_dd_objective)
             # If it returns, results should be empty
             results = optimizer.get_all_results()
             assert len(results) == 0
@@ -695,7 +703,7 @@ class TestConstraints:
         def valid_objective(params):
             return {"sharpe_ratio": 1.5, "num_trades": 50, "max_drawdown": -0.15}
 
-        result = optimizer.optimize(valid_objective)
+        optimizer.optimize(valid_objective)
 
         results = optimizer.get_all_results()
         assert len(results) > 0
@@ -1083,6 +1091,7 @@ class TestCallbacks:
 
     def test_callback_exception_handled(self, optimizer):
         """Test that callback exceptions are handled."""
+
         def bad_callback(event, data):
             raise RuntimeError("Callback error")
 
@@ -1227,7 +1236,11 @@ class TestMinimization:
         optimizer.add_parameter("x", "int", low=1, high=5, step=1)
 
         def linear_objective(params):
-            return {"sharpe_ratio": params.get("x", 1), "num_trades": 50, "max_drawdown": -0.1}
+            return {
+                "sharpe_ratio": params.get("x", 1),
+                "num_trades": 50,
+                "max_drawdown": -0.1,
+            }
 
         result = optimizer.optimize(linear_objective)
 
@@ -1245,6 +1258,7 @@ class TestEdgeCases:
 
     def test_empty_parameters(self, optimizer):
         """Test optimization with no parameters."""
+
         def constant_objective(params):
             return {"sharpe_ratio": 1.5, "num_trades": 50, "max_drawdown": -0.1}
 
@@ -1282,7 +1296,7 @@ class TestEdgeCases:
 
         # May return empty or raise - implementation dependent
         try:
-            result = optimizer.optimize(always_fail)
+            optimizer.optimize(always_fail)
             # If returns, should handle gracefully
         except Exception:
             pass  # Also acceptable
@@ -1295,7 +1309,11 @@ class TestEdgeCases:
         optimizer._config = config
 
         result = optimizer.optimize(
-            lambda p: {"sharpe_ratio": p.get("eps", 0) * 10000, "num_trades": 50, "max_drawdown": -0.1}
+            lambda p: {
+                "sharpe_ratio": p.get("eps", 0) * 10000,
+                "num_trades": 50,
+                "max_drawdown": -0.1,
+            }
         )
 
         assert 0.00001 <= result.parameters["eps"] <= 0.00005
@@ -1326,7 +1344,7 @@ class TestIntegration:
         optimizer.add_parameter("threshold", "float", low=0.02, high=0.08, step=0.02)
 
         # Optimize
-        result = optimizer.optimize(simple_objective)
+        optimizer.optimize(simple_objective)
 
         # Get results
         best = optimizer.get_best_result()
@@ -1353,7 +1371,9 @@ class TestIntegration:
 
         # Then walk-forward
         data = [list(range(i * 5, (i + 1) * 5)) for i in range(12)]
-        wf_result = optimizer.walk_forward_optimize(data_based_objective, data, n_folds=3)
+        wf_result = optimizer.walk_forward_optimize(
+            data_based_objective, data, n_folds=3
+        )
 
         assert opt_result is not None
         assert wf_result is not None

@@ -25,6 +25,7 @@ from src.strategy.registry import RunningStrategy, StrategyInfo, register_strate
 
 # ==================== Fixtures ====================
 
+
 @pytest.fixture
 def sample_config():
     """Create sample strategy config."""
@@ -36,7 +37,7 @@ def sample_config():
         position_size_pct=0.1,
         stop_loss_pct=0.02,
         take_profit_pct=0.04,
-        parameters={"fast_period": 10, "slow_period": 30}
+        parameters={"fast_period": 10, "slow_period": 30},
     )
 
 
@@ -51,14 +52,16 @@ def sample_data():
     returns = np.random.randn(100) * 0.01
     prices = base_price * np.exp(np.cumsum(returns))
 
-    return pd.DataFrame({
-        "timestamp": dates,
-        "open": prices * (1 + np.random.randn(100) * 0.001),
-        "high": prices * (1 + np.abs(np.random.randn(100) * 0.005)),
-        "low": prices * (1 - np.abs(np.random.randn(100) * 0.005)),
-        "close": prices,
-        "volume": np.random.randint(1000, 10000, 100)
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": dates,
+            "open": prices * (1 + np.random.randn(100) * 0.001),
+            "high": prices * (1 + np.abs(np.random.randn(100) * 0.005)),
+            "low": prices * (1 - np.abs(np.random.randn(100) * 0.005)),
+            "close": prices,
+            "volume": np.random.randint(1000, 10000, 100),
+        }
+    )
 
 
 @pytest.fixture
@@ -68,14 +71,16 @@ def trending_data():
     # Strong uptrend
     prices = 100 + np.arange(100) * 0.5 + np.random.randn(100) * 0.5
 
-    return pd.DataFrame({
-        "timestamp": dates,
-        "open": prices - 0.1,
-        "high": prices + 0.5,
-        "low": prices - 0.5,
-        "close": prices,
-        "volume": np.random.randint(1000, 10000, 100)
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": dates,
+            "open": prices - 0.1,
+            "high": prices + 0.5,
+            "low": prices - 0.5,
+            "close": prices,
+            "volume": np.random.randint(1000, 10000, 100),
+        }
+    )
 
 
 @pytest.fixture
@@ -88,16 +93,14 @@ def registry():
 
 # ==================== Signal Tests ====================
 
+
 class TestSignal:
     """Tests for Signal dataclass."""
 
     def test_signal_creation(self):
         """Test basic signal creation."""
         signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="AAPL",
-            strength=0.8,
-            price=150.0
+            signal_type=SignalType.BUY, symbol="AAPL", strength=0.8, price=150.0
         )
 
         assert signal.signal_type == SignalType.BUY
@@ -107,10 +110,7 @@ class TestSignal:
 
     def test_signal_defaults(self):
         """Test signal default values."""
-        signal = Signal(
-            signal_type=SignalType.SELL,
-            symbol="GOOGL"
-        )
+        signal = Signal(signal_type=SignalType.SELL, symbol="GOOGL")
 
         assert signal.strength == 1.0
         assert signal.price is None
@@ -162,7 +162,7 @@ class TestSignal:
             strength=0.75,
             price=150.0,
             quantity=100,
-            reason="Test signal"
+            reason="Test signal",
         )
 
         d = signal.to_dict()
@@ -189,6 +189,7 @@ class TestSignalType:
 
 # ==================== StrategyConfig Tests ====================
 
+
 class TestStrategyConfig:
     """Tests for StrategyConfig dataclass."""
 
@@ -200,10 +201,7 @@ class TestStrategyConfig:
 
     def test_config_defaults(self):
         """Test config default values."""
-        config = StrategyConfig(
-            name="test",
-            symbols=["AAPL"]
-        )
+        config = StrategyConfig(name="test", symbols=["AAPL"])
 
         assert config.timeframe == "5m"
         assert config.max_positions == 5
@@ -225,6 +223,7 @@ class TestStrategyConfig:
 
 
 # ==================== StrategyState Tests ====================
+
 
 class TestStrategyState:
     """Tests for StrategyState dataclass."""
@@ -301,17 +300,15 @@ class TestStrategyState:
 
 # ==================== Strategy Base Tests ====================
 
+
 class ConcreteStrategy(Strategy):
     """Concrete implementation for testing."""
 
     def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> Dict:
         if len(data) < 20:
             return {}
-        close = data['close'].values
-        return {
-            "sma_20": np.mean(close[-20:]),
-            "current_price": close[-1]
-        }
+        close = data["close"].values
+        return {"sma_20": np.mean(close[-20:]), "current_price": close[-1]}
 
     def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
         indicators = self.get_indicators(symbol)
@@ -327,7 +324,7 @@ class ConcreteStrategy(Strategy):
                 symbol=symbol,
                 strength=0.8,
                 price=current,
-                reason="Price above SMA"
+                reason="Price above SMA",
             )
         elif current < sma * 0.98:  # 2% below SMA
             return Signal(
@@ -335,7 +332,7 @@ class ConcreteStrategy(Strategy):
                 symbol=symbol,
                 strength=0.8,
                 price=current,
-                reason="Price below SMA"
+                reason="Price below SMA",
             )
 
         return None
@@ -382,7 +379,7 @@ class TestStrategy:
             "high": 151.0,
             "low": 149.0,
             "close": 150.5,
-            "volume": 1000
+            "volume": 1000,
         }
 
         # Need enough bars to generate signals
@@ -403,7 +400,7 @@ class TestStrategy:
             strategy.on_bar("AAPL", bar)
 
         # Check for signals
-        signals = strategy.get_pending_signals()
+        strategy.get_pending_signals()
         # Should generate signals on trending data
         assert strategy.state.total_signals > 0
 
@@ -414,11 +411,7 @@ class TestStrategy:
         strategy = ConcreteStrategy(config)
 
         # Generate weak signal
-        signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="AAPL",
-            strength=0.5
-        )
+        signal = Signal(signal_type=SignalType.BUY, symbol="AAPL", strength=0.5)
 
         # Weak signal should be filtered
         assert strategy._validate_signal(signal) is False
@@ -432,11 +425,7 @@ class TestStrategy:
         strategy.state.current_positions["AAPL"] = {"entry_price": 150}
 
         # Try to enter another position
-        signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="GOOGL",
-            strength=0.9
-        )
+        signal = Signal(signal_type=SignalType.BUY, symbol="GOOGL", strength=0.9)
 
         assert strategy._validate_signal(signal) is False
 
@@ -445,11 +434,7 @@ class TestStrategy:
         strategy = ConcreteStrategy(sample_config)
         strategy.state.current_positions["AAPL"] = {"entry_price": 150}
 
-        signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="AAPL",
-            strength=0.9
-        )
+        signal = Signal(signal_type=SignalType.BUY, symbol="AAPL", strength=0.9)
 
         assert strategy._validate_signal(signal) is False
 
@@ -458,11 +443,7 @@ class TestStrategy:
         strategy = ConcreteStrategy(sample_config)
 
         # Exit without position
-        signal = Signal(
-            signal_type=SignalType.EXIT_LONG,
-            symbol="AAPL",
-            strength=0.9
-        )
+        signal = Signal(signal_type=SignalType.EXIT_LONG, symbol="AAPL", strength=0.9)
 
         assert strategy._validate_signal(signal) is False
 
@@ -475,10 +456,7 @@ class TestStrategy:
         strategy = ConcreteStrategy(sample_config)
 
         signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="AAPL",
-            strength=0.9,
-            price=150.0
+            signal_type=SignalType.BUY, symbol="AAPL", strength=0.9, price=150.0
         )
 
         sized = strategy._apply_position_sizing(signal)
@@ -497,11 +475,7 @@ class TestStrategy:
         sample_config.allowed_regimes = ["uptrend", "strong_uptrend"]
         strategy = ConcreteStrategy(sample_config)
 
-        signal = Signal(
-            signal_type=SignalType.BUY,
-            symbol="AAPL",
-            strength=0.9
-        )
+        signal = Signal(signal_type=SignalType.BUY, symbol="AAPL", strength=0.9)
 
         # Sideways regime - should filter
         strategy.update_regime("sideways")
@@ -622,6 +596,7 @@ class TestStrategy:
 
 # ==================== TrendFollowingStrategy Tests ====================
 
+
 class TestTrendFollowingStrategy:
     """Tests for trend following strategy."""
 
@@ -639,9 +614,7 @@ class TestTrendFollowingStrategy:
     def test_indicators_require_data(self, sample_config):
         """Test indicators need sufficient data."""
         strategy = TrendFollowingStrategy(sample_config)
-        short_data = pd.DataFrame({
-            "close": [100, 101, 102]
-        })
+        short_data = pd.DataFrame({"close": [100, 101, 102]})
 
         indicators = strategy.calculate_indicators("AAPL", short_data)
         assert indicators == {}
@@ -654,14 +627,17 @@ class TestTrendFollowingStrategy:
         # Create data with bullish crossover
         # Prices trending up so fast MA crosses above slow MA
         prices = list(range(90, 100)) + list(range(100, 160))
-        data = pd.DataFrame({
-            "close": prices
-        })
+        pd.DataFrame({"close": prices})
 
         # Feed data to build indicators
         for i, price in enumerate(prices):
-            bar = {"close": price, "open": price, "high": price + 1,
-                   "low": price - 1, "volume": 1000}
+            bar = {
+                "close": price,
+                "open": price,
+                "high": price + 1,
+                "low": price - 1,
+                "volume": 1000,
+            }
             strategy.on_bar("AAPL", bar)
 
         # Check for buy signal at crossover point
@@ -687,13 +663,34 @@ class TestTrendFollowingStrategy:
         assert rsi_down < 20  # Strong downtrend
 
         # Mixed prices should give RSI around 50
-        mixed_prices = [100, 101, 99, 102, 98, 103, 97, 104, 96, 105,
-                        95, 106, 94, 107, 93, 108, 92, 109, 91, 110]
+        mixed_prices = [
+            100,
+            101,
+            99,
+            102,
+            98,
+            103,
+            97,
+            104,
+            96,
+            105,
+            95,
+            106,
+            94,
+            107,
+            93,
+            108,
+            92,
+            109,
+            91,
+            110,
+        ]
         rsi_mixed = strategy._rsi(np.array(mixed_prices))
         assert 30 < rsi_mixed < 70  # Around 50
 
 
 # ==================== MeanReversionStrategy Tests ====================
+
 
 class TestMeanReversionStrategy:
     """Tests for mean reversion strategy."""
@@ -725,7 +722,7 @@ class TestMeanReversionStrategy:
         data = pd.DataFrame({"close": prices})
 
         # Calculate indicators
-        indicators = strategy.calculate_indicators("AAPL", data)
+        strategy.calculate_indicators("AAPL", data)
         signal = strategy.generate_signals("AAPL", data)
 
         # Should generate buy signal for oversold condition
@@ -748,6 +745,7 @@ class TestMeanReversionStrategy:
 
 # ==================== StrategyRegistry Tests ====================
 
+
 class TestStrategyRegistry:
     """Tests for StrategyRegistry."""
 
@@ -765,7 +763,7 @@ class TestStrategyRegistry:
             description="Test trend strategy",
             author="Test",
             version="1.0.0",
-            tags=["trend", "test"]
+            tags=["trend", "test"],
         )
 
         assert result is True
@@ -779,6 +777,7 @@ class TestStrategyRegistry:
 
     def test_register_non_strategy_fails(self, registry):
         """Test registering non-strategy class fails."""
+
         class NotAStrategy:
             pass
 
@@ -801,7 +800,7 @@ class TestStrategyRegistry:
             "trend",
             TrendFollowingStrategy,
             description="Trend following",
-            tags=["trend"]
+            tags=["trend"],
         )
 
         info = registry.get_info("trend")
@@ -830,14 +829,12 @@ class TestStrategyRegistry:
     def test_search(self, registry):
         """Test strategy search."""
         registry.register(
-            "trend_follow",
-            TrendFollowingStrategy,
-            description="MA crossover strategy"
+            "trend_follow", TrendFollowingStrategy, description="MA crossover strategy"
         )
         registry.register(
             "mean_reversion",
             MeanReversionStrategy,
-            description="Bollinger band strategy"
+            description="Bollinger band strategy",
         )
 
         results = registry.search("crossover")
@@ -856,7 +853,7 @@ class TestStrategyRegistry:
         registry.register(
             "trend",
             TrendFollowingStrategy,
-            default_params={"fast_period": 5, "slow_period": 20}
+            default_params={"fast_period": 5, "slow_period": 20},
         )
 
         config = StrategyConfig(name="trend", symbols=["AAPL"])
@@ -967,6 +964,7 @@ class TestStrategyRegistry:
 
 # ==================== Decorator Tests ====================
 
+
 class TestRegisterDecorator:
     """Tests for register_strategy decorator."""
 
@@ -976,9 +974,7 @@ class TestRegisterDecorator:
         registry.reset()
 
         @register_strategy(
-            "decorated_strategy",
-            description="Test decorated strategy",
-            tags=["test"]
+            "decorated_strategy", description="Test decorated strategy", tags=["test"]
         )
         class DecoratedStrategy(Strategy):
             def calculate_indicators(self, symbol, data):
@@ -1009,6 +1005,7 @@ class TestRegisterDecorator:
 
 # ==================== StrategyInfo Tests ====================
 
+
 class TestStrategyInfo:
     """Tests for StrategyInfo dataclass."""
 
@@ -1020,7 +1017,7 @@ class TestStrategyInfo:
             description="Test strategy",
             author="Test Author",
             version="2.0.0",
-            tags=["trend", "momentum"]
+            tags=["trend", "momentum"],
         )
 
         assert info.name == "test"
@@ -1030,9 +1027,7 @@ class TestStrategyInfo:
     def test_info_to_dict(self):
         """Test info serialization."""
         info = StrategyInfo(
-            name="test",
-            strategy_class=TrendFollowingStrategy,
-            tags=["trend"]
+            name="test", strategy_class=TrendFollowingStrategy, tags=["trend"]
         )
 
         d = info.to_dict()
@@ -1043,16 +1038,14 @@ class TestStrategyInfo:
 
 # ==================== RunningStrategy Tests ====================
 
+
 class TestRunningStrategy:
     """Tests for RunningStrategy dataclass."""
 
     def test_running_creation(self, sample_config):
         """Test running strategy creation."""
         strategy = TrendFollowingStrategy(sample_config)
-        running = RunningStrategy(
-            id="trend_1",
-            strategy=strategy
-        )
+        running = RunningStrategy(id="trend_1", strategy=strategy)
 
         assert running.id == "trend_1"
         assert running.is_running is True
@@ -1061,10 +1054,7 @@ class TestRunningStrategy:
     def test_running_to_dict(self, sample_config):
         """Test running strategy serialization."""
         strategy = TrendFollowingStrategy(sample_config)
-        running = RunningStrategy(
-            id="trend_1",
-            strategy=strategy
-        )
+        running = RunningStrategy(id="trend_1", strategy=strategy)
 
         d = running.to_dict()
         assert d["id"] == "trend_1"
@@ -1073,6 +1063,7 @@ class TestRunningStrategy:
 
 
 # ==================== Integration Tests ====================
+
 
 class TestStrategyIntegration:
     """Integration tests for strategy framework."""
@@ -1109,7 +1100,7 @@ class TestStrategyIntegration:
         registry.register(
             "trend",
             TrendFollowingStrategy,
-            default_params={"fast_period": 5, "slow_period": 15}
+            default_params={"fast_period": 5, "slow_period": 15},
         )
 
         # Create and start
@@ -1129,7 +1120,9 @@ class TestStrategyIntegration:
         registry.stop(run_id)
         assert run_id not in registry.list_running()
 
-    def test_multiple_strategies_same_data(self, registry, sample_config, trending_data):
+    def test_multiple_strategies_same_data(
+        self, registry, sample_config, trending_data
+    ):
         """Test multiple strategies on same data."""
         registry.register("trend", TrendFollowingStrategy)
         registry.register("mean_rev", MeanReversionStrategy)
@@ -1166,6 +1159,7 @@ class TestStrategyIntegration:
 
 # ==================== Edge Cases ====================
 
+
 class TestEdgeCases:
     """Tests for edge cases."""
 
@@ -1193,7 +1187,7 @@ class TestEdgeCases:
             signal_type=SignalType.BUY,
             symbol="AAPL",
             strength=0.9,
-            price=0.0  # Edge case
+            price=0.0,  # Edge case
         )
 
         # Should not crash
@@ -1219,7 +1213,13 @@ class TestEdgeCases:
 
         # Feed more than 500 bars
         for i in range(600):
-            bar = {"close": 100 + i, "open": 100, "high": 101, "low": 99, "volume": 1000}
+            bar = {
+                "close": 100 + i,
+                "open": 100,
+                "high": 101,
+                "low": 99,
+                "volume": 1000,
+            }
             strategy._update_data("AAPL", bar)
 
         data = strategy.get_data("AAPL")

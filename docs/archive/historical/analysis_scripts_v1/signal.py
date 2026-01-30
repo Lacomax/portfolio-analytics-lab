@@ -172,15 +172,21 @@ def analyze_quality(
     if category == "score":
         extractor = get_score_range
     elif category == "symbol":
-        extractor = lambda o: o.get("symbol")
+
+        def extractor(o):
+            return o.get("symbol")
     elif category == "direction":
-        extractor = (
-            lambda o: "LONG"
-            if (o.get("score", 0) or 0) > 0 or o.get("direction") == "long"
-            else "SHORT"
-        )
+
+        def extractor(o):
+            return (
+                "LONG"
+                if (o.get("score", 0) or 0) > 0 or o.get("direction") == "long"
+                else "SHORT"
+            )
     elif category == "quality":
-        extractor = lambda o: o.get("entry_quality", "UNKNOWN")
+
+        def extractor(o):
+            return o.get("entry_quality", "UNKNOWN")
     else:
         extractor = get_score_range
 
@@ -322,7 +328,7 @@ def show_recommendations(outcomes: List[Dict]):
 def train_filter(lookback_days: int = 30) -> AdaptiveFilter:
     """Train adaptive filter on recent data."""
     outcomes = get_signals_with_outcomes()
-    cutoff = datetime.now() - timedelta(days=lookback_days)
+    datetime.now() - timedelta(days=lookback_days)
 
     # Filter to recent
     data = [o for o in outcomes if o.get("timestamp")]

@@ -467,7 +467,7 @@ def run_ibkr(args):
 
         # Flatten symbols
         all_symbols = []
-        for category, syms in symbols.items():
+        for _category, syms in symbols.items():
             if isinstance(syms, list):
                 all_symbols.extend(syms)
 

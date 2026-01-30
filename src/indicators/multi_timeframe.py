@@ -41,24 +41,24 @@ def detect_trend(df: pd.DataFrame, sma_period: int = 20) -> str:
         'bullish', 'bearish', or 'neutral'
     """
     if df is None or len(df) < sma_period + 5:
-        return 'neutral'
+        return "neutral"
 
-    close = df['close'].values
+    close = df["close"].values
     sma_values = sma(close, sma_period)
 
     current_close = close[-1]
     current_sma = sma_values[-1]
 
     if np.isnan(current_sma):
-        return 'neutral'
+        return "neutral"
 
     # Simple trend: price vs SMA
     if current_close > current_sma * 1.01:  # 1% above = bullish
-        return 'bullish'
+        return "bullish"
     elif current_close < current_sma * 0.99:  # 1% below = bearish
-        return 'bearish'
+        return "bearish"
     else:
-        return 'neutral'
+        return "neutral"
 
 
 def check_mtf_confirmation(
@@ -66,7 +66,7 @@ def check_mtf_confirmation(
     df_lower: pd.DataFrame,
     df_higher: Optional[pd.DataFrame] = None,
     sma_period: int = 20,
-    allow_neutral: bool = True
+    allow_neutral: bool = True,
 ) -> bool:
     """
     Check if signal direction aligns with higher timeframe trend.
@@ -100,29 +100,26 @@ def check_mtf_confirmation(
     higher_trend = detect_trend(df_higher, sma_period)
 
     # Confirmation rules
-    if signal_dir == 'long':
+    if signal_dir == "long":
         # LONG signal: higher TF should be bullish (or neutral if allowed)
-        if higher_trend == 'bullish' or higher_trend == 'neutral' and allow_neutral:
-            return True
-        else:
-            return False  # Higher TF is bearish, contradicts LONG signal
+        return higher_trend == "bullish" or (
+            higher_trend == "neutral" and allow_neutral
+        )
 
-    elif signal_dir == 'short':
+    if signal_dir == "short":
         # SHORT signal: higher TF should be bearish (or neutral if allowed)
-        if higher_trend == 'bearish' or higher_trend == 'neutral' and allow_neutral:
-            return True
-        else:
-            return False  # Higher TF is bullish, contradicts SHORT signal
+        return higher_trend == "bearish" or (
+            higher_trend == "neutral" and allow_neutral
+        )
 
-    else:
-        # Unknown direction
-        return True  # Don't block
+    # Unknown direction - don't block
+    return True
 
 
 def get_mtf_multiplier(
     signal_direction: str,
     df_lower: pd.DataFrame,
-    df_higher: Optional[pd.DataFrame] = None
+    df_higher: Optional[pd.DataFrame] = None,
 ) -> float:
     """
     Get confidence multiplier based on multi-timeframe alignment.
@@ -142,18 +139,18 @@ def get_mtf_multiplier(
     signal_dir = signal_direction.lower()
     higher_trend = detect_trend(df_higher)
 
-    if signal_dir == 'long':
-        if higher_trend == 'bullish':
+    if signal_dir == "long":
+        if higher_trend == "bullish":
             return 1.3  # Strong confirmation
-        elif higher_trend == 'neutral':
+        elif higher_trend == "neutral":
             return 1.0  # No contradiction
         else:
             return 0.7  # Contradicts (bearish higher TF)
 
-    elif signal_dir == 'short':
-        if higher_trend == 'bearish':
+    elif signal_dir == "short":
+        if higher_trend == "bearish":
             return 1.3  # Strong confirmation
-        elif higher_trend == 'neutral':
+        elif higher_trend == "neutral":
             return 1.0  # No contradiction
         else:
             return 0.7  # Contradicts (bullish higher TF)
@@ -185,7 +182,9 @@ if __name__ == "__main__":
     print(f"  15m trend: {trend_15m}")
 
     # Test confirmation
-    for signal in ['long', 'short']:
+    for signal in ["long", "short"]:
         confirmed = check_mtf_confirmation(signal, df_5m, df_15m)
         mult = get_mtf_multiplier(signal, df_5m, df_15m)
-        print(f"  {signal.upper()} signal: confirmed={confirmed}, multiplier={mult:.2f}")
+        print(
+            f"  {signal.upper()} signal: confirmed={confirmed}, multiplier={mult:.2f}"
+        )

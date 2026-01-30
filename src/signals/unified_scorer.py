@@ -26,7 +26,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -37,8 +36,8 @@ logger = logging.getLogger(__name__)
 
 # Load config values
 _cfg = get_config()
-_ind_cfg = _cfg._raw.get('indicators', {})
-_scoring_cfg = _cfg._raw.get('scoring', {})
+_ind_cfg = _cfg._raw.get("indicators", {})
+_scoring_cfg = _cfg._raw.get("scoring", {})
 
 # =============================================================================
 # INDICATOR PERIOD CONSTANTS - ALL LOADED FROM config.yaml
@@ -46,59 +45,59 @@ _scoring_cfg = _cfg._raw.get('scoring', {})
 # Values loaded from config.yaml, with fallbacks to standard TA values
 
 # EMA periods - from config.yaml indicators section
-DEFAULT_EMA_FAST = _ind_cfg.get('ema_fast', 9)
-DEFAULT_EMA_SLOW = _ind_cfg.get('ema_medium', 21)  # Note: config uses ema_medium
-DEFAULT_EMA_TREND = _ind_cfg.get('ema_trend', 50)
+DEFAULT_EMA_FAST = _ind_cfg.get("ema_fast", 9)
+DEFAULT_EMA_SLOW = _ind_cfg.get("ema_medium", 21)  # Note: config uses ema_medium
+DEFAULT_EMA_TREND = _ind_cfg.get("ema_trend", 50)
 
 # MACD periods - from config.yaml indicators section
-MACD_FAST = _ind_cfg.get('macd_fast', 12)
-MACD_SLOW = _ind_cfg.get('macd_slow', 26)
-MACD_SIGNAL = _ind_cfg.get('macd_signal', 9)
+MACD_FAST = _ind_cfg.get("macd_fast", 12)
+MACD_SLOW = _ind_cfg.get("macd_slow", 26)
+MACD_SIGNAL = _ind_cfg.get("macd_signal", 9)
 
 # RSI period - from config.yaml
-DEFAULT_RSI_PERIOD = _ind_cfg.get('rsi_period', 14)
+DEFAULT_RSI_PERIOD = _ind_cfg.get("rsi_period", 14)
 
 # ATR period - from config.yaml
-DEFAULT_ATR_PERIOD = _ind_cfg.get('atr_period', 14)
+DEFAULT_ATR_PERIOD = _ind_cfg.get("atr_period", 14)
 
 # ADX period (uses same as ATR by default)
-DEFAULT_ADX_PERIOD = _ind_cfg.get('atr_period', 14)
+DEFAULT_ADX_PERIOD = _ind_cfg.get("atr_period", 14)
 
 # Bollinger Bands - from config.yaml indicators section
-DEFAULT_BB_PERIOD = _ind_cfg.get('bollinger_period', 20)
-DEFAULT_BB_STD = _ind_cfg.get('bollinger_std', 2.0)
+DEFAULT_BB_PERIOD = _ind_cfg.get("bollinger_period", 20)
+DEFAULT_BB_STD = _ind_cfg.get("bollinger_std", 2.0)
 
 # Rate of Change periods - from config.yaml indicators section
-ROC_SHORT = _ind_cfg.get('roc_short', 5)
-ROC_MEDIUM = _ind_cfg.get('roc_medium', 10)
-ROC_LONG = _ind_cfg.get('roc_long', 20)
+ROC_SHORT = _ind_cfg.get("roc_short", 5)
+ROC_MEDIUM = _ind_cfg.get("roc_medium", 10)
+ROC_LONG = _ind_cfg.get("roc_long", 20)
 
 # Volume averaging period - from config.yaml
-VOLUME_SMA_PERIOD = _ind_cfg.get('volume_avg_bars', 21)
+VOLUME_SMA_PERIOD = _ind_cfg.get("volume_avg_bars", 21)
 
 # OBV EMA period - from config.yaml indicators section
-OBV_EMA_PERIOD = _ind_cfg.get('obv_ema_period', 20)
+OBV_EMA_PERIOD = _ind_cfg.get("obv_ema_period", 20)
 
 # Efficiency Ratio period (Kaufman) - from config.yaml
-ER_PERIOD = _ind_cfg.get('efficiency_ratio_period', 10)
+ER_PERIOD = _ind_cfg.get("efficiency_ratio_period", 10)
 
 # KAMA periods - from config.yaml indicators section
-KAMA_FAST_PERIOD = _ind_cfg.get('kama_fast', 2)
-KAMA_SLOW_PERIOD = _ind_cfg.get('kama_slow', 30)
+KAMA_FAST_PERIOD = _ind_cfg.get("kama_fast", 2)
+KAMA_SLOW_PERIOD = _ind_cfg.get("kama_slow", 30)
 
 # KAMA slope lookback - from config.yaml indicators section
-KAMA_SLOPE_BARS = _ind_cfg.get('kama_slope_bars', 5)
+KAMA_SLOPE_BARS = _ind_cfg.get("kama_slope_bars", 5)
 
 # Minimum bars required for signal generation - from config.yaml
-MIN_BARS_REQUIRED = _ind_cfg.get('min_trend_bars', 50)
+MIN_BARS_REQUIRED = _ind_cfg.get("min_trend_bars", 50)
 
 # =============================================================================
 # SCORE WEIGHT DEFAULTS - LOADED FROM config.yaml scoring section
 # =============================================================================
 # Weights for combining component scores (must sum to 1.0)
 
-_wt = _scoring_cfg.get('weights_trending', {})
-_mult = _scoring_cfg.get('multipliers', {})
+_wt = _scoring_cfg.get("weights_trending", {})
+_mult = _scoring_cfg.get("multipliers", {})
 
 # =============================================================================
 # SCORE MULTIPLIERS - LOADED FROM config.yaml scoring.multipliers section
@@ -106,58 +105,65 @@ _mult = _scoring_cfg.get('multipliers', {})
 # These multipliers adjust scores based on confirmation, trend alignment, and market regime
 
 # OBV confirmation multipliers (score_volume method)
-OBV_CONFIRM_MULT = _mult.get('obv_confirm', 1.2)       # OBV confirms price direction
-OBV_DIVERGE_MULT = _mult.get('obv_diverge', 0.8)       # OBV diverges from price
+OBV_CONFIRM_MULT = _mult.get("obv_confirm", 1.2)  # OBV confirms price direction
+OBV_DIVERGE_MULT = _mult.get("obv_diverge", 0.8)  # OBV diverges from price
 
 # Major trend filter multipliers (generate_signal method)
-COUNTER_TREND_PENALTY = _mult.get('counter_trend_penalty', 0.5)    # Penalty for trading against trend
-TREND_ALIGNED_BOOST = _mult.get('trend_aligned_boost', 1.15)       # Boost for trading with trend
-TREND_MOMENTUM_BOOST = _mult.get('trend_momentum_boost', 1.2)      # Boost when trend+momentum agree
+COUNTER_TREND_PENALTY = _mult.get(
+    "counter_trend_penalty", 0.5
+)  # Penalty for trading against trend
+TREND_ALIGNED_BOOST = _mult.get(
+    "trend_aligned_boost", 1.15
+)  # Boost for trading with trend
+TREND_MOMENTUM_BOOST = _mult.get(
+    "trend_momentum_boost", 1.2
+)  # Boost when trend+momentum agree
 
 # Trendiness/choppiness multipliers (based on ADX + consistency)
-CHOPPY_MARKET_MULT = _mult.get('choppy_market', 0.6)       # trendiness < 30
-MODERATE_CHOP_MULT = _mult.get('moderate_chop', 0.8)       # trendiness < 40
-TRENDING_MARKET_MULT = _mult.get('trending_market', 1.1)   # trendiness > 60
+CHOPPY_MARKET_MULT = _mult.get("choppy_market", 0.6)  # trendiness < 30
+MODERATE_CHOP_MULT = _mult.get("moderate_chop", 0.8)  # trendiness < 40
+TRENDING_MARKET_MULT = _mult.get("trending_market", 1.1)  # trendiness > 60
 
 # Volatility-based ATR stop/target multipliers
-_vol_stops = _scoring_cfg.get('volatility_stops', {})
-HIGH_VOL_STOP_MULT = _vol_stops.get('high_vol_stop', 2.5)
-HIGH_VOL_TARGET_MULT = _vol_stops.get('high_vol_target', 3.5)
-NORMAL_VOL_STOP_MULT = _vol_stops.get('normal_vol_stop', 2.0)
-NORMAL_VOL_TARGET_MULT = _vol_stops.get('normal_vol_target', 3.0)
-LOW_VOL_STOP_MULT = _vol_stops.get('low_vol_stop', 1.5)
-LOW_VOL_TARGET_MULT = _vol_stops.get('low_vol_target', 2.5)
+_vol_stops = _scoring_cfg.get("volatility_stops", {})
+HIGH_VOL_STOP_MULT = _vol_stops.get("high_vol_stop", 2.5)
+HIGH_VOL_TARGET_MULT = _vol_stops.get("high_vol_target", 3.5)
+NORMAL_VOL_STOP_MULT = _vol_stops.get("normal_vol_stop", 2.0)
+NORMAL_VOL_TARGET_MULT = _vol_stops.get("normal_vol_target", 3.0)
+LOW_VOL_STOP_MULT = _vol_stops.get("low_vol_stop", 1.5)
+LOW_VOL_TARGET_MULT = _vol_stops.get("low_vol_target", 2.5)
 DEFAULT_WEIGHTS_TRENDING = {
-    'trend': _wt.get('trend', 0.35),
-    'momentum': _wt.get('momentum', 0.30),
-    'volatility': _wt.get('volatility', 0.15),
-    'volume': _wt.get('volume', 0.15),
-    'reversion': _wt.get('reversion', 0.05)
+    "trend": _wt.get("trend", 0.35),
+    "momentum": _wt.get("momentum", 0.30),
+    "volatility": _wt.get("volatility", 0.15),
+    "volume": _wt.get("volume", 0.15),
+    "reversion": _wt.get("reversion", 0.05),
 }
 
-_wr = _scoring_cfg.get('weights_ranging', {})
+_wr = _scoring_cfg.get("weights_ranging", {})
 DEFAULT_WEIGHTS_RANGING = {
-    'trend': _wr.get('trend', 0.25),
-    'momentum': _wr.get('momentum', 0.25),
-    'volatility': _wr.get('volatility', 0.15),
-    'volume': _wr.get('volume', 0.15),
-    'reversion': _wr.get('reversion', 0.20)
+    "trend": _wr.get("trend", 0.25),
+    "momentum": _wr.get("momentum", 0.25),
+    "volatility": _wr.get("volatility", 0.15),
+    "volume": _wr.get("volume", 0.15),
+    "reversion": _wr.get("reversion", 0.20),
 }
 
 # ADX threshold for trending vs ranging market - from config.yaml indicators section
-ADX_TREND_THRESHOLD = _ind_cfg.get('adx_trend_threshold', 30)
+ADX_TREND_THRESHOLD = _ind_cfg.get("adx_trend_threshold", 30)
 
 
 @dataclass
 class TradingSignal:
     """Unified trading signal with all relevant data"""
+
     symbol: str
     score: float  # -100 to +100
     confidence: float  # 0 to 1
     direction: str  # STRONG_LONG, LONG, NEUTRAL, SHORT, STRONG_SHORT
     entry_quality: str  # EXCELLENT, GOOD, FAIR, POOR
     recommendation: str
-    components: Dict[str, float]  # Individual component scores
+    components: dict[str, float]  # Individual component scores
     price: float
     stop_loss: float
     target: float
@@ -174,7 +180,7 @@ class TradingSignal:
     kama: float = 0.0  # Current KAMA value
     kama_slope: float = 0.0  # KAMA slope (% change over 5 bars)
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "symbol": self.symbol,
             "score": round(self.score, 1),
@@ -193,7 +199,7 @@ class TradingSignal:
             "efficiency_ratio": round(self.efficiency_ratio, 3),
             "er_regime": self.er_regime,
             "kama": round(self.kama, 4),
-            "kama_slope": round(self.kama_slope, 4)
+            "kama_slope": round(self.kama_slope, 4),
         }
 
 
@@ -218,8 +224,8 @@ class UnifiedSignalScorer:
         adx_period: int = DEFAULT_ADX_PERIOD,
         bb_period: int = DEFAULT_BB_PERIOD,
         bb_std: float = DEFAULT_BB_STD,
-        weights_trending: Optional[Dict[str, float]] = None,
-        weights_ranging: Optional[Dict[str, float]] = None
+        weights_trending: dict[str, float] | None = None,
+        weights_ranging: dict[str, float] | None = None,
     ) -> None:
         self.ema_fast = ema_fast
         self.ema_slow = ema_slow
@@ -235,7 +241,7 @@ class UnifiedSignalScorer:
         self.weights_ranging = weights_ranging or DEFAULT_WEIGHTS_RANGING.copy()
 
         # Indicator cache for repeated calculations (M2)
-        self._indicator_cache: Dict[int, pd.DataFrame] = {}
+        self._indicator_cache: dict[int, pd.DataFrame] = {}
 
     def clear_cache(self) -> None:
         """Clear the indicator cache (M2). Useful for testing or memory management."""
@@ -281,7 +287,7 @@ class UnifiedSignalScorer:
         df.columns = df.columns.str.lower()
 
         # Validate required columns exist
-        required_columns = ['open', 'high', 'low', 'close', 'volume']
+        required_columns = ["open", "high", "low", "close", "volume"]
         missing_columns = [col for col in required_columns if col not in df.columns]
         if missing_columns:
             raise ValueError(f"Missing required OHLCV columns: {missing_columns}")
@@ -297,11 +303,13 @@ class UnifiedSignalScorer:
         """
         last_idx = str(df.index[-1]) if len(df) > 0 else ""
         # Include first close price too for additional uniqueness
-        first_close = df['close'].iloc[0] if len(df) > 0 else 0
-        last_close = df['close'].iloc[-1] if len(df) > 0 else 0
+        first_close = df["close"].iloc[0] if len(df) > 0 else 0
+        last_close = df["close"].iloc[-1] if len(df) > 0 else 0
         return hash((symbol, len(df), last_idx, first_close, last_close))
 
-    def calculate_indicators(self, df: pd.DataFrame, use_cache: bool = True, symbol: str = "") -> pd.DataFrame:
+    def calculate_indicators(
+        self, df: pd.DataFrame, use_cache: bool = True, symbol: str = ""
+    ) -> pd.DataFrame:
         """
         Calculate all required technical indicators.
 
@@ -328,49 +336,51 @@ class UnifiedSignalScorer:
                 return self._indicator_cache[cache_key].copy()
 
         # EMAs
-        df['ema_fast'] = df['close'].ewm(span=self.ema_fast, adjust=False).mean()
-        df['ema_slow'] = df['close'].ewm(span=self.ema_slow, adjust=False).mean()
-        df['ema_trend'] = df['close'].ewm(span=self.ema_trend, adjust=False).mean()
+        df["ema_fast"] = df["close"].ewm(span=self.ema_fast, adjust=False).mean()
+        df["ema_slow"] = df["close"].ewm(span=self.ema_slow, adjust=False).mean()
+        df["ema_trend"] = df["close"].ewm(span=self.ema_trend, adjust=False).mean()
 
         # RSI
-        delta = df['close'].diff()
+        delta = df["close"].diff()
         gain = (delta.where(delta > 0, 0)).rolling(window=self.rsi_period).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(window=self.rsi_period).mean()
         rs = gain / loss.replace(0, np.nan)  # Avoid division by zero
-        df['rsi'] = 100 - (100 / (1 + rs))
-        df['rsi'] = df['rsi'].fillna(50)  # Default to neutral RSI when undefined
+        df["rsi"] = 100 - (100 / (1 + rs))
+        df["rsi"] = df["rsi"].fillna(50)  # Default to neutral RSI when undefined
 
         # MACD (using constants)
-        ema_fast_macd = df['close'].ewm(span=MACD_FAST, adjust=False).mean()
-        ema_slow_macd = df['close'].ewm(span=MACD_SLOW, adjust=False).mean()
-        df['macd'] = ema_fast_macd - ema_slow_macd
-        df['macd_signal'] = df['macd'].ewm(span=MACD_SIGNAL, adjust=False).mean()
-        df['macd_hist'] = df['macd'] - df['macd_signal']
+        ema_fast_macd = df["close"].ewm(span=MACD_FAST, adjust=False).mean()
+        ema_slow_macd = df["close"].ewm(span=MACD_SLOW, adjust=False).mean()
+        df["macd"] = ema_fast_macd - ema_slow_macd
+        df["macd_signal"] = df["macd"].ewm(span=MACD_SIGNAL, adjust=False).mean()
+        df["macd_hist"] = df["macd"] - df["macd_signal"]
 
         # ATR
-        high_low = df['high'] - df['low']
-        high_close = np.abs(df['high'] - df['close'].shift())
-        low_close = np.abs(df['low'] - df['close'].shift())
+        high_low = df["high"] - df["low"]
+        high_close = np.abs(df["high"] - df["close"].shift())
+        low_close = np.abs(df["low"] - df["close"].shift())
         tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        df['atr'] = tr.rolling(window=self.atr_period).mean()
-        df['atr_pct'] = df['atr'] / df['close'] * 100
+        df["atr"] = tr.rolling(window=self.atr_period).mean()
+        df["atr_pct"] = df["atr"] / df["close"] * 100
 
         # Bollinger Bands
-        df['bb_middle'] = df['close'].rolling(window=self.bb_period).mean()
-        bb_std = df['close'].rolling(window=self.bb_period).std()
-        df['bb_upper'] = df['bb_middle'] + (self.bb_std * bb_std)
-        df['bb_lower'] = df['bb_middle'] - (self.bb_std * bb_std)
-        df['bb_width'] = (df['bb_upper'] - df['bb_lower']) / df['bb_middle'].replace(0, np.nan)
-        df['bb_width'] = df['bb_width'].fillna(0)
+        df["bb_middle"] = df["close"].rolling(window=self.bb_period).mean()
+        bb_std = df["close"].rolling(window=self.bb_period).std()
+        df["bb_upper"] = df["bb_middle"] + (self.bb_std * bb_std)
+        df["bb_lower"] = df["bb_middle"] - (self.bb_std * bb_std)
+        df["bb_width"] = (df["bb_upper"] - df["bb_lower"]) / df["bb_middle"].replace(
+            0, np.nan
+        )
+        df["bb_width"] = df["bb_width"].fillna(0)
 
         # Bollinger position (-1 to +1, where -1 = at lower band, +1 = at upper band)
-        bb_range = (df['bb_upper'] - df['bb_lower']).replace(0, np.nan)
-        df['bb_position'] = (df['close'] - df['bb_lower']) / bb_range * 2 - 1
-        df['bb_position'] = df['bb_position'].fillna(0)
+        bb_range = (df["bb_upper"] - df["bb_lower"]).replace(0, np.nan)
+        df["bb_position"] = (df["close"] - df["bb_lower"]) / bb_range * 2 - 1
+        df["bb_position"] = df["bb_position"].fillna(0)
 
         # ADX (simplified)
-        plus_dm = df['high'].diff()
-        minus_dm = -df['low'].diff()
+        plus_dm = df["high"].diff()
+        minus_dm = -df["low"].diff()
         plus_dm = plus_dm.where((plus_dm > minus_dm) & (plus_dm > 0), 0)
         minus_dm = minus_dm.where((minus_dm > plus_dm) & (minus_dm > 0), 0)
 
@@ -378,53 +388,55 @@ class UnifiedSignalScorer:
         plus_di = 100 * (plus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
         minus_di = 100 * (minus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
         dx = 100 * np.abs(plus_di - minus_di) / (plus_di + minus_di).replace(0, np.nan)
-        df['adx'] = dx.rolling(window=self.adx_period).mean()
-        df['plus_di'] = plus_di
-        df['minus_di'] = minus_di
+        df["adx"] = dx.rolling(window=self.adx_period).mean()
+        df["plus_di"] = plus_di
+        df["minus_di"] = minus_di
 
         # Rate of Change (protect against division by zero for shifted values)
-        shifted_short = df['close'].shift(ROC_SHORT).replace(0, np.nan)
-        shifted_medium = df['close'].shift(ROC_MEDIUM).replace(0, np.nan)
-        shifted_long = df['close'].shift(ROC_LONG).replace(0, np.nan)
-        df['roc_5'] = ((df['close'] / shifted_short) - 1) * 100
-        df['roc_10'] = ((df['close'] / shifted_medium) - 1) * 100
-        df['roc_20'] = ((df['close'] / shifted_long) - 1) * 100
+        shifted_short = df["close"].shift(ROC_SHORT).replace(0, np.nan)
+        shifted_medium = df["close"].shift(ROC_MEDIUM).replace(0, np.nan)
+        shifted_long = df["close"].shift(ROC_LONG).replace(0, np.nan)
+        df["roc_5"] = ((df["close"] / shifted_short) - 1) * 100
+        df["roc_10"] = ((df["close"] / shifted_medium) - 1) * 100
+        df["roc_20"] = ((df["close"] / shifted_long) - 1) * 100
 
         # Volume indicators (using constants)
-        df['volume_sma'] = df['volume'].rolling(window=VOLUME_SMA_PERIOD).mean()
-        df['volume_ratio'] = df['volume'] / df['volume_sma'].replace(0, np.nan)
+        df["volume_sma"] = df["volume"].rolling(window=VOLUME_SMA_PERIOD).mean()
+        df["volume_ratio"] = df["volume"] / df["volume_sma"].replace(0, np.nan)
 
         # OBV (fill NaN on first row from diff with 0)
-        df['obv'] = (np.sign(df['close'].diff()).fillna(0) * df['volume']).cumsum()
-        df['obv_ema'] = df['obv'].ewm(span=OBV_EMA_PERIOD, adjust=False).mean()
+        df["obv"] = (np.sign(df["close"].diff()).fillna(0) * df["volume"]).cumsum()
+        df["obv_ema"] = df["obv"].ewm(span=OBV_EMA_PERIOD, adjust=False).mean()
 
         # Efficiency Ratio (Kaufman) - using constant
         # ER = |Price Change| / Sum(|Daily Changes|)
         # High ER (>0.3) = strong trend, use momentum strategies
         # Low ER (<0.2) = choppy market, use mean reversion or skip
-        price_change = np.abs(df['close'] - df['close'].shift(ER_PERIOD))
-        volatility_sum = df['close'].diff().abs().rolling(window=ER_PERIOD).sum()
-        df['efficiency_ratio'] = price_change / volatility_sum.replace(0, np.nan)
-        df['efficiency_ratio'] = df['efficiency_ratio'].fillna(0)
+        price_change = np.abs(df["close"] - df["close"].shift(ER_PERIOD))
+        volatility_sum = df["close"].diff().abs().rolling(window=ER_PERIOD).sum()
+        df["efficiency_ratio"] = price_change / volatility_sum.replace(0, np.nan)
+        df["efficiency_ratio"] = df["efficiency_ratio"].fillna(0)
 
         # ER trend classification
         # 0.0-0.2 = CHOPPY, 0.2-0.3 = MIXED, 0.3-0.5 = TRENDING, >0.5 = STRONG_TREND
-        df['er_regime'] = pd.cut(
-            df['efficiency_ratio'],
+        df["er_regime"] = pd.cut(
+            df["efficiency_ratio"],
             bins=[-np.inf, 0.2, 0.3, 0.5, np.inf],
-            labels=['CHOPPY', 'MIXED', 'TRENDING', 'STRONG_TREND']
+            labels=["CHOPPY", "MIXED", "TRENDING", "STRONG_TREND"],
         )
 
         # KAMA (Kaufman Adaptive Moving Average)
         # Adapts smoothing based on Efficiency Ratio:
         # - High ER (trending): acts like fast EMA (2-period)
         # - Low ER (choppy): acts like slow SMA (30-period)
-        df['kama'] = self._calculate_kama(df['close'], df['efficiency_ratio'])
+        df["kama"] = self._calculate_kama(df["close"], df["efficiency_ratio"])
 
         # KAMA slope (% change over N bars) - indicates trend direction/strength
-        kama_prev = df['kama'].shift(KAMA_SLOPE_BARS)
-        df['kama_slope'] = ((df['kama'] - kama_prev) / kama_prev.replace(0, np.nan)) * 100
-        df['kama_slope'] = df['kama_slope'].fillna(0)
+        kama_prev = df["kama"].shift(KAMA_SLOPE_BARS)
+        df["kama_slope"] = (
+            (df["kama"] - kama_prev) / kama_prev.replace(0, np.nan)
+        ) * 100
+        df["kama_slope"] = df["kama_slope"].fillna(0)
 
         # Store in cache (M2)
         if use_cache:
@@ -440,7 +452,7 @@ class UnifiedSignalScorer:
         close: pd.Series,
         efficiency_ratio: pd.Series,
         fast_period: int = KAMA_FAST_PERIOD,
-        slow_period: int = KAMA_SLOW_PERIOD
+        slow_period: int = KAMA_SLOW_PERIOD,
     ) -> pd.Series:
         """
         Calculate Kaufman Adaptive Moving Average (KAMA).
@@ -478,13 +490,15 @@ class UnifiedSignalScorer:
         # KAMA[i] = KAMA[i-1] + SC[i] * (Close[i] - KAMA[i-1])
         for i in range(1, len(close_values)):
             if not np.isnan(sc_values[i]):
-                kama_values[i] = kama_values[i-1] + sc_values[i] * (close_values[i] - kama_values[i-1])
+                kama_values[i] = kama_values[i - 1] + sc_values[i] * (
+                    close_values[i] - kama_values[i - 1]
+                )
             else:
-                kama_values[i] = kama_values[i-1]
+                kama_values[i] = kama_values[i - 1]
 
         return pd.Series(kama_values, index=close.index)
 
-    def score_trend(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
+    def score_trend(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
         Score trend strength (-100 to +100).
 
@@ -506,31 +520,35 @@ class UnifiedSignalScorer:
         score = 0
 
         # EMA alignment (30% of trend score) - reduced from 40% to make room for KAMA
-        if row['close'] > row['ema_fast'] > row['ema_slow'] > row['ema_trend']:
+        if row["close"] > row["ema_fast"] > row["ema_slow"] > row["ema_trend"]:
             ema_score = 30
-            details['ema_alignment'] = 'bullish_aligned'
-        elif row['close'] < row['ema_fast'] < row['ema_slow'] < row['ema_trend']:
+            details["ema_alignment"] = "bullish_aligned"
+        elif row["close"] < row["ema_fast"] < row["ema_slow"] < row["ema_trend"]:
             ema_score = -30
-            details['ema_alignment'] = 'bearish_aligned'
-        elif row['close'] > row['ema_trend']:
+            details["ema_alignment"] = "bearish_aligned"
+        elif row["close"] > row["ema_trend"]:
             ema_score = 12
-            details['ema_alignment'] = 'above_trend'
-        elif row['close'] < row['ema_trend']:
+            details["ema_alignment"] = "above_trend"
+        elif row["close"] < row["ema_trend"]:
             ema_score = -12
-            details['ema_alignment'] = 'below_trend'
+            details["ema_alignment"] = "below_trend"
         else:
             ema_score = 0
-            details['ema_alignment'] = 'mixed'
+            details["ema_alignment"] = "mixed"
 
         score += ema_score
 
         # KAMA position and slope (25% of trend score) - NEW adaptive trend
         # KAMA is smarter than EMA: fast in trends, slow in chop
-        kama = row['kama'] if not np.isnan(row.get('kama', np.nan)) else row['ema_trend']
-        kama_slope = row['kama_slope'] if not np.isnan(row.get('kama_slope', np.nan)) else 0
+        kama = (
+            row["kama"] if not np.isnan(row.get("kama", np.nan)) else row["ema_trend"]
+        )
+        kama_slope = (
+            row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0
+        )
 
         # Price position relative to KAMA
-        kama_position = (row['close'] - kama) / kama * 100 if kama > 0 else 0
+        kama_position = (row["close"] - kama) / kama * 100 if kama > 0 else 0
 
         # KAMA contribution: position (15 pts max) + slope (10 pts max)
         # Position: above/below KAMA
@@ -542,13 +560,15 @@ class UnifiedSignalScorer:
         kama_score = kama_pos_score + kama_slope_score
         score += kama_score
 
-        details['kama'] = round(kama, 4)
-        details['kama_slope'] = round(kama_slope, 4)
-        details['kama_position_pct'] = round(kama_position, 2)
+        details["kama"] = round(kama, 4)
+        details["kama_slope"] = round(kama_slope, 4)
+        details["kama_position_pct"] = round(kama_position, 2)
 
         # ADX strength (25% of trend score) - reduced from 30%
-        adx = row['adx'] if not np.isnan(row['adx']) else 20
-        di_diff = row['plus_di'] - row['minus_di'] if not np.isnan(row['plus_di']) else 0
+        adx = row["adx"] if not np.isnan(row["adx"]) else 20
+        di_diff = (
+            row["plus_di"] - row["minus_di"] if not np.isnan(row["plus_di"]) else 0
+        )
 
         if adx > 25:  # Strong trend
             adx_score = 25 * np.sign(di_diff) * min(adx / 50, 1)
@@ -556,23 +576,23 @@ class UnifiedSignalScorer:
             adx_score = 8 * np.sign(di_diff) if adx > 15 else 0
 
         score += adx_score
-        details['adx'] = round(adx, 1)
-        details['di_diff'] = round(di_diff, 1)
+        details["adx"] = round(adx, 1)
+        details["di_diff"] = round(di_diff, 1)
 
         # Price distance from EMA (20% of trend score) - reduced from 30%
         # Guard against division by zero
-        ema_trend_val = row['ema_trend']
+        ema_trend_val = row["ema_trend"]
         if ema_trend_val == 0 or np.isnan(ema_trend_val):
             ema_dist = 0
         else:
-            ema_dist = (row['close'] - ema_trend_val) / ema_trend_val * 100
+            ema_dist = (row["close"] - ema_trend_val) / ema_trend_val * 100
         dist_score = np.clip(ema_dist * 8, -20, 20)
         score += dist_score
-        details['ema_distance_pct'] = round(ema_dist, 2)
+        details["ema_distance_pct"] = round(ema_dist, 2)
 
         return np.clip(score, -100, 100), details
 
-    def score_momentum(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
+    def score_momentum(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
         Score momentum (-100 to +100).
 
@@ -592,7 +612,7 @@ class UnifiedSignalScorer:
         # Continuous formula: maps 0-100 RSI to -35 to +35 score
         # RSI 50 = 0, RSI 70 = 35, RSI 30 = -35
         # Beyond 70/30, score fades toward 0 (overbought/oversold losing momentum)
-        rsi = row['rsi'] if not np.isnan(row['rsi']) else 50
+        rsi = row["rsi"] if not np.isnan(row["rsi"]) else 50
         if rsi > 70:
             # Overbought: score peaks at 70 (35) and fades toward 0 at RSI 100
             # Still positive (bullish momentum) but declining as extreme overbought
@@ -608,29 +628,29 @@ class UnifiedSignalScorer:
             rsi_score = (rsi - 50) * 35 / 20
 
         score += rsi_score
-        details['rsi'] = round(rsi, 1)
+        details["rsi"] = round(rsi, 1)
 
         # MACD histogram contribution (35%)
-        macd_hist = row['macd_hist'] if not np.isnan(row['macd_hist']) else 0
+        macd_hist = row["macd_hist"] if not np.isnan(row["macd_hist"]) else 0
         # Normalize MACD histogram by ATR
-        atr = row['atr'] if row['atr'] > 0 else 1
+        atr = row["atr"] if row["atr"] > 0 else 1
         macd_normalized = macd_hist / atr
         macd_score = np.clip(macd_normalized * 100, -35, 35)
         score += macd_score
-        details['macd_hist'] = round(macd_hist, 3)
+        details["macd_hist"] = round(macd_hist, 3)
 
         # Rate of change contribution (30%)
-        roc_5 = row['roc_5'] if not np.isnan(row['roc_5']) else 0
-        roc_10 = row['roc_10'] if not np.isnan(row['roc_10']) else 0
+        roc_5 = row["roc_5"] if not np.isnan(row["roc_5"]) else 0
+        roc_10 = row["roc_10"] if not np.isnan(row["roc_10"]) else 0
         avg_roc = (roc_5 + roc_10) / 2
         roc_score = np.clip(avg_roc * 10, -30, 30)
         score += roc_score
-        details['roc_5'] = round(roc_5, 2)
-        details['roc_10'] = round(roc_10, 2)
+        details["roc_5"] = round(roc_5, 2)
+        details["roc_10"] = round(roc_10, 2)
 
         return np.clip(score, -100, 100), details
 
-    def score_volatility(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
+    def score_volatility(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
         Score volatility context (-100 to +100).
 
@@ -647,25 +667,25 @@ class UnifiedSignalScorer:
         details = {}
 
         # ATR percentile (compare current ATR to recent history)
-        atr_history = df['atr'].dropna()
+        atr_history = df["atr"].dropna()
         if len(atr_history) >= 20:
-            atr_percentile = (atr_history < row['atr']).mean() * 100
+            atr_percentile = (atr_history < row["atr"]).mean() * 100
         else:
             atr_percentile = 50
 
-        details['atr_percentile'] = round(atr_percentile, 1)
+        details["atr_percentile"] = round(atr_percentile, 1)
 
         # Bollinger width percentile
-        bb_history = df['bb_width'].dropna()
+        bb_history = df["bb_width"].dropna()
         if len(bb_history) >= 20:
-            bb_percentile = (bb_history < row['bb_width']).mean() * 100
+            bb_percentile = (bb_history < row["bb_width"]).mean() * 100
         else:
             bb_percentile = 50
 
-        details['bb_width_percentile'] = round(bb_percentile, 1)
+        details["bb_width_percentile"] = round(bb_percentile, 1)
 
         # Score based on Bollinger position
-        bb_pos = row['bb_position'] if not np.isnan(row['bb_position']) else 0
+        bb_pos = row["bb_position"] if not np.isnan(row["bb_position"]) else 0
 
         # When at extremes of BB, score moves in that direction
         if bb_pos > 0.5:  # Upper half of bands
@@ -678,18 +698,18 @@ class UnifiedSignalScorer:
         # Modify based on volatility regime
         if atr_percentile > 75:  # High volatility
             score *= 1.2  # Amplify signals
-            details['volatility_regime'] = 'HIGH'
+            details["volatility_regime"] = "HIGH"
         elif atr_percentile < 25:  # Low volatility
             score *= 0.8  # Dampen signals
-            details['volatility_regime'] = 'LOW'
+            details["volatility_regime"] = "LOW"
         else:
-            details['volatility_regime'] = 'NORMAL'
+            details["volatility_regime"] = "NORMAL"
 
-        details['bb_position'] = round(bb_pos, 2)
+        details["bb_position"] = round(bb_pos, 2)
 
         return np.clip(score, -100, 100), details
 
-    def score_volume(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
+    def score_volume(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
         Score volume confirmation (-100 to +100).
 
@@ -705,18 +725,22 @@ class UnifiedSignalScorer:
         details = {}
 
         # Volume ratio
-        vol_ratio = row['volume_ratio'] if not np.isnan(row['volume_ratio']) else 1
-        details['volume_ratio'] = round(vol_ratio, 2)
+        vol_ratio = row["volume_ratio"] if not np.isnan(row["volume_ratio"]) else 1
+        details["volume_ratio"] = round(vol_ratio, 2)
 
         # Price direction (using last 5 bars, with length check)
         if len(df) >= 6:
-            price_change = (df['close'].iloc[-1] - df['close'].iloc[-6]) / df['close'].iloc[-6] * 100
+            price_change = (
+                (df["close"].iloc[-1] - df["close"].iloc[-6])
+                / df["close"].iloc[-6]
+                * 100
+            )
         else:
             # Fallback for short dataframes
             price_change = 0
 
         # OBV trend
-        obv_trend = row['obv'] - row['obv_ema'] if not np.isnan(row['obv_ema']) else 0
+        obv_trend = row["obv"] - row["obv_ema"] if not np.isnan(row["obv_ema"]) else 0
 
         # Score based on volume confirming price
         if price_change > 0:  # Price up
@@ -735,14 +759,14 @@ class UnifiedSignalScorer:
         # OBV confirmation (multipliers from config)
         if np.sign(obv_trend) == np.sign(price_change):
             score *= OBV_CONFIRM_MULT
-            details['obv_confirms'] = True
+            details["obv_confirms"] = True
         else:
             score *= OBV_DIVERGE_MULT
-            details['obv_confirms'] = False
+            details["obv_confirms"] = False
 
         return np.clip(score, -100, 100), details
 
-    def score_mean_reversion(self, df: pd.DataFrame) -> Tuple[float, Dict[str, object]]:
+    def score_mean_reversion(self, df: pd.DataFrame) -> tuple[float, dict[str, object]]:
         """
         Score mean reversion potential (-100 to +100).
 
@@ -758,44 +782,42 @@ class UnifiedSignalScorer:
         details = {}
 
         # Distance from 20-period SMA (guard against division by zero)
-        bb_middle = row['bb_middle']
+        bb_middle = row["bb_middle"]
         if bb_middle == 0 or np.isnan(bb_middle):
             sma_dist = 0
         else:
-            sma_dist = (row['close'] - bb_middle) / bb_middle * 100
-        details['sma_distance_pct'] = round(sma_dist, 2)
+            sma_dist = (row["close"] - bb_middle) / bb_middle * 100
+        details["sma_distance_pct"] = round(sma_dist, 2)
 
         # Bollinger position
-        bb_pos = row['bb_position'] if not np.isnan(row['bb_position']) else 0
+        bb_pos = row["bb_position"] if not np.isnan(row["bb_position"]) else 0
 
         # RSI for extremes
-        rsi = row['rsi'] if not np.isnan(row['rsi']) else 50
+        rsi = row["rsi"] if not np.isnan(row["rsi"]) else 50
 
         # Mean reversion score (opposite to extended direction)
         if bb_pos > 0.9:  # Near upper band
             score = -50 - (bb_pos - 0.9) * 500  # -50 to -100
-            details['condition'] = 'OVERBOUGHT'
+            details["condition"] = "OVERBOUGHT"
         elif bb_pos < -0.9:  # Near lower band
             score = 50 + (-0.9 - bb_pos) * 500  # 50 to 100
-            details['condition'] = 'OVERSOLD'
+            details["condition"] = "OVERSOLD"
         else:
             # Mild reversion tendency
             score = -bb_pos * 30
-            details['condition'] = 'NORMAL'
+            details["condition"] = "NORMAL"
 
         # Amplify if RSI confirms
         if (rsi > 70 and bb_pos > 0.5) or (rsi < 30 and bb_pos < -0.5):
             score *= 1.3
-            details['rsi_confirms'] = True
+            details["rsi_confirms"] = True
         else:
-            details['rsi_confirms'] = False
+            details["rsi_confirms"] = False
 
         return np.clip(score, -100, 100), details
 
     def generate_signal(
-        self,
-        df: pd.DataFrame,
-        symbol: str = "UNKNOWN"
+        self, df: pd.DataFrame, symbol: str = "UNKNOWN"
     ) -> TradingSignal:
         """
         Generate a unified trading signal.
@@ -815,7 +837,11 @@ class UnifiedSignalScorer:
             # Return neutral signal for insufficient data (M6: consistent return, not exception)
             # Safely get price - check column exists and df not empty
             try:
-                price = df['close'].iloc[-1] if not df.empty and 'close' in df.columns else 0
+                price = (
+                    df["close"].iloc[-1]
+                    if not df.empty and "close" in df.columns
+                    else 0
+                )
             except (KeyError, IndexError):
                 price = 0
             return TradingSignal(
@@ -830,7 +856,7 @@ class UnifiedSignalScorer:
                 stop_loss=0,
                 target=0,
                 risk_reward=0,
-                timestamp=datetime.now()
+                timestamp=datetime.now(),
             )
 
         # Calculate all indicators (pass symbol for unique cache key)
@@ -838,22 +864,28 @@ class UnifiedSignalScorer:
         row = df.iloc[-1]
 
         # Determine major trend direction (using 50-period EMA slope)
-        ema_trend = row['ema_trend']
-        ema_trend_prev = df['ema_trend'].iloc[-10] if len(df) >= 10 else ema_trend
+        ema_trend = row["ema_trend"]
+        ema_trend_prev = df["ema_trend"].iloc[-10] if len(df) >= 10 else ema_trend
         major_trend_up = ema_trend > ema_trend_prev
         # Guard against division by zero in EMA trend slope calculation
         if ema_trend != 0:
-            major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100  # % change
+            major_trend_strength = (
+                abs(ema_trend - ema_trend_prev) / ema_trend * 100
+            )  # % change
         else:
             major_trend_strength = 0
 
         # Calculate "trendiness" score (0-100) - higher = more trending, lower = more choppy
         # Uses ADX and directional consistency
-        adx = row['adx'] if not np.isnan(row['adx']) else 20
-        recent_closes = df['close'].iloc[-20:].values
+        adx = row["adx"] if not np.isnan(row["adx"]) else 20
+        recent_closes = df["close"].iloc[-20:].values
         up_moves = np.sum(np.diff(recent_closes) > 0)
-        consistency = max(up_moves, 19 - up_moves) / 19 * 100  # How consistent is direction?
-        trendiness = (adx / 50 * 50) + (consistency / 100 * 50)  # ADX + consistency combined
+        consistency = (
+            max(up_moves, 19 - up_moves) / 19 * 100
+        )  # How consistent is direction?
+        trendiness = (adx / 50 * 50) + (
+            consistency / 100 * 50
+        )  # ADX + consistency combined
         trendiness = min(max(trendiness, 0), 100)
 
         # Score each component
@@ -865,18 +897,18 @@ class UnifiedSignalScorer:
 
         # Weighted composite score (M3: use configurable weights)
         # Note: Mean reversion is weighted less in trending markets
-        adx = row['adx'] if not np.isnan(row['adx']) else 20
+        adx = row["adx"] if not np.isnan(row["adx"]) else 20
         if adx > ADX_TREND_THRESHOLD:  # Strong trend - use trending weights
             weights = self.weights_trending
         else:  # Weak trend - use ranging weights
             weights = self.weights_ranging
 
         composite_score = (
-            trend_score * weights['trend'] +
-            momentum_score * weights['momentum'] +
-            volatility_score * weights['volatility'] +
-            volume_score * weights['volume'] +
-            reversion_score * weights['reversion']
+            trend_score * weights["trend"]
+            + momentum_score * weights["momentum"]
+            + volatility_score * weights["volatility"]
+            + volume_score * weights["volume"]
+            + reversion_score * weights["reversion"]
         )
 
         # Apply major trend filter - penalize trades against the trend
@@ -892,14 +924,21 @@ class UnifiedSignalScorer:
 
         # Also boost score when aligned with major trend
         if major_trend_strength > 0.2:
-            if major_trend_up and composite_score > 0 or not major_trend_up and composite_score < 0:
+            if (
+                major_trend_up
+                and composite_score > 0
+                or not major_trend_up
+                and composite_score < 0
+            ):
                 composite_score *= TREND_ALIGNED_BOOST
 
         # Reduce signal strength in choppy markets (trendiness < 40)
         # This is a key filter to avoid overtrading in ranging conditions
         # Multipliers loaded from config.yaml scoring.multipliers section
         if trendiness < 30:
-            composite_score *= CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
+            composite_score *= (
+                CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
+            )
         elif trendiness < 40:
             composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
         elif trendiness > 60:
@@ -922,7 +961,9 @@ class UnifiedSignalScorer:
 
         # Calculate confidence based on component agreement
         component_scores = [trend_score, momentum_score, volatility_score, volume_score]
-        same_sign = sum(1 for s in component_scores if np.sign(s) == np.sign(composite_score))
+        same_sign = sum(
+            1 for s in component_scores if np.sign(s) == np.sign(composite_score)
+        )
         confidence = same_sign / len(component_scores)
 
         # Boost confidence if score is extreme
@@ -940,12 +981,12 @@ class UnifiedSignalScorer:
             entry_quality = "POOR"
 
         # Calculate stop loss and target with volatility-adjusted ATR
-        atr = row['atr'] if not np.isnan(row['atr']) else row['close'] * 0.02
-        price = row['close']
+        atr = row["atr"] if not np.isnan(row["atr"]) else row["close"] * 0.02
+        price = row["close"]
 
         # Adjust ATR multiplier based on volatility regime
         # Multipliers loaded from config.yaml scoring.volatility_stops section
-        atr_percentile = volatility_details.get('atr_percentile', 50)
+        atr_percentile = volatility_details.get("atr_percentile", 50)
         if atr_percentile > 75:  # High volatility - wider stops
             stop_multiplier = HIGH_VOL_STOP_MULT
             target_multiplier = HIGH_VOL_TARGET_MULT
@@ -957,13 +998,19 @@ class UnifiedSignalScorer:
             target_multiplier = LOW_VOL_TARGET_MULT
 
         # Boost confidence if trend and momentum agree
-        if np.sign(trend_score) == np.sign(momentum_score) and abs(trend_score) > 20 and abs(momentum_score) > 20:
+        if (
+            np.sign(trend_score) == np.sign(momentum_score)
+            and abs(trend_score) > 20
+            and abs(momentum_score) > 20
+        ):
             confidence = min(confidence * 1.15, 1.0)
             # Also give more room to run in aligned trends
             target_multiplier *= TREND_MOMENTUM_BOOST
 
         # DEBUG: Log multipliers for diagnosis (2026-01-21)
-        logger.debug(f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}")
+        logger.debug(
+            f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}"
+        )
 
         # Minimum stop distance: ATR-relative to preserve R:R ratio
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
@@ -988,26 +1035,40 @@ class UnifiedSignalScorer:
         # DEBUG: Log final stop/target calculation (2026-01-21)
         stop_dist_atr = abs(price - stop_loss) / atr if atr > 0 else 0
         target_dist_atr = abs(target - price) / atr if atr > 0 else 0
-        logger.debug(f"{symbol} FINAL: price=${price:.2f}, stop=${stop_loss:.2f} ({stop_dist_atr:.2f}x), target=${target:.2f} ({target_dist_atr:.2f}x), RR={risk_reward:.3f}")
+        logger.debug(
+            f"{symbol} FINAL: price=${price:.2f}, stop=${stop_loss:.2f} ({stop_dist_atr:.2f}x), target=${target:.2f} ({target_dist_atr:.2f}x), RR={risk_reward:.3f}"
+        )
 
         recommendation = self._generate_recommendation(
-            direction, entry_quality, confidence, composite_score,
-            trend_details, momentum_details
+            direction,
+            entry_quality,
+            confidence,
+            composite_score,
+            trend_details,
+            momentum_details,
         )
 
         # Calculate volatility regime and position size multiplier
         atr_pct = (atr / price) * 100 if price > 0 else 0  # ATR as % of price
-        volatility_regime, position_size_mult = self._calculate_volatility_regime(atr_percentile, atr_pct)
+        volatility_regime, position_size_mult = self._calculate_volatility_regime(
+            atr_percentile, atr_pct
+        )
 
         # Get Efficiency Ratio (Kaufman) for trend quality
-        er_value = row['efficiency_ratio'] if not np.isnan(row.get('efficiency_ratio', np.nan)) else 0.0
-        er_regime_val = row.get('er_regime', 'MIXED')
+        er_value = (
+            row["efficiency_ratio"]
+            if not np.isnan(row.get("efficiency_ratio", np.nan))
+            else 0.0
+        )
+        er_regime_val = row.get("er_regime", "MIXED")
         if pd.isna(er_regime_val):
-            er_regime_val = 'MIXED'
+            er_regime_val = "MIXED"
 
         # Get KAMA values for adaptive trend following
-        kama_value = row['kama'] if not np.isnan(row.get('kama', np.nan)) else price
-        kama_slope_value = row['kama_slope'] if not np.isnan(row.get('kama_slope', np.nan)) else 0.0
+        kama_value = row["kama"] if not np.isnan(row.get("kama", np.nan)) else price
+        kama_slope_value = (
+            row["kama_slope"] if not np.isnan(row.get("kama_slope", np.nan)) else 0.0
+        )
 
         return TradingSignal(
             symbol=symbol,
@@ -1017,13 +1078,14 @@ class UnifiedSignalScorer:
             entry_quality=entry_quality,
             recommendation=recommendation,
             components={
-                'trend': trend_score,
-                'momentum': momentum_score,
-                'volatility': volatility_score,
-                'volume': volume_score,
-                'reversion': reversion_score,
-                'efficiency_ratio': er_value * 100,  # Scale to 0-100 for consistency
-                'kama_contribution': trend_details.get('kama_position_pct', 0) * 5  # KAMA's contribution to score
+                "trend": trend_score,
+                "momentum": momentum_score,
+                "volatility": volatility_score,
+                "volume": volume_score,
+                "reversion": reversion_score,
+                "efficiency_ratio": er_value * 100,  # Scale to 0-100 for consistency
+                "kama_contribution": trend_details.get("kama_position_pct", 0)
+                * 5,  # KAMA's contribution to score
             },
             price=price,
             stop_loss=stop_loss,
@@ -1036,7 +1098,7 @@ class UnifiedSignalScorer:
             efficiency_ratio=er_value,
             er_regime=str(er_regime_val),
             kama=kama_value,
-            kama_slope=kama_slope_value
+            kama_slope=kama_slope_value,
         )
 
     def _generate_recommendation(
@@ -1045,8 +1107,8 @@ class UnifiedSignalScorer:
         entry_quality: str,
         confidence: float,
         score: float,
-        trend_details: Dict,
-        momentum_details: Dict
+        trend_details: dict,
+        momentum_details: dict,
     ) -> str:
         """Generate human-readable recommendation."""
         if direction == "NEUTRAL":
@@ -1063,18 +1125,16 @@ class UnifiedSignalScorer:
         else:
             action = f"Avoid - poor {dir_word} setup"
 
-        rsi = momentum_details.get('rsi', 50)
-        ema = trend_details.get('ema_alignment', 'mixed')
+        rsi = momentum_details.get("rsi", 50)
+        ema = trend_details.get("ema_alignment", "mixed")
 
         details = f"RSI: {rsi:.0f}, EMA: {ema}"
 
         return f"{action}. {details}. Score: {score:+.0f}"
 
     def _calculate_volatility_regime(
-        self,
-        atr_percentile: float,
-        atr_pct: float
-    ) -> Tuple[str, float]:
+        self, atr_percentile: float, atr_pct: float
+    ) -> tuple[str, float]:
         """
         Calculate volatility regime and position size multiplier.
 
@@ -1108,10 +1168,8 @@ class UnifiedSignalScorer:
 
 
 def scan_with_unified_scorer(
-    symbols: List[str],
-    min_score: float = 20,
-    interval: str = '5m'
-) -> List[TradingSignal]:
+    symbols: list[str], min_score: float = 20, interval: str = "5m"
+) -> list[TradingSignal]:
     """
     Scan multiple symbols using the unified scorer.
 
@@ -1137,14 +1195,14 @@ def scan_with_unified_scorer(
     # 4h: 30 days = ~180 bars (24/7 crypto)
     # 1d: 120 days = ~120 bars
     days_map = {
-        '1m': 2,
-        '2m': 3,
-        '5m': 5,
-        '15m': 10,
-        '30m': 15,
-        '1h': 20,
-        '4h': 45,  # 45 days * 6 bars/day = 270 bars for crypto
-        '1d': 150
+        "1m": 2,
+        "2m": 3,
+        "5m": 5,
+        "15m": 10,
+        "30m": 15,
+        "1h": 20,
+        "4h": 45,  # 45 days * 6 bars/day = 270 bars for crypto
+        "1d": 150,
     }
     days = days_map.get(interval, 5)
 
@@ -1164,7 +1222,7 @@ def scan_with_unified_scorer(
     return signals
 
 
-def print_scan_results(signals: List[TradingSignal]) -> None:
+def print_scan_results(signals: list[TradingSignal]) -> None:
     """Print formatted scan results."""
     print("\n" + "=" * 80)
     print(f"UNIFIED SIGNAL SCAN - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
@@ -1174,29 +1232,37 @@ def print_scan_results(signals: List[TradingSignal]) -> None:
         print("\nNo signals meet the minimum threshold.")
         return
 
-    print(f"\n{'Symbol':<8} {'Score':>7} {'Direction':<12} {'Quality':<10} {'Price':>10} {'R:R':>6}")
+    print(
+        f"\n{'Symbol':<8} {'Score':>7} {'Direction':<12} {'Quality':<10} {'Price':>10} {'R:R':>6}"
+    )
     print("-" * 80)
 
     for s in signals:
-        print(f"{s.symbol:<8} {s.score:>6.1f}  {s.direction:<12} {s.entry_quality:<10} "
-              f"${s.price:>9.2f} {s.risk_reward:>5.1f}x")
+        print(
+            f"{s.symbol:<8} {s.score:>6.1f}  {s.direction:<12} {s.entry_quality:<10} "
+            f"${s.price:>9.2f} {s.risk_reward:>5.1f}x"
+        )
         print(f"         {s.recommendation}")
         print()
 
     # Summary
-    longs = [s for s in signals if 'LONG' in s.direction]
-    shorts = [s for s in signals if 'SHORT' in s.direction]
+    longs = [s for s in signals if "LONG" in s.direction]
+    shorts = [s for s in signals if "SHORT" in s.direction]
 
     print("-" * 80)
     print(f"Found {len(signals)} signals: {len(longs)} bullish, {len(shorts)} bearish")
 
     if longs:
         best_long = max(longs, key=lambda x: x.score)
-        print(f"Best LONG: {best_long.symbol} (Score: {best_long.score:.1f}, Entry: {best_long.entry_quality})")
+        print(
+            f"Best LONG: {best_long.symbol} (Score: {best_long.score:.1f}, Entry: {best_long.entry_quality})"
+        )
 
     if shorts:
         best_short = min(shorts, key=lambda x: x.score)
-        print(f"Best SHORT: {best_short.symbol} (Score: {best_short.score:.1f}, Entry: {best_short.entry_quality})")
+        print(
+            f"Best SHORT: {best_short.symbol} (Score: {best_short.score:.1f}, Entry: {best_short.entry_quality})"
+        )
 
     print("=" * 80 + "\n")
 
@@ -1212,13 +1278,15 @@ if __name__ == "__main__":
     n = 200
     prices = 100 + np.cumsum(np.random.randn(n) * 0.5)
 
-    df = pd.DataFrame({
-        'open': prices - np.abs(np.random.randn(n) * 0.2),
-        'high': prices + np.abs(np.random.randn(n) * 0.5),
-        'low': prices - np.abs(np.random.randn(n) * 0.5),
-        'close': prices,
-        'volume': np.random.randint(1000, 10000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "open": prices - np.abs(np.random.randn(n) * 0.2),
+            "high": prices + np.abs(np.random.randn(n) * 0.5),
+            "low": prices - np.abs(np.random.randn(n) * 0.5),
+            "close": prices,
+            "volume": np.random.randint(1000, 10000, n),
+        }
+    )
 
     scorer = UnifiedSignalScorer()
     signal = scorer.generate_signal(df, "TEST")

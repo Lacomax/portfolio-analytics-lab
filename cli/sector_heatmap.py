@@ -27,6 +27,7 @@ from typing import Dict, Optional
 # Try to import yfinance
 try:
     import yfinance as yf
+
     YFINANCE_AVAILABLE = True
 except ImportError:
     YFINANCE_AVAILABLE = False
@@ -34,17 +35,17 @@ except ImportError:
 
 # GICS Sectors with their ETFs
 SECTORS = {
-    'XLK': {'name': 'Technology', 'top_holdings': ['AAPL', 'MSFT', 'NVDA']},
-    'XLV': {'name': 'Healthcare', 'top_holdings': ['UNH', 'JNJ', 'LLY']},
-    'XLF': {'name': 'Financials', 'top_holdings': ['BRK-B', 'JPM', 'V']},
-    'XLY': {'name': 'Consumer Disc.', 'top_holdings': ['AMZN', 'TSLA', 'HD']},
-    'XLP': {'name': 'Consumer Staples', 'top_holdings': ['PG', 'COST', 'WMT']},
-    'XLE': {'name': 'Energy', 'top_holdings': ['XOM', 'CVX', 'COP']},
-    'XLI': {'name': 'Industrials', 'top_holdings': ['CAT', 'RTX', 'UNP']},
-    'XLB': {'name': 'Materials', 'top_holdings': ['LIN', 'APD', 'SHW']},
-    'XLU': {'name': 'Utilities', 'top_holdings': ['NEE', 'DUK', 'SO']},
-    'XLRE': {'name': 'Real Estate', 'top_holdings': ['PLD', 'AMT', 'EQIX']},
-    'XLC': {'name': 'Comm. Services', 'top_holdings': ['META', 'GOOGL', 'NFLX']},
+    "XLK": {"name": "Technology", "top_holdings": ["AAPL", "MSFT", "NVDA"]},
+    "XLV": {"name": "Healthcare", "top_holdings": ["UNH", "JNJ", "LLY"]},
+    "XLF": {"name": "Financials", "top_holdings": ["BRK-B", "JPM", "V"]},
+    "XLY": {"name": "Consumer Disc.", "top_holdings": ["AMZN", "TSLA", "HD"]},
+    "XLP": {"name": "Consumer Staples", "top_holdings": ["PG", "COST", "WMT"]},
+    "XLE": {"name": "Energy", "top_holdings": ["XOM", "CVX", "COP"]},
+    "XLI": {"name": "Industrials", "top_holdings": ["CAT", "RTX", "UNP"]},
+    "XLB": {"name": "Materials", "top_holdings": ["LIN", "APD", "SHW"]},
+    "XLU": {"name": "Utilities", "top_holdings": ["NEE", "DUK", "SO"]},
+    "XLRE": {"name": "Real Estate", "top_holdings": ["PLD", "AMT", "EQIX"]},
+    "XLC": {"name": "Comm. Services", "top_holdings": ["META", "GOOGL", "NFLX"]},
 }
 
 
@@ -63,8 +64,8 @@ class SectorHeatmap:
             if data.empty or len(data) < 5:
                 return None
 
-            close = data['Close']
-            volume = data['Volume']
+            close = data["Close"]
+            volume = data["Volume"]
             current = close.iloc[-1]
 
             # Calculate changes
@@ -93,12 +94,12 @@ class SectorHeatmap:
             volume_ratio = recent_volume / avg_volume if avg_volume > 0 else 1
 
             return {
-                'symbol': symbol,
-                'price': current,
-                'daily_change': daily_change,
-                'weekly_change': weekly_change,
-                'monthly_change': monthly_change,
-                'volume_ratio': volume_ratio,
+                "symbol": symbol,
+                "price": current,
+                "daily_change": daily_change,
+                "weekly_change": weekly_change,
+                "monthly_change": monthly_change,
+                "volume_ratio": volume_ratio,
             }
 
         except Exception:
@@ -106,7 +107,7 @@ class SectorHeatmap:
 
     def get_spy_benchmark(self) -> Optional[Dict]:
         """Get SPY performance for relative strength calculation."""
-        return self.get_sector_data('SPY', period="1mo")
+        return self.get_sector_data("SPY", period="1mo")
 
     def scan_sectors(self) -> Dict[str, Dict]:
         """Scan all sectors for performance data."""
@@ -124,18 +125,24 @@ class SectorHeatmap:
                 result = future.result()
                 if result:
                     # Add sector name
-                    result['name'] = SECTORS[symbol]['name']
-                    result['top_holdings'] = SECTORS[symbol]['top_holdings']
+                    result["name"] = SECTORS[symbol]["name"]
+                    result["top_holdings"] = SECTORS[symbol]["top_holdings"]
 
                     # Calculate relative strength vs SPY
                     if spy:
-                        result['rs_daily'] = result['daily_change'] - spy['daily_change']
-                        result['rs_weekly'] = result['weekly_change'] - spy['weekly_change']
-                        result['rs_monthly'] = result['monthly_change'] - spy['monthly_change']
+                        result["rs_daily"] = (
+                            result["daily_change"] - spy["daily_change"]
+                        )
+                        result["rs_weekly"] = (
+                            result["weekly_change"] - spy["weekly_change"]
+                        )
+                        result["rs_monthly"] = (
+                            result["monthly_change"] - spy["monthly_change"]
+                        )
                     else:
-                        result['rs_daily'] = 0
-                        result['rs_weekly'] = 0
-                        result['rs_monthly'] = 0
+                        result["rs_daily"] = 0
+                        result["rs_weekly"] = 0
+                        result["rs_monthly"] = 0
 
                     results[symbol] = result
 
@@ -160,8 +167,8 @@ class SectorHeatmap:
     def print_heatmap(
         self,
         sectors: Dict[str, Dict],
-        timeframe: str = 'daily',
-        show_detailed: bool = False
+        timeframe: str = "daily",
+        show_detailed: bool = False,
     ):
         """Print sector heatmap."""
         print("\n" + "=" * 80)
@@ -170,29 +177,27 @@ class SectorHeatmap:
         print("=" * 80)
 
         # Determine which change to use
-        if timeframe == 'weekly':
-            change_key = 'weekly_change'
-            rs_key = 'rs_weekly'
-        elif timeframe == 'monthly':
-            change_key = 'monthly_change'
-            rs_key = 'rs_monthly'
+        if timeframe == "weekly":
+            change_key = "weekly_change"
+            rs_key = "rs_weekly"
+        elif timeframe == "monthly":
+            change_key = "monthly_change"
+            rs_key = "rs_monthly"
         else:
-            change_key = 'daily_change'
-            rs_key = 'rs_daily'
+            change_key = "daily_change"
+            rs_key = "rs_daily"
 
         # Sort by performance
         sorted_sectors = sorted(
-            sectors.items(),
-            key=lambda x: x[1][change_key],
-            reverse=True
+            sectors.items(), key=lambda x: x[1][change_key], reverse=True
         )
 
         # Print header
         print(f"\n  {'Sector':<18} {'Change':>8}  {'vs SPY':>8}  {'Heatmap':<42}")
         print("-" * 80)
 
-        for symbol, data in sorted_sectors:
-            name = data['name'][:18]
+        for _symbol, data in sorted_sectors:
+            name = data["name"][:18]
             change = data[change_key]
             rs = data[rs_key]
 
@@ -226,11 +231,11 @@ class SectorHeatmap:
         underperformers = [s for s, d in sectors.items() if d[rs_key] < -1]
 
         if outperformers:
-            names = [SECTORS[s]['name'] for s in outperformers[:3]]
+            names = [SECTORS[s]["name"] for s in outperformers[:3]]
             print(f"\n  💪 Outperforming SPY: {', '.join(names)}")
 
         if underperformers:
-            names = [SECTORS[s]['name'] for s in underperformers[:3]]
+            names = [SECTORS[s]["name"] for s in underperformers[:3]]
             print(f"  📊 Underperforming SPY: {', '.join(names)}")
 
         # Detailed view with top holdings
@@ -240,8 +245,8 @@ class SectorHeatmap:
             print("=" * 80)
 
             for symbol, data in sorted_sectors:
-                name = data['name']
-                holdings = data.get('top_holdings', [])
+                name = data["name"]
+                holdings = data.get("top_holdings", [])
 
                 print(f"\n  {symbol}: {name}")
                 print(f"     Price: ${data['price']:.2f}")
@@ -262,7 +267,7 @@ class SectorHeatmap:
         if strong:
             suggestions = []
             for s in strong:
-                holdings = SECTORS[s]['top_holdings']
+                holdings = SECTORS[s]["top_holdings"]
                 suggestions.extend(holdings[:2])
             print(f"  📈 Long candidates: {', '.join(suggestions)}")
 
@@ -271,30 +276,32 @@ class SectorHeatmap:
         if weak:
             suggestions = []
             for s in weak:
-                holdings = SECTORS[s]['top_holdings']
+                holdings = SECTORS[s]["top_holdings"]
                 suggestions.extend(holdings[:2])
             print(f"  📉 Avoid/Short: {', '.join(suggestions)}")
 
         # Rotation plays
         if outperformers and underperformers:
-            print(f"  🔄 Rotation: Rotate from {SECTORS[underperformers[0]]['name']} "
-                  f"to {SECTORS[outperformers[0]]['name']}")
+            print(
+                f"  🔄 Rotation: Rotate from {SECTORS[underperformers[0]]['name']} "
+                f"to {SECTORS[outperformers[0]]['name']}"
+            )
 
         print("=" * 80)
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description='Sector performance heatmap'
+    parser = argparse.ArgumentParser(description="Sector performance heatmap")
+    parser.add_argument(
+        "--weekly", "-w", action="store_true", help="Show weekly performance"
     )
-    parser.add_argument('--weekly', '-w', action='store_true',
-                        help='Show weekly performance')
-    parser.add_argument('--monthly', '-m', action='store_true',
-                        help='Show monthly performance')
-    parser.add_argument('--detailed', '-d', action='store_true',
-                        help='Show detailed view with holdings')
-    parser.add_argument('--json', '-j', action='store_true',
-                        help='Output as JSON')
+    parser.add_argument(
+        "--monthly", "-m", action="store_true", help="Show monthly performance"
+    )
+    parser.add_argument(
+        "--detailed", "-d", action="store_true", help="Show detailed view with holdings"
+    )
+    parser.add_argument("--json", "-j", action="store_true", help="Output as JSON")
 
     args = parser.parse_args()
 
@@ -304,11 +311,11 @@ def main():
 
     # Determine timeframe
     if args.monthly:
-        timeframe = 'monthly'
+        timeframe = "monthly"
     elif args.weekly:
-        timeframe = 'weekly'
+        timeframe = "weekly"
     else:
-        timeframe = 'daily'
+        timeframe = "daily"
 
     # Scan sectors
     heatmap = SectorHeatmap()
@@ -317,11 +324,12 @@ def main():
 
     if args.json:
         import json
+
         print(json.dumps(sectors, indent=2, default=str))
         return
 
     heatmap.print_heatmap(sectors, timeframe=timeframe, show_detailed=args.detailed)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

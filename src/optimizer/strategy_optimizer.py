@@ -23,6 +23,7 @@ import numpy as np
 
 class OptimizationMethod(Enum):
     """Optimization methods."""
+
     GRID_SEARCH = "grid_search"
     RANDOM_SEARCH = "random_search"
     BAYESIAN = "bayesian"
@@ -31,6 +32,7 @@ class OptimizationMethod(Enum):
 
 class ObjectiveFunction(Enum):
     """Objective functions to optimize."""
+
     SHARPE_RATIO = "sharpe_ratio"
     SORTINO_RATIO = "sortino_ratio"
     CALMAR_RATIO = "calmar_ratio"
@@ -44,6 +46,7 @@ class ObjectiveFunction(Enum):
 @dataclass
 class ParameterSpace:
     """Definition of a parameter search space."""
+
     name: str
     param_type: str  # "int", "float", "choice"
     low: Optional[float] = None
@@ -67,7 +70,9 @@ class ParameterSpace:
             if self.step:
                 return list(np.arange(self.low, self.high + self.step / 2, self.step))
             elif self.log_scale:
-                return list(np.logspace(np.log10(self.low), np.log10(self.high), n_points))
+                return list(
+                    np.logspace(np.log10(self.low), np.log10(self.high), n_points)
+                )
             else:
                 return list(np.linspace(self.low, self.high, n_points))
 
@@ -83,7 +88,9 @@ class ParameterSpace:
 
         elif self.param_type == "float":
             if self.log_scale:
-                return float(np.exp(np.random.uniform(np.log(self.low), np.log(self.high))))
+                return float(
+                    np.exp(np.random.uniform(np.log(self.low), np.log(self.high)))
+                )
             else:
                 return float(np.random.uniform(self.low, self.high))
 
@@ -105,6 +112,7 @@ class ParameterSpace:
 @dataclass
 class OptimizationResult:
     """Result of an optimization run."""
+
     parameters: Dict[str, Any]
     objective_value: float
     metrics: Dict[str, float]
@@ -127,6 +135,7 @@ class OptimizationResult:
 @dataclass
 class WalkForwardResult:
     """Result of walk-forward optimization."""
+
     windows: List[Dict]  # Each window's results
     in_sample_performance: float
     out_of_sample_performance: float
@@ -153,6 +162,7 @@ class WalkForwardResult:
 @dataclass
 class OptimizerConfig:
     """Optimizer configuration."""
+
     # Search settings
     method: OptimizationMethod = OptimizationMethod.GRID_SEARCH
     objective: ObjectiveFunction = ObjectiveFunction.SHARPE_RATIO
@@ -335,7 +345,11 @@ class StrategyOptimizer:
             params = dict(zip(param_names, combo))
 
             try:
-                metrics = objective_func(params, data) if data is not None else objective_func(params)
+                metrics = (
+                    objective_func(params, data)
+                    if data is not None
+                    else objective_func(params)
+                )
 
                 objective_key = self._config.objective.value
                 objective_val = metrics.get(objective_key, 0)
@@ -370,12 +384,15 @@ class StrategyOptimizer:
 
         for _ in range(n_iterations):
             params = {
-                name: space.sample()
-                for name, space in self._parameter_spaces.items()
+                name: space.sample() for name, space in self._parameter_spaces.items()
             }
 
             try:
-                metrics = objective_func(params, data) if data is not None else objective_func(params)
+                metrics = (
+                    objective_func(params, data)
+                    if data is not None
+                    else objective_func(params)
+                )
 
                 objective_key = self._config.objective.value
                 objective_val = metrics.get(objective_key, 0)
@@ -412,12 +429,16 @@ class StrategyOptimizer:
 
         all_results = []
 
-        for gen in range(n_generations):
+        for _gen in range(n_generations):
             # Evaluate population
             scored = []
             for params in population:
                 try:
-                    metrics = objective_func(params, data) if data is not None else objective_func(params)
+                    metrics = (
+                        objective_func(params, data)
+                        if data is not None
+                        else objective_func(params)
+                    )
                     objective_key = self._config.objective.value
                     score = metrics.get(objective_key, 0)
 
@@ -442,7 +463,7 @@ class StrategyOptimizer:
             scored.sort(key=lambda x: x[1], reverse=self._config.maximize)
 
             # Select top half
-            survivors = [s[0] for s in scored[:population_size // 2]]
+            survivors = [s[0] for s in scored[: population_size // 2]]
 
             # Create next generation
             population = survivors.copy()
@@ -472,10 +493,7 @@ class StrategyOptimizer:
             return False
 
         max_dd = metrics.get("max_drawdown", 0)
-        if abs(max_dd) > self._config.max_drawdown_limit:
-            return False
-
-        return True
+        return not abs(max_dd) > self._config.max_drawdown_limit
 
     def walk_forward_optimize(
         self,
@@ -509,7 +527,9 @@ class StrategyOptimizer:
             # Calculate window boundaries
             if self._config.anchored:
                 # Anchored: training starts from beginning
-                train_end = int((fold + 1) / n_folds * n_periods * self._config.train_pct) + int(n_periods * (1 - self._config.train_pct) / n_folds * fold)
+                train_end = int(
+                    (fold + 1) / n_folds * n_periods * self._config.train_pct
+                ) + int(n_periods * (1 - self._config.train_pct) / n_folds * fold)
                 train_start = 0
             else:
                 # Rolling window
@@ -518,7 +538,12 @@ class StrategyOptimizer:
                 train_end = train_start + int(window_size * self._config.train_pct)
 
             test_start = train_end
-            test_end = min(test_start + int(n_periods / n_folds * (1 - self._config.train_pct)) + 1, n_periods)
+            test_end = min(
+                test_start
+                + int(n_periods / n_folds * (1 - self._config.train_pct))
+                + 1,
+                n_periods,
+            )
 
             if test_end <= test_start or train_end <= train_start:
                 continue
@@ -530,7 +555,9 @@ class StrategyOptimizer:
             def train_objective(params):
                 return objective_func(params, train_data)
 
-            is_result = self.optimize(train_objective, method=OptimizationMethod.RANDOM_SEARCH)
+            is_result = self.optimize(
+                train_objective, method=OptimizationMethod.RANDOM_SEARCH
+            )
             best_params = is_result.parameters
 
             # Test on out-of-sample
@@ -550,15 +577,17 @@ class StrategyOptimizer:
                 fold=fold,
             )
 
-            windows.append({
-                "fold": fold,
-                "train_start": train_start,
-                "train_end": train_end,
-                "test_start": test_start,
-                "test_end": test_end,
-                "in_sample": is_result.to_dict(),
-                "out_of_sample": oos_result.to_dict(),
-            })
+            windows.append(
+                {
+                    "fold": fold,
+                    "train_start": train_start,
+                    "train_end": train_end,
+                    "test_start": test_start,
+                    "test_end": test_end,
+                    "in_sample": is_result.to_dict(),
+                    "out_of_sample": oos_result.to_dict(),
+                }
+            )
 
             in_sample_scores.append(is_result.objective_value)
             out_of_sample_scores.append(oos_score)
@@ -597,7 +626,7 @@ class StrategyOptimizer:
 
         stabilities = []
 
-        for param_name in params_list[0].keys():
+        for param_name in params_list[0]:
             values = [p.get(param_name) for p in params_list if param_name in p]
 
             if not values or not all(isinstance(v, (int, float)) for v in values):
@@ -695,7 +724,7 @@ class StrategyOptimizer:
         scores = []
 
         # Convert data to array if possible
-        if hasattr(data, '__len__'):
+        if hasattr(data, "__len__"):
             n_samples = len(data)
         else:
             return {"error": "Data must be array-like"}
@@ -755,7 +784,11 @@ class StrategyOptimizer:
         """
         # Get base score
         try:
-            base_metrics = objective_func(base_parameters, data) if data is not None else objective_func(base_parameters)
+            base_metrics = (
+                objective_func(base_parameters, data)
+                if data is not None
+                else objective_func(base_parameters)
+            )
             objective_key = self._config.objective.value
             base_score = base_metrics.get(objective_key, 0)
         except Exception:
@@ -772,7 +805,11 @@ class StrategyOptimizer:
             up_params[param_name] = param_value * (1 + perturbation_pct)
 
             try:
-                up_metrics = objective_func(up_params, data) if data is not None else objective_func(up_params)
+                up_metrics = (
+                    objective_func(up_params, data)
+                    if data is not None
+                    else objective_func(up_params)
+                )
                 up_score = up_metrics.get(objective_key, 0)
             except Exception:
                 up_score = base_score
@@ -782,14 +819,20 @@ class StrategyOptimizer:
             down_params[param_name] = param_value * (1 - perturbation_pct)
 
             try:
-                down_metrics = objective_func(down_params, data) if data is not None else objective_func(down_params)
+                down_metrics = (
+                    objective_func(down_params, data)
+                    if data is not None
+                    else objective_func(down_params)
+                )
                 down_score = down_metrics.get(objective_key, 0)
             except Exception:
                 down_score = base_score
 
             # Calculate sensitivity
             if base_score != 0:
-                sensitivity = ((up_score - down_score) / (2 * perturbation_pct)) / abs(base_score)
+                sensitivity = ((up_score - down_score) / (2 * perturbation_pct)) / abs(
+                    base_score
+                )
             else:
                 sensitivity = 0
 
@@ -802,7 +845,9 @@ class StrategyOptimizer:
             }
 
         # Rank by sensitivity
-        ranked = sorted(sensitivities.items(), key=lambda x: abs(x[1]["sensitivity"]), reverse=True)
+        ranked = sorted(
+            sensitivities.items(), key=lambda x: abs(x[1]["sensitivity"]), reverse=True
+        )
 
         return {
             "base_score": float(base_score),

@@ -47,11 +47,13 @@ class SuperTrendStrategy:
     - Reducir señales falsas en laterales
     """
 
-    def __init__(self,
-                 atr_period: int = 10,
-                 atr_multiplier: float = 3.0,
-                 use_ema_filter: bool = False,
-                 ema_period: int = 200):
+    def __init__(
+        self,
+        atr_period: int = 10,
+        atr_multiplier: float = 3.0,
+        use_ema_filter: bool = False,
+        ema_period: int = 200,
+    ):
         """
         Inicializa estrategia SuperTrend
 
@@ -70,9 +72,9 @@ class SuperTrendStrategy:
 
     def calculate_atr(self, df: pd.DataFrame) -> pd.Series:
         """Calcula Average True Range"""
-        high_low = df['high'] - df['low']
-        high_close = np.abs(df['high'] - df['close'].shift())
-        low_close = np.abs(df['low'] - df['close'].shift())
+        high_low = df["high"] - df["low"]
+        high_close = np.abs(df["high"] - df["close"].shift())
+        low_close = np.abs(df["low"] - df["close"].shift())
 
         tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
         atr = tr.rolling(window=self.atr_period).mean()
@@ -93,7 +95,7 @@ class SuperTrendStrategy:
         atr = self.calculate_atr(df)
 
         # Calcular precio medio (HL2)
-        hl2 = (df['high'] + df['low']) / 2
+        hl2 = (df["high"] + df["low"]) / 2
 
         # Calcular bandas básicas
         upper_band = hl2 + (self.atr_multiplier * atr)
@@ -106,13 +108,16 @@ class SuperTrendStrategy:
         # Calcular SuperTrend iterativamente
         for i in range(self.atr_period, len(df)):
             # Si estamos en tendencia alcista
-            if direction.iloc[i-1] == 1:
+            if direction.iloc[i - 1] == 1:
                 # Lower band no puede bajar
-                current_lower = max(lower_band.iloc[i], lower_band.iloc[i-1] if i > 0 else lower_band.iloc[i])
+                current_lower = max(
+                    lower_band.iloc[i],
+                    lower_band.iloc[i - 1] if i > 0 else lower_band.iloc[i],
+                )
                 supertrend.iloc[i] = current_lower
 
                 # Cambiar a bajista si precio cierra debajo de SuperTrend
-                if df['close'].iloc[i] <= supertrend.iloc[i]:
+                if df["close"].iloc[i] <= supertrend.iloc[i]:
                     direction.iloc[i] = -1
                     supertrend.iloc[i] = upper_band.iloc[i]
                 else:
@@ -121,11 +126,14 @@ class SuperTrendStrategy:
             # Si estamos en tendencia bajista
             else:
                 # Upper band no puede subir
-                current_upper = min(upper_band.iloc[i], upper_band.iloc[i-1] if i > 0 else upper_band.iloc[i])
+                current_upper = min(
+                    upper_band.iloc[i],
+                    upper_band.iloc[i - 1] if i > 0 else upper_band.iloc[i],
+                )
                 supertrend.iloc[i] = current_upper
 
                 # Cambiar a alcista si precio cierra arriba de SuperTrend
-                if df['close'].iloc[i] >= supertrend.iloc[i]:
+                if df["close"].iloc[i] >= supertrend.iloc[i]:
                     direction.iloc[i] = 1
                     supertrend.iloc[i] = lower_band.iloc[i]
                 else:
@@ -146,34 +154,36 @@ class SuperTrendStrategy:
         df = df.copy()
 
         # Inicializar columnas de señales
-        df['signal_supertrend'] = 0
-        df['confidence_supertrend'] = 0.0
+        df["signal_supertrend"] = 0
+        df["confidence_supertrend"] = 0.0
 
         # Calcular SuperTrend
-        df['supertrend'], df['trend_direction'] = self.calculate_supertrend(df)
+        df["supertrend"], df["trend_direction"] = self.calculate_supertrend(df)
 
         # EMA filter (opcional)
         if self.use_ema_filter:
-            df['ema_long'] = df['close'].ewm(span=self.ema_period, adjust=False).mean()
+            df["ema_long"] = df["close"].ewm(span=self.ema_period, adjust=False).mean()
 
         # Detectar cambios de tendencia (cruces)
-        df['trend_changed'] = df['trend_direction'].diff() != 0
+        df["trend_changed"] = df["trend_direction"].diff() != 0
 
         # Generar señales
         for i in range(self.atr_period + 1, len(df)):
             # Saltar si faltan datos
-            if pd.isna(df.loc[i, 'supertrend']) or pd.isna(df.loc[i, 'trend_direction']):
+            if pd.isna(df.loc[i, "supertrend"]) or pd.isna(
+                df.loc[i, "trend_direction"]
+            ):
                 continue
 
-            price = df.loc[i, 'close']
-            supertrend_value = df.loc[i, 'supertrend']
-            trend_dir = df.loc[i, 'trend_direction']
-            trend_changed = df.loc[i, 'trend_changed']
+            price = df.loc[i, "close"]
+            supertrend_value = df.loc[i, "supertrend"]
+            trend_dir = df.loc[i, "trend_direction"]
+            trend_changed = df.loc[i, "trend_changed"]
 
             # Verificar filtro EMA
             ema_filter_ok = True
-            if self.use_ema_filter and not pd.isna(df.loc[i, 'ema_long']):
-                ema = df.loc[i, 'ema_long']
+            if self.use_ema_filter and not pd.isna(df.loc[i, "ema_long"]):
+                ema = df.loc[i, "ema_long"]
                 # Solo operar en dirección de la EMA larga
                 if trend_dir == 1:  # Señal alcista
                     ema_filter_ok = price > ema
@@ -183,40 +193,46 @@ class SuperTrendStrategy:
             # === SEÑAL LONG ===
             # Cuando SuperTrend cambia de bajista a alcista
             if trend_dir == 1 and trend_changed and ema_filter_ok:
-                df.loc[i, 'signal_supertrend'] = 1
+                df.loc[i, "signal_supertrend"] = 1
 
                 # Calcular confianza basada en:
                 # - Distancia del precio al SuperTrend
                 # - Momentum reciente
 
                 distance = abs(price - supertrend_value) / supertrend_value
-                distance_confidence = min(distance * 100, 0.3)  # Más cerca = más confianza
+                distance_confidence = min(
+                    distance * 100, 0.3
+                )  # Más cerca = más confianza
 
                 # Momentum reciente (últimos 10 períodos)
-                recent_momentum = (df['close'].iloc[i] - df['close'].iloc[i-10]) / df['close'].iloc[i-10]
+                recent_momentum = (df["close"].iloc[i] - df["close"].iloc[i - 10]) / df[
+                    "close"
+                ].iloc[i - 10]
                 momentum_confidence = min(abs(recent_momentum) * 10, 0.4)
 
                 base_confidence = 0.5  # Base por cambio de tendencia
                 confidence = base_confidence + distance_confidence + momentum_confidence
 
-                df.loc[i, 'confidence_supertrend'] = min(max(confidence, 0.4), 0.95)
+                df.loc[i, "confidence_supertrend"] = min(max(confidence, 0.4), 0.95)
 
             # === SEÑAL SHORT ===
             # Cuando SuperTrend cambia de alcista a bajista
             elif trend_dir == -1 and trend_changed and ema_filter_ok:
-                df.loc[i, 'signal_supertrend'] = -1
+                df.loc[i, "signal_supertrend"] = -1
 
                 # Calcular confianza
                 distance = abs(price - supertrend_value) / supertrend_value
                 distance_confidence = min(distance * 100, 0.3)
 
-                recent_momentum = (df['close'].iloc[i] - df['close'].iloc[i-10]) / df['close'].iloc[i-10]
+                recent_momentum = (df["close"].iloc[i] - df["close"].iloc[i - 10]) / df[
+                    "close"
+                ].iloc[i - 10]
                 momentum_confidence = min(abs(recent_momentum) * 10, 0.4)
 
                 base_confidence = 0.5
                 confidence = base_confidence + distance_confidence + momentum_confidence
 
-                df.loc[i, 'confidence_supertrend'] = min(max(confidence, 0.4), 0.95)
+                df.loc[i, "confidence_supertrend"] = min(max(confidence, 0.4), 0.95)
 
             # === MANTENER POSICIÓN (opcional - generar señal de continuación) ===
             # Si ya estamos en tendencia y queremos mantener
@@ -224,11 +240,13 @@ class SuperTrendStrategy:
             elif not trend_changed:
                 # Mantener señal anterior pero con confianza reducida
                 if trend_dir == 1 and ema_filter_ok:
-                    df.loc[i, 'signal_supertrend'] = 1
-                    df.loc[i, 'confidence_supertrend'] = 0.3  # Confianza baja para continuación
+                    df.loc[i, "signal_supertrend"] = 1
+                    df.loc[i, "confidence_supertrend"] = (
+                        0.3  # Confianza baja para continuación
+                    )
                 elif trend_dir == -1 and ema_filter_ok:
-                    df.loc[i, 'signal_supertrend'] = -1
-                    df.loc[i, 'confidence_supertrend'] = 0.3
+                    df.loc[i, "signal_supertrend"] = -1
+                    df.loc[i, "confidence_supertrend"] = 0.3
 
         return df
 
@@ -240,18 +258,18 @@ class SuperTrendStrategy:
             Dict con información de la señal
         """
         if len(df) == 0:
-            return {'signal': 0, 'confidence': 0.0, 'reason': 'No data'}
+            return {"signal": 0, "confidence": 0.0, "reason": "No data"}
 
         df_with_signals = self.generate_signals(df)
         last_idx = len(df_with_signals) - 1
 
-        signal = df_with_signals.loc[last_idx, 'signal_supertrend']
-        confidence = df_with_signals.loc[last_idx, 'confidence_supertrend']
+        signal = df_with_signals.loc[last_idx, "signal_supertrend"]
+        confidence = df_with_signals.loc[last_idx, "confidence_supertrend"]
 
-        price = df_with_signals.loc[last_idx, 'close']
-        supertrend_value = df_with_signals.loc[last_idx, 'supertrend']
-        trend_dir = df_with_signals.loc[last_idx, 'trend_direction']
-        trend_changed = df_with_signals.loc[last_idx, 'trend_changed']
+        price = df_with_signals.loc[last_idx, "close"]
+        supertrend_value = df_with_signals.loc[last_idx, "supertrend"]
+        trend_dir = df_with_signals.loc[last_idx, "trend_direction"]
+        trend_changed = df_with_signals.loc[last_idx, "trend_changed"]
 
         # Determinar estado
         if trend_dir == 1:
@@ -276,15 +294,15 @@ class SuperTrendStrategy:
             reason = f"No signal - {trend_state}"
 
         return {
-            'signal': signal,
-            'confidence': confidence,
-            'reason': reason,
-            'price': price,
-            'supertrend': supertrend_value,
-            'trend_direction': 'BULLISH' if trend_dir == 1 else 'BEARISH',
-            'trend_changed': trend_changed,
-            'distance_to_st': distance_to_st,
-            'distance_pct': distance_pct
+            "signal": signal,
+            "confidence": confidence,
+            "reason": reason,
+            "price": price,
+            "supertrend": supertrend_value,
+            "trend_direction": "BULLISH" if trend_dir == 1 else "BEARISH",
+            "trend_changed": trend_changed,
+            "distance_to_st": distance_to_st,
+            "distance_pct": distance_pct,
         }
 
     def __repr__(self):
@@ -296,9 +314,9 @@ class SuperTrendStrategy:
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("="*70)
+    print("=" * 70)
     print("SUPERTREND STRATEGY - Test")
-    print("="*70)
+    print("=" * 70)
 
     # Generar datos de prueba con cambios de tendencia
     import numpy as np
@@ -324,14 +342,16 @@ if __name__ == "__main__":
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 15, n)),
-        'low': prices - np.abs(np.random.normal(0, 15, n)),
-        'close': prices + np.random.normal(0, 10, n),
-        'volume': np.random.randint(100, 1000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 15, n)),
+            "low": prices - np.abs(np.random.normal(0, 15, n)),
+            "close": prices + np.random.normal(0, 10, n),
+            "volume": np.random.randint(100, 1000, n),
+        }
+    )
 
     # Crear estrategia
     strategy = SuperTrendStrategy(atr_period=10, atr_multiplier=3.0)
@@ -340,11 +360,14 @@ if __name__ == "__main__":
     df_with_signals = strategy.generate_signals(df)
 
     # Contar cambios de tendencia
-    trend_changes = df_with_signals['trend_changed'].sum()
-    long_signals = ((df_with_signals['signal_supertrend'] == 1) &
-                    (df_with_signals['trend_changed'] == True)).sum()
-    short_signals = ((df_with_signals['signal_supertrend'] == -1) &
-                     (df_with_signals['trend_changed'] == True)).sum()
+    trend_changes = df_with_signals["trend_changed"].sum()
+    long_signals = (
+        (df_with_signals["signal_supertrend"] == 1) & (df_with_signals["trend_changed"])
+    ).sum()
+    short_signals = (
+        (df_with_signals["signal_supertrend"] == -1)
+        & (df_with_signals["trend_changed"])
+    ).sum()
 
     print("\n📊 Señales generadas:")
     print(f"   Trend changes: {trend_changes}")
@@ -363,4 +386,4 @@ if __name__ == "__main__":
     print(f"   Distance to ST: {current_signal['distance_pct']:.2f}%")
 
     print("\n✅ Test completado")
-    print("="*70)
+    print("=" * 70)

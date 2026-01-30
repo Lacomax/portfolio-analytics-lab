@@ -23,6 +23,7 @@ class PositionStatus(Enum):
 @dataclass
 class Position:
     """A paper trading position."""
+
     id: int
     symbol: str
     direction: str  # 'long' or 'short'
@@ -41,14 +42,14 @@ class Position:
     notes: str = ""
     # Trailing stop fields
     highest_price: float = 0.0  # Highest price since entry (for longs)
-    lowest_price: float = 0.0   # Lowest price since entry (for shorts)
+    lowest_price: float = 0.0  # Lowest price since entry (for shorts)
     trailing_stop: float = 0.0  # Current trailing stop level
     trailing_active: bool = False  # Whether trailing stop is active
 
     @property
     def unrealized_pnl(self) -> float:
         """Calculate unrealized P&L."""
-        if self.direction == 'long':
+        if self.direction == "long":
             return (self.current_price - self.entry_price) * self.shares
         else:
             return (self.entry_price - self.current_price) * self.shares
@@ -56,7 +57,7 @@ class Position:
     @property
     def unrealized_pnl_percent(self) -> float:
         """Calculate unrealized P&L percentage."""
-        if self.direction == 'long':
+        if self.direction == "long":
             return ((self.current_price - self.entry_price) / self.entry_price) * 100
         else:
             return ((self.entry_price - self.current_price) / self.entry_price) * 100
@@ -65,6 +66,7 @@ class Position:
 @dataclass
 class PortfolioStats:
     """Portfolio performance statistics."""
+
     total_trades: int = 0
     winning_trades: int = 0
     losing_trades: int = 0
@@ -102,7 +104,7 @@ class PaperPortfolio:
         min_commission: float = 1.00,  # Minimum $1 per trade
         crypto_commission_pct: float = 0.15,  # 0.15% for crypto (IB charges 0.12-0.18%)
         slippage_pct: float = 0.05,  # 0.05% slippage
-        spread_pct: float = 0.02  # 0.02% spread cost
+        spread_pct: float = 0.02,  # 0.02% spread cost
     ):
         self.initial_capital = initial_capital
         self.max_position_pct = max_position_pct
@@ -205,10 +207,18 @@ class PaperPortfolio:
             """)
 
             # Initialize portfolio state if not exists
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO portfolio_state (id, initial_capital, cash, equity, peak_equity)
                 VALUES (1, ?, ?, ?, ?)
-            """, (self.initial_capital, self.initial_capital, self.initial_capital, self.initial_capital))
+            """,
+                (
+                    self.initial_capital,
+                    self.initial_capital,
+                    self.initial_capital,
+                    self.initial_capital,
+                ),
+            )
 
             conn.commit()
 
@@ -222,13 +232,16 @@ class PaperPortfolio:
     def get_total_commissions(self) -> float:
         """Get total commissions paid from trade log."""
         import re
+
         total = 0.0
         with sqlite3.connect(self.db_path) as conn:
-            rows = conn.execute("SELECT notes FROM trade_log WHERE notes LIKE '%Commission%'").fetchall()
+            rows = conn.execute(
+                "SELECT notes FROM trade_log WHERE notes LIKE '%Commission%'"
+            ).fetchall()
             for row in rows:
                 notes = row[0] if row else ""
                 # Extract commission from notes like "Commission: $4.09"
-                match = re.search(r'Commission: \$([0-9.]+)', notes)
+                match = re.search(r"Commission: \$([0-9.]+)", notes)
                 if match:
                     total += float(match.group(1))
         return total
@@ -236,7 +249,7 @@ class PaperPortfolio:
     def get_cash(self) -> float:
         """Get available cash."""
         state = self.get_state()
-        return state['cash'] if state else self.initial_capital
+        return state["cash"] if state else self.initial_capital
 
     def get_equity(self, prices: Dict[str, float] = None) -> float:
         """Get total equity (cash + positions value).
@@ -261,17 +274,24 @@ class PaperPortfolio:
 
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            state = dict(conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone())
-            peak = state['peak_equity']
+            state = dict(
+                conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone()
+            )
+            peak = state["peak_equity"]
 
             if equity > peak:
                 # New peak
-                conn.execute("UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,))
+                conn.execute(
+                    "UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,)
+                )
             elif peak > 0:
                 # Calculate drawdown
                 drawdown = (peak - equity) / peak * 100
-                if drawdown > state['max_drawdown']:
-                    conn.execute("UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1", (drawdown,))
+                if drawdown > state["max_drawdown"]:
+                    conn.execute(
+                        "UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1",
+                        (drawdown,),
+                    )
 
             conn.commit()
 
@@ -286,21 +306,27 @@ class PaperPortfolio:
             positions = []
             for row in rows:
                 pos = Position(
-                    id=row['id'],
-                    symbol=row['symbol'],
-                    direction=row['direction'],
-                    entry_price=row['entry_price'],
-                    current_price=row['entry_price'],  # Will be updated
-                    shares=row['shares'],
-                    stop_loss=row['stop_loss'],
-                    target=row['target'],
-                    entry_time=datetime.fromisoformat(row['entry_time']),
-                    signal_id=row['signal_id'],
-                    notes=row['notes'] or "",
-                    highest_price=row['highest_price'] if 'highest_price' in row.keys() else row['entry_price'],
-                    lowest_price=row['lowest_price'] if 'lowest_price' in row.keys() else row['entry_price'],
-                    trailing_stop=row['trailing_stop'] if 'trailing_stop' in row.keys() else 0,
-                    trailing_active=bool(row['trailing_active']) if 'trailing_active' in row.keys() else False
+                    id=row["id"],
+                    symbol=row["symbol"],
+                    direction=row["direction"],
+                    entry_price=row["entry_price"],
+                    current_price=row["entry_price"],  # Will be updated
+                    shares=row["shares"],
+                    stop_loss=row["stop_loss"],
+                    target=row["target"],
+                    entry_time=datetime.fromisoformat(row["entry_time"]),
+                    signal_id=row["signal_id"],
+                    notes=row["notes"] or "",
+                    highest_price=row["highest_price"]
+                    if "highest_price" in row
+                    else row["entry_price"],
+                    lowest_price=row["lowest_price"]
+                    if "lowest_price" in row
+                    else row["entry_price"],
+                    trailing_stop=row["trailing_stop"] if "trailing_stop" in row else 0,
+                    trailing_active=bool(row["trailing_active"])
+                    if "trailing_active" in row
+                    else False,
                 )
                 positions.append(pos)
 
@@ -314,7 +340,9 @@ class PaperPortfolio:
                 return p
         return None
 
-    def can_open_position(self, symbol: str, min_position_value: float = 500) -> tuple[bool, str]:
+    def can_open_position(
+        self, symbol: str, min_position_value: float = 500
+    ) -> tuple[bool, str]:
         """Check if we can open a new position."""
         # Check if already have position in symbol
         if self.get_position(symbol):
@@ -327,7 +355,9 @@ class PaperPortfolio:
 
         # Check available cash (need enough for minimum position + commission)
         cash = self.get_cash()
-        min_required = min_position_value + self.min_commission * 2  # Position + entry/exit commissions
+        min_required = (
+            min_position_value + self.min_commission * 2
+        )  # Position + entry/exit commissions
         if cash < min_required:
             return False, f"Insufficient cash (${cash:.2f} < ${min_required:.2f} min)"
 
@@ -358,7 +388,9 @@ class PaperPortfolio:
 
         return round(shares, 4)
 
-    def calculate_transaction_costs(self, shares: float, price: float, symbol: str = "") -> tuple:
+    def calculate_transaction_costs(
+        self, shares: float, price: float, symbol: str = ""
+    ) -> tuple:
         """
         Calculate transaction costs for a trade.
 
@@ -373,7 +405,7 @@ class PaperPortfolio:
         trade_value = shares * price
 
         # Commission: percentage for crypto, per-share for stocks
-        if symbol.endswith('-USD'):
+        if symbol.endswith("-USD"):
             # Crypto: percentage-based (IB charges 0.12-0.18%)
             commission = trade_value * self.crypto_commission_pct
         else:
@@ -400,12 +432,12 @@ class PaperPortfolio:
         slippage = price * (self.slippage_pct + self.spread_pct / 2)
 
         if is_entry:
-            if direction == 'long':
+            if direction == "long":
                 return price + slippage  # Buy higher
             else:
                 return price - slippage  # Sell (short) lower
         else:
-            if direction == 'long':
+            if direction == "long":
                 return price - slippage  # Sell lower to close
             else:
                 return price + slippage  # Buy higher to cover
@@ -419,7 +451,7 @@ class PaperPortfolio:
         target: float,
         shares: float = None,
         signal_id: int = None,
-        notes: str = ""
+        notes: str = "",
     ) -> Optional[Position]:
         """Open a new paper trading position with realistic transaction costs."""
         can_open, reason = self.can_open_position(symbol)
@@ -439,7 +471,9 @@ class PaperPortfolio:
         fill_price = self.get_fill_price(entry_price, direction, is_entry=True)
 
         # Calculate transaction costs
-        commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price, symbol)
+        commission, slippage_cost, spread_cost, total_cost = (
+            self.calculate_transaction_costs(shares, fill_price, symbol)
+        )
 
         position_value = shares * fill_price
         total_deduction = position_value + commission  # Position value + commission
@@ -448,13 +482,17 @@ class PaperPortfolio:
 
         if total_deduction > cash:
             # Reduce shares to fit available cash
-            available_for_position = cash - self.min_commission * 2  # Reserve for entry + exit commissions
+            available_for_position = (
+                cash - self.min_commission * 2
+            )  # Reserve for entry + exit commissions
             if available_for_position <= 0:
                 print(f"Insufficient cash: ${cash:.2f} available")
                 return None
             shares = available_for_position / fill_price
             position_value = shares * fill_price
-            commission, _, _, _ = self.calculate_transaction_costs(shares, fill_price, symbol)
+            commission, _, _, _ = self.calculate_transaction_costs(
+                shares, fill_price, symbol
+            )
             total_deduction = position_value + commission
 
             # Final check - never go negative
@@ -470,29 +508,48 @@ class PaperPortfolio:
             now = datetime.now().isoformat()
 
             # Insert position with fill price (includes slippage)
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 INSERT INTO positions (
                     symbol, direction, entry_price, shares,
                     stop_loss, target, entry_time, signal_id, notes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (symbol, direction, fill_price, shares, stop_loss, target, now, signal_id, notes))
+            """,
+                (
+                    symbol,
+                    direction,
+                    fill_price,
+                    shares,
+                    stop_loss,
+                    target,
+                    now,
+                    signal_id,
+                    notes,
+                ),
+            )
 
             position_id = cursor.lastrowid
 
             # Update cash (deduct position value + commission)
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE portfolio_state
                 SET cash = cash - ?,
                     updated_at = ?
                 WHERE id = 1
-            """, (total_deduction, now))
+            """,
+                (total_deduction, now),
+            )
 
             # Log trade with cost details
             cost_note = f"{direction.upper()} entry | Commission: ${commission:.2f} | Slippage: ${slippage_cost:.2f}"
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO trade_log (position_id, action, symbol, price, shares, timestamp, notes)
                 VALUES (?, 'entry', ?, ?, ?, ?, ?)
-            """, (position_id, symbol, fill_price, shares, now, cost_note))
+            """,
+                (position_id, symbol, fill_price, shares, now, cost_note),
+            )
 
             conn.commit()
 
@@ -507,39 +564,38 @@ class PaperPortfolio:
                 target=target,
                 entry_time=datetime.now(),
                 signal_id=signal_id,
-                notes=notes
+                notes=notes,
             )
 
     def close_position(
-        self,
-        position_id: int,
-        exit_price: float,
-        reason: str = "manual"
+        self, position_id: int, exit_price: float, reason: str = "manual"
     ) -> Optional[float]:
         """Close a position and calculate P&L with realistic transaction costs."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 "SELECT * FROM positions WHERE id = ? AND status = 'open'",
-                (position_id,)
+                (position_id,),
             ).fetchone()
 
             if not row:
                 return None
 
-            symbol = row['symbol']
-            direction = row['direction']
-            entry_price = row['entry_price']
-            shares = row['shares']
+            symbol = row["symbol"]
+            direction = row["direction"]
+            entry_price = row["entry_price"]
+            shares = row["shares"]
 
             # Apply slippage to exit price (worse fill)
             fill_price = self.get_fill_price(exit_price, direction, is_entry=False)
 
             # Calculate exit commission
-            commission, slippage_cost, spread_cost, total_cost = self.calculate_transaction_costs(shares, fill_price, symbol)
+            commission, slippage_cost, spread_cost, total_cost = (
+                self.calculate_transaction_costs(shares, fill_price, symbol)
+            )
 
             # Calculate P&L including exit slippage (entry slippage already in entry_price)
-            if direction == 'long':
+            if direction == "long":
                 gross_pnl = (fill_price - entry_price) * shares
                 pnl_percent = ((fill_price - entry_price) / entry_price) * 100
             else:
@@ -552,7 +608,7 @@ class PaperPortfolio:
             now = datetime.now().isoformat()
 
             # Calculate cash to return based on position type
-            if direction == 'long':
+            if direction == "long":
                 # Long: sell shares, receive exit price minus commission
                 exit_value = shares * fill_price - commission
             else:
@@ -570,7 +626,8 @@ class PaperPortfolio:
                 status = "closed"
 
             # Update position with fill price
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE positions SET
                     exit_time = ?,
                     exit_price = ?,
@@ -578,11 +635,14 @@ class PaperPortfolio:
                     pnl = ?,
                     pnl_percent = ?
                 WHERE id = ?
-            """, (now, fill_price, status, pnl, pnl_percent, position_id))
+            """,
+                (now, fill_price, status, pnl, pnl_percent, position_id),
+            )
 
             # Update portfolio state
             is_win = 1 if pnl > 0 else 0
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE portfolio_state SET
                     cash = cash + ?,
                     total_pnl = total_pnl + ?,
@@ -590,27 +650,39 @@ class PaperPortfolio:
                     win_count = win_count + ?,
                     updated_at = ?
                 WHERE id = 1
-            """, (exit_value, pnl, is_win, now))
+            """,
+                (exit_value, pnl, is_win, now),
+            )
 
             # Update peak equity and drawdown
-            state = dict(conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone())
+            state = dict(
+                conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone()
+            )
             # Calculate total equity including open positions
             positions = self.get_open_positions()
             positions_value = sum(p.shares * p.current_price for p in positions)
-            equity = state['cash'] + positions_value
-            if equity > state['peak_equity']:
-                conn.execute("UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,))
+            equity = state["cash"] + positions_value
+            if equity > state["peak_equity"]:
+                conn.execute(
+                    "UPDATE portfolio_state SET peak_equity = ? WHERE id = 1", (equity,)
+                )
             else:
-                drawdown = (state['peak_equity'] - equity) / state['peak_equity'] * 100
-                if drawdown > state['max_drawdown']:
-                    conn.execute("UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1", (drawdown,))
+                drawdown = (state["peak_equity"] - equity) / state["peak_equity"] * 100
+                if drawdown > state["max_drawdown"]:
+                    conn.execute(
+                        "UPDATE portfolio_state SET max_drawdown = ? WHERE id = 1",
+                        (drawdown,),
+                    )
 
             # Log trade with cost details
             cost_note = f"P&L: ${pnl:.2f} (Gross: ${gross_pnl:.2f} - Commission: ${commission:.2f})"
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO trade_log (position_id, action, symbol, price, shares, timestamp, notes)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (position_id, reason, symbol, fill_price, shares, now, cost_note))
+            """,
+                (position_id, reason, symbol, fill_price, shares, now, cost_note),
+            )
 
             conn.commit()
 
@@ -622,7 +694,7 @@ class PaperPortfolio:
         trailing_pct: float = 0.03,  # 3% trailing stop
         activation_pct: float = 0.02,  # Activate trailing at 2% profit
         breakeven_pct: float = 0.015,  # Move to breakeven at 1.5% profit
-        pending_signals: List[Dict] = None  # Signals to check before closing
+        pending_signals: List[Dict] = None,  # Signals to check before closing
     ) -> tuple[List[tuple], List[Dict]]:
         """
         Update current prices for open positions and check stops/targets.
@@ -651,12 +723,12 @@ class PaperPortfolio:
 
             current_price = prices[pos.symbol]
 
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 # Update highest price
                 highest = max(pos.highest_price or pos.entry_price, current_price)
 
                 # Calculate profit percentages
-                profit_pct = (current_price - pos.entry_price) / pos.entry_price
+                (current_price - pos.entry_price) / pos.entry_price
                 highest_profit_pct = (highest - pos.entry_price) / pos.entry_price
 
                 # Determine stop level with breakeven and trailing
@@ -664,28 +736,34 @@ class PaperPortfolio:
                 if pos.trailing_active or highest_profit_pct >= activation_pct:
                     # Full trailing mode - stays active once triggered
                     trailing_stop = highest * (1 - trailing_pct)
-                    trailing_stop = max(trailing_stop, pos.entry_price)  # Never below entry
+                    trailing_stop = max(
+                        trailing_stop, pos.entry_price
+                    )  # Never below entry
                     trailing_active = True
 
                     if not pos.trailing_active:
-                        alerts.append({
-                            'type': 'TRAILING_ACTIVATED',
-                            'symbol': pos.symbol,
-                            'message': f'Trailing stop activated at ${trailing_stop:.2f}',
-                            'profit_pct': highest_profit_pct * 100
-                        })
+                        alerts.append(
+                            {
+                                "type": "TRAILING_ACTIVATED",
+                                "symbol": pos.symbol,
+                                "message": f"Trailing stop activated at ${trailing_stop:.2f}",
+                                "profit_pct": highest_profit_pct * 100,
+                            }
+                        )
                 elif highest_profit_pct >= breakeven_pct:
                     # Breakeven mode - triggered by highest profit, not current
                     trailing_stop = pos.entry_price  # Move stop to entry
                     trailing_active = False
 
                     if pos.trailing_stop < pos.entry_price:
-                        alerts.append({
-                            'type': 'BREAKEVEN',
-                            'symbol': pos.symbol,
-                            'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
-                            'profit_pct': highest_profit_pct * 100
-                        })
+                        alerts.append(
+                            {
+                                "type": "BREAKEVEN",
+                                "symbol": pos.symbol,
+                                "message": f"Stop moved to breakeven at ${pos.entry_price:.2f}",
+                                "profit_pct": highest_profit_pct * 100,
+                            }
+                        )
                 else:
                     trailing_stop = pos.stop_loss
                     trailing_active = False
@@ -693,33 +771,46 @@ class PaperPortfolio:
                 # Check if approaching stop (within 1%)
                 distance_to_stop = (current_price - trailing_stop) / current_price
                 if 0 < distance_to_stop < 0.01:
-                    alerts.append({
-                        'type': 'STOP_WARNING',
-                        'symbol': pos.symbol,
-                        'message': f'Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}',
-                        'distance_pct': distance_to_stop * 100
-                    })
+                    alerts.append(
+                        {
+                            "type": "STOP_WARNING",
+                            "symbol": pos.symbol,
+                            "message": f"Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}",
+                            "distance_pct": distance_to_stop * 100,
+                        }
+                    )
 
                 # Update position in database
-                self._update_trailing_data(pos.id, highest, pos.lowest_price, trailing_stop, trailing_active)
+                self._update_trailing_data(
+                    pos.id, highest, pos.lowest_price, trailing_stop, trailing_active
+                )
 
                 # Check exits
                 if current_price <= trailing_stop:
                     # Check if there's a pending signal to reopen in same direction
                     has_same_signal = any(
-                        s.get('symbol') == pos.symbol and 'LONG' in s.get('direction', '')
+                        s.get("symbol") == pos.symbol
+                        and "LONG" in s.get("direction", "")
                         for s in pending_signals
                     )
                     if has_same_signal and trailing_active:
                         # Skip closing - there's a signal to reopen immediately
                         # This avoids paying double commissions
-                        alerts.append({
-                            'type': 'SKIP_CLOSE_SAME_SIGNAL',
-                            'symbol': pos.symbol,
-                            'message': 'Skipped trailing stop - LONG signal pending',
-                        })
+                        alerts.append(
+                            {
+                                "type": "SKIP_CLOSE_SAME_SIGNAL",
+                                "symbol": pos.symbol,
+                                "message": "Skipped trailing stop - LONG signal pending",
+                            }
+                        )
                         continue
-                    reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
+                    reason = (
+                        "trailing_stop"
+                        if trailing_active
+                        else (
+                            "breakeven" if trailing_stop == pos.entry_price else "stop"
+                        )
+                    )
                     pnl = self.close_position(pos.id, current_price, reason=reason)
                     closed_positions.append((pos, reason.upper(), pnl))
                     continue
@@ -733,7 +824,7 @@ class PaperPortfolio:
                 lowest = min(pos.lowest_price or pos.entry_price, current_price)
 
                 # Calculate profit percentages
-                profit_pct = (pos.entry_price - current_price) / pos.entry_price
+                (pos.entry_price - current_price) / pos.entry_price
                 lowest_profit_pct = (pos.entry_price - lowest) / pos.entry_price
 
                 # Determine stop level with breakeven and trailing
@@ -741,28 +832,34 @@ class PaperPortfolio:
                 if pos.trailing_active or lowest_profit_pct >= activation_pct:
                     # Full trailing mode - stays active once triggered
                     trailing_stop = lowest * (1 + trailing_pct)
-                    trailing_stop = min(trailing_stop, pos.entry_price)  # Never above entry
+                    trailing_stop = min(
+                        trailing_stop, pos.entry_price
+                    )  # Never above entry
                     trailing_active = True
 
                     if not pos.trailing_active:
-                        alerts.append({
-                            'type': 'TRAILING_ACTIVATED',
-                            'symbol': pos.symbol,
-                            'message': f'Trailing stop activated at ${trailing_stop:.2f}',
-                            'profit_pct': lowest_profit_pct * 100
-                        })
+                        alerts.append(
+                            {
+                                "type": "TRAILING_ACTIVATED",
+                                "symbol": pos.symbol,
+                                "message": f"Trailing stop activated at ${trailing_stop:.2f}",
+                                "profit_pct": lowest_profit_pct * 100,
+                            }
+                        )
                 elif lowest_profit_pct >= breakeven_pct:
                     # Breakeven mode - triggered by lowest profit, not current
                     trailing_stop = pos.entry_price
                     trailing_active = False
 
                     if pos.trailing_stop > pos.entry_price or pos.trailing_stop == 0:
-                        alerts.append({
-                            'type': 'BREAKEVEN',
-                            'symbol': pos.symbol,
-                            'message': f'Stop moved to breakeven at ${pos.entry_price:.2f}',
-                            'profit_pct': lowest_profit_pct * 100
-                        })
+                        alerts.append(
+                            {
+                                "type": "BREAKEVEN",
+                                "symbol": pos.symbol,
+                                "message": f"Stop moved to breakeven at ${pos.entry_price:.2f}",
+                                "profit_pct": lowest_profit_pct * 100,
+                            }
+                        )
                 else:
                     trailing_stop = pos.stop_loss
                     trailing_active = False
@@ -770,33 +867,46 @@ class PaperPortfolio:
                 # Check if approaching stop (within 1%)
                 distance_to_stop = (trailing_stop - current_price) / current_price
                 if 0 < distance_to_stop < 0.01:
-                    alerts.append({
-                        'type': 'STOP_WARNING',
-                        'symbol': pos.symbol,
-                        'message': f'Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}',
-                        'distance_pct': distance_to_stop * 100
-                    })
+                    alerts.append(
+                        {
+                            "type": "STOP_WARNING",
+                            "symbol": pos.symbol,
+                            "message": f"Price ${current_price:.2f} approaching stop ${trailing_stop:.2f}",
+                            "distance_pct": distance_to_stop * 100,
+                        }
+                    )
 
                 # Update position in database
-                self._update_trailing_data(pos.id, pos.highest_price, lowest, trailing_stop, trailing_active)
+                self._update_trailing_data(
+                    pos.id, pos.highest_price, lowest, trailing_stop, trailing_active
+                )
 
                 # Check exits
                 if current_price >= trailing_stop:
                     # Check if there's a pending signal to reopen in same direction
                     has_same_signal = any(
-                        s.get('symbol') == pos.symbol and 'SHORT' in s.get('direction', '')
+                        s.get("symbol") == pos.symbol
+                        and "SHORT" in s.get("direction", "")
                         for s in pending_signals
                     )
                     if has_same_signal and trailing_active:
                         # Skip closing - there's a signal to reopen immediately
                         # This avoids paying double commissions
-                        alerts.append({
-                            'type': 'SKIP_CLOSE_SAME_SIGNAL',
-                            'symbol': pos.symbol,
-                            'message': 'Skipped trailing stop - SHORT signal pending',
-                        })
+                        alerts.append(
+                            {
+                                "type": "SKIP_CLOSE_SAME_SIGNAL",
+                                "symbol": pos.symbol,
+                                "message": "Skipped trailing stop - SHORT signal pending",
+                            }
+                        )
                         continue
-                    reason = "trailing_stop" if trailing_active else ("breakeven" if trailing_stop == pos.entry_price else "stop")
+                    reason = (
+                        "trailing_stop"
+                        if trailing_active
+                        else (
+                            "breakeven" if trailing_stop == pos.entry_price else "stop"
+                        )
+                    )
                     pnl = self.close_position(pos.id, current_price, reason=reason)
                     closed_positions.append((pos, reason.upper(), pnl))
                     continue
@@ -816,18 +926,27 @@ class PaperPortfolio:
         highest_price: float,
         lowest_price: float,
         trailing_stop: float,
-        trailing_active: bool
+        trailing_active: bool,
     ):
         """Update trailing stop data for a position."""
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE positions SET
                     highest_price = ?,
                     lowest_price = ?,
                     trailing_stop = ?,
                     trailing_active = ?
                 WHERE id = ?
-            """, (highest_price, lowest_price, trailing_stop, 1 if trailing_active else 0, position_id))
+            """,
+                (
+                    highest_price,
+                    lowest_price,
+                    trailing_stop,
+                    1 if trailing_active else 0,
+                    position_id,
+                ),
+            )
             conn.commit()
 
     def get_stats(self) -> PortfolioStats:
@@ -835,7 +954,9 @@ class PaperPortfolio:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
 
-            state = dict(conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone())
+            state = dict(
+                conn.execute("SELECT * FROM portfolio_state WHERE id = 1").fetchone()
+            )
 
             # Get closed trades
             trades = conn.execute(
@@ -844,15 +965,15 @@ class PaperPortfolio:
 
             stats = PortfolioStats()
             stats.total_trades = len(trades)
-            stats.winning_trades = sum(1 for t in trades if t['pnl'] > 0)
-            stats.losing_trades = sum(1 for t in trades if t['pnl'] < 0)
-            stats.total_pnl = state['total_pnl']
+            stats.winning_trades = sum(1 for t in trades if t["pnl"] > 0)
+            stats.losing_trades = sum(1 for t in trades if t["pnl"] < 0)
+            stats.total_pnl = state["total_pnl"]
 
             if stats.total_trades > 0:
                 stats.win_rate = (stats.winning_trades / stats.total_trades) * 100
 
-                wins = [t['pnl'] for t in trades if t['pnl'] > 0]
-                losses = [t['pnl'] for t in trades if t['pnl'] < 0]
+                wins = [t["pnl"] for t in trades if t["pnl"] > 0]
+                losses = [t["pnl"] for t in trades if t["pnl"] < 0]
 
                 if wins:
                     stats.avg_win = sum(wins) / len(wins)
@@ -863,19 +984,24 @@ class PaperPortfolio:
                     stats.largest_loss = min(losses)
 
                 if stats.avg_loss != 0:
-                    stats.profit_factor = abs(stats.avg_win * stats.winning_trades) / abs(stats.avg_loss * stats.losing_trades) if stats.losing_trades > 0 else float('inf')
+                    stats.profit_factor = (
+                        abs(stats.avg_win * stats.winning_trades)
+                        / abs(stats.avg_loss * stats.losing_trades)
+                        if stats.losing_trades > 0
+                        else float("inf")
+                    )
 
                 # Calculate average holding time
                 holding_times = []
                 for t in trades:
-                    if t['exit_time']:
-                        entry = datetime.fromisoformat(t['entry_time'])
-                        exit = datetime.fromisoformat(t['exit_time'])
+                    if t["exit_time"]:
+                        entry = datetime.fromisoformat(t["entry_time"])
+                        exit = datetime.fromisoformat(t["exit_time"])
                         holding_times.append((exit - entry).total_seconds() / 3600)
                 if holding_times:
                     stats.avg_holding_time = sum(holding_times) / len(holding_times)
 
-            stats.max_drawdown = state['max_drawdown']
+            stats.max_drawdown = state["max_drawdown"]
 
             return stats
 
@@ -883,12 +1009,15 @@ class PaperPortfolio:
         """Get recent trade history."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            rows = conn.execute("""
+            rows = conn.execute(
+                """
                 SELECT * FROM positions
                 WHERE status != 'open'
                 ORDER BY exit_time DESC
                 LIMIT ?
-            """, (limit,)).fetchall()
+            """,
+                (limit,),
+            ).fetchall()
             return [dict(row) for row in rows]
 
     def reset(self):
@@ -897,7 +1026,8 @@ class PaperPortfolio:
             conn.execute("DELETE FROM positions")
             conn.execute("DELETE FROM trade_log")
             conn.execute("DELETE FROM equity_history")
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE portfolio_state SET
                     cash = initial_capital,
                     equity = initial_capital,
@@ -908,7 +1038,9 @@ class PaperPortfolio:
                     win_count = 0,
                     updated_at = ?
                 WHERE id = 1
-            """, (datetime.now().isoformat(),))
+            """,
+                (datetime.now().isoformat(),),
+            )
             conn.commit()
 
     def snapshot_equity(self):
@@ -925,8 +1057,11 @@ class PaperPortfolio:
             ).fetchone()
             daily_pnl = equity - prev[0] if prev else 0
 
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO equity_history (timestamp, equity, cash, positions_value, daily_pnl)
                 VALUES (?, ?, ?, ?, ?)
-            """, (datetime.now().isoformat(), equity, cash, positions_value, daily_pnl))
+            """,
+                (datetime.now().isoformat(), equity, cash, positions_value, daily_pnl),
+            )
             conn.commit()

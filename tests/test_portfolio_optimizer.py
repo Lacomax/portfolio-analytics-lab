@@ -18,15 +18,12 @@ from src.portfolio.optimizer import (
 
 # Skip all tests if scipy is not available
 pytestmark = pytest.mark.skipif(
-    not SCIPY_AVAILABLE,
-    reason="scipy required for portfolio optimization"
+    not SCIPY_AVAILABLE, reason="scipy required for portfolio optimization"
 )
 
 
 def generate_returns(
-    n_assets: int = 4,
-    n_periods: int = 252,
-    seed: int = 42
+    n_assets: int = 4, n_periods: int = 252, seed: int = 42
 ) -> Tuple[np.ndarray, List[str]]:
     """Generate synthetic return data"""
     np.random.seed(seed)
@@ -39,12 +36,14 @@ def generate_returns(
     volatilities = np.array([0.15, 0.25, 0.10, 0.20])[:n_assets]
 
     # Correlation matrix
-    corr = np.array([
-        [1.0, 0.3, 0.2, 0.4],
-        [0.3, 1.0, 0.1, 0.5],
-        [0.2, 0.1, 1.0, 0.3],
-        [0.4, 0.5, 0.3, 1.0]
-    ])[:n_assets, :n_assets]
+    corr = np.array(
+        [
+            [1.0, 0.3, 0.2, 0.4],
+            [0.3, 1.0, 0.1, 0.5],
+            [0.2, 0.1, 1.0, 0.3],
+            [0.4, 0.5, 0.3, 1.0],
+        ]
+    )[:n_assets, :n_assets]
 
     # Covariance matrix
     cov = np.outer(volatilities, volatilities) * corr
@@ -118,7 +117,9 @@ class TestEqualWeight:
         result = optimizer.optimize(OptimizationMethod.EQUAL_WEIGHT)
 
         # Return and volatility should be positive
-        assert result.expected_return > 0 or result.expected_return < 0  # Can be negative
+        assert (
+            result.expected_return > 0 or result.expected_return < 0
+        )  # Can be negative
         assert result.volatility > 0
 
 
@@ -143,7 +144,9 @@ class TestMaxSharpe:
     def test_max_sharpe_with_constraints(self, optimizer):
         """Max Sharpe with weight constraints"""
         constraints = {"min_weight": 0.1, "max_weight": 0.4}
-        result = optimizer.optimize(OptimizationMethod.MAX_SHARPE, constraints=constraints)
+        result = optimizer.optimize(
+            OptimizationMethod.MAX_SHARPE, constraints=constraints
+        )
 
         for weight in result.weights.values():
             assert weight >= 0.1 - 0.01
@@ -192,8 +195,8 @@ class TestRiskParity:
         max_sharpe = optimizer.optimize(OptimizationMethod.MAX_SHARPE)
 
         # Risk parity typically has smaller max weight (more spread)
-        rp_max = max(risk_parity.weights.values())
-        ms_max = max(max_sharpe.weights.values())
+        max(risk_parity.weights.values())
+        max(max_sharpe.weights.values())
 
         # Risk parity should have more balanced weights
         rp_min = min(risk_parity.weights.values())
@@ -208,8 +211,7 @@ class TestTargetReturn:
         target = 0.08  # 8% target
 
         result = optimizer.optimize(
-            OptimizationMethod.TARGET_RETURN,
-            target_return=target
+            OptimizationMethod.TARGET_RETURN, target_return=target
         )
 
         # Return should be close to target
@@ -220,8 +222,7 @@ class TestTargetReturn:
         target = 0.08
 
         result = optimizer.optimize(
-            OptimizationMethod.TARGET_RETURN,
-            target_return=target
+            OptimizationMethod.TARGET_RETURN, target_return=target
         )
 
         # Should have reasonable volatility
@@ -237,8 +238,7 @@ class TestTargetRisk:
         target_vol = 0.12  # 12% target volatility
 
         result = optimizer.optimize(
-            OptimizationMethod.TARGET_RISK,
-            target_volatility=target_vol
+            OptimizationMethod.TARGET_RISK, target_volatility=target_vol
         )
 
         # Volatility should be close to target
@@ -265,8 +265,8 @@ class TestEfficientFrontier:
         sorted_vols = frontier.volatilities[sorted_idx]
 
         # General trend should be increasing (allow some local variations)
-        avg_first_half = np.mean(sorted_vols[:len(sorted_vols)//2])
-        avg_second_half = np.mean(sorted_vols[len(sorted_vols)//2:])
+        avg_first_half = np.mean(sorted_vols[: len(sorted_vols) // 2])
+        avg_second_half = np.mean(sorted_vols[len(sorted_vols) // 2 :])
 
         # Second half should have higher or equal volatility
         assert avg_second_half >= avg_first_half - 0.02
@@ -415,8 +415,7 @@ class TestConstraints:
         """Minimum weight constraint"""
         constraints = {"min_weight": 0.15}
         result = optimizer.optimize(
-            OptimizationMethod.MAX_SHARPE,
-            constraints=constraints
+            OptimizationMethod.MAX_SHARPE, constraints=constraints
         )
 
         for weight in result.weights.values():
@@ -426,8 +425,7 @@ class TestConstraints:
         """Maximum weight constraint"""
         constraints = {"max_weight": 0.35}
         result = optimizer.optimize(
-            OptimizationMethod.MAX_SHARPE,
-            constraints=constraints
+            OptimizationMethod.MAX_SHARPE, constraints=constraints
         )
 
         for weight in result.weights.values():
@@ -437,8 +435,7 @@ class TestConstraints:
         """Combined min and max constraints"""
         constraints = {"min_weight": 0.1, "max_weight": 0.4}
         result = optimizer.optimize(
-            OptimizationMethod.MAX_SHARPE,
-            constraints=constraints
+            OptimizationMethod.MAX_SHARPE, constraints=constraints
         )
 
         for weight in result.weights.values():
@@ -455,11 +452,7 @@ class TestIntegration:
         returns, assets = generate_returns(4, 252)
 
         # Create optimizer
-        optimizer = PortfolioOptimizer(
-            returns,
-            risk_free_rate=0.05,
-            assets=assets
-        )
+        optimizer = PortfolioOptimizer(returns, risk_free_rate=0.05, assets=assets)
 
         # Get asset stats
         stats = optimizer.get_asset_statistics()
@@ -476,8 +469,7 @@ class TestIntegration:
         # Optimize with constraints
         constraints = {"min_weight": 0.05, "max_weight": 0.50}
         result = optimizer.optimize(
-            OptimizationMethod.MAX_SHARPE,
-            constraints=constraints
+            OptimizationMethod.MAX_SHARPE, constraints=constraints
         )
 
         # Validate result

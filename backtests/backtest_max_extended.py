@@ -279,7 +279,7 @@ class MaxBacktester:
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
-            name: {} for name in self.results.keys()
+            name: {} for name in self.results
         }
 
         self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
@@ -466,9 +466,7 @@ class MaxBacktester:
     def _should_do_partial_exit(self, pos: Position) -> bool:
         if pos.portfolio == "SMART":
             return True
-        if pos.portfolio == "HYBRID" and pos.is_crypto:
-            return True
-        return False
+        return bool(pos.portfolio == "HYBRID" and pos.is_crypto)
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
@@ -616,7 +614,7 @@ class MaxBacktester:
                 pass
 
             # Check exits
-            for pf_name, pf_positions in self.positions.items():
+            for _pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
                     should_exit, reason, exit_price, partial = self._check_exit(
@@ -631,11 +629,11 @@ class MaxBacktester:
                         del pf_positions[symbol]
 
             # Update daily equity for all portfolios
-            for pf_name in self.results.keys():
+            for pf_name in self.results:
                 self.results[pf_name].daily_equity.append(self.equity[pf_name])
 
             # Check entries
-            for pf_name in self.results.keys():
+            for pf_name in self.results:
                 if symbol in self.positions[pf_name]:
                     continue
                 if len(self.positions[pf_name]) >= MAX_POSITIONS:
@@ -682,7 +680,7 @@ class MaxBacktester:
         # Close remaining
         last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
-        for pf_name, pf_positions in self.positions.items():
+        for _pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
                 self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]
