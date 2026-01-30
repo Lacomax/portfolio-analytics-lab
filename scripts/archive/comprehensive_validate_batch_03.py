@@ -27,9 +27,9 @@ def load_symbols_from_file(file_path):
     with open(file_path) as f:
         for line in f:
             line = line.strip()
-            if line and not line.startswith('#'):
-                if '→' in line:
-                    parts = line.split('→')
+            if line and not line.startswith("#"):
+                if "→" in line:
+                    parts = line.split("→")
                     if len(parts) >= 2:
                         symbol = parts[1].strip()
                         if symbol:
@@ -39,19 +39,21 @@ def load_symbols_from_file(file_path):
     return symbols
 
 
-def fetch_data_yahoo(symbol, period='60d', interval='5m'):
+def fetch_data_yahoo(symbol, period="60d", interval="5m"):
     """Fetch data from Yahoo Finance."""
     try:
-        df = yf.download(symbol, period=period, interval=interval, progress=False, timeout=10)
+        df = yf.download(
+            symbol, period=period, interval=interval, progress=False, timeout=10
+        )
         return df if df is not None and len(df) > 0 else None
-    except:
+    except Exception:
         return None
 
 
 def calculate_rsi(prices, period=14):
     """Calculate RSI."""
     deltas = np.diff(prices)
-    seed = deltas[:period+1]
+    seed = deltas[: period + 1]
     up = seed[seed >= 0].sum() / period
     down = -seed[seed < 0].sum() / period
     rs = up / down if down != 0 else 0
@@ -91,18 +93,18 @@ def calculate_basic_signal(df, symbol):
             return None
 
         # Calculate simple technical indicators
-        df['SMA20'] = df['Close'].rolling(20).mean()
-        df['SMA50'] = df['Close'].rolling(50).mean()
-        df['RSI'] = calculate_rsi(df['Close'].values, 14)
-        df['MACD'], df['MACD_signal'] = calculate_macd(df['Close'])
+        df["SMA20"] = df["Close"].rolling(20).mean()
+        df["SMA50"] = df["Close"].rolling(50).mean()
+        df["RSI"] = calculate_rsi(df["Close"].values, 14)
+        df["MACD"], df["MACD_signal"] = calculate_macd(df["Close"])
 
         # Get latest values
-        latest_close = df['Close'].iloc[-1]
-        latest_sma20 = df['SMA20'].iloc[-1]
-        latest_sma50 = df['SMA50'].iloc[-1]
-        latest_rsi = df['RSI'].iloc[-1]
-        latest_macd = df['MACD'].iloc[-1]
-        latest_macd_signal = df['MACD_signal'].iloc[-1]
+        latest_close = df["Close"].iloc[-1]
+        latest_sma20 = df["SMA20"].iloc[-1]
+        latest_sma50 = df["SMA50"].iloc[-1]
+        latest_rsi = df["RSI"].iloc[-1]
+        latest_macd = df["MACD"].iloc[-1]
+        latest_macd_signal = df["MACD_signal"].iloc[-1]
 
         # Score calculation (simple)
         score = 0
@@ -135,29 +137,29 @@ def calculate_basic_signal(df, symbol):
 
         # Determine quality based on score
         if abs(score) >= 35:
-            quality = 'EXCELLENT'
+            quality = "EXCELLENT"
         elif abs(score) >= 25:
-            quality = 'GOOD'
+            quality = "GOOD"
         elif abs(score) >= 15:
-            quality = 'FAIR'
+            quality = "FAIR"
         else:
-            quality = 'POOR'
+            quality = "POOR"
 
         # Direction
         if score > 10:
-            direction = 'STRONG_LONG' if score >= 35 else 'LONG'
+            direction = "STRONG_LONG" if score >= 35 else "LONG"
         elif score < -10:
-            direction = 'STRONG_SHORT' if score <= -35 else 'SHORT'
+            direction = "STRONG_SHORT" if score <= -35 else "SHORT"
         else:
-            direction = 'NEUTRAL'
+            direction = "NEUTRAL"
 
         return {
-            'score': float(score),
-            'quality': quality,
-            'direction': direction,
-            'reasons': reasons
+            "score": float(score),
+            "quality": quality,
+            "direction": direction,
+            "reasons": reasons,
         }
-    except Exception as e:
+    except Exception:
         return None
 
 
@@ -165,18 +167,18 @@ def validate_symbol(symbol):
     """Validate a single symbol."""
     try:
         # Fetch 5m data (60 days)
-        df = fetch_data_yahoo(symbol, '60d', '5m')
+        df = fetch_data_yahoo(symbol, "60d", "5m")
 
         if df is None or len(df) < 100:
             return {
-                'symbol': symbol,
-                'passed': False,
-                'quality': 'POOR',
-                'score': 0.0,
-                'direction': 'NEUTRAL',
-                'asset_type': 'stock',
-                'interval': '5m',
-                'reason': 'Insufficient data'
+                "symbol": symbol,
+                "passed": False,
+                "quality": "POOR",
+                "score": 0.0,
+                "direction": "NEUTRAL",
+                "asset_type": "stock",
+                "interval": "5m",
+                "reason": "Insufficient data",
             }
 
         # Generate signal
@@ -184,52 +186,52 @@ def validate_symbol(symbol):
 
         if signal is None:
             return {
-                'symbol': symbol,
-                'passed': False,
-                'quality': 'POOR',
-                'score': 0.0,
-                'direction': 'NEUTRAL',
-                'asset_type': 'stock',
-                'interval': '5m',
-                'reason': 'No signal generated'
+                "symbol": symbol,
+                "passed": False,
+                "quality": "POOR",
+                "score": 0.0,
+                "direction": "NEUTRAL",
+                "asset_type": "stock",
+                "interval": "5m",
+                "reason": "No signal generated",
             }
 
         # Extract data
-        quality = signal['quality']
-        score = signal['score']
-        direction = signal['direction']
+        quality = signal["quality"]
+        score = signal["score"]
+        direction = signal["direction"]
 
         # Pass if EXCELLENT or GOOD
-        passed = quality in ['EXCELLENT', 'GOOD']
+        passed = quality in ["EXCELLENT", "GOOD"]
         reason = None if passed else f"Quality: {quality}, Score: {score:.1f}"
 
         return {
-            'symbol': symbol,
-            'passed': passed,
-            'score': score,
-            'quality': quality,
-            'direction': direction,
-            'asset_type': 'stock',
-            'interval': '5m',
-            'reason': reason
+            "symbol": symbol,
+            "passed": passed,
+            "score": score,
+            "quality": quality,
+            "direction": direction,
+            "asset_type": "stock",
+            "interval": "5m",
+            "reason": reason,
         }
 
     except Exception as e:
         return {
-            'symbol': symbol,
-            'passed': False,
-            'quality': 'POOR',
-            'score': 0.0,
-            'direction': 'NEUTRAL',
-            'asset_type': 'stock',
-            'interval': '5m',
-            'reason': f'Error: {str(e)[:50]}'
+            "symbol": symbol,
+            "passed": False,
+            "quality": "POOR",
+            "score": 0.0,
+            "direction": "NEUTRAL",
+            "asset_type": "stock",
+            "interval": "5m",
+            "reason": f"Error: {str(e)[:50]}",
         }
 
 
 def main():
     # Load symbols
-    batch_file = Path('data/validation_results/wf_batch_03.txt')
+    batch_file = Path("data/validation_results/wf_batch_03.txt")
     if not batch_file.exists():
         print(f"ERROR: {batch_file} not found")
         return
@@ -239,8 +241,8 @@ def main():
 
     print(f"\n{'='*70}")
     print(f"  COMPREHENSIVE BATCH 03 VALIDATION ({len(symbols)} symbols)")
-    print(f"  Criteria: Quality must be EXCELLENT or GOOD")
-    print(f"  Scoring: Technical indicators (SMA, RSI, MACD)")
+    print("  Criteria: Quality must be EXCELLENT or GOOD")
+    print("  Scoring: Technical indicators (SMA, RSI, MACD)")
     print(f"{'='*70}\n")
 
     results = []
@@ -252,40 +254,42 @@ def main():
         result = validate_symbol(symbol)
         results.append(result)
 
-        if result['passed']:
+        if result["passed"]:
             passed_list.append(symbol)
             passed_details.append(result)
         else:
             failed_list.append(symbol)
 
         pct = (i / len(symbols)) * 100
-        status = 'PASS' if result['passed'] else 'FAIL'
-        print(f"[{i:3}/{len(symbols)}] {pct:5.1f}% | {status:4} | {symbol} | {result['quality']:10} | Score: {result['score']:7.1f}")
+        status = "PASS" if result["passed"] else "FAIL"
+        print(
+            f"[{i:3}/{len(symbols)}] {pct:5.1f}% | {status:4} | {symbol} | {result['quality']:10} | Score: {result['score']:7.1f}"
+        )
 
         if i % 50 == 0:
             print(f"  Progress: {len(passed_list)} passed, {len(failed_list)} failed")
 
     # Create output
     output = {
-        'batch': 3,
-        'timestamp': datetime.now().isoformat(),
-        'total': len(symbols),
-        'passed': len(passed_list),
-        'failed': len(failed_list),
-        'pass_rate': (len(passed_list) / len(symbols) * 100) if len(symbols) > 0 else 0,
-        'results': results,
-        'passed_symbols': sorted(passed_list),
-        'failed_symbols': sorted(failed_list),
-        'passed_details': passed_details
+        "batch": 3,
+        "timestamp": datetime.now().isoformat(),
+        "total": len(symbols),
+        "passed": len(passed_list),
+        "failed": len(failed_list),
+        "pass_rate": (len(passed_list) / len(symbols) * 100) if len(symbols) > 0 else 0,
+        "results": results,
+        "passed_symbols": sorted(passed_list),
+        "failed_symbols": sorted(failed_list),
+        "passed_details": passed_details,
     }
 
     # Save
-    output_file = Path('data/validation_results/comprehensive_batch_03.json')
-    with open(output_file, 'w') as f:
+    output_file = Path("data/validation_results/comprehensive_batch_03.json")
+    with open(output_file, "w") as f:
         json.dump(output, f, indent=2)
 
     print(f"\n{'='*70}")
-    print(f"  VALIDATION COMPLETE")
+    print("  VALIDATION COMPLETE")
     print(f"{'='*70}")
     print(f"Total:  {len(symbols)}")
     print(f"Passed: {len(passed_list)} ({len(passed_list)/len(symbols)*100:.1f}%)")
@@ -294,5 +298,5 @@ def main():
     print(f"{'='*70}\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

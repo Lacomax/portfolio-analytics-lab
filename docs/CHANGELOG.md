@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.26.2] - 2026-01-30
+
+### Lint Cleanup - Critical Bug Fixes
+
+#### F841 Unused Variables (26 fixed in production files)
+- **paper_trader_v3.py**: Fixed hot-reload bug - missing `global` declarations for TIERED_* and SIGNAL_AWARE_V2_* variables
+  - Config hot-reload now actually updates these settings without restart
+- Removed dead code: `is_short`, `total_cost`, `estimated_commission`, unused `direction`
+- **paper_trader_v4.py**: Fixed exception handling (`except Exception as e:` → `except Exception:`)
+- **telegram_daemon.py**: Removed unused `pnl_pct`, `breakevens`, `pnl` variables
+- **cli/**: Cleaned status.py, symbols.py, trader.py unused variables
+- **src/regime/detector.py**: Removed unused `trend_ma` calculation
+
+#### E722 Bare Except Clauses (11 fixed)
+- Replaced bare `except:` with specific exceptions throughout:
+  - Date parsing: `except (ValueError, TypeError, KeyError)`
+  - Network/API calls: `except Exception`
+- Files: cli/stats.py, dashboard_app.py, src/dashboard/data_loader.py, scripts/archive/*
+
+#### Stats
+- Lint errors reduced: 865 → 744 (-14%)
+- Production files now clean of F841/E722 errors
+- 142 relevant tests pass
+
+---
+
 ## [3.26.0] - 2026-01-30
 
 ### Architecture Refactoring

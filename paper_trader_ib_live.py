@@ -925,7 +925,8 @@ class IBKRLiveTrader:
                 if hasattr(signal, "atr")
                 else (df["high"] - df["low"]).rolling(14).mean().iloc[-1]
             )
-            atr_mult = self._get_atr_multiplier(symbol)
+            # Note: ATR multiplier from config not used - hardcoded 2.0/3.0 below
+            # TODO: Consider using self._get_atr_multiplier(symbol) for dynamic stops
 
             direction = "long" if signal.score > 0 else "short"
 

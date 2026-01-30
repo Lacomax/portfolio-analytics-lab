@@ -2451,7 +2451,6 @@ Kill switch - para trading"""
                 msg = "<pre>"
                 for trade in trades[-max_trades:]:
                     pnl = trade.get("pnl", 0)
-                    pnl_pct = trade.get("pnl_pct", 0)
                     shares = trade.get("shares", 0)
                     direction = "L" if trade["direction"].lower() == "long" else "S"
                     exit_reason = short_exit(trade.get("exit_reason", ""))
@@ -3883,8 +3882,7 @@ Kill switch - para trading"""
                 if not trades:
                     continue
 
-                # Separate wins/losses/breakevens
-                breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]
+                # Separate wins/losses
                 wins = [t for t in trades if t.get("pnl", 0) > 1]
                 losses = [t for t in trades if t.get("pnl", 0) < -1]
 
@@ -3903,9 +3901,7 @@ Kill switch - para trading"""
                 # Calculate initial risk from entry_price and stop_loss (if available)
                 r_multiples = []
                 for t in trades:
-                    # Try to get stop_loss from trade (future enhancement)
-                    # For now, estimate from MAE/MFE
-                    pnl = t.get("pnl", 0)
+                    # Estimate initial risk from MAE or use conservative default
                     mae = abs(t.get("mae", 0))  # Max adverse excursion (%)
 
                     # Estimate initial risk as max of: MAE or 2% (conservative default)

@@ -42,7 +42,7 @@ def check_yahoo_availability(symbol: str) -> dict:
         info = {}
         try:
             info = ticker.info
-        except:
+        except Exception:
             pass
 
         return {

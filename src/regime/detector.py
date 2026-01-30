@@ -20,6 +20,7 @@ import numpy as np
 
 class TrendRegime(Enum):
     """Trend direction regimes."""
+
     STRONG_BULLISH = "strong_bullish"
     BULLISH = "bullish"
     SIDEWAYS = "sideways"
@@ -29,6 +30,7 @@ class TrendRegime(Enum):
 
 class VolatilityRegime(Enum):
     """Volatility level regimes."""
+
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"
@@ -37,6 +39,7 @@ class VolatilityRegime(Enum):
 
 class MarketPhase(Enum):
     """Wyckoff-inspired market phases."""
+
     ACCUMULATION = "accumulation"  # Smart money buying, range-bound
     MARKUP = "markup"  # Uptrend phase
     DISTRIBUTION = "distribution"  # Smart money selling, range-bound
@@ -46,6 +49,7 @@ class MarketPhase(Enum):
 
 class RegimeType(Enum):
     """Types of regime classification."""
+
     TREND = "trend"
     VOLATILITY = "volatility"
     PHASE = "phase"
@@ -55,6 +59,7 @@ class RegimeType(Enum):
 @dataclass
 class Regime:
     """Represents a detected market regime."""
+
     regime_type: RegimeType
     value: str  # The actual regime value
     confidence: float  # 0-1 confidence score
@@ -79,6 +84,7 @@ class Regime:
 @dataclass
 class RegimeChange:
     """Records a regime transition."""
+
     timestamp: datetime
     regime_type: RegimeType
     from_regime: str
@@ -101,12 +107,12 @@ class RegimeChange:
 class RegimeDetector:
     """
     Market Regime Detector for identifying market states.
-    
+
     Detects:
     - Trend regimes: Strong bullish, bullish, sideways, bearish, strong bearish
     - Volatility regimes: Low, normal, high, extreme
     - Market phases: Accumulation, markup, distribution, markdown
-    
+
     Uses multiple technical indicators and statistical methods.
     """
 
@@ -118,25 +124,22 @@ class RegimeDetector:
         trend_ma_period: int = 200,
         adx_period: int = 14,
         adx_threshold: float = 25.0,
-
         # Volatility parameters
         atr_period: int = 14,
         volatility_lookback: int = 100,
         vol_low_percentile: float = 25.0,
         vol_high_percentile: float = 75.0,
         vol_extreme_percentile: float = 95.0,
-
         # Phase detection
         phase_lookback: int = 50,
         volume_ma_period: int = 20,
-
         # General
         min_confidence: float = 0.5,
         smoothing_period: int = 3,
     ):
         """
         Initialize the regime detector.
-        
+
         Args:
             fast_ma_period: Fast moving average period
             slow_ma_period: Slow moving average period
@@ -216,7 +219,7 @@ class RegimeDetector:
     ):
         """
         Update with new price data.
-        
+
         Args:
             symbol: Trading symbol
             price: Close price
@@ -249,7 +252,14 @@ class RegimeDetector:
             self._timestamps[symbol].append(timestamp)
 
             # Trim to reasonable size
-            max_len = max(self._trend_ma_period, self._volatility_lookback, self._phase_lookback) * 3
+            max_len = (
+                max(
+                    self._trend_ma_period,
+                    self._volatility_lookback,
+                    self._phase_lookback,
+                )
+                * 3
+            )
             if len(self._price_data[symbol]) > max_len:
                 self._price_data[symbol] = self._price_data[symbol][-max_len:]
                 self._high_data[symbol] = self._high_data[symbol][-max_len:]
@@ -272,7 +282,7 @@ class RegimeDetector:
         """Calculate exponential moving average."""
         if len(data) < period:
             return None
-        arr = np.array(data[-period*2:])  # Use more data for stability
+        arr = np.array(data[-period * 2 :])  # Use more data for stability
         alpha = 2 / (period + 1)
         weights = np.array([(1 - alpha) ** i for i in range(len(arr) - 1, -1, -1)])
         weights = weights / weights.sum()
@@ -297,10 +307,12 @@ class RegimeDetector:
 
         return float(np.mean(true_ranges))
 
-    def _calculate_adx(self, symbol: str, period: int) -> Optional[Tuple[float, float, float]]:
+    def _calculate_adx(
+        self, symbol: str, period: int
+    ) -> Optional[Tuple[float, float, float]]:
         """
         Calculate ADX, +DI, -DI.
-        
+
         Returns:
             Tuple of (ADX, +DI, -DI) or None if insufficient data
         """
@@ -384,10 +396,6 @@ class RegimeDetector:
         # Calculate moving averages
         fast_ma = self._moving_average(prices, self._fast_ma_period)
         slow_ma = self._moving_average(prices, self._slow_ma_period)
-
-        trend_ma = None
-        if len(prices) >= self._trend_ma_period:
-            trend_ma = self._moving_average(prices, self._trend_ma_period)
 
         # Calculate ADX
         adx_result = self._calculate_adx(symbol, self._adx_period)
@@ -487,7 +495,9 @@ class RegimeDetector:
                 temp_prices = prices[:idx] if idx < -1 else prices
                 if len(temp_prices) >= self._atr_period + 1:
                     # Simplified: use price volatility
-                    window = prices[max(0, idx - self._atr_period):idx if idx < 0 else None]
+                    window = prices[
+                        max(0, idx - self._atr_period) : idx if idx < 0 else None
+                    ]
                     if len(window) > 1:
                         historical_atrs.append(np.std(window) / np.mean(window) * 100)
 
@@ -495,7 +505,11 @@ class RegimeDetector:
             historical_atrs = [atr_pct]
 
         # Determine volatility regime
-        current_vol = np.std(prices[-self._atr_period:]) / np.mean(prices[-self._atr_period:]) * 100
+        current_vol = (
+            np.std(prices[-self._atr_period :])
+            / np.mean(prices[-self._atr_period :])
+            * 100
+        )
 
         low_threshold = np.percentile(historical_atrs, self._vol_low_pct)
         high_threshold = np.percentile(historical_atrs, self._vol_high_pct)
@@ -559,8 +573,8 @@ class RegimeDetector:
         if len(prices) < self._phase_lookback:
             return
 
-        recent_prices = prices[-self._phase_lookback:]
-        recent_volumes = volumes[-self._phase_lookback:]
+        recent_prices = prices[-self._phase_lookback :]
+        recent_volumes = volumes[-self._phase_lookback :]
 
         # Calculate range and trend
         price_range = max(recent_prices) - min(recent_prices)
@@ -568,13 +582,17 @@ class RegimeDetector:
         range_pct = price_range / avg_price if avg_price > 0 else 0
 
         # Calculate trend strength
-        first_half = np.mean(recent_prices[:len(recent_prices)//2])
-        second_half = np.mean(recent_prices[len(recent_prices)//2:])
-        trend_direction = (second_half - first_half) / first_half if first_half != 0 else 0
+        first_half = np.mean(recent_prices[: len(recent_prices) // 2])
+        second_half = np.mean(recent_prices[len(recent_prices) // 2 :])
+        trend_direction = (
+            (second_half - first_half) / first_half if first_half != 0 else 0
+        )
 
         # Volume analysis
         vol_ma = np.mean(recent_volumes) if recent_volumes else 0
-        recent_vol = np.mean(recent_volumes[-5:]) if len(recent_volumes) >= 5 else vol_ma
+        recent_vol = (
+            np.mean(recent_volumes[-5:]) if len(recent_volumes) >= 5 else vol_ma
+        )
         vol_surge = recent_vol / vol_ma if vol_ma > 0 else 1
 
         # Determine phase
@@ -649,7 +667,7 @@ class RegimeDetector:
     def get_current_regime(self, symbol: str) -> Dict[str, Optional[Regime]]:
         """
         Get all current regimes for a symbol.
-        
+
         Returns:
             Dictionary with trend, volatility, and phase regimes
         """
@@ -688,7 +706,7 @@ class RegimeDetector:
     ) -> List[Regime]:
         """
         Get regime history for a symbol.
-        
+
         Args:
             symbol: Trading symbol
             regime_type: Optional filter by regime type
@@ -709,7 +727,7 @@ class RegimeDetector:
     ) -> List[RegimeChange]:
         """
         Get regime change history.
-        
+
         Args:
             symbol: Trading symbol
             regime_type: Optional filter by regime type
@@ -753,7 +771,7 @@ class RegimeDetector:
     def get_composite_score(self, symbol: str) -> Dict:
         """
         Get a composite regime score for trading decisions.
-        
+
         Returns:
             Dictionary with:
             - bullish_score: -1 to 1 (bearish to bullish)
@@ -810,11 +828,13 @@ class RegimeDetector:
             "volatility_score": volatility_score,
             "trend_strength": trend_strength,
             "phase_score": phase_score,
-            "overall_confidence": np.mean([
-                trend.confidence if trend else 0.5,
-                vol.confidence if vol else 0.5,
-                phase.confidence if phase else 0.5,
-            ]),
+            "overall_confidence": np.mean(
+                [
+                    trend.confidence if trend else 0.5,
+                    vol.confidence if vol else 0.5,
+                    phase.confidence if phase else 0.5,
+                ]
+            ),
         }
 
     def get_symbols(self) -> List[str]:
@@ -838,7 +858,7 @@ class RegimeDetector:
     def to_dict(self, symbol: Optional[str] = None) -> Dict:
         """
         Convert detector state to dictionary.
-        
+
         Args:
             symbol: Optional specific symbol (returns all if None)
         """
@@ -860,7 +880,5 @@ class RegimeDetector:
         else:
             return {
                 "symbols": self.get_symbols(),
-                "regimes": {
-                    s: self.to_dict(s) for s in self.get_symbols()
-                },
+                "regimes": {s: self.to_dict(s) for s in self.get_symbols()},
             }

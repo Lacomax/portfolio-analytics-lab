@@ -1443,7 +1443,6 @@ class PaperTraderV3:
                 is_crypto = is_crypto_symbol  # Reuse for consistency
                 regime = self.crypto_regime if is_crypto else self.current_regime
                 is_long = direction in ["LONG", "STRONG_LONG"]
-                is_short = direction in ["SHORT", "STRONG_SHORT"]
 
                 # Regime match logic (global regime - used by AGG only)
                 if direction == "NEUTRAL":
@@ -2853,14 +2852,10 @@ class PaperTraderV3:
         if not can_trade:
             return False, reason
 
-        # Cash check - warn if position will need adjustment (actual adjustment in _enter_position)
+        # Cash check - only reject if we can't afford even 1 share (adjustment in _enter_position)
         entry_price = signal.get("entry_price", 0)
         shares = signal.get("shares", 0)
         if entry_price > 0 and shares > 0:
-            estimated_commission = self._calculate_commission(
-                shares, entry_price, symbol
-            )
-            total_cost = (shares * entry_price) + estimated_commission
             # Only reject if we can't afford even 1 share (crypto: 0.01)
             is_crypto = self._is_crypto(symbol)
             min_shares = 0.01 if is_crypto else 1
@@ -3655,7 +3650,6 @@ class PaperTraderV3:
                 return True
 
             score = signal.get("score", 0)
-            direction = signal.get("direction", "NEUTRAL")
 
             # Check for OPPOSING signal
             # For LONG position: opposing = SHORT with strong negative score
@@ -5872,6 +5866,20 @@ class PaperTraderV3:
             SIGNAL_AWARE_PORTFOLIOS, \
             SIGNAL_AWARE_MAX_RESETS
         global SIGNAL_AWARE_COOLDOWN_MINUTES, SIGNAL_AWARE_MIN_SCORE
+        # Tiered trailing globals (for hot-reload)
+        global \
+            TIERED_TRAILING_ENABLED, \
+            TIERED_TIER1_PROFIT_PCT, \
+            TIERED_TIER1_MULTIPLIER, \
+            TIERED_TIER2_PROFIT_PCT, \
+            TIERED_TIER2_MULTIPLIER
+        # Signal-aware V2 globals (for hot-reload)
+        global \
+            SIGNAL_AWARE_V2_ENABLED, \
+            SIGNAL_AWARE_V2_PORTFOLIOS, \
+            SIGNAL_AWARE_V2_MAX_HOLDS, \
+            SIGNAL_AWARE_V2_COOLDOWN_MINUTES, \
+            SIGNAL_AWARE_V2_MIN_OPPOSING_SCORE
 
         # Shutdown flag for graceful termination
         self._shutdown_requested = False

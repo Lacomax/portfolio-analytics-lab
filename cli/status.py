@@ -375,9 +375,8 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
     except Exception:
         result["spy"] = {"error": "Could not fetch SPY"}
 
-    # Trading recommendation
+    # Trading recommendation based on VIX level
     vix_level = result.get("vix", {}).get("level", "UNKNOWN")
-    spy_trend = result.get("spy", {}).get("trend", "UNKNOWN")
 
     if vix_level == "EXTREME":
         result["recommendation"] = "CAUTION - High volatility"
@@ -424,12 +423,9 @@ def live_ready_check(as_json: bool = False) -> Dict[str, Any]:
     """Check if ready for live trading."""
     result = {"timestamp": datetime.now().isoformat(), "ready": False, "checks": []}
 
-    # Minimum requirements
+    # Minimum requirements for live trading readiness
     MIN_TRADES = 50
-    MIN_DAYS = 14
     MIN_WIN_RATE = 55.0
-    MIN_PROFIT_FACTOR = 1.2
-    MAX_DRAWDOWN = 15.0
 
     pt = get_paper_trading_status()
 

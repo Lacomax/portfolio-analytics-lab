@@ -158,7 +158,7 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
                     trade["exit_time"].replace("Z", "+00:00")
                 )
                 trade["exit_date"] = exit_dt.strftime("%Y-%m-%d")
-            except:
+            except (ValueError, TypeError, KeyError):
                 trade["exit_date"] = "unknown"
             all_trades.append(trade)
 

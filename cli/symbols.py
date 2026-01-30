@@ -557,7 +557,6 @@ def run_discovery(
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(analyze_func, sym, days): sym for sym in symbols}
         for future in as_completed(futures):
-            sym = futures[future]
             try:
                 result = future.result()
                 if result:
@@ -810,7 +809,7 @@ def cmd_params(args):
                 except ValueError:
                     updates[key] = value
 
-        new_params = set_params(symbol, **updates)
+        set_params(symbol, **updates)
         print(f"\nUpdated {symbol}:")
         for k, v in updates.items():
             print(f"  {k}: {v}")

@@ -444,10 +444,8 @@ def run_ibkr(args):
     print(f"Yahoo Fallback: {'Enabled' if args.yahoo else 'IB Primary'}")
     print("=" * 60)
 
-    from src.paper_trading.portfolio import PaperPortfolio
     from src.signals.unified_scorer import UnifiedSignalScorer
 
-    portfolio = PaperPortfolio()
     scorer = UnifiedSignalScorer()
     notifier = TelegramNotifier()
 

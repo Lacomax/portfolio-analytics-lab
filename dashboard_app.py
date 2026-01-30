@@ -50,7 +50,8 @@ count = st_autorefresh(interval=60000, limit=None, key="data_refresh")
 # CUSTOM CSS - REMOVE TOP PADDING
 # =============================================================================
 
-st.markdown("""
+st.markdown(
+    """
 <style>
     /* Reduce top padding */
     .block-container {
@@ -79,7 +80,9 @@ st.markdown("""
         padding: 8px 16px;
     }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # =============================================================================
@@ -114,14 +117,9 @@ signals = load_signals()
 # TABS
 # =============================================================================
 
-tab_overview, tab_positions, tab_trades, tab_signals, tab_risk, tab_analytics = st.tabs([
-    "📊 Overview",
-    "📋 Positions",
-    "📜 Trades",
-    "🎯 Signals",
-    "⚠️ Risk",
-    "📈 Analytics"
-])
+tab_overview, tab_positions, tab_trades, tab_signals, tab_risk, tab_analytics = st.tabs(
+    ["📊 Overview", "📋 Positions", "📜 Trades", "🎯 Signals", "⚠️ Risk", "📈 Analytics"]
+)
 
 
 # =============================================================================
@@ -135,8 +133,8 @@ with tab_overview:
         st.subheader("🏆 Portfolio Comparison")
     with col_metric:
         if not get_portfolio_summary(state).empty:
-            leader_idx = get_portfolio_summary(state)['Equity'].idxmax()
-            leader = get_portfolio_summary(state).loc[leader_idx, 'Portfolio']
+            leader_idx = get_portfolio_summary(state)["Equity"].idxmax()
+            leader = get_portfolio_summary(state).loc[leader_idx, "Portfolio"]
             st.success(f"🏆 Leader: {leader}")
 
     summary_df = get_portfolio_summary(state)
@@ -149,7 +147,7 @@ with tab_overview:
 
         for idx, row in summary_df.iterrows():
             with cols[idx]:
-                portfolio_name = row['Portfolio']
+                portfolio_name = row["Portfolio"]
 
                 # Main metric - more compact
                 st.metric(
@@ -159,8 +157,12 @@ with tab_overview:
                 )
 
                 # Compact stats - single line each
-                st.caption(f"💰 P&L: ${row['Total P&L']:,.0f} | 📊 Pos: {int(row['Open Positions'])}")
-                st.caption(f"📈 WR: {row['Win Rate']:.0f}% | ⚡ Sharpe: {row['Sharpe']:.1f}")
+                st.caption(
+                    f"💰 P&L: ${row['Total P&L']:,.0f} | 📊 Pos: {int(row['Open Positions'])}"
+                )
+                st.caption(
+                    f"📈 WR: {row['Win Rate']:.0f}% | ⚡ Sharpe: {row['Sharpe']:.1f}"
+                )
                 st.caption(f"📉 MaxDD: {row['Max DD']:.1f}%")
 
     # Equity Curves
@@ -174,28 +176,24 @@ with tab_overview:
         # Create line chart with Plotly
         fig = px.line(
             equity_df,
-            x='Date',
-            y='Equity',
-            color='Portfolio',
-            title='Portfolio Equity Over Time',
-            labels={'Equity': 'Equity ($)', 'Date': 'Date'},
+            x="Date",
+            y="Equity",
+            color="Portfolio",
+            title="Portfolio Equity Over Time",
+            labels={"Equity": "Equity ($)", "Date": "Date"},
             color_discrete_map={
-                'CONSERVATIVE': '#2E86AB',  # Blue
-                'HYBRID': '#A23B72',        # Purple
-                'SMART': '#F18F01',         # Orange
-                'CARVER': '#C73E1D',        # Red
-            }
+                "CONSERVATIVE": "#2E86AB",  # Blue
+                "HYBRID": "#A23B72",  # Purple
+                "SMART": "#F18F01",  # Orange
+                "CARVER": "#C73E1D",  # Red
+            },
         )
 
         # Update layout
         fig.update_layout(
-            hovermode='x unified',
+            hovermode="x unified",
             legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1
+                orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
             ),
             height=350,
         )
@@ -226,44 +224,62 @@ with tab_positions:
     else:
         # Parse Entry Time and sort by most recent first
         try:
-            positions_df['Entry Time'] = pd.to_datetime(positions_df['Entry Time'])
-            positions_df = positions_df.sort_values('Entry Time', ascending=False)
-        except:
+            positions_df["Entry Time"] = pd.to_datetime(positions_df["Entry Time"])
+            positions_df = positions_df.sort_values("Entry Time", ascending=False)
+        except (ValueError, TypeError, KeyError):
             pass  # If parsing fails, keep original order
 
         # Display count
         col1, col2 = st.columns([3, 1])
         with col1:
             total_positions = len(positions_df)
-            total_pnl = positions_df['P&L'].sum()
-            st.markdown(f"**Total:** {total_positions} positions | **Net P&L:** ${total_pnl:,.2f}")
+            total_pnl = positions_df["P&L"].sum()
+            st.markdown(
+                f"**Total:** {total_positions} positions | **Net P&L:** ${total_pnl:,.2f}"
+            )
         with col2:
-            st.caption(f"Sorted: Newest → Oldest")
+            st.caption("Sorted: Newest → Oldest")
 
         # Display table with Entry Time
         display_df = positions_df.copy()
 
         # Format Entry Time for display
-        if 'Entry Time' in display_df.columns and pd.api.types.is_datetime64_any_dtype(display_df['Entry Time']):
-            display_df['Entry Time'] = display_df['Entry Time'].dt.strftime('%Y-%m-%d %H:%M')
+        if "Entry Time" in display_df.columns and pd.api.types.is_datetime64_any_dtype(
+            display_df["Entry Time"]
+        ):
+            display_df["Entry Time"] = display_df["Entry Time"].dt.strftime(
+                "%Y-%m-%d %H:%M"
+            )
 
         st.dataframe(
-            display_df[[
-                'Entry Time', 'Portfolio', 'Symbol', 'Direction', 'Entry', 'Current',
-                'P&L', 'P&L %', 'Stop Loss', 'At Breakeven', 'Quality', 'Score'
-            ]],
+            display_df[
+                [
+                    "Entry Time",
+                    "Portfolio",
+                    "Symbol",
+                    "Direction",
+                    "Entry",
+                    "Current",
+                    "P&L",
+                    "P&L %",
+                    "Stop Loss",
+                    "At Breakeven",
+                    "Quality",
+                    "Score",
+                ]
+            ],
             use_container_width=True,
             hide_index=True,
             height=400,
             column_config={
-                'Entry Time': st.column_config.TextColumn('Entry Time', width='medium'),
-                'Entry': st.column_config.NumberColumn(format="$%.4f"),
-                'Current': st.column_config.NumberColumn(format="$%.4f"),
-                'P&L': st.column_config.NumberColumn(format="$%.2f"),
-                'P&L %': st.column_config.NumberColumn(format="%.2f%%"),
-                'Stop Loss': st.column_config.NumberColumn(format="$%.4f"),
-                'Score': st.column_config.NumberColumn(format="%.1f"),
-            }
+                "Entry Time": st.column_config.TextColumn("Entry Time", width="medium"),
+                "Entry": st.column_config.NumberColumn(format="$%.4f"),
+                "Current": st.column_config.NumberColumn(format="$%.4f"),
+                "P&L": st.column_config.NumberColumn(format="$%.2f"),
+                "P&L %": st.column_config.NumberColumn(format="%.2f%%"),
+                "Stop Loss": st.column_config.NumberColumn(format="$%.4f"),
+                "Score": st.column_config.NumberColumn(format="%.1f"),
+            },
         )
 
 
@@ -280,17 +296,21 @@ with tab_trades:
         st.info("No completed trades yet.")
     else:
         # Add region column
-        trades_df['Region'] = trades_df['Symbol'].apply(classify_symbol)
+        trades_df["Region"] = trades_df["Symbol"].apply(classify_symbol)
 
         # Show last trade info
-        if 'Exit Time' in trades_df.columns and not trades_df['Exit Time'].empty:
+        if "Exit Time" in trades_df.columns and not trades_df["Exit Time"].empty:
             try:
                 # Convert to datetime and get the latest
-                trades_df['Exit Time'] = pd.to_datetime(trades_df['Exit Time'], errors='coerce')
-                last_trade_time = trades_df['Exit Time'].max()
+                trades_df["Exit Time"] = pd.to_datetime(
+                    trades_df["Exit Time"], errors="coerce"
+                )
+                last_trade_time = trades_df["Exit Time"].max()
                 if pd.notna(last_trade_time):
-                    st.caption(f"📅 Last trade closed: {last_trade_time.strftime('%Y-%m-%d %H:%M:%S')}")
-            except:
+                    st.caption(
+                        f"📅 Last trade closed: {last_trade_time.strftime('%Y-%m-%d %H:%M:%S')}"
+                    )
+            except (ValueError, TypeError, KeyError):
                 pass
 
         # Filters
@@ -300,32 +320,34 @@ with tab_trades:
         with col1:
             portfolio_filter = st.multiselect(
                 "Portfolio",
-                options=trades_df['Portfolio'].unique().tolist(),
-                default=trades_df['Portfolio'].unique().tolist(),
+                options=trades_df["Portfolio"].unique().tolist(),
+                default=trades_df["Portfolio"].unique().tolist(),
             )
 
         with col2:
             region_filter = st.multiselect(
                 "Region",
-                options=sorted(trades_df['Region'].unique().tolist()),
-                default=sorted(trades_df['Region'].unique().tolist()),
+                options=sorted(trades_df["Region"].unique().tolist()),
+                default=sorted(trades_df["Region"].unique().tolist()),
             )
 
         with col3:
             direction_filter = st.multiselect(
                 "Direction",
-                options=trades_df['Direction'].unique().tolist(),
-                default=trades_df['Direction'].unique().tolist(),
+                options=trades_df["Direction"].unique().tolist(),
+                default=trades_df["Direction"].unique().tolist(),
             )
 
         with col4:
-            limit = st.number_input("Show last N trades", min_value=10, max_value=500, value=100, step=10)
+            limit = st.number_input(
+                "Show last N trades", min_value=10, max_value=500, value=100, step=10
+            )
 
         # Apply filters
         filtered_df = trades_df[
-            trades_df['Portfolio'].isin(portfolio_filter) &
-            trades_df['Region'].isin(region_filter) &
-            trades_df['Direction'].isin(direction_filter)
+            trades_df["Portfolio"].isin(portfolio_filter)
+            & trades_df["Region"].isin(region_filter)
+            & trades_df["Direction"].isin(direction_filter)
         ].tail(limit)
 
         # Stats summary for filtered trades
@@ -333,11 +355,11 @@ with tab_trades:
         col1, col2, col3, col4, col5 = st.columns(5)
 
         total_trades = len(filtered_df)
-        wins = len(filtered_df[filtered_df['P&L'] > 0])
-        losses = len(filtered_df[filtered_df['P&L'] <= 0])
+        wins = len(filtered_df[filtered_df["P&L"] > 0])
+        losses = len(filtered_df[filtered_df["P&L"] <= 0])
         win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
-        total_pnl = filtered_df['P&L'].sum()
-        avg_pnl = filtered_df['P&L'].mean()
+        total_pnl = filtered_df["P&L"].sum()
+        avg_pnl = filtered_df["P&L"].mean()
 
         col1.metric("Total Trades", total_trades)
         col2.metric("Win Rate", f"{win_rate:.1f}%")
@@ -349,25 +371,35 @@ with tab_trades:
 
         # Display trades table
         st.dataframe(
-            filtered_df[[
-                'Portfolio', 'Symbol', 'Region', 'Direction', 'Entry', 'Exit',
-                'P&L', 'P&L %', 'Duration Hours', 'Exit Reason'
-            ]],
+            filtered_df[
+                [
+                    "Portfolio",
+                    "Symbol",
+                    "Region",
+                    "Direction",
+                    "Entry",
+                    "Exit",
+                    "P&L",
+                    "P&L %",
+                    "Duration Hours",
+                    "Exit Reason",
+                ]
+            ],
             use_container_width=True,
             hide_index=True,
             height=350,
             column_config={
-                'Entry': st.column_config.NumberColumn(format="$%.4f"),
-                'Exit': st.column_config.NumberColumn(format="$%.4f"),
-                'P&L': st.column_config.NumberColumn(format="$%.2f"),
-                'P&L %': st.column_config.NumberColumn(format="%.2f%%"),
-                'Duration Hours': st.column_config.NumberColumn(format="%.1f"),
-            }
+                "Entry": st.column_config.NumberColumn(format="$%.4f"),
+                "Exit": st.column_config.NumberColumn(format="$%.4f"),
+                "P&L": st.column_config.NumberColumn(format="$%.2f"),
+                "P&L %": st.column_config.NumberColumn(format="%.2f%%"),
+                "Duration Hours": st.column_config.NumberColumn(format="%.1f"),
+            },
         )
 
         # CSV Export
         st.markdown("---")
-        csv = filtered_df.to_csv(index=False).encode('utf-8')
+        csv = filtered_df.to_csv(index=False).encode("utf-8")
         st.download_button(
             label="📥 Download as CSV",
             data=csv,
@@ -386,22 +418,22 @@ with tab_signals:
     # Reload signals to get fresh timestamp
     signals_fresh = load_signals()
 
-    if not signals_fresh or 'signals' not in signals_fresh:
+    if not signals_fresh or "signals" not in signals_fresh:
         st.info("No signals available. Waiting for next scan...")
     else:
-        signal_list = signals_fresh.get('signals', [])
+        signal_list = signals_fresh.get("signals", [])
         # Fix: field is 'timestamp', not 'last_scan'
-        timestamp = signals_fresh.get('timestamp', '')
+        timestamp = signals_fresh.get("timestamp", "")
 
         # Format timestamp if available
         if timestamp:
             try:
                 ts = pd.to_datetime(timestamp)
                 last_scan = ts.strftime("%Y-%m-%d %H:%M:%S")
-            except:
+            except (ValueError, TypeError):
                 last_scan = str(timestamp)
         else:
-            last_scan = 'Unknown'
+            last_scan = "Unknown"
 
         # Show scan info - compact with markdown
         col1, col2, col3 = st.columns(3)
@@ -410,7 +442,7 @@ with tab_signals:
         with col2:
             st.markdown(f"**📊 Total:** {len(signal_list)}")
         with col3:
-            regime = signals_fresh.get('regime', 'N/A')
+            regime = signals_fresh.get("regime", "N/A")
             st.markdown(f"**📈 Regime:** {regime}")
 
         st.markdown("---")
@@ -420,46 +452,50 @@ with tab_signals:
         for sig in signal_list[:20]:  # Top 20 signals (using fresh data)
             # Determine flags (CHSK)
             flags = ""
-            flags += "C" if sig.get('con_ok', False) else "-"
-            flags += "H" if sig.get('hybrid_ok', False) else "-"
-            flags += "S" if sig.get('smart_ok', False) else "-"
-            flags += "K" if sig.get('carver_ok', False) else "-"
+            flags += "C" if sig.get("con_ok", False) else "-"
+            flags += "H" if sig.get("hybrid_ok", False) else "-"
+            flags += "S" if sig.get("smart_ok", False) else "-"
+            flags += "K" if sig.get("carver_ok", False) else "-"
 
-            signal_rows.append({
-                'Symbol': sig.get('symbol', ''),
-                'Score': sig.get('score', 0),
-                'Direction': sig.get('direction', ''),
-                'Quality': sig.get('quality', ''),
-                'R:R': sig.get('risk_reward', 0),
-                'Flags': flags,
-                'Regime OK': '✅' if sig.get('regime_ok', True) else '❌',
-            })
+            signal_rows.append(
+                {
+                    "Symbol": sig.get("symbol", ""),
+                    "Score": sig.get("score", 0),
+                    "Direction": sig.get("direction", ""),
+                    "Quality": sig.get("quality", ""),
+                    "R:R": sig.get("risk_reward", 0),
+                    "Flags": flags,
+                    "Regime OK": "✅" if sig.get("regime_ok", True) else "❌",
+                }
+            )
 
         signal_df = pd.DataFrame(signal_rows)
 
         if not signal_df.empty:
             # Color code quality
             def color_quality(val):
-                if val == 'EXCELLENT':
-                    return 'background-color: #90EE90'  # Light green
-                elif val == 'GOOD':
-                    return 'background-color: #FFD700'  # Gold
-                elif val == 'FAIR':
-                    return 'background-color: #D3D3D3'  # Light gray
-                return ''
+                if val == "EXCELLENT":
+                    return "background-color: #90EE90"  # Light green
+                elif val == "GOOD":
+                    return "background-color: #FFD700"  # Gold
+                elif val == "FAIR":
+                    return "background-color: #D3D3D3"  # Light gray
+                return ""
 
             st.dataframe(
                 signal_df,
                 use_container_width=True,
                 hide_index=True,
                 column_config={
-                    'Score': st.column_config.NumberColumn(format="%.1f"),
-                    'R:R': st.column_config.NumberColumn(format="%.2f"),
-                }
+                    "Score": st.column_config.NumberColumn(format="%.1f"),
+                    "R:R": st.column_config.NumberColumn(format="%.2f"),
+                },
             )
 
             # Legend
-            st.caption("**Flags Legend:** C=CON, H=HYB, S=SMART, K=CARVER | UPPERCASE=can enter, dash=blocked")
+            st.caption(
+                "**Flags Legend:** C=CON, H=HYB, S=SMART, K=CARVER | UPPERCASE=can enter, dash=blocked"
+            )
         else:
             st.info("No signals above threshold.")
 
@@ -481,25 +517,25 @@ with tab_risk:
 
         for idx, row in summary_df.iterrows():
             with [col1, col2, col3, col4][idx]:
-                st.subheader(row['Portfolio'])
+                st.subheader(row["Portfolio"])
 
                 # Sharpe Ratio
-                sharpe = row['Sharpe']
+                sharpe = row["Sharpe"]
                 sharpe_status = "🟢" if sharpe > 1.0 else "🟡" if sharpe > 0 else "🔴"
                 st.metric(f"{sharpe_status} Sharpe Ratio", f"{sharpe:.1f}")
 
                 # Max Drawdown
-                max_dd = row['Max DD']
+                max_dd = row["Max DD"]
                 dd_status = "🟢" if max_dd < 10 else "🟡" if max_dd < 20 else "🔴"
                 st.metric(f"{dd_status} Max Drawdown", f"{max_dd:.2f}%")
 
                 # Win Rate
-                wr = row['Win Rate']
+                wr = row["Win Rate"]
                 wr_status = "🟢" if wr > 50 else "🟡" if wr > 40 else "🔴"
                 st.metric(f"{wr_status} Win Rate", f"{wr:.1f}%")
 
                 # Open Positions
-                st.metric("Open Positions", int(row['Open Positions']))
+                st.metric("Open Positions", int(row["Open Positions"]))
 
         st.markdown("---")
 
@@ -508,25 +544,25 @@ with tab_risk:
         st.markdown("**Heat**: Total risk if all stops are hit")
 
         for idx, row in summary_df.iterrows():
-            portfolio_name = row['Portfolio']
+            portfolio_name = row["Portfolio"]
             # Calculate heat from positions
             portfolio_state = None
-            for name in ['conservative', 'hybrid', 'smart', 'carver']:
+            for name in ["conservative", "hybrid", "smart", "carver"]:
                 if name.upper() == portfolio_name:
                     portfolio_state = state.get(name, {})
                     break
 
             if portfolio_state:
-                equity = row['Equity']
-                positions = portfolio_state.get('position_details', [])
+                equity = row["Equity"]
+                positions = portfolio_state.get("position_details", [])
 
                 total_risk = 0.0
                 for pos in positions:
-                    entry = pos['entry_price']
-                    stop = pos['stop_loss']
-                    shares = pos['shares']
+                    entry = pos["entry_price"]
+                    stop = pos["stop_loss"]
+                    shares = pos["shares"]
 
-                    if pos['direction'] == 'long':
+                    if pos["direction"] == "long":
                         risk_per_share = max(0, entry - stop)
                     else:
                         risk_per_share = max(0, stop - entry)
@@ -556,24 +592,28 @@ with tab_analytics:
         st.info("No trade data available for heatmap.")
     else:
         # Pivot for heatmap
-        heatmap_data = wr_df.pivot(index='Portfolio', columns='Region', values='Win Rate')
+        heatmap_data = wr_df.pivot(
+            index="Portfolio", columns="Region", values="Win Rate"
+        )
 
         # Create heatmap with Plotly
-        fig_heatmap = go.Figure(data=go.Heatmap(
-            z=heatmap_data.values,
-            x=heatmap_data.columns,
-            y=heatmap_data.index,
-            colorscale='RdYlGn',  # Red (low) to Green (high)
-            text=heatmap_data.values,
-            texttemplate='%{text:.1f}%',
-            textfont={"size": 14},
-            colorbar=dict(title="Win Rate %"),
-        ))
+        fig_heatmap = go.Figure(
+            data=go.Heatmap(
+                z=heatmap_data.values,
+                x=heatmap_data.columns,
+                y=heatmap_data.index,
+                colorscale="RdYlGn",  # Red (low) to Green (high)
+                text=heatmap_data.values,
+                texttemplate="%{text:.1f}%",
+                textfont={"size": 14},
+                colorbar=dict(title="Win Rate %"),
+            )
+        )
 
         fig_heatmap.update_layout(
-            title='Win Rate by Portfolio and Region',
-            xaxis_title='Region',
-            yaxis_title='Portfolio',
+            title="Win Rate by Portfolio and Region",
+            xaxis_title="Region",
+            yaxis_title="Portfolio",
             height=350,
         )
 
@@ -581,7 +621,9 @@ with tab_analytics:
 
         # Show trade counts
         st.caption("**Trade Counts:**")
-        trades_heatmap = wr_df.pivot(index='Portfolio', columns='Region', values='Trades')
+        trades_heatmap = wr_df.pivot(
+            index="Portfolio", columns="Region", values="Trades"
+        )
         st.dataframe(trades_heatmap, use_container_width=True)
 
     st.markdown("---")
@@ -597,15 +639,15 @@ with tab_analytics:
         # Bar chart
         fig_region = px.bar(
             region_df,
-            x='Region',
-            y='P&L',
-            color='P&L',
-            color_continuous_scale='RdYlGn',
-            text='P&L',
-            title='Total P&L by Region',
+            x="Region",
+            y="P&L",
+            color="P&L",
+            color_continuous_scale="RdYlGn",
+            text="P&L",
+            title="Total P&L by Region",
         )
 
-        fig_region.update_traces(texttemplate='$%{text:,.0f}', textposition='outside')
+        fig_region.update_traces(texttemplate="$%{text:,.0f}", textposition="outside")
         fig_region.update_layout(height=350, showlegend=False)
 
         st.plotly_chart(fig_region, use_container_width=True)
@@ -616,9 +658,9 @@ with tab_analytics:
             use_container_width=True,
             hide_index=True,
             column_config={
-                'P&L': st.column_config.NumberColumn(format="$%.2f"),
-                'Win Rate': st.column_config.NumberColumn(format="%.1f%%"),
-            }
+                "P&L": st.column_config.NumberColumn(format="$%.2f"),
+                "Win Rate": st.column_config.NumberColumn(format="%.1f%%"),
+            },
         )
 
     st.markdown("---")
@@ -636,24 +678,26 @@ with tab_analytics:
             if not top_winners.empty:
                 fig_winners = px.bar(
                     top_winners,
-                    x='Symbol',
-                    y='P&L',
-                    text='P&L',
-                    color='P&L',
-                    color_continuous_scale='Greens',
-                    title='Top Winning Symbols',
+                    x="Symbol",
+                    y="P&L",
+                    text="P&L",
+                    color="P&L",
+                    color_continuous_scale="Greens",
+                    title="Top Winning Symbols",
                 )
-                fig_winners.update_traces(texttemplate='$%{text:,.0f}', textposition='outside')
+                fig_winners.update_traces(
+                    texttemplate="$%{text:,.0f}", textposition="outside"
+                )
                 fig_winners.update_layout(height=350, showlegend=False)
                 st.plotly_chart(fig_winners, use_container_width=True)
 
                 st.dataframe(
-                    top_winners[['Symbol', 'P&L', 'Trades', 'Avg P&L']],
+                    top_winners[["Symbol", "P&L", "Trades", "Avg P&L"]],
                     hide_index=True,
                     column_config={
-                        'P&L': st.column_config.NumberColumn(format="$%.2f"),
-                        'Avg P&L': st.column_config.NumberColumn(format="$%.2f"),
-                    }
+                        "P&L": st.column_config.NumberColumn(format="$%.2f"),
+                        "Avg P&L": st.column_config.NumberColumn(format="$%.2f"),
+                    },
                 )
             else:
                 st.info("No winning symbols yet.")
@@ -663,24 +707,26 @@ with tab_analytics:
             if not top_losers.empty:
                 fig_losers = px.bar(
                     top_losers,
-                    x='Symbol',
-                    y='P&L',
-                    text='P&L',
-                    color='P&L',
-                    color_continuous_scale='Reds',
-                    title='Top Losing Symbols',
+                    x="Symbol",
+                    y="P&L",
+                    text="P&L",
+                    color="P&L",
+                    color_continuous_scale="Reds",
+                    title="Top Losing Symbols",
                 )
-                fig_losers.update_traces(texttemplate='$%{text:,.0f}', textposition='outside')
+                fig_losers.update_traces(
+                    texttemplate="$%{text:,.0f}", textposition="outside"
+                )
                 fig_losers.update_layout(height=350, showlegend=False)
                 st.plotly_chart(fig_losers, use_container_width=True)
 
                 st.dataframe(
-                    top_losers[['Symbol', 'P&L', 'Trades', 'Avg P&L']],
+                    top_losers[["Symbol", "P&L", "Trades", "Avg P&L"]],
                     hide_index=True,
                     column_config={
-                        'P&L': st.column_config.NumberColumn(format="$%.2f"),
-                        'Avg P&L': st.column_config.NumberColumn(format="$%.2f"),
-                    }
+                        "P&L": st.column_config.NumberColumn(format="$%.2f"),
+                        "Avg P&L": st.column_config.NumberColumn(format="$%.2f"),
+                    },
                 )
             else:
                 st.info("No losing symbols yet.")
@@ -696,23 +742,35 @@ with tab_analytics:
 
     if not summary_df.empty:
         # Create comparison matrix
-        matrix_data = summary_df[[
-            'Portfolio', 'Equity', 'Total P&L', 'P&L %',
-            'Win Rate', 'Sharpe', 'Max DD', 'Total Trades'
-        ]].copy()
+        matrix_data = summary_df[
+            [
+                "Portfolio",
+                "Equity",
+                "Total P&L",
+                "P&L %",
+                "Win Rate",
+                "Sharpe",
+                "Max DD",
+                "Total Trades",
+            ]
+        ].copy()
 
         # Transpose for better readability
-        matrix_transposed = matrix_data.set_index('Portfolio').T
+        matrix_transposed = matrix_data.set_index("Portfolio").T
 
         # Style with highlighting (best value in each row)
         def highlight_best(row):
             # For most metrics, higher is better
-            if row.name in ['Max DD']:  # Lower is better for Max DD
+            if row.name in ["Max DD"]:  # Lower is better for Max DD
                 min_val = row.min()
-                return ['background-color: lightgreen' if v == min_val else '' for v in row]
+                return [
+                    "background-color: lightgreen" if v == min_val else "" for v in row
+                ]
             else:  # Higher is better
                 max_val = row.max()
-                return ['background-color: lightgreen' if v == max_val else '' for v in row]
+                return [
+                    "background-color: lightgreen" if v == max_val else "" for v in row
+                ]
 
         styled_matrix = matrix_transposed.style.apply(highlight_best, axis=1)
 
@@ -720,11 +778,11 @@ with tab_analytics:
             styled_matrix,
             use_container_width=True,
             column_config={
-                'CONSERVATIVE': st.column_config.NumberColumn(format="%.2f"),
-                'HYBRID': st.column_config.NumberColumn(format="%.2f"),
-                'SMART': st.column_config.NumberColumn(format="%.2f"),
-                'CARVER': st.column_config.NumberColumn(format="%.2f"),
-            }
+                "CONSERVATIVE": st.column_config.NumberColumn(format="%.2f"),
+                "HYBRID": st.column_config.NumberColumn(format="%.2f"),
+                "SMART": st.column_config.NumberColumn(format="%.2f"),
+                "CARVER": st.column_config.NumberColumn(format="%.2f"),
+            },
         )
 
         st.caption("🟢 **Green**: Best value in each row")

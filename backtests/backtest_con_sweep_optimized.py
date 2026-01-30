@@ -137,7 +137,7 @@ class OptimizedConservativeSweep:
                     if signal:
                         signal_score = signal.score
                         signal_quality = signal.entry_quality
-                except:
+                except Exception:
                     pass
 
                 bars.append(
