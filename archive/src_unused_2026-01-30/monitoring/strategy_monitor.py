@@ -36,6 +36,7 @@ class HealthStatus(Enum):
 @dataclass
 class StrategyHealth:
     """Current strategy health status"""
+
     status: HealthStatus
     consecutive_losses: int
     consecutive_wins: int
@@ -85,7 +86,7 @@ class StrategyMonitor:
         self,
         trades: List[Dict],
         current_drawdown: float,
-        equity_history: List[Tuple[datetime, float]] = None
+        equity_history: List[Tuple[datetime, float]] = None,
     ) -> StrategyHealth:
         """
         Check strategy health based on recent performance.
@@ -110,7 +111,7 @@ class StrategyMonitor:
 
         if trades:
             for trade in reversed(trades):
-                if trade.get('pnl', 0) > 0:
+                if trade.get("pnl", 0) > 0:
                     if consecutive_losses == 0:
                         consecutive_wins += 1
                     break
@@ -121,13 +122,23 @@ class StrategyMonitor:
                         break
 
         # Calculate recent metrics
-        recent_trades = trades[-self.recent_trades_lookback:] if trades else []
-        recent_wins = sum(1 for t in recent_trades if t.get('pnl', 0) > 0)
-        recent_win_rate = (recent_wins / len(recent_trades) * 100) if recent_trades else 50.0
+        recent_trades = trades[-self.recent_trades_lookback :] if trades else []
+        recent_wins = sum(1 for t in recent_trades if t.get("pnl", 0) > 0)
+        recent_win_rate = (
+            (recent_wins / len(recent_trades) * 100) if recent_trades else 50.0
+        )
 
-        recent_gross_profit = sum(t['pnl'] for t in recent_trades if t.get('pnl', 0) > 0)
-        recent_gross_loss = abs(sum(t['pnl'] for t in recent_trades if t.get('pnl', 0) <= 0))
-        recent_pf = recent_gross_profit / recent_gross_loss if recent_gross_loss > 0 else float('inf')
+        recent_gross_profit = sum(
+            t["pnl"] for t in recent_trades if t.get("pnl", 0) > 0
+        )
+        recent_gross_loss = abs(
+            sum(t["pnl"] for t in recent_trades if t.get("pnl", 0) <= 0)
+        )
+        recent_pf = (
+            recent_gross_profit / recent_gross_loss
+            if recent_gross_loss > 0
+            else float("inf")
+        )
 
         # Calculate weekly drawdown
         weekly_drawdown = 0.0
@@ -145,11 +156,19 @@ class StrategyMonitor:
             today = datetime.now().date()
             for day_offset in range(7):
                 check_date = today - timedelta(days=day_offset)
-                day_trades = [t for t in trades
-                             if t.get('exit_time') and
-                             (t['exit_time'].date() if hasattr(t['exit_time'], 'date') else check_date) == check_date]
+                day_trades = [
+                    t
+                    for t in trades
+                    if t.get("exit_time")
+                    and (
+                        t["exit_time"].date()
+                        if hasattr(t["exit_time"], "date")
+                        else check_date
+                    )
+                    == check_date
+                ]
                 if day_trades:
-                    day_pnl = sum(t.get('pnl', 0) for t in day_trades)
+                    day_pnl = sum(t.get("pnl", 0) for t in day_trades)
                     if day_pnl < 0:
                         days_losing += 1
                     else:
@@ -168,7 +187,9 @@ class StrategyMonitor:
         # 2. Weekly drawdown
         if weekly_drawdown >= self.max_weekly_drawdown:
             should_trade = False
-            pause_reason = f"Weekly drawdown {weekly_drawdown:.1f}% >= {self.max_weekly_drawdown}%"
+            pause_reason = (
+                f"Weekly drawdown {weekly_drawdown:.1f}% >= {self.max_weekly_drawdown}%"
+            )
             status = HealthStatus.PAUSED
 
         # 3. Recent win rate
@@ -228,7 +249,7 @@ class StrategyMonitor:
             consecutive_losses=consecutive_losses,
             consecutive_wins=consecutive_wins,
             recent_win_rate=recent_win_rate,
-            recent_profit_factor=recent_pf if recent_pf != float('inf') else 99.9,
+            recent_profit_factor=recent_pf if recent_pf != float("inf") else 99.9,
             current_drawdown=current_drawdown,
             weekly_drawdown=weekly_drawdown,
             days_losing=days_losing,
@@ -236,13 +257,11 @@ class StrategyMonitor:
             should_trade=should_trade,
             pause_reason=pause_reason,
             warnings=warnings,
-            last_check=datetime.now()
+            last_check=datetime.now(),
         )
 
     def should_trade_now(
-        self,
-        trades: List[Dict],
-        current_drawdown: float
+        self, trades: List[Dict], current_drawdown: float
     ) -> Tuple[bool, str, float]:
         """
         Quick check: should we trade now?
@@ -254,7 +273,7 @@ class StrategyMonitor:
         return (
             health.should_trade,
             health.pause_reason or "OK",
-            health.size_multiplier
+            health.size_multiplier,
         )
 
     def unpause(self) -> bool:
@@ -276,19 +295,16 @@ class PerformanceTracker:
 
     def add_trade(self, trade: Dict):
         """Record a completed trade."""
-        self.trades.append({
-            **trade,
-            'recorded_at': datetime.now()
-        })
+        self.trades.append({**trade, "recorded_at": datetime.now()})
 
         # Update daily P&L
-        exit_time = trade.get('exit_time', datetime.now())
-        if hasattr(exit_time, 'strftime'):
-            day_key = exit_time.strftime('%Y-%m-%d')
+        exit_time = trade.get("exit_time", datetime.now())
+        if hasattr(exit_time, "strftime"):
+            day_key = exit_time.strftime("%Y-%m-%d")
         else:
-            day_key = datetime.now().strftime('%Y-%m-%d')
+            day_key = datetime.now().strftime("%Y-%m-%d")
 
-        self.daily_pnl[day_key] = self.daily_pnl.get(day_key, 0) + trade.get('pnl', 0)
+        self.daily_pnl[day_key] = self.daily_pnl.get(day_key, 0) + trade.get("pnl", 0)
 
     def record_equity(self, equity: float):
         """Record current equity."""
@@ -308,7 +324,7 @@ class PerformanceTracker:
         today = datetime.now().date()
         for i in range(days):
             day = today - timedelta(days=i)
-            day_key = day.strftime('%Y-%m-%d')
+            day_key = day.strftime("%Y-%m-%d")
             result[day_key] = self.daily_pnl.get(day_key, 0)
         return result
 
@@ -316,27 +332,29 @@ class PerformanceTracker:
         """Get overall statistics."""
         if not self.trades:
             return {
-                'total_trades': 0,
-                'win_rate': 0,
-                'total_pnl': 0,
-                'profit_factor': 0
+                "total_trades": 0,
+                "win_rate": 0,
+                "total_pnl": 0,
+                "profit_factor": 0,
             }
 
-        wins = [t for t in self.trades if t.get('pnl', 0) > 0]
-        losses = [t for t in self.trades if t.get('pnl', 0) <= 0]
+        wins = [t for t in self.trades if t.get("pnl", 0) > 0]
+        losses = [t for t in self.trades if t.get("pnl", 0) <= 0]
 
-        gross_profit = sum(t['pnl'] for t in wins)
-        gross_loss = abs(sum(t['pnl'] for t in losses))
+        gross_profit = sum(t["pnl"] for t in wins)
+        gross_loss = abs(sum(t["pnl"] for t in losses))
 
         return {
-            'total_trades': len(self.trades),
-            'winning_trades': len(wins),
-            'losing_trades': len(losses),
-            'win_rate': len(wins) / len(self.trades) * 100,
-            'total_pnl': sum(t.get('pnl', 0) for t in self.trades),
-            'profit_factor': gross_profit / gross_loss if gross_loss > 0 else float('inf'),
-            'avg_win': gross_profit / len(wins) if wins else 0,
-            'avg_loss': -gross_loss / len(losses) if losses else 0,
+            "total_trades": len(self.trades),
+            "winning_trades": len(wins),
+            "losing_trades": len(losses),
+            "win_rate": len(wins) / len(self.trades) * 100,
+            "total_pnl": sum(t.get("pnl", 0) for t in self.trades),
+            "profit_factor": gross_profit / gross_loss
+            if gross_loss > 0
+            else float("inf"),
+            "avg_win": gross_profit / len(wins) if wins else 0,
+            "avg_loss": -gross_loss / len(losses) if losses else 0,
         }
 
 
@@ -350,7 +368,7 @@ def print_health_status(health: StrategyHealth):
         HealthStatus.HEALTHY: "HEALTHY",
         HealthStatus.WARNING: "WARNING",
         HealthStatus.CRITICAL: "CRITICAL",
-        HealthStatus.PAUSED: "PAUSED"
+        HealthStatus.PAUSED: "PAUSED",
     }
 
     print(f"\n  Status: {status_emoji[health.status]}")
@@ -380,11 +398,11 @@ def print_health_status(health: StrategyHealth):
 if __name__ == "__main__":
     # Test with sample trades
     sample_trades = [
-        {'pnl': 50, 'exit_time': datetime.now() - timedelta(hours=8)},
-        {'pnl': -30, 'exit_time': datetime.now() - timedelta(hours=6)},
-        {'pnl': -40, 'exit_time': datetime.now() - timedelta(hours=4)},
-        {'pnl': -25, 'exit_time': datetime.now() - timedelta(hours=2)},
-        {'pnl': 60, 'exit_time': datetime.now() - timedelta(hours=1)},
+        {"pnl": 50, "exit_time": datetime.now() - timedelta(hours=8)},
+        {"pnl": -30, "exit_time": datetime.now() - timedelta(hours=6)},
+        {"pnl": -40, "exit_time": datetime.now() - timedelta(hours=4)},
+        {"pnl": -25, "exit_time": datetime.now() - timedelta(hours=2)},
+        {"pnl": 60, "exit_time": datetime.now() - timedelta(hours=1)},
     ]
 
     monitor = StrategyMonitor()

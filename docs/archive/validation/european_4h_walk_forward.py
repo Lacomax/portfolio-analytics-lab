@@ -7,7 +7,10 @@ Validates European symbols on 4H timeframe using walk-forward methodology.
 
 import argparse
 import json
-import sys
+
+# NOTE: WalkForwardValidator was removed from codebase
+# These are stub implementations until the module is recreated
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -15,25 +18,22 @@ from typing import Callable, Dict, List, Optional
 import pandas as pd
 import yfinance as yf
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-# NOTE: WalkForwardValidator was removed from codebase
-# These are stub implementations until the module is recreated
-from dataclasses import dataclass
-
 
 @dataclass
 class WindowResult:
     """Stub for individual window result in walk-forward validation."""
+
     train_win_rate: float = 0.0
     test_win_rate: float = 0.0
     degradation_pct: float = 0.0
     train_trades: int = 0
     test_trades: int = 0
 
+
 @dataclass
 class WalkForwardResult:
     """Stub for walk-forward validation result."""
+
     symbol: str = ""
     oos_win_rate: float = 0.0
     oos_profit_factor: float = 0.0
@@ -46,20 +46,31 @@ class WalkForwardResult:
         if self.windows is None:
             self.windows = []
 
+
 class WalkForwardValidator:
     """Stub for walk-forward validator."""
-    def __init__(self, train_months=3, test_months=1, step_months=1,
-                 min_train_trades=20, min_test_trades=10):
+
+    def __init__(
+        self,
+        train_months=3,
+        test_months=1,
+        step_months=1,
+        min_train_trades=20,
+        min_test_trades=10,
+    ):
         self.train_months = train_months
         self.test_months = test_months
         self.step_months = step_months
         self.min_train_trades = min_train_trades
         self.min_test_trades = min_test_trades
 
-    def validate(self, df: pd.DataFrame, signal_generator: Callable, symbol: str) -> WalkForwardResult:
+    def validate(
+        self, df: pd.DataFrame, signal_generator: Callable, symbol: str
+    ) -> WalkForwardResult:
         """Run walk-forward validation (stub - returns empty result)."""
         print("[WARNING] WalkForwardValidator is a stub implementation")
         return WalkForwardResult(symbol=symbol)
+
 
 def print_walk_forward_result(result: WalkForwardResult):
     """Print walk-forward result (stub)."""
@@ -67,6 +78,7 @@ def print_walk_forward_result(result: WalkForwardResult):
     print(f"  OOS Win Rate: {result.oos_win_rate:.1f}%")
     print(f"  OOS Profit Factor: {result.oos_profit_factor:.2f}")
     print(f"  Passed: {result.passed}")
+
 
 from src.signals.unified_scorer import UnifiedSignalScorer
 
@@ -95,13 +107,19 @@ def fetch_4h_data(symbol: str, years: int = 2) -> Optional[pd.DataFrame]:
         if df.empty:
             return None
 
-        df_4h = df.resample('4h').agg({
-            'Open': 'first',
-            'High': 'max',
-            'Low': 'min',
-            'Close': 'last',
-            'Volume': 'sum'
-        }).dropna()
+        df_4h = (
+            df.resample("4h")
+            .agg(
+                {
+                    "Open": "first",
+                    "High": "max",
+                    "Low": "min",
+                    "Close": "last",
+                    "Volume": "sum",
+                }
+            )
+            .dropna()
+        )
 
         return df_4h if len(df_4h) >= 200 else None
 
@@ -112,31 +130,32 @@ def fetch_4h_data(symbol: str, years: int = 2) -> Optional[pd.DataFrame]:
 
 def create_signal_generator(scorer: UnifiedSignalScorer, symbol: str):
     """Create a signal generator for the backtest engine."""
+
     def signal_generator(df: pd.DataFrame) -> Optional[Dict]:
         try:
             signal = scorer.generate_signal(df, symbol)
             if signal is None:
                 return None
 
-            if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+            if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
                 return None
 
             if abs(signal.score) < 40:
                 return None
 
-            if 'LONG' in signal.direction:
-                direction = 'long'
-            elif 'SHORT' in signal.direction:
-                direction = 'short'
+            if "LONG" in signal.direction:
+                direction = "long"
+            elif "SHORT" in signal.direction:
+                direction = "short"
             else:
                 return None
 
             return {
-                'direction': direction,
-                'stop_loss': signal.stop_loss,
-                'target': signal.target,
-                'score': signal.score,
-                'quality': signal.entry_quality
+                "direction": direction,
+                "stop_loss": signal.stop_loss,
+                "target": signal.target,
+                "score": signal.score,
+                "quality": signal.entry_quality,
             }
         except Exception:
             return None
@@ -149,7 +168,9 @@ def validate_symbol(symbol: str, verbose: bool = True) -> Optional[WalkForwardRe
     if verbose:
         info = EUROPEAN_4H_VALIDATED.get(symbol, {})
         print(f"\n[Validating] {symbol} - {info.get('name', 'Unknown')}")
-        print(f"  Backtest stats: WR={info.get('wr', 0):.1f}%, PF={info.get('pf', 0):.2f}")
+        print(
+            f"  Backtest stats: WR={info.get('wr', 0):.1f}%, PF={info.get('pf', 0):.2f}"
+        )
 
     df = fetch_4h_data(symbol)
     if df is None or len(df) < 500:
@@ -166,7 +187,7 @@ def validate_symbol(symbol: str, verbose: bool = True) -> Optional[WalkForwardRe
         test_months=1,
         step_months=1,
         min_train_trades=15,
-        min_test_trades=5
+        min_test_trades=5,
     )
 
     scorer = UnifiedSignalScorer()
@@ -181,8 +202,7 @@ def validate_symbol(symbol: str, verbose: bool = True) -> Optional[WalkForwardRe
 
 
 def validate_all(
-    symbols: List[str],
-    save_results: bool = False
+    symbols: List[str], save_results: bool = False
 ) -> Dict[str, WalkForwardResult]:
     """Validate all symbols."""
     results = {}
@@ -203,12 +223,22 @@ def validate_all(
         elif result.passed:
             passed.append(symbol)
             results[symbol] = result
-            print(f"  [PASS] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f}, Trades={result.oos_total_trades}")
+            print(
+                f"  [PASS] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f}, Trades={result.oos_total_trades}"
+            )
         else:
             failed.append(symbol)
             results[symbol] = result
-            reason = "Low WR" if result.oos_win_rate < 55 else "Low PF" if result.oos_profit_factor < 1.0 else "Overfitting"
-            print(f"  [FAIL] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f} ({reason})")
+            reason = (
+                "Low WR"
+                if result.oos_win_rate < 55
+                else "Low PF"
+                if result.oos_profit_factor < 1.0
+                else "Overfitting"
+            )
+            print(
+                f"  [FAIL] {symbol}: OOS WR={result.oos_win_rate:.1f}%, PF={result.oos_profit_factor:.2f} ({reason})"
+            )
 
     # Summary
     print(f"\n{'='*70}")
@@ -228,7 +258,11 @@ def validate_all(
             print(f"      Overfitting score: {r.overfitting_score:.1f}%")
 
     if save_results:
-        output_path = Path(__file__).parent.parent / "data" / "european_4h_walk_forward_results.json"
+        output_path = (
+            Path(__file__).parent.parent
+            / "data"
+            / "european_4h_walk_forward_results.json"
+        )
         save_data = {
             "timestamp": datetime.now().isoformat(),
             "timeframe": "4h",
@@ -237,18 +271,18 @@ def validate_all(
             "skipped": skipped,
             "details": {
                 symbol: {
-                    "name": EUROPEAN_4H_VALIDATED.get(symbol, {}).get('name', ''),
-                    "sector": EUROPEAN_4H_VALIDATED.get(symbol, {}).get('sector', ''),
+                    "name": EUROPEAN_4H_VALIDATED.get(symbol, {}).get("name", ""),
+                    "sector": EUROPEAN_4H_VALIDATED.get(symbol, {}).get("sector", ""),
                     "oos_win_rate": r.oos_win_rate,
                     "oos_profit_factor": r.oos_profit_factor,
                     "oos_total_trades": r.oos_total_trades,
                     "overfitting_score": r.overfitting_score,
-                    "passed": r.passed
+                    "passed": r.passed,
                 }
                 for symbol, r in results.items()
-            }
+            },
         }
-        with open(output_path, 'w') as f:
+        with open(output_path, "w") as f:
             json.dump(save_data, f, indent=2)
         print(f"\n  Results saved to: {output_path}")
 
@@ -257,9 +291,9 @@ def validate_all(
 
 def main():
     parser = argparse.ArgumentParser(description="European 4H Walk-Forward Validation")
-    parser.add_argument('symbol', nargs='?', help='Symbol to validate')
-    parser.add_argument('--all', action='store_true', help='Validate all symbols')
-    parser.add_argument('--save', action='store_true', help='Save results to JSON')
+    parser.add_argument("symbol", nargs="?", help="Symbol to validate")
+    parser.add_argument("--all", action="store_true", help="Validate all symbols")
+    parser.add_argument("--save", action="store_true", help="Save results to JSON")
 
     args = parser.parse_args()
 

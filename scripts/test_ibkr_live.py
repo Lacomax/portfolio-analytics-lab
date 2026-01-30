@@ -24,30 +24,24 @@ Usage:
 """
 
 import argparse
+import logging
 import sys
 import time
-from pathlib import Path
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import logging
 
 from ibkr.connector import IBKRConnector
 from ibkr.exceptions import IBKRConnectionError
 
 logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
 
 
 def print_section(title: str):
     """Print test section header."""
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print(f"  {title}")
-    print("="*70)
+    print("=" * 70)
 
 
 def test_connection_stability():
@@ -57,12 +51,12 @@ def test_connection_stability():
     try:
         logger.info("Initializing IBKR connector...")
         connector = IBKRConnector(
-            host='127.0.0.1',
+            host="127.0.0.1",
             port=4002,  # Gateway Paper
             client_id=99,  # Test client ID
             timeout=30,
             auto_reconnect=True,
-            max_reconnect_attempts=5
+            max_reconnect_attempts=5,
         )
 
         # Test 1a: Initial connection with retry
@@ -118,6 +112,7 @@ def test_connection_stability():
     except Exception as e:
         print(f"[FAIL] Connection tests failed: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -128,7 +123,7 @@ def test_data_fetching():
 
     try:
         # Connect
-        connector = IBKRConnector(host='127.0.0.1', port=4002, client_id=99)
+        connector = IBKRConnector(host="127.0.0.1", port=4002, client_id=99)
 
         if not connector.connect():
             print("[FAIL] Could not connect")
@@ -136,9 +131,9 @@ def test_data_fetching():
 
         # Test symbols by category
         test_symbols = {
-            'US Stock': ('AAPL', 'SMART', 'STK'),
-            'Crypto (PAXOS)': ('BTC', 'PAXOS', 'CRYPTO'),
-            'Europe': ('TEF', 'SMART', 'STK'),
+            "US Stock": ("AAPL", "SMART", "STK"),
+            "Crypto (PAXOS)": ("BTC", "PAXOS", "CRYPTO"),
+            "Europe": ("TEF", "SMART", "STK"),
         }
 
         results = []
@@ -154,7 +149,7 @@ def test_data_fetching():
                 contract.symbol = symbol
                 contract.exchange = exchange
                 contract.secType = sec_type
-                contract.currency = 'USD'
+                contract.currency = "USD"
 
                 # Qualify contract
                 qualified = connector.ib.qualifyContracts(contract)
@@ -167,11 +162,11 @@ def test_data_fetching():
                 # Request historical data
                 bars = connector.ib.reqHistoricalData(
                     qualified[0],
-                    endDateTime='',
-                    durationStr='1 D',
-                    barSizeSetting='5 mins',
-                    whatToShow='TRADES',
-                    useRTH=False
+                    endDateTime="",
+                    durationStr="1 D",
+                    barSizeSetting="5 mins",
+                    whatToShow="TRADES",
+                    useRTH=False,
                 )
 
                 if bars and len(bars) > 0:
@@ -198,6 +193,7 @@ def test_data_fetching():
     except Exception as e:
         print(f"[FAIL] Data fetching test failed: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -208,14 +204,19 @@ def test_paper_orders():
 
     try:
         # Connect
-        connector = IBKRConnector(host='127.0.0.1', port=4002, client_id=99, readonly=False)
+        connector = IBKRConnector(
+            host="127.0.0.1", port=4002, client_id=99, readonly=False
+        )
 
         if not connector.connect():
             print("[FAIL] Could not connect")
             return False
 
         # Verify paper account
-        if 'paper' not in connector.account_id.lower() and 'dU' not in connector.account_id:
+        if (
+            "paper" not in connector.account_id.lower()
+            and "dU" not in connector.account_id
+        ):
             print(f"[WARN] Account {connector.account_id} may not be paper trading!")
             print("       Proceeding with caution...")
 
@@ -229,10 +230,10 @@ def test_paper_orders():
 
             # Create contract
             contract = Contract()
-            contract.symbol = 'AAPL'
-            contract.exchange = 'SMART'
-            contract.secType = 'STK'
-            contract.currency = 'USD'
+            contract.symbol = "AAPL"
+            contract.exchange = "SMART"
+            contract.secType = "STK"
+            contract.currency = "USD"
 
             # Qualify contract
             qualified = connector.ib.qualifyContracts(contract)
@@ -242,16 +243,16 @@ def test_paper_orders():
                 return False
 
             # Create market order
-            order = MarketOrder('BUY', 1)
-            order.tif = 'DAY'
+            order = MarketOrder("BUY", 1)
+            order.tif = "DAY"
 
             # Place order
             trade = connector.ib.placeOrder(qualified[0], order)
 
             print(f"[INFO] Order placed: ID={trade.order.orderId}")
-            print(f"        Symbol: AAPL")
-            print(f"        Action: BUY")
-            print(f"        Quantity: 1")
+            print("        Symbol: AAPL")
+            print("        Action: BUY")
+            print("        Quantity: 1")
             print(f"        Status: {trade.orderStatus.status}")
 
             # Wait for fill (max 30 seconds)
@@ -262,17 +263,17 @@ def test_paper_orders():
                 status = trade.orderStatus.status
                 print(f"  Status check {i+1}/30: {status}")
 
-                if status in ['Filled', 'Cancelled']:
+                if status in ["Filled", "Cancelled"]:
                     break
 
-            if status == 'Filled':
-                print(f"[PASS] Order filled successfully")
+            if status == "Filled":
+                print("[PASS] Order filled successfully")
                 print(f"        Fill price: ${trade.orderStatus.avgFillPrice:.2f}")
                 print(f"        Filled qty: {trade.orderStatus.filled}")
 
                 # Immediately close the position (sell 1 share)
                 logger.info("Closing test position...")
-                close_order = MarketOrder('SELL', 1)
+                close_order = MarketOrder("SELL", 1)
                 close_trade = connector.ib.placeOrder(qualified[0], close_order)
 
                 time.sleep(2)
@@ -286,6 +287,7 @@ def test_paper_orders():
         except Exception as e:
             print(f"[FAIL] Order test failed: {e}")
             import traceback
+
             traceback.print_exc()
 
         connector.disconnect()
@@ -295,6 +297,7 @@ def test_paper_orders():
     except Exception as e:
         print(f"[FAIL] Order test failed: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -304,12 +307,15 @@ def test_validation_improvements():
     print_section("TEST 4: Validation Improvements")
 
     try:
+        from ib_async import Stock
+
         from ibkr.exceptions import IBKROrderValidationError
         from ibkr.orders import OrderManager, OrderRequest, OrderType
-        from ib_async import Contract, Stock
 
         # Connect
-        connector = IBKRConnector(host='127.0.0.1', port=4002, client_id=99, readonly=False)
+        connector = IBKRConnector(
+            host="127.0.0.1", port=4002, client_id=99, readonly=False
+        )
 
         if not connector.connect():
             print("[FAIL] Could not connect")
@@ -318,16 +324,16 @@ def test_validation_improvements():
         order_mgr = OrderManager(connector.ib, connector.account_id)
 
         # Create test contract
-        contract = Stock('AAPL', 'SMART', 'USD')
+        contract = Stock("AAPL", "SMART", "USD")
 
         # Test 4a: Invalid quantity
         logger.info("\n--- Test 4a: Invalid Quantity (should fail) ---")
         try:
             req = OrderRequest(
                 contract=contract,
-                action='BUY',
+                action="BUY",
                 quantity=-1,  # Invalid
-                order_type=OrderType.MARKET
+                order_type=OrderType.MARKET,
             )
             order_mgr._validate_order_request(req)
             print("[FAIL] Should have rejected negative quantity")
@@ -339,10 +345,10 @@ def test_validation_improvements():
         try:
             req = OrderRequest(
                 contract=contract,
-                action='BUY',
+                action="BUY",
                 quantity=1,
                 order_type=OrderType.LIMIT,
-                limit_price=None  # Missing
+                limit_price=None,  # Missing
             )
             order_mgr._validate_order_request(req)
             print("[FAIL] Should have rejected missing limit price")
@@ -354,10 +360,10 @@ def test_validation_improvements():
         try:
             req = OrderRequest(
                 contract=contract,
-                action='BUY',
+                action="BUY",
                 quantity=1,
                 order_type=OrderType.LIMIT,
-                limit_price=100.0
+                limit_price=100.0,
             )
             valid = order_mgr._validate_order_request(req)
             print(f"[PASS] Valid order accepted: {valid}")
@@ -371,26 +377,31 @@ def test_validation_improvements():
     except Exception as e:
         print(f"[FAIL] Validation test failed: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
 
 def main():
     """Main test runner."""
-    parser = argparse.ArgumentParser(description='IBKR Live Validation')
-    parser.add_argument('--connection', action='store_true', help='Only connection tests')
-    parser.add_argument('--data', action='store_true', help='Only data tests')
-    parser.add_argument('--orders', action='store_true', help='Only order tests')
-    parser.add_argument('--validation', action='store_true', help='Only validation tests')
+    parser = argparse.ArgumentParser(description="IBKR Live Validation")
+    parser.add_argument(
+        "--connection", action="store_true", help="Only connection tests"
+    )
+    parser.add_argument("--data", action="store_true", help="Only data tests")
+    parser.add_argument("--orders", action="store_true", help="Only order tests")
+    parser.add_argument(
+        "--validation", action="store_true", help="Only validation tests"
+    )
 
     args = parser.parse_args()
 
     # Determine which tests to run
     run_all = not (args.connection or args.data or args.orders or args.validation)
 
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("  IBKR LIVE VALIDATION SCRIPT")
-    print("="*70)
+    print("=" * 70)
     print("\nPrerequisites:")
     print("  [1] IB Gateway running on localhost:4002 (PAPER mode)")
     print("  [2] Paper trading account active")
@@ -407,21 +418,21 @@ def main():
 
     # Run tests
     if run_all or args.connection:
-        results.append(('Connection Stability', test_connection_stability()))
+        results.append(("Connection Stability", test_connection_stability()))
 
     if run_all or args.data:
-        results.append(('Data Fetching', test_data_fetching()))
+        results.append(("Data Fetching", test_data_fetching()))
 
     if run_all or args.orders:
-        results.append(('Paper Orders', test_paper_orders()))
+        results.append(("Paper Orders", test_paper_orders()))
 
     if run_all or args.validation:
-        results.append(('Validation', test_validation_improvements()))
+        results.append(("Validation", test_validation_improvements()))
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("  TEST SUMMARY")
-    print("="*70)
+    print("=" * 70)
 
     passed = sum(1 for _, ok in results if ok)
     total = len(results)
@@ -442,7 +453,7 @@ def main():
     return passed == total
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     try:
         success = main()
         sys.exit(0 if success else 1)

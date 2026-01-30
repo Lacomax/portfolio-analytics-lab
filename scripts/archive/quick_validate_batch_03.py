@@ -14,11 +14,8 @@ Validation Criteria (PASS if):
 """
 
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -30,10 +27,10 @@ def load_symbols_from_file(file_path: str) -> list:
     with open(file_path) as f:
         for line in f:
             line = line.strip()
-            if line and not line.startswith('#'):
+            if line and not line.startswith("#"):
                 # Handle numbered format like "1→BAP"
-                if '→' in line:
-                    parts = line.split('→')
+                if "→" in line:
+                    parts = line.split("→")
                     if len(parts) >= 2:
                         symbol = parts[1].strip()
                         if symbol:
@@ -43,20 +40,22 @@ def load_symbols_from_file(file_path: str) -> list:
     return symbols
 
 
-def quick_validate(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalScorer) -> dict:
+def quick_validate(
+    symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalScorer
+) -> dict:
     """Quick validation using unified scorer."""
     try:
         # Fetch 5m data (60 days = ~2880 bars at 5m)
-        df = fetcher.fetch(symbol, '5m', '60d')
+        df = fetcher.fetch(symbol, "5m", "60d")
 
         if df is None or len(df) < 100:
             return {
-                'symbol': symbol,
-                'interval': '5m',
-                'data_bars': len(df) if df is not None else 0,
-                'passed': False,
-                'reason': 'Insufficient data',
-                'timestamp': datetime.now().isoformat()
+                "symbol": symbol,
+                "interval": "5m",
+                "data_bars": len(df) if df is not None else 0,
+                "passed": False,
+                "reason": "Insufficient data",
+                "timestamp": datetime.now().isoformat(),
             }
 
         # Try to generate a signal
@@ -64,39 +63,39 @@ def quick_validate(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSco
 
         if signal is None:
             return {
-                'symbol': symbol,
-                'interval': '5m',
-                'data_bars': len(df),
-                'passed': False,
-                'reason': 'No signal generated',
-                'timestamp': datetime.now().isoformat()
+                "symbol": symbol,
+                "interval": "5m",
+                "data_bars": len(df),
+                "passed": False,
+                "reason": "No signal generated",
+                "timestamp": datetime.now().isoformat(),
             }
 
         return {
-            'symbol': symbol,
-            'interval': '5m',
-            'data_bars': len(df),
-            'score': signal.get('score', 0),
-            'quality': signal.get('quality', 'UNKNOWN'),
-            'direction': signal.get('direction', 'NEUTRAL'),
-            'confidence': signal.get('confidence', 0),
-            'passed': True,
-            'timestamp': datetime.now().isoformat()
+            "symbol": symbol,
+            "interval": "5m",
+            "data_bars": len(df),
+            "score": signal.get("score", 0),
+            "quality": signal.get("quality", "UNKNOWN"),
+            "direction": signal.get("direction", "NEUTRAL"),
+            "confidence": signal.get("confidence", 0),
+            "passed": True,
+            "timestamp": datetime.now().isoformat(),
         }
 
     except Exception as e:
         return {
-            'symbol': symbol,
-            'interval': '5m',
-            'passed': False,
-            'error': str(e)[:100],
-            'timestamp': datetime.now().isoformat()
+            "symbol": symbol,
+            "interval": "5m",
+            "passed": False,
+            "error": str(e)[:100],
+            "timestamp": datetime.now().isoformat(),
         }
 
 
 def main():
     # Load batch 03 symbols
-    batch_file = Path('data/ibkr_research/7k_batch_03.txt')
+    batch_file = Path("data/ibkr_research/7k_batch_03.txt")
     if not batch_file.exists():
         print(f"ERROR: {batch_file} not found")
         return
@@ -120,12 +119,12 @@ def main():
         result = quick_validate(symbol, fetcher, scorer)
         results[symbol] = result
 
-        if result.get('passed'):
+        if result.get("passed"):
             passed_count += 1
-            status = 'PASS'
+            status = "PASS"
         else:
             failed_count += 1
-            status = 'FAIL'
+            status = "FAIL"
 
         pct = (i / len(symbols)) * 100
         print(f"[{i:3}/{len(symbols)}] {pct:5.1f}% | {status:4} | {symbol}")
@@ -135,7 +134,7 @@ def main():
 
     # Summary
     print(f"\n{'='*70}")
-    print(f"  VALIDATION SUMMARY")
+    print("  VALIDATION SUMMARY")
     print(f"{'='*70}")
     print(f"Total:  {len(results)}")
     print(f"Passed: {passed_count} ({passed_count/len(results)*100:.1f}%)")
@@ -143,10 +142,10 @@ def main():
     print(f"{'='*70}\n")
 
     # Save results
-    output_file = Path('data/ibkr_research/7k_batch_03_results.json')
+    output_file = Path("data/ibkr_research/7k_batch_03_results.json")
     output = {s: results[s] for s in sorted(symbols)}
 
-    with open(output_file, 'w') as f:
+    with open(output_file, "w") as f:
         json.dump(output, f, indent=2)
 
     print(f"Results saved to: {output_file}")
@@ -154,5 +153,5 @@ def main():
     print(f"Pass rate: {passed_count/len(results)*100:.1f}%")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

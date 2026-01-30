@@ -35,7 +35,6 @@ Scheduled Execution (Windows Task Scheduler):
 import argparse
 import json
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -44,8 +43,6 @@ from typing import Dict, List, Optional, Tuple
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
 import pandas as pd
 import yfinance as yf
 
@@ -58,69 +55,79 @@ from src.config import get_config
 _cfg = get_config()
 
 CANDIDATE_FILES = {
-    'crypto': PROJECT_ROOT / 'docs' / 'crypto_watchlist_candidates.json',
-    'us': PROJECT_ROOT / 'docs' / 'us_watchlist_candidates.json',
-    'europe': PROJECT_ROOT / 'docs' / 'european_watchlist_candidates.json',
-    'asia': PROJECT_ROOT / 'docs' / 'asian_watchlist_candidates.json',
-    'emerging': PROJECT_ROOT / 'docs' / 'emerging_watchlist_candidates.json',
+    "crypto": PROJECT_ROOT / "docs" / "crypto_watchlist_candidates.json",
+    "us": PROJECT_ROOT / "docs" / "us_watchlist_candidates.json",
+    "europe": PROJECT_ROOT / "docs" / "european_watchlist_candidates.json",
+    "asia": PROJECT_ROOT / "docs" / "asian_watchlist_candidates.json",
+    "emerging": PROJECT_ROOT / "docs" / "emerging_watchlist_candidates.json",
 }
 
-VALIDATED_WATCHLIST = PROJECT_ROOT / 'data' / 'validated_watchlist.json'
+VALIDATED_WATCHLIST = PROJECT_ROOT / "data" / "validated_watchlist.json"
 
 # Validation thresholds from config.yaml (or defaults if not present)
 # These thresholds determine if a symbol passes validation for trading
-_validation_cfg = _cfg._raw.get('validation', {})
-MIN_PROFIT_FACTOR = _validation_cfg.get('min_profit_factor', 1.0)
-MIN_WIN_RATE = _validation_cfg.get('min_win_rate', 35.0)  # Lowered from 45% - momentum strategies often have low WR but high PF
-MIN_TRADES = _validation_cfg.get('min_trades', 10)
-MAX_DRAWDOWN = _validation_cfg.get('max_drawdown', 25.0)
+_validation_cfg = _cfg._raw.get("validation", {})
+MIN_PROFIT_FACTOR = _validation_cfg.get("min_profit_factor", 1.0)
+MIN_WIN_RATE = _validation_cfg.get(
+    "min_win_rate", 35.0
+)  # Lowered from 45% - momentum strategies often have low WR but high PF
+MIN_TRADES = _validation_cfg.get("min_trades", 10)
+MAX_DRAWDOWN = _validation_cfg.get("max_drawdown", 25.0)
 
 # Portfolio names for per-portfolio validation (AGGRESSIVE eliminated 2026-01-22)
-PORTFOLIOS = ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+PORTFOLIOS = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]
 
 # Quantum stocks excluded from CONSERVATIVE/SMART/CARVER/HYBRID
-QUANTUM_STOCKS = ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']
+QUANTUM_STOCKS = ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"]
+
 
 # Portfolio-specific thresholds (C7 FIX: load from config.yaml for parity with paper_trader_v3.py)
 def _build_portfolio_thresholds():
     """Build portfolio thresholds from config.yaml to ensure parity with paper_trader_v3."""
     thresholds = {}
-    for portfolio in ['conservative', 'hybrid', 'smart', 'carver']:
+    for portfolio in ["conservative", "hybrid", "smart", "carver"]:
         min_quality, min_score = _cfg.get_entry_threshold(portfolio)
         # Map quality string to list (GOOD includes both EXCELLENT and GOOD)
-        if min_quality == 'GOOD':
-            quality_list = ['EXCELLENT', 'GOOD']
+        if min_quality == "GOOD":
+            quality_list = ["EXCELLENT", "GOOD"]
         else:
-            quality_list = ['EXCELLENT']
+            quality_list = ["EXCELLENT"]
         thresholds[portfolio.upper()] = {
-            'quality': quality_list,
-            'min_score': min_score
+            "quality": quality_list,
+            "min_score": min_score,
         }
     return thresholds
+
 
 PORTFOLIO_THRESHOLDS = _build_portfolio_thresholds()
 
 # SMART portfolio A2/A3 filter settings (from config.yaml smart section)
-_smart_cfg = _cfg._raw.get('smart', {})
-SMART_MOMENTUM_BARS = _smart_cfg.get('momentum_bars', 0)  # A2: 0 = disabled per config
-SMART_VOLUME_MULTIPLIER = _smart_cfg.get('volume_multiplier', 1.3)  # A3: Volume filter
+_smart_cfg = _cfg._raw.get("smart", {})
+SMART_MOMENTUM_BARS = _smart_cfg.get("momentum_bars", 0)  # A2: 0 = disabled per config
+SMART_VOLUME_MULTIPLIER = _smart_cfg.get("volume_multiplier", 1.3)  # A3: Volume filter
 
 # Market configurations
 MARKET_CONFIG = {
-    'crypto': {'interval': '4h', 'suffix': '-USD', 'months': 6},
-    'us': {'interval': '5m', 'suffix': None, 'months': 2},
-    'europe': {'interval': '4h', 'suffix': ['.L', '.DE', '.PA', '.MC', '.MI', '.AS'], 'months': 6},
-    'asia': {'interval': '1h', 'suffix': ['.T', '.SI', '.HK', '.NS'], 'months': 6},
-    'emerging': {'interval': '1h', 'suffix': None, 'months': 6},
+    "crypto": {"interval": "4h", "suffix": "-USD", "months": 6},
+    "us": {"interval": "5m", "suffix": None, "months": 2},
+    "europe": {
+        "interval": "4h",
+        "suffix": [".L", ".DE", ".PA", ".MC", ".MI", ".AS"],
+        "months": 6,
+    },
+    "asia": {"interval": "1h", "suffix": [".T", ".SI", ".HK", ".NS"], "months": 6},
+    "emerging": {"interval": "1h", "suffix": None, "months": 6},
 }
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class ValidationResult:
     """Result of symbol validation."""
+
     symbol: str
     market: str
     interval: str
@@ -132,11 +139,15 @@ class ValidationResult:
     error: Optional[str] = None
     validation_date: str = field(default_factory=lambda: datetime.now().isoformat())
     # Per-portfolio validation results
-    portfolio_results: Dict[str, 'PortfolioValidationResult'] = field(default_factory=dict)
+    portfolio_results: Dict[str, "PortfolioValidationResult"] = field(
+        default_factory=dict
+    )
+
 
 @dataclass
 class PortfolioValidationResult:
     """Result of validation for a specific portfolio."""
+
     portfolio: str
     passed: bool
     win_rate: float = 0.0
@@ -149,6 +160,7 @@ class PortfolioValidationResult:
 @dataclass
 class ValidationReport:
     """Summary report of validation run."""
+
     timestamp: str
     total_symbols: int
     validated: int
@@ -156,12 +168,18 @@ class ValidationReport:
     failed: int
     errors: int
     new_validated: List[str] = field(default_factory=list)
-    failed_symbols: List[Tuple[str, str]] = field(default_factory=list)  # (symbol, reason)
-    status_changes: List[Tuple[str, str, str]] = field(default_factory=list)  # (symbol, old, new)
+    failed_symbols: List[Tuple[str, str]] = field(
+        default_factory=list
+    )  # (symbol, reason)
+    status_changes: List[Tuple[str, str, str]] = field(
+        default_factory=list
+    )  # (symbol, old, new)
+
 
 # =============================================================================
 # CANDIDATE EXTRACTION
 # =============================================================================
+
 
 def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[Dict]:
     """
@@ -174,7 +192,7 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
         return []
 
     try:
-        with open(filepath, encoding='utf-8') as f:
+        with open(filepath, encoding="utf-8") as f:
             data = json.load(f)
     except Exception as e:
         print(f"[Error] Reading {filepath}: {e}")
@@ -184,44 +202,57 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
 
     # Determine market from filename
     filename = filepath.stem
-    if 'crypto' in filename:
-        market = 'crypto'
-    elif 'us' in filename:
-        market = 'us'
-    elif 'european' in filename:
-        market = 'europe'
-    elif 'asian' in filename:
-        market = 'asia'
-    elif 'emerging' in filename:
-        market = 'emerging'
+    if "crypto" in filename:
+        market = "crypto"
+    elif "us" in filename:
+        market = "us"
+    elif "european" in filename:
+        market = "europe"
+    elif "asian" in filename:
+        market = "asia"
+    elif "emerging" in filename:
+        market = "emerging"
     else:
-        market = 'unknown'
+        market = "unknown"
 
     # Keys to always skip
-    skip_keys = {'metadata', 'stablecoins_related', 'correlation_matrix',
-                 'timing_considerations', 'summary', 'recommended_validation_batches',
-                 'sector_limits', 'sector_limits_summary', 'validation_commands',
-                 'trading_hours_notes', 'indices_and_futures', 'recommended_batches',
-                 'already_validated', 'currently_validated'}
+    skip_keys = {
+        "metadata",
+        "stablecoins_related",
+        "correlation_matrix",
+        "timing_considerations",
+        "summary",
+        "recommended_validation_batches",
+        "sector_limits",
+        "sector_limits_summary",
+        "validation_commands",
+        "trading_hours_notes",
+        "indices_and_futures",
+        "recommended_batches",
+        "already_validated",
+        "currently_validated",
+    }
 
     # Skip 'crypto' category when processing non-crypto files
-    if market != 'crypto':
-        skip_keys.add('crypto')
+    if market != "crypto":
+        skip_keys.add("crypto")
 
     # Recursively find all candidate entries
-    def find_candidates(obj, category=''):
+    def find_candidates(obj, category=""):
         if isinstance(obj, dict):
             # Check if this is a candidate entry
-            if 'symbol' in obj:
-                validated = obj.get('validated', False)
+            if "symbol" in obj:
+                validated = obj.get("validated", False)
                 if revalidate or not validated:
-                    symbols.append({
-                        'symbol': obj['symbol'],
-                        'market': market,
-                        'validated': validated,
-                        'category': category,
-                        'name': obj.get('name', ''),
-                    })
+                    symbols.append(
+                        {
+                            "symbol": obj["symbol"],
+                            "market": market,
+                            "validated": validated,
+                            "category": category,
+                            "name": obj.get("name", ""),
+                        }
+                    )
             else:
                 # Recurse into dict
                 for key, value in obj.items():
@@ -234,7 +265,10 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
     find_candidates(data)
     return symbols
 
-def load_all_candidates(markets: Optional[List[str]] = None, revalidate: bool = False) -> Dict[str, List[Dict]]:
+
+def load_all_candidates(
+    markets: Optional[List[str]] = None, revalidate: bool = False
+) -> Dict[str, List[Dict]]:
     """Load candidates from all files, grouped by market."""
     result = {}
 
@@ -249,31 +283,39 @@ def load_all_candidates(markets: Optional[List[str]] = None, revalidate: bool = 
 
     return result
 
+
 # =============================================================================
 # VALIDATION LOGIC
 # =============================================================================
+
 
 def fetch_data(symbol: str, interval: str, months: int = 6) -> Optional[pd.DataFrame]:
     """Fetch historical data for validation."""
     try:
         ticker = yf.Ticker(symbol)
 
-        if interval == '5m':
+        if interval == "5m":
             # 5m data limited to 60 days
             df = ticker.history(period="60d", interval="5m")
-        elif interval == '1h':
+        elif interval == "1h":
             df = ticker.history(period="2y", interval="1h")
-        elif interval == '4h':
+        elif interval == "4h":
             # 4h not directly supported, resample from 1h
             df = ticker.history(period="2y", interval="1h")
             if not df.empty:
-                df = df.resample('4h').agg({
-                    'Open': 'first',
-                    'High': 'max',
-                    'Low': 'min',
-                    'Close': 'last',
-                    'Volume': 'sum'
-                }).dropna()
+                df = (
+                    df.resample("4h")
+                    .agg(
+                        {
+                            "Open": "first",
+                            "High": "max",
+                            "Low": "min",
+                            "Close": "last",
+                            "Volume": "sum",
+                        }
+                    )
+                    .dropna()
+                )
         else:
             df = ticker.history(period="2y", interval="1d")
 
@@ -294,7 +336,7 @@ def check_portfolio_entry_criteria(
     signal_score: float,
     symbol: str,
     portfolio: str,
-    df: Optional[pd.DataFrame] = None
+    df: Optional[pd.DataFrame] = None,
 ) -> Tuple[bool, str]:
     """
     Check if a signal passes entry criteria for a specific portfolio.
@@ -310,15 +352,17 @@ def check_portfolio_entry_criteria(
     Returns:
         Tuple of (passed, reason)
     """
-    is_crypto = symbol.endswith('-USD')
+    is_crypto = symbol.endswith("-USD")
     abs_score = abs(signal_score)
-    thresholds = PORTFOLIO_THRESHOLDS.get(portfolio, PORTFOLIO_THRESHOLDS['CONSERVATIVE'])
+    thresholds = PORTFOLIO_THRESHOLDS.get(
+        portfolio, PORTFOLIO_THRESHOLDS["CONSERVATIVE"]
+    )
 
     # CONSERVATIVE / CARVER: EXCELLENT/GOOD, score > 40, + quantum exclusion
-    if portfolio in ['CONSERVATIVE', 'CARVER']:
-        if signal_quality not in thresholds['quality']:
+    if portfolio in ["CONSERVATIVE", "CARVER"]:
+        if signal_quality not in thresholds["quality"]:
             return False, f"Quality {signal_quality} not in {thresholds['quality']}"
-        if abs_score <= thresholds['min_score']:
+        if abs_score <= thresholds["min_score"]:
             return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
         # Quantum exclusion (stocks only)
         if symbol in QUANTUM_STOCKS:
@@ -326,48 +370,61 @@ def check_portfolio_entry_criteria(
         return True, "OK"
 
     # SMART: CONSERVATIVE filters + A2 momentum + A3 volume
-    if portfolio == 'SMART':
+    if portfolio == "SMART":
         # First check CONSERVATIVE criteria
-        if signal_quality not in thresholds['quality']:
+        if signal_quality not in thresholds["quality"]:
             return False, f"Quality {signal_quality} not in {thresholds['quality']}"
-        if abs_score <= thresholds['min_score']:
+        if abs_score <= thresholds["min_score"]:
             return False, f"Score {abs_score:.0f} <= {thresholds['min_score']}"
         if symbol in QUANTUM_STOCKS:
             return False, "Quantum stock excluded"
 
         # A2: Momentum confirmation (2 consecutive bars)
         if df is not None and len(df) >= SMART_MOMENTUM_BARS + 1:
-            closes = df['close'].iloc[-(SMART_MOMENTUM_BARS + 1):].values
-            direction = 'long' if signal_score > 0 else 'short'
-            if direction == 'long':
-                momentum_ok = all(closes[i] > closes[i - 1] for i in range(1, len(closes)))
+            closes = df["close"].iloc[-(SMART_MOMENTUM_BARS + 1) :].values
+            direction = "long" if signal_score > 0 else "short"
+            if direction == "long":
+                momentum_ok = all(
+                    closes[i] > closes[i - 1] for i in range(1, len(closes))
+                )
             else:
-                momentum_ok = all(closes[i] < closes[i - 1] for i in range(1, len(closes)))
+                momentum_ok = all(
+                    closes[i] < closes[i - 1] for i in range(1, len(closes))
+                )
             if not momentum_ok:
                 return False, f"No {SMART_MOMENTUM_BARS}-bar momentum"
 
         # A3: Volume filter (1.3x average)
         if df is not None and len(df) >= 21:
-            avg_volume = df['volume'].iloc[-21:-1].mean()
-            current_volume = df['volume'].iloc[-1]
+            avg_volume = df["volume"].iloc[-21:-1].mean()
+            current_volume = df["volume"].iloc[-1]
             if avg_volume > 0:
                 volume_ratio = current_volume / avg_volume
                 if volume_ratio < SMART_VOLUME_MULTIPLIER:
-                    return False, f"Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)"
+                    return (
+                        False,
+                        f"Low volume ({volume_ratio:.1f}x < {SMART_VOLUME_MULTIPLIER}x)",
+                    )
 
         return True, "OK"
 
     # HYBRID: Stocks use CARVER criteria, Crypto uses SMART criteria
-    if portfolio == 'HYBRID':
+    if portfolio == "HYBRID":
         if is_crypto:
-            return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, 'SMART', df)
+            return check_portfolio_entry_criteria(
+                signal_quality, signal_score, symbol, "SMART", df
+            )
         else:
-            return check_portfolio_entry_criteria(signal_quality, signal_score, symbol, 'CARVER', df)
+            return check_portfolio_entry_criteria(
+                signal_quality, signal_score, symbol, "CARVER", df
+            )
 
     return False, f"Unknown portfolio: {portfolio}"
 
 
-def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, int, float]:
+def run_simple_backtest(
+    df: pd.DataFrame, symbol: str
+) -> Tuple[float, float, int, float]:
     """
     Run a simple backtest using the unified scorer.
     OPTIMIZED: Only checks every Nth bar to speed up validation.
@@ -376,6 +433,7 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, in
     """
     try:
         from src.signals.unified_scorer import UnifiedSignalScorer
+
         scorer = UnifiedSignalScorer()
     except ImportError:
         print("    [Error] Cannot import UnifiedSignalScorer", flush=True)
@@ -406,19 +464,19 @@ def run_simple_backtest(df: pd.DataFrame, symbol: str) -> Tuple[float, float, in
             continue
 
         # Only take GOOD or EXCELLENT signals with score >= 40
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             continue
         if abs(signal.score) < 40:
             continue
 
         # Simulate trade outcome (simplified)
-        entry_price = df.iloc[i]['close']
+        entry_price = df.iloc[i]["close"]
         exit_idx = min(i + 5, len(df) - 1)  # Hold for 5 bars max
-        exit_price = df.iloc[exit_idx]['close']
+        exit_price = df.iloc[exit_idx]["close"]
 
-        if 'LONG' in signal.direction:
+        if "LONG" in signal.direction:
             pnl_pct = (exit_price - entry_price) / entry_price * 100
-        elif 'SHORT' in signal.direction:
+        elif "SHORT" in signal.direction:
             pnl_pct = (entry_price - exit_price) / entry_price * 100
         else:
             continue
@@ -460,16 +518,14 @@ def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
     if len(df) < period + 1:
         return 0.0
 
-    high = df['high'].values
-    low = df['low'].values
-    close = df['close'].values
+    high = df["high"].values
+    low = df["low"].values
+    close = df["close"].values
 
     tr_list = []
     for i in range(1, len(df)):
         tr = max(
-            high[i] - low[i],
-            abs(high[i] - close[i - 1]),
-            abs(low[i] - close[i - 1])
+            high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1])
         )
         tr_list.append(tr)
 
@@ -486,7 +542,7 @@ def simulate_trade_with_stops(
     direction: str,
     stop_loss: float,
     target: float,
-    max_bars: int = 50
+    max_bars: int = 50,
 ) -> Tuple[float, int]:
     """
     Simulate a trade with stop loss, target, and trailing stop.
@@ -494,16 +550,16 @@ def simulate_trade_with_stops(
     Returns:
         Tuple of (pnl_pct, exit_idx)
     """
-    is_long = direction == 'long'
+    is_long = direction == "long"
     current_stop = stop_loss
     breakeven_triggered = False
     breakeven_threshold = 0.0075  # 0.75% profit triggers breakeven
 
     for j in range(entry_idx + 1, min(entry_idx + max_bars, len(df))):
         bar = df.iloc[j]
-        high = bar['high']
-        low = bar['low']
-        close = bar['close']
+        high = bar["high"]
+        low = bar["low"]
+        close = bar["close"]
 
         if is_long:
             # Check stop loss hit (use low)
@@ -544,7 +600,7 @@ def simulate_trade_with_stops(
                 breakeven_triggered = True
 
     # Max bars reached, exit at close
-    exit_price = df.iloc[min(entry_idx + max_bars - 1, len(df) - 1)]['close']
+    exit_price = df.iloc[min(entry_idx + max_bars - 1, len(df) - 1)]["close"]
     if is_long:
         pnl_pct = (exit_price - entry_price) / entry_price * 100
     else:
@@ -554,9 +610,7 @@ def simulate_trade_with_stops(
 
 
 def run_portfolio_backtest(
-    df: pd.DataFrame,
-    symbol: str,
-    portfolio: str
+    df: pd.DataFrame, symbol: str, portfolio: str
 ) -> PortfolioValidationResult:
     """
     Run backtest for a specific portfolio with REALISTIC stop loss and targets.
@@ -576,12 +630,13 @@ def run_portfolio_backtest(
     """
     try:
         from src.signals.unified_scorer import UnifiedSignalScorer
+
         scorer = UnifiedSignalScorer()
     except ImportError:
         return PortfolioValidationResult(
             portfolio=portfolio,
             passed=False,
-            reason="Cannot import UnifiedSignalScorer"
+            reason="Cannot import UnifiedSignalScorer",
         )
 
     trades = []
@@ -593,7 +648,7 @@ def run_portfolio_backtest(
     trade_exit_idx = 0
 
     # ATR multipliers (same as paper_trader_v3)
-    is_crypto = symbol.endswith('-USD')
+    is_crypto = symbol.endswith("-USD")
     stop_atr_mult = 2.0
     target_atr_mult = 3.0
 
@@ -602,7 +657,7 @@ def run_portfolio_backtest(
         return PortfolioValidationResult(
             portfolio=portfolio,
             passed=False,
-            reason=f"Insufficient data ({len(df)} bars)"
+            reason=f"Insufficient data ({len(df)} bars)",
         )
 
     # Check more frequently for realistic simulation
@@ -630,7 +685,7 @@ def run_portfolio_backtest(
             signal_score=signal.score,
             symbol=symbol,
             portfolio=portfolio,
-            df=hist
+            df=hist,
         )
 
         if not can_enter:
@@ -642,15 +697,15 @@ def run_portfolio_backtest(
         if atr <= 0:
             continue
 
-        entry_price = df.iloc[i]['close']
+        entry_price = df.iloc[i]["close"]
 
         # Determine direction
-        if 'LONG' in signal.direction:
-            direction = 'long'
+        if "LONG" in signal.direction:
+            direction = "long"
             stop_loss = entry_price - (atr * stop_atr_mult)
             target = entry_price + (atr * target_atr_mult)
-        elif 'SHORT' in signal.direction:
-            direction = 'short'
+        elif "SHORT" in signal.direction:
+            direction = "short"
             stop_loss = entry_price + (atr * stop_atr_mult)
             target = entry_price - (atr * target_atr_mult)
         else:
@@ -664,7 +719,7 @@ def run_portfolio_backtest(
             direction=direction,
             stop_loss=stop_loss,
             target=target,
-            max_bars=50  # ~8 days for 4h, ~4 hours for 5m
+            max_bars=50,  # ~8 days for 4h, ~4 hours for 5m
         )
 
         # Apply realistic costs (~0.3% round trip)
@@ -687,13 +742,17 @@ def run_portfolio_backtest(
 
     # Calculate metrics
     if len(trades) < MIN_TRADES:
-        top_rejection = max(rejection_reasons.items(), key=lambda x: x[1])[0] if rejection_reasons else "No signals"
+        top_rejection = (
+            max(rejection_reasons.items(), key=lambda x: x[1])[0]
+            if rejection_reasons
+            else "No signals"
+        )
         return PortfolioValidationResult(
             portfolio=portfolio,
             passed=False,
             trades=len(trades),
             max_drawdown=max_dd,
-            reason=f"Not enough trades ({len(trades)} < {MIN_TRADES}). Top rejection: {top_rejection}"
+            reason=f"Not enough trades ({len(trades)} < {MIN_TRADES}). Top rejection: {top_rejection}",
         )
 
     wins = [t for t in trades if t > 0]
@@ -706,9 +765,9 @@ def run_portfolio_backtest(
 
     # Check if passes thresholds
     passed = (
-        profit_factor >= MIN_PROFIT_FACTOR and
-        win_rate >= MIN_WIN_RATE and
-        max_dd <= MAX_DRAWDOWN
+        profit_factor >= MIN_PROFIT_FACTOR
+        and win_rate >= MIN_WIN_RATE
+        and max_dd <= MAX_DRAWDOWN
     )
 
     reason = None
@@ -729,13 +788,12 @@ def run_portfolio_backtest(
         profit_factor=profit_factor,
         trades=len(trades),
         max_drawdown=max_dd,
-        reason=reason
+        reason=reason,
     )
 
 
 def validate_for_all_portfolios(
-    df: pd.DataFrame,
-    symbol: str
+    df: pd.DataFrame, symbol: str
 ) -> Dict[str, PortfolioValidationResult]:
     """
     Validate a symbol for all 5 portfolios.
@@ -751,9 +809,9 @@ def validate_for_all_portfolios(
 
 def validate_symbol(symbol: str, market: str) -> ValidationResult:
     """Validate a single symbol for all portfolios."""
-    config = MARKET_CONFIG.get(market, MARKET_CONFIG['us'])
-    interval = config['interval']
-    months = config['months']
+    config = MARKET_CONFIG.get(market, MARKET_CONFIG["us"])
+    interval = config["interval"]
+    months = config["months"]
 
     print(f"  Validating {symbol} ({market}, {interval})...", flush=True)
 
@@ -765,7 +823,7 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
             market=market,
             interval=interval,
             passed=False,
-            error=f"Insufficient data ({len(df) if df is not None else 0} bars)"
+            error=f"Insufficient data ({len(df) if df is not None else 0} bars)",
         )
 
     # Run simple backtest for overall metrics (backward compatibility)
@@ -777,7 +835,10 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
     # Print per-portfolio summary
     passed_portfolios = [p for p, r in portfolio_results.items() if r.passed]
     failed_portfolios = [p for p, r in portfolio_results.items() if not r.passed]
-    print(f"    Portfolios: {len(passed_portfolios)} passed, {len(failed_portfolios)} failed", flush=True)
+    print(
+        f"    Portfolios: {len(passed_portfolios)} passed, {len(failed_portfolios)} failed",
+        flush=True,
+    )
     if passed_portfolios:
         print(f"      PASS: {', '.join(passed_portfolios)}", flush=True)
 
@@ -792,14 +853,14 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
             trades=trades,
             max_drawdown=max_dd,
             error=f"Not enough trades ({trades} < {MIN_TRADES})",
-            portfolio_results=portfolio_results
+            portfolio_results=portfolio_results,
         )
 
     # Check thresholds (overall - backward compatibility)
     passed = (
-        profit_factor >= MIN_PROFIT_FACTOR and
-        win_rate >= MIN_WIN_RATE and
-        max_dd <= MAX_DRAWDOWN
+        profit_factor >= MIN_PROFIT_FACTOR
+        and win_rate >= MIN_WIN_RATE
+        and max_dd <= MAX_DRAWDOWN
     )
 
     reason = None
@@ -823,8 +884,9 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
         trades=trades,
         max_drawdown=max_dd,
         error=reason,
-        portfolio_results=portfolio_results
+        portfolio_results=portfolio_results,
     )
+
 
 def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResult]:
     """Validate a batch of symbols, optionally in parallel."""
@@ -833,7 +895,7 @@ def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResu
     if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = {
-                executor.submit(validate_symbol, s['symbol'], s['market']): s
+                executor.submit(validate_symbol, s["symbol"], s["market"]): s
                 for s in symbols
             }
             for future in as_completed(futures):
@@ -842,32 +904,38 @@ def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResu
                     results.append(result)
                 except Exception as e:
                     sym = futures[future]
-                    results.append(ValidationResult(
-                        symbol=sym['symbol'],
-                        market=sym['market'],
-                        interval=MARKET_CONFIG[sym['market']]['interval'],
-                        passed=False,
-                        error=str(e)
-                    ))
+                    results.append(
+                        ValidationResult(
+                            symbol=sym["symbol"],
+                            market=sym["market"],
+                            interval=MARKET_CONFIG[sym["market"]]["interval"],
+                            passed=False,
+                            error=str(e),
+                        )
+                    )
     else:
         for s in symbols:
             try:
-                result = validate_symbol(s['symbol'], s['market'])
+                result = validate_symbol(s["symbol"], s["market"])
                 results.append(result)
             except Exception as e:
-                results.append(ValidationResult(
-                    symbol=s['symbol'],
-                    market=s['market'],
-                    interval=MARKET_CONFIG[s['market']]['interval'],
-                    passed=False,
-                    error=str(e)
-                ))
+                results.append(
+                    ValidationResult(
+                        symbol=s["symbol"],
+                        market=s["market"],
+                        interval=MARKET_CONFIG[s["market"]]["interval"],
+                        passed=False,
+                        error=str(e),
+                    )
+                )
 
     return results
+
 
 # =============================================================================
 # FILE UPDATES
 # =============================================================================
+
 
 def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> int:
     """Update a candidate file with validation results. Returns count of updates."""
@@ -875,7 +943,7 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
         return 0
 
     try:
-        with open(filepath, encoding='utf-8') as f:
+        with open(filepath, encoding="utf-8") as f:
             data = json.load(f)
     except Exception as e:
         print(f"[Error] Reading {filepath}: {e}")
@@ -888,21 +956,23 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
     def update_candidates(obj):
         nonlocal updates
         if isinstance(obj, dict):
-            if 'symbol' in obj and obj['symbol'] in result_map:
-                result = result_map[obj['symbol']]
-                old_validated = obj.get('validated', False)
-                obj['validated'] = bool(result.passed)  # Convert to Python bool for JSON
-                obj['last_validation'] = result.validation_date
-                obj['validation_metrics'] = {
-                    'win_rate': float(round(result.win_rate, 1)),
-                    'profit_factor': float(round(result.profit_factor, 2)),
-                    'trades': int(result.trades),
-                    'max_drawdown': float(round(result.max_drawdown, 1)),
+            if "symbol" in obj and obj["symbol"] in result_map:
+                result = result_map[obj["symbol"]]
+                old_validated = obj.get("validated", False)
+                obj["validated"] = bool(
+                    result.passed
+                )  # Convert to Python bool for JSON
+                obj["last_validation"] = result.validation_date
+                obj["validation_metrics"] = {
+                    "win_rate": float(round(result.win_rate, 1)),
+                    "profit_factor": float(round(result.profit_factor, 2)),
+                    "trades": int(result.trades),
+                    "max_drawdown": float(round(result.max_drawdown, 1)),
                 }
                 if result.error:
-                    obj['validation_error'] = result.error
-                elif 'validation_error' in obj:
-                    del obj['validation_error']
+                    obj["validation_error"] = result.error
+                elif "validation_error" in obj:
+                    del obj["validation_error"]
                 updates += 1
             else:
                 for value in obj.values():
@@ -915,7 +985,7 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
 
     if updates > 0:
         try:
-            with open(filepath, 'w', encoding='utf-8') as f:
+            with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
         except Exception as e:
             print(f"[Error] Writing {filepath}: {e}")
@@ -923,10 +993,11 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
 
     return updates
 
+
 def update_validated_watchlist(results: List[ValidationResult]) -> None:
     """Update the main validated_watchlist.json with new results."""
     try:
-        with open(VALIDATED_WATCHLIST, encoding='utf-8') as f:
+        with open(VALIDATED_WATCHLIST, encoding="utf-8") as f:
             watchlist = json.load(f)
     except Exception:
         watchlist = {}
@@ -938,33 +1009,43 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
 
         # Determine which list to remove from
         list_key = {
-            'crypto': 'validated_4h',
-            'us': 'validated',
-            'europe': 'validated_europe_4h',
-            'asia': 'validated_asia_1h',
-            'emerging': 'validated_emerging_1h',
+            "crypto": "validated_4h",
+            "us": "validated",
+            "europe": "validated_europe_4h",
+            "asia": "validated_asia_1h",
+            "emerging": "validated_emerging_1h",
         }.get(result.market)
 
         if list_key and list_key in watchlist:
             if result.symbol in watchlist[list_key]:
                 watchlist[list_key].remove(result.symbol)
-                print(f"  [Removed] {result.symbol} from {list_key} (failed revalidation)")
+                print(
+                    f"  [Removed] {result.symbol} from {list_key} (failed revalidation)"
+                )
 
         # Also remove from excellent/good lists
-        for quality_key in ['excellent', 'good', 'excellent_4h', 'good_4h',
-                            'excellent_europe_4h', 'good_europe_4h',
-                            'excellent_asia_1h', 'good_asia_1h',
-                            'excellent_emerging_1h', 'good_emerging_1h']:
+        for quality_key in [
+            "excellent",
+            "good",
+            "excellent_4h",
+            "good_4h",
+            "excellent_europe_4h",
+            "good_europe_4h",
+            "excellent_asia_1h",
+            "good_asia_1h",
+            "excellent_emerging_1h",
+            "good_emerging_1h",
+        ]:
             if quality_key in watchlist and result.symbol in watchlist[quality_key]:
                 watchlist[quality_key].remove(result.symbol)
 
         # Remove from performance summaries
         perf_key = {
-            'crypto': 'performance_summary_4h',
-            'us': 'performance_summary',
-            'europe': 'performance_summary_europe_4h',
-            'asia': 'performance_summary_asia_1h',
-            'emerging': 'performance_summary_emerging_1h',
+            "crypto": "performance_summary_4h",
+            "us": "performance_summary",
+            "europe": "performance_summary_europe_4h",
+            "asia": "performance_summary_asia_1h",
+            "emerging": "performance_summary_emerging_1h",
         }.get(result.market)
 
         if perf_key and perf_key in watchlist:
@@ -977,16 +1058,16 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
             continue
 
         # Determine which summary to update
-        if result.market == 'crypto':
-            key = 'performance_summary_4h'
-        elif result.market == 'us':
-            key = 'performance_summary'
-        elif result.market == 'europe':
-            key = 'performance_summary_europe_4h'
-        elif result.market == 'asia':
-            key = 'performance_summary_asia_1h'
-        elif result.market == 'emerging':
-            key = 'performance_summary_emerging_1h'
+        if result.market == "crypto":
+            key = "performance_summary_4h"
+        elif result.market == "us":
+            key = "performance_summary"
+        elif result.market == "europe":
+            key = "performance_summary_europe_4h"
+        elif result.market == "asia":
+            key = "performance_summary_asia_1h"
+        elif result.market == "emerging":
+            key = "performance_summary_emerging_1h"
         else:
             continue
 
@@ -994,18 +1075,18 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
             watchlist[key] = {}
 
         watchlist[key][result.symbol] = {
-            'win_rate': round(result.win_rate, 1),
-            'profit_factor': round(result.profit_factor, 2),
-            'timeframe': result.interval,
+            "win_rate": round(result.win_rate, 1),
+            "profit_factor": round(result.profit_factor, 2),
+            "timeframe": result.interval,
         }
 
         # Also add to validated lists
         list_key = {
-            'crypto': 'validated_4h',
-            'us': 'validated',
-            'europe': 'validated_europe_4h',
-            'asia': 'validated_asia_1h',
-            'emerging': 'validated_emerging_1h',
+            "crypto": "validated_4h",
+            "us": "validated",
+            "europe": "validated_europe_4h",
+            "asia": "validated_asia_1h",
+            "emerging": "validated_emerging_1h",
         }.get(result.market)
 
         if list_key:
@@ -1015,70 +1096,80 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
                 watchlist[list_key].append(result.symbol)
 
     # THIRD: Update per-portfolio validation results
-    if 'per_portfolio' not in watchlist:
-        watchlist['per_portfolio'] = {p: {'passed': [], 'failed': [], 'details': {}} for p in PORTFOLIOS}
+    if "per_portfolio" not in watchlist:
+        watchlist["per_portfolio"] = {
+            p: {"passed": [], "failed": [], "details": {}} for p in PORTFOLIOS
+        }
 
     # Initialize portfolio structures if missing
     for portfolio in PORTFOLIOS:
-        if portfolio not in watchlist['per_portfolio']:
-            watchlist['per_portfolio'][portfolio] = {'passed': [], 'failed': [], 'details': {}}
+        if portfolio not in watchlist["per_portfolio"]:
+            watchlist["per_portfolio"][portfolio] = {
+                "passed": [],
+                "failed": [],
+                "details": {},
+            }
 
     for result in results:
         if not result.portfolio_results:
             continue  # Skip results without portfolio data
 
         for portfolio, port_result in result.portfolio_results.items():
-            port_data = watchlist['per_portfolio'][portfolio]
+            port_data = watchlist["per_portfolio"][portfolio]
 
             # Remove from both lists first (for revalidation)
-            if result.symbol in port_data['passed']:
-                port_data['passed'].remove(result.symbol)
-            if result.symbol in port_data['failed']:
-                port_data['failed'].remove(result.symbol)
+            if result.symbol in port_data["passed"]:
+                port_data["passed"].remove(result.symbol)
+            if result.symbol in port_data["failed"]:
+                port_data["failed"].remove(result.symbol)
 
             # Add to appropriate list
             if port_result.passed:
-                port_data['passed'].append(result.symbol)
+                port_data["passed"].append(result.symbol)
             else:
-                port_data['failed'].append(result.symbol)
+                port_data["failed"].append(result.symbol)
 
             # Store details (convert numpy types to Python natives for JSON)
-            port_data['details'][result.symbol] = {
-                'passed': bool(port_result.passed),
-                'win_rate': float(round(port_result.win_rate, 1)),
-                'profit_factor': float(round(port_result.profit_factor, 2)),
-                'trades': int(port_result.trades),
-                'max_drawdown': float(round(port_result.max_drawdown, 1)),
-                'reason': port_result.reason,
+            port_data["details"][result.symbol] = {
+                "passed": bool(port_result.passed),
+                "win_rate": float(round(port_result.win_rate, 1)),
+                "profit_factor": float(round(port_result.profit_factor, 2)),
+                "trades": int(port_result.trades),
+                "max_drawdown": float(round(port_result.max_drawdown, 1)),
+                "reason": port_result.reason,
             }
 
     # Calculate validation summary
-    watchlist['validation_summary'] = {
-        'last_updated': datetime.now().isoformat(),
-        'total_symbols': len({r.symbol for r in results}),
-        'by_portfolio': {}
+    watchlist["validation_summary"] = {
+        "last_updated": datetime.now().isoformat(),
+        "total_symbols": len({r.symbol for r in results}),
+        "by_portfolio": {},
     }
     for portfolio in PORTFOLIOS:
-        port_data = watchlist['per_portfolio'][portfolio]
-        watchlist['validation_summary']['by_portfolio'][portfolio] = {
-            'passed': len(port_data['passed']),
-            'failed': len(port_data['failed']),
+        port_data = watchlist["per_portfolio"][portfolio]
+        watchlist["validation_summary"]["by_portfolio"][portfolio] = {
+            "passed": len(port_data["passed"]),
+            "failed": len(port_data["failed"]),
         }
 
-    watchlist['last_updated'] = datetime.now().isoformat()
+    watchlist["last_updated"] = datetime.now().isoformat()
 
     try:
-        with open(VALIDATED_WATCHLIST, 'w', encoding='utf-8') as f:
+        with open(VALIDATED_WATCHLIST, "w", encoding="utf-8") as f:
             json.dump(watchlist, f, indent=2, ensure_ascii=False)
         print(f"\n[Updated] {VALIDATED_WATCHLIST}")
     except Exception as e:
         print(f"[Error] Writing watchlist: {e}")
 
+
 # =============================================================================
 # REPORTING
 # =============================================================================
 
-def generate_report(results: List[ValidationResult], candidates: Dict[str, List[Dict]]) -> ValidationReport:
+
+def generate_report(
+    results: List[ValidationResult], candidates: Dict[str, List[Dict]]
+) -> ValidationReport:
     """Generate a summary report."""
     total = len(results)
     passed = [r for r in results if r.passed]
@@ -1090,11 +1181,16 @@ def generate_report(results: List[ValidationResult], candidates: Dict[str, List[
     for market_candidates in candidates.values():
         all_candidates.extend(market_candidates)
 
-    previously_validated = {c['symbol'] for c in all_candidates if c.get('validated', False)}
+    previously_validated = {
+        c["symbol"] for c in all_candidates if c.get("validated", False)
+    }
     new_validated = [r.symbol for r in passed if r.symbol not in previously_validated]
 
-    failed_symbols = [(r.symbol, r.error or f"PF:{r.profit_factor:.2f} WR:{r.win_rate:.1f}%")
-                      for r in results if not r.passed]
+    failed_symbols = [
+        (r.symbol, r.error or f"PF:{r.profit_factor:.2f} WR:{r.win_rate:.1f}%")
+        for r in results
+        if not r.passed
+    ]
 
     return ValidationReport(
         timestamp=datetime.now().isoformat(),
@@ -1106,6 +1202,7 @@ def generate_report(results: List[ValidationResult], candidates: Dict[str, List[
         new_validated=new_validated,
         failed_symbols=failed_symbols,
     )
+
 
 def print_report(report: ValidationReport) -> None:
     """Print report to console."""
@@ -1132,6 +1229,7 @@ def print_report(report: ValidationReport) -> None:
 
     print("=" * 60)
 
+
 def format_telegram_report(report: ValidationReport) -> str:
     """Format report for Telegram."""
     msg = f" VALIDACION SEMANAL - {datetime.now().strftime('%Y-%m-%d')}\n\n"
@@ -1156,13 +1254,14 @@ def format_telegram_report(report: ValidationReport) -> str:
 
     return msg
 
+
 async def send_telegram_notification(report: ValidationReport) -> bool:
     """Send report via Telegram."""
     try:
         import telegram
 
-        token = os.getenv('TELEGRAM_BOT_TOKEN')
-        chat_id = os.getenv('TELEGRAM_CHAT_ID')
+        token = os.getenv("TELEGRAM_BOT_TOKEN")
+        chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
         if not token or not chat_id:
             print("[Warning] Telegram credentials not configured")
@@ -1181,14 +1280,16 @@ async def send_telegram_notification(report: ValidationReport) -> bool:
         print(f"[Error] Sending Telegram: {e}")
         return False
 
+
 # =============================================================================
 # MAIN
 # =============================================================================
 
+
 def print_portfolio_summary() -> None:
     """Print current per-portfolio validation summary from watchlist."""
     try:
-        with open(VALIDATED_WATCHLIST, encoding='utf-8') as f:
+        with open(VALIDATED_WATCHLIST, encoding="utf-8") as f:
             watchlist = json.load(f)
     except Exception as e:
         print(f"[Error] Reading watchlist: {e}")
@@ -1198,13 +1299,13 @@ def print_portfolio_summary() -> None:
     print("PER-PORTFOLIO VALIDATION SUMMARY")
     print("=" * 70)
 
-    if 'validation_summary' in watchlist:
-        summary = watchlist['validation_summary']
+    if "validation_summary" in watchlist:
+        summary = watchlist["validation_summary"]
         print(f"Last updated: {summary.get('last_updated', 'Unknown')}")
         print(f"Total symbols: {summary.get('total_symbols', 'Unknown')}")
         print()
 
-    if 'per_portfolio' not in watchlist:
+    if "per_portfolio" not in watchlist:
         print("[Info] No per-portfolio data available. Run validation first.")
         return
 
@@ -1213,10 +1314,10 @@ def print_portfolio_summary() -> None:
     print("-" * 42)
 
     for portfolio in PORTFOLIOS:
-        if portfolio in watchlist['per_portfolio']:
-            data = watchlist['per_portfolio'][portfolio]
-            passed = len(data.get('passed', []))
-            failed = len(data.get('failed', []))
+        if portfolio in watchlist["per_portfolio"]:
+            data = watchlist["per_portfolio"][portfolio]
+            passed = len(data.get("passed", []))
+            failed = len(data.get("failed", []))
             total = passed + failed
             rate = f"{passed/total*100:.1f}%" if total > 0 else "N/A"
             print(f"{portfolio:<14} {passed:>8} {failed:>8} {rate:>10}")
@@ -1225,10 +1326,10 @@ def print_portfolio_summary() -> None:
 
     # Show details for each portfolio
     for portfolio in PORTFOLIOS:
-        if portfolio in watchlist['per_portfolio']:
-            data = watchlist['per_portfolio'][portfolio]
-            passed = data.get('passed', [])
-            failed = data.get('failed', [])
+        if portfolio in watchlist["per_portfolio"]:
+            data = watchlist["per_portfolio"][portfolio]
+            passed = data.get("passed", [])
+            failed = data.get("failed", [])
 
             print(f"\n[{portfolio}]")
             if passed:
@@ -1242,21 +1343,38 @@ def print_portfolio_summary() -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Weekly Symbol Validator')
-    parser.add_argument('--revalidate-all', action='store_true',
-                        help='Re-validate all symbols, not just new ones')
-    parser.add_argument('--market', type=str, choices=['crypto', 'us', 'europe', 'asia', 'emerging'],
-                        help='Only validate specific market')
-    parser.add_argument('--dry-run', action='store_true',
-                        help='Do not update any files')
-    parser.add_argument('--notify', action='store_true',
-                        help='Send Telegram notification')
-    parser.add_argument('--workers', type=int, default=1,
-                        help='Number of parallel workers (default: 1)')
-    parser.add_argument('--summary', action='store_true',
-                        help='Show per-portfolio validation summary and exit')
-    parser.add_argument('--portfolio', type=str, choices=PORTFOLIOS,
-                        help='Show results for specific portfolio only')
+    parser = argparse.ArgumentParser(description="Weekly Symbol Validator")
+    parser.add_argument(
+        "--revalidate-all",
+        action="store_true",
+        help="Re-validate all symbols, not just new ones",
+    )
+    parser.add_argument(
+        "--market",
+        type=str,
+        choices=["crypto", "us", "europe", "asia", "emerging"],
+        help="Only validate specific market",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Do not update any files"
+    )
+    parser.add_argument(
+        "--notify", action="store_true", help="Send Telegram notification"
+    )
+    parser.add_argument(
+        "--workers", type=int, default=1, help="Number of parallel workers (default: 1)"
+    )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Show per-portfolio validation summary and exit",
+    )
+    parser.add_argument(
+        "--portfolio",
+        type=str,
+        choices=PORTFOLIOS,
+        help="Show results for specific portfolio only",
+    )
 
     args = parser.parse_args()
 
@@ -1316,9 +1434,11 @@ def main():
     # Send notification
     if args.notify:
         import asyncio
+
         asyncio.run(send_telegram_notification(report))
 
     print("\nDone!")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main()

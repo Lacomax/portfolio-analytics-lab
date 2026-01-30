@@ -12,12 +12,8 @@ Usage:
 
 import argparse
 import json
-import sys
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scripts.validate_symbols_enhanced import EnhancedSymbolValidator
 
@@ -30,7 +26,7 @@ def load_symbols_from_file(file_path: str) -> list:
         for line in f:
             line = line.strip()
             # Skip empty lines and comments
-            if line and not line.startswith('#'):
+            if line and not line.startswith("#"):
                 symbols.append(line)
 
     return symbols
@@ -39,11 +35,11 @@ def load_symbols_from_file(file_path: str) -> list:
 def validate_batch(symbols: list, max_workers: int = 3) -> dict:
     """Validate symbols in parallel."""
     print(f"\n{'='*70}")
-    print(f"  BATCH VALIDATION")
+    print("  BATCH VALIDATION")
     print(f"{'='*70}")
     print(f"\nTotal symbols: {len(symbols)}")
     print(f"Workers: {max_workers}")
-    print(f"\nValidating...\n")
+    print("\nValidating...\n")
 
     validator = EnhancedSymbolValidator()
     results = {}
@@ -52,27 +48,50 @@ def validate_batch(symbols: list, max_workers: int = 3) -> dict:
     for symbol in symbols:
         try:
             # Determine interval
-            if symbol.endswith('-USD'):
-                interval = '4h'  # Crypto
-            elif symbol in ['XLF', 'XLE', 'XLK', 'XLV', 'XLY', 'XLP', 'XLI', 'XLB', 'XLU', 'XLRE', 'XLC']:
-                interval = '1h'  # Sector ETFs
-            elif symbol in ['ASML', 'SAP', 'OR', 'MC', 'AIR', 'SIE', 'BNP', 'SHEL', 'BMW', 'TTE']:
-                interval = '4h'  # European stocks
+            if symbol.endswith("-USD"):
+                interval = "4h"  # Crypto
+            elif symbol in [
+                "XLF",
+                "XLE",
+                "XLK",
+                "XLV",
+                "XLY",
+                "XLP",
+                "XLI",
+                "XLB",
+                "XLU",
+                "XLRE",
+                "XLC",
+            ]:
+                interval = "1h"  # Sector ETFs
+            elif symbol in [
+                "ASML",
+                "SAP",
+                "OR",
+                "MC",
+                "AIR",
+                "SIE",
+                "BNP",
+                "SHEL",
+                "BMW",
+                "TTE",
+            ]:
+                interval = "4h"  # European stocks
             else:
-                interval = '5m'  # US stocks
+                interval = "5m"  # US stocks
 
             result = validator.validate(symbol, interval)
             results[symbol] = result
 
             completed += 1
             pct = (completed / len(symbols)) * 100
-            status = 'PASS' if result.get('passed', False) else 'FAIL'
+            status = "PASS" if result.get("passed", False) else "FAIL"
 
             print(f"[{completed}/{len(symbols)}] {pct:5.1f}% | {status:4} | {symbol}")
 
         except Exception as e:
             print(f"[{completed}/{len(symbols)}] ERROR | {symbol}: {e}")
-            results[symbol] = {'symbol': symbol, 'status': 'ERROR', 'error': str(e)}
+            results[symbol] = {"symbol": symbol, "status": "ERROR", "error": str(e)}
 
     return results
 
@@ -80,60 +99,67 @@ def validate_batch(symbols: list, max_workers: int = 3) -> dict:
 def print_summary(results: dict):
     """Print validation summary."""
     print(f"\n{'='*70}")
-    print(f"  VALIDATION SUMMARY")
+    print("  VALIDATION SUMMARY")
     print(f"{'='*70}")
 
-    passed = {s: r for s, r in results.items() if r.get('passed', False)}
-    failed = {s: r for s, r in results.items() if not r.get('passed', False) and r.get('status') != 'ERROR'}
-    errors = {s: r for s, r in results.items() if r.get('status') == 'ERROR'}
+    passed = {s: r for s, r in results.items() if r.get("passed", False)}
+    failed = {
+        s: r
+        for s, r in results.items()
+        if not r.get("passed", False) and r.get("status") != "ERROR"
+    }
+    errors = {s: r for s, r in results.items() if r.get("status") == "ERROR"}
 
     print(f"\n[PASS] {len(passed)} symbols:")
     for symbol, r in passed.items():
-        oos_wr = r.get('oos_win_rate', 0)
-        overfit = r.get('overfitting_score', 0)
-        prob_ruin = r.get('mc_prob_ruin', 0)
-        print(f"  {symbol:12} | OOS WR: {oos_wr:5.1f}% | Overfit: {overfit:4.1f}% | P(Ruin): {prob_ruin*100:4.1f}%")
+        oos_wr = r.get("oos_win_rate", 0)
+        overfit = r.get("overfitting_score", 0)
+        prob_ruin = r.get("mc_prob_ruin", 0)
+        print(
+            f"  {symbol:12} | OOS WR: {oos_wr:5.1f}% | Overfit: {overfit:4.1f}% | P(Ruin): {prob_ruin*100:4.1f}%"
+        )
 
     if failed:
         print(f"\n[FAIL] {len(failed)} symbols:")
         for symbol, r in failed.items():
-            fail_reasons = r.get('fail_criteria', [])
-            print(f"  {symbol:12} | {', '.join(fail_reasons[:2])}")  # Show first 2 reasons
+            fail_reasons = r.get("fail_criteria", [])
+            print(
+                f"  {symbol:12} | {', '.join(fail_reasons[:2])}"
+            )  # Show first 2 reasons
 
     if errors:
         print(f"\n[ERROR] {len(errors)} symbols:")
-        for symbol in errors.keys():
+        for symbol in errors:
             print(f"  {symbol}")
 
     print(f"\n{'='*70}")
-    print(f"Pass rate: {len(passed)}/{len(results)} ({len(passed)/len(results)*100:.1f}%)")
+    print(
+        f"Pass rate: {len(passed)}/{len(results)} ({len(passed)/len(results)*100:.1f}%)"
+    )
     print(f"{'='*70}")
 
     return passed, failed, errors
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Batch Symbol Validation')
-    parser.add_argument('file', nargs='?', help='File with symbols to validate')
-    parser.add_argument('--tier', type=int, choices=[1,2,3,4], help='Validate specific tier only')
-    parser.add_argument('--workers', type=int, default=3, help='Parallel workers')
-    parser.add_argument('--save', help='Save results to JSON')
+    parser = argparse.ArgumentParser(description="Batch Symbol Validation")
+    parser.add_argument("file", nargs="?", help="File with symbols to validate")
+    parser.add_argument(
+        "--tier", type=int, choices=[1, 2, 3, 4], help="Validate specific tier only"
+    )
+    parser.add_argument("--workers", type=int, default=3, help="Parallel workers")
+    parser.add_argument("--save", help="Save results to JSON")
 
     args = parser.parse_args()
 
     # Load symbols
     if args.tier:
         # Load from default high_priority file
-        default_file = Path('data/ibkr_research/high_priority_symbols.txt')
+        default_file = Path("data/ibkr_research/high_priority_symbols.txt")
         all_symbols = load_symbols_from_file(default_file)
 
         # Extract tier
-        tier_markers = {
-            1: '# TIER 1:',
-            2: '# TIER 2:',
-            3: '# TIER 3:',
-            4: '# TIER 4:'
-        }
+        tier_markers = {1: "# TIER 1:", 2: "# TIER 2:", 3: "# TIER 3:", 4: "# TIER 4:"}
 
         # Simple tier extraction (symbols after tier marker until next marker)
         if args.tier == 1:
@@ -160,21 +186,21 @@ def main():
     # Save if requested
     if args.save:
         output = {
-            'timestamp': datetime.now().isoformat(),
-            'total': len(results),
-            'passed': len(passed),
-            'failed': len(failed),
-            'errors': len(errors),
-            'results': results,
-            'passed_symbols': list(passed.keys()),
-            'failed_symbols': list(failed.keys())
+            "timestamp": datetime.now().isoformat(),
+            "total": len(results),
+            "passed": len(passed),
+            "failed": len(failed),
+            "errors": len(errors),
+            "results": results,
+            "passed_symbols": list(passed.keys()),
+            "failed_symbols": list(failed.keys()),
         }
 
-        with open(args.save, 'w') as f:
+        with open(args.save, "w") as f:
             json.dump(output, f, indent=2)
 
         print(f"\nResults saved to: {args.save}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

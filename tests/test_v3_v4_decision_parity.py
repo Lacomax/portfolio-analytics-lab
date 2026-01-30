@@ -7,33 +7,28 @@ IDENTICAL decisions to V3's inline logic for the same inputs.
 Run with: pytest tests/test_v3_v4_decision_parity.py -v
 """
 
-import pytest
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock, patch
-import sys
-from pathlib import Path
 
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
+import pytest
 
 # =============================================================================
 # COMMISSION PARITY TESTS
 # =============================================================================
+
 
 class TestCommissionParity:
     """Verify commission calculations match between v3 and v4."""
 
     def test_crypto_commission_parity(self):
         """Crypto commission should be identical."""
-        from src.core.commission import calculate_commission, CommissionSchedule
+        from src.core.commission import CommissionSchedule, calculate_commission
 
         # V4 calculation using from_production() factory
         schedule = CommissionSchedule.from_production()
         v4_commission = calculate_commission(
             shares=0.5,
             price=45000.0,
-            symbol='BTC-USD',
+            symbol="BTC-USD",
             schedule=schedule,
             leveraged_set=set(),
         )
@@ -45,13 +40,13 @@ class TestCommissionParity:
 
     def test_stock_commission_parity(self):
         """Stock commission should be identical."""
-        from src.core.commission import calculate_commission, CommissionSchedule
+        from src.core.commission import CommissionSchedule, calculate_commission
 
         schedule = CommissionSchedule.from_production()
         v4_commission = calculate_commission(
             shares=100,
             price=150.0,
-            symbol='AAPL',
+            symbol="AAPL",
             schedule=schedule,
             leveraged_set=set(),
         )
@@ -62,15 +57,15 @@ class TestCommissionParity:
 
     def test_leveraged_etf_commission_parity(self):
         """Leveraged ETF commission should be identical."""
-        from src.core.commission import calculate_commission, CommissionSchedule
+        from src.core.commission import CommissionSchedule, calculate_commission
 
         schedule = CommissionSchedule.from_production()
         v4_commission = calculate_commission(
             shares=200,
             price=25.0,
-            symbol='SOXL',
+            symbol="SOXL",
             schedule=schedule,
-            leveraged_set={'SOXL', 'SOXS', 'LABU', 'LABD'},
+            leveraged_set={"SOXL", "SOXS", "LABU", "LABD"},
         )
 
         assert v4_commission > 0, "Commission should be positive"
@@ -80,21 +75,22 @@ class TestCommissionParity:
 # EXIT LOGIC PARITY TESTS
 # =============================================================================
 
+
 class TestExitParity:
     """Verify exit decisions match between v3 and v4."""
 
     def test_stop_loss_exit_parity(self):
         """Stop loss trigger should be identical."""
-        from src.core.types import Position
         from src.core.exit_engine import evaluate_exit
         from src.core.trading_config import TradingConfig
+        from src.core.types import Position
 
         config = TradingConfig.from_config_yaml()
 
         # Position with price below stop loss
         position = Position(
-            symbol='AAPL',
-            direction='long',
+            symbol="AAPL",
+            direction="long",
             entry_price=100.0,
             shares=50,
             stop_loss=95.0,
@@ -110,23 +106,25 @@ class TestExitParity:
             config=config,
             now=datetime.now(),
             adaptive_atr_multiplier=1.0,
-            portfolio_name='conservative',
+            portfolio_name="conservative",
         )
 
         assert decision.should_exit, "Should exit at stop loss"
-        assert 'STOP' in decision.exit_reason.upper(), f"Reason should mention stop: {decision.exit_reason}"
+        assert (
+            "STOP" in decision.exit_reason.upper()
+        ), f"Reason should mention stop: {decision.exit_reason}"
 
     def test_target_exit_parity(self):
         """Target hit should be identical."""
-        from src.core.types import Position
         from src.core.exit_engine import evaluate_exit
         from src.core.trading_config import TradingConfig
+        from src.core.types import Position
 
         config = TradingConfig.from_config_yaml()
 
         position = Position(
-            symbol='AAPL',
-            direction='long',
+            symbol="AAPL",
+            direction="long",
             entry_price=100.0,
             shares=50,
             stop_loss=95.0,
@@ -142,23 +140,25 @@ class TestExitParity:
             config=config,
             now=datetime.now(),
             adaptive_atr_multiplier=1.0,
-            portfolio_name='conservative',
+            portfolio_name="conservative",
         )
 
         assert decision.should_exit, "Should exit at target"
-        assert 'TARGET' in decision.exit_reason.upper(), f"Reason should mention target: {decision.exit_reason}"
+        assert (
+            "TARGET" in decision.exit_reason.upper()
+        ), f"Reason should mention target: {decision.exit_reason}"
 
     def test_breakeven_activation_parity(self):
         """Breakeven activation should be identical."""
-        from src.core.types import Position
         from src.core.exit_engine import evaluate_exit
         from src.core.trading_config import TradingConfig
+        from src.core.types import Position
 
         config = TradingConfig.from_config_yaml()
 
         position = Position(
-            symbol='AAPL',
-            direction='long',
+            symbol="AAPL",
+            direction="long",
             entry_price=100.0,
             shares=50,
             stop_loss=95.0,
@@ -175,7 +175,7 @@ class TestExitParity:
             config=config,
             now=datetime.now(),
             adaptive_atr_multiplier=1.0,
-            portfolio_name='conservative',
+            portfolio_name="conservative",
         )
 
         # Should NOT exit at small profit
@@ -183,16 +183,16 @@ class TestExitParity:
 
     def test_crypto_time_exit_parity(self):
         """Crypto time-based exit (24h) should be identical."""
-        from src.core.types import Position
         from src.core.exit_engine import evaluate_exit
         from src.core.trading_config import TradingConfig
+        from src.core.types import Position
 
         config = TradingConfig.from_config_yaml()
 
         # Crypto position held > 24 hours with small loss
         position = Position(
-            symbol='BTC-USD',
-            direction='long',
+            symbol="BTC-USD",
+            direction="long",
             entry_price=45000.0,
             shares=0.1,
             stop_loss=43000.0,
@@ -207,7 +207,7 @@ class TestExitParity:
             config=config,
             now=datetime.now(),
             adaptive_atr_multiplier=1.0,
-            portfolio_name='smart',
+            portfolio_name="smart",
         )
 
         # Time exit depends on config settings - test just verifies no crash
@@ -217,19 +217,20 @@ class TestExitParity:
 # ENTRY FILTER PARITY TESTS
 # =============================================================================
 
+
 class TestEntryFilterParity:
     """Verify entry filter decisions match between v3 and v4."""
 
     def test_conservative_accepts_excellent_signal(self):
         """Conservative should accept EXCELLENT quality, high score signal."""
         from src.core.entry_filters import can_enter_conservative
-        from src.core.types import PortfolioSnapshot
         from src.core.trading_config import TradingConfig
+        from src.core.types import PortfolioSnapshot
 
         config = TradingConfig.from_config_yaml()
 
         snapshot = PortfolioSnapshot(
-            name='conservative',
+            name="conservative",
             equity=10000.0,
             cash=10000.0,
             num_positions=0,
@@ -242,23 +243,23 @@ class TestEntryFilterParity:
         )
 
         signal = {
-            'symbol': 'SAP.DE',
-            'quality': 'EXCELLENT',  # Must be uppercase
-            'score': 65,
-            'entry_price': 150.0,
-            'stop_loss': 145.0,
-            'target': 165.0,
-            'efficiency_ratio': 0.25,
-            'direction': 'long',
+            "symbol": "SAP.DE",
+            "quality": "EXCELLENT",  # Must be uppercase
+            "score": 65,
+            "entry_price": 150.0,
+            "stop_loss": 145.0,
+            "target": 165.0,
+            "efficiency_ratio": 0.25,
+            "direction": "long",
         }
 
         decision = can_enter_conservative(
             signal=signal,
             snapshot=snapshot,
             config=config,
-            current_regime='BULL',
-            inverse_etfs={'SOXS', 'LABD', 'TZA'},
-            bull_etfs={'SOXL', 'LABU', 'TQQQ'},
+            current_regime="BULL",
+            inverse_etfs={"SOXS", "LABD", "TZA"},
+            bull_etfs={"SOXL", "LABU", "TQQQ"},
             sector_map={},
             sector_counts={},
             max_per_sector=2,
@@ -276,34 +277,34 @@ class TestEntryFilterParity:
     def test_conservative_rejects_fair_quality(self):
         """Conservative should reject FAIR quality signals."""
         from src.core.entry_filters import can_enter_conservative
-        from src.core.types import PortfolioSnapshot
         from src.core.trading_config import TradingConfig
+        from src.core.types import PortfolioSnapshot
 
         config = TradingConfig.from_config_yaml()
 
         snapshot = PortfolioSnapshot(
-            name='conservative',
+            name="conservative",
             equity=10000.0,
             cash=10000.0,
             num_positions=0,
         )
 
         signal = {
-            'symbol': 'XYZ',
-            'quality': 'FAIR',  # Not EXCELLENT or GOOD
-            'score': 45,
-            'entry_price': 100.0,
-            'stop_loss': 95.0,
-            'target': 110.0,
-            'efficiency_ratio': 0.20,
-            'direction': 'long',
+            "symbol": "XYZ",
+            "quality": "FAIR",  # Not EXCELLENT or GOOD
+            "score": 45,
+            "entry_price": 100.0,
+            "stop_loss": 95.0,
+            "target": 110.0,
+            "efficiency_ratio": 0.20,
+            "direction": "long",
         }
 
         decision = can_enter_conservative(
             signal=signal,
             snapshot=snapshot,
             config=config,
-            current_regime='BULL',
+            current_regime="BULL",
             inverse_etfs=set(),
             bull_etfs=set(),
             sector_map={},
@@ -314,19 +315,21 @@ class TestEntryFilterParity:
         )
 
         assert not decision.can_enter, "Should reject FAIR quality"
-        assert 'quality' in decision.reason.lower(), f"Reason should mention quality: {decision.reason}"
+        assert (
+            "quality" in decision.reason.lower()
+        ), f"Reason should mention quality: {decision.reason}"
 
     def test_position_limit_enforcement(self):
         """Entry should be rejected when at position limit."""
         from src.core.entry_filters import can_enter_conservative
-        from src.core.types import PortfolioSnapshot
         from src.core.trading_config import TradingConfig
+        from src.core.types import PortfolioSnapshot
 
         config = TradingConfig.from_config_yaml()
 
         # Portfolio at max positions
         snapshot = PortfolioSnapshot(
-            name='conservative',
+            name="conservative",
             equity=10000.0,
             cash=5000.0,
             num_positions=config.positions.max_total,  # At limit
@@ -335,25 +338,25 @@ class TestEntryFilterParity:
             num_us_stocks=2,
             num_international=3,
             num_leveraged=0,
-            open_symbols=['A', 'B', 'C', 'D', 'E'],
+            open_symbols=["A", "B", "C", "D", "E"],
         )
 
         signal = {
-            'symbol': 'NEW',
-            'quality': 'EXCELLENT',
-            'score': 70,
-            'entry_price': 100.0,
-            'stop_loss': 95.0,
-            'target': 115.0,
-            'efficiency_ratio': 0.25,
-            'direction': 'long',
+            "symbol": "NEW",
+            "quality": "EXCELLENT",
+            "score": 70,
+            "entry_price": 100.0,
+            "stop_loss": 95.0,
+            "target": 115.0,
+            "efficiency_ratio": 0.25,
+            "direction": "long",
         }
 
         decision = can_enter_conservative(
             signal=signal,
             snapshot=snapshot,
             config=config,
-            current_regime='BULL',
+            current_regime="BULL",
             inverse_etfs=set(),
             bull_etfs=set(),
             sector_map={},
@@ -369,6 +372,7 @@ class TestEntryFilterParity:
 # =============================================================================
 # POSITION SIZING PARITY TESTS
 # =============================================================================
+
 
 class TestPositionSizingParity:
     """Verify position sizing matches between v3 and v4."""
@@ -415,7 +419,9 @@ class TestPositionSizingParity:
         )
 
         if not config.smart.dynamic_sizing_enabled:
-            assert shares == 100, f"Disabled sizing should return base (100), got {shares}"
+            assert (
+                shares == 100
+            ), f"Disabled sizing should return base (100), got {shares}"
         else:
             # If enabled, EXCELLENT score (>=80) gets 100%
             assert shares >= 50, f"Should get at least 50% for score 65, got {shares}"
@@ -446,6 +452,7 @@ class TestPositionSizingParity:
 # KELLY CALCULATION PARITY TESTS
 # =============================================================================
 
+
 class TestKellyParity:
     """Verify Kelly fraction calculations match between v3 and v4."""
 
@@ -469,13 +476,15 @@ class TestKellyParity:
 
         # Less than min_trades -> returns default
         kelly = calculate_kelly_from_trades(
-            trades=[{'pnl': 100}, {'pnl': -50}, {'pnl': 80}],  # Only 3 trades
+            trades=[{"pnl": 100}, {"pnl": -50}, {"pnl": 80}],  # Only 3 trades
             min_trades=20,
             default_fraction=0.02,
             max_fraction=0.10,
         )
 
-        assert kelly == 0.02, f"Expected default 0.02 for insufficient trades, got {kelly}"
+        assert (
+            kelly == 0.02
+        ), f"Expected default 0.02 for insufficient trades, got {kelly}"
 
     def test_kelly_with_profitable_trades(self):
         """Kelly calculation with profitable trade history."""
@@ -485,9 +494,9 @@ class TestKellyParity:
         trades = []
         for i in range(25):
             if i % 5 < 3:  # 60% wins
-                trades.append({'pnl': 100})
+                trades.append({"pnl": 100})
             else:
-                trades.append({'pnl': -50})
+                trades.append({"pnl": -50})
 
         kelly = calculate_kelly_from_trades(
             trades=trades,
@@ -504,6 +513,7 @@ class TestKellyParity:
 # CLASSIFICATION PARITY TESTS
 # =============================================================================
 
+
 class TestClassificationParity:
     """Verify symbol classification matches between v3 and v4."""
 
@@ -511,39 +521,39 @@ class TestClassificationParity:
         """Crypto detection should be identical."""
         from src.core.symbol_classifier import is_crypto
 
-        assert is_crypto('BTC-USD'), "BTC-USD should be crypto"
-        assert is_crypto('ETH-USD'), "ETH-USD should be crypto"
-        assert not is_crypto('AAPL'), "AAPL should not be crypto"
-        assert not is_crypto('SAP.DE'), "SAP.DE should not be crypto"
+        assert is_crypto("BTC-USD"), "BTC-USD should be crypto"
+        assert is_crypto("ETH-USD"), "ETH-USD should be crypto"
+        assert not is_crypto("AAPL"), "AAPL should not be crypto"
+        assert not is_crypto("SAP.DE"), "SAP.DE should not be crypto"
 
     def test_european_classification(self):
         """European stock detection should be identical."""
         from src.core.symbol_classifier import is_european
 
-        assert is_european('SAP.DE'), "SAP.DE should be European"
-        assert is_european('BA.L'), "BA.L should be European"
-        assert is_european('TEF.MC'), "TEF.MC should be European"
-        assert not is_european('AAPL'), "AAPL should not be European"
-        assert not is_european('BTC-USD'), "BTC-USD should not be European"
+        assert is_european("SAP.DE"), "SAP.DE should be European"
+        assert is_european("BA.L"), "BA.L should be European"
+        assert is_european("TEF.MC"), "TEF.MC should be European"
+        assert not is_european("AAPL"), "AAPL should not be European"
+        assert not is_european("BTC-USD"), "BTC-USD should not be European"
 
     def test_asian_classification(self):
         """Asian stock detection should be identical."""
         from src.core.symbol_classifier import is_asian
 
-        assert is_asian('9984.T'), "9984.T should be Asian"
-        assert is_asian('1810.HK'), "1810.HK should be Asian"
-        assert not is_asian('AAPL'), "AAPL should not be Asian"
+        assert is_asian("9984.T"), "9984.T should be Asian"
+        assert is_asian("1810.HK"), "1810.HK should be Asian"
+        assert not is_asian("AAPL"), "AAPL should not be Asian"
 
     def test_leveraged_etf_classification(self):
         """Leveraged ETF detection should be identical."""
         from src.core.symbol_classifier import is_leveraged_etf
 
-        leveraged = {'SOXL', 'SOXS', 'LABU', 'LABD', 'TQQQ', 'TZA'}
+        leveraged = {"SOXL", "SOXS", "LABU", "LABD", "TQQQ", "TZA"}
 
-        assert is_leveraged_etf('SOXL', leveraged), "SOXL should be leveraged"
-        assert is_leveraged_etf('LABD', leveraged), "LABD should be leveraged"
-        assert not is_leveraged_etf('AAPL', leveraged), "AAPL should not be leveraged"
+        assert is_leveraged_etf("SOXL", leveraged), "SOXL should be leveraged"
+        assert is_leveraged_etf("LABD", leveraged), "LABD should be leveraged"
+        assert not is_leveraged_etf("AAPL", leveraged), "AAPL should not be leveraged"
 
 
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

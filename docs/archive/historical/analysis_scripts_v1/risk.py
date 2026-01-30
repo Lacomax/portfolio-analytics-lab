@@ -18,27 +18,26 @@ import json
 import random
 import sqlite3
 import statistics
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 try:
     import yfinance as yf
+
     YFINANCE_AVAILABLE = True
 except ImportError:
     YFINANCE_AVAILABLE = False
-
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class TradeRisk:
     """Risk analysis for a single trade."""
+
     symbol: str
     direction: str
     entry_price: float
@@ -59,6 +58,7 @@ class TradeRisk:
 @dataclass
 class PortfolioRisk:
     """Risk analysis for entire portfolio."""
+
     total_equity: float
     total_exposure: float
     exposure_pct: float
@@ -75,6 +75,7 @@ class PortfolioRisk:
 @dataclass
 class SimulationResult:
     """Result of a single Monte Carlo simulation run."""
+
     final_equity: float
     max_drawdown: float
     max_runup: float
@@ -88,6 +89,7 @@ class SimulationResult:
 @dataclass
 class MonteCarloAnalysis:
     """Complete Monte Carlo analysis results."""
+
     num_simulations: int
     trades_per_sim: int
     starting_capital: float
@@ -157,9 +159,9 @@ def get_current_price(symbol: str) -> Optional[float]:
 
     try:
         ticker = yf.Ticker(symbol)
-        data = ticker.history(period='1d')
+        data = ticker.history(period="1d")
         if not data.empty:
-            return data['Close'].iloc[-1]
+            return data["Close"].iloc[-1]
     except Exception:
         pass
 
@@ -193,17 +195,17 @@ def calculate_trade_returns(trades: List[Dict]) -> List[float]:
     returns = []
 
     for trade in trades:
-        entry = trade.get('entry_price', 0) or 0
-        exit_price = trade.get('exit_price', 0)
-        direction = trade.get('direction', 'long')
+        entry = trade.get("entry_price", 0) or 0
+        exit_price = trade.get("exit_price", 0)
+        direction = trade.get("direction", "long")
 
         if not exit_price:
-            pnl = trade.get('pnl', 0) or 0
-            shares = trade.get('shares', 1) or 1
+            pnl = trade.get("pnl", 0) or 0
+            shares = trade.get("shares", 1) or 1
             if entry > 0:
                 # For shorts, profit means price went DOWN, so exit = entry - (pnl/shares)
                 # For longs, profit means price went UP, so exit = entry + (pnl/shares)
-                if direction == 'short':
+                if direction == "short":
                     exit_price = entry - (pnl / shares)
                 else:
                     exit_price = entry + (pnl / shares)
@@ -211,7 +213,7 @@ def calculate_trade_returns(trades: List[Dict]) -> List[float]:
                 continue
 
         if entry > 0:
-            if direction == 'long':
+            if direction == "long":
                 ret = (exit_price - entry) / entry * 100
             else:
                 ret = (entry - exit_price) / entry * 100
@@ -224,14 +226,15 @@ def calculate_trade_returns(trades: List[Dict]) -> List[float]:
 # TRADE RISK CALCULATOR
 # =============================================================================
 
+
 def calculate_trade_risk(
     symbol: str,
     entry_price: float,
     stop_price: float,
     target_price: float,
-    direction: str = 'long',
+    direction: str = "long",
     risk_pct: float = None,
-    portfolio_value: float = None
+    portfolio_value: float = None,
 ) -> TradeRisk:
     """Calculate complete risk analysis for a trade."""
 
@@ -242,7 +245,7 @@ def calculate_trade_risk(
         risk_pct = MAX_PORTFOLIO_RISK_PCT
 
     # Calculate risk per share
-    if direction == 'long':
+    if direction == "long":
         risk_per_share = entry_price - stop_price
         reward_per_share = target_price - entry_price
     else:
@@ -289,18 +292,15 @@ def calculate_trade_risk(
         dollar_reward=dollar_reward,
         portfolio_risk_pct=portfolio_risk_pct,
         portfolio_exposure_pct=portfolio_exposure_pct,
-        breakeven_winrate=breakeven_winrate
+        breakeven_winrate=breakeven_winrate,
     )
 
 
 def calculate_shares_for_max_loss(
-    entry_price: float,
-    stop_price: float,
-    max_loss: float,
-    direction: str = 'long'
+    entry_price: float, stop_price: float, max_loss: float, direction: str = "long"
 ) -> Tuple[int, float]:
     """Calculate shares to buy for a specific max loss."""
-    if direction == 'long':
+    if direction == "long":
         risk_per_share = entry_price - stop_price
     else:
         risk_per_share = stop_price - entry_price
@@ -322,12 +322,15 @@ def get_auto_trade_params(symbol: str) -> Optional[Dict]:
     try:
         with sqlite3.connect(SIGNALS_DB) as conn:
             conn.row_factory = sqlite3.Row
-            row = conn.execute("""
+            row = conn.execute(
+                """
                 SELECT * FROM signals
                 WHERE symbol = ?
                 ORDER BY timestamp DESC
                 LIMIT 1
-            """, (symbol,)).fetchone()
+            """,
+                (symbol,),
+            ).fetchone()
 
             if row:
                 return dict(row)
@@ -337,24 +340,26 @@ def get_auto_trade_params(symbol: str) -> Optional[Dict]:
     return None
 
 
-def show_trade_risk(risk: TradeRisk, portfolio_value: float, as_json: bool = False) -> Dict:
+def show_trade_risk(
+    risk: TradeRisk, portfolio_value: float, as_json: bool = False
+) -> Dict:
     """Display trade risk analysis."""
     result = {
-        'symbol': risk.symbol,
-        'direction': risk.direction,
-        'entry': risk.entry_price,
-        'stop': risk.stop_price,
-        'target': risk.target_price,
-        'risk_per_share': risk.risk_per_share,
-        'reward_per_share': risk.reward_per_share,
-        'risk_reward': risk.risk_reward_ratio,
-        'shares': risk.shares,
-        'position_value': risk.position_value,
-        'dollar_risk': risk.dollar_risk,
-        'dollar_reward': risk.dollar_reward,
-        'portfolio_risk_pct': risk.portfolio_risk_pct,
-        'portfolio_exposure_pct': risk.portfolio_exposure_pct,
-        'breakeven_winrate': risk.breakeven_winrate
+        "symbol": risk.symbol,
+        "direction": risk.direction,
+        "entry": risk.entry_price,
+        "stop": risk.stop_price,
+        "target": risk.target_price,
+        "risk_per_share": risk.risk_per_share,
+        "reward_per_share": risk.reward_per_share,
+        "risk_reward": risk.risk_reward_ratio,
+        "shares": risk.shares,
+        "position_value": risk.position_value,
+        "dollar_risk": risk.dollar_risk,
+        "dollar_reward": risk.dollar_reward,
+        "portfolio_risk_pct": risk.portfolio_risk_pct,
+        "portfolio_exposure_pct": risk.portfolio_exposure_pct,
+        "breakeven_winrate": risk.breakeven_winrate,
     }
 
     if as_json:
@@ -413,6 +418,7 @@ def show_trade_risk(risk: TradeRisk, portfolio_value: float, as_json: bool = Fal
 # PORTFOLIO RISK
 # =============================================================================
 
+
 def analyze_portfolio_risk(portfolio_value: float = None) -> PortfolioRisk:
     """Analyze risk of current portfolio."""
     if portfolio_value is None:
@@ -434,8 +440,8 @@ def analyze_portfolio_risk(portfolio_value: float = None) -> PortfolioRisk:
                 ).fetchone()
 
                 if state:
-                    portfolio_value = state['equity']
-                    cash = state['cash']
+                    portfolio_value = state["equity"]
+                    cash = state["cash"]
 
                 rows = conn.execute(
                     "SELECT * FROM positions WHERE status = 'open'"
@@ -443,56 +449,70 @@ def analyze_portfolio_risk(portfolio_value: float = None) -> PortfolioRisk:
 
                 for row in rows:
                     pos = dict(row)
-                    symbol = pos['symbol']
-                    shares = pos.get('shares', 0) or 0
-                    entry = pos.get('entry_price', 0) or 0
-                    stop = pos.get('stop_loss', 0) or 0
-                    direction = pos.get('direction', 'long')
+                    symbol = pos["symbol"]
+                    shares = pos.get("shares", 0) or 0
+                    entry = pos.get("entry_price", 0) or 0
+                    stop = pos.get("stop_loss", 0) or 0
+                    direction = pos.get("direction", "long")
 
                     current = get_current_price(symbol) or entry
                     position_value = shares * current
                     total_exposure += position_value
 
-                    if direction == 'long' and stop > 0:
+                    if direction == "long" and stop > 0:
                         risk = (current - stop) * shares
-                    elif direction == 'short' and stop > 0:
+                    elif direction == "short" and stop > 0:
                         risk = (stop - current) * shares
                     else:
                         risk = position_value * 0.08
 
                     total_risk_at_stops += risk
 
-                    positions.append({
-                        'symbol': symbol,
-                        'direction': direction,
-                        'shares': shares,
-                        'entry': entry,
-                        'current': current,
-                        'value': position_value,
-                        'risk_to_stop': risk,
-                        'pnl': (current - entry) * shares if direction == 'long' else (entry - current) * shares
-                    })
+                    positions.append(
+                        {
+                            "symbol": symbol,
+                            "direction": direction,
+                            "shares": shares,
+                            "entry": entry,
+                            "current": current,
+                            "value": position_value,
+                            "risk_to_stop": risk,
+                            "pnl": (current - entry) * shares
+                            if direction == "long"
+                            else (entry - current) * shares,
+                        }
+                    )
         except Exception as e:
             warnings.append(f"Error reading portfolio: {e}")
 
-    exposure_pct = (total_exposure / portfolio_value * 100) if portfolio_value > 0 else 0
-    risk_pct_at_stops = (total_risk_at_stops / portfolio_value * 100) if portfolio_value > 0 else 0
+    exposure_pct = (
+        (total_exposure / portfolio_value * 100) if portfolio_value > 0 else 0
+    )
+    risk_pct_at_stops = (
+        (total_risk_at_stops / portfolio_value * 100) if portfolio_value > 0 else 0
+    )
     max_daily_loss = portfolio_value * (MAX_DAILY_LOSS_PCT / 100)
 
     is_overexposed = exposure_pct > MAX_TOTAL_EXPOSURE_PCT
     is_concentrated = False
 
     for pos in positions:
-        pos_pct = (pos['value'] / portfolio_value * 100) if portfolio_value > 0 else 0
+        pos_pct = (pos["value"] / portfolio_value * 100) if portfolio_value > 0 else 0
         if pos_pct > MAX_POSITION_PCT:
             is_concentrated = True
-            warnings.append(f"{pos['symbol']} is {pos_pct:.1f}% (max {MAX_POSITION_PCT}%)")
+            warnings.append(
+                f"{pos['symbol']} is {pos_pct:.1f}% (max {MAX_POSITION_PCT}%)"
+            )
 
     if is_overexposed:
-        warnings.append(f"Exposure {exposure_pct:.1f}% > {MAX_TOTAL_EXPOSURE_PCT}% limit")
+        warnings.append(
+            f"Exposure {exposure_pct:.1f}% > {MAX_TOTAL_EXPOSURE_PCT}% limit"
+        )
 
     if risk_pct_at_stops > MAX_DAILY_LOSS_PCT:
-        warnings.append(f"Risk at stops {risk_pct_at_stops:.1f}% > {MAX_DAILY_LOSS_PCT}% limit")
+        warnings.append(
+            f"Risk at stops {risk_pct_at_stops:.1f}% > {MAX_DAILY_LOSS_PCT}% limit"
+        )
 
     return PortfolioRisk(
         total_equity=portfolio_value,
@@ -505,21 +525,21 @@ def analyze_portfolio_risk(portfolio_value: float = None) -> PortfolioRisk:
         positions=positions,
         is_overexposed=is_overexposed,
         is_concentrated=is_concentrated,
-        warning_messages=warnings
+        warning_messages=warnings,
     )
 
 
 def show_portfolio_risk(risk: PortfolioRisk, as_json: bool = False) -> Dict:
     """Display portfolio risk analysis."""
     result = {
-        'equity': risk.total_equity,
-        'exposure': risk.total_exposure,
-        'exposure_pct': risk.exposure_pct,
-        'cash': risk.cash,
-        'risk_at_stops': risk.total_risk_at_stops,
-        'risk_pct': risk.risk_pct_at_stops,
-        'positions': risk.positions,
-        'warnings': risk.warning_messages
+        "equity": risk.total_equity,
+        "exposure": risk.total_exposure,
+        "exposure_pct": risk.exposure_pct,
+        "cash": risk.cash,
+        "risk_at_stops": risk.total_risk_at_stops,
+        "risk_pct": risk.risk_pct_at_stops,
+        "positions": risk.positions,
+        "warnings": risk.warning_messages,
     }
 
     if as_json:
@@ -536,15 +556,19 @@ def show_portfolio_risk(risk: PortfolioRisk, as_json: bool = False) -> Dict:
 
     print("\nRISK METRICS:")
     print("-" * 60)
-    print(f"  Risk at Stops:   ${risk.total_risk_at_stops:,.2f} ({risk.risk_pct_at_stops:.1f}%)")
+    print(
+        f"  Risk at Stops:   ${risk.total_risk_at_stops:,.2f} ({risk.risk_pct_at_stops:.1f}%)"
+    )
     print(f"  Max Daily Loss:  ${risk.max_daily_loss:,.2f} ({MAX_DAILY_LOSS_PCT}%)")
 
     if risk.positions:
         print(f"\nPOSITIONS ({len(risk.positions)}):")
         print("-" * 60)
         for pos in risk.positions:
-            pnl = pos['pnl']
-            print(f"  {pos['symbol']:<8} {pos['direction']:>5} ${pos['value']:>9,.2f} risk ${pos['risk_to_stop']:>7,.2f} P&L ${pnl:>+8,.2f}")
+            pnl = pos["pnl"]
+            print(
+                f"  {pos['symbol']:<8} {pos['direction']:>5} ${pos['value']:>9,.2f} risk ${pos['risk_to_stop']:>7,.2f} P&L ${pnl:>+8,.2f}"
+            )
     else:
         print("\n  No open positions")
 
@@ -564,12 +588,13 @@ def show_portfolio_risk(risk: PortfolioRisk, as_json: bool = False) -> Dict:
 # MONTE CARLO SIMULATION
 # =============================================================================
 
+
 def run_single_simulation(
     returns: List[float],
     num_trades: int,
     starting_capital: float,
     target_pct: float,
-    ruin_pct: float
+    ruin_pct: float,
 ) -> SimulationResult:
     """Run a single simulation with randomized trade order."""
     equity = starting_capital
@@ -597,7 +622,9 @@ def run_single_simulation(
         if drawdown > max_drawdown:
             max_drawdown = drawdown
 
-        runup = (equity - lowest_equity) / lowest_equity * 100 if lowest_equity > 0 else 0
+        runup = (
+            (equity - lowest_equity) / lowest_equity * 100 if lowest_equity > 0 else 0
+        )
         if runup > max_runup:
             max_runup = runup
 
@@ -615,7 +642,7 @@ def run_single_simulation(
         hit_ruin=hit_ruin,
         peak_equity=peak_equity,
         lowest_equity=lowest_equity,
-        num_trades=num_trades
+        num_trades=num_trades,
     )
 
 
@@ -625,7 +652,7 @@ def run_monte_carlo(
     starting_capital: float = 10000,
     target_pct: float = 50.0,
     ruin_pct: float = 20.0,
-    as_json: bool = False
+    as_json: bool = False,
 ) -> Optional[MonteCarloAnalysis]:
     """Run full Monte Carlo simulation."""
 
@@ -660,15 +687,21 @@ def run_monte_carlo(
         if (i + 1) % 1000 == 0:
             print(f"  Progress: {i + 1:,}/{num_simulations:,}")
 
-        result = run_single_simulation(returns, trades_per_sim, starting_capital, target_pct, ruin_pct)
+        result = run_single_simulation(
+            returns, trades_per_sim, starting_capital, target_pct, ruin_pct
+        )
         results.append(result)
 
     # Analyze
     final_equities = [r.final_equity for r in results]
-    final_returns = [(e - starting_capital) / starting_capital * 100 for e in final_equities]
+    final_returns = [
+        (e - starting_capital) / starting_capital * 100 for e in final_equities
+    ]
     max_drawdowns = [r.max_drawdown for r in results]
 
-    prob_profit = len([e for e in final_equities if e > starting_capital]) / len(results) * 100
+    prob_profit = (
+        len([e for e in final_equities if e > starting_capital]) / len(results) * 100
+    )
     prob_target = len([r for r in results if r.hit_target]) / len(results) * 100
     prob_ruin = len([r for r in results if r.hit_ruin]) / len(results) * 100
 
@@ -691,15 +724,21 @@ def run_monte_carlo(
     if prob_ruin > 25:
         recommendations.append("DANGER: >25% ruin probability - NOT ready for live")
     elif prob_ruin > 10:
-        recommendations.append(f"HIGH RISK: {prob_ruin:.1f}% ruin probability - reduce size")
+        recommendations.append(
+            f"HIGH RISK: {prob_ruin:.1f}% ruin probability - reduce size"
+        )
 
     if prob_target > 50:
-        recommendations.append(f"GOOD: {prob_target:.1f}% chance of {target_pct}% target")
+        recommendations.append(
+            f"GOOD: {prob_target:.1f}% chance of {target_pct}% target"
+        )
 
     if expectancy <= 0:
         recommendations.append("WARNING: Negative expectancy - strategy loses money")
     elif expectancy < 0.5:
-        recommendations.append(f"MARGINAL: {expectancy:.2f}% expectancy - aim for 0.5%+")
+        recommendations.append(
+            f"MARGINAL: {expectancy:.2f}% expectancy - aim for 0.5%+"
+        )
     else:
         recommendations.append(f"SOLID: {expectancy:.2f}% expectancy per trade")
 
@@ -732,39 +771,44 @@ def run_monte_carlo(
         avg_max_drawdown=statistics.mean(max_drawdowns),
         worst_drawdown=max(max_drawdowns),
         max_consecutive_losses=max_consecutive,
-        recommendations=recommendations
+        recommendations=recommendations,
     )
 
     if as_json:
-        print(json.dumps({
-            'parameters': {
-                'simulations': analysis.num_simulations,
-                'trades_per_sim': analysis.trades_per_sim,
-                'capital': analysis.starting_capital,
-                'target_pct': analysis.target_pct,
-                'ruin_pct': analysis.ruin_pct
-            },
-            'historical': {
-                'trades': analysis.historical_trades,
-                'win_rate': analysis.historical_win_rate,
-                'avg_win': analysis.historical_avg_win,
-                'avg_loss': analysis.historical_avg_loss,
-                'expectancy': analysis.historical_expectancy
-            },
-            'probabilities': {
-                'profit': analysis.prob_profit,
-                'target': analysis.prob_target,
-                'ruin': analysis.prob_ruin
-            },
-            'distribution': {
-                'median': analysis.median_return,
-                'mean': analysis.mean_return,
-                'std': analysis.std_return,
-                'p5': analysis.percentile_5,
-                'p95': analysis.percentile_95
-            },
-            'recommendations': analysis.recommendations
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "parameters": {
+                        "simulations": analysis.num_simulations,
+                        "trades_per_sim": analysis.trades_per_sim,
+                        "capital": analysis.starting_capital,
+                        "target_pct": analysis.target_pct,
+                        "ruin_pct": analysis.ruin_pct,
+                    },
+                    "historical": {
+                        "trades": analysis.historical_trades,
+                        "win_rate": analysis.historical_win_rate,
+                        "avg_win": analysis.historical_avg_win,
+                        "avg_loss": analysis.historical_avg_loss,
+                        "expectancy": analysis.historical_expectancy,
+                    },
+                    "probabilities": {
+                        "profit": analysis.prob_profit,
+                        "target": analysis.prob_target,
+                        "ruin": analysis.prob_ruin,
+                    },
+                    "distribution": {
+                        "median": analysis.median_return,
+                        "mean": analysis.mean_return,
+                        "std": analysis.std_return,
+                        "p5": analysis.percentile_5,
+                        "p95": analysis.percentile_95,
+                    },
+                    "recommendations": analysis.recommendations,
+                },
+                indent=2,
+            )
+        )
     else:
         show_monte_carlo(analysis)
 
@@ -837,12 +881,13 @@ def show_monte_carlo(analysis: MonteCarloAnalysis):
 # OPTIMAL SIZING
 # =============================================================================
 
+
 def find_optimal_sizing(
     num_simulations: int = 2000,
     trades_per_sim: int = 100,
     starting_capital: float = 10000,
     ruin_pct: float = 20.0,
-    as_json: bool = False
+    as_json: bool = False,
 ) -> Dict:
     """Find optimal position size by testing different risk levels."""
 
@@ -866,38 +911,51 @@ def find_optimal_sizing(
 
         sim_results = []
         for _ in range(num_simulations):
-            result = run_single_simulation(scaled_returns, trades_per_sim, starting_capital, 50.0, ruin_pct)
+            result = run_single_simulation(
+                scaled_returns, trades_per_sim, starting_capital, 50.0, ruin_pct
+            )
             sim_results.append(result)
 
-        final_returns = [(r.final_equity - starting_capital) / starting_capital * 100 for r in sim_results]
+        final_returns = [
+            (r.final_equity - starting_capital) / starting_capital * 100
+            for r in sim_results
+        ]
 
         prob_ruin = len([r for r in sim_results if r.hit_ruin]) / len(sim_results) * 100
         mean_return = statistics.mean(final_returns)
-        sharpe = mean_return / statistics.stdev(final_returns) if statistics.stdev(final_returns) > 0 else 0
+        sharpe = (
+            mean_return / statistics.stdev(final_returns)
+            if statistics.stdev(final_returns) > 0
+            else 0
+        )
 
         if prob_ruin > 25:
             score = -999
         else:
             score = mean_return * (1 - prob_ruin / 100) * (1 + sharpe)
 
-        results.append({
-            'multiplier': mult,
-            'mean_return': mean_return,
-            'prob_ruin': prob_ruin,
-            'sharpe': sharpe,
-            'score': score
-        })
+        results.append(
+            {
+                "multiplier": mult,
+                "mean_return": mean_return,
+                "prob_ruin": prob_ruin,
+                "sharpe": sharpe,
+                "score": score,
+            }
+        )
 
-        print(f"  {mult:.2f}x: Return {mean_return:+.1f}%, Ruin {prob_ruin:.1f}%, Score {score:.1f}")
+        print(
+            f"  {mult:.2f}x: Return {mean_return:+.1f}%, Ruin {prob_ruin:.1f}%, Score {score:.1f}"
+        )
 
-    best = max(results, key=lambda x: x['score'])
+    best = max(results, key=lambda x: x["score"])
 
     output = {
-        'optimal_multiplier': best['multiplier'],
-        'expected_return': best['mean_return'],
-        'ruin_probability': best['prob_ruin'],
-        'all_results': results,
-        'recommendation': f"Use {best['multiplier']:.0%} of current position size"
+        "optimal_multiplier": best["multiplier"],
+        "expected_return": best["mean_return"],
+        "ruin_probability": best["prob_ruin"],
+        "all_results": results,
+        "recommendation": f"Use {best['multiplier']:.0%} of current position size",
     }
 
     if as_json:
@@ -918,9 +976,10 @@ def find_optimal_sizing(
 # MAIN
 # =============================================================================
 
+
 def main():
     parser = argparse.ArgumentParser(
-        description='Unified risk analysis',
+        description="Unified risk analysis",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Modes:
@@ -936,23 +995,23 @@ Examples:
   python analysis/risk.py sizing              # Optimal size
   python analysis/risk.py AAPL --auto         # Auto from signal
   python analysis/risk.py --max-loss 500 150 145  # Size for max loss
-        """
+        """,
     )
 
-    parser.add_argument('arg1', nargs='?', help='Mode, symbol, or entry price')
-    parser.add_argument('arg2', nargs='?', help='Entry or stop price')
-    parser.add_argument('arg3', nargs='?', help='Stop or target price')
-    parser.add_argument('arg4', nargs='?', help='Target price')
-    parser.add_argument('--direction', '-d', choices=['long', 'short'], default='long')
-    parser.add_argument('--auto', '-a', action='store_true', help='Auto from signal')
-    parser.add_argument('--max-loss', '-m', type=float, help='Size for max dollar loss')
-    parser.add_argument('--capital', '-c', type=float, default=10000)
-    parser.add_argument('--risk-pct', '-r', type=float, default=2.0)
-    parser.add_argument('--simulations', '-s', type=int, default=5000)
-    parser.add_argument('--trades', '-t', type=int, default=100)
-    parser.add_argument('--target', type=float, default=50, help='Target %% for MC')
-    parser.add_argument('--ruin', type=float, default=20, help='Ruin %% for MC')
-    parser.add_argument('--json', '-j', action='store_true')
+    parser.add_argument("arg1", nargs="?", help="Mode, symbol, or entry price")
+    parser.add_argument("arg2", nargs="?", help="Entry or stop price")
+    parser.add_argument("arg3", nargs="?", help="Stop or target price")
+    parser.add_argument("arg4", nargs="?", help="Target price")
+    parser.add_argument("--direction", "-d", choices=["long", "short"], default="long")
+    parser.add_argument("--auto", "-a", action="store_true", help="Auto from signal")
+    parser.add_argument("--max-loss", "-m", type=float, help="Size for max dollar loss")
+    parser.add_argument("--capital", "-c", type=float, default=10000)
+    parser.add_argument("--risk-pct", "-r", type=float, default=2.0)
+    parser.add_argument("--simulations", "-s", type=int, default=5000)
+    parser.add_argument("--trades", "-t", type=int, default=100)
+    parser.add_argument("--target", type=float, default=50, help="Target %% for MC")
+    parser.add_argument("--ruin", type=float, default=20, help="Ruin %% for MC")
+    parser.add_argument("--json", "-j", action="store_true")
 
     args = parser.parse_args()
 
@@ -963,20 +1022,29 @@ Examples:
 
     # Detect mode
     mode = None
-    if args.arg1 in ['portfolio', 'simulate', 'sizing']:
+    if args.arg1 in ["portfolio", "simulate", "sizing"]:
         mode = args.arg1
 
-    if mode == 'portfolio':
+    if mode == "portfolio":
         risk = analyze_portfolio_risk(portfolio_value)
         show_portfolio_risk(risk, args.json)
         return
 
-    if mode == 'simulate':
-        run_monte_carlo(args.simulations, args.trades, portfolio_value, args.target, args.ruin, args.json)
+    if mode == "simulate":
+        run_monte_carlo(
+            args.simulations,
+            args.trades,
+            portfolio_value,
+            args.target,
+            args.ruin,
+            args.json,
+        )
         return
 
-    if mode == 'sizing':
-        find_optimal_sizing(args.simulations, args.trades, portfolio_value, args.ruin, args.json)
+    if mode == "sizing":
+        find_optimal_sizing(
+            args.simulations, args.trades, portfolio_value, args.ruin, args.json
+        )
         return
 
     # Trade risk mode
@@ -990,13 +1058,21 @@ Examples:
     if args.auto:
         signal = get_auto_trade_params(symbol)
         if signal:
-            entry = signal.get('entry_price', 0)
-            stop = signal.get('stop_loss', 0)
-            target = signal.get('target', 0)
-            direction = 'long' if signal.get('score', 0) > 0 else 'short'
+            entry = signal.get("entry_price", 0)
+            stop = signal.get("stop_loss", 0)
+            target = signal.get("target", 0)
+            direction = "long" if signal.get("score", 0) > 0 else "short"
 
             if entry and stop and target:
-                risk = calculate_trade_risk(symbol, entry, stop, target, direction, args.risk_pct, portfolio_value)
+                risk = calculate_trade_risk(
+                    symbol,
+                    entry,
+                    stop,
+                    target,
+                    direction,
+                    args.risk_pct,
+                    portfolio_value,
+                )
                 show_trade_risk(risk, portfolio_value, args.json)
             else:
                 print("Signal missing price data")
@@ -1007,7 +1083,9 @@ Examples:
     if args.max_loss and args.arg2 and args.arg3:
         entry = float(args.arg2)
         stop = float(args.arg3)
-        shares, value = calculate_shares_for_max_loss(entry, stop, args.max_loss, args.direction)
+        shares, value = calculate_shares_for_max_loss(
+            entry, stop, args.max_loss, args.direction
+        )
         print(f"\nFor max loss ${args.max_loss:.2f}:")
         print(f"  Shares: {shares}")
         print(f"  Value:  ${value:,.2f}")
@@ -1021,7 +1099,15 @@ Examples:
             entry = float(args.arg2)
             stop = float(args.arg3)
             target = float(args.arg4)
-            risk = calculate_trade_risk(symbol, entry, stop, target, args.direction, args.risk_pct, portfolio_value)
+            risk = calculate_trade_risk(
+                symbol,
+                entry,
+                stop,
+                target,
+                args.direction,
+                args.risk_pct,
+                portfolio_value,
+            )
             show_trade_risk(risk, portfolio_value, args.json)
         except ValueError as e:
             print(f"Error: {e}")
@@ -1030,8 +1116,12 @@ Examples:
         if price:
             print(f"\n{symbol}: ${price:.2f}")
             print(f"\nUsage: python analysis/risk.py {symbol} <entry> <stop> <target>")
-            print(f"Ex long:  python analysis/risk.py {symbol} {price:.2f} {price*0.95:.2f} {price*1.10:.2f}")
-            print(f"Ex short: python analysis/risk.py {symbol} {price:.2f} {price*1.05:.2f} {price*0.90:.2f} -d short")
+            print(
+                f"Ex long:  python analysis/risk.py {symbol} {price:.2f} {price*0.95:.2f} {price*1.10:.2f}"
+            )
+            print(
+                f"Ex short: python analysis/risk.py {symbol} {price:.2f} {price*1.05:.2f} {price*0.90:.2f} -d short"
+            )
         else:
             print(f"Usage: python analysis/risk.py {symbol} <entry> <stop> <target>")
 

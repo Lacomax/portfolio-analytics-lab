@@ -14,14 +14,9 @@ Usage:
 """
 
 import argparse
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
@@ -42,10 +37,10 @@ MAX_POSITION_PCT = 0.20
 # Entry thresholds by portfolio (C12 FIX: AGGRESSIVE eliminated 2026-01-22)
 # Note: Thresholds match config.yaml (CON=45, HYB=40, SMART=45, CARVER=45)
 ENTRY_THRESHOLDS = {
-    'CONSERVATIVE': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45},
-    'HYBRID': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'SMART': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45},
-    'CARVER': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45}
+    "CONSERVATIVE": {"min_quality": ["EXCELLENT", "GOOD"], "min_score": 45},
+    "HYBRID": {"min_quality": ["EXCELLENT", "GOOD"], "min_score": 40},
+    "SMART": {"min_quality": ["EXCELLENT", "GOOD"], "min_score": 45},
+    "CARVER": {"min_quality": ["EXCELLENT", "GOOD"], "min_score": 45},
 }
 
 # SMART portfolio specific features (A1, A4)
@@ -57,25 +52,38 @@ CARVER_ATR_RISK_PCT = 0.01  # Risk 1% of equity per trade
 CARVER_MAX_POSITION_PCT = 0.15  # Max 15% per position
 
 # ATR trailing stop multipliers (C12 FIX: values match config.yaml)
-ATR_TRAIL = {'crypto': 1.5, 'stock': 2.0, 'leveraged': 2.5}
+ATR_TRAIL = {"crypto": 1.5, "stock": 2.0, "leveraged": 2.5}
 
 # Breakeven threshold (% profit to move stop to breakeven)
 BREAKEVEN_PCT = 0.75
 
 # Commission rates
 COMMISSION_CRYPTO = 0.0014  # 0.14%
-COMMISSION_STOCK = 0.001    # ~0.10%
+COMMISSION_STOCK = 0.001  # ~0.10%
 
 # Crypto symbols to backtest
 CRYPTO_SYMBOLS = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'DOT-USD', 'ADA-USD',
-    'ATOM-USD', 'NEAR-USD', 'AVAX-USD', 'LINK-USD', 'DOGE-USD',
-    'BNB-USD', 'FET-USD', 'LTC-USD', 'XRP-USD', 'UNI-USD'
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "DOT-USD",
+    "ADA-USD",
+    "ATOM-USD",
+    "NEAR-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "DOGE-USD",
+    "BNB-USD",
+    "FET-USD",
+    "LTC-USD",
+    "XRP-USD",
+    "UNI-USD",
 ]
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
+
 
 @dataclass
 class Position:
@@ -89,7 +97,7 @@ class Position:
     entry_commission: float
     atr: float
     highest_price: float = 0.0
-    lowest_price: float = float('inf')
+    lowest_price: float = float("inf")
     trailing_stop: Optional[float] = None
     at_breakeven: bool = False
     signal_quality: str = ""
@@ -133,6 +141,7 @@ class Portfolio:
 # BACKTEST ENGINE
 # =============================================================================
 
+
 class V3Backtester:
     def __init__(self, symbols: List[str], start_date: datetime, end_date: datetime):
         self.symbols = symbols
@@ -141,11 +150,11 @@ class V3Backtester:
         self.scorer = UnifiedSignalScorer()
 
         # Five portfolios
-        self.aggressive = Portfolio(name='AGGRESSIVE')
-        self.conservative = Portfolio(name='CONSERVATIVE')
-        self.hybrid = Portfolio(name='HYBRID')
-        self.smart = Portfolio(name='SMART')
-        self.carver = Portfolio(name='CARVER')
+        self.aggressive = Portfolio(name="AGGRESSIVE")
+        self.conservative = Portfolio(name="CONSERVATIVE")
+        self.hybrid = Portfolio(name="HYBRID")
+        self.smart = Portfolio(name="SMART")
+        self.carver = Portfolio(name="CARVER")
 
         # Data storage
         self.data: Dict[str, pd.DataFrame] = {}
@@ -162,8 +171,8 @@ class V3Backtester:
                     symbol,
                     start=self.start_date,
                     end=self.end_date,
-                    interval='4h',
-                    progress=False
+                    interval="4h",
+                    progress=False,
                 )
                 if len(df) > 100:
                     # Flatten multi-index columns if present
@@ -183,13 +192,14 @@ class V3Backtester:
         """Calculate ATR from dataframe."""
         if len(df) < period:
             return 0.0
-        high = df['High'].values
-        low = df['Low'].values
-        close = df['Close'].values
+        high = df["High"].values
+        low = df["Low"].values
+        close = df["Close"].values
 
-        tr = np.maximum(high[1:] - low[1:],
-                       np.maximum(np.abs(high[1:] - close[:-1]),
-                                 np.abs(low[1:] - close[:-1])))
+        tr = np.maximum(
+            high[1:] - low[1:],
+            np.maximum(np.abs(high[1:] - close[:-1]), np.abs(low[1:] - close[:-1])),
+        )
         atr = np.mean(tr[-period:])
         return float(atr)
 
@@ -209,7 +219,7 @@ class V3Backtester:
             quality = str(signal.entry_quality)
 
             # Skip NEUTRAL signals
-            if direction == 'NEUTRAL':
+            if direction == "NEUTRAL":
                 return None
 
             # Use signal's price, stop, target (already calculated by scorer)
@@ -221,14 +231,14 @@ class V3Backtester:
             atr = self._calculate_atr(df)
 
             return {
-                'symbol': symbol,
-                'score': score,
-                'direction': 'long' if 'LONG' in direction else 'short',
-                'quality': quality,
-                'price': current_price,
-                'atr': atr,
-                'stop_loss': stop_loss,
-                'target': target
+                "symbol": symbol,
+                "score": score,
+                "direction": "long" if "LONG" in direction else "short",
+                "quality": quality,
+                "price": current_price,
+                "atr": atr,
+                "stop_loss": stop_loss,
+                "target": target,
             }
         except Exception:
             return None
@@ -236,7 +246,7 @@ class V3Backtester:
     def _can_enter(self, portfolio: Portfolio, signal: Dict) -> bool:
         """Check if portfolio can enter this position."""
         # Already have position?
-        if signal['symbol'] in portfolio.positions:
+        if signal["symbol"] in portfolio.positions:
             return False
 
         # Max positions?
@@ -244,38 +254,44 @@ class V3Backtester:
             return False
 
         # Count crypto positions
-        crypto_count = sum(1 for s in portfolio.positions if '-USD' in s)
-        if '-USD' in signal['symbol'] and crypto_count >= MAX_CRYPTO:
+        crypto_count = sum(1 for s in portfolio.positions if "-USD" in s)
+        if "-USD" in signal["symbol"] and crypto_count >= MAX_CRYPTO:
             return False
 
         # Check entry criteria for this portfolio
         thresholds = ENTRY_THRESHOLDS[portfolio.name]
 
-        if signal['quality'] not in thresholds['min_quality']:
+        if signal["quality"] not in thresholds["min_quality"]:
             return False
 
-        if abs(signal['score']) < thresholds['min_score']:
+        if abs(signal["score"]) < thresholds["min_score"]:
             return False
 
         return True
 
-    def _enter_position(self, portfolio: Portfolio, signal: Dict, timestamp: datetime) -> Optional[Position]:
+    def _enter_position(
+        self, portfolio: Portfolio, signal: Dict, timestamp: datetime
+    ) -> Optional[Position]:
         """Enter a new position."""
         # Calculate position size
-        equity = portfolio.cash + sum(p.shares * p.entry_price for p in portfolio.positions.values())
+        equity = portfolio.cash + sum(
+            p.shares * p.entry_price for p in portfolio.positions.values()
+        )
 
         # CARVER uses ATR-based position sizing with lower max position
         # HYBRID uses CARVER sizing for stocks, standard sizing for crypto
-        is_crypto = '-USD' in signal['symbol']
-        use_carver_sizing = (portfolio.name == 'CARVER') or (portfolio.name == 'HYBRID' and not is_crypto)
+        is_crypto = "-USD" in signal["symbol"]
+        use_carver_sizing = (portfolio.name == "CARVER") or (
+            portfolio.name == "HYBRID" and not is_crypto
+        )
 
         if use_carver_sizing:
             # Risk 1% of equity per trade, calculate shares based on ATR distance to stop
             risk_amount = equity * CARVER_ATR_RISK_PCT
-            stop_distance = abs(signal['price'] - signal['stop_loss'])
+            stop_distance = abs(signal["price"] - signal["stop_loss"])
             if stop_distance > 0:
                 shares_by_risk = risk_amount / stop_distance
-                position_value = shares_by_risk * signal['price']
+                position_value = shares_by_risk * signal["price"]
                 # Cap at CARVER max position (15%)
                 max_value = equity * CARVER_MAX_POSITION_PCT
                 if position_value > max_value:
@@ -290,40 +306,46 @@ class V3Backtester:
             position_value = portfolio.cash
 
         # Commission
-        commission = position_value * COMMISSION_CRYPTO if '-USD' in signal['symbol'] else position_value * COMMISSION_STOCK
+        commission = (
+            position_value * COMMISSION_CRYPTO
+            if "-USD" in signal["symbol"]
+            else position_value * COMMISSION_STOCK
+        )
 
         # Available for shares
         available = position_value - commission
         if available <= 0:
             return None
 
-        shares = available / signal['price']
+        shares = available / signal["price"]
 
         position = Position(
-            symbol=signal['symbol'],
-            direction=signal['direction'],
-            entry_price=signal['price'],
+            symbol=signal["symbol"],
+            direction=signal["direction"],
+            entry_price=signal["price"],
             shares=shares,
-            stop_loss=signal['stop_loss'],
-            target=signal['target'],
+            stop_loss=signal["stop_loss"],
+            target=signal["target"],
             entry_time=timestamp,
             entry_commission=commission,
-            atr=signal['atr'],
-            highest_price=signal['price'],
-            lowest_price=signal['price'],
-            signal_quality=signal['quality'],
-            signal_score=signal['score'],
-            original_shares=shares  # Track for SMART partial exits
+            atr=signal["atr"],
+            highest_price=signal["price"],
+            lowest_price=signal["price"],
+            signal_quality=signal["quality"],
+            signal_score=signal["score"],
+            original_shares=shares,  # Track for SMART partial exits
         )
 
         # Deduct from cash
-        portfolio.cash -= (shares * signal['price'] + commission)
+        portfolio.cash -= shares * signal["price"] + commission
         portfolio.total_commissions += commission
-        portfolio.positions[signal['symbol']] = position
+        portfolio.positions[signal["symbol"]] = position
 
         return position
 
-    def _update_position(self, position: Position, price: float) -> Tuple[Optional[str], Optional[float]]:
+    def _update_position(
+        self, position: Position, price: float
+    ) -> Tuple[Optional[str], Optional[float]]:
         """Update position and check for exit. Returns (exit_reason, exit_price) or (None, None)."""
         # Track high/low
         if price > position.highest_price:
@@ -332,10 +354,18 @@ class V3Backtester:
             position.lowest_price = price
 
         # Calculate P&L % (guard against division by zero)
-        if position.direction == 'long':
-            pnl_pct = ((price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+        if position.direction == "long":
+            pnl_pct = (
+                ((price - position.entry_price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
         else:
-            pnl_pct = ((position.entry_price - price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            pnl_pct = (
+                ((position.entry_price - price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
 
         # Move to breakeven?
         if pnl_pct >= BREAKEVEN_PCT and not position.at_breakeven:
@@ -344,20 +374,26 @@ class V3Backtester:
             total_comm = position.entry_commission + exit_commission_est
             comm_per_share = total_comm / position.shares if position.shares > 0 else 0
 
-            if position.direction == 'long':
+            if position.direction == "long":
                 breakeven_price = position.entry_price + comm_per_share
-                position.trailing_stop = max(position.trailing_stop or 0, breakeven_price)
+                position.trailing_stop = max(
+                    position.trailing_stop or 0, breakeven_price
+                )
             else:
                 breakeven_price = position.entry_price - comm_per_share
-                position.trailing_stop = min(position.trailing_stop or float('inf'), breakeven_price)
+                position.trailing_stop = min(
+                    position.trailing_stop or float("inf"), breakeven_price
+                )
             position.at_breakeven = True
 
         # ATR trailing stop (after breakeven)
         if position.atr > 0 and position.at_breakeven:
-            atr_mult = ATR_TRAIL['crypto'] if '-USD' in position.symbol else ATR_TRAIL['stock']
+            atr_mult = (
+                ATR_TRAIL["crypto"] if "-USD" in position.symbol else ATR_TRAIL["stock"]
+            )
             trail_distance = position.atr * atr_mult
 
-            if position.direction == 'long':
+            if position.direction == "long":
                 new_trail = position.highest_price - trail_distance
                 if position.trailing_stop is None or new_trail > position.trailing_stop:
                     position.trailing_stop = new_trail
@@ -368,25 +404,30 @@ class V3Backtester:
 
         # Check stop
         stop = position.trailing_stop or position.stop_loss
-        if position.direction == 'long':
+        if position.direction == "long":
             if price <= stop:
-                return ('TRAILING_STOP' if position.at_breakeven else 'STOP_LOSS', stop)
+                return ("TRAILING_STOP" if position.at_breakeven else "STOP_LOSS", stop)
         else:
             if price >= stop:
-                return ('TRAILING_STOP' if position.at_breakeven else 'STOP_LOSS', stop)
+                return ("TRAILING_STOP" if position.at_breakeven else "STOP_LOSS", stop)
 
         # Check target
-        if position.direction == 'long':
+        if position.direction == "long":
             if price >= position.target:
-                return ('TARGET', position.target)
+                return ("TARGET", position.target)
         else:
             if price <= position.target:
-                return ('TARGET', position.target)
+                return ("TARGET", position.target)
 
         return (None, None)
 
-    def _check_smart_exits(self, portfolio: Portfolio, position: Position, price: float,
-                           timestamp: datetime) -> Tuple[Optional[str], Optional[float], bool]:
+    def _check_smart_exits(
+        self,
+        portfolio: Portfolio,
+        position: Position,
+        price: float,
+        timestamp: datetime,
+    ) -> Tuple[Optional[str], Optional[float], bool]:
         """
         Check SMART-specific exit conditions.
         Returns (exit_reason, exit_price, partial_exit_occurred).
@@ -396,8 +437,10 @@ class V3Backtester:
         """
         # SMART portfolio: apply to all symbols
         # HYBRID portfolio: apply SMART rules only to crypto
-        is_crypto = '-USD' in position.symbol
-        apply_smart = (portfolio.name == 'SMART') or (portfolio.name == 'HYBRID' and is_crypto)
+        is_crypto = "-USD" in position.symbol
+        apply_smart = (portfolio.name == "SMART") or (
+            portfolio.name == "HYBRID" and is_crypto
+        )
 
         if not apply_smart:
             return (None, None, False)
@@ -405,22 +448,31 @@ class V3Backtester:
         # A4: Time-based exit after 48 hours
         hours_held = (timestamp - position.entry_time).total_seconds() / 3600
         if hours_held >= SMART_MAX_HOLD_HOURS:
-            return ('TIME_EXIT', price, False)
+            return ("TIME_EXIT", price, False)
 
         # A1: Partial exit at +1.5% profit (50% of position)
         if not position.partial_exited:
-            if position.direction == 'long':
-                pnl_pct = ((price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            if position.direction == "long":
+                pnl_pct = (
+                    ((price - position.entry_price) / position.entry_price) * 100
+                    if position.entry_price > 0
+                    else 0
+                )
             else:
-                pnl_pct = ((position.entry_price - price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+                pnl_pct = (
+                    ((position.entry_price - price) / position.entry_price) * 100
+                    if position.entry_price > 0
+                    else 0
+                )
 
             if pnl_pct >= SMART_PARTIAL_EXIT_PCT:
                 return (None, None, True)  # Signal partial exit
 
         return (None, None, False)
 
-    def _partial_exit_position(self, portfolio: Portfolio, symbol: str, exit_price: float,
-                                timestamp: datetime) -> Optional[Trade]:
+    def _partial_exit_position(
+        self, portfolio: Portfolio, symbol: str, exit_price: float, timestamp: datetime
+    ) -> Optional[Trade]:
         """Execute a 50% partial exit for SMART portfolio."""
         if symbol not in portfolio.positions:
             return None
@@ -430,16 +482,24 @@ class V3Backtester:
 
         # Commission on partial exit
         exit_commission = (exit_shares * exit_price) * (
-            COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+            COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
         )
 
         # Calculate P&L for the partial exit
-        if position.direction == 'long':
+        if position.direction == "long":
             gross_pnl = (exit_price - position.entry_price) * exit_shares
-            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            pnl_pct = (
+                ((exit_price - position.entry_price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
         else:
             gross_pnl = (position.entry_price - exit_price) * exit_shares
-            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            pnl_pct = (
+                ((position.entry_price - exit_price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
 
         # Proportional entry commission for this partial exit
         partial_entry_commission = position.entry_commission * 0.5
@@ -455,7 +515,7 @@ class V3Backtester:
             exit_time=timestamp,
             pnl=net_pnl,
             pnl_pct=pnl_pct,
-            exit_reason='PARTIAL_EXIT'
+            exit_reason="PARTIAL_EXIT",
         )
 
         # Update position
@@ -464,18 +524,26 @@ class V3Backtester:
         position.partial_exited = True
 
         # Return cash from partial exit
-        if position.direction == 'long':
+        if position.direction == "long":
             portfolio.cash += (exit_shares * exit_price) - exit_commission
         else:
-            portfolio.cash += (exit_shares * position.entry_price) + gross_pnl - exit_commission
+            portfolio.cash += (
+                (exit_shares * position.entry_price) + gross_pnl - exit_commission
+            )
 
         portfolio.total_commissions += exit_commission
         portfolio.trades.append(trade)
 
         return trade
 
-    def _exit_position(self, portfolio: Portfolio, symbol: str, exit_price: float,
-                       exit_reason: str, timestamp: datetime) -> Optional[Trade]:
+    def _exit_position(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        exit_price: float,
+        exit_reason: str,
+        timestamp: datetime,
+    ) -> Optional[Trade]:
         """Exit a position."""
         if symbol not in portfolio.positions:
             return None
@@ -484,16 +552,24 @@ class V3Backtester:
 
         # Commission
         exit_commission = (position.shares * exit_price) * (
-            COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+            COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
         )
 
         # P&L (guard against division by zero for malformed data)
-        if position.direction == 'long':
+        if position.direction == "long":
             gross_pnl = (exit_price - position.entry_price) * position.shares
-            pnl_pct = ((exit_price - position.entry_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            pnl_pct = (
+                ((exit_price - position.entry_price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
         else:
             gross_pnl = (position.entry_price - exit_price) * position.shares
-            pnl_pct = ((position.entry_price - exit_price) / position.entry_price) * 100 if position.entry_price > 0 else 0
+            pnl_pct = (
+                ((position.entry_price - exit_price) / position.entry_price) * 100
+                if position.entry_price > 0
+                else 0
+            )
 
         net_pnl = gross_pnl - position.entry_commission - exit_commission
 
@@ -507,14 +583,16 @@ class V3Backtester:
             exit_time=timestamp,
             pnl=net_pnl,
             pnl_pct=pnl_pct,
-            exit_reason=exit_reason
+            exit_reason=exit_reason,
         )
 
         # Return cash
-        if position.direction == 'long':
+        if position.direction == "long":
             portfolio.cash += (position.shares * exit_price) - exit_commission
         else:
-            portfolio.cash += (position.shares * position.entry_price) + gross_pnl - exit_commission
+            portfolio.cash += (
+                (position.shares * position.entry_price) + gross_pnl - exit_commission
+            )
 
         portfolio.total_commissions += exit_commission
         portfolio.trades.append(trade)
@@ -543,10 +621,16 @@ class V3Backtester:
             self.current_prices = {}
             for symbol, df in self.data.items():
                 if timestamp in df.index:
-                    self.current_prices[symbol] = float(df.loc[timestamp, 'Close'])
+                    self.current_prices[symbol] = float(df.loc[timestamp, "Close"])
 
             # Process each portfolio
-            for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+            for portfolio in [
+                self.aggressive,
+                self.conservative,
+                self.hybrid,
+                self.smart,
+                self.carver,
+            ]:
                 # Update existing positions
                 for symbol in list(portfolio.positions.keys()):
                     if symbol not in self.current_prices:
@@ -556,8 +640,8 @@ class V3Backtester:
                     position = portfolio.positions[symbol]
 
                     # Check SMART-specific exits first (time-based, partial)
-                    smart_exit_reason, smart_exit_price, do_partial = self._check_smart_exits(
-                        portfolio, position, price, timestamp
+                    smart_exit_reason, smart_exit_price, do_partial = (
+                        self._check_smart_exits(portfolio, position, price, timestamp)
                     )
 
                     if do_partial:
@@ -565,14 +649,22 @@ class V3Backtester:
                         self._partial_exit_position(portfolio, symbol, price, timestamp)
                     elif smart_exit_reason:
                         # Full exit due to SMART time-based exit
-                        self._exit_position(portfolio, symbol, smart_exit_price, smart_exit_reason, timestamp)
+                        self._exit_position(
+                            portfolio,
+                            symbol,
+                            smart_exit_price,
+                            smart_exit_reason,
+                            timestamp,
+                        )
                         continue
 
                     # Standard exit checks (stop loss, trailing stop, target)
                     exit_reason, exit_price = self._update_position(position, price)
 
                     if exit_reason:
-                        self._exit_position(portfolio, symbol, exit_price, exit_reason, timestamp)
+                        self._exit_position(
+                            portfolio, symbol, exit_price, exit_reason, timestamp
+                        )
 
                 # Look for new signals
                 for symbol, df in self.data.items():
@@ -584,7 +676,7 @@ class V3Backtester:
                     if idx < 50:
                         continue
 
-                    hist_df = df.iloc[:idx+1]
+                    hist_df = df.iloc[: idx + 1]
                     signal = self._generate_signal(symbol, hist_df)
 
                     if signal and self._can_enter(portfolio, signal):
@@ -599,14 +691,21 @@ class V3Backtester:
                 print(f"  Processed {bar_count}/{len(timestamps)} bars...")
 
         # Close remaining positions at end
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [
+            self.aggressive,
+            self.conservative,
+            self.hybrid,
+            self.smart,
+            self.carver,
+        ]:
             for symbol in list(portfolio.positions.keys()):
                 if symbol in self.current_prices:
                     self._exit_position(
-                        portfolio, symbol,
+                        portfolio,
+                        symbol,
                         self.current_prices[symbol],
-                        'END_OF_BACKTEST',
-                        timestamps[-1]
+                        "END_OF_BACKTEST",
+                        timestamps[-1],
                     )
 
         return self._calculate_results()
@@ -615,7 +714,13 @@ class V3Backtester:
         """Calculate final results."""
         results = {}
 
-        for portfolio in [self.aggressive, self.conservative, self.hybrid, self.smart, self.carver]:
+        for portfolio in [
+            self.aggressive,
+            self.conservative,
+            self.hybrid,
+            self.smart,
+            self.carver,
+        ]:
             trades = portfolio.trades
             wins = [t for t in trades if t.pnl >= 0]
             losses = [t for t in trades if t.pnl < 0]
@@ -629,7 +734,9 @@ class V3Backtester:
             # Profit factor
             gross_profit = sum(t.pnl for t in wins) if wins else 0
             gross_loss = abs(sum(t.pnl for t in losses)) if losses else 0
-            profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+            profit_factor = (
+                gross_profit / gross_loss if gross_loss > 0 else float("inf")
+            )
 
             # Max drawdown
             max_dd = 0
@@ -658,19 +765,19 @@ class V3Backtester:
                     sharpe_ratio = (np.mean(returns) / np.std(returns)) * annualization
 
             results[portfolio.name] = {
-                'equity': equity,
-                'pnl': total_pnl,
-                'pnl_pct': (total_pnl / INITIAL_CAPITAL) * 100,
-                'trades': len(trades),
-                'wins': len(wins),
-                'losses': len(losses),
-                'win_rate': win_rate,
-                'profit_factor': profit_factor,
-                'max_drawdown': max_dd,
-                'avg_win': avg_win,
-                'avg_loss': avg_loss,
-                'commissions': portfolio.total_commissions,
-                'sharpe_ratio': sharpe_ratio
+                "equity": equity,
+                "pnl": total_pnl,
+                "pnl_pct": (total_pnl / INITIAL_CAPITAL) * 100,
+                "trades": len(trades),
+                "wins": len(wins),
+                "losses": len(losses),
+                "win_rate": win_rate,
+                "profit_factor": profit_factor,
+                "max_drawdown": max_dd,
+                "avg_win": avg_win,
+                "avg_loss": avg_loss,
+                "commissions": portfolio.total_commissions,
+                "sharpe_ratio": sharpe_ratio,
             }
 
         return results
@@ -685,12 +792,16 @@ class V3Backtester:
         print(f"Initial Capital: ${INITIAL_CAPITAL:,.2f} per portfolio")
         print("=" * 70)
 
-        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
+        for name in ["AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
             r = results.get(name, {})
             print(f"\n[{name}]")
             print(f"  Final Equity:  ${r.get('equity', 0):,.2f}")
-            print(f"  P&L:           ${r.get('pnl', 0):+,.2f} ({r.get('pnl_pct', 0):+.2f}%)")
-            print(f"  Trades:        {r.get('trades', 0)} (W:{r.get('wins', 0)} L:{r.get('losses', 0)})")
+            print(
+                f"  P&L:           ${r.get('pnl', 0):+,.2f} ({r.get('pnl_pct', 0):+.2f}%)"
+            )
+            print(
+                f"  Trades:        {r.get('trades', 0)} (W:{r.get('wins', 0)} L:{r.get('losses', 0)})"
+            )
             print(f"  Win Rate:      {r.get('win_rate', 0):.1f}%")
             print(f"  Profit Factor: {r.get('profit_factor', 0):.2f}")
             print(f"  Max Drawdown:  {r.get('max_drawdown', 0):.2f}%")
@@ -703,10 +814,12 @@ class V3Backtester:
         print("\n" + "-" * 80)
         print("PORTFOLIO COMPARISON")
         print("-" * 80)
-        print(f"{'Portfolio':<15} {'P&L':>12} {'Win Rate':>10} {'PF':>8} {'Sharpe':>8} {'MaxDD':>8}")
+        print(
+            f"{'Portfolio':<15} {'P&L':>12} {'Win Rate':>10} {'PF':>8} {'Sharpe':>8} {'MaxDD':>8}"
+        )
         print("-" * 80)
 
-        for name in ['AGGRESSIVE', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']:
+        for name in ["AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
             r = results.get(name, {})
             pnl = f"${r.get('pnl', 0):+,.0f}"
             wr = f"{r.get('win_rate', 0):.1f}%"
@@ -716,7 +829,7 @@ class V3Backtester:
             print(f"{name:<15} {pnl:>12} {wr:>10} {pf:>8} {sr:>8} {dd:>8}")
 
         # Winner
-        best = max(results.items(), key=lambda x: x[1].get('pnl', 0))
+        best = max(results.items(), key=lambda x: x[1].get("pnl", 0))
         print("-" * 80)
         print(f"LEADER: {best[0]} with ${best[1].get('pnl', 0):+,.2f}")
         print("=" * 80)
@@ -726,21 +839,24 @@ class V3Backtester:
 # MAIN
 # =============================================================================
 
+
 def main():
-    parser = argparse.ArgumentParser(description='V3 Five Portfolio Backtest')
-    parser.add_argument('--months', type=int, default=6, help='Months of history (default: 6)')
-    parser.add_argument('--start', type=str, help='Start date (YYYY-MM-DD)')
-    parser.add_argument('--end', type=str, help='End date (YYYY-MM-DD)')
-    parser.add_argument('--symbols', nargs='+', help='Custom symbols to test')
+    parser = argparse.ArgumentParser(description="V3 Five Portfolio Backtest")
+    parser.add_argument(
+        "--months", type=int, default=6, help="Months of history (default: 6)"
+    )
+    parser.add_argument("--start", type=str, help="Start date (YYYY-MM-DD)")
+    parser.add_argument("--end", type=str, help="End date (YYYY-MM-DD)")
+    parser.add_argument("--symbols", nargs="+", help="Custom symbols to test")
     args = parser.parse_args()
 
     # Determine dates
     end_date = datetime.now()
     if args.end:
-        end_date = datetime.strptime(args.end, '%Y-%m-%d')
+        end_date = datetime.strptime(args.end, "%Y-%m-%d")
 
     if args.start:
-        start_date = datetime.strptime(args.start, '%Y-%m-%d')
+        start_date = datetime.strptime(args.start, "%Y-%m-%d")
     else:
         start_date = end_date - timedelta(days=args.months * 30)
 
@@ -755,5 +871,5 @@ def main():
         backtester.print_results(results)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

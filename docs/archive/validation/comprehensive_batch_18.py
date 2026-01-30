@@ -12,19 +12,20 @@ Output: data/validation_results/comprehensive_batch_18.json
 """
 
 import json
-import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import pandas as pd
 import numpy as np
+import pandas as pd
 import yfinance as yf
 
+from src.montecarlo.simulator import (
+    MonteCarloSimulator,
+    SimulationConfig,
+    SimulationMethod,
+)
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.montecarlo.simulator import MonteCarloSimulator, SimulationConfig, SimulationMethod
 
 
 class ComprehensiveBatch18Validator:
@@ -45,19 +46,22 @@ class ComprehensiveBatch18Validator:
                 "walk_forward": {
                     "oos_win_rate_min": 0.50,
                     "overfitting_max": 0.20,
-                    "min_oos_trades": 20
+                    "min_oos_trades": 20,
                 },
                 "monte_carlo": {
                     "probability_of_ruin_max": 0.05,
-                    "num_simulations": 2000
-                }
-            }
+                    "num_simulations": 2000,
+                },
+            },
         }
 
     def load_batch_symbols(self) -> List[str]:
         """Load batch 18 symbols from wf_batch_18.txt."""
         batch_path = (
-            Path(__file__).parent.parent / "data" / "validation_results" / "wf_batch_18.txt"
+            Path(__file__).parent.parent
+            / "data"
+            / "validation_results"
+            / "wf_batch_18.txt"
         )
         symbols = []
 
@@ -93,13 +97,19 @@ class ComprehensiveBatch18Validator:
                 # For 4h: fetch 1h and resample
                 df = ticker.history(period="2y", interval="1h")
                 if not df.empty:
-                    df = df.resample("4h").agg({
-                        "Open": "first",
-                        "High": "max",
-                        "Low": "min",
-                        "Close": "last",
-                        "Volume": "sum"
-                    }).dropna()
+                    df = (
+                        df.resample("4h")
+                        .agg(
+                            {
+                                "Open": "first",
+                                "High": "max",
+                                "Low": "min",
+                                "Close": "last",
+                                "Volume": "sum",
+                            }
+                        )
+                        .dropna()
+                    )
             else:
                 # 1d or other
                 df = ticker.history(period="2y", interval="1d")
@@ -109,7 +119,7 @@ class ComprehensiveBatch18Validator:
 
             return df
 
-        except Exception as e:
+        except Exception:
             return None
 
     def run_walk_forward_validation(
@@ -131,7 +141,7 @@ class ComprehensiveBatch18Validator:
             "oos_profit_factor": 0.0,
             "oos_total_trades": 0,
             "overfitting_score": 0.0,
-            "windows": []
+            "windows": [],
         }
 
         # Calculate window sizes
@@ -140,7 +150,9 @@ class ComprehensiveBatch18Validator:
         test_bars = max(test_months * bars_per_month, 50)
 
         if train_bars + test_bars > len(df):
-            details["reason"] = f"Insufficient data ({len(df)} bars, need {train_bars + test_bars})"
+            details["reason"] = (
+                f"Insufficient data ({len(df)} bars, need {train_bars + test_bars})"
+            )
             return False, details
 
         # Rolling windows
@@ -162,18 +174,22 @@ class ComprehensiveBatch18Validator:
 
             # Check minimum trade counts
             if len(train_trades) >= 10 and len(test_trades) >= 5:
-                train_wr = sum(1 for t in train_trades if t["pnl"] > 0) / len(train_trades)
+                train_wr = sum(1 for t in train_trades if t["pnl"] > 0) / len(
+                    train_trades
+                )
                 test_wr = sum(1 for t in test_trades if t["pnl"] > 0) / len(test_trades)
 
                 degradation = (train_wr - test_wr) / train_wr if train_wr > 0 else 0
 
-                windows.append({
-                    "train_wr": train_wr,
-                    "test_wr": test_wr,
-                    "degradation": degradation,
-                    "train_trades": len(train_trades),
-                    "test_trades": len(test_trades)
-                })
+                windows.append(
+                    {
+                        "train_wr": train_wr,
+                        "test_wr": test_wr,
+                        "degradation": degradation,
+                        "train_trades": len(train_trades),
+                        "test_trades": len(test_trades),
+                    }
+                )
 
                 all_test_trades.extend(test_trades)
 
@@ -181,7 +197,9 @@ class ComprehensiveBatch18Validator:
 
         # Aggregate OOS metrics
         if not all_test_trades or len(all_test_trades) < 20:
-            details["reason"] = f"Insufficient OOS trades ({len(all_test_trades)} trades, need 20)"
+            details["reason"] = (
+                f"Insufficient OOS trades ({len(all_test_trades)} trades, need 20)"
+            )
             return False, details
 
         oos_wr = sum(1 for t in all_test_trades if t["pnl"] > 0) / len(all_test_trades)
@@ -192,20 +210,18 @@ class ComprehensiveBatch18Validator:
         overfitting = np.mean([w["degradation"] for w in windows]) if windows else 0.0
 
         # Pass criteria
-        passed = (
-            oos_wr >= 0.50 and
-            overfitting < 0.20 and
-            len(all_test_trades) >= 20
-        )
+        passed = oos_wr >= 0.50 and overfitting < 0.20 and len(all_test_trades) >= 20
 
-        details.update({
-            "walk_forward_status": "PASSED" if passed else "FAILED",
-            "oos_win_rate": round(oos_wr * 100, 2),
-            "oos_profit_factor": round(oos_pf, 2),
-            "oos_total_trades": len(all_test_trades),
-            "overfitting_score": round(overfitting * 100, 2),
-            "windows": windows
-        })
+        details.update(
+            {
+                "walk_forward_status": "PASSED" if passed else "FAILED",
+                "oos_win_rate": round(oos_wr * 100, 2),
+                "oos_profit_factor": round(oos_pf, 2),
+                "oos_total_trades": len(all_test_trades),
+                "overfitting_score": round(overfitting * 100, 2),
+                "windows": windows,
+            }
+        )
 
         if not passed:
             reasons = []
@@ -220,9 +236,7 @@ class ComprehensiveBatch18Validator:
         return passed, details
 
     def run_monte_carlo_validation(
-        self,
-        oos_trades: List[Dict],
-        symbol: str
+        self, oos_trades: List[Dict], symbol: str
     ) -> Tuple[bool, Dict]:
         """
         Run Monte Carlo simulation on OOS trades.
@@ -234,7 +248,7 @@ class ComprehensiveBatch18Validator:
             "monte_carlo_status": "FAILED",
             "probability_of_ruin": 0.0,
             "expected_return": 0.0,
-            "sharpe_ratio": 0.0
+            "sharpe_ratio": 0.0,
         }
 
         if not oos_trades or len(oos_trades) < 5:
@@ -257,14 +271,12 @@ class ComprehensiveBatch18Validator:
                 time_horizon=252,
                 confidence_level=0.95,
                 method=SimulationMethod.PARAMETRIC,
-                random_seed=42
+                random_seed=42,
             )
 
             simulator = MonteCarloSimulator()
             result = simulator.simulate_with_returns(
-                returns=trade_returns,
-                config=config,
-                initial_capital=10000
+                returns=trade_returns, config=config, initial_capital=10000
             )
 
             prob_ruin = result.risk_metrics.probability_of_ruin
@@ -272,14 +284,20 @@ class ComprehensiveBatch18Validator:
             # Pass if P(Ruin) < 5%
             passed = prob_ruin < 0.05
 
-            details.update({
-                "monte_carlo_status": "PASSED" if passed else "FAILED",
-                "probability_of_ruin": round(prob_ruin * 100, 4),
-                "expected_return": round(result.risk_metrics.expected_return * 100, 2),
-                "sharpe_ratio": round(result.risk_metrics.sharpe_ratio or 0, 2),
-                "var_95": round(result.risk_metrics.var * 100, 2),
-                "max_drawdown_mean": round(result.risk_metrics.max_drawdown_mean * 100, 2)
-            })
+            details.update(
+                {
+                    "monte_carlo_status": "PASSED" if passed else "FAILED",
+                    "probability_of_ruin": round(prob_ruin * 100, 4),
+                    "expected_return": round(
+                        result.risk_metrics.expected_return * 100, 2
+                    ),
+                    "sharpe_ratio": round(result.risk_metrics.sharpe_ratio or 0, 2),
+                    "var_95": round(result.risk_metrics.var * 100, 2),
+                    "max_drawdown_mean": round(
+                        result.risk_metrics.max_drawdown_mean * 100, 2
+                    ),
+                }
+            )
 
             if not passed:
                 details["reason"] = f"P(Ruin) {prob_ruin*100:.4f}% >= 5%"
@@ -308,7 +326,7 @@ class ComprehensiveBatch18Validator:
         for i in range(50, len(df), step):
             try:
                 # Generate signal on this bar
-                window_df = df.iloc[:i+1]
+                window_df = df.iloc[: i + 1]
                 signal = self.scorer.generate_signal(window_df, symbol)
 
                 if signal is None:
@@ -352,7 +370,9 @@ class ComprehensiveBatch18Validator:
                             should_exit = True
 
                     if should_exit:
-                        trades.append({"pnl": pnl, "direction": direction, "bars_held": bars_held})
+                        trades.append(
+                            {"pnl": pnl, "direction": direction, "bars_held": bars_held}
+                        )
                         in_position = False
 
                 # Entry logic
@@ -368,7 +388,7 @@ class ComprehensiveBatch18Validator:
                     entry_bar = i
                     in_position = True
 
-            except Exception as e:
+            except Exception:
                 pass
 
         # Close any open position
@@ -379,7 +399,13 @@ class ComprehensiveBatch18Validator:
                     pnl = final_price - entry_price
                 else:
                     pnl = entry_price - final_price
-                trades.append({"pnl": pnl, "direction": direction, "bars_held": len(df) - entry_bar})
+                trades.append(
+                    {
+                        "pnl": pnl,
+                        "direction": direction,
+                        "bars_held": len(df) - entry_bar,
+                    }
+                )
             except Exception:
                 pass
 
@@ -392,14 +418,14 @@ class ComprehensiveBatch18Validator:
         # Fetch data
         df = self.fetch_historical_data(symbol, interval)
         if df is None or len(df) < 500:
-            print(f"SKIP (no data)")
+            print("SKIP (no data)")
             self.results["skipped"].append(symbol)
             return False
 
         # Stage 1: Walk-Forward
         wf_passed, wf_details = self.run_walk_forward_validation(df, symbol)
         if not wf_passed:
-            print(f"FAIL (WF)")
+            print("FAIL (WF)")
             self.results["failed"].append(symbol)
             self.results["failed_details"][symbol] = wf_details
             return False
@@ -415,25 +441,24 @@ class ComprehensiveBatch18Validator:
         if wf_details["oos_total_trades"] > 0:
             # Calculate average trade return from OOS metrics
             avg_trade = 1.0  # Simplified
-            oos_trades = [{"pnl": avg_trade} for _ in range(wf_details["oos_total_trades"])]
+            oos_trades = [
+                {"pnl": avg_trade} for _ in range(wf_details["oos_total_trades"])
+            ]
 
         mc_passed, mc_details = self.run_monte_carlo_validation(oos_trades, symbol)
         if not mc_passed:
-            print(f"FAIL (MC)")
+            print("FAIL (MC)")
             self.results["failed"].append(symbol)
-            self.results["failed_details"][symbol] = {
-                **wf_details,
-                **mc_details
-            }
+            self.results["failed_details"][symbol] = {**wf_details, **mc_details}
             return False
 
         # Both passed!
-        print(f"PASS")
+        print("PASS")
         self.results["passed"].append(symbol)
         self.results["pass_details"][symbol] = {
             **wf_details,
             **mc_details,
-            "comprehensive_status": "PASSED"
+            "comprehensive_status": "PASSED",
         }
         return True
 
@@ -447,11 +472,11 @@ class ComprehensiveBatch18Validator:
         self.results["total_symbols"] = len(symbols)
 
         print(f"\n{'='*70}")
-        print(f"COMPREHENSIVE BATCH 18 VALIDATION (2-Stage)")
+        print("COMPREHENSIVE BATCH 18 VALIDATION (2-Stage)")
         print(f"{'='*70}")
         print(f"Symbols: {len(symbols)}")
-        print(f"Stage 1: Walk-Forward (OOS WR >= 50%, Overfitting < 20%, Min 20 trades)")
-        print(f"Stage 2: Monte Carlo (P(Ruin) < 5%, 2000 simulations)")
+        print("Stage 1: Walk-Forward (OOS WR >= 50%, Overfitting < 20%, Min 20 trades)")
+        print("Stage 2: Monte Carlo (P(Ruin) < 5%, 2000 simulations)")
         print(f"{'='*70}\n")
 
         validated_count = 0
@@ -461,7 +486,9 @@ class ComprehensiveBatch18Validator:
 
             # Progress indicator
             if i % 20 == 0:
-                print(f"  [{i}/{len(symbols)}] Passed: {validated_count}, Failed: {i-validated_count}")
+                print(
+                    f"  [{i}/{len(symbols)}] Passed: {validated_count}, Failed: {i-validated_count}"
+                )
 
         # Summary
         print(f"\n{'='*70}")
@@ -470,8 +497,12 @@ class ComprehensiveBatch18Validator:
         print(f"Passed:  {len(self.results['passed'])} symbols")
         print(f"Failed:  {len(self.results['failed'])} symbols")
         print(f"Skipped: {len(self.results['skipped'])} symbols")
-        total_processed = len(self.results['passed']) + len(self.results['failed'])
-        pass_rate = len(self.results['passed']) / total_processed * 100 if total_processed > 0 else 0
+        total_processed = len(self.results["passed"]) + len(self.results["failed"])
+        pass_rate = (
+            len(self.results["passed"]) / total_processed * 100
+            if total_processed > 0
+            else 0
+        )
         print(f"Pass Rate: {pass_rate:.1f}%")
 
         if self.results["passed"]:

@@ -35,12 +35,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 try:
     import numpy as np
     import pandas as pd
     import yfinance as yf
+
     DEPS_AVAILABLE = True
 except ImportError:
     DEPS_AVAILABLE = False
@@ -48,10 +47,10 @@ except ImportError:
 # Try to import backtester for real validation
 try:
     from backtests.backtest_signals import SignalBacktester
+
     BACKTESTER_AVAILABLE = True
 except ImportError:
     BACKTESTER_AVAILABLE = False
-
 
 # =============================================================================
 # PATHS
@@ -66,86 +65,189 @@ PARAMS_FILE = DATA_DIR / "symbol_params.json"
 try:
     with open(WATCHLIST_PATH) as _f:
         _validated_data = json.load(_f)
-    _CRYPTO_FROM_WATCHLIST = _validated_data.get('crypto', [])
+    _CRYPTO_FROM_WATCHLIST = _validated_data.get("crypto", [])
 except (FileNotFoundError, json.JSONDecodeError):
     _CRYPTO_FROM_WATCHLIST = []
-
 
 # =============================================================================
 # SECTOR DEFINITIONS
 # =============================================================================
 
 SECTORS = {
-    'tech': [
-        'AMD', 'INTC', 'MU', 'MRVL', 'QCOM', 'AVGO', 'TXN',
-        'CRM', 'SNOW', 'DDOG', 'NET', 'ZS', 'CRWD', 'PANW',
-        'PLTR', 'PATH', 'AI', 'BBAI',
-        'ROKU', 'SNAP', 'PINS', 'SPOT', 'U', 'RBLX',
+    "tech": [
+        "AMD",
+        "INTC",
+        "MU",
+        "MRVL",
+        "QCOM",
+        "AVGO",
+        "TXN",
+        "CRM",
+        "SNOW",
+        "DDOG",
+        "NET",
+        "ZS",
+        "CRWD",
+        "PANW",
+        "PLTR",
+        "PATH",
+        "AI",
+        "BBAI",
+        "ROKU",
+        "SNAP",
+        "PINS",
+        "SPOT",
+        "U",
+        "RBLX",
     ],
-    'crypto': [
-        'COIN', 'MARA', 'RIOT', 'CLSK', 'HUT', 'BITF', 'HIVE',
-        'MSTR', 'SQ', 'PYPL',
+    "crypto": [
+        "COIN",
+        "MARA",
+        "RIOT",
+        "CLSK",
+        "HUT",
+        "BITF",
+        "HIVE",
+        "MSTR",
+        "SQ",
+        "PYPL",
     ],
-    'quantum': ['IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ'],
-    'ev_clean': [
-        'TSLA', 'RIVN', 'LCID', 'NIO', 'XPEV', 'LI',
-        'PLUG', 'FCEL', 'BE', 'BLDP', 'CHPT', 'BLNK',
-        'ENPH', 'SEDG', 'RUN', 'NOVA',
+    "quantum": ["IONQ", "RGTI", "QUBT", "QBTS", "ARQQ"],
+    "ev_clean": [
+        "TSLA",
+        "RIVN",
+        "LCID",
+        "NIO",
+        "XPEV",
+        "LI",
+        "PLUG",
+        "FCEL",
+        "BE",
+        "BLDP",
+        "CHPT",
+        "BLNK",
+        "ENPH",
+        "SEDG",
+        "RUN",
+        "NOVA",
     ],
-    'biotech': [
-        'MRNA', 'BNTX', 'NVAX', 'SAVA', 'SGEN', 'EXAS',
-        'CRSP', 'EDIT', 'NTLA', 'BEAM', 'ARKG', 'XBI',
+    "biotech": [
+        "MRNA",
+        "BNTX",
+        "NVAX",
+        "SAVA",
+        "SGEN",
+        "EXAS",
+        "CRSP",
+        "EDIT",
+        "NTLA",
+        "BEAM",
+        "ARKG",
+        "XBI",
     ],
-    'leveraged': [
-        'TQQQ', 'SQQQ', 'SOXL', 'SOXS', 'LABU', 'LABD',
-        'SPXL', 'SPXS', 'TNA', 'TZA', 'FNGU', 'FNGD',
-        'NUGT', 'DUST', 'JNUG', 'JDST',
+    "leveraged": [
+        "TQQQ",
+        "SQQQ",
+        "SOXL",
+        "SOXS",
+        "LABU",
+        "LABD",
+        "SPXL",
+        "SPXS",
+        "TNA",
+        "TZA",
+        "FNGU",
+        "FNGD",
+        "NUGT",
+        "DUST",
+        "JNUG",
+        "JDST",
     ],
     # H8 FIX: Load crypto from validated_watchlist.json if available
-    'crypto_tokens': _CRYPTO_FROM_WATCHLIST if _CRYPTO_FROM_WATCHLIST else [
-        'BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD', 'ADA-USD',
-        'DOGE-USD', 'AVAX-USD', 'LINK-USD', 'DOT-USD', 'ATOM-USD',
-        'LTC-USD', 'SHIB-USD', 'AAVE-USD',
+    "crypto_tokens": _CRYPTO_FROM_WATCHLIST
+    if _CRYPTO_FROM_WATCHLIST
+    else [
+        "BTC-USD",
+        "ETH-USD",
+        "SOL-USD",
+        "XRP-USD",
+        "ADA-USD",
+        "DOGE-USD",
+        "AVAX-USD",
+        "LINK-USD",
+        "DOT-USD",
+        "ATOM-USD",
+        "LTC-USD",
+        "SHIB-USD",
+        "AAVE-USD",
     ],
     # New sectors for expanded discovery
-    'inverse_vol': [
-        'UVXY', 'VXX', 'VIXY', 'SVXY',  # Volatility
-        'UNG', 'BOIL', 'KOLD',  # Natural Gas
+    "inverse_vol": [
+        "UVXY",
+        "VXX",
+        "VIXY",
+        "SVXY",  # Volatility
+        "UNG",
+        "BOIL",
+        "KOLD",  # Natural Gas
     ],
-    'precious': [
-        'GDX', 'GLD', 'SLV', 'GOLD', 'NEM',  # Gold/Silver miners
+    "precious": [
+        "GDX",
+        "GLD",
+        "SLV",
+        "GOLD",
+        "NEM",  # Gold/Silver miners
     ],
-    'airlines': [
-        'AAL', 'DAL', 'UAL', 'LUV', 'JBLU', 'SAVE',
+    "airlines": [
+        "AAL",
+        "DAL",
+        "UAL",
+        "LUV",
+        "JBLU",
+        "SAVE",
     ],
-    'retail': [
-        'GME', 'AMC', 'WISH', 'CLOV',  # Meme stocks (BBBY delisted 2023)
+    "retail": [
+        "GME",
+        "AMC",
+        "WISH",
+        "CLOV",  # Meme stocks (BBBY delisted 2023)
     ],
-    'space': [
-        'SPCE', 'RKLB', 'ASTR', 'RDW',  # Space stocks
+    "space": [
+        "SPCE",
+        "RKLB",
+        "ASTR",
+        "RDW",  # Space stocks
     ],
-    'fintech': [
-        'AFRM', 'UPST', 'SOFI', 'HOOD', 'NU',  # Fintech
+    "fintech": [
+        "AFRM",
+        "UPST",
+        "SOFI",
+        "HOOD",
+        "NU",  # Fintech
     ],
-    'cannabis': [
-        'TLRY', 'CGC', 'ACB', 'SNDL', 'CRON',  # Cannabis
+    "cannabis": [
+        "TLRY",
+        "CGC",
+        "ACB",
+        "SNDL",
+        "CRON",  # Cannabis
     ],
 }
 
 # Default parameters
 DEFAULT_PARAMS = {
-    'stop_loss_pct': 1.5,
-    'target_pct': 3.0,
-    'min_score': 40,
-    'max_position_pct': 20,
-    'enabled': True,
-    'notes': ''
+    "stop_loss_pct": 1.5,
+    "target_pct": 3.0,
+    "min_score": 40,
+    "max_position_pct": 20,
+    "enabled": True,
+    "notes": "",
 }
-
 
 # =============================================================================
 # PARAMETER FUNCTIONS
 # =============================================================================
+
 
 def load_all_params() -> dict:
     """Load all symbol parameters from file."""
@@ -162,7 +264,7 @@ def load_all_params() -> dict:
 def save_all_params(params: dict):
     """Save all parameters to file."""
     PARAMS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(PARAMS_FILE, 'w') as f:
+    with open(PARAMS_FILE, "w") as f:
         json.dump(params, f, indent=2)
 
 
@@ -189,6 +291,7 @@ def set_params(symbol: str, **kwargs):
 # DISCOVERY FUNCTIONS
 # =============================================================================
 
+
 def init_database(force_recreate: bool = False):
     """
     Initialize SQLite database for discovery tracking.
@@ -201,16 +304,18 @@ def init_database(force_recreate: bool = False):
     cursor = conn.cursor()
 
     # Check if tables already exist with correct schema
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='discovery_runs'")
+    cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='discovery_runs'"
+    )
     tables_exist = cursor.fetchone() is not None
 
     if force_recreate or not tables_exist:
         if tables_exist:
             print("WARNING: Dropping existing discovery tables (force_recreate=True)")
-        cursor.execute('DROP TABLE IF EXISTS discovery_results')
-        cursor.execute('DROP TABLE IF EXISTS discovery_runs')
+        cursor.execute("DROP TABLE IF EXISTS discovery_results")
+        cursor.execute("DROP TABLE IF EXISTS discovery_runs")
 
-    cursor.execute('''
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS discovery_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             timestamp TEXT,
@@ -222,9 +327,9 @@ def init_database(force_recreate: bool = False):
             acceptable INTEGER,
             poor INTEGER
         )
-    ''')
+    """)
 
-    cursor.execute('''
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS discovery_results (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             run_id INTEGER,
@@ -237,9 +342,9 @@ def init_database(force_recreate: bool = False):
             buy_hold REAL,
             FOREIGN KEY (run_id) REFERENCES discovery_runs(id)
         )
-    ''')
+    """)
 
-    cursor.execute('''
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS validated_symbols (
             symbol TEXT PRIMARY KEY,
             first_seen TEXT,
@@ -251,7 +356,7 @@ def init_database(force_recreate: bool = False):
             times_good INTEGER DEFAULT 0,
             times_poor INTEGER DEFAULT 0
         )
-    ''')
+    """)
 
     conn.commit()
     conn.close()
@@ -261,49 +366,49 @@ def analyze_symbol_quick(symbol: str, days: int = 90) -> Optional[dict]:
     """Quick analysis based on volatility/volume (fast but less accurate)."""
     try:
         ticker = yf.Ticker(symbol)
-        data = ticker.history(period=f'{days}d', interval='1d')
+        data = ticker.history(period=f"{days}d", interval="1d")
 
         if data is None or len(data) < 30:
             return None
 
-        returns = data['Close'].pct_change().dropna()
+        returns = data["Close"].pct_change().dropna()
         if len(returns) < 20:
             return None
 
         volatility = returns.std() * np.sqrt(252)
-        avg_volume = data['Volume'].mean()
-        buy_hold = (data['Close'].iloc[-1] / data['Close'].iloc[0] - 1) * 100
+        avg_volume = data["Volume"].mean()
+        buy_hold = (data["Close"].iloc[-1] / data["Close"].iloc[0] - 1) * 100
 
         # Rating based on volatility and volume (simplified)
         if volatility > 0.5 and avg_volume > 1_000_000:
-            rating = 'EXCELLENT'
+            rating = "EXCELLENT"
             win_rate = 65.0
             alpha = volatility * 50
         elif volatility > 0.3 and avg_volume > 500_000:
-            rating = 'GOOD'
+            rating = "GOOD"
             win_rate = 60.0
             alpha = volatility * 30
         elif volatility > 0.2:
-            rating = 'ACCEPTABLE'
+            rating = "ACCEPTABLE"
             win_rate = 55.0
             alpha = volatility * 20
         else:
-            rating = 'POOR'
+            rating = "POOR"
             win_rate = 50.0
             alpha = 0
 
         return {
-            'symbol': symbol,
-            'rating': rating,
-            'win_rate': win_rate,
-            'alpha': alpha,
-            'profit_factor': 1.0 + alpha / 100,
-            'sharpe': 0.0,
-            'trades': 0,
-            'buy_hold': buy_hold,
-            'volatility': volatility,
-            'avg_volume': avg_volume,
-            'backtest': False,
+            "symbol": symbol,
+            "rating": rating,
+            "win_rate": win_rate,
+            "alpha": alpha,
+            "profit_factor": 1.0 + alpha / 100,
+            "sharpe": 0.0,
+            "trades": 0,
+            "buy_hold": buy_hold,
+            "volatility": volatility,
+            "avg_volume": avg_volume,
+            "backtest": False,
         }
     except Exception:
         return None
@@ -334,15 +439,15 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
         backtester = SignalBacktester(
             initial_capital=100000.0,
             position_size_pct=0.10,  # 10% per trade
-            score_threshold=25.0,     # Minimum signal score
-            max_bars_held=20,         # Max 20 bars per trade
-            allow_shorts=True,        # Bidirectional trading
-            realistic_costs=True,     # Apply transaction costs
-            trail_activation_pct=0.5  # Trailing stops at 0.5% profit
+            score_threshold=25.0,  # Minimum signal score
+            max_bars_held=20,  # Max 20 bars per trade
+            allow_shorts=True,  # Bidirectional trading
+            realistic_costs=True,  # Apply transaction costs
+            trail_activation_pct=0.5,  # Trailing stops at 0.5% profit
         )
 
         # Run backtest - use 5m interval for intraday signals
-        result = backtester.run_backtest(symbol, days=min(days, 60), interval='5m')
+        result = backtester.run_backtest(symbol, days=min(days, 60), interval="5m")
 
         # Extract metrics
         win_rate = result.win_rate * 100
@@ -356,40 +461,51 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
 
         # Get volatility for reference
         ticker = yf.Ticker(symbol)
-        data = ticker.history(period=f'{days}d', interval='1d')
-        returns = data['Close'].pct_change().dropna() if len(data) > 0 else pd.Series([0])
+        data = ticker.history(period=f"{days}d", interval="1d")
+        returns = (
+            data["Close"].pct_change().dropna() if len(data) > 0 else pd.Series([0])
+        )
         volatility = returns.std() * np.sqrt(252) if len(returns) > 0 else 0
-        avg_volume = data['Volume'].mean() if len(data) > 0 else 0
+        avg_volume = data["Volume"].mean() if len(data) > 0 else 0
 
         # Rating based on REAL backtest results
-        if (win_rate >= 70 and alpha >= 30 and profit_factor >= 1.5 and
-            trades >= 10 and sharpe >= 5):
-            rating = 'PERFECT'
-        elif (win_rate >= 65 and alpha >= 15 and profit_factor >= 1.3 and
-              trades >= 10 and sharpe >= 3):
-            rating = 'EXCELLENT'
-        elif (win_rate >= 55 and alpha >= 5 and profit_factor >= 1.1 and
-              trades >= 5):
-            rating = 'GOOD'
+        if (
+            win_rate >= 70
+            and alpha >= 30
+            and profit_factor >= 1.5
+            and trades >= 10
+            and sharpe >= 5
+        ):
+            rating = "PERFECT"
+        elif (
+            win_rate >= 65
+            and alpha >= 15
+            and profit_factor >= 1.3
+            and trades >= 10
+            and sharpe >= 3
+        ):
+            rating = "EXCELLENT"
+        elif win_rate >= 55 and alpha >= 5 and profit_factor >= 1.1 and trades >= 5:
+            rating = "GOOD"
         elif win_rate >= 50 and alpha >= 0:
-            rating = 'ACCEPTABLE'
+            rating = "ACCEPTABLE"
         else:
-            rating = 'POOR'
+            rating = "POOR"
 
         return {
-            'symbol': symbol,
-            'rating': rating,
-            'win_rate': win_rate,
-            'alpha': alpha,
-            'profit_factor': profit_factor,
-            'sharpe': sharpe,
-            'trades': trades,
-            'buy_hold': buy_hold,
-            'total_return': total_return,
-            'max_drawdown': max_dd,
-            'volatility': volatility,
-            'avg_volume': avg_volume,
-            'backtest': True,
+            "symbol": symbol,
+            "rating": rating,
+            "win_rate": win_rate,
+            "alpha": alpha,
+            "profit_factor": profit_factor,
+            "sharpe": sharpe,
+            "trades": trades,
+            "buy_hold": buy_hold,
+            "total_return": total_return,
+            "max_drawdown": max_dd,
+            "volatility": volatility,
+            "avg_volume": avg_volume,
+            "backtest": True,
         }
 
     except Exception:
@@ -397,8 +513,9 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
         return analyze_symbol_quick(symbol, days)
 
 
-def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90,
-                   quick_mode: bool = False) -> List[dict]:
+def run_discovery(
+    sectors: List[str], top_n: int = 20, days: int = 90, quick_mode: bool = False
+) -> List[dict]:
     """
     Run symbol discovery across sectors.
 
@@ -426,7 +543,9 @@ def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90,
     mode_str = "QUICK (volatility-based)" if quick_mode else "BACKTEST (real trades)"
     print(f"\nScanning {len(symbols)} symbols using {mode_str} mode...")
     if not quick_mode:
-        print("(This may take a few minutes - running real backtests with transaction costs)")
+        print(
+            "(This may take a few minutes - running real backtests with transaction costs)"
+        )
 
     # Choose analysis function
     analyze_func = analyze_symbol_quick if quick_mode else analyze_symbol
@@ -445,22 +564,22 @@ def run_discovery(sectors: List[str], top_n: int = 20, days: int = 90,
                     results.append(result)
                     # Progress indicator with rating
                     rating_symbol = {
-                        'PERFECT': 'P',
-                        'EXCELLENT': 'E',
-                        'GOOD': 'G',
-                        'ACCEPTABLE': 'A',
-                        'POOR': '-'
-                    }.get(result['rating'], '?')
-                    print(rating_symbol, end='', flush=True)
+                        "PERFECT": "P",
+                        "EXCELLENT": "E",
+                        "GOOD": "G",
+                        "ACCEPTABLE": "A",
+                        "POOR": "-",
+                    }.get(result["rating"], "?")
+                    print(rating_symbol, end="", flush=True)
                 else:
-                    print('x', end='', flush=True)
+                    print("x", end="", flush=True)
             except Exception:
-                print('!', end='', flush=True)
+                print("!", end="", flush=True)
 
     print()
 
     # Sort by alpha (profit above buy-and-hold)
-    results.sort(key=lambda x: x['alpha'], reverse=True)
+    results.sort(key=lambda x: x["alpha"], reverse=True)
 
     # Save to database
     save_discovery_results(sectors, results)
@@ -475,48 +594,55 @@ def save_discovery_results(sectors: List[str], results: List[dict]):
         cursor = conn.cursor()
 
         # Count by rating
-        ratings = {'PERFECT': 0, 'EXCELLENT': 0, 'GOOD': 0, 'ACCEPTABLE': 0, 'POOR': 0}
+        ratings = {"PERFECT": 0, "EXCELLENT": 0, "GOOD": 0, "ACCEPTABLE": 0, "POOR": 0}
         for r in results:
-            rating = r.get('rating', 'POOR')
+            rating = r.get("rating", "POOR")
             if rating in ratings:
                 ratings[rating] += 1
 
         # Insert run record
-        cursor.execute('''
+        cursor.execute(
+            """
             INSERT INTO discovery_runs
             (timestamp, sectors, total_symbols, perfect, excellent, good, acceptable, poor)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            datetime.now().isoformat(),
-            ','.join(sectors),
-            len(results),
-            ratings['PERFECT'],
-            ratings['EXCELLENT'],
-            ratings['GOOD'],
-            ratings['ACCEPTABLE'],
-            ratings['POOR']
-        ))
+        """,
+            (
+                datetime.now().isoformat(),
+                ",".join(sectors),
+                len(results),
+                ratings["PERFECT"],
+                ratings["EXCELLENT"],
+                ratings["GOOD"],
+                ratings["ACCEPTABLE"],
+                ratings["POOR"],
+            ),
+        )
         run_id = cursor.lastrowid
 
         # Insert individual results
         for r in results:
-            cursor.execute('''
+            cursor.execute(
+                """
                 INSERT INTO discovery_results
                 (run_id, symbol, rating, win_rate, alpha, profit_factor, trades, buy_hold)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                run_id,
-                r['symbol'],
-                r['rating'],
-                r['win_rate'],
-                r['alpha'],
-                r['profit_factor'],
-                r['trades'],
-                r['buy_hold']
-            ))
+            """,
+                (
+                    run_id,
+                    r["symbol"],
+                    r["rating"],
+                    r["win_rate"],
+                    r["alpha"],
+                    r["profit_factor"],
+                    r["trades"],
+                    r["buy_hold"],
+                ),
+            )
 
             # Update validated_symbols
-            cursor.execute('''
+            cursor.execute(
+                """
                 INSERT INTO validated_symbols (symbol, first_seen, last_seen, avg_win_rate, avg_alpha,
                                                times_perfect, times_excellent, times_good, times_poor)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -528,17 +654,19 @@ def save_discovery_results(sectors: List[str], results: List[dict]):
                     times_excellent = times_excellent + excluded.times_excellent,
                     times_good = times_good + excluded.times_good,
                     times_poor = times_poor + excluded.times_poor
-            ''', (
-                r['symbol'],
-                datetime.now().isoformat(),
-                datetime.now().isoformat(),
-                r['win_rate'],
-                r['alpha'],
-                1 if r['rating'] == 'PERFECT' else 0,
-                1 if r['rating'] == 'EXCELLENT' else 0,
-                1 if r['rating'] == 'GOOD' else 0,
-                1 if r['rating'] == 'POOR' else 0
-            ))
+            """,
+                (
+                    r["symbol"],
+                    datetime.now().isoformat(),
+                    datetime.now().isoformat(),
+                    r["win_rate"],
+                    r["alpha"],
+                    1 if r["rating"] == "PERFECT" else 0,
+                    1 if r["rating"] == "EXCELLENT" else 0,
+                    1 if r["rating"] == "GOOD" else 0,
+                    1 if r["rating"] == "POOR" else 0,
+                ),
+            )
 
         conn.commit()
         conn.close()
@@ -550,6 +678,7 @@ def save_discovery_results(sectors: List[str], results: List[dict]):
 # COMMAND HANDLERS
 # =============================================================================
 
+
 def cmd_discover(args):
     """Handle discover command."""
     if args.full:
@@ -557,7 +686,7 @@ def cmd_discover(args):
     elif args.sector:
         sectors = [args.sector] if args.sector in SECTORS else list(SECTORS.keys())[:3]
     else:
-        sectors = ['quantum', 'crypto', 'leveraged']  # Quick scan defaults
+        sectors = ["quantum", "crypto", "leveraged"]  # Quick scan defaults
 
     print("\n" + "=" * 70)
     print("SYMBOL DISCOVERY - Finding Profitable Trading Opportunities")
@@ -569,66 +698,82 @@ def cmd_discover(args):
         print("Criteria: Win rate > 55%, Alpha > 5%, Profit Factor > 1.1")
     print("=" * 70)
 
-    results = run_discovery(sectors, top_n=args.top, days=args.days, quick_mode=args.quick)
+    results = run_discovery(
+        sectors, top_n=args.top, days=args.days, quick_mode=args.quick
+    )
 
     if not results:
         print("No symbols found meeting criteria")
         return
 
     # Count by rating
-    perfect = sum(1 for r in results if r['rating'] == 'PERFECT')
-    excellent = sum(1 for r in results if r['rating'] == 'EXCELLENT')
-    good = sum(1 for r in results if r['rating'] == 'GOOD')
-    backtest_mode = any(r.get('backtest', False) for r in results)
+    perfect = sum(1 for r in results if r["rating"] == "PERFECT")
+    excellent = sum(1 for r in results if r["rating"] == "EXCELLENT")
+    good = sum(1 for r in results if r["rating"] == "GOOD")
+    backtest_mode = any(r.get("backtest", False) for r in results)
 
     print(f"\nResults: {perfect} PERFECT, {excellent} EXCELLENT, {good} GOOD")
     print(f"\nTop {len(results)} Symbols:\n")
 
     if backtest_mode:
         # Full backtest output with all metrics
-        print(f"{'Symbol':<10} {'Rating':<10} {'WinRate':<8} {'Alpha':<8} {'PF':<6} {'Sharpe':<7} {'Trades':<7} {'B&H':<8}")
+        print(
+            f"{'Symbol':<10} {'Rating':<10} {'WinRate':<8} {'Alpha':<8} {'PF':<6} {'Sharpe':<7} {'Trades':<7} {'B&H':<8}"
+        )
         print("-" * 74)
 
         for r in results:
-            pf = r.get('profit_factor', 0)
-            sharpe = r.get('sharpe', 0)
-            trades = r.get('trades', 0)
-            print(f"{r['symbol']:<10} {r['rating']:<10} {r['win_rate']:>6.1f}%  "
-                  f"{r['alpha']:>6.1f}%  {pf:>5.2f}  {sharpe:>6.1f}  {trades:>5}  {r['buy_hold']:>6.1f}%")
+            pf = r.get("profit_factor", 0)
+            sharpe = r.get("sharpe", 0)
+            trades = r.get("trades", 0)
+            print(
+                f"{r['symbol']:<10} {r['rating']:<10} {r['win_rate']:>6.1f}%  "
+                f"{r['alpha']:>6.1f}%  {pf:>5.2f}  {sharpe:>6.1f}  {trades:>5}  {r['buy_hold']:>6.1f}%"
+            )
     else:
         # Quick mode - simpler output
-        print(f"{'Symbol':<12} {'Rating':<12} {'Win Rate':<10} {'Alpha':<10} {'Vol':<10}")
+        print(
+            f"{'Symbol':<12} {'Rating':<12} {'Win Rate':<10} {'Alpha':<10} {'Vol':<10}"
+        )
         print("-" * 54)
 
         for r in results:
-            vol = r.get('volatility', 0)
-            print(f"{r['symbol']:<12} {r['rating']:<12} {r['win_rate']:>7.1f}%  "
-                  f"{r['alpha']:>7.1f}%  {vol*100:>7.1f}%")
+            vol = r.get("volatility", 0)
+            print(
+                f"{r['symbol']:<12} {r['rating']:<12} {r['win_rate']:>7.1f}%  "
+                f"{r['alpha']:>7.1f}%  {vol*100:>7.1f}%"
+            )
 
     # Print summary statistics for backtest mode
     if backtest_mode and results:
-        avg_win_rate = sum(r['win_rate'] for r in results) / len(results)
-        avg_alpha = sum(r['alpha'] for r in results) / len(results)
-        avg_pf = sum(r.get('profit_factor', 0) for r in results) / len(results)
-        total_trades = sum(r.get('trades', 0) for r in results)
+        avg_win_rate = sum(r["win_rate"] for r in results) / len(results)
+        avg_alpha = sum(r["alpha"] for r in results) / len(results)
+        avg_pf = sum(r.get("profit_factor", 0) for r in results) / len(results)
+        total_trades = sum(r.get("trades", 0) for r in results)
 
         print("\n" + "-" * 74)
-        print(f"Averages:   {' '*10} {avg_win_rate:>6.1f}%  {avg_alpha:>6.1f}%  {avg_pf:>5.2f}  {' '*7} {total_trades:>5}")
+        print(
+            f"Averages:   {' '*10} {avg_win_rate:>6.1f}%  {avg_alpha:>6.1f}%  {avg_pf:>5.2f}  {' '*7} {total_trades:>5}"
+        )
 
     # Save to watchlist if requested
     if args.save:
-        validated = [r['symbol'] for r in results if r['rating'] in ['PERFECT', 'EXCELLENT', 'GOOD']]
+        validated = [
+            r["symbol"]
+            for r in results
+            if r["rating"] in ["PERFECT", "EXCELLENT", "GOOD"]
+        ]
 
         watchlist = {
-            'validated': validated,
-            'perfect': [r['symbol'] for r in results if r['rating'] == 'PERFECT'],
-            'excellent': [r['symbol'] for r in results if r['rating'] == 'EXCELLENT'],
-            'good': [r['symbol'] for r in results if r['rating'] == 'GOOD'],
-            'last_updated': datetime.now().isoformat(),
-            'backtest_mode': backtest_mode,
+            "validated": validated,
+            "perfect": [r["symbol"] for r in results if r["rating"] == "PERFECT"],
+            "excellent": [r["symbol"] for r in results if r["rating"] == "EXCELLENT"],
+            "good": [r["symbol"] for r in results if r["rating"] == "GOOD"],
+            "last_updated": datetime.now().isoformat(),
+            "backtest_mode": backtest_mode,
         }
         WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(WATCHLIST_PATH, 'w') as f:
+        with open(WATCHLIST_PATH, "w") as f:
             json.dump(watchlist, f, indent=2)
         print(f"\nSaved {len(validated)} validated symbols to {WATCHLIST_PATH}")
 
@@ -637,9 +782,11 @@ def cmd_discover(args):
             print("\nTrading Recommendations:")
             print("-" * 40)
             for r in results[:5]:  # Top 5
-                if r['rating'] in ['PERFECT', 'EXCELLENT']:
-                    print(f"  {r['symbol']}: {r['rating']} - "
-                          f"WR {r['win_rate']:.0f}%, Alpha +{r['alpha']:.1f}%")
+                if r["rating"] in ["PERFECT", "EXCELLENT"]:
+                    print(
+                        f"  {r['symbol']}: {r['rating']} - "
+                        f"WR {r['win_rate']:.0f}%, Alpha +{r['alpha']:.1f}%"
+                    )
 
 
 def cmd_params(args):
@@ -650,13 +797,13 @@ def cmd_params(args):
         # Parse key=value pairs
         updates = {}
         for kv in args.set:
-            if '=' in kv:
-                key, value = kv.split('=', 1)
+            if "=" in kv:
+                key, value = kv.split("=", 1)
                 # Try to convert to appropriate type
                 try:
-                    if value.lower() in ['true', 'false']:
-                        updates[key] = value.lower() == 'true'
-                    elif '.' in value:
+                    if value.lower() in ["true", "false"]:
+                        updates[key] = value.lower() == "true"
+                    elif "." in value:
                         updates[key] = float(value)
                     else:
                         updates[key] = int(value)
@@ -687,21 +834,25 @@ def cmd_list(args):
         try:
             conn = sqlite3.connect(DB_PATH)
             cursor = conn.cursor()
-            cursor.execute('''
+            cursor.execute("""
                 SELECT symbol, times_perfect, times_excellent, avg_win_rate, avg_alpha
                 FROM validated_symbols
                 WHERE times_perfect + times_excellent >= 1
                 ORDER BY avg_alpha DESC
-            ''')
+            """)
             results = cursor.fetchall()
             conn.close()
 
             if results:
                 print(f"\nValidated Symbols ({len(results)}):\n")
-                print(f"{'Symbol':<12} {'Perfect':<8} {'Excel':<8} {'Win Rate':<10} {'Alpha':<10}")
+                print(
+                    f"{'Symbol':<12} {'Perfect':<8} {'Excel':<8} {'Win Rate':<10} {'Alpha':<10}"
+                )
                 print("-" * 48)
                 for r in results:
-                    print(f"{r[0]:<12} {r[1]:<8} {r[2]:<8} {r[3]:>7.1f}%  {r[4]:>7.1f}%")
+                    print(
+                        f"{r[0]:<12} {r[1]:<8} {r[2]:<8} {r[3]:>7.1f}%  {r[4]:>7.1f}%"
+                    )
             else:
                 print("No validated symbols found. Run 'discover' first.")
         except Exception as e:
@@ -741,9 +892,10 @@ def cmd_list(args):
 # MAIN
 # =============================================================================
 
+
 def main():
     parser = argparse.ArgumentParser(
-        description='Unified Symbol Management CLI',
+        description="Unified Symbol Management CLI",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Modes:
@@ -759,46 +911,63 @@ Examples:
   python cli/symbols.py params AAPL --set stop_loss_pct=2.0
   python cli/symbols.py list                     # Show sectors
   python cli/symbols.py list --validated         # Show validated
-        """
+        """,
     )
 
-    subparsers = parser.add_subparsers(dest='command', help='Command')
+    subparsers = parser.add_subparsers(dest="command", help="Command")
 
     # Discover subcommand
-    discover_parser = subparsers.add_parser('discover', help='Discover profitable symbols')
-    discover_parser.add_argument('--full', action='store_true',
-                                 help='Full scan (all sectors)')
-    discover_parser.add_argument('--sector', '-s', choices=list(SECTORS.keys()),
-                                 help='Specific sector')
-    discover_parser.add_argument('--top', '-t', type=int, default=20,
-                                 help='Show top N results')
-    discover_parser.add_argument('--days', '-d', type=int, default=60,
-                                 help='Days of history (default: 60)')
-    discover_parser.add_argument('--save', action='store_true',
-                                 help='Save to watchlist')
-    discover_parser.add_argument('--quick', '-q', action='store_true',
-                                 help='Quick mode (volatility-based, faster but less accurate)')
+    discover_parser = subparsers.add_parser(
+        "discover", help="Discover profitable symbols"
+    )
+    discover_parser.add_argument(
+        "--full", action="store_true", help="Full scan (all sectors)"
+    )
+    discover_parser.add_argument(
+        "--sector", "-s", choices=list(SECTORS.keys()), help="Specific sector"
+    )
+    discover_parser.add_argument(
+        "--top", "-t", type=int, default=20, help="Show top N results"
+    )
+    discover_parser.add_argument(
+        "--days", "-d", type=int, default=60, help="Days of history (default: 60)"
+    )
+    discover_parser.add_argument(
+        "--save", action="store_true", help="Save to watchlist"
+    )
+    discover_parser.add_argument(
+        "--quick",
+        "-q",
+        action="store_true",
+        help="Quick mode (volatility-based, faster but less accurate)",
+    )
 
     # Params subcommand
-    params_parser = subparsers.add_parser('params', help='View/edit symbol parameters')
-    params_parser.add_argument('symbol', help='Symbol to view/edit')
-    params_parser.add_argument('--set', nargs='+', metavar='KEY=VALUE',
-                               help='Set parameters (e.g., stop_loss_pct=2.0)')
+    params_parser = subparsers.add_parser("params", help="View/edit symbol parameters")
+    params_parser.add_argument("symbol", help="Symbol to view/edit")
+    params_parser.add_argument(
+        "--set",
+        nargs="+",
+        metavar="KEY=VALUE",
+        help="Set parameters (e.g., stop_loss_pct=2.0)",
+    )
 
     # List subcommand
-    list_parser = subparsers.add_parser('list', help='List symbols and watchlists')
-    list_parser.add_argument('--validated', '-v', action='store_true',
-                             help='Show validated symbols')
-    list_parser.add_argument('--watchlist', '-w', action='store_true',
-                             help='Show current watchlist')
+    list_parser = subparsers.add_parser("list", help="List symbols and watchlists")
+    list_parser.add_argument(
+        "--validated", "-v", action="store_true", help="Show validated symbols"
+    )
+    list_parser.add_argument(
+        "--watchlist", "-w", action="store_true", help="Show current watchlist"
+    )
 
     args = parser.parse_args()
 
-    if args.command == 'discover':
+    if args.command == "discover":
         cmd_discover(args)
-    elif args.command == 'params':
+    elif args.command == "params":
         cmd_params(args)
-    elif args.command == 'list':
+    elif args.command == "list":
         cmd_list(args)
     else:
         parser.print_help()

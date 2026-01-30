@@ -17,26 +17,26 @@ Usage:
 import argparse
 import json
 import os
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 # Load config for thresholds
 try:
     from src.config import get_config
+
     _cfg = get_config()
     # Position limits
-    MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert to percentage (20%)
+    MAX_POSITION_PCT = (
+        _cfg.positions.max_position_pct * 100
+    )  # Convert to percentage (20%)
     # Risk settings - use 2% as default risk per trade (standard for swing trading)
     RISK_PCT = 2.0  # Not directly in config, standard default
     # Win rate threshold for alerts
     MIN_WIN_RATE = 40  # Standard threshold, not configurable
     MIN_TRADES_FOR_ALERT = 10  # Need enough trades for statistical significance
     # L11-L15 FIX: Load argparse defaults from config
-    DEFAULT_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000)
+    DEFAULT_CAPITAL = _cfg._raw.get("defaults", {}).get("initial_capital", 10000)
 except ImportError:
     # Fallback defaults if config unavailable
     MAX_POSITION_PCT = 20.0
@@ -45,18 +45,18 @@ except ImportError:
     MIN_TRADES_FOR_ALERT = 10
     DEFAULT_CAPITAL = 10000
 
-
 # =============================================================================
 # SHARED UTILITIES
 # =============================================================================
 
-SNAPSHOT_DIR = Path('data/snapshots')
+SNAPSHOT_DIR = Path("data/snapshots")
 
 
 def get_portfolio():
     """Get paper trading portfolio."""
     try:
         from src.paper_trading.portfolio import PaperPortfolio
+
         return PaperPortfolio()
     except Exception:
         return None
@@ -66,31 +66,38 @@ def get_portfolio_status() -> Dict[str, Any]:
     """Get current portfolio status."""
     portfolio = get_portfolio()
     if not portfolio:
-        return {'error': 'Portfolio not available'}
+        return {"error": "Portfolio not available"}
 
     try:
         positions = portfolio.get_open_positions()
         stats = portfolio.get_stats()
 
         return {
-            'equity': portfolio.get_equity(),
-            'cash': portfolio.get_cash(),
-            'initial_capital': portfolio.initial_capital,
-            'positions': len(positions),
-            'position_list': positions,
-            'pnl': portfolio.get_equity() - portfolio.initial_capital,
-            'pnl_pct': (portfolio.get_equity() - portfolio.initial_capital) / portfolio.initial_capital * 100,
-            'win_rate': stats.win_rate if hasattr(stats, 'win_rate') else getattr(stats, 'get', lambda x: 0)('win_rate'),
-            'total_trades': stats.total_trades if hasattr(stats, 'total_trades') else getattr(stats, 'get', lambda x: 0)('total_trades'),
-            'stats': stats
+            "equity": portfolio.get_equity(),
+            "cash": portfolio.get_cash(),
+            "initial_capital": portfolio.initial_capital,
+            "positions": len(positions),
+            "position_list": positions,
+            "pnl": portfolio.get_equity() - portfolio.initial_capital,
+            "pnl_pct": (portfolio.get_equity() - portfolio.initial_capital)
+            / portfolio.initial_capital
+            * 100,
+            "win_rate": stats.win_rate
+            if hasattr(stats, "win_rate")
+            else getattr(stats, "get", lambda x: 0)("win_rate"),
+            "total_trades": stats.total_trades
+            if hasattr(stats, "total_trades")
+            else getattr(stats, "get", lambda x: 0)("total_trades"),
+            "stats": stats,
         }
     except Exception as e:
-        return {'error': str(e)}
+        return {"error": str(e)}
 
 
 # =============================================================================
 # STATUS MODE (default)
 # =============================================================================
+
 
 def show_status(as_json: bool = False) -> Dict:
     """Show portfolio status."""
@@ -100,7 +107,7 @@ def show_status(as_json: bool = False) -> Dict:
         print(json.dumps(status, indent=2, default=str))
         return status
 
-    if 'error' in status:
+    if "error" in status:
         print(f"Error: {status['error']}")
         return status
 
@@ -117,14 +124,16 @@ def show_status(as_json: bool = False) -> Dict:
     print("=" * 50)
 
     # Show positions
-    positions = status.get('position_list', [])
+    positions = status.get("position_list", [])
     if positions:
         print("\nOPEN POSITIONS:")
         for p in positions:
-            sym = p.symbol if hasattr(p, 'symbol') else p.get('symbol', '?')
-            dir_ = p.direction if hasattr(p, 'direction') else p.get('direction', '?')
-            shares = p.shares if hasattr(p, 'shares') else p.get('shares', 0)
-            entry = p.entry_price if hasattr(p, 'entry_price') else p.get('entry_price', 0)
+            sym = p.symbol if hasattr(p, "symbol") else p.get("symbol", "?")
+            dir_ = p.direction if hasattr(p, "direction") else p.get("direction", "?")
+            shares = p.shares if hasattr(p, "shares") else p.get("shares", 0)
+            entry = (
+                p.entry_price if hasattr(p, "entry_price") else p.get("entry_price", 0)
+            )
             print(f"  {sym}: {shares:.2f} {dir_} @ ${entry:.2f}")
 
     return status
@@ -134,46 +143,55 @@ def show_status(as_json: bool = False) -> Dict:
 # ALERTS MODE
 # =============================================================================
 
+
 def check_alerts(threshold: float = 5.0, as_json: bool = False) -> List[Dict]:
     """Check for portfolio alerts."""
     alerts = []
     status = get_portfolio_status()
 
-    if 'error' in status:
-        return [{'level': 'ERROR', 'message': status['error']}]
+    if "error" in status:
+        return [{"level": "ERROR", "message": status["error"]}]
 
     # Drawdown alert
-    pnl_pct = status['pnl_pct']
+    pnl_pct = status["pnl_pct"]
     if pnl_pct <= -threshold:
-        alerts.append({
-            'level': 'CRITICAL',
-            'title': 'Drawdown Alert',
-            'message': f"Portfolio down {abs(pnl_pct):.1f}% - exceeds {threshold}% threshold"
-        })
+        alerts.append(
+            {
+                "level": "CRITICAL",
+                "title": "Drawdown Alert",
+                "message": f"Portfolio down {abs(pnl_pct):.1f}% - exceeds {threshold}% threshold",
+            }
+        )
     elif pnl_pct <= -threshold * 0.7:
-        alerts.append({
-            'level': 'WARNING',
-            'title': 'Drawdown Warning',
-            'message': f"Portfolio down {abs(pnl_pct):.1f}% - approaching {threshold}% threshold"
-        })
+        alerts.append(
+            {
+                "level": "WARNING",
+                "title": "Drawdown Warning",
+                "message": f"Portfolio down {abs(pnl_pct):.1f}% - approaching {threshold}% threshold",
+            }
+        )
 
     # Win rate alert (using config-based thresholds)
-    win_rate = status['win_rate']
-    total_trades = status['total_trades']
+    win_rate = status["win_rate"]
+    total_trades = status["total_trades"]
     if total_trades >= MIN_TRADES_FOR_ALERT and win_rate < MIN_WIN_RATE:
-        alerts.append({
-            'level': 'WARNING',
-            'title': 'Win Rate Low',
-            'message': f"Win rate at {win_rate:.1f}% after {total_trades} trades"
-        })
+        alerts.append(
+            {
+                "level": "WARNING",
+                "title": "Win Rate Low",
+                "message": f"Win rate at {win_rate:.1f}% after {total_trades} trades",
+            }
+        )
 
     # Equity high
     if pnl_pct >= 5:
-        alerts.append({
-            'level': 'INFO',
-            'title': 'Equity High',
-            'message': f"Portfolio up {pnl_pct:.1f}%!"
-        })
+        alerts.append(
+            {
+                "level": "INFO",
+                "title": "Equity High",
+                "message": f"Portfolio up {pnl_pct:.1f}%!",
+            }
+        )
 
     if as_json:
         print(json.dumps(alerts, indent=2))
@@ -187,8 +205,8 @@ def check_alerts(threshold: float = 5.0, as_json: bool = False) -> List[Dict]:
         print("  No alerts - portfolio is healthy")
     else:
         for alert in alerts:
-            level = alert['level']
-            icon = {'CRITICAL': '!', 'WARNING': '-', 'INFO': '*'}.get(level, ' ')
+            level = alert["level"]
+            icon = {"CRITICAL": "!", "WARNING": "-", "INFO": "*"}.get(level, " ")
             print(f"  [{icon}] {alert['title']}: {alert['message']}")
 
     print("=" * 50)
@@ -205,19 +223,22 @@ def run_alert_monitor(threshold: float = 5.0, interval: int = 60):
     try:
         while True:
             alerts = check_alerts(threshold)
-            critical = [a for a in alerts if a.get('level') == 'CRITICAL']
+            critical = [a for a in alerts if a.get("level") == "CRITICAL"]
 
             if critical:
                 # Try to send Telegram
                 try:
                     import requests
-                    token = os.environ.get('TELEGRAM_BOT_TOKEN')
-                    chat_id = os.environ.get('TELEGRAM_CHAT_ID')
+
+                    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+                    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
                     if token and chat_id:
-                        msg = '\n'.join([f"{a['title']}: {a['message']}" for a in critical])
+                        msg = "\n".join(
+                            [f"{a['title']}: {a['message']}" for a in critical]
+                        )
                         requests.post(
                             f"https://api.telegram.org/bot{token}/sendMessage",
-                            data={'chat_id': chat_id, 'text': f"ALERT\n{msg}"}
+                            data={"chat_id": chat_id, "text": f"ALERT\n{msg}"},
                         )
                 except Exception:
                     pass
@@ -231,17 +252,20 @@ def run_alert_monitor(threshold: float = 5.0, interval: int = 60):
 # SNAPSHOT MODE
 # =============================================================================
 
+
 def take_snapshot(save: bool = False, as_json: bool = False) -> Dict:
     """Take portfolio snapshot."""
     status = get_portfolio_status()
-    status['timestamp'] = datetime.now().isoformat()
+    status["timestamp"] = datetime.now().isoformat()
 
     if save:
         SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-        filename = SNAPSHOT_DIR / f"snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        with open(filename, 'w') as f:
+        filename = (
+            SNAPSHOT_DIR / f"snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        )
+        with open(filename, "w") as f:
             json.dump(status, f, indent=2, default=str)
-        status['saved_to'] = str(filename)
+        status["saved_to"] = str(filename)
 
     if as_json:
         print(json.dumps(status, indent=2, default=str))
@@ -251,7 +275,7 @@ def take_snapshot(save: bool = False, as_json: bool = False) -> Dict:
     print(f"PORTFOLIO SNAPSHOT - {status['timestamp'][:19]}")
     print("=" * 50)
 
-    if 'error' not in status:
+    if "error" not in status:
         print(f"  Equity: ${status['equity']:,.2f}")
         print(f"  Cash: ${status['cash']:,.2f}")
         print(f"  Positions: {status['positions']}")
@@ -270,16 +294,18 @@ def list_snapshots(as_json: bool = False) -> List[Dict]:
         return []
 
     snapshots = []
-    for f in sorted(SNAPSHOT_DIR.glob('snapshot_*.json'), reverse=True)[:10]:
+    for f in sorted(SNAPSHOT_DIR.glob("snapshot_*.json"), reverse=True)[:10]:
         try:
             with open(f) as file:
                 data = json.load(file)
-                snapshots.append({
-                    'file': f.name,
-                    'timestamp': data.get('timestamp', ''),
-                    'equity': data.get('equity', 0),
-                    'pnl_pct': data.get('pnl_pct', 0)
-                })
+                snapshots.append(
+                    {
+                        "file": f.name,
+                        "timestamp": data.get("timestamp", ""),
+                        "equity": data.get("equity", 0),
+                        "pnl_pct": data.get("pnl_pct", 0),
+                    }
+                )
         except Exception:
             pass
 
@@ -302,9 +328,16 @@ def list_snapshots(as_json: bool = False) -> List[Dict]:
 # SIZE MODE - Position sizing
 # =============================================================================
 
-def calculate_size(entry: float, stop: float, target: float = 0,
-                   portfolio: float = 10000, risk_pct: float = RISK_PCT,
-                   max_position: float = MAX_POSITION_PCT, as_json: bool = False) -> Dict:
+
+def calculate_size(
+    entry: float,
+    stop: float,
+    target: float = 0,
+    portfolio: float = 10000,
+    risk_pct: float = RISK_PCT,
+    max_position: float = MAX_POSITION_PCT,
+    as_json: bool = False,
+) -> Dict:
     """Calculate position size."""
 
     # Default target if not provided
@@ -318,7 +351,7 @@ def calculate_size(entry: float, stop: float, target: float = 0,
     reward_per_share = abs(target - entry)
 
     if risk_per_share <= 0:
-        return {'error': 'Invalid stop loss'}
+        return {"error": "Invalid stop loss"}
 
     # R:R ratio
     rr = reward_per_share / risk_per_share
@@ -331,20 +364,20 @@ def calculate_size(entry: float, stop: float, target: float = 0,
     max_shares = int(max_value / entry)
 
     shares = min(risk_shares, max_shares)
-    limited_by = 'risk' if shares == risk_shares else 'position_size'
+    limited_by = "risk" if shares == risk_shares else "position_size"
 
     result = {
-        'entry': entry,
-        'stop': stop,
-        'target': target,
-        'risk_reward': rr,
-        'shares': shares,
-        'position_value': shares * entry,
-        'position_pct': (shares * entry / portfolio) * 100,
-        'risk_amount': shares * risk_per_share,
-        'risk_pct_actual': (shares * risk_per_share / portfolio) * 100,
-        'potential_profit': shares * reward_per_share,
-        'limited_by': limited_by
+        "entry": entry,
+        "stop": stop,
+        "target": target,
+        "risk_reward": rr,
+        "shares": shares,
+        "position_value": shares * entry,
+        "position_pct": (shares * entry / portfolio) * 100,
+        "risk_amount": shares * risk_per_share,
+        "risk_pct_actual": (shares * risk_per_share / portfolio) * 100,
+        "potential_profit": shares * reward_per_share,
+        "limited_by": limited_by,
     }
 
     if as_json:
@@ -373,6 +406,7 @@ def calculate_size(entry: float, stop: float, target: float = 0,
 # MONITOR MODE
 # =============================================================================
 
+
 def monitor_positions(interval: int = 30, as_json: bool = False) -> None:
     """Monitor open positions."""
     import time
@@ -389,12 +423,18 @@ def monitor_positions(interval: int = 30, as_json: bool = False) -> None:
             else:
                 print(f"\n[{datetime.now().strftime('%H:%M:%S')}]")
                 print(f"  Equity: ${status.get('equity', 0):,.2f}")
-                print(f"  P&L: ${status.get('pnl', 0):,.2f} ({status.get('pnl_pct', 0):+.2f}%)")
+                print(
+                    f"  P&L: ${status.get('pnl', 0):,.2f} ({status.get('pnl_pct', 0):+.2f}%)"
+                )
 
-                positions = status.get('position_list', [])
+                positions = status.get("position_list", [])
                 for p in positions:
-                    sym = p.symbol if hasattr(p, 'symbol') else p.get('symbol', '?')
-                    dir_ = p.direction if hasattr(p, 'direction') else p.get('direction', '?')
+                    sym = p.symbol if hasattr(p, "symbol") else p.get("symbol", "?")
+                    dir_ = (
+                        p.direction
+                        if hasattr(p, "direction")
+                        else p.get("direction", "?")
+                    )
                     print(f"    {sym} ({dir_})")
 
             time.sleep(interval)
@@ -406,9 +446,10 @@ def monitor_positions(interval: int = 30, as_json: bool = False) -> None:
 # MAIN
 # =============================================================================
 
+
 def main():
     parser = argparse.ArgumentParser(
-        description='Unified portfolio command',
+        description="Unified portfolio command",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Modes:
@@ -427,21 +468,35 @@ Examples:
   python cli/portfolio.py snapshot --list    # History
   python cli/portfolio.py size 150 145 160   # Sizing
   python cli/portfolio.py monitor            # Watch
-        """
+        """,
     )
 
-    parser.add_argument('mode', nargs='?', default='status',
-                        choices=['status', 'alerts', 'snapshot', 'size', 'monitor'],
-                        help='Operation mode')
-    parser.add_argument('args', nargs='*', help='Mode-specific arguments')
-    parser.add_argument('--save', action='store_true', help='Save snapshot')
-    parser.add_argument('--list', action='store_true', help='List snapshots')
-    parser.add_argument('--monitor', '-m', action='store_true', help='Continuous monitoring')
-    parser.add_argument('--threshold', type=float, default=5.0, help='Alert threshold %%')
-    parser.add_argument('--interval', type=int, default=60, help='Monitor interval (sec)')
-    parser.add_argument('--portfolio', '-p', type=float, default=DEFAULT_CAPITAL, help='Portfolio value')
-    parser.add_argument('--risk', '-r', type=float, default=2.0, help='Risk per trade %%')
-    parser.add_argument('--json', '-j', action='store_true', help='JSON output')
+    parser.add_argument(
+        "mode",
+        nargs="?",
+        default="status",
+        choices=["status", "alerts", "snapshot", "size", "monitor"],
+        help="Operation mode",
+    )
+    parser.add_argument("args", nargs="*", help="Mode-specific arguments")
+    parser.add_argument("--save", action="store_true", help="Save snapshot")
+    parser.add_argument("--list", action="store_true", help="List snapshots")
+    parser.add_argument(
+        "--monitor", "-m", action="store_true", help="Continuous monitoring"
+    )
+    parser.add_argument(
+        "--threshold", type=float, default=5.0, help="Alert threshold %%"
+    )
+    parser.add_argument(
+        "--interval", type=int, default=60, help="Monitor interval (sec)"
+    )
+    parser.add_argument(
+        "--portfolio", "-p", type=float, default=DEFAULT_CAPITAL, help="Portfolio value"
+    )
+    parser.add_argument(
+        "--risk", "-r", type=float, default=2.0, help="Risk per trade %%"
+    )
+    parser.add_argument("--json", "-j", action="store_true", help="JSON output")
 
     args = parser.parse_args()
 
@@ -453,28 +508,30 @@ Examples:
         except Exception:
             pass
 
-    if args.mode == 'alerts':
+    if args.mode == "alerts":
         if args.monitor:
             run_alert_monitor(args.threshold, args.interval)
         else:
             check_alerts(args.threshold, args.json)
 
-    elif args.mode == 'snapshot':
+    elif args.mode == "snapshot":
         if args.list:
             list_snapshots(args.json)
         else:
             take_snapshot(args.save, args.json)
 
-    elif args.mode == 'size':
+    elif args.mode == "size":
         if len(args.args) < 2:
             print("Usage: python cli/portfolio.py size ENTRY STOP [TARGET]")
             return
         entry = float(args.args[0])
         stop = float(args.args[1])
         target = float(args.args[2]) if len(args.args) > 2 else 0
-        calculate_size(entry, stop, target, args.portfolio, args.risk, as_json=args.json)
+        calculate_size(
+            entry, stop, target, args.portfolio, args.risk, as_json=args.json
+        )
 
-    elif args.mode == 'monitor':
+    elif args.mode == "monitor":
         monitor_positions(args.interval, args.json)
 
     else:  # status

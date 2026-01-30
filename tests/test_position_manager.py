@@ -5,14 +5,9 @@ Tests for Position Manager
 Comprehensive tests for automated stop-loss and take-profit management.
 """
 
-import sys
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pytest
-
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.position_manager import (
     ExitReason,
@@ -38,7 +33,7 @@ class TestManagedPosition:
             take_profit_price=600.0,  # +25%
             trailing_stop_pct=0.05,
             highest_price=480.0,
-            current_price=480.0
+            current_price=480.0,
         )
 
     @pytest.fixture
@@ -53,7 +48,7 @@ class TestManagedPosition:
             take_profit_price=150.0,  # +25%
             trailing_stop_pct=0.05,
             lowest_price=200.0,
-            current_price=200.0
+            current_price=200.0,
         )
 
     def test_long_unrealized_pnl_profit(self, long_position):
@@ -111,7 +106,7 @@ class TestStopLoss:
             entry_time=datetime.now(),
             stop_loss_price=432.0,  # -10%
             take_profit_price=528.0,  # +10%
-            current_price=480.0
+            current_price=480.0,
         )
 
     def test_long_stop_loss_not_triggered(self, long_position):
@@ -145,7 +140,7 @@ class TestStopLoss:
             entry_time=datetime.now(),
             stop_loss_price=220.0,  # +10% (loss for short)
             take_profit_price=180.0,
-            current_price=225.0  # Above stop loss
+            current_price=225.0,  # Above stop loss
         )
         should_exit, reason = pos.should_exit()
         assert should_exit
@@ -165,7 +160,7 @@ class TestTakeProfit:
             entry_time=datetime.now(),
             stop_loss_price=432.0,
             take_profit_price=528.0,  # +10%
-            current_price=480.0
+            current_price=480.0,
         )
 
     def test_long_take_profit_not_triggered(self, long_position):
@@ -198,7 +193,7 @@ class TestTakeProfit:
             entry_time=datetime.now(),
             stop_loss_price=220.0,
             take_profit_price=180.0,  # -10% (profit for short)
-            current_price=175.0  # Below take profit
+            current_price=175.0,  # Below take profit
         )
         should_exit, reason = pos.should_exit()
         assert should_exit
@@ -220,7 +215,7 @@ class TestTrailingStop:
             take_profit_price=150.0,
             trailing_stop_pct=0.05,  # 5%
             highest_price=100.0,
-            current_price=100.0
+            current_price=100.0,
         )
 
     def test_trailing_stop_activation(self, long_position):
@@ -281,7 +276,7 @@ class TestPriceUpdate:
             stop_loss_price=90.0,
             take_profit_price=120.0,
             highest_price=100.0,
-            current_price=100.0
+            current_price=100.0,
         )
 
         pos.update_price(105.0)
@@ -303,7 +298,7 @@ class TestPriceUpdate:
             stop_loss_price=110.0,
             take_profit_price=80.0,
             lowest_price=100.0,
-            current_price=100.0
+            current_price=100.0,
         )
 
         pos.update_price(95.0)
@@ -322,7 +317,7 @@ class TestPositionManager:
             check_interval_seconds=1,
             default_stop_loss_pct=0.10,
             default_take_profit_pct=0.20,
-            trailing_stop_pct=0.05
+            trailing_stop_pct=0.05,
         )
 
     @pytest.fixture
@@ -332,10 +327,7 @@ class TestPositionManager:
     def test_add_long_position(self, manager):
         """Add long position correctly"""
         pos = manager.add_position(
-            symbol="SPY",
-            side="LONG",
-            quantity=100,
-            entry_price=480.0
+            symbol="SPY", side="LONG", quantity=100, entry_price=480.0
         )
 
         assert pos.symbol == "SPY"
@@ -349,10 +341,7 @@ class TestPositionManager:
     def test_add_short_position(self, manager):
         """Add short position correctly"""
         pos = manager.add_position(
-            symbol="AAPL",
-            side="SHORT",
-            quantity=50,
-            entry_price=200.0
+            symbol="AAPL", side="SHORT", quantity=50, entry_price=200.0
         )
 
         assert pos.side == PositionSide.SHORT
@@ -367,7 +356,7 @@ class TestPositionManager:
             quantity=10,
             entry_price=250.0,
             stop_loss_pct=0.05,  # 5%
-            take_profit_pct=0.15  # 15%
+            take_profit_pct=0.15,  # 15%
         )
 
         assert pos.stop_loss_price == pytest.approx(237.5)  # -5%
@@ -438,7 +427,7 @@ class TestPositionManagerConfig:
         config = PositionManagerConfig(
             check_interval_seconds=10,
             default_stop_loss_pct=0.08,
-            default_take_profit_pct=0.15
+            default_take_profit_pct=0.15,
         )
         assert config.check_interval_seconds == 10
         assert config.default_stop_loss_pct == 0.08
@@ -459,7 +448,7 @@ class TestPositionToDict:
             stop_loss_price=432.0,
             take_profit_price=576.0,
             current_price=490.0,
-            trailing_stop_activated=True
+            trailing_stop_activated=True,
         )
 
         d = pos.to_dict()
@@ -485,7 +474,7 @@ class TestExitReasons:
             entry_time=datetime.now(),
             stop_loss_price=90.0,
             take_profit_price=120.0,
-            current_price=85.0
+            current_price=85.0,
         )
         should_exit, reason = pos.should_exit()
         assert should_exit
@@ -501,7 +490,7 @@ class TestExitReasons:
             entry_time=datetime.now(),
             stop_loss_price=90.0,
             take_profit_price=120.0,
-            current_price=125.0
+            current_price=125.0,
         )
         should_exit, reason = pos.should_exit()
         assert should_exit

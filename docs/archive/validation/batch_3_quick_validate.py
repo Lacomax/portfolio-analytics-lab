@@ -14,11 +14,8 @@ No walk-forward backtest (requires 4+ months data, Yahoo only provides 60 days f
 """
 
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -26,7 +23,9 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 def load_batch_3_symbols():
     """Load batch 3 symbols from text file."""
-    batch_path = Path(__file__).parent.parent / "data" / "ibkr_research" / "batch_3_symbols.txt"
+    batch_path = (
+        Path(__file__).parent.parent / "data" / "ibkr_research" / "batch_3_symbols.txt"
+    )
     symbols = []
 
     with open(batch_path) as f:
@@ -49,7 +48,7 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
         df = fetcher.fetch(symbol, interval="5m", period="60d")
 
         if df is None or df.empty:
-            print(f"[X] No data")
+            print("[X] No data")
             return {
                 "symbol": symbol,
                 "interval": "5m",
@@ -60,7 +59,7 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
                 "confidence": 0,
                 "passed": False,
                 "error": "No data available",
-                "timestamp": datetime.now().isoformat()
+                "timestamp": datetime.now().isoformat(),
             }
 
         # Generate signal
@@ -78,7 +77,7 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
                 "confidence": 0,
                 "passed": True,  # Still passes, just no signal now
                 "error": "No signal generated",
-                "timestamp": datetime.now().isoformat()
+                "timestamp": datetime.now().isoformat(),
             }
 
         # Extract signal details
@@ -97,7 +96,9 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
         else:
             marker = "[   ]"
 
-        print(f"{marker} {score:+6.1f} {quality:10s} {direction:12s} ({len(df):4d} bars)")
+        print(
+            f"{marker} {score:+6.1f} {quality:10s} {direction:12s} ({len(df):4d} bars)"
+        )
 
         return {
             "symbol": symbol,
@@ -108,7 +109,7 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
             "direction": direction,
             "confidence": confidence,
             "passed": True,
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now().isoformat(),
         }
 
     except Exception as e:
@@ -123,14 +124,14 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
             "confidence": 0,
             "passed": False,
             "error": str(e),
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now().isoformat(),
         }
 
 
 def main():
-    print("="*70)
+    print("=" * 70)
     print("BATCH 3 QUICK VALIDATION")
-    print("="*70)
+    print("=" * 70)
     print("\nLoading symbols...")
 
     symbols = load_batch_3_symbols()
@@ -161,9 +162,9 @@ def main():
             failed += 1
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("SUMMARY")
-    print("="*70)
+    print("=" * 70)
     print(f"Total:     {len(symbols)}")
     print(f"Passed:    {passed} ({passed/len(symbols)*100:.1f}%)")
     print(f"Failed:    {failed} ({failed/len(symbols)*100:.1f}%)")
@@ -175,29 +176,48 @@ def main():
         print(f"  {', '.join(good)}")
 
     # Save results
-    output_path = Path(__file__).parent.parent / "data" / "validation_results" / "batch_3_results.json"
-    with open(output_path, 'w') as f:
+    output_path = (
+        Path(__file__).parent.parent
+        / "data"
+        / "validation_results"
+        / "batch_3_results.json"
+    )
+    with open(output_path, "w") as f:
         json.dump(results, f, indent=2)
 
     print(f"\n[OK] Results saved to: {output_path}")
 
     # Generate summary markdown
-    summary_path = Path(__file__).parent.parent / "data" / "validation_results" / "BATCH_3_SUMMARY.md"
-    with open(summary_path, 'w') as f:
+    summary_path = (
+        Path(__file__).parent.parent
+        / "data"
+        / "validation_results"
+        / "BATCH_3_SUMMARY.md"
+    )
+    with open(summary_path, "w") as f:
         f.write("# Batch 3 Quick Validation Summary\n\n")
         f.write(f"**Validation Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
         f.write(f"**Symbols:** {len(symbols)}\n")
-        f.write(f"**Pass Rate:** {passed}/{len(symbols)} ({passed/len(symbols)*100:.1f}%)\n\n")
+        f.write(
+            f"**Pass Rate:** {passed}/{len(symbols)} ({passed/len(symbols)*100:.1f}%)\n\n"
+        )
 
         f.write("## Results by Quality\n\n")
         f.write("| Symbol | Bars | Score | Quality | Direction | Confidence |\n")
         f.write("|--------|------|-------|---------|-----------|------------|\n")
 
         # Sort by quality then score
-        quality_order = {"EXCELLENT": 0, "GOOD": 1, "FAIR": 2, "POOR": 3, "NONE": 4, "ERROR": 5}
+        quality_order = {
+            "EXCELLENT": 0,
+            "GOOD": 1,
+            "FAIR": 2,
+            "POOR": 3,
+            "NONE": 4,
+            "ERROR": 5,
+        }
         sorted_results = sorted(
             results.items(),
-            key=lambda x: (quality_order.get(x[1]["quality"], 99), -abs(x[1]["score"]))
+            key=lambda x: (quality_order.get(x[1]["quality"], 99), -abs(x[1]["score"])),
         )
 
         for symbol, r in sorted_results:
@@ -209,7 +229,9 @@ def main():
             elif r["quality"] == "FAIR":
                 marker = " o "
 
-            f.write(f"| {marker} {symbol} | {r['data_bars']} | {r['score']:+6.1f} | {r['quality']} | {r['direction']} | {r['confidence']:.2f} |\n")
+            f.write(
+                f"| {marker} {symbol} | {r['data_bars']} | {r['score']:+6.1f} | {r['quality']} | {r['direction']} | {r['confidence']:.2f} |\n"
+            )
 
         f.write("\n## Top Opportunities\n\n")
 

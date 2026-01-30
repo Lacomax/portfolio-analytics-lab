@@ -14,14 +14,10 @@ Usage:
 import argparse
 import json
 import statistics
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
@@ -83,20 +79,17 @@ def profile_unified_scorer() -> Dict:
 
     # Create sample data
     np.random.seed(42)
-    dates = pd.date_range(start='2026-01-01', periods=200, freq='4h')
+    dates = pd.date_range(start="2026-01-01", periods=200, freq="4h")
     close = 100 + np.cumsum(np.random.randn(200) * 0.5)
     high = close + np.abs(np.random.randn(200) * 0.3)
     low = close - np.abs(np.random.randn(200) * 0.3)
     open_ = close + np.random.randn(200) * 0.2
     volume = np.random.randint(1000000, 10000000, 200)
 
-    df = pd.DataFrame({
-        'Open': open_,
-        'High': high,
-        'Low': low,
-        'Close': close,
-        'Volume': volume
-    }, index=dates)
+    df = pd.DataFrame(
+        {"Open": open_, "High": high, "Low": low, "Close": close, "Volume": volume},
+        index=dates,
+    )
 
     scorer = UnifiedSignalScorer()
     results = {}
@@ -119,8 +112,12 @@ def profile_unified_scorer() -> Dict:
             def gen_signal_sized():
                 return scorer.generate_signal(test_df.copy())
 
-            results["by_data_size"][f"{size}_bars"] = timeit(gen_signal_sized, iterations=10)
-            print(f"    {size} bars: {results['by_data_size'][f'{size}_bars']['mean_ms']:.2f}ms")
+            results["by_data_size"][f"{size}_bars"] = timeit(
+                gen_signal_sized, iterations=10
+            )
+            print(
+                f"    {size} bars: {results['by_data_size'][f'{size}_bars']['mean_ms']:.2f}ms"
+            )
 
     return results
 
@@ -140,14 +137,14 @@ def profile_hybrid_fetcher() -> Dict:
     results = {}
 
     # Test symbol fetch (Yahoo only, for consistency)
-    symbols = ['BTC-USD', 'ETH-USD', 'AAPL']
+    symbols = ["BTC-USD", "ETH-USD", "AAPL"]
     results["by_symbol"] = {}
 
     for symbol in symbols:
         print(f"  Testing {symbol}...")
 
         def fetch_data():
-            return fetcher.fetch_historical(symbol, period='5d', interval='1h')
+            return fetcher.fetch_historical(symbol, period="5d", interval="1h")
 
         result = timeit(fetch_data, iterations=3, warmup=1)
         results["by_symbol"][symbol] = result
@@ -170,9 +167,9 @@ def profile_file_io() -> Dict:
 
     # Test JSON read
     test_files = [
-        base_path / 'data' / 'paper_trading_v3.json',
-        base_path / 'data' / 'v3_signals.json',
-        base_path / 'config.yaml',
+        base_path / "data" / "paper_trading_v3.json",
+        base_path / "data" / "v3_signals.json",
+        base_path / "config.yaml",
     ]
 
     results["json_read"] = {}
@@ -183,7 +180,7 @@ def profile_file_io() -> Dict:
 
             def read_file():
                 with open(file_path) as f:
-                    if file_path.suffix == '.json':
+                    if file_path.suffix == ".json":
                         return json.load(f)
                     else:
                         return f.read()
@@ -197,16 +194,16 @@ def profile_file_io() -> Dict:
     test_data = {
         "portfolios": [{"name": "TEST", "cash": 10000, "positions": []}],
         "timestamp": datetime.now().isoformat(),
-        "data": list(range(1000))
+        "data": list(range(1000)),
     }
 
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
         temp_path = f.name
 
     print("  Testing write: temp file...")
 
     def write_json():
-        with open(temp_path, 'w') as f:
+        with open(temp_path, "w") as f:
             json.dump(test_data, f)
 
     results["json_write"] = timeit(write_json, iterations=50)
@@ -229,7 +226,7 @@ def profile_correlation_calculation() -> Dict:
     # Generate sample price data for multiple symbols
     np.random.seed(42)
     n_bars = 200
-    symbols = ['SYM1', 'SYM2', 'SYM3', 'SYM4', 'SYM5']
+    symbols = ["SYM1", "SYM2", "SYM3", "SYM4", "SYM5"]
     prices = {}
 
     for i, sym in enumerate(symbols):
@@ -263,7 +260,7 @@ def profile_correlation_calculation() -> Dict:
 
 def save_results(results: Dict, output_path: Path) -> None:
     """Save profiling results to markdown file."""
-    with open(output_path, 'w') as f:
+    with open(output_path, "w") as f:
         f.write("# Performance Profiling Results\n\n")
         f.write(f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         f.write("---\n\n")
@@ -289,7 +286,9 @@ def save_results(results: Dict, output_path: Path) -> None:
                         if isinstance(subdata, dict) and "mean_ms" in subdata:
                             f.write(f"- Mean: **{subdata['mean_ms']:.2f}ms**\n")
                             f.write(f"- Median: {subdata['median_ms']:.2f}ms\n")
-                            f.write(f"- Range: {subdata['min_ms']:.2f}ms - {subdata['max_ms']:.2f}ms\n\n")
+                            f.write(
+                                f"- Range: {subdata['min_ms']:.2f}ms - {subdata['max_ms']:.2f}ms\n\n"
+                            )
                         elif isinstance(subdata, dict):
                             f.write(f"```\n{json.dumps(subdata, indent=2)}\n```\n\n")
             f.write("\n")
@@ -300,23 +299,40 @@ def save_results(results: Dict, output_path: Path) -> None:
         f.write("| Component | Avg Time | Notes |\n")
         f.write("|-----------|----------|-------|\n")
 
-        if "unified_scorer" in results and "signal_generation" in results["unified_scorer"]:
+        if (
+            "unified_scorer" in results
+            and "signal_generation" in results["unified_scorer"]
+        ):
             sg = results["unified_scorer"]["signal_generation"]
             if "mean_ms" in sg:
-                f.write(f"| UnifiedScorer | {sg['mean_ms']:.2f}ms | Signal generation |\n")
+                f.write(
+                    f"| UnifiedScorer | {sg['mean_ms']:.2f}ms | Signal generation |\n"
+                )
 
         if "hybrid_fetcher" in results and "by_symbol" in results["hybrid_fetcher"]:
             for sym, data in results["hybrid_fetcher"]["by_symbol"].items():
                 if "mean_ms" in data:
-                    f.write(f"| HybridFetcher ({sym}) | {data['mean_ms']:.2f}ms | Data fetch |\n")
+                    f.write(
+                        f"| HybridFetcher ({sym}) | {data['mean_ms']:.2f}ms | Data fetch |\n"
+                    )
 
         if "file_io" in results:
-            if "json_write" in results["file_io"] and "mean_ms" in results["file_io"]["json_write"]:
-                f.write(f"| File I/O (write) | {results['file_io']['json_write']['mean_ms']:.3f}ms | JSON write |\n")
+            if (
+                "json_write" in results["file_io"]
+                and "mean_ms" in results["file_io"]["json_write"]
+            ):
+                f.write(
+                    f"| File I/O (write) | {results['file_io']['json_write']['mean_ms']:.3f}ms | JSON write |\n"
+                )
 
         if "correlation" in results:
-            if "numpy_corr" in results["correlation"] and "mean_ms" in results["correlation"]["numpy_corr"]:
-                f.write(f"| Correlation (numpy) | {results['correlation']['numpy_corr']['mean_ms']:.3f}ms | 5x5 matrix |\n")
+            if (
+                "numpy_corr" in results["correlation"]
+                and "mean_ms" in results["correlation"]["numpy_corr"]
+            ):
+                f.write(
+                    f"| Correlation (numpy) | {results['correlation']['numpy_corr']['mean_ms']:.3f}ms | 5x5 matrix |\n"
+                )
 
         f.write("\n")
 
@@ -324,11 +340,17 @@ def save_results(results: Dict, output_path: Path) -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Performance Profiling Script')
-    parser.add_argument('--scorer', action='store_true', help='Profile UnifiedScorer only')
-    parser.add_argument('--fetcher', action='store_true', help='Profile HybridFetcher only')
-    parser.add_argument('--io', action='store_true', help='Profile File I/O only')
-    parser.add_argument('--correlation', action='store_true', help='Profile correlation only')
+    parser = argparse.ArgumentParser(description="Performance Profiling Script")
+    parser.add_argument(
+        "--scorer", action="store_true", help="Profile UnifiedScorer only"
+    )
+    parser.add_argument(
+        "--fetcher", action="store_true", help="Profile HybridFetcher only"
+    )
+    parser.add_argument("--io", action="store_true", help="Profile File I/O only")
+    parser.add_argument(
+        "--correlation", action="store_true", help="Profile correlation only"
+    )
     args = parser.parse_args()
 
     print("=" * 60)
@@ -354,7 +376,9 @@ def main():
         results["correlation"] = profile_correlation_calculation()
 
     # Save results
-    output_path = Path(__file__).resolve().parent.parent / 'findings' / 'PERFORMANCE_PROFILE.md'
+    output_path = (
+        Path(__file__).resolve().parent.parent / "findings" / "PERFORMANCE_PROFILE.md"
+    )
     save_results(results, output_path)
 
     print("\n" + "=" * 60)
@@ -362,5 +386,5 @@ def main():
     print("=" * 60)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

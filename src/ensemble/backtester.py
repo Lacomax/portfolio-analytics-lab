@@ -18,16 +18,12 @@ The goal is to validate that the ensemble approach actually
 improves trading performance compared to individual strategies.
 """
 
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.ensemble.strategy_ensemble import StrategyEnsemble
 
@@ -35,6 +31,7 @@ from src.ensemble.strategy_ensemble import StrategyEnsemble
 @dataclass
 class Trade:
     """Represents a single trade"""
+
     entry_time: datetime
     exit_time: Optional[datetime]
     direction: str  # LONG or SHORT
@@ -50,6 +47,7 @@ class Trade:
 @dataclass
 class BacktestResult:
     """Results from a backtest run"""
+
     source: str  # Strategy name or "ensemble"
     total_trades: int
     winning_trades: int
@@ -77,7 +75,7 @@ class EnsembleBacktester:
         position_size_pct: float = 0.10,
         stop_loss_pct: float = 0.02,
         take_profit_pct: float = 0.03,
-        commission_pct: float = 0.001
+        commission_pct: float = 0.001,
     ):
         """
         Initialize the backtester.
@@ -98,14 +96,14 @@ class EnsembleBacktester:
         self.ensemble = StrategyEnsemble(
             voting_mode="weighted",
             min_confidence_threshold=0.2,  # Lower threshold to include more signals
-            min_consensus_for_signal=0.15  # At least 1-2 strategies must agree
+            min_consensus_for_signal=0.15,  # At least 1-2 strategies must agree
         )
 
     def generate_market_data(
         self,
         market_type: str = "trending_up",
         bars: int = 1000,
-        base_price: float = 100.0
+        base_price: float = 100.0,
     ) -> pd.DataFrame:
         """
         Generate synthetic market data for backtesting.
@@ -168,30 +166,27 @@ class EnsembleBacktester:
         prices = np.array(prices)
 
         # Generate OHLCV
-        df = pd.DataFrame({
-            'time': pd.date_range(
-                start='2024-01-01 09:30',
-                periods=bars,
-                freq='5min'
-            ),
-            'open': prices - np.abs(np.random.normal(0, 0.002, bars) * prices),
-            'high': prices + np.abs(np.random.normal(0.003, 0.002, bars) * prices),
-            'low': prices - np.abs(np.random.normal(0.003, 0.002, bars) * prices),
-            'close': prices,
-            'volume': np.random.randint(10000, 100000, bars)
-        })
+        df = pd.DataFrame(
+            {
+                "time": pd.date_range(
+                    start="2024-01-01 09:30", periods=bars, freq="5min"
+                ),
+                "open": prices - np.abs(np.random.normal(0, 0.002, bars) * prices),
+                "high": prices + np.abs(np.random.normal(0.003, 0.002, bars) * prices),
+                "low": prices - np.abs(np.random.normal(0.003, 0.002, bars) * prices),
+                "close": prices,
+                "volume": np.random.randint(10000, 100000, bars),
+            }
+        )
 
         # Ensure high > close > low
-        df['high'] = df[['high', 'close', 'open']].max(axis=1)
-        df['low'] = df[['low', 'close', 'open']].min(axis=1)
+        df["high"] = df[["high", "close", "open"]].max(axis=1)
+        df["low"] = df[["low", "close", "open"]].min(axis=1)
 
         return df
 
     def run_backtest(
-        self,
-        df: pd.DataFrame,
-        source: str = "ensemble",
-        lookback: int = 100
+        self, df: pd.DataFrame, source: str = "ensemble", lookback: int = 100
     ) -> BacktestResult:
         """
         Run backtest on the given data.
@@ -211,58 +206,78 @@ class EnsembleBacktester:
 
         for i in range(lookback, len(df) - 1):
             # Get historical window
-            window = df.iloc[i - lookback:i + 1].reset_index(drop=True)
-            current_price = df.iloc[i]['close']
-            next_price = df.iloc[i + 1]['close']
-            current_time = df.iloc[i]['time']
+            window = df.iloc[i - lookback : i + 1].reset_index(drop=True)
+            current_price = df.iloc[i]["close"]
+            next_price = df.iloc[i + 1]["close"]
+            current_time = df.iloc[i]["time"]
 
             # Check if we need to exit current position
             if current_position:
                 # Check stop loss / take profit
-                if current_position['direction'] == 'LONG':
-                    pnl_pct = (current_price - current_position['entry_price']) / current_position['entry_price']
+                if current_position["direction"] == "LONG":
+                    pnl_pct = (
+                        current_price - current_position["entry_price"]
+                    ) / current_position["entry_price"]
 
-                    if pnl_pct <= -self.stop_loss_pct or pnl_pct >= self.take_profit_pct:
+                    if (
+                        pnl_pct <= -self.stop_loss_pct
+                        or pnl_pct >= self.take_profit_pct
+                    ):
                         # Exit trade
-                        exit_value = current_position['quantity'] * current_price * (1 - self.commission_pct)
-                        pnl = exit_value - current_position['entry_value']
+                        exit_value = (
+                            current_position["quantity"]
+                            * current_price
+                            * (1 - self.commission_pct)
+                        )
+                        pnl = exit_value - current_position["entry_value"]
                         capital += exit_value
 
                         trade = Trade(
-                            entry_time=current_position['entry_time'],
+                            entry_time=current_position["entry_time"],
                             exit_time=current_time,
-                            direction='LONG',
-                            entry_price=current_position['entry_price'],
+                            direction="LONG",
+                            entry_price=current_position["entry_price"],
                             exit_price=current_price,
-                            quantity=current_position['quantity'],
+                            quantity=current_position["quantity"],
                             pnl=pnl,
                             pnl_pct=pnl_pct * 100,
                             source=source,
-                            confidence=current_position['confidence']
+                            confidence=current_position["confidence"],
                         )
                         trades.append(trade)
                         current_position = None
 
-                elif current_position['direction'] == 'SHORT':
-                    pnl_pct = (current_position['entry_price'] - current_price) / current_position['entry_price']
+                elif current_position["direction"] == "SHORT":
+                    pnl_pct = (
+                        current_position["entry_price"] - current_price
+                    ) / current_position["entry_price"]
 
-                    if pnl_pct <= -self.stop_loss_pct or pnl_pct >= self.take_profit_pct:
+                    if (
+                        pnl_pct <= -self.stop_loss_pct
+                        or pnl_pct >= self.take_profit_pct
+                    ):
                         # Exit short
-                        pnl = current_position['quantity'] * (current_position['entry_price'] - current_price)
-                        pnl -= current_position['quantity'] * current_price * self.commission_pct
-                        capital += current_position['entry_value'] + pnl
+                        pnl = current_position["quantity"] * (
+                            current_position["entry_price"] - current_price
+                        )
+                        pnl -= (
+                            current_position["quantity"]
+                            * current_price
+                            * self.commission_pct
+                        )
+                        capital += current_position["entry_value"] + pnl
 
                         trade = Trade(
-                            entry_time=current_position['entry_time'],
+                            entry_time=current_position["entry_time"],
                             exit_time=current_time,
-                            direction='SHORT',
-                            entry_price=current_position['entry_price'],
+                            direction="SHORT",
+                            entry_price=current_position["entry_price"],
                             exit_price=current_price,
-                            quantity=current_position['quantity'],
+                            quantity=current_position["quantity"],
                             pnl=pnl,
                             pnl_pct=pnl_pct * 100,
                             source=source,
-                            confidence=current_position['confidence']
+                            confidence=current_position["confidence"],
                         )
                         trades.append(trade)
                         current_position = None
@@ -272,8 +287,8 @@ class EnsembleBacktester:
                 if source == "ensemble":
                     # Detect current regime from price data
                     # Use longer-term trend (entire window) for better detection
-                    first_price = window['close'].iloc[0]
-                    last_price = window['close'].iloc[-1]
+                    first_price = window["close"].iloc[0]
+                    last_price = window["close"].iloc[-1]
                     total_return = (last_price - first_price) / first_price
 
                     # More sensitive thresholds for regime detection
@@ -307,13 +322,13 @@ class EnsembleBacktester:
                     strategy = self.ensemble.strategies.get(source)
                     if strategy:
                         result = strategy.get_current_signal(window)
-                        if result['signal'] == 1:
+                        if result["signal"] == 1:
                             signal_direction = "LONG"
-                        elif result['signal'] == -1:
+                        elif result["signal"] == -1:
                             signal_direction = "SHORT"
                         else:
                             signal_direction = "NEUTRAL"
-                        confidence = result.get('confidence', 0.5)
+                        confidence = result.get("confidence", 0.5)
                     else:
                         signal_direction = "NEUTRAL"
                         confidence = 0
@@ -322,11 +337,13 @@ class EnsembleBacktester:
                 min_confidence = 0.15  # Lower for individual strategies
                 if source == "ensemble":
                     # For ensemble, use position_multiplier to scale
-                    min_confidence = 0.1  # Lower threshold, let position_mult control size
+                    min_confidence = (
+                        0.1  # Lower threshold, let position_mult control size
+                    )
 
                     # CRITICAL: Detect RANGING pattern using volatility vs trend
                     # Ranging markets oscillate - high volatility but low net direction
-                    window_returns = window['close'].pct_change().dropna()
+                    window_returns = window["close"].pct_change().dropna()
                     volatility = window_returns.std() * 100  # Convert to percent
                     abs_net_move = abs(total_return * 100)  # Net move in percent
 
@@ -336,58 +353,81 @@ class EnsembleBacktester:
 
                     # BLOCK ALL trades in ranging/sideways markets
                     # Ranging markets cause massive losses due to whipsaws
-                    if is_ranging or trend_regime == "sideways" or trend_regime == "bearish" and signal_direction == "LONG":
+                    if (
+                        is_ranging
+                        or trend_regime == "sideways"
+                        or trend_regime == "bearish"
+                        and signal_direction == "LONG"
+                    ):
                         signal_direction = "NEUTRAL"
                         confidence = 0
 
-                if signal_direction in ["LONG", "SHORT"] and confidence >= min_confidence:
+                if (
+                    signal_direction in ["LONG", "SHORT"]
+                    and confidence >= min_confidence
+                ):
                     position_value = capital * self.position_size_pct
                     quantity = position_value / current_price
                     entry_value = quantity * current_price * (1 + self.commission_pct)
                     capital -= entry_value
 
                     current_position = {
-                        'direction': signal_direction,
-                        'entry_price': current_price,
-                        'entry_time': current_time,
-                        'quantity': quantity,
-                        'entry_value': entry_value,
-                        'confidence': confidence
+                        "direction": signal_direction,
+                        "entry_price": current_price,
+                        "entry_time": current_time,
+                        "quantity": quantity,
+                        "entry_value": entry_value,
+                        "confidence": confidence,
                     }
 
             # Update equity curve
             if current_position:
-                if current_position['direction'] == 'LONG':
-                    position_value = current_position['quantity'] * current_price
+                if current_position["direction"] == "LONG":
+                    position_value = current_position["quantity"] * current_price
                 else:
-                    position_value = current_position['entry_value'] + \
-                        current_position['quantity'] * (current_position['entry_price'] - current_price)
+                    position_value = current_position["entry_value"] + current_position[
+                        "quantity"
+                    ] * (current_position["entry_price"] - current_price)
                 equity_curve.append(capital + position_value)
             else:
                 equity_curve.append(capital)
 
         # Close any remaining position
         if current_position:
-            final_price = df.iloc[-1]['close']
-            if current_position['direction'] == 'LONG':
-                exit_value = current_position['quantity'] * final_price * (1 - self.commission_pct)
-                pnl = exit_value - current_position['entry_value']
-                pnl_pct = (final_price - current_position['entry_price']) / current_position['entry_price'] * 100
+            final_price = df.iloc[-1]["close"]
+            if current_position["direction"] == "LONG":
+                exit_value = (
+                    current_position["quantity"]
+                    * final_price
+                    * (1 - self.commission_pct)
+                )
+                pnl = exit_value - current_position["entry_value"]
+                pnl_pct = (
+                    (final_price - current_position["entry_price"])
+                    / current_position["entry_price"]
+                    * 100
+                )
             else:
-                pnl = current_position['quantity'] * (current_position['entry_price'] - final_price)
-                pnl_pct = (current_position['entry_price'] - final_price) / current_position['entry_price'] * 100
+                pnl = current_position["quantity"] * (
+                    current_position["entry_price"] - final_price
+                )
+                pnl_pct = (
+                    (current_position["entry_price"] - final_price)
+                    / current_position["entry_price"]
+                    * 100
+                )
 
             trade = Trade(
-                entry_time=current_position['entry_time'],
-                exit_time=df.iloc[-1]['time'],
-                direction=current_position['direction'],
-                entry_price=current_position['entry_price'],
+                entry_time=current_position["entry_time"],
+                exit_time=df.iloc[-1]["time"],
+                direction=current_position["direction"],
+                entry_price=current_position["entry_price"],
                 exit_price=final_price,
-                quantity=current_position['quantity'],
+                quantity=current_position["quantity"],
                 pnl=pnl,
                 pnl_pct=pnl_pct,
                 source=source,
-                confidence=current_position['confidence']
+                confidence=current_position["confidence"],
             )
             trades.append(trade)
 
@@ -395,10 +435,7 @@ class EnsembleBacktester:
         return self._calculate_metrics(source, trades, equity_curve)
 
     def _calculate_metrics(
-        self,
-        source: str,
-        trades: List[Trade],
-        equity_curve: List[float]
+        self, source: str, trades: List[Trade], equity_curve: List[float]
     ) -> BacktestResult:
         """Calculate performance metrics from trades"""
         if not trades:
@@ -416,7 +453,7 @@ class EnsembleBacktester:
                 max_drawdown=0.0,
                 sharpe_ratio=0.0,
                 trades=trades,
-                equity_curve=equity_curve
+                equity_curve=equity_curve,
             )
 
         winning_trades = [t for t in trades if t.pnl > 0]
@@ -427,12 +464,20 @@ class EnsembleBacktester:
 
         win_rate = len(winning_trades) / len(trades) if trades else 0
 
-        avg_win = sum(t.pnl for t in winning_trades) / len(winning_trades) if winning_trades else 0
-        avg_loss = sum(t.pnl for t in losing_trades) / len(losing_trades) if losing_trades else 0
+        avg_win = (
+            sum(t.pnl for t in winning_trades) / len(winning_trades)
+            if winning_trades
+            else 0
+        )
+        avg_loss = (
+            sum(t.pnl for t in losing_trades) / len(losing_trades)
+            if losing_trades
+            else 0
+        )
 
         gross_profit = sum(t.pnl for t in winning_trades)
         gross_loss = abs(sum(t.pnl for t in losing_trades))
-        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
         # Max drawdown
         peak = equity_curve[0]
@@ -447,7 +492,9 @@ class EnsembleBacktester:
         # Sharpe ratio (simplified)
         returns = pd.Series(equity_curve).pct_change().dropna()
         if len(returns) > 0 and returns.std() > 0:
-            sharpe = (returns.mean() / returns.std()) * np.sqrt(252 * 78)  # Annualized for 5min bars
+            sharpe = (returns.mean() / returns.std()) * np.sqrt(
+                252 * 78
+            )  # Annualized for 5min bars
         else:
             sharpe = 0
 
@@ -465,13 +512,11 @@ class EnsembleBacktester:
             max_drawdown=max_dd * 100,
             sharpe_ratio=sharpe,
             trades=trades,
-            equity_curve=equity_curve
+            equity_curve=equity_curve,
         )
 
     def run_comparison_backtest(
-        self,
-        market_type: str = "mixed",
-        bars: int = 1000
+        self, market_type: str = "mixed", bars: int = 1000
     ) -> Dict[str, BacktestResult]:
         """
         Run backtest comparing ensemble vs individual strategies.
@@ -504,14 +549,14 @@ class EnsembleBacktester:
 
         # Sort by total P&L
         sorted_results = sorted(
-            results.items(),
-            key=lambda x: x[1].total_pnl,
-            reverse=True
+            results.items(), key=lambda x: x[1].total_pnl, reverse=True
         )
 
         lines.append("\nPerformance Summary (Sorted by Total P&L):")
         lines.append("-" * 80)
-        lines.append(f"{'Strategy':<25} {'Trades':<8} {'Win%':<8} {'P&L':<12} {'Sharpe':<8} {'MaxDD':<8}")
+        lines.append(
+            f"{'Strategy':<25} {'Trades':<8} {'Win%':<8} {'P&L':<12} {'Sharpe':<8} {'MaxDD':<8}"
+        )
         lines.append("-" * 80)
 
         for name, result in sorted_results:
@@ -532,23 +577,47 @@ class EnsembleBacktester:
             lines.append("\nEnsemble vs Individual Strategies:")
             lines.append("-" * 40)
 
-            individual_pnls = [r.total_pnl for name, r in results.items() if name != "Ensemble"]
-            avg_individual = sum(individual_pnls) / len(individual_pnls) if individual_pnls else 0
+            individual_pnls = [
+                r.total_pnl for name, r in results.items() if name != "Ensemble"
+            ]
+            avg_individual = (
+                sum(individual_pnls) / len(individual_pnls) if individual_pnls else 0
+            )
             best_individual = max(individual_pnls) if individual_pnls else 0
             worst_individual = min(individual_pnls) if individual_pnls else 0
 
-            lines.append(f"Ensemble P&L:           ${ensemble_result.total_pnl:>+10,.0f}")
+            lines.append(
+                f"Ensemble P&L:           ${ensemble_result.total_pnl:>+10,.0f}"
+            )
             lines.append(f"Avg Individual P&L:     ${avg_individual:>+10,.0f}")
             lines.append(f"Best Individual P&L:    ${best_individual:>+10,.0f}")
             lines.append(f"Worst Individual P&L:   ${worst_individual:>+10,.0f}")
             lines.append("")
 
             if ensemble_result.total_pnl > avg_individual:
-                improvement = ((ensemble_result.total_pnl - avg_individual) / abs(avg_individual) * 100) if avg_individual != 0 else 0
+                improvement = (
+                    (
+                        (ensemble_result.total_pnl - avg_individual)
+                        / abs(avg_individual)
+                        * 100
+                    )
+                    if avg_individual != 0
+                    else 0
+                )
                 lines.append(f"Ensemble OUTPERFORMS average by {improvement:+.1f}%")
             else:
-                underperformance = ((avg_individual - ensemble_result.total_pnl) / abs(avg_individual) * 100) if avg_individual != 0 else 0
-                lines.append(f"Ensemble UNDERPERFORMS average by {underperformance:.1f}%")
+                underperformance = (
+                    (
+                        (avg_individual - ensemble_result.total_pnl)
+                        / abs(avg_individual)
+                        * 100
+                    )
+                    if avg_individual != 0
+                    else 0
+                )
+                lines.append(
+                    f"Ensemble UNDERPERFORMS average by {underperformance:.1f}%"
+                )
 
         lines.append("\n" + "=" * 80)
 
@@ -565,7 +634,7 @@ def run_full_backtest():
         initial_capital=100000.0,
         position_size_pct=0.10,
         stop_loss_pct=0.02,
-        take_profit_pct=0.03
+        take_profit_pct=0.03,
     )
 
     market_types = ["trending_up", "trending_down", "ranging", "volatile", "mixed"]
@@ -577,10 +646,7 @@ def run_full_backtest():
         print(f"Market Type: {market_type.upper()}")
         print("=" * 60)
 
-        results = backtester.run_comparison_backtest(
-            market_type=market_type,
-            bars=1000
-        )
+        results = backtester.run_comparison_backtest(market_type=market_type, bars=1000)
 
         all_results[market_type] = results
 
@@ -605,12 +671,16 @@ def run_full_backtest():
                 individual_totals[name] += results[name].total_pnl
 
     print(f"\nEnsemble Total P&L:     ${ensemble_total:>+12,.0f}")
-    print(f"Avg Strategy Total:     ${sum(individual_totals.values())/len(individual_totals):>+12,.0f}")
+    print(
+        f"Avg Strategy Total:     ${sum(individual_totals.values())/len(individual_totals):>+12,.0f}"
+    )
     print("\nPer-Strategy Totals:")
-    for name, pnl in sorted(individual_totals.items(), key=lambda x: x[1], reverse=True):
+    for name, pnl in sorted(
+        individual_totals.items(), key=lambda x: x[1], reverse=True
+    ):
         print(f"  {name:<25} ${pnl:>+10,.0f}")
 
-    if ensemble_total > sum(individual_totals.values())/len(individual_totals):
+    if ensemble_total > sum(individual_totals.values()) / len(individual_totals):
         print("\n*** ENSEMBLE APPROACH VALIDATED ***")
         print("The ensemble outperforms average individual strategy performance.")
     else:

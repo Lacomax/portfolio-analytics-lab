@@ -24,41 +24,37 @@ Created: 2026-01-29
 import argparse
 import json
 import logging
-import sys
 import time
+import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import warnings
-warnings.filterwarnings('ignore')
+warnings.filterwarnings("ignore")
 
 # Setup path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from src.core.commission import CommissionSchedule, calculate_commission
+from src.core.trading_config import TradingConfig
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.core.trading_config import TradingConfig
-from src.core.commission import calculate_commission, CommissionSchedule
-from src.core.symbol_classifier import is_crypto, is_leveraged_etf
 
 # =============================================================================
 # LOGGING
 # =============================================================================
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    datefmt='%H:%M:%S'
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
 )
-log = logging.getLogger('cpcv_compare')
-logging.getLogger('yfinance').setLevel(logging.CRITICAL)
-logging.getLogger('peewee').setLevel(logging.CRITICAL)
+log = logging.getLogger("cpcv_compare")
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+logging.getLogger("peewee").setLevel(logging.CRITICAL)
 
 # =============================================================================
 # CONSTANTS
@@ -84,38 +80,57 @@ VIX_PANIC = 35.0
 
 # Symbols (same as CPCV optimizer)
 CRYPTO_SYMBOLS = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD',
-    'LINK-USD', 'ATOM-USD', 'ADA-USD', 'NEAR-USD',
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "ADA-USD",
+    "NEAR-USD",
 ]
 
 STOCK_SYMBOLS = [
-    'NVDA', 'AAPL', 'MRNA', 'UPST', 'QBTS', 'GE',
-    'BA.L', 'TEF.MC', 'RIO.L', 'RR.L', 'HSBA.L', 'SAN.MC', 'AZN.L', 'INGA.AS',
+    "NVDA",
+    "AAPL",
+    "MRNA",
+    "UPST",
+    "QBTS",
+    "GE",
+    "BA.L",
+    "TEF.MC",
+    "RIO.L",
+    "RR.L",
+    "HSBA.L",
+    "SAN.MC",
+    "AZN.L",
+    "INGA.AS",
 ]
 
 # Quick mode uses fewer symbols
-QUICK_CRYPTO = ['BTC-USD', 'ETH-USD', 'SOL-USD']
-QUICK_STOCKS = ['NVDA', 'AAPL', 'BA.L', 'TEF.MC']
+QUICK_CRYPTO = ["BTC-USD", "ETH-USD", "SOL-USD"]
+QUICK_STOCKS = ["NVDA", "AAPL", "BA.L", "TEF.MC"]
 
-CRYPTO_INTERVAL = '4h'
-STOCK_INTERVAL = '1h'
+CRYPTO_INTERVAL = "4h"
+STOCK_INTERVAL = "1h"
 DATA_MONTHS = 12
-
 
 # =============================================================================
 # PORTFOLIO PARAMETER SETS
 # =============================================================================
 
+
 @dataclass
 class PortfolioParams:
     """Parameters for a portfolio strategy."""
+
     name: str
     min_score: int
     min_score_stock: int  # Stock-specific score (some portfolios have higher)
-    rr_ratio: float       # Target ATR / Stop ATR
+    rr_ratio: float  # Target ATR / Stop ATR
     rr_ratio_crypto: float  # Crypto-specific R:R
-    trail_stock: float    # Trailing stop ATR mult for stocks
-    trail_crypto: float   # Trailing stop ATR mult for crypto
+    trail_stock: float  # Trailing stop ATR mult for stocks
+    trail_crypto: float  # Trailing stop ATR mult for crypto
     breakeven_pct: float  # Move stop to BE at this profit %
     partial_exit_pct: float  # Take partial at this profit %
     tiered_t1_pct: float  # Tier 1 trailing tightening threshold %
@@ -132,47 +147,62 @@ class PortfolioParams:
 def get_portfolio_configs() -> Dict[str, PortfolioParams]:
     """Define parameters for each portfolio based on config.yaml."""
     return {
-        'CONSERVATIVE': PortfolioParams(
-            name='CONSERVATIVE',
-            min_score=45, min_score_stock=45,
-            rr_ratio=1.5, rr_ratio_crypto=1.5,
-            trail_stock=2.0, trail_crypto=1.5,
+        "CONSERVATIVE": PortfolioParams(
+            name="CONSERVATIVE",
+            min_score=45,
+            min_score_stock=45,
+            rr_ratio=1.5,
+            rr_ratio_crypto=1.5,
+            trail_stock=2.0,
+            trail_crypto=1.5,
             breakeven_pct=0.75,
             partial_exit_pct=2.5,
             tiered_t1_pct=1.5,
         ),
-        'HYBRID': PortfolioParams(
-            name='HYBRID',
-            min_score=40, min_score_stock=40,
-            rr_ratio=1.5, rr_ratio_crypto=1.5,
-            trail_stock=2.0, trail_crypto=1.5,
+        "HYBRID": PortfolioParams(
+            name="HYBRID",
+            min_score=40,
+            min_score_stock=40,
+            rr_ratio=1.5,
+            rr_ratio_crypto=1.5,
+            trail_stock=2.0,
+            trail_crypto=1.5,
             breakeven_pct=0.75,
             partial_exit_pct=2.5,
             tiered_t1_pct=1.5,
         ),
-        'SMART': PortfolioParams(
-            name='SMART',
-            min_score=45, min_score_stock=45,
-            rr_ratio=1.5, rr_ratio_crypto=1.5,
-            trail_stock=2.0, trail_crypto=1.5,
+        "SMART": PortfolioParams(
+            name="SMART",
+            min_score=45,
+            min_score_stock=45,
+            rr_ratio=1.5,
+            rr_ratio_crypto=1.5,
+            trail_stock=2.0,
+            trail_crypto=1.5,
             breakeven_pct=0.75,
             partial_exit_pct=2.5,  # A1: 50% at +2.5%
             tiered_t1_pct=1.5,
         ),
-        'CARVER': PortfolioParams(
-            name='CARVER',
-            min_score=45, min_score_stock=45,
-            rr_ratio=1.5, rr_ratio_crypto=1.5,
-            trail_stock=2.0, trail_crypto=1.5,
+        "CARVER": PortfolioParams(
+            name="CARVER",
+            min_score=45,
+            min_score_stock=45,
+            rr_ratio=1.5,
+            rr_ratio_crypto=1.5,
+            trail_stock=2.0,
+            trail_crypto=1.5,
             breakeven_pct=0.75,
             partial_exit_pct=2.5,
             tiered_t1_pct=1.5,
         ),
-        'MAX': PortfolioParams(
-            name='MAX',
-            min_score=45, min_score_stock=50,  # Higher for stocks
-            rr_ratio=2.0, rr_ratio_crypto=3.0,  # Differentiated R:R
-            trail_stock=2.5, trail_crypto=1.5,  # Wider for stocks
+        "MAX": PortfolioParams(
+            name="MAX",
+            min_score=45,
+            min_score_stock=50,  # Higher for stocks
+            rr_ratio=2.0,
+            rr_ratio_crypto=3.0,  # Differentiated R:R
+            trail_stock=2.5,
+            trail_crypto=1.5,  # Wider for stocks
             breakeven_pct=1.25,  # Higher breakeven
             partial_exit_pct=1.5,  # Stock: 1.5%, crypto handled separately
             tiered_t1_pct=1.5,  # Stock tier1, crypto uses 2.0
@@ -184,9 +214,11 @@ def get_portfolio_configs() -> Dict[str, PortfolioParams]:
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class Trade:
     """A completed trade."""
+
     entry_price: float
     exit_price: float
     direction: str
@@ -200,6 +232,7 @@ class Trade:
 @dataclass
 class FoldResult:
     """Result from a single CPCV fold."""
+
     fold_id: int
     sharpe: float = 0.0
     profit_factor: float = 0.0
@@ -212,6 +245,7 @@ class FoldResult:
 @dataclass
 class PortfolioResult:
     """Aggregated CPCV result for a portfolio."""
+
     name: str
     oos_sharpe: float = 0.0
     oos_sharpe_std: float = 0.0
@@ -234,6 +268,7 @@ class PortfolioResult:
 # CPCV ENGINE
 # =============================================================================
 
+
 class PortfolioComparator:
     """CPCV-based portfolio comparison using real signals."""
 
@@ -245,7 +280,9 @@ class PortfolioComparator:
     def _calc_commission(self, shares: float, price: float, symbol: str) -> float:
         """Calculate commission using src/core."""
         return calculate_commission(
-            shares=shares, price=price, symbol=symbol,
+            shares=shares,
+            price=price,
+            symbol=symbol,
             schedule=_COMMISSION_SCHEDULE,
             leveraged_set=_CONFIG.leveraged_etfs,
         )
@@ -269,9 +306,13 @@ class PortfolioComparator:
         return paths
 
     def apply_purge_embargo(
-        self, df: pd.DataFrame, fold_indices: List[Tuple[int, int]],
-        train_folds: List[int], test_fold: int,
-        purge_bars: int, embargo_bars: int,
+        self,
+        df: pd.DataFrame,
+        fold_indices: List[Tuple[int, int]],
+        train_folds: List[int],
+        test_fold: int,
+        purge_bars: int,
+        embargo_bars: int,
     ) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Apply purging and embargo for clean train/test splits."""
         test_start, test_end = fold_indices[test_fold]
@@ -293,8 +334,11 @@ class PortfolioComparator:
         return train_df, test_df
 
     def simulate_portfolio(
-        self, df: pd.DataFrame, symbol: str,
-        params: PortfolioParams, is_crypto_sym: bool,
+        self,
+        df: pd.DataFrame,
+        symbol: str,
+        params: PortfolioParams,
+        is_crypto_sym: bool,
         regime_map: Optional[Dict[str, str]] = None,
     ) -> List[Trade]:
         """Simulate trades for a portfolio on given data."""
@@ -302,14 +346,16 @@ class PortfolioComparator:
             return []
 
         trades = []
-        closes = df['Close'].values
-        highs = df['High'].values
-        lows = df['Low'].values
+        closes = df["Close"].values
+        highs = df["High"].values
+        lows = df["Low"].values
         atr_values = calculate_atr(highs, lows, closes, period=14)
 
         # Get dates for regime lookup
-        bar_dates = [idx.strftime('%Y-%m-%d') if hasattr(idx, 'strftime') else str(idx)[:10]
-                     for idx in df.index]
+        bar_dates = [
+            idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+            for idx in df.index
+        ]
 
         # Select parameters based on asset class
         min_score = params.min_score if is_crypto_sym else params.min_score_stock
@@ -318,7 +364,7 @@ class PortfolioComparator:
         target_mult = rr_ratio * STOP_ATR_MULT
 
         # For MAX, use differentiated partial exit
-        if params.name == 'MAX':
+        if params.name == "MAX":
             partial_pct = 2.0 if is_crypto_sym else 1.5
         else:
             partial_pct = params.partial_exit_pct
@@ -326,7 +372,7 @@ class PortfolioComparator:
         # Tiered thresholds
         tiered_t1 = params.tiered_t1_pct
         tiered_t2 = 3.0  # Fixed tier 2
-        if params.name == 'MAX':
+        if params.name == "MAX":
             if is_crypto_sym:
                 tiered_t1 = 2.0
                 tiered_t2 = 4.0
@@ -339,13 +385,13 @@ class PortfolioComparator:
 
             # Check regime
             if regime_map and i < len(bar_dates):
-                regime = regime_map.get(bar_dates[i], 'NEUTRAL')
-                if regime == 'EXTREME_BEAR':
+                regime = regime_map.get(bar_dates[i], "NEUTRAL")
+                if regime == "EXTREME_BEAR":
                     i += SIGNAL_EVERY_N
                     continue
 
             # Generate signal
-            signal_df = df.iloc[:i + 1]
+            signal_df = df.iloc[: i + 1]
             try:
                 signal = self.scorer.generate_signal(signal_df, symbol)
             except Exception:
@@ -357,7 +403,7 @@ class PortfolioComparator:
                 continue
 
             # Quality filter
-            if signal.entry_quality not in ('EXCELLENT', 'GOOD'):
+            if signal.entry_quality not in ("EXCELLENT", "GOOD"):
                 i += SIGNAL_EVERY_N
                 continue
 
@@ -366,10 +412,10 @@ class PortfolioComparator:
                 i += SIGNAL_EVERY_N
                 continue
 
-            direction = 'long' if signal.score > 0 else 'short'
+            direction = "long" if signal.score > 0 else "short"
 
             # Stocks are LONG-only (matches production)
-            if not is_crypto_sym and direction == 'short':
+            if not is_crypto_sym and direction == "short":
                 i += SIGNAL_EVERY_N
                 continue
 
@@ -378,7 +424,11 @@ class PortfolioComparator:
                 i += SIGNAL_EVERY_N
                 continue
 
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else None
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else None
+            )
             if atr_val is None or atr_val <= 0:
                 i += SIGNAL_EVERY_N
                 continue
@@ -388,7 +438,7 @@ class PortfolioComparator:
             shares = position_value / entry_price
 
             # Stops and targets
-            if direction == 'long':
+            if direction == "long":
                 stop_loss = entry_price - STOP_ATR_MULT * atr_val
                 target = entry_price + target_mult * atr_val
             else:
@@ -411,9 +461,13 @@ class PortfolioComparator:
                 price = closes[j]
                 bar_high = highs[j]
                 bar_low = lows[j]
-                curr_atr = atr_values[j] if j < len(atr_values) and not np.isnan(atr_values[j]) else atr_val
+                curr_atr = (
+                    atr_values[j]
+                    if j < len(atr_values) and not np.isnan(atr_values[j])
+                    else atr_val
+                )
 
-                if direction == 'long':
+                if direction == "long":
                     high_water = max(high_water, bar_high)
                     pnl_pct = (price - entry_price) / entry_price
                     pnl_pct_100 = pnl_pct * 100
@@ -423,34 +477,41 @@ class PortfolioComparator:
                         partial_done = True
                         half = remaining_shares * 0.5
                         p_pnl = (price - entry_price) * half
-                        p_comm = self._calc_commission(half, price, symbol) + self._calc_commission(half, entry_price, symbol)
-                        trades.append(Trade(
-                            entry_price=entry_price, exit_price=price,
-                            direction=direction, shares=half,
-                            pnl=p_pnl - p_comm,
-                            pnl_pct=(p_pnl - p_comm) / (entry_price * half) * 100,
-                            bars_held=j - i, exit_reason='partial_a1',
-                        ))
+                        p_comm = self._calc_commission(
+                            half, price, symbol
+                        ) + self._calc_commission(half, entry_price, symbol)
+                        trades.append(
+                            Trade(
+                                entry_price=entry_price,
+                                exit_price=price,
+                                direction=direction,
+                                shares=half,
+                                pnl=p_pnl - p_comm,
+                                pnl_pct=(p_pnl - p_comm) / (entry_price * half) * 100,
+                                bars_held=j - i,
+                                exit_reason="partial_a1",
+                            )
+                        )
                         remaining_shares -= half
 
                     # Stop loss
                     if bar_low <= stop_loss:
                         exit_price = stop_loss
-                        exit_reason = 'breakeven_stop' if at_breakeven else 'stop'
+                        exit_reason = "breakeven_stop" if at_breakeven else "stop"
                         exit_bar = j
                         break
 
                     # Trailing stop
                     if trailing_stop > 0 and bar_low <= trailing_stop:
                         exit_price = trailing_stop
-                        exit_reason = 'trailing'
+                        exit_reason = "trailing"
                         exit_bar = j
                         break
 
                     # Target
                     if bar_high >= target:
                         exit_price = target
-                        exit_reason = 'target'
+                        exit_reason = "target"
                         exit_bar = j
                         break
 
@@ -482,34 +543,41 @@ class PortfolioComparator:
                         partial_done = True
                         half = remaining_shares * 0.5
                         p_pnl = (entry_price - price) * half
-                        p_comm = self._calc_commission(half, price, symbol) + self._calc_commission(half, entry_price, symbol)
-                        trades.append(Trade(
-                            entry_price=entry_price, exit_price=price,
-                            direction=direction, shares=half,
-                            pnl=p_pnl - p_comm,
-                            pnl_pct=(p_pnl - p_comm) / (entry_price * half) * 100,
-                            bars_held=j - i, exit_reason='partial_a1',
-                        ))
+                        p_comm = self._calc_commission(
+                            half, price, symbol
+                        ) + self._calc_commission(half, entry_price, symbol)
+                        trades.append(
+                            Trade(
+                                entry_price=entry_price,
+                                exit_price=price,
+                                direction=direction,
+                                shares=half,
+                                pnl=p_pnl - p_comm,
+                                pnl_pct=(p_pnl - p_comm) / (entry_price * half) * 100,
+                                bars_held=j - i,
+                                exit_reason="partial_a1",
+                            )
+                        )
                         remaining_shares -= half
 
                     # Stop loss
                     if bar_high >= stop_loss:
                         exit_price = stop_loss
-                        exit_reason = 'breakeven_stop' if at_breakeven else 'stop'
+                        exit_reason = "breakeven_stop" if at_breakeven else "stop"
                         exit_bar = j
                         break
 
                     # Trailing stop
                     if trailing_stop > 0 and bar_high >= trailing_stop:
                         exit_price = trailing_stop
-                        exit_reason = 'trailing'
+                        exit_reason = "trailing"
                         exit_bar = j
                         break
 
                     # Target
                     if bar_low <= target:
                         exit_price = target
-                        exit_reason = 'target'
+                        exit_reason = "target"
                         exit_bar = j
                         break
 
@@ -537,24 +605,31 @@ class PortfolioComparator:
             # End of data
             if exit_price is None:
                 exit_price = closes[-1]
-                exit_reason = 'end_of_fold'
+                exit_reason = "end_of_fold"
                 exit_bar = len(df) - 1
 
             # Final P&L
             exit_comm = self._calc_commission(remaining_shares, exit_price, symbol)
-            if direction == 'long':
+            if direction == "long":
                 gross = (exit_price - entry_price) * remaining_shares
             else:
                 gross = (entry_price - exit_price) * remaining_shares
 
             net = gross - entry_comm - exit_comm
-            trades.append(Trade(
-                entry_price=entry_price, exit_price=exit_price,
-                direction=direction, shares=remaining_shares,
-                pnl=net,
-                pnl_pct=net / (entry_price * remaining_shares) * 100 if remaining_shares > 0 else 0,
-                bars_held=exit_bar - i, exit_reason=exit_reason,
-            ))
+            trades.append(
+                Trade(
+                    entry_price=entry_price,
+                    exit_price=exit_price,
+                    direction=direction,
+                    shares=remaining_shares,
+                    pnl=net,
+                    pnl_pct=net / (entry_price * remaining_shares) * 100
+                    if remaining_shares > 0
+                    else 0,
+                    bars_held=exit_bar - i,
+                    exit_reason=exit_reason,
+                )
+            )
 
             i = exit_bar + 1
 
@@ -572,7 +647,11 @@ class PortfolioComparator:
 
         gross_profit = sum(t.pnl for t in wins)
         gross_loss = abs(sum(t.pnl for t in losses))
-        pf = gross_profit / gross_loss if gross_loss > 0 else (2.0 if gross_profit > 0 else 0)
+        pf = (
+            gross_profit / gross_loss
+            if gross_loss > 0
+            else (2.0 if gross_profit > 0 else 0)
+        )
 
         net_pnl = sum(t.pnl for t in trades)
 
@@ -603,13 +682,18 @@ class PortfolioComparator:
             max_dd = max(max_dd, dd)
 
         return FoldResult(
-            fold_id=fold_id, sharpe=sharpe, profit_factor=pf,
-            win_rate=win_rate, max_drawdown=max_dd,
-            net_pnl=net_pnl, trade_count=len(trades),
+            fold_id=fold_id,
+            sharpe=sharpe,
+            profit_factor=pf,
+            win_rate=win_rate,
+            max_drawdown=max_dd,
+            net_pnl=net_pnl,
+            trade_count=len(trades),
         )
 
     def evaluate_portfolio(
-        self, params: PortfolioParams,
+        self,
+        params: PortfolioParams,
         data: Dict[str, Tuple[pd.DataFrame, bool]],
         regime_map: Optional[Dict[str, str]] = None,
     ) -> PortfolioResult:
@@ -627,18 +711,21 @@ class PortfolioComparator:
 
             for train_ids, test_id in paths:
                 train_df, test_df = self.apply_purge_embargo(
-                    df, fold_indices, train_ids, test_id, purge, embargo)
+                    df, fold_indices, train_ids, test_id, purge, embargo
+                )
 
                 # OOS
                 if len(test_df) >= MIN_BARS_SIGNAL:
                     oos_trades = self.simulate_portfolio(
-                        test_df, symbol, params, is_crypto_sym, regime_map)
+                        test_df, symbol, params, is_crypto_sym, regime_map
+                    )
                     all_oos.append(self.compute_metrics(oos_trades, test_id))
 
                 # IS
                 if len(train_df) >= MIN_BARS_SIGNAL:
                     is_trades = self.simulate_portfolio(
-                        train_df, symbol, params, is_crypto_sym, regime_map)
+                        train_df, symbol, params, is_crypto_sym, regime_map
+                    )
                     all_is.append(self.compute_metrics(is_trades, test_id))
 
         result = PortfolioResult(name=params.name)
@@ -662,7 +749,7 @@ class PortfolioComparator:
         if result.oos_sharpe > 0 and result.is_sharpe > 0:
             result.overfitting_ratio = result.is_sharpe / result.oos_sharpe
         elif result.is_sharpe > 0 and result.oos_sharpe <= 0:
-            result.overfitting_ratio = float('inf')
+            result.overfitting_ratio = float("inf")
         else:
             result.overfitting_ratio = 1.0
 
@@ -673,7 +760,10 @@ class PortfolioComparator:
 # DATA DOWNLOAD
 # =============================================================================
 
-def download_data(symbols: List[str], interval: str, months: int = DATA_MONTHS) -> Dict[str, pd.DataFrame]:
+
+def download_data(
+    symbols: List[str], interval: str, months: int = DATA_MONTHS
+) -> Dict[str, pd.DataFrame]:
     """Download historical data."""
     data = {}
     end = datetime.now()
@@ -700,7 +790,7 @@ def download_vix(months: int = DATA_MONTHS) -> Optional[pd.DataFrame]:
     try:
         end = datetime.now()
         start = end - timedelta(days=months * 30 + 10)
-        df = yf.Ticker('^VIX').history(start=start, end=end, interval='1d')
+        df = yf.Ticker("^VIX").history(start=start, end=end, interval="1d")
         if df is not None and len(df) > 50:
             log.info(f"  VIX: {len(df)} bars")
             return df
@@ -716,16 +806,18 @@ def calculate_regime_map(vix_df: Optional[pd.DataFrame]) -> Dict[str, str]:
 
     regime_map = {}
     for idx, row in vix_df.iterrows():
-        date_str = idx.strftime('%Y-%m-%d') if hasattr(idx, 'strftime') else str(idx)[:10]
-        vix_val = row['Close']
+        date_str = (
+            idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+        )
+        vix_val = row["Close"]
         if vix_val >= VIX_PANIC:
-            regime_map[date_str] = 'EXTREME_BEAR'
+            regime_map[date_str] = "EXTREME_BEAR"
         elif vix_val >= 25:
-            regime_map[date_str] = 'BEAR'
+            regime_map[date_str] = "BEAR"
         elif vix_val <= 15:
-            regime_map[date_str] = 'BULL'
+            regime_map[date_str] = "BULL"
         else:
-            regime_map[date_str] = 'NEUTRAL'
+            regime_map[date_str] = "NEUTRAL"
 
     return regime_map
 
@@ -733,6 +825,7 @@ def calculate_regime_map(vix_df: Optional[pd.DataFrame]) -> Dict[str, str]:
 # =============================================================================
 # OUTPUT
 # =============================================================================
+
 
 def print_results(results: Dict[str, PortfolioResult]):
     """Print comparison table."""
@@ -742,8 +835,10 @@ def print_results(results: Dict[str, PortfolioResult]):
     print("=" * 120)
 
     # Header
-    print(f"{'Portfolio':<12} | {'OOS Sharpe':>10} | {'OOS PF':>7} | {'OOS WR%':>7} | "
-          f"{'Max DD%':>7} | {'Trades':>6} | {'Net P&L':>10} | {'Consist':>7} | {'IS/OOS':>6}")
+    print(
+        f"{'Portfolio':<12} | {'OOS Sharpe':>10} | {'OOS PF':>7} | {'OOS WR%':>7} | "
+        f"{'Max DD%':>7} | {'Trades':>6} | {'Net P&L':>10} | {'Consist':>7} | {'IS/OOS':>6}"
+    )
     print("-" * 120)
 
     # Sort by OOS Sharpe
@@ -751,9 +846,11 @@ def print_results(results: Dict[str, PortfolioResult]):
 
     for r in sorted_results:
         of_flag = "**" if r.overfitting_ratio > 2.0 else ""
-        print(f"{r.name:<12} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>7.2f} | "
-              f"{r.oos_wr:>6.1f}% | {r.oos_max_dd:>6.1f}% | {r.oos_total_trades:>6} | "
-              f"${r.oos_net_pnl:>9.2f} | {r.consistency:>6.0%} | {r.overfitting_ratio:>5.2f}{of_flag}")
+        print(
+            f"{r.name:<12} | {r.oos_sharpe:>10.3f} | {r.oos_pf:>7.2f} | "
+            f"{r.oos_wr:>6.1f}% | {r.oos_max_dd:>6.1f}% | {r.oos_total_trades:>6} | "
+            f"${r.oos_net_pnl:>9.2f} | {r.consistency:>6.0%} | {r.overfitting_ratio:>5.2f}{of_flag}"
+        )
 
     print("-" * 120)
 
@@ -768,7 +865,9 @@ def print_results(results: Dict[str, PortfolioResult]):
     print(f"    Consistency:    {best.consistency:.0%} folds profitable")
 
     if best.overfitting_ratio > 2.0:
-        print(f"    WARNING: Potential overfitting (IS/OOS = {best.overfitting_ratio:.2f})")
+        print(
+            f"    WARNING: Potential overfitting (IS/OOS = {best.overfitting_ratio:.2f})"
+        )
 
     print()
 
@@ -778,7 +877,7 @@ def save_results(results: Dict[str, PortfolioResult], output_path: Path):
     output = {
         "comparison_date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "method": "CPCV (5-fold, purge/embargo)",
-        "portfolios": {}
+        "portfolios": {},
     }
 
     for name, r in results.items():
@@ -795,7 +894,7 @@ def save_results(results: Dict[str, PortfolioResult], output_path: Path):
             "consistency": round(r.consistency, 2),
         }
 
-    with open(output_path, 'w') as f:
+    with open(output_path, "w") as f:
         json.dump(output, f, indent=2)
 
     log.info(f"Results saved to {output_path}")
@@ -805,9 +904,12 @@ def save_results(results: Dict[str, PortfolioResult], output_path: Path):
 # MAIN
 # =============================================================================
 
+
 def main():
-    parser = argparse.ArgumentParser(description='CPCV Portfolio Comparison')
-    parser.add_argument('--quick', action='store_true', help='Use fewer symbols for faster test')
+    parser = argparse.ArgumentParser(description="CPCV Portfolio Comparison")
+    parser.add_argument(
+        "--quick", action="store_true", help="Use fewer symbols for faster test"
+    )
     args = parser.parse_args()
 
     print()
@@ -853,7 +955,7 @@ def main():
     comparator = PortfolioComparator()
     results = {}
 
-    portfolios = ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER', 'MAX']
+    portfolios = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
 
     for pf_name in portfolios:
         params = comparator.portfolios[pf_name]
@@ -861,20 +963,22 @@ def main():
         start = time.time()
         result = comparator.evaluate_portfolio(params, data, regime_map)
         elapsed = time.time() - start
-        log.info(f"  {pf_name}: {result.oos_total_trades} trades, "
-                 f"Sharpe={result.oos_sharpe:.3f}, PF={result.oos_pf:.2f} ({elapsed:.0f}s)")
+        log.info(
+            f"  {pf_name}: {result.oos_total_trades} trades, "
+            f"Sharpe={result.oos_sharpe:.3f}, PF={result.oos_pf:.2f} ({elapsed:.0f}s)"
+        )
         results[pf_name] = result
 
     # Print results
     print_results(results)
 
     # Save results
-    output_path = ROOT / 'backtests' / 'cpcv_portfolio_comparison_results.json'
+    output_path = ROOT / "backtests" / "cpcv_portfolio_comparison_results.json"
     save_results(results, output_path)
 
     print(f"  Results saved: {output_path}")
     print()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

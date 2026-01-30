@@ -6,11 +6,8 @@ Validates batch 19 symbols with minimal I/O interference.
 """
 
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.market_data.hybrid_fetcher import HybridFetcher
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -18,7 +15,9 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 def load_batch_19_symbols():
     """Load batch 19 symbols from text file."""
-    batch_path = Path(__file__).parent.parent / "data" / "ibkr_research" / "7k_batch_19.txt"
+    batch_path = (
+        Path(__file__).parent.parent / "data" / "ibkr_research" / "7k_batch_19.txt"
+    )
     symbols = []
 
     with open(batch_path) as f:
@@ -109,9 +108,9 @@ def validate_symbol(symbol: str, fetcher: HybridFetcher, scorer: UnifiedSignalSc
 
 
 def main():
-    print("="*70)
+    print("=" * 70)
     print("BATCH 19 QUICK VALIDATION (SIMPLIFIED)")
-    print("="*70)
+    print("=" * 70)
 
     symbols = load_batch_19_symbols()
     print(f"Loading {len(symbols)} symbols...")
@@ -145,9 +144,9 @@ def main():
             print(f"  [{i:3d}/{len(symbols)}] Passed: {passed:3d}, Failed: {failed:3d}")
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("SUMMARY")
-    print("="*70)
+    print("=" * 70)
     print(f"Total:     {len(symbols)}")
     print(f"Passed:    {passed} ({passed/len(symbols)*100:.1f}%)")
     print(f"Failed:    {failed} ({failed/len(symbols)*100:.1f}%)")
@@ -171,13 +170,18 @@ def main():
         "good_count": len(good),
         "excellent_symbols": excellent,
         "good_symbols": good,
-        "results": results
+        "results": results,
     }
 
-    output_path = Path(__file__).parent.parent / "data" / "ibkr_research" / "7k_batch_19_results.json"
+    output_path = (
+        Path(__file__).parent.parent
+        / "data"
+        / "ibkr_research"
+        / "7k_batch_19_results.json"
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, 'w') as f:
+    with open(output_path, "w") as f:
         json.dump(output_data, f, indent=2)
 
     print(f"\nResults saved to: {output_path}")

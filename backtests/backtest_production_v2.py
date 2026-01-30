@@ -10,48 +10,65 @@ This is the correct way to test HYBRID.
 """
 
 import argparse
-import sys
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+warnings.filterwarnings("ignore")
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.indicators.core import atr as calculate_atr
-from src.indicators.core import sma
-from src.signals.unified_scorer import UnifiedSignalScorer
 # NOTE: RedditStrategy removed 2026-01-22 (portfolio eliminated)
-
 # =============================================================================
 # CONSTANTS (loaded from config.yaml via shared_config)
 # =============================================================================
 # FIX (2026-01-23): Load from config.yaml instead of hardcoding
 from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
-    COMMISSION_CRYPTO, COMMISSION_STOCK,
-    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
-    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
-    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
-    CARVER_MAX_POSITION_PCT, CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
-    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
-    QUANTUM_SYMBOLS, EXCLUDED_CRYPTO,
+    ATR_TRAIL_CRYPTO,
+    ATR_TRAIL_STOCK,
+    BREAKEVEN_PCT,
+    CARVER_MAX_POSITION_PCT,
+    COMMISSION_CRYPTO,
+    COMMISSION_STOCK,
+    INITIAL_CAPITAL,
+    MAX_POSITION_PCT,
+    MAX_POSITIONS,
+    QUANTUM_SYMBOLS,
+    SMART_PARTIAL_EXIT_PCT,
+    SMART_SCORE_EXCELLENT,
+    SMART_SCORE_GOOD,
+    SMART_VOLUME_MULTIPLIER,
 )
+from backtests.shared_config import (
+    CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
+)
+from backtests.shared_config import (
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+)
+from src.indicators.core import atr as calculate_atr
+from src.indicators.core import sma
+from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Symbol lists (can still be customized per backtest)
-CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']
-STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'COIN']
+CRYPTO_SYMBOLS = [
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "DOT-USD",
+    "ADA-USD",
+]
+STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "COIN"]
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
+
 
 @dataclass
 class Position:
@@ -72,7 +89,7 @@ class Position:
     last_reset_bar: int = 0
 
     def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == 'long' else -1
+        mult = 1 if self.direction == "long" else -1
         return mult * (price - self.entry_price) / self.entry_price * 100
 
 
@@ -129,7 +146,7 @@ class PortfolioResult:
         t = trades or self.trades
         wins = sum(x.pnl for x in t if x.pnl > 0)
         losses = abs(sum(x.pnl for x in t if x.pnl < 0))
-        return wins / losses if losses > 0 else float('inf')
+        return wins / losses if losses > 0 else float("inf")
 
     def max_drawdown(self, trades: List[Trade] = None) -> float:
         t = trades or self.trades
@@ -149,21 +166,22 @@ class PortfolioResult:
 
 def detect_regime(closes: np.ndarray) -> str:
     if len(closes) < 50:
-        return 'NEUTRAL'
+        return "NEUTRAL"
     sma20 = sma(closes, 20)
     sma50 = sma(closes, 50)
     if np.isnan(sma20[-1]) or np.isnan(sma50[-1]):
-        return 'NEUTRAL'
+        return "NEUTRAL"
     if sma20[-1] > sma50[-1] and closes[-1] > sma20[-1]:
-        return 'BULL'
+        return "BULL"
     elif sma20[-1] < sma50[-1] and closes[-1] < sma20[-1]:
-        return 'BEAR'
-    return 'NEUTRAL'
+        return "BEAR"
+    return "NEUTRAL"
 
 
 # =============================================================================
 # BACKTEST ENGINE
 # =============================================================================
+
 
 class ProductionBacktesterV2:
     def __init__(self, months: int = 3):
@@ -174,7 +192,7 @@ class ProductionBacktesterV2:
 
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+            for name in ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
@@ -204,28 +222,36 @@ class ProductionBacktesterV2:
             return None
 
     def _get_commission(self, symbol: str) -> float:
-        return COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+        return COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
 
     def _get_trail_mult(self, symbol: str) -> float:
-        return ATR_TRAIL_CRYPTO if '-USD' in symbol else ATR_TRAIL_STOCK
+        return ATR_TRAIL_CRYPTO if "-USD" in symbol else ATR_TRAIL_STOCK
 
     # =========================================================================
     # ENTRY CHECKS - Now with proper HYBRID delegation
     # =========================================================================
 
-    def _check_entry(self, pf_name: str, signal, symbol: str,
-                     df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_entry(
+        self,
+        pf_name: str,
+        signal,
+        symbol: str,
+        df: pd.DataFrame,
+        regime: str,
+        atr_val: float,
+        is_crypto: bool,
+    ) -> Tuple[bool, str, float]:
         """
         Unified entry check that properly handles HYBRID delegation.
         4 portfolios only (AGGRESSIVE/REDDIT eliminated 2026-01-22).
         """
-        if pf_name == 'CONSERVATIVE':
+        if pf_name == "CONSERVATIVE":
             return self._conservative_entry(signal, symbol, regime)
-        elif pf_name == 'SMART':
+        elif pf_name == "SMART":
             return self._smart_entry(signal, df, regime)
-        elif pf_name == 'CARVER':
+        elif pf_name == "CARVER":
             return self._carver_entry(signal, regime)
-        elif pf_name == 'HYBRID':
+        elif pf_name == "HYBRID":
             # KEY: HYBRID delegates based on asset type
             if is_crypto:
                 return self._smart_entry(signal, df, regime)  # Use SMART for crypto
@@ -233,37 +259,49 @@ class ProductionBacktesterV2:
                 return self._carver_entry(signal, regime)  # Use CARVER for stocks
         return False, None, 1.0
 
-    def _conservative_entry(self, signal, symbol: str, regime: str) -> Tuple[bool, str, float]:
+    def _conservative_entry(
+        self, signal, symbol: str, regime: str
+    ) -> Tuple[bool, str, float]:
         if not signal or symbol in QUANTUM_SYMBOLS:
             return False, None, 1.0
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"] or abs(signal.score) <= 40:
             return False, None, 1.0
-        direction = 'long' if signal.score > 0 else 'short'
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        direction = "long" if signal.score > 0 else "short"
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
-        return True, direction, 0.7 if regime == 'NEUTRAL' else 1.0
+        return True, direction, 0.7 if regime == "NEUTRAL" else 1.0
 
-    def _smart_entry(self, signal, df: pd.DataFrame, regime: str) -> Tuple[bool, str, float]:
-        if not signal or signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+    def _smart_entry(
+        self, signal, df: pd.DataFrame, regime: str
+    ) -> Tuple[bool, str, float]:
+        if (
+            not signal
+            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
+            or abs(signal.score) <= 40
+        ):
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
         # Regime filter
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
         # A2: Momentum (2 consecutive bars)
         if len(df) >= 3:
-            closes = df['Close'].values
-            if direction == 'long' and not (closes[-1] > closes[-2] > closes[-3]):
+            closes = df["Close"].values
+            if direction == "long" and not (closes[-1] > closes[-2] > closes[-3]):
                 return False, None, 1.0
-            if direction == 'short' and not (closes[-1] < closes[-2] < closes[-3]):
+            if direction == "short" and not (closes[-1] < closes[-2] < closes[-3]):
                 return False, None, 1.0
 
         # A3: Volume filter
-        if 'Volume' in df.columns and len(df) >= 21:
-            vol = df['Volume'].values
+        if "Volume" in df.columns and len(df) >= 21:
+            vol = df["Volume"].values
             if vol[-1] < np.mean(vol[-21:-1]) * SMART_VOLUME_MULTIPLIER:
                 return False, None, 1.0
 
@@ -276,31 +314,41 @@ class ProductionBacktesterV2:
         else:
             size_mult = 0.5
 
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             size_mult *= 0.7
 
         return True, direction, size_mult
 
     def _carver_entry(self, signal, regime: str) -> Tuple[bool, str, float]:
-        if not signal or signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+        if (
+            not signal
+            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
+            or abs(signal.score) <= 40
+        ):
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
         # Half-Kelly sizing
         total = self.carver_wins + self.carver_losses
         if total >= 20 and self.carver_avg_loss != 0:
             wr = self.carver_wins / total
-            wlr = abs(self.carver_avg_win / self.carver_avg_loss) if self.carver_avg_loss != 0 else 1
+            wlr = (
+                abs(self.carver_avg_win / self.carver_avg_loss)
+                if self.carver_avg_loss != 0
+                else 1
+            )
             kelly = max(0, min((wr - (1 - wr) / wlr) * CARVER_KELLY_FRACTION, 0.10))
             size_mult = kelly / MAX_POSITION_PCT
         else:
             size_mult = 0.5
 
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             size_mult *= 0.7
 
         return True, direction, max(0.3, min(size_mult, 1.0))
@@ -312,14 +360,15 @@ class ProductionBacktesterV2:
     def _should_do_partial_exit(self, pos: Position) -> bool:
         """Check if position should do A1 partial exit."""
         # A1 applies to SMART, and to HYBRID when trading crypto
-        if pos.portfolio == 'SMART':
+        if pos.portfolio == "SMART":
             return True
-        if pos.portfolio == 'HYBRID' and pos.is_crypto:
+        if pos.portfolio == "HYBRID" and pos.is_crypto:
             return True
         return False
 
-    def _check_exit(self, pos: Position, price: float, bar: int, atr_val: float,
-                    signal=None) -> Tuple[bool, str, float, float]:
+    def _check_exit(
+        self, pos: Position, price: float, bar: int, atr_val: float, signal=None
+    ) -> Tuple[bool, str, float, float]:
         pnl_pct = pos.unrealized_pct(price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
@@ -333,9 +382,9 @@ class ProductionBacktesterV2:
                 self.results[pos.portfolio].partial_exits += 1
 
         # A4: Time exit (SMART and HYBRID-crypto)
-        if (pos.portfolio == 'SMART' or (pos.portfolio == 'HYBRID' and pos.is_crypto)):
+        if pos.portfolio == "SMART" or (pos.portfolio == "HYBRID" and pos.is_crypto):
             if (bar - pos.entry_bar) >= SMART_MAX_HOLD_BARS:
-                return True, 'time_exit', price, partial_shares
+                return True, "time_exit", price, partial_shares
 
         # Breakeven
         if not pos.at_breakeven and pnl_pct >= BREAKEVEN_PCT * 100:
@@ -352,49 +401,62 @@ class ProductionBacktesterV2:
                 mult = trail_mult
 
             trail_dist = atr_val * mult
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
             else:
                 pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
 
         # Stop checks
-        if pos.direction == 'long':
+        if pos.direction == "long":
             if price <= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss, partial_shares
+                return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware trailing for HYBRID, SMART, CARVER
-                if pos.portfolio in ['HYBRID', 'SMART', 'CARVER'] and pos.trailing_resets < 2:
+                if (
+                    pos.portfolio in ["HYBRID", "SMART", "CARVER"]
+                    and pos.trailing_resets < 2
+                ):
                     if bar - pos.last_reset_bar >= 6 and signal and signal.score >= 20:
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price - (atr_val * trail_mult)
                         self.results[pos.portfolio].trailing_resets += 1
-                        return False, '', 0.0, partial_shares
-                return True, 'trailing', pos.trailing_stop, partial_shares
+                        return False, "", 0.0, partial_shares
+                return True, "trailing", pos.trailing_stop, partial_shares
             if price >= pos.target:
-                return True, 'target', pos.target, partial_shares
+                return True, "target", pos.target, partial_shares
         else:
             if price >= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss, partial_shares
+                return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
-                if pos.portfolio in ['HYBRID', 'SMART', 'CARVER'] and pos.trailing_resets < 2:
+                if (
+                    pos.portfolio in ["HYBRID", "SMART", "CARVER"]
+                    and pos.trailing_resets < 2
+                ):
                     if bar - pos.last_reset_bar >= 6 and signal and signal.score <= -20:
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price + (atr_val * trail_mult)
                         self.results[pos.portfolio].trailing_resets += 1
-                        return False, '', 0.0, partial_shares
-                return True, 'trailing', pos.trailing_stop, partial_shares
+                        return False, "", 0.0, partial_shares
+                return True, "trailing", pos.trailing_stop, partial_shares
             if price <= pos.target:
-                return True, 'target', pos.target, partial_shares
+                return True, "target", pos.target, partial_shares
 
-        return False, '', 0.0, partial_shares
+        return False, "", 0.0, partial_shares
 
-    def _close_position(self, pos: Position, exit_price: float, bar: int, reason: str, partial_shares: float = 0.0):
+    def _close_position(
+        self,
+        pos: Position,
+        exit_price: float,
+        bar: int,
+        reason: str,
+        partial_shares: float = 0.0,
+    ):
         shares = partial_shares if partial_shares > 0 else pos.shares
         commission = self._get_commission(pos.symbol)
 
-        if pos.direction == 'long':
+        if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * shares
         else:
             gross = (pos.entry_price - exit_price) * shares
@@ -413,37 +475,47 @@ class ProductionBacktesterV2:
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
             portfolio=pos.portfolio,
-            is_crypto=pos.is_crypto
+            is_crypto=pos.is_crypto,
         )
 
         self.equity[pos.portfolio] += net_pnl
         self.results[pos.portfolio].trades.append(trade)
 
         # CARVER Kelly update
-        if pos.portfolio == 'CARVER':
+        if pos.portfolio == "CARVER":
             if net_pnl > 0:
                 self.carver_wins += 1
-                self.carver_avg_win = (self.carver_avg_win * (self.carver_wins - 1) + net_pnl) / self.carver_wins
+                self.carver_avg_win = (
+                    self.carver_avg_win * (self.carver_wins - 1) + net_pnl
+                ) / self.carver_wins
             else:
                 self.carver_losses += 1
                 if self.carver_losses > 0:
-                    self.carver_avg_loss = (self.carver_avg_loss * (self.carver_losses - 1) + net_pnl) / self.carver_losses
+                    self.carver_avg_loss = (
+                        self.carver_avg_loss * (self.carver_losses - 1) + net_pnl
+                    ) / self.carver_losses
 
     def _run_symbol(self, symbol: str, interval: str):
         df = self._fetch_data(symbol, interval)
         if df is None:
             return
 
-        is_crypto = '-USD' in symbol
+        is_crypto = "-USD" in symbol
         print(f"  {symbol} ({'CRYPTO' if is_crypto else 'STOCK'}): {len(df)} bars")
 
-        atr_values = calculate_atr(df['High'].values, df['Low'].values, df['Close'].values, 14)
+        atr_values = calculate_atr(
+            df["High"].values, df["Low"].values, df["Close"].values, 14
+        )
 
         for i in range(50, len(df)):
-            price = df['Close'].iloc[i]
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else (df['High'].iloc[i] - df['Low'].iloc[i])
-            df_slice = df.iloc[:i+1].copy()
-            regime = detect_regime(df_slice['Close'].values)
+            price = df["Close"].iloc[i]
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else (df["High"].iloc[i] - df["Low"].iloc[i])
+            )
+            df_slice = df.iloc[: i + 1].copy()
+            regime = detect_regime(df_slice["Close"].values)
 
             # Generate signals
             unified_signal = None
@@ -458,10 +530,12 @@ class ProductionBacktesterV2:
             for pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
-                    should_exit, reason, exit_price, partial = self._check_exit(pos, price, i, atr_val, unified_signal)
+                    should_exit, reason, exit_price, partial = self._check_exit(
+                        pos, price, i, atr_val, unified_signal
+                    )
 
                     if partial > 0:
-                        self._close_position(pos, price, i, 'partial_a1', partial)
+                        self._close_position(pos, price, i, "partial_a1", partial)
 
                     if should_exit:
                         self._close_position(pos, exit_price, i, reason)
@@ -477,16 +551,34 @@ class ProductionBacktesterV2:
                     continue
 
                 can_enter, direction, size_mult = self._check_entry(
-                    pf_name, unified_signal, symbol, df_slice, regime, atr_val, is_crypto
+                    pf_name,
+                    unified_signal,
+                    symbol,
+                    df_slice,
+                    regime,
+                    atr_val,
+                    is_crypto,
                 )
 
                 if can_enter and direction:
-                    base_pct = CARVER_MAX_POSITION_PCT if pf_name == 'CARVER' else MAX_POSITION_PCT
+                    base_pct = (
+                        CARVER_MAX_POSITION_PCT
+                        if pf_name == "CARVER"
+                        else MAX_POSITION_PCT
+                    )
                     shares = (self.equity[pf_name] * base_pct * size_mult) / price
 
                     # ATR-based stop and target for all portfolios
-                    stop = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
-                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    stop = (
+                        price - (2 * atr_val)
+                        if direction == "long"
+                        else price + (2 * atr_val)
+                    )
+                    target = (
+                        price + (3 * atr_val)
+                        if direction == "long"
+                        else price - (3 * atr_val)
+                    )
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,
@@ -499,34 +591,38 @@ class ProductionBacktesterV2:
                         target=target,
                         portfolio=pf_name,
                         is_crypto=is_crypto,
-                        trailing_stop=stop
+                        trailing_stop=stop,
                     )
 
         # Close remaining
-        last_price = df['Close'].iloc[-1]
+        last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
         for pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
-                self._close_position(pf_positions[symbol], last_price, last_bar, 'end')
+                self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]
 
     def run(self):
         print(f"\n{'='*90}")
         print("PRODUCTION BACKTEST V2 - COMBINED CRYPTO + STOCKS")
         print(f"{'='*90}")
-        print(f"Crypto: {len(CRYPTO_SYMBOLS)} symbols (4h) | Stocks: {len(STOCK_SYMBOLS)} symbols (1h)")
-        print(f"Period: {self.months} months | HYBRID properly delegates to SMART/CARVER")
+        print(
+            f"Crypto: {len(CRYPTO_SYMBOLS)} symbols (4h) | Stocks: {len(STOCK_SYMBOLS)} symbols (1h)"
+        )
+        print(
+            f"Period: {self.months} months | HYBRID properly delegates to SMART/CARVER"
+        )
         print(f"{'='*90}\n")
 
         # Run crypto (4h)
         print("CRYPTO (4h interval):")
         for symbol in CRYPTO_SYMBOLS:
-            self._run_symbol(symbol, '4h')
+            self._run_symbol(symbol, "4h")
 
         # Run stocks (1h)
         print("\nSTOCKS (1h interval):")
         for symbol in STOCK_SYMBOLS:
-            self._run_symbol(symbol, '1h')
+            self._run_symbol(symbol, "1h")
 
         for name, result in self.results.items():
             result.equity = self.equity[name]
@@ -538,31 +634,43 @@ class ProductionBacktesterV2:
 
         header = f"{'Portfolio':<12} {'Total':>7} {'Crypto':>7} {'Stock':>6} {'WR%':>7} {'P&L':>10} {'CryptoP&L':>10} {'StockP&L':>10} {'MaxDD':>7}"
         print(header)
-        print('-' * 100)
+        print("-" * 100)
 
-        sorted_results = sorted(self.results.values(), key=lambda x: x.total_pnl, reverse=True)
+        sorted_results = sorted(
+            self.results.values(), key=lambda x: x.total_pnl, reverse=True
+        )
 
         for r in sorted_results:
             ct = len(r.crypto_trades)
             st = len(r.stock_trades)
-            print(f"{r.name:<12} {len(r.trades):>7} {ct:>7} {st:>6} {r.win_rate():>6.1f}% ${r.total_pnl:>9,.0f} ${r.crypto_pnl:>9,.0f} ${r.stock_pnl:>9,.0f} {r.max_drawdown():>6.1f}%")
+            print(
+                f"{r.name:<12} {len(r.trades):>7} {ct:>7} {st:>6} {r.win_rate():>6.1f}% ${r.total_pnl:>9,.0f} ${r.crypto_pnl:>9,.0f} ${r.stock_pnl:>9,.0f} {r.max_drawdown():>6.1f}%"
+            )
 
         # Verification: HYBRID crypto should match SMART crypto
         print(f"\n{'='*100}")
         print("VERIFICATION: HYBRID Delegation")
         print(f"{'='*100}")
 
-        hybrid = self.results['HYBRID']
-        smart = self.results['SMART']
-        carver = self.results['CARVER']
+        hybrid = self.results["HYBRID"]
+        smart = self.results["SMART"]
+        carver = self.results["CARVER"]
 
         print("\nCRYPTO comparison (HYBRID should use SMART logic):")
-        print(f"  HYBRID crypto: {len(hybrid.crypto_trades)} trades, ${hybrid.crypto_pnl:,.0f} P&L")
-        print(f"  SMART crypto:  {len(smart.crypto_trades)} trades, ${smart.crypto_pnl:,.0f} P&L")
+        print(
+            f"  HYBRID crypto: {len(hybrid.crypto_trades)} trades, ${hybrid.crypto_pnl:,.0f} P&L"
+        )
+        print(
+            f"  SMART crypto:  {len(smart.crypto_trades)} trades, ${smart.crypto_pnl:,.0f} P&L"
+        )
 
         print("\nSTOCKS comparison (HYBRID should use CARVER logic):")
-        print(f"  HYBRID stocks: {len(hybrid.stock_trades)} trades, ${hybrid.stock_pnl:,.0f} P&L")
-        print(f"  CARVER stocks: {len(carver.stock_trades)} trades, ${carver.stock_pnl:,.0f} P&L")
+        print(
+            f"  HYBRID stocks: {len(hybrid.stock_trades)} trades, ${hybrid.stock_pnl:,.0f} P&L"
+        )
+        print(
+            f"  CARVER stocks: {len(carver.stock_trades)} trades, ${carver.stock_pnl:,.0f} P&L"
+        )
 
         print(f"\n{'='*100}")
         winner = sorted_results[0]
@@ -572,8 +680,8 @@ class ProductionBacktesterV2:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--months', type=int, default=3)
-    parser.add_argument('--quick', action='store_true')
+    parser.add_argument("--months", type=int, default=3)
+    parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
@@ -583,5 +691,5 @@ def main():
     bt.print_results()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

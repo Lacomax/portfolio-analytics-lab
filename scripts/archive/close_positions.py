@@ -7,15 +7,13 @@ Usage: python scripts/close_positions.py AAPL MSFT GOOGL
 import logging
 import sys
 import time
-from pathlib import Path
-
-# Add parent to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from ibkr.connector import IBKRConnector
 from ibkr.orders import OrderManager, OrderRequest, OrderType
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)s | %(message)s')
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +31,7 @@ def close_positions(symbols: list):
 
     # Get account ID from connection
     accounts = connector.ib.managedAccounts()
-    account_id = accounts[0] if accounts else 'DUO318336'
+    account_id = accounts[0] if accounts else "DUO318336"
     logger.info(f"Using account: {account_id}")
 
     order_manager = OrderManager(connector.ib, account_id)
@@ -51,20 +49,20 @@ def close_positions(symbols: list):
                 continue
 
             # Determine action
-            action = 'SELL' if position_size > 0 else 'BUY'
+            action = "SELL" if position_size > 0 else "BUY"
             quantity = abs(int(position_size))
 
             logger.info(f"Closing {symbol}: {action} {quantity} shares")
 
             # Create contract
-            contract = connector.create_contract(symbol, 'STK', 'SMART', 'USD')
+            contract = connector.create_contract(symbol, "STK", "SMART", "USD")
 
             # Create market order
             order_request = OrderRequest(
                 contract=contract,
                 action=action,
                 quantity=quantity,
-                order_type=OrderType.MARKET
+                order_type=OrderType.MARKET,
             )
 
             # Execute
@@ -76,8 +74,16 @@ def close_positions(symbols: list):
                 # Check active orders to see status
                 if order_id in order_manager.active_orders:
                     trade = order_manager.active_orders[order_id]
-                    status = trade.orderStatus.status if hasattr(trade, 'orderStatus') else 'Unknown'
-                    fill_price = trade.orderStatus.avgFillPrice if hasattr(trade, 'orderStatus') else 0
+                    status = (
+                        trade.orderStatus.status
+                        if hasattr(trade, "orderStatus")
+                        else "Unknown"
+                    )
+                    fill_price = (
+                        trade.orderStatus.avgFillPrice
+                        if hasattr(trade, "orderStatus")
+                        else 0
+                    )
                     logger.info(f"  Status: {status}, Fill: ${fill_price:.2f}")
                 else:
                     logger.info("  Order completed")
@@ -90,7 +96,7 @@ def close_positions(symbols: list):
     return True
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python scripts/close_positions.py AAPL MSFT GOOGL")
         sys.exit(1)

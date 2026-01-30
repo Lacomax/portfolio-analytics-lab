@@ -6,14 +6,9 @@ Comprehensive tests for the ensemble system that aggregates
 signals from all 7 trading strategies.
 """
 
-import sys
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.ensemble import (
     EnsembleSignal,
@@ -25,6 +20,7 @@ from src.ensemble import (
 # ==============================================================================
 # Test Data Fixtures
 # ==============================================================================
+
 
 @pytest.fixture
 def trending_up_data():
@@ -42,14 +38,16 @@ def trending_up_data():
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices - np.random.uniform(0, 0.2, n),
-        'high': prices + np.abs(np.random.normal(0.3, 0.2, n)),
-        'low': prices - np.abs(np.random.normal(0.2, 0.1, n)),
-        'close': prices,
-        'volume': np.random.randint(10000, 100000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices - np.random.uniform(0, 0.2, n),
+            "high": prices + np.abs(np.random.normal(0.3, 0.2, n)),
+            "low": prices - np.abs(np.random.normal(0.2, 0.1, n)),
+            "close": prices,
+            "volume": np.random.randint(10000, 100000, n),
+        }
+    )
 
     return df
 
@@ -70,14 +68,16 @@ def trending_down_data():
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices + np.random.uniform(0, 0.2, n),
-        'high': prices + np.abs(np.random.normal(0.2, 0.1, n)),
-        'low': prices - np.abs(np.random.normal(0.3, 0.2, n)),
-        'close': prices,
-        'volume': np.random.randint(10000, 100000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices + np.random.uniform(0, 0.2, n),
+            "high": prices + np.abs(np.random.normal(0.2, 0.1, n)),
+            "low": prices - np.abs(np.random.normal(0.3, 0.2, n)),
+            "close": prices,
+            "volume": np.random.randint(10000, 100000, n),
+        }
+    )
 
     return df
 
@@ -100,14 +100,16 @@ def neutral_data():
 
     prices = np.array(prices)
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0.2, 0.1, n)),
-        'low': prices - np.abs(np.random.normal(0.2, 0.1, n)),
-        'close': prices + np.random.normal(0, 0.1, n),
-        'volume': np.random.randint(10000, 100000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0.2, 0.1, n)),
+            "low": prices - np.abs(np.random.normal(0.2, 0.1, n)),
+            "close": prices + np.random.normal(0, 0.1, n),
+            "volume": np.random.randint(10000, 100000, n),
+        }
+    )
 
     return df
 
@@ -118,13 +120,14 @@ def ensemble():
     return StrategyEnsemble(
         voting_mode="weighted",
         min_confidence_threshold=0.3,
-        min_consensus_for_signal=0.3
+        min_consensus_for_signal=0.3,
     )
 
 
 # ==============================================================================
 # Ensemble Initialization Tests
 # ==============================================================================
+
 
 class TestEnsembleInitialization:
     """Test ensemble initialization and configuration"""
@@ -134,8 +137,13 @@ class TestEnsembleInitialization:
         assert len(ensemble.strategies) == 7
 
         expected_strategies = {
-            "SuperTrend", "MACD_Triple", "Ichimoku", "ADX_Trend",
-            "RSI_Bollinger", "Linda_Raschke_MACD", "Gap_Trading"
+            "SuperTrend",
+            "MACD_Triple",
+            "Ichimoku",
+            "ADX_Trend",
+            "RSI_Bollinger",
+            "Linda_Raschke_MACD",
+            "Gap_Trading",
         }
 
         assert set(ensemble.strategies.keys()) == expected_strategies
@@ -171,6 +179,7 @@ class TestEnsembleInitialization:
 # ==============================================================================
 # Signal Generation Tests
 # ==============================================================================
+
 
 class TestSignalGeneration:
     """Test signal generation from ensemble"""
@@ -212,14 +221,16 @@ class TestSignalGeneration:
 
     def test_handles_insufficient_data(self, ensemble):
         """Should handle DataFrames with too few rows"""
-        small_df = pd.DataFrame({
-            'time': pd.date_range('2024-01-01', periods=10, freq='5min'),
-            'open': [100]*10,
-            'high': [101]*10,
-            'low': [99]*10,
-            'close': [100]*10,
-            'volume': [1000]*10
-        })
+        small_df = pd.DataFrame(
+            {
+                "time": pd.date_range("2024-01-01", periods=10, freq="5min"),
+                "open": [100] * 10,
+                "high": [101] * 10,
+                "low": [99] * 10,
+                "close": [100] * 10,
+                "volume": [1000] * 10,
+            }
+        )
 
         # Should not crash, but may have reduced signals
         result = ensemble.get_ensemble_signal(small_df)
@@ -229,6 +240,7 @@ class TestSignalGeneration:
 # ==============================================================================
 # Voting Logic Tests
 # ==============================================================================
+
 
 class TestVotingLogic:
     """Test different voting modes and consensus logic"""
@@ -274,6 +286,7 @@ class TestVotingLogic:
 # Performance Tracking Tests
 # ==============================================================================
 
+
 class TestPerformanceTracking:
     """Test strategy performance tracking and adaptive weighting"""
 
@@ -305,7 +318,9 @@ class TestPerformanceTracking:
         """Should calculate adaptive weights based on win rate"""
         # Add enough signals to trigger weight adjustment
         for i in range(10):
-            ensemble.update_strategy_performance("SuperTrend", i < 8, 1.0)  # 80% win rate
+            ensemble.update_strategy_performance(
+                "SuperTrend", i < 8, 1.0
+            )  # 80% win rate
 
         perf = ensemble.performance["SuperTrend"]
         assert perf.total_signals == 10
@@ -322,14 +337,19 @@ class TestPerformanceTracking:
 
         assert len(rankings) >= 2
         # SuperTrend should rank higher
-        st_rank = next((i for i, r in enumerate(rankings) if r["strategy"] == "SuperTrend"), -1)
-        mt_rank = next((i for i, r in enumerate(rankings) if r["strategy"] == "MACD_Triple"), -1)
+        st_rank = next(
+            (i for i, r in enumerate(rankings) if r["strategy"] == "SuperTrend"), -1
+        )
+        mt_rank = next(
+            (i for i, r in enumerate(rankings) if r["strategy"] == "MACD_Triple"), -1
+        )
         assert st_rank < mt_rank  # Lower index = better ranking
 
 
 # ==============================================================================
 # Category Analysis Tests
 # ==============================================================================
+
 
 class TestCategoryAnalysis:
     """Test strategy category analysis features"""
@@ -366,12 +386,15 @@ class TestCategoryAnalysis:
 # Edge Cases and Error Handling
 # ==============================================================================
 
+
 class TestEdgeCases:
     """Test edge cases and error handling"""
 
     def test_empty_dataframe(self, ensemble):
         """Should handle empty DataFrame gracefully"""
-        empty_df = pd.DataFrame(columns=['time', 'open', 'high', 'low', 'close', 'volume'])
+        empty_df = pd.DataFrame(
+            columns=["time", "open", "high", "low", "close", "volume"]
+        )
 
         result = ensemble.get_ensemble_signal(empty_df)
         assert result.direction == "NEUTRAL"
@@ -379,11 +402,13 @@ class TestEdgeCases:
 
     def test_missing_columns(self, ensemble):
         """Should handle DataFrame with missing columns"""
-        incomplete_df = pd.DataFrame({
-            'time': pd.date_range('2024-01-01', periods=100, freq='5min'),
-            'close': [100] * 100
-            # Missing open, high, low, volume
-        })
+        incomplete_df = pd.DataFrame(
+            {
+                "time": pd.date_range("2024-01-01", periods=100, freq="5min"),
+                "close": [100] * 100,
+                # Missing open, high, low, volume
+            }
+        )
 
         # Should not crash - strategies should handle missing data
         try:
@@ -396,14 +421,16 @@ class TestEdgeCases:
 
     def test_nan_values(self, ensemble):
         """Should handle NaN values in data"""
-        df = pd.DataFrame({
-            'time': pd.date_range('2024-01-01', periods=100, freq='5min'),
-            'open': [100] * 100,
-            'high': [101] * 100,
-            'low': [99] * 100,
-            'close': [100] * 50 + [np.nan] * 50,
-            'volume': [1000] * 100
-        })
+        df = pd.DataFrame(
+            {
+                "time": pd.date_range("2024-01-01", periods=100, freq="5min"),
+                "open": [100] * 100,
+                "high": [101] * 100,
+                "low": [99] * 100,
+                "close": [100] * 50 + [np.nan] * 50,
+                "volume": [1000] * 100,
+            }
+        )
 
         result = ensemble.get_ensemble_signal(df)
         # Should handle NaNs gracefully
@@ -423,6 +450,7 @@ class TestEdgeCases:
 # Integration Tests
 # ==============================================================================
 
+
 class TestIntegration:
     """Integration tests for the ensemble system"""
 
@@ -434,10 +462,14 @@ class TestIntegration:
 
         # 2. Simulate trade outcomes (need at least 5 signals per strategy)
         for strategy_name in ensemble.strategies.keys():
-            for _ in range(6):  # Add 6 signals per strategy (min 5 required for rankings)
+            for _ in range(
+                6
+            ):  # Add 6 signals per strategy (min 5 required for rankings)
                 was_correct = np.random.random() > 0.4  # 60% win rate
                 return_pct = np.random.uniform(-2, 3)
-                ensemble.update_strategy_performance(strategy_name, was_correct, return_pct)
+                ensemble.update_strategy_performance(
+                    strategy_name, was_correct, return_pct
+                )
 
         # 3. Get rankings
         rankings = ensemble.get_strategy_rankings()

@@ -6,15 +6,12 @@ Checks: existence, data availability, volume, price quality
 """
 
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Tuple
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
-
 from src.config import get_config
 from src.market_data.hybrid_fetcher import HybridFetcher
 
@@ -22,11 +19,13 @@ from src.market_data.hybrid_fetcher import HybridFetcher
 _cfg = get_config()
 
 # Constants from config.yaml (validation section or defaults)
-_validation_cfg = _cfg._raw.get('validation', {})
-MIN_BARS_REQUIRED = _validation_cfg.get('min_bars_required', 50)
-MIN_VOLUME = _validation_cfg.get('min_volume', 100)  # Minimum average volume
-MIN_PRICE = _validation_cfg.get('min_price', 0.01)  # Minimum price to avoid penny stocks issues
-MAX_PRICE = _validation_cfg.get('max_price', 1000000)  # Sanity check
+_validation_cfg = _cfg._raw.get("validation", {})
+MIN_BARS_REQUIRED = _validation_cfg.get("min_bars_required", 50)
+MIN_VOLUME = _validation_cfg.get("min_volume", 100)  # Minimum average volume
+MIN_PRICE = _validation_cfg.get(
+    "min_price", 0.01
+)  # Minimum price to avoid penny stocks issues
+MAX_PRICE = _validation_cfg.get("max_price", 1000000)  # Sanity check
 
 
 class SymbolValidator:
@@ -37,10 +36,12 @@ class SymbolValidator:
             "timestamp": datetime.utcnow().isoformat(),
             "passed": [],
             "failed": [],
-            "warnings": []
+            "warnings": [],
         }
 
-    def validate_symbol(self, symbol: str, timeframe: str, region: str) -> Tuple[str, str, dict]:
+    def validate_symbol(
+        self, symbol: str, timeframe: str, region: str
+    ) -> Tuple[str, str, dict]:
         """
         Validate a single symbol
         Returns: (status, reason, details)
@@ -52,16 +53,16 @@ class SymbolValidator:
             "symbol": symbol,
             "timeframe": timeframe,
             "region": region,
-            "checked_at": datetime.utcnow().isoformat()
+            "checked_at": datetime.utcnow().isoformat(),
         }
 
         try:
             # Fetch data
             period_map = {
-                "5m": "5d",    # 5 days of 5-minute data
-                "15m": "7d",   # 7 days of 15-minute data
-                "1h": "30d",   # 30 days of 1-hour data
-                "4h": "60d"    # 60 days of 4-hour data
+                "5m": "5d",  # 5 days of 5-minute data
+                "15m": "7d",  # 7 days of 15-minute data
+                "1h": "30d",  # 30 days of 1-hour data
+                "4h": "60d",  # 60 days of 4-hour data
             }
             period = period_map.get(timeframe, "30d")
 
@@ -80,7 +81,7 @@ class SymbolValidator:
                 return "FAIL", f"Only {len(df)} bars (min {MIN_BARS_REQUIRED})", details
 
             # Check 3: Price data quality (not all NaN)
-            if df['close'].isna().all():
+            if df["close"].isna().all():
                 print("[FAIL] ALL NaN")
                 return "FAIL", "All close prices are NaN", details
 
@@ -92,11 +93,15 @@ class SymbolValidator:
 
             if days_old > 7:
                 print(f"[WARN] STALE ({days_old} days old)")
-                return "WARNING", f"Data is {days_old} days old (possibly delisted)", details
+                return (
+                    "WARNING",
+                    f"Data is {days_old} days old (possibly delisted)",
+                    details,
+                )
 
             # Check 5: Volume exists and is reasonable
-            if 'volume' in df.columns:
-                avg_volume = df['volume'].mean()
+            if "volume" in df.columns:
+                avg_volume = df["volume"].mean()
                 details["avg_volume"] = int(avg_volume)
 
                 if avg_volume < MIN_VOLUME:
@@ -106,9 +111,9 @@ class SymbolValidator:
                 details["avg_volume"] = "N/A"
 
             # Check 6: Price sanity
-            avg_price = df['close'].mean()
-            min_price = df['close'].min()
-            max_price = df['close'].max()
+            avg_price = df["close"].mean()
+            min_price = df["close"].min()
+            max_price = df["close"].max()
 
             details["avg_price"] = round(avg_price, 2)
             details["min_price"] = round(min_price, 2)
@@ -120,15 +125,19 @@ class SymbolValidator:
 
             if max_price > MAX_PRICE:
                 print(f"[WARN] PRICE TOO HIGH (${max_price:.0f})")
-                return "WARNING", f"Max price suspiciously high: ${max_price:.0f}", details
+                return (
+                    "WARNING",
+                    f"Max price suspiciously high: ${max_price:.0f}",
+                    details,
+                )
 
             # Check 7: No extreme gaps (possible data quality issues)
-            price_changes = df['close'].pct_change().abs()
+            price_changes = df["close"].pct_change().abs()
             max_change = price_changes.max()
             details["max_daily_change_pct"] = round(max_change * 100, 2)
 
             # Max gap threshold from config or default 90%
-            max_gap_threshold = _validation_cfg.get('max_gap_pct', 0.90)
+            max_gap_threshold = _validation_cfg.get("max_gap_pct", 0.90)
             if max_change > max_gap_threshold:  # Single-bar move (likely data error)
                 print(f"[WARN] EXTREME GAP ({max_change*100:.0f}%)")
                 return "WARNING", f"Extreme price gap: {max_change*100:.0f}%", details
@@ -179,7 +188,11 @@ class SymbolValidator:
 
     def print_summary(self):
         """Print validation summary"""
-        total = len(self.results["passed"]) + len(self.results["failed"]) + len(self.results["warnings"])
+        total = (
+            len(self.results["passed"])
+            + len(self.results["failed"])
+            + len(self.results["warnings"])
+        )
 
         print(f"\n{'='*80}")
         print("VALIDATION SUMMARY")
@@ -193,24 +206,34 @@ class SymbolValidator:
             print("\n[FAILED SYMBOLS]:")
             print("-" * 80)
             for item in self.results["failed"]:
-                print(f"  {item['symbol']:15s} ({item['timeframe']:4s}, {item['region']:10s}) - {item['reason']}")
+                print(
+                    f"  {item['symbol']:15s} ({item['timeframe']:4s}, {item['region']:10s}) - {item['reason']}"
+                )
 
         if self.results["warnings"]:
             print("\n[WARNING SYMBOLS]:")
             print("-" * 80)
             for item in self.results["warnings"]:
-                print(f"  {item['symbol']:15s} ({item['timeframe']:4s}, {item['region']:10s}) - {item['reason']}")
+                print(
+                    f"  {item['symbol']:15s} ({item['timeframe']:4s}, {item['region']:10s}) - {item['reason']}"
+                )
 
     def generate_report(self, output_path: Path):
         """Generate markdown report"""
 
         report = []
-        report.append(f"# Symbol Validation Report - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        report.append(
+            f"# Symbol Validation Report - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        )
         report.append("")
         report.append("## Summary")
         report.append("")
 
-        total = len(self.results["passed"]) + len(self.results["failed"]) + len(self.results["warnings"])
+        total = (
+            len(self.results["passed"])
+            + len(self.results["failed"])
+            + len(self.results["warnings"])
+        )
         report.append(f"- **Total symbols checked**: {total}")
         report.append(f"- **Passed**: {len(self.results['passed'])} ✅")
         report.append(f"- **Warnings**: {len(self.results['warnings'])} ⚠️")
@@ -226,7 +249,9 @@ class SymbolValidator:
             report.append("| Symbol | Timeframe | Region | Reason |")
             report.append("|--------|-----------|--------|--------|")
             for item in self.results["failed"]:
-                report.append(f"| {item['symbol']} | {item['timeframe']} | {item['region']} | {item['reason']} |")
+                report.append(
+                    f"| {item['symbol']} | {item['timeframe']} | {item['region']} | {item['reason']} |"
+                )
             report.append("")
 
         # Warning symbols
@@ -235,18 +260,26 @@ class SymbolValidator:
             report.append("")
             report.append("These symbols have issues but may still be tradeable:")
             report.append("")
-            report.append("| Symbol | Timeframe | Region | Reason | Avg Price | Avg Volume |")
-            report.append("|--------|-----------|--------|--------|-----------|------------|")
+            report.append(
+                "| Symbol | Timeframe | Region | Reason | Avg Price | Avg Volume |"
+            )
+            report.append(
+                "|--------|-----------|--------|--------|-----------|------------|"
+            )
             for item in self.results["warnings"]:
                 avg_price = item.get("avg_price", "N/A")
                 avg_volume = item.get("avg_volume", "N/A")
-                report.append(f"| {item['symbol']} | {item['timeframe']} | {item['region']} | {item['reason']} | ${avg_price} | {avg_volume} |")
+                report.append(
+                    f"| {item['symbol']} | {item['timeframe']} | {item['region']} | {item['reason']} | ${avg_price} | {avg_volume} |"
+                )
             report.append("")
 
         # Passed symbols
         report.append("## ✅ Passed Symbols")
         report.append("")
-        report.append(f"**{len(self.results['passed'])} symbols** passed all validation checks.")
+        report.append(
+            f"**{len(self.results['passed'])} symbols** passed all validation checks."
+        )
         report.append("")
 
         # Group by region
@@ -262,11 +295,13 @@ class SymbolValidator:
             report.append("")
             report.append("| Symbol | Timeframe | Bars | Avg Price | Avg Volume |")
             report.append("|--------|-----------|------|-----------|------------|")
-            for item in sorted(items, key=lambda x: x['symbol']):
+            for item in sorted(items, key=lambda x: x["symbol"]):
                 bars = item.get("bars_count", "N/A")
                 avg_price = item.get("avg_price", "N/A")
                 avg_volume = item.get("avg_volume", "N/A")
-                report.append(f"| {item['symbol']} | {item['timeframe']} | {bars} | ${avg_price} | {avg_volume} |")
+                report.append(
+                    f"| {item['symbol']} | {item['timeframe']} | {bars} | ${avg_price} | {avg_volume} |"
+                )
             report.append("")
 
         # Recommendations
@@ -274,14 +309,20 @@ class SymbolValidator:
         report.append("")
 
         if self.results["failed"]:
-            report.append(f"1. **Remove {len(self.results['failed'])} failed symbols** from `data/validated_watchlist.json`")
-            failed_symbols = [item['symbol'] for item in self.results['failed']]
+            report.append(
+                f"1. **Remove {len(self.results['failed'])} failed symbols** from `data/validated_watchlist.json`"
+            )
+            failed_symbols = [item["symbol"] for item in self.results["failed"]]
             report.append(f"   - Symbols to remove: {', '.join(failed_symbols)}")
             report.append("")
 
         if self.results["warnings"]:
-            report.append(f"2. **Review {len(self.results['warnings'])} warning symbols**")
-            report.append("   - Check if issues are temporary (market closure, API issues)")
+            report.append(
+                f"2. **Review {len(self.results['warnings'])} warning symbols**"
+            )
+            report.append(
+                "   - Check if issues are temporary (market closure, API issues)"
+            )
             report.append("   - Monitor for next 7 days before removing")
             report.append("")
 
@@ -290,17 +331,19 @@ class SymbolValidator:
 
         report.append("")
         report.append("---")
-        report.append(f"*Report generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*")
+        report.append(
+            f"*Report generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*"
+        )
 
         # Write report
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(report))
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(report))
 
         print(f"\nReport saved to: {output_path}")
 
     def save_results(self, output_path: Path):
         """Save detailed results as JSON"""
-        with open(output_path, 'w', encoding='utf-8') as f:
+        with open(output_path, "w", encoding="utf-8") as f:
             json.dump(self.results, f, indent=2)
         print(f"Detailed results saved to: {output_path}")
 
@@ -315,32 +358,38 @@ class SymbolValidator:
         with open(watchlist_path) as f:
             watchlist = json.load(f)
 
-        failed_symbols = {item['symbol'] for item in self.results['failed']}
+        failed_symbols = {item["symbol"] for item in self.results["failed"]}
 
         # Filter out failed symbols
         original_count = len(watchlist.get("symbols", []))
         watchlist["symbols"] = [
-            s for s in watchlist.get("symbols", [])
-            if s["symbol"] not in failed_symbols
+            s for s in watchlist.get("symbols", []) if s["symbol"] not in failed_symbols
         ]
         new_count = len(watchlist["symbols"])
         removed = original_count - new_count
 
         # Update timestamp
         watchlist["last_updated"] = datetime.now().isoformat()
-        watchlist["notes"] = f"Validation run {datetime.now().strftime('%Y-%m-%d')}: Removed {removed} failed symbols."
+        watchlist["notes"] = (
+            f"Validation run {datetime.now().strftime('%Y-%m-%d')}: Removed {removed} failed symbols."
+        )
 
         # Backup old watchlist
-        backup_path = watchlist_path.parent / f"validated_watchlist_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        with open(backup_path, 'w') as f:
+        backup_path = (
+            watchlist_path.parent
+            / f"validated_watchlist_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        )
+        with open(backup_path, "w") as f:
             json.dump(watchlist, f, indent=2)
         print(f"\nBackup saved to: {backup_path}")
 
         # Save updated watchlist
-        with open(watchlist_path, 'w') as f:
+        with open(watchlist_path, "w") as f:
             json.dump(watchlist, f, indent=2)
 
-        print(f"Updated watchlist: removed {removed} symbols (from {original_count} to {new_count})")
+        print(
+            f"Updated watchlist: removed {removed} symbols (from {original_count} to {new_count})"
+        )
         print(f"   Removed: {', '.join(sorted(failed_symbols))}")
 
 
@@ -348,12 +397,19 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Validate all symbols in watchlist")
-    parser.add_argument("--output", default="docs/symbol_validation_2026-01-20.md",
-                        help="Output report path")
-    parser.add_argument("--update-watchlist", action="store_true",
-                        help="Remove failed symbols from watchlist")
-    parser.add_argument("--json", default="data/validation_results.json",
-                        help="JSON results path")
+    parser.add_argument(
+        "--output",
+        default="docs/symbol_validation_2026-01-20.md",
+        help="Output report path",
+    )
+    parser.add_argument(
+        "--update-watchlist",
+        action="store_true",
+        help="Remove failed symbols from watchlist",
+    )
+    parser.add_argument(
+        "--json", default="data/validation_results.json", help="JSON results path"
+    )
 
     args = parser.parse_args()
 
@@ -385,7 +441,9 @@ def main():
         validator.update_watchlist(watchlist_path)
     else:
         if validator.results["failed"]:
-            print(f"\nRun with --update-watchlist to automatically remove {len(validator.results['failed'])} failed symbols")
+            print(
+                f"\nRun with --update-watchlist to automatically remove {len(validator.results['failed'])} failed symbols"
+            )
 
     print("\nValidation complete!")
 

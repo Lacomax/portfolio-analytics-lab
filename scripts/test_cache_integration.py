@@ -17,10 +17,6 @@ Usage:
 
 import sys
 import time
-from pathlib import Path
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config import get_config
 from src.market_data.hybrid_fetcher import HybridFetcher
@@ -29,9 +25,9 @@ from src.persistence.market_data_store import MarketDataStore
 
 def print_section(title: str):
     """Print section header."""
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print(f"  {title}")
-    print("="*70)
+    print("=" * 70)
 
 
 def test_cache_initialization():
@@ -41,30 +37,29 @@ def test_cache_initialization():
     try:
         # Load config
         cfg = get_config()
-        cache_cfg = cfg._raw.get('market_data_cache', {})
+        cache_cfg = cfg._raw.get("market_data_cache", {})
 
-        print(f"[CFG] Cache config:")
+        print("[CFG] Cache config:")
         print(f"   Enabled: {cache_cfg.get('enabled', False)}")
         print(f"   DB Path: {cache_cfg.get('db_path', 'N/A')}")
-        print(f"   TTL Intraday: {cache_cfg.get('ttl_seconds', {}).get('ohlcv_intraday', 300)}s")
-
-        # Initialize store
-        store = MarketDataStore(
-            db_path=cache_cfg.get('db_path'),
-            config=cache_cfg
+        print(
+            f"   TTL Intraday: {cache_cfg.get('ttl_seconds', {}).get('ohlcv_intraday', 300)}s"
         )
 
-        print(f"[OK] MarketDataStore initialized")
+        # Initialize store
+        store = MarketDataStore(db_path=cache_cfg.get("db_path"), config=cache_cfg)
+
+        print("[OK] MarketDataStore initialized")
         print(f"   DB: {store.db_path}")
         print(f"   Size: {store.get_db_size_mb():.2f} MB")
 
         # Get stats
         stats = store.get_stats()
-        print(f"\n[STAT] Current cache stats:")
+        print("\n[STAT] Current cache stats:")
         print(f"   Symbols: {stats.get('total_symbols', 0)}")
         print(f"   Size: {stats.get('db_size_mb', 0):.2f} MB")
 
-        for interval, data in stats.get('by_interval', {}).items():
+        for interval, data in stats.get("by_interval", {}).items():
             print(f"   {interval:4}: {data['bars']:,} bars ({data['symbols']} symbols)")
 
         return store
@@ -72,6 +67,7 @@ def test_cache_initialization():
     except Exception as e:
         print(f"[ERR] FAILED: {e}")
         import traceback
+
         traceback.print_exc()
         return None
 
@@ -85,14 +81,16 @@ def test_data_fetching(store: MarketDataStore):
         print("[API] Creating fetcher (cache disabled)...")
         fetcher_no_cache = HybridFetcher(use_config=False)
 
-        test_symbol = 'AAPL'
-        test_interval = '5m'
-        test_period = '1d'
+        test_symbol = "AAPL"
+        test_interval = "5m"
+        test_period = "1d"
 
         # Fetch without cache (baseline)
         print(f"\n[TIME]  Fetching {test_symbol} {test_interval} WITHOUT cache...")
         start = time.time()
-        df_no_cache = fetcher_no_cache.fetch(test_symbol, test_interval, test_period, use_cache=False)
+        df_no_cache = fetcher_no_cache.fetch(
+            test_symbol, test_interval, test_period, use_cache=False
+        )
         elapsed_no_cache = time.time() - start
 
         if df_no_cache is None or df_no_cache.empty:
@@ -102,7 +100,7 @@ def test_data_fetching(store: MarketDataStore):
         print(f"[OK] Fetched {len(df_no_cache)} bars in {elapsed_no_cache:.2f}s")
 
         # Store in cache manually
-        print(f"\n[CACHE] Storing in cache...")
+        print("\n[CACHE] Storing in cache...")
         rows = store.store_ohlcv(test_symbol, test_interval, df_no_cache)
         print(f"[OK] Stored {rows} bars")
 
@@ -119,6 +117,7 @@ def test_data_fetching(store: MarketDataStore):
     except Exception as e:
         print(f"[ERR] FAILED: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -133,8 +132,9 @@ def test_cache_integration(store: MarketDataStore):
 
         # Temporarily enable cache in config
         from src.config import get_config
+
         cfg = get_config()
-        cfg._raw['market_data_cache']['enabled'] = True
+        cfg._raw["market_data_cache"]["enabled"] = True
 
         fetcher = HybridFetcher(use_config=True)
 
@@ -144,24 +144,24 @@ def test_cache_integration(store: MarketDataStore):
 
         print(f"[OK] Fetcher initialized with cache: {fetcher.cache_enabled}")
 
-        test_symbol = 'AAPL'
-        test_interval = '5m'
-        test_period = '1d'
+        test_symbol = "AAPL"
+        test_interval = "5m"
+        test_period = "1d"
 
         # First fetch - should use cache (we stored it earlier)
-        print(f"\n[CACHE] First fetch (should hit cache)...")
+        print("\n[CACHE] First fetch (should hit cache)...")
         start = time.time()
         df1 = fetcher.fetch(test_symbol, test_interval, test_period)
         elapsed1 = time.time() - start
 
         if df1 is None or df1.empty:
-            print(f"[ERR] No data returned")
+            print("[ERR] No data returned")
             return False
 
         print(f"[OK] Fetched {len(df1)} bars in {elapsed1:.3f}s")
 
         # Second fetch - should also hit cache
-        print(f"\n[CACHE] Second fetch (should also hit cache)...")
+        print("\n[CACHE] Second fetch (should also hit cache)...")
         start = time.time()
         df2 = fetcher.fetch(test_symbol, test_interval, test_period)
         elapsed2 = time.time() - start
@@ -170,13 +170,13 @@ def test_cache_integration(store: MarketDataStore):
 
         # Both should be fast
         if elapsed1 < 0.5 and elapsed2 < 0.5:
-            print(f"[OK] Cache hits detected (both < 0.5s)")
+            print("[OK] Cache hits detected (both < 0.5s)")
         else:
-            print(f"[WARN]  One or both fetches were slow (cache miss?)")
+            print("[WARN]  One or both fetches were slow (cache miss?)")
 
         # Test with a symbol NOT in cache
-        print(f"\n[API] Fetching new symbol (should miss cache)...")
-        new_symbol = 'MSFT'
+        print("\n[API] Fetching new symbol (should miss cache)...")
+        new_symbol = "MSFT"
         start = time.time()
         df_new = fetcher.fetch(new_symbol, test_interval, test_period)
         elapsed_new = time.time() - start
@@ -195,6 +195,7 @@ def test_cache_integration(store: MarketDataStore):
     except Exception as e:
         print(f"[ERR] FAILED: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -204,18 +205,18 @@ def test_performance(store: MarketDataStore):
     print_section("TEST 4: Performance Measurements")
 
     try:
-        from src.market_data.hybrid_fetcher import HybridFetcher
-
         # Enable cache
         from src.config import get_config
+        from src.market_data.hybrid_fetcher import HybridFetcher
+
         cfg = get_config()
-        cfg._raw['market_data_cache']['enabled'] = True
+        cfg._raw["market_data_cache"]["enabled"] = True
 
         fetcher = HybridFetcher(use_config=True)
 
-        test_symbols = ['AAPL', 'MSFT', 'GOOGL', 'TSLA', 'NVDA']
-        test_interval = '5m'
-        test_period = '1d'
+        test_symbols = ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"]
+        test_interval = "5m"
+        test_period = "1d"
 
         print(f"[TIME]  Testing with {len(test_symbols)} symbols...\n")
 
@@ -246,7 +247,7 @@ def test_performance(store: MarketDataStore):
             else:
                 print(f"[WARN]  FAIL  {symbol:6} | No data")
 
-        print(f"\n[STAT] Performance Summary:")
+        print("\n[STAT] Performance Summary:")
         print(f"   Cache hits:   {cache_hits}/{len(test_symbols)}")
         print(f"   Cache misses: {cache_misses}/{len(test_symbols)}")
 
@@ -267,6 +268,7 @@ def test_performance(store: MarketDataStore):
     except Exception as e:
         print(f"[ERR] FAILED: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
@@ -279,45 +281,45 @@ def test_cleanup():
         from src.persistence.market_data_store import MarketDataStore
 
         cfg = get_config()
-        cache_cfg = cfg._raw.get('market_data_cache', {})
+        cache_cfg = cfg._raw.get("market_data_cache", {})
 
-        store = MarketDataStore(
-            db_path=cache_cfg.get('db_path'),
-            config=cache_cfg
-        )
+        store = MarketDataStore(db_path=cache_cfg.get("db_path"), config=cache_cfg)
 
         stats = store.get_stats()
 
-        print(f"[STAT] Final cache statistics:")
+        print("[STAT] Final cache statistics:")
         print(f"   Total symbols: {stats.get('total_symbols', 0)}")
         print(f"   DB size:       {stats.get('db_size_mb', 0):.2f} MB")
 
-        for interval, data in stats.get('by_interval', {}).items():
-            print(f"   {interval:4}: {data['bars']:,} bars from {data['symbols']} symbols")
+        for interval, data in stats.get("by_interval", {}).items():
+            print(
+                f"   {interval:4}: {data['bars']:,} bars from {data['symbols']} symbols"
+            )
 
         print(f"\n[LOC] Cache location: {store.db_path}")
-        print(f"[OK] Cache is ready for production use!")
+        print("[OK] Cache is ready for production use!")
 
         return True
 
     except Exception as e:
         print(f"[ERR] FAILED: {e}")
         import traceback
+
         traceback.print_exc()
         return False
 
 
 def main():
     """Main test runner."""
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("  MARKET DATA CACHE INTEGRATION TEST")
-    print("="*70)
+    print("=" * 70)
 
     results = []
 
     # Test 1: Initialization
     store = test_cache_initialization()
-    results.append(('Initialization', store is not None))
+    results.append(("Initialization", store is not None))
 
     if not store:
         print("\n[ERR] Cannot proceed without valid store")
@@ -325,24 +327,24 @@ def main():
 
     # Test 2: Data Fetching
     fetch_ok = test_data_fetching(store)
-    results.append(('Data Fetching', fetch_ok))
+    results.append(("Data Fetching", fetch_ok))
 
     # Test 3: Cache Integration
     integration_ok = test_cache_integration(store)
-    results.append(('Cache Integration', integration_ok))
+    results.append(("Cache Integration", integration_ok))
 
     # Test 4: Performance
     perf_ok = test_performance(store)
-    results.append(('Performance', perf_ok))
+    results.append(("Performance", perf_ok))
 
     # Test 5: Cleanup
     cleanup_ok = test_cleanup()
-    results.append(('Final Stats', cleanup_ok))
+    results.append(("Final Stats", cleanup_ok))
 
     # Summary
-    print("\n" + "="*70)
+    print("\n" + "=" * 70)
     print("  TEST SUMMARY")
-    print("="*70)
+    print("=" * 70)
 
     passed = sum(1 for _, ok in results if ok)
     total = len(results)
@@ -361,6 +363,6 @@ def main():
     return passed == total
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     success = main()
     sys.exit(0 if success else 1)

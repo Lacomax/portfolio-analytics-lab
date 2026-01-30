@@ -25,65 +25,67 @@ Created: 2026-01-25
 import argparse
 import json
 import logging
-import sys
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import combinations
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
+warnings.filterwarnings("ignore")
 
 # Setup path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.indicators.core import atr as calculate_atr, ema, sma
-from src.signals.unified_scorer import UnifiedSignalScorer
-from src.utils.symbol_utils import is_crypto, is_leveraged_etf, is_european, is_asian
-
 # Shared config constants
 from backtests.shared_config import (
-    INITIAL_CAPITAL, BREAKEVEN_PCT,
-    COMMISSION_STOCK, COMMISSION_STOCK_MIN, COMMISSION_STOCK_MAX_PCT,
-    SPREAD_PCT_STOCK, SLIPPAGE_PCT_STOCK,
     ATR_TRAIL_STOCK,
-    TIERED_ENABLED, TIERED_TIER1_PROFIT_PCT, TIERED_TIER1_MULTIPLIER,
-    TIERED_TIER2_PROFIT_PCT, TIERED_TIER2_MULTIPLIER,
+    BREAKEVEN_PCT,
+    COMMISSION_STOCK,
+    COMMISSION_STOCK_MAX_PCT,
+    COMMISSION_STOCK_MIN,
+    INITIAL_CAPITAL,
+    SLIPPAGE_PCT_STOCK,
+    SPREAD_PCT_STOCK,
+    TIERED_ENABLED,
+    TIERED_TIER1_MULTIPLIER,
+    TIERED_TIER1_PROFIT_PCT,
+    TIERED_TIER2_MULTIPLIER,
+    TIERED_TIER2_PROFIT_PCT,
 )
+from src.indicators.core import atr as calculate_atr
+from src.signals.unified_scorer import UnifiedSignalScorer
+from src.utils.symbol_utils import is_asian, is_crypto, is_european
 
 # =============================================================================
 # LOGGING
 # =============================================================================
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    datefmt='%H:%M:%S'
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S",
 )
-log = logging.getLogger('cpcv')
+log = logging.getLogger("cpcv")
 
 # Suppress noisy yfinance/peewee error logs (delisted symbols, no data, etc.)
-logging.getLogger('yfinance').setLevel(logging.CRITICAL)
-logging.getLogger('peewee').setLevel(logging.CRITICAL)
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+logging.getLogger("peewee").setLevel(logging.CRITICAL)
 
 # =============================================================================
 # CONSTANTS
 # =============================================================================
-BARS_PER_DAY = 78          # 6.5 hours × 12 bars/hour (5min)
-SIGNAL_EVERY_N = 6         # Generate signal every 6 bars (30 min) for speed
-MIN_BARS_SIGNAL = 50       # Minimum bars for indicator computation
-POSITION_SIZE_PCT = 0.20   # 20% of capital per position
+BARS_PER_DAY = 78  # 6.5 hours × 12 bars/hour (5min)
+SIGNAL_EVERY_N = 6  # Generate signal every 6 bars (30 min) for speed
+MIN_BARS_SIGNAL = 50  # Minimum bars for indicator computation
+POSITION_SIZE_PCT = 0.20  # 20% of capital per position
 
 # CPCV defaults
 DEFAULT_N_FOLDS = 5
-DEFAULT_PURGE_BARS = BARS_PER_DAY       # 78 bars = 1 day
+DEFAULT_PURGE_BARS = BARS_PER_DAY  # 78 bars = 1 day
 DEFAULT_EMBARGO_BARS = BARS_PER_DAY // 2  # 39 bars = half day
 DEFAULT_TOP_N = 40
 DEFAULT_WORKERS = 4
@@ -97,27 +99,29 @@ WEIGHT_CONSISTENCY = 0.15
 WEIGHT_TRADES = 0.10
 WEIGHT_STABILITY = 0.05
 
-
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class Trade:
     """A completed trade from the simulation."""
+
     entry_price: float
     exit_price: float
-    direction: str          # 'long' or 'short'
+    direction: str  # 'long' or 'short'
     shares: float
-    pnl: float              # Net P&L after commissions
-    pnl_pct: float          # Percentage gain/loss
+    pnl: float  # Net P&L after commissions
+    pnl_pct: float  # Percentage gain/loss
     bars_held: int
-    exit_reason: str        # 'target', 'stop', 'trailing', 'breakeven_stop', 'end_of_fold'
+    exit_reason: str  # 'target', 'stop', 'trailing', 'breakeven_stop', 'end_of_fold'
 
 
 @dataclass
 class FoldMetrics:
     """Metrics computed from a single CPCV fold."""
+
     fold_id: int
     win_rate: float = 0.0
     profit_factor: float = 0.0
@@ -131,12 +135,13 @@ class FoldMetrics:
 @dataclass
 class SymbolMetrics:
     """Aggregated CPCV metrics for a symbol across all folds."""
+
     symbol: str
     avg_wr: float = 0.0
     avg_pf: float = 0.0
     avg_sharpe: float = 0.0
     std_sharpe: float = 0.0
-    consistency: float = 0.0      # Fraction of folds with PF > 1.0
+    consistency: float = 0.0  # Fraction of folds with PF > 1.0
     avg_trades: float = 0.0
     total_trades: int = 0
     avg_pnl: float = 0.0
@@ -148,6 +153,7 @@ class SymbolMetrics:
 # =============================================================================
 # TRADE SIMULATOR
 # =============================================================================
+
 
 class TradeSimulator:
     """
@@ -189,9 +195,9 @@ class TradeSimulator:
             return []
 
         trades = []
-        closes = df['Close'].values
-        highs = df['High'].values
-        lows = df['Low'].values
+        closes = df["Close"].values
+        highs = df["High"].values
+        lows = df["Low"].values
 
         # Precompute ATR for the entire series
         atr_values = calculate_atr(highs, lows, closes, period=14)
@@ -204,7 +210,7 @@ class TradeSimulator:
                 continue
 
             # Generate signal using the scorer
-            signal_df = df.iloc[:i + 1]
+            signal_df = df.iloc[: i + 1]
             try:
                 signal = self.scorer.generate_signal(signal_df, symbol)
             except Exception:
@@ -216,7 +222,7 @@ class TradeSimulator:
                 continue
 
             # CONSERVATIVE entry filter
-            if signal.entry_quality not in ('EXCELLENT', 'GOOD'):
+            if signal.entry_quality not in ("EXCELLENT", "GOOD"):
                 i += SIGNAL_EVERY_N
                 continue
             if abs(signal.score) < 40:
@@ -224,7 +230,7 @@ class TradeSimulator:
                 continue
 
             # Determine direction
-            direction = 'long' if signal.score > 0 else 'short'
+            direction = "long" if signal.score > 0 else "short"
 
             # Entry price = close of signal bar
             entry_price = closes[i]
@@ -233,7 +239,11 @@ class TradeSimulator:
                 continue
 
             # ATR at entry
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else None
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else None
+            )
             if atr_val is None or atr_val <= 0:
                 i += SIGNAL_EVERY_N
                 continue
@@ -246,10 +256,10 @@ class TradeSimulator:
                 continue
 
             # Stops and targets
-            stop_mult = 2.0   # 2x ATR stop
+            stop_mult = 2.0  # 2x ATR stop
             target_mult = 3.0  # 3x ATR target
 
-            if direction == 'long':
+            if direction == "long":
                 stop_loss = entry_price - stop_mult * atr_val
                 target = entry_price + target_mult * atr_val
             else:
@@ -272,9 +282,13 @@ class TradeSimulator:
                 price = closes[j]
                 bar_high = highs[j]
                 bar_low = lows[j]
-                current_atr = atr_values[j] if j < len(atr_values) and not np.isnan(atr_values[j]) else atr_val
+                current_atr = (
+                    atr_values[j]
+                    if j < len(atr_values) and not np.isnan(atr_values[j])
+                    else atr_val
+                )
 
-                if direction == 'long':
+                if direction == "long":
                     # Update high water mark
                     high_water = max(high_water, bar_high)
                     pnl_pct = (price - entry_price) / entry_price
@@ -282,21 +296,21 @@ class TradeSimulator:
                     # Check stop loss
                     if bar_low <= stop_loss:
                         exit_price = stop_loss
-                        exit_reason = 'breakeven_stop' if at_breakeven else 'stop'
+                        exit_reason = "breakeven_stop" if at_breakeven else "stop"
                         exit_bar = j
                         break
 
                     # Check trailing stop
                     if trailing_stop > 0 and bar_low <= trailing_stop:
                         exit_price = trailing_stop
-                        exit_reason = 'trailing'
+                        exit_reason = "trailing"
                         exit_bar = j
                         break
 
                     # Check target
                     if bar_high >= target:
                         exit_price = target
-                        exit_reason = 'target'
+                        exit_reason = "target"
                         exit_bar = j
                         break
 
@@ -313,9 +327,13 @@ class TradeSimulator:
                         if TIERED_ENABLED:
                             pnl_pct_100 = pnl_pct * 100
                             if pnl_pct_100 >= TIERED_TIER2_PROFIT_PCT:
-                                new_trail = high_water - TIERED_TIER2_MULTIPLIER * current_atr
+                                new_trail = (
+                                    high_water - TIERED_TIER2_MULTIPLIER * current_atr
+                                )
                             elif pnl_pct_100 >= TIERED_TIER1_PROFIT_PCT:
-                                new_trail = high_water - TIERED_TIER1_MULTIPLIER * current_atr
+                                new_trail = (
+                                    high_water - TIERED_TIER1_MULTIPLIER * current_atr
+                                )
 
                         trailing_stop = max(trailing_stop, new_trail)
                         # Trailing must be above stop
@@ -330,21 +348,21 @@ class TradeSimulator:
                     # Check stop loss (above entry for shorts)
                     if bar_high >= stop_loss:
                         exit_price = stop_loss
-                        exit_reason = 'breakeven_stop' if at_breakeven else 'stop'
+                        exit_reason = "breakeven_stop" if at_breakeven else "stop"
                         exit_bar = j
                         break
 
                     # Check trailing stop
                     if trailing_stop > 0 and bar_high >= trailing_stop:
                         exit_price = trailing_stop
-                        exit_reason = 'trailing'
+                        exit_reason = "trailing"
                         exit_bar = j
                         break
 
                     # Check target
                     if bar_low <= target:
                         exit_price = target
-                        exit_reason = 'target'
+                        exit_reason = "target"
                         exit_bar = j
                         break
 
@@ -360,23 +378,31 @@ class TradeSimulator:
                         if TIERED_ENABLED:
                             pnl_pct_100 = pnl_pct * 100
                             if pnl_pct_100 >= TIERED_TIER2_PROFIT_PCT:
-                                new_trail = high_water + TIERED_TIER2_MULTIPLIER * current_atr
+                                new_trail = (
+                                    high_water + TIERED_TIER2_MULTIPLIER * current_atr
+                                )
                             elif pnl_pct_100 >= TIERED_TIER1_PROFIT_PCT:
-                                new_trail = high_water + TIERED_TIER1_MULTIPLIER * current_atr
+                                new_trail = (
+                                    high_water + TIERED_TIER1_MULTIPLIER * current_atr
+                                )
 
-                        trailing_stop = min(trailing_stop, new_trail) if trailing_stop > 0 else new_trail
+                        trailing_stop = (
+                            min(trailing_stop, new_trail)
+                            if trailing_stop > 0
+                            else new_trail
+                        )
                         if trailing_stop < stop_loss:
                             stop_loss = trailing_stop
 
             # If no exit triggered, exit at last bar (end of fold)
             if exit_price is None:
                 exit_price = closes[-1]
-                exit_reason = 'end_of_fold'
+                exit_reason = "end_of_fold"
                 exit_bar = len(df) - 1
 
             # Calculate P&L
             exit_comm = self._calculate_commission(shares, exit_price)
-            if direction == 'long':
+            if direction == "long":
                 gross_pnl = (exit_price - entry_price) * shares
             else:
                 gross_pnl = (entry_price - exit_price) * shares
@@ -384,16 +410,18 @@ class TradeSimulator:
             net_pnl = gross_pnl - entry_comm - exit_comm
             net_pnl_pct = net_pnl / (entry_price * shares) * 100
 
-            trades.append(Trade(
-                entry_price=entry_price,
-                exit_price=exit_price,
-                direction=direction,
-                shares=shares,
-                pnl=net_pnl,
-                pnl_pct=net_pnl_pct,
-                bars_held=exit_bar - i,
-                exit_reason=exit_reason,
-            ))
+            trades.append(
+                Trade(
+                    entry_price=entry_price,
+                    exit_price=exit_price,
+                    direction=direction,
+                    shares=shares,
+                    pnl=net_pnl,
+                    pnl_pct=net_pnl_pct,
+                    bars_held=exit_bar - i,
+                    exit_reason=exit_reason,
+                )
+            )
 
             # Skip ahead past the exit bar to avoid overlapping trades
             i = exit_bar + 1
@@ -408,7 +436,10 @@ class TradeSimulator:
 # FOLD METRICS CALCULATOR
 # =============================================================================
 
-def calculate_fold_metrics(trades: List[Trade], fold_id: int, capital: float = INITIAL_CAPITAL) -> FoldMetrics:
+
+def calculate_fold_metrics(
+    trades: List[Trade], fold_id: int, capital: float = INITIAL_CAPITAL
+) -> FoldMetrics:
     """Calculate performance metrics from a list of trades."""
     if not trades:
         return FoldMetrics(fold_id=fold_id)
@@ -420,7 +451,11 @@ def calculate_fold_metrics(trades: List[Trade], fold_id: int, capital: float = I
 
     gross_profit = sum(t.pnl for t in wins)
     gross_loss = abs(sum(t.pnl for t in losses))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else (2.0 if gross_profit > 0 else 0.0)
+    profit_factor = (
+        gross_profit / gross_loss
+        if gross_loss > 0
+        else (2.0 if gross_profit > 0 else 0.0)
+    )
 
     net_pnl = sum(t.pnl for t in trades)
     avg_pnl = net_pnl / len(trades)
@@ -466,6 +501,7 @@ def calculate_fold_metrics(trades: List[Trade], fold_id: int, capital: float = I
 # CPCV VALIDATOR
 # =============================================================================
 
+
 class CPCVValidator:
     """
     Combinatorial Purged Cross-Validation for stock selection.
@@ -498,18 +534,19 @@ class CPCVValidator:
 
     def load_us_symbols(self) -> List[str]:
         """Load US stock symbols from validated_watchlist.json."""
-        watchlist_path = ROOT / 'data' / 'validated_watchlist.json'
-        with open(watchlist_path, 'r') as f:
+        watchlist_path = ROOT / "data" / "validated_watchlist.json"
+        with open(watchlist_path) as f:
             data = json.load(f)
 
-        all_symbols = data.get('validated', [])
+        all_symbols = data.get("validated", [])
         us_symbols = [
-            s for s in all_symbols
+            s
+            for s in all_symbols
             if not is_crypto(s) and not is_european(s) and not is_asian(s)
         ]
 
         # Also exclude emerging market symbols
-        emerging = set(data.get('validated_emerging_1h', []))
+        emerging = set(data.get("validated_emerging_1h", []))
         us_symbols = [s for s in us_symbols if s not in emerging]
 
         log.info(f"Loaded {len(us_symbols)} US symbols from {len(all_symbols)} total")
@@ -527,20 +564,25 @@ class CPCVValidator:
         """
         data = {}
         total = len(symbols)
-        chunks = [symbols[i:i + DOWNLOAD_CHUNK_SIZE] for i in range(0, total, DOWNLOAD_CHUNK_SIZE)]
+        chunks = [
+            symbols[i : i + DOWNLOAD_CHUNK_SIZE]
+            for i in range(0, total, DOWNLOAD_CHUNK_SIZE)
+        ]
 
-        log.info(f"Downloading {total} symbols in {len(chunks)} chunks of {DOWNLOAD_CHUNK_SIZE}...")
+        log.info(
+            f"Downloading {total} symbols in {len(chunks)} chunks of {DOWNLOAD_CHUNK_SIZE}..."
+        )
 
         for chunk_idx, chunk in enumerate(chunks):
             log.info(f"  Chunk {chunk_idx + 1}/{len(chunks)}: {len(chunk)} symbols...")
             try:
                 # Use batch download for efficiency
-                tickers_str = ' '.join(chunk)
+                tickers_str = " ".join(chunk)
                 batch_df = yf.download(
                     tickers_str,
-                    period='60d',
-                    interval='5m',
-                    group_by='ticker',
+                    period="60d",
+                    interval="5m",
+                    group_by="ticker",
                     threads=True,
                     progress=False,
                 )
@@ -559,16 +601,18 @@ class CPCVValidator:
                             sym_df = batch_df[sym].copy()
 
                         # Drop NaN rows
-                        sym_df = sym_df.dropna(subset=['Close'])
+                        sym_df = sym_df.dropna(subset=["Close"])
 
                         # Normalize column names (yfinance sometimes returns lowercase)
-                        if 'close' in sym_df.columns and 'Close' not in sym_df.columns:
+                        if "close" in sym_df.columns and "Close" not in sym_df.columns:
                             sym_df.columns = [c.capitalize() for c in sym_df.columns]
 
                         if len(sym_df) >= MIN_BARS_SIGNAL + 50:
                             data[sym] = sym_df
                         else:
-                            log.debug(f"  {sym}: insufficient data ({len(sym_df)} bars)")
+                            log.debug(
+                                f"  {sym}: insufficient data ({len(sym_df)} bars)"
+                            )
                     except (KeyError, TypeError):
                         log.debug(f"  {sym}: extraction failed")
                         continue
@@ -579,7 +623,7 @@ class CPCVValidator:
                 for sym in chunk:
                     try:
                         ticker = yf.Ticker(sym)
-                        sym_df = ticker.history(period='60d', interval='5m')
+                        sym_df = ticker.history(period="60d", interval="5m")
                         if sym_df is not None and len(sym_df) >= MIN_BARS_SIGNAL + 50:
                             data[sym] = sym_df
                     except Exception:
@@ -590,8 +634,10 @@ class CPCVValidator:
                 time.sleep(1)
 
         skipped = total - len(data)
-        log.info(f"Downloaded data for {len(data)}/{total} symbols "
-                 f"({skipped} skipped: delisted/insufficient data)")
+        log.info(
+            f"Downloaded data for {len(data)}/{total} symbols "
+            f"({skipped} skipped: delisted/insufficient data)"
+        )
         return data
 
     # -------------------------------------------------------------------------
@@ -724,7 +770,9 @@ class CPCVValidator:
             if metrics.trade_count == 0:
                 zero_trade_count += 1
                 if zero_trade_count >= 2 and path_idx < len(paths) - 1:
-                    log.debug(f"  {symbol}: early exit (0 trades in {zero_trade_count} folds)")
+                    log.debug(
+                        f"  {symbol}: early exit (0 trades in {zero_trade_count} folds)"
+                    )
                     return None
 
         if not fold_metrics_list:
@@ -821,7 +869,11 @@ class CPCVValidator:
     # Main Run
     # -------------------------------------------------------------------------
 
-    def run(self, symbols: Optional[List[str]] = None, data: Optional[Dict[str, pd.DataFrame]] = None) -> List[SymbolMetrics]:
+    def run(
+        self,
+        symbols: Optional[List[str]] = None,
+        data: Optional[Dict[str, pd.DataFrame]] = None,
+    ) -> List[SymbolMetrics]:
         """
         Execute the full CPCV validation pipeline.
 
@@ -835,8 +887,10 @@ class CPCVValidator:
         # 1. Load symbols
         if symbols is None:
             symbols = self.load_us_symbols()
-        log.info(f"CPCV Validation: {len(symbols)} symbols, {self.n_folds} folds, "
-                 f"purge={self.purge_bars}, embargo={self.embargo_bars}")
+        log.info(
+            f"CPCV Validation: {len(symbols)} symbols, {self.n_folds} folds, "
+            f"purge={self.purge_bars}, embargo={self.embargo_bars}"
+        )
 
         # 2. Download data
         if data is None:
@@ -874,9 +928,11 @@ class CPCVValidator:
                     elapsed = time.time() - start_time
                     rate = done_count / elapsed if elapsed > 0 else 0
                     eta = (len(futures) - done_count) / rate if rate > 0 else 0
-                    log.info(f"  Progress: {done_count}/{len(futures)} "
-                             f"({done_count/len(futures)*100:.0f}%) "
-                             f"- ETA: {eta:.0f}s")
+                    log.info(
+                        f"  Progress: {done_count}/{len(futures)} "
+                        f"({done_count/len(futures)*100:.0f}%) "
+                        f"- ETA: {eta:.0f}s"
+                    )
 
                 result = future.result()
                 if result is not None:
@@ -885,8 +941,10 @@ class CPCVValidator:
                     skipped += 1
 
         elapsed = time.time() - start_time
-        log.info(f"Validation complete: {len(all_metrics)} scored, "
-                 f"{skipped} skipped, {elapsed:.0f}s elapsed")
+        log.info(
+            f"Validation complete: {len(all_metrics)} scored, "
+            f"{skipped} skipped, {elapsed:.0f}s elapsed"
+        )
 
         if not all_metrics:
             log.error("No symbols produced valid metrics!")
@@ -894,7 +952,7 @@ class CPCVValidator:
 
         # 4. Rank and select top N
         ranked = self.rank_symbols(all_metrics)
-        top = ranked[:self.top_n]
+        top = ranked[: self.top_n]
 
         log.info(f"Top {len(top)} symbols selected (of {len(ranked)} scored)")
         return top
@@ -904,21 +962,28 @@ class CPCVValidator:
 # OUTPUT
 # =============================================================================
 
+
 def print_ranking_table(ranked: List[SymbolMetrics], top_n: int = 40):
     """Print a formatted ranking table to console."""
     print()
     print("=" * 85)
-    print(f"  CPCV US Stock Selection - Top {min(top_n, len(ranked))} of {len(ranked)} evaluated")
+    print(
+        f"  CPCV US Stock Selection - Top {min(top_n, len(ranked))} of {len(ranked)} evaluated"
+    )
     print("=" * 85)
-    print(f"{'Rank':>4} | {'Symbol':<8} | {'Sharpe':>7} | {'PF':>6} | {'WR%':>6} | "
-          f"{'Consist':>7} | {'Trades':>6} | {'Score':>6}")
+    print(
+        f"{'Rank':>4} | {'Symbol':<8} | {'Sharpe':>7} | {'PF':>6} | {'WR%':>6} | "
+        f"{'Consist':>7} | {'Trades':>6} | {'Score':>6}"
+    )
     print("-" * 85)
 
     for i, m in enumerate(ranked[:top_n]):
         consist_str = f"{int(m.consistency * 5)}/5"
-        print(f"{i+1:>4} | {m.symbol:<8} | {m.avg_sharpe:>7.2f} | {m.avg_pf:>6.2f} | "
-              f"{m.avg_wr:>5.1f}% | {consist_str:>7} | {m.avg_trades:>6.1f} | "
-              f"{m.composite_score:>6.3f}")
+        print(
+            f"{i+1:>4} | {m.symbol:<8} | {m.avg_sharpe:>7.2f} | {m.avg_pf:>6.2f} | "
+            f"{m.avg_wr:>5.1f}% | {consist_str:>7} | {m.avg_trades:>6.1f} | "
+            f"{m.composite_score:>6.3f}"
+        )
 
     print("-" * 85)
 
@@ -929,26 +994,30 @@ def print_ranking_table(ranked: List[SymbolMetrics], top_n: int = 40):
         avg_sharpe = np.mean([m.avg_sharpe for m in top])
         avg_pf = np.mean([m.avg_pf for m in top])
         avg_wr = np.mean([m.avg_wr for m in top])
-        print(f"\n  Selected {len(top)} symbols | "
-              f"Avg Score: {avg_score:.3f} | "
-              f"Avg Sharpe: {avg_sharpe:.2f} | "
-              f"Avg PF: {avg_pf:.2f} | "
-              f"Avg WR: {avg_wr:.1f}%")
+        print(
+            f"\n  Selected {len(top)} symbols | "
+            f"Avg Score: {avg_score:.3f} | "
+            f"Avg Sharpe: {avg_sharpe:.2f} | "
+            f"Avg PF: {avg_pf:.2f} | "
+            f"Avg WR: {avg_wr:.1f}%"
+        )
 
     # Also show rejected (bottom 10) for comparison
     if len(ranked) > top_n:
-        print(f"\n  --- Bottom 10 (rejected) ---")
+        print("\n  --- Bottom 10 (rejected) ---")
         for m in ranked[-10:]:
             consist_str = f"{int(m.consistency * 5)}/5"
-            print(f"  {m.symbol:<8} | Sharpe: {m.avg_sharpe:>7.2f} | "
-                  f"PF: {m.avg_pf:>6.2f} | WR: {m.avg_wr:>5.1f}% | "
-                  f"Consist: {consist_str} | Score: {m.composite_score:.3f}")
+            print(
+                f"  {m.symbol:<8} | Sharpe: {m.avg_sharpe:>7.2f} | "
+                f"PF: {m.avg_pf:>6.2f} | WR: {m.avg_wr:>5.1f}% | "
+                f"Consist: {consist_str} | Score: {m.composite_score:.3f}"
+            )
     print()
 
 
 def save_results(ranked: List[SymbolMetrics], all_count: int, top_n: int = 40):
     """Save results to JSON file."""
-    output_path = ROOT / 'backtests' / 'results' / 'cpcv_us_top40.json'
+    output_path = ROOT / "backtests" / "results" / "cpcv_us_top40.json"
     top = ranked[:top_n]
 
     result = {
@@ -1004,11 +1073,11 @@ def save_results(ranked: List[SymbolMetrics], all_count: int, top_n: int = 40):
                 "total_trades": m.total_trades,
             }
             for i, m in enumerate(ranked)
-        ]
+        ],
     }
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_path, 'w') as f:
+    with open(output_path, "w") as f:
         json.dump(result, f, indent=2)
 
     log.info(f"Results saved to {output_path}")
@@ -1019,30 +1088,51 @@ def save_results(ranked: List[SymbolMetrics], all_count: int, top_n: int = 40):
 # MAIN
 # =============================================================================
 
+
 def main():
     parser = argparse.ArgumentParser(
-        description='CPCV US Stock Selector - Select top US stocks using '
-                    'Combinatorial Purged Cross-Validation'
+        description="CPCV US Stock Selector - Select top US stocks using "
+        "Combinatorial Purged Cross-Validation"
     )
-    parser.add_argument('--top', type=int, default=DEFAULT_TOP_N,
-                        help=f'Number of top stocks to select (default: {DEFAULT_TOP_N})')
-    parser.add_argument('--folds', type=int, default=DEFAULT_N_FOLDS,
-                        help=f'Number of CPCV folds (default: {DEFAULT_N_FOLDS})')
-    parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS,
-                        help=f'Parallel workers (default: {DEFAULT_WORKERS})')
-    parser.add_argument('--dry-run', action='store_true',
-                        help='Download data only, skip CPCV validation')
-    parser.add_argument('--symbols', type=str, nargs='*',
-                        help='Specific symbols to validate (default: all US)')
-    parser.add_argument('--verbose', '-v', action='store_true',
-                        help='Enable debug logging')
+    parser.add_argument(
+        "--top",
+        type=int,
+        default=DEFAULT_TOP_N,
+        help=f"Number of top stocks to select (default: {DEFAULT_TOP_N})",
+    )
+    parser.add_argument(
+        "--folds",
+        type=int,
+        default=DEFAULT_N_FOLDS,
+        help=f"Number of CPCV folds (default: {DEFAULT_N_FOLDS})",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_WORKERS,
+        help=f"Parallel workers (default: {DEFAULT_WORKERS})",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Download data only, skip CPCV validation",
+    )
+    parser.add_argument(
+        "--symbols",
+        type=str,
+        nargs="*",
+        help="Specific symbols to validate (default: all US)",
+    )
+    parser.add_argument(
+        "--verbose", "-v", action="store_true", help="Enable debug logging"
+    )
     args = parser.parse_args()
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
         # Restore yfinance logging in verbose mode for debugging
-        logging.getLogger('yfinance').setLevel(logging.DEBUG)
-        logging.getLogger('peewee').setLevel(logging.DEBUG)
+        logging.getLogger("yfinance").setLevel(logging.DEBUG)
+        logging.getLogger("peewee").setLevel(logging.DEBUG)
 
     print()
     print("=" * 62)
@@ -1069,8 +1159,10 @@ def main():
     if args.dry_run:
         log.info(f"Dry run complete. Downloaded {len(data)}/{len(symbols)} symbols.")
         for sym, df in sorted(data.items()):
-            print(f"  {sym:<8}: {len(df):>5} bars | "
-                  f"{df.index[0].strftime('%Y-%m-%d')} to {df.index[-1].strftime('%Y-%m-%d')}")
+            print(
+                f"  {sym:<8}: {len(df):>5} bars | "
+                f"{df.index[0].strftime('%Y-%m-%d')} to {df.index[-1].strftime('%Y-%m-%d')}"
+            )
         return
 
     # Run CPCV
@@ -1089,5 +1181,5 @@ def main():
     print()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

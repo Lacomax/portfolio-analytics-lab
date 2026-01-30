@@ -4,14 +4,10 @@ Tests for Paper Trader V3.
 Run with: pytest tests/test_paper_trader_v3.py -v
 """
 
-import sys
 from datetime import datetime
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from paper_trader_v3 import (
     MAX_POSITIONS,
@@ -46,16 +42,26 @@ class TestPortfolio:
 
         # Add a crypto position
         portfolio.positions["BTC-USD"] = Position(
-            symbol="BTC-USD", direction="long", entry_price=50000,
-            shares=0.1, stop_loss=45000, target=60000, entry_time=datetime.now(),
-            entry_commission=7.0
+            symbol="BTC-USD",
+            direction="long",
+            entry_price=50000,
+            shares=0.1,
+            stop_loss=45000,
+            target=60000,
+            entry_time=datetime.now(),
+            entry_commission=7.0,
         )
 
         # Add a stock position
         portfolio.positions["AAPL"] = Position(
-            symbol="AAPL", direction="long", entry_price=150,
-            shares=10, stop_loss=140, target=170, entry_time=datetime.now(),
-            entry_commission=1.5
+            symbol="AAPL",
+            direction="long",
+            entry_price=150,
+            shares=10,
+            stop_loss=140,
+            target=170,
+            entry_time=datetime.now(),
+            entry_commission=1.5,
         )
 
         counts = portfolio.count_by_type()
@@ -69,9 +75,14 @@ class TestPosition:
     def test_position_pnl_long(self):
         """Test P&L calculation for long position."""
         pos = Position(
-            symbol="AAPL", direction="long", entry_price=100,
-            shares=10, stop_loss=90, target=120, entry_time=datetime.now(),
-            entry_commission=1.5
+            symbol="AAPL",
+            direction="long",
+            entry_price=100,
+            shares=10,
+            stop_loss=90,
+            target=120,
+            entry_time=datetime.now(),
+            entry_commission=1.5,
         )
 
         # Price goes up
@@ -85,9 +96,14 @@ class TestPosition:
     def test_position_pnl_short(self):
         """Test P&L calculation for short position."""
         pos = Position(
-            symbol="AAPL", direction="short", entry_price=100,
-            shares=10, stop_loss=110, target=80, entry_time=datetime.now(),
-            entry_commission=1.5
+            symbol="AAPL",
+            direction="short",
+            entry_price=100,
+            shares=10,
+            stop_loss=110,
+            target=80,
+            entry_time=datetime.now(),
+            entry_commission=1.5,
         )
 
         # Price goes down (profit for short)
@@ -140,7 +156,9 @@ class TestPositionLimits:
         # Mock circuit breaker - FIX: Add missing attribute
         trader.circuit_breaker = Mock()
         trader.circuit_breaker.config = Mock()
-        trader.circuit_breaker.config.enabled = False  # Disable to skip circuit breaker checks
+        trader.circuit_breaker.config.enabled = (
+            False  # Disable to skip circuit breaker checks
+        )
 
         # Mock _check_cooling_period and _check_daily_loss_limit
         trader._check_cooling_period = Mock(return_value=(True, "OK"))
@@ -149,14 +167,21 @@ class TestPositionLimits:
         # Fill portfolio to max
         for i in range(MAX_POSITIONS):
             trader.conservative.positions[f"SYM{i}"] = Position(
-                symbol=f"SYM{i}", direction="long", entry_price=100,
-                shares=10, stop_loss=90, target=110, entry_time=datetime.now(),
-                entry_commission=1.5
+                symbol=f"SYM{i}",
+                direction="long",
+                entry_price=100,
+                shares=10,
+                stop_loss=90,
+                target=110,
+                entry_time=datetime.now(),
+                entry_commission=1.5,
             )
 
         # Try to add another
         signal = {"symbol": "NEW", "entry_quality": "EXCELLENT", "score": 50}
-        can_enter, reason = trader._check_base_entry_criteria(signal, trader.conservative)
+        can_enter, reason = trader._check_base_entry_criteria(
+            signal, trader.conservative
+        )
 
         assert not can_enter
         assert "Max positions" in reason
@@ -175,7 +200,11 @@ class TestTelegramNotifier:
     @patch("os.environ.get")
     def test_notifier_enabled_with_credentials(self, mock_env):
         """Test notifier is enabled when credentials present."""
-        mock_env.side_effect = lambda k, d=None: "test_value" if k in ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"] else d
+        mock_env.side_effect = (
+            lambda k, d=None: "test_value"
+            if k in ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+            else d
+        )
         notifier = TelegramNotifier()
         assert notifier.enabled == True
 
@@ -202,13 +231,15 @@ class TestStateValidation:
         trader.conservative = Portfolio("conservative", 10000)
 
         # Position with invalid direction
-        invalid_positions = [{
-            "symbol": "AAPL",
-            "direction": "invalid",
-            "entry_price": 100,
-            "shares": 10,
-            "entry_time": datetime.now().isoformat()
-        }]
+        invalid_positions = [
+            {
+                "symbol": "AAPL",
+                "direction": "invalid",
+                "entry_price": 100,
+                "shares": 10,
+                "entry_time": datetime.now().isoformat(),
+            }
+        ]
 
         trader._load_positions(trader.conservative, invalid_positions)
 
@@ -232,10 +263,18 @@ class TestKellyFraction:
         # Add 20 winning trades
         for i in range(20):
             trade = Trade(
-                symbol=f"SYM{i}", direction="long", entry_price=100,
-                exit_price=110, shares=10, entry_time=datetime.now(),
-                exit_time=datetime.now(), pnl=100, pnl_pct=10.0,
-                entry_commission=1, exit_commission=1, exit_reason="TARGET"
+                symbol=f"SYM{i}",
+                direction="long",
+                entry_price=100,
+                exit_price=110,
+                shares=10,
+                entry_time=datetime.now(),
+                exit_time=datetime.now(),
+                pnl=100,
+                pnl_pct=10.0,
+                entry_commission=1,
+                exit_commission=1,
+                exit_reason="TARGET",
             )
             portfolio.trades.append(trade)
 
@@ -249,10 +288,18 @@ class TestKellyFraction:
         # Add 20 losing trades
         for i in range(20):
             trade = Trade(
-                symbol=f"SYM{i}", direction="long", entry_price=100,
-                exit_price=95, shares=10, entry_time=datetime.now(),
-                exit_time=datetime.now(), pnl=-50, pnl_pct=-5.0,
-                entry_commission=1, exit_commission=1, exit_reason="STOP_LOSS"
+                symbol=f"SYM{i}",
+                direction="long",
+                entry_price=100,
+                exit_price=95,
+                shares=10,
+                entry_time=datetime.now(),
+                exit_time=datetime.now(),
+                pnl=-50,
+                pnl_pct=-5.0,
+                entry_commission=1,
+                exit_commission=1,
+                exit_reason="STOP_LOSS",
             )
             portfolio.trades.append(trade)
 
@@ -271,7 +318,7 @@ class TestEfficiencyRatio:
 
         # Create strong uptrend data (price goes 100 -> 110)
         close = np.linspace(100, 110, 20)  # Linear increase
-        df = pd.DataFrame({'close': close})
+        df = pd.DataFrame({"close": close})
 
         trader = PaperTraderV3.__new__(PaperTraderV3)
         er = trader._calculate_efficiency_ratio(df)
@@ -285,7 +332,7 @@ class TestEfficiencyRatio:
 
         # Create choppy data (alternating up/down)
         close = [100 + (i % 2) * 2 for i in range(20)]  # 100, 102, 100, 102, ...
-        df = pd.DataFrame({'close': close})
+        df = pd.DataFrame({"close": close})
 
         trader = PaperTraderV3.__new__(PaperTraderV3)
         er = trader._calculate_efficiency_ratio(df)
@@ -324,9 +371,15 @@ class TestTrailingStop:
     def test_trailing_stop_moves_to_breakeven(self):
         """Test stop moves to breakeven at profit threshold."""
         pos = Position(
-            symbol="AAPL", direction="long", entry_price=100,
-            shares=10, stop_loss=90, target=120, entry_time=datetime.now(),
-            entry_commission=1.5, atr=5.0
+            symbol="AAPL",
+            direction="long",
+            entry_price=100,
+            shares=10,
+            stop_loss=90,
+            target=120,
+            entry_time=datetime.now(),
+            entry_commission=1.5,
+            atr=5.0,
         )
 
         # Initial state
@@ -342,9 +395,16 @@ class TestTrailingStop:
     def test_chandelier_exit_trails_from_high(self):
         """Test trailing stop trails from highest price (Chandelier)."""
         pos = Position(
-            symbol="AAPL", direction="long", entry_price=100,
-            shares=10, stop_loss=90, target=120, entry_time=datetime.now(),
-            entry_commission=1.5, atr=5.0, highest_price=115
+            symbol="AAPL",
+            direction="long",
+            entry_price=100,
+            shares=10,
+            stop_loss=90,
+            target=120,
+            entry_time=datetime.now(),
+            entry_commission=1.5,
+            atr=5.0,
+            highest_price=115,
         )
 
         # Chandelier Exit: trail from highest - ATR
@@ -362,9 +422,10 @@ class TestCorrelationFilter:
         """Test crypto uses 0.90 correlation threshold."""
         # All cryptos are highly correlated, so use higher threshold
         from src.config import get_config
+
         cfg = get_config()
 
-        crypto_threshold = cfg._raw.get('crypto', {}).get('correlation_threshold', 0.70)
+        crypto_threshold = cfg._raw.get("crypto", {}).get("correlation_threshold", 0.70)
         assert crypto_threshold == 0.90
 
     def test_stock_correlation_threshold(self):

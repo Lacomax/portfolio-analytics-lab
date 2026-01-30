@@ -15,7 +15,6 @@ Tests all validated symbols to identify which portfolios have real edge.
 
 import argparse
 import json
-import sys
 import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -23,36 +22,46 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+warnings.filterwarnings("ignore")
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 from tqdm import tqdm
 
-from src.indicators.core import atr as calculate_atr
-from src.indicators.core import sma
-from src.signals.unified_scorer import UnifiedSignalScorer
 # NOTE: RedditStrategy removed 2026-01-22 (REDDIT portfolio eliminated)
 # from src.strategies.reddit_strategy import RedditStrategy
-
 # =============================================================================
 # CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
 # FIX (2026-01-23): Load from config.yaml instead of hardcoding
 from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
-    COMMISSION_CRYPTO as COMMISSION_RATE,
-    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
-    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
-    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
-    CONSERVATIVE_MIN_SCORE as CON_MIN_SCORE,
-    HYBRID_MIN_SCORE as HYB_MIN_SCORE,
-    SMART_MIN_SCORE as SMT_MIN_SCORE,
+    ATR_TRAIL_CRYPTO,
+    BREAKEVEN_PCT,
+    INITIAL_CAPITAL,
+    MAX_POSITION_PCT,
+    MAX_POSITIONS,
+)
+from backtests.shared_config import (
     CARVER_MIN_SCORE as CVR_MIN_SCORE,
 )
+from backtests.shared_config import (
+    COMMISSION_CRYPTO as COMMISSION_RATE,
+)
+from backtests.shared_config import (
+    CONSERVATIVE_MIN_SCORE as CON_MIN_SCORE,
+)
+from backtests.shared_config import (
+    HYBRID_MIN_SCORE as HYB_MIN_SCORE,
+)
+from backtests.shared_config import (
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+)
+from backtests.shared_config import (
+    SMART_MIN_SCORE as SMT_MIN_SCORE,
+)
+from src.indicators.core import atr as calculate_atr
+from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Legacy constants for backwards compatibility (portfolios eliminated 2026-01-22)
 AGG_MIN_SCORE = 35  # AGGRESSIVE eliminated
@@ -62,9 +71,11 @@ RDT_MIN_SCORE = 30  # REDDIT eliminated
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class Position:
     """Represents an open position."""
+
     symbol: str
     direction: str
     entry_price: float
@@ -91,26 +102,39 @@ class Position:
         self.highest_price = max(self.highest_price, current_price)
         self.lowest_price = min(self.lowest_price, current_price)
 
-        if self.direction == 'long':
+        if self.direction == "long":
             # MFE: Best profit
-            self.mfe = max(self.mfe, (self.highest_price - self.entry_price) / self.entry_price * 100)
+            self.mfe = max(
+                self.mfe,
+                (self.highest_price - self.entry_price) / self.entry_price * 100,
+            )
             # MAE: Worst drawdown
-            self.mae = min(self.mae, (self.lowest_price - self.entry_price) / self.entry_price * 100)
+            self.mae = min(
+                self.mae,
+                (self.lowest_price - self.entry_price) / self.entry_price * 100,
+            )
         else:  # short
             # MFE: Best profit (price going down)
-            self.mfe = max(self.mfe, (self.entry_price - self.lowest_price) / self.entry_price * 100)
+            self.mfe = max(
+                self.mfe,
+                (self.entry_price - self.lowest_price) / self.entry_price * 100,
+            )
             # MAE: Worst drawdown (price going up)
-            self.mae = min(self.mae, (self.entry_price - self.highest_price) / self.entry_price * 100)
+            self.mae = min(
+                self.mae,
+                (self.entry_price - self.highest_price) / self.entry_price * 100,
+            )
 
     def unrealized_pnl_pct(self, price: float) -> float:
         """Calculate unrealized P&L %."""
-        mult = 1 if self.direction == 'long' else -1
+        mult = 1 if self.direction == "long" else -1
         return mult * (price - self.entry_price) / self.entry_price * 100
 
 
 @dataclass
 class Trade:
     """Represents a closed trade."""
+
     symbol: str
     direction: str
     entry_price: float
@@ -145,6 +169,7 @@ class Trade:
 @dataclass
 class PortfolioState:
     """Tracks state of a portfolio."""
+
     name: str
     capital: float = INITIAL_CAPITAL
     positions: List[Position] = field(default_factory=list)
@@ -162,6 +187,7 @@ class PortfolioState:
 # =============================================================================
 # PROFESSIONAL METRICS CALCULATOR
 # =============================================================================
+
 
 class ProfessionalMetrics:
     """Calculate 6 professional trading metrics."""
@@ -213,7 +239,7 @@ class ProfessionalMetrics:
         3. MAE/MFE: Max Adverse/Favorable Excursion
         """
         if not trades:
-            return {'avg_mae': 0, 'avg_mfe': 0, 'money_left': 0}
+            return {"avg_mae": 0, "avg_mfe": 0, "money_left": 0}
 
         mae_values = [abs(t.mae) for t in trades]
         mfe_values = [abs(t.mfe) for t in trades]
@@ -227,9 +253,9 @@ class ProfessionalMetrics:
                 money_left.append(mfe_pct - exit_pct)
 
         return {
-            'avg_mae': sum(mae_values) / len(mae_values),
-            'avg_mfe': sum(mfe_values) / len(mfe_values),
-            'money_left': sum(money_left) / len(money_left) if money_left else 0
+            "avg_mae": sum(mae_values) / len(mae_values),
+            "avg_mfe": sum(mfe_values) / len(mfe_values),
+            "money_left": sum(money_left) / len(money_left) if money_left else 0,
         }
 
     @staticmethod
@@ -257,7 +283,7 @@ class ProfessionalMetrics:
         reasons = defaultdict(int)
         for t in trades:
             # Extract main reason (before parenthesis)
-            main_reason = t.exit_reason.split('(')[0].strip()
+            main_reason = t.exit_reason.split("(")[0].strip()
             reasons[main_reason] += 1
         return dict(reasons)
 
@@ -290,14 +316,14 @@ class ProfessionalMetrics:
         """Generate full metrics report for a portfolio."""
         if not trades:
             return {
-                'portfolio': portfolio_name,
-                'total_trades': 0,
-                'expectancy': 0,
-                'avg_r': 0,
-                'mae_mfe': {},
-                'max_streak': 0,
-                'exit_reasons': {},
-                'kelly': 0
+                "portfolio": portfolio_name,
+                "total_trades": 0,
+                "expectancy": 0,
+                "avg_r": 0,
+                "mae_mfe": {},
+                "max_streak": 0,
+                "exit_reasons": {},
+                "kelly": 0,
             }
 
         expectancy = cls.calculate_expectancy(trades)
@@ -312,29 +338,32 @@ class ProfessionalMetrics:
         breakevens = [t for t in trades if t.is_breakeven]
 
         return {
-            'portfolio': portfolio_name,
-            'total_trades': len(trades),
-            'wins': len(wins),
-            'losses': len(losses),
-            'breakevens': len(breakevens),
-            'win_rate': len(wins) / (len(wins) + len(losses)) * 100 if (wins or losses) else 0,
-            'expectancy': expectancy,
-            'avg_r': avg_r,
-            'avg_mae': mae_mfe['avg_mae'],
-            'avg_mfe': mae_mfe['avg_mfe'],
-            'money_left': mae_mfe['money_left'],
-            'max_streak': max_streak,
-            'exit_reasons': exit_reasons,
-            'kelly': kelly,
-            'total_pnl': sum(t.pnl for t in trades),
-            'avg_win': sum(t.pnl for t in wins) / len(wins) if wins else 0,
-            'avg_loss': sum(t.pnl for t in losses) / len(losses) if losses else 0,
+            "portfolio": portfolio_name,
+            "total_trades": len(trades),
+            "wins": len(wins),
+            "losses": len(losses),
+            "breakevens": len(breakevens),
+            "win_rate": len(wins) / (len(wins) + len(losses)) * 100
+            if (wins or losses)
+            else 0,
+            "expectancy": expectancy,
+            "avg_r": avg_r,
+            "avg_mae": mae_mfe["avg_mae"],
+            "avg_mfe": mae_mfe["avg_mfe"],
+            "money_left": mae_mfe["money_left"],
+            "max_streak": max_streak,
+            "exit_reasons": exit_reasons,
+            "kelly": kelly,
+            "total_pnl": sum(t.pnl for t in trades),
+            "avg_win": sum(t.pnl for t in wins) / len(wins) if wins else 0,
+            "avg_loss": sum(t.pnl for t in losses) / len(losses) if losses else 0,
         }
 
 
 # =============================================================================
 # BACKTEST ENGINE
 # =============================================================================
+
 
 def load_symbols() -> List[str]:
     """Load all validated symbols."""
@@ -343,13 +372,24 @@ def load_symbols() -> List[str]:
     if watchlist_file.exists():
         with open(watchlist_file) as f:
             data = json.load(f)
-            return data.get('symbols', [])
+            return data.get("symbols", [])
 
     # Fallback to smaller list
     return [
-        'BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD',
-        'NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'TSLA',
-        'IONQ', 'RGTI', 'QBTS'
+        "BTC-USD",
+        "ETH-USD",
+        "SOL-USD",
+        "AVAX-USD",
+        "LINK-USD",
+        "NVDA",
+        "AMD",
+        "AAPL",
+        "MSFT",
+        "GOOGL",
+        "TSLA",
+        "IONQ",
+        "RGTI",
+        "QBTS",
     ]
 
 
@@ -357,43 +397,47 @@ def fetch_data(symbol: str, start_date: str, end_date: str) -> Optional[pd.DataF
     """Fetch historical data for symbol."""
     try:
         ticker = yf.Ticker(symbol)
-        df = ticker.history(start=start_date, end=end_date, interval='1d')
+        df = ticker.history(start=start_date, end=end_date, interval="1d")
 
         if df.empty or len(df) < 30:
             return None
 
-        df = df[['Open', 'High', 'Low', 'Close', 'Volume']].copy()
-        df.columns = ['open', 'high', 'low', 'close', 'volume']
+        df = df[["Open", "High", "Low", "Close", "Volume"]].copy()
+        df.columns = ["open", "high", "low", "close", "volume"]
         df.index = pd.to_datetime(df.index)
 
         return df
-    except Exception as e:
+    except Exception:
         return None
 
 
-def should_enter(portfolio: str, signal_score: float, quality: str, df: pd.DataFrame, bar: int) -> bool:
+def should_enter(
+    portfolio: str, signal_score: float, quality: str, df: pd.DataFrame, bar: int
+) -> bool:
     """Check if portfolio should enter based on its rules."""
     score_abs = abs(signal_score)
 
     # Basic quality + score checks per portfolio
-    if portfolio == 'AGG':
-        return quality == 'EXCELLENT' and score_abs > AGG_MIN_SCORE
-    elif portfolio == 'CON':
-        return quality in ['EXCELLENT', 'GOOD'] and score_abs > CON_MIN_SCORE
-    elif portfolio == 'SMT':
+    if portfolio == "AGG":
+        return quality == "EXCELLENT" and score_abs > AGG_MIN_SCORE
+    elif portfolio == "CON":
+        return quality in ["EXCELLENT", "GOOD"] and score_abs > CON_MIN_SCORE
+    elif portfolio == "SMT":
         # SMART: needs momentum + volume (simplified for backtest)
-        return quality in ['EXCELLENT', 'GOOD'] and score_abs > SMT_MIN_SCORE
-    elif portfolio == 'HYB':
-        return quality in ['EXCELLENT', 'GOOD'] and score_abs > HYB_MIN_SCORE
-    elif portfolio == 'CVR':
-        return quality in ['EXCELLENT', 'GOOD'] and score_abs > CVR_MIN_SCORE
-    elif portfolio == 'RDT':
-        return quality in ['EXCELLENT', 'GOOD', 'FAIR'] and score_abs > RDT_MIN_SCORE
+        return quality in ["EXCELLENT", "GOOD"] and score_abs > SMT_MIN_SCORE
+    elif portfolio == "HYB":
+        return quality in ["EXCELLENT", "GOOD"] and score_abs > HYB_MIN_SCORE
+    elif portfolio == "CVR":
+        return quality in ["EXCELLENT", "GOOD"] and score_abs > CVR_MIN_SCORE
+    elif portfolio == "RDT":
+        return quality in ["EXCELLENT", "GOOD", "FAIR"] and score_abs > RDT_MIN_SCORE
 
     return False
 
 
-def check_exit(pos: Position, current_price: float, bar: int, atr: float) -> Tuple[bool, str]:
+def check_exit(
+    pos: Position, current_price: float, bar: int, atr: float
+) -> Tuple[bool, str]:
     """Check if position should exit. Returns (should_exit, exit_reason)."""
 
     # Update MAE/MFE
@@ -403,15 +447,15 @@ def check_exit(pos: Position, current_price: float, bar: int, atr: float) -> Tup
     pnl_pct = pos.unrealized_pnl_pct(current_price)
 
     # 1. Target hit
-    if pos.direction == 'long' and current_price >= pos.target:
+    if pos.direction == "long" and current_price >= pos.target:
         return True, "TARGET"
-    if pos.direction == 'short' and current_price <= pos.target:
+    if pos.direction == "short" and current_price <= pos.target:
         return True, "TARGET"
 
     # 2. Stop loss hit
-    if pos.direction == 'long' and current_price <= pos.stop_loss:
+    if pos.direction == "long" and current_price <= pos.stop_loss:
         return True, "STOP_LOSS"
-    if pos.direction == 'short' and current_price >= pos.stop_loss:
+    if pos.direction == "short" and current_price >= pos.stop_loss:
         return True, "STOP_LOSS"
 
     # 3. Breakeven move
@@ -420,7 +464,7 @@ def check_exit(pos: Position, current_price: float, bar: int, atr: float) -> Tup
         pos.stop_loss = pos.entry_price
 
     # 4. Trailing stop
-    if pos.direction == 'long':
+    if pos.direction == "long":
         new_trailing = current_price - (ATR_TRAIL_CRYPTO * atr)
         if new_trailing > pos.trailing_stop:
             pos.trailing_stop = new_trailing
@@ -437,14 +481,19 @@ def check_exit(pos: Position, current_price: float, bar: int, atr: float) -> Tup
             return True, "TRAILING_STOP"
 
     # 5. Max hold time (SMART only)
-    if pos.portfolio == 'SMT' and (bar - pos.entry_bar) >= SMART_MAX_HOLD_BARS:
+    if pos.portfolio == "SMT" and (bar - pos.entry_bar) >= SMART_MAX_HOLD_BARS:
         return True, "TIME_EXIT"
 
     return False, ""
 
 
-def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
-                       start_date: str, end_date: str, scorer: UnifiedSignalScorer) -> None:
+def run_backtest_symbol(
+    symbol: str,
+    portfolios: Dict[str, PortfolioState],
+    start_date: str,
+    end_date: str,
+    scorer: UnifiedSignalScorer,
+) -> None:
     """Run backtest for one symbol across all portfolios."""
 
     df = fetch_data(symbol, start_date, end_date)
@@ -452,17 +501,17 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
         return
 
     # Calculate ATR
-    atr_series = calculate_atr(df['high'], df['low'], df['close'], period=14)
+    atr_series = calculate_atr(df["high"], df["low"], df["close"], period=14)
 
     for bar in range(20, len(df)):
-        current_price = df['close'].iloc[bar]
+        current_price = df["close"].iloc[bar]
         current_atr = atr_series[bar] if not np.isnan(atr_series[bar]) else 0
 
         if current_atr == 0:
             continue
 
         # Get signal
-        df_window = df.iloc[:bar+1]
+        df_window = df.iloc[: bar + 1]
         try:
             signal = scorer.score(symbol, df_window)
         except Exception:
@@ -471,28 +520,37 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
         if signal is None:
             continue
 
-        signal_score = signal.get('score', 0)
-        quality = signal.get('quality', 'POOR')
-        direction = 'long' if signal_score > 0 else 'short'
+        signal_score = signal.get("score", 0)
+        quality = signal.get("quality", "POOR")
+        direction = "long" if signal_score > 0 else "short"
 
         # Check each portfolio
         for pf_name, pf_state in portfolios.items():
-
             # === EXIT MANAGEMENT ===
             exited_positions = []
             for pos in pf_state.positions:
                 if pos.symbol != symbol:
                     continue
 
-                should_exit, exit_reason = check_exit(pos, current_price, bar, current_atr)
+                should_exit, exit_reason = check_exit(
+                    pos, current_price, bar, current_atr
+                )
 
                 if should_exit:
                     # Close position
                     exit_price = current_price
                     pnl_pct = pos.unrealized_pnl_pct(exit_price)
-                    pnl_dollar = pos.shares * (exit_price - pos.entry_price) * (1 if pos.direction == 'long' else -1)
-                    pnl_dollar -= (pos.shares * pos.entry_price * COMMISSION_RATE)  # Entry commission
-                    pnl_dollar -= (pos.shares * exit_price * COMMISSION_RATE)  # Exit commission
+                    pnl_dollar = (
+                        pos.shares
+                        * (exit_price - pos.entry_price)
+                        * (1 if pos.direction == "long" else -1)
+                    )
+                    pnl_dollar -= (
+                        pos.shares * pos.entry_price * COMMISSION_RATE
+                    )  # Entry commission
+                    pnl_dollar -= (
+                        pos.shares * exit_price * COMMISSION_RATE
+                    )  # Exit commission
 
                     trade = Trade(
                         symbol=pos.symbol,
@@ -507,7 +565,7 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
                         portfolio=pf_name,
                         exit_reason=exit_reason,
                         mae=pos.mae,
-                        mfe=pos.mfe
+                        mfe=pos.mfe,
                     )
 
                     pf_state.trades.append(trade)
@@ -531,7 +589,7 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
             shares = position_value / current_price
 
             # Calculate stop/target (simplified)
-            if direction == 'long':
+            if direction == "long":
                 stop_loss = current_price - (2.0 * current_atr)
                 target = current_price + (3.0 * current_atr)
                 trailing_stop = current_price - (ATR_TRAIL_CRYPTO * current_atr)
@@ -552,34 +610,40 @@ def run_backtest_symbol(symbol: str, portfolios: Dict[str, PortfolioState],
                 atr=current_atr,
                 trailing_stop=trailing_stop,
                 highest_price=current_price,
-                lowest_price=current_price
+                lowest_price=current_price,
             )
 
             pf_state.positions.append(pos)
-            pf_state.capital -= (shares * current_price * COMMISSION_RATE)  # Entry commission
+            pf_state.capital -= (
+                shares * current_price * COMMISSION_RATE
+            )  # Entry commission
 
 
 def print_metrics_report(metrics: Dict, show_detail: bool = False):
     """Print formatted metrics report."""
-    pf = metrics['portfolio']
+    pf = metrics["portfolio"]
 
     print(f"\n{'='*70}")
     print(f"  {pf} - PROFESSIONAL METRICS")
     print(f"{'='*70}")
 
     # Check if any trades
-    if metrics['total_trades'] == 0:
+    if metrics["total_trades"] == 0:
         print("\n[!] No trades executed for this portfolio")
         print(f"{'='*70}\n")
         return
 
     # Basic stats
-    print(f"\nTrades: {metrics['total_trades']}T  |  " +
-          f"Wins: {metrics['wins']}  |  " +
-          f"Losses: {metrics['losses']}  |  " +
-          f"BE: {metrics['breakevens']}")
-    print(f"Win Rate: {metrics['win_rate']:.1f}%  |  " +
-          f"Total P&L: ${metrics['total_pnl']:+,.0f}")
+    print(
+        f"\nTrades: {metrics['total_trades']}T  |  "
+        + f"Wins: {metrics['wins']}  |  "
+        + f"Losses: {metrics['losses']}  |  "
+        + f"BE: {metrics['breakevens']}"
+    )
+    print(
+        f"Win Rate: {metrics['win_rate']:.1f}%  |  "
+        + f"Total P&L: ${metrics['total_pnl']:+,.0f}"
+    )
 
     # === 6 PROFESSIONAL METRICS ===
     print(f"\n{'-'*70}")
@@ -587,36 +651,38 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
     print(f"{'-'*70}")
 
     # 1. Expectancy
-    exp = metrics['expectancy']
+    exp = metrics["expectancy"]
     exp_status = "[OK]" if exp > 0 else "[FAIL]"
     print(f"1. Expectancy:      ${exp:+.2f} {exp_status}  (avg $ per trade)")
 
     # 2. R-Multiples
-    avg_r = metrics['avg_r']
+    avg_r = metrics["avg_r"]
     r_status = "[OK]" if avg_r > 0.5 else "[WARN]" if avg_r > 0 else "[FAIL]"
     print(f"2. Avg R-multiple:  {avg_r:+.2f}R {r_status}  (return / risk)")
 
     # 3. MAE/MFE
     print(f"3. Avg MAE:         {metrics['avg_mae']:.2f}%  (max adverse)")
     print(f"   Avg MFE:         {metrics['avg_mfe']:.2f}%  (max favorable)")
-    if metrics['money_left'] > 0:
+    if metrics["money_left"] > 0:
         print(f"   Money Left:      {metrics['money_left']:.2f}%  (on table)")
 
     # 4. Consecutive Losses
-    streak = metrics['max_streak']
+    streak = metrics["max_streak"]
     streak_status = "[WARN]" if streak >= 5 else "[OK]"
     print(f"4. Max Loss Streak: {streak}L {streak_status}")
 
     # 5. Exit Reasons
-    if metrics['exit_reasons']:
-        print(f"5. Exit Reasons (top 3):")
-        sorted_exits = sorted(metrics['exit_reasons'].items(), key=lambda x: x[1], reverse=True)[:3]
+    if metrics["exit_reasons"]:
+        print("5. Exit Reasons (top 3):")
+        sorted_exits = sorted(
+            metrics["exit_reasons"].items(), key=lambda x: x[1], reverse=True
+        )[:3]
         for reason, count in sorted_exits:
-            pct = count / metrics['total_trades'] * 100
+            pct = count / metrics["total_trades"] * 100
             print(f"   {reason:15s} {count:3d}T  {pct:4.0f}%")
 
     # 6. Kelly
-    kelly = metrics['kelly']
+    kelly = metrics["kelly"]
     kelly_status = "[WARN] high" if kelly > 25 else "low edge" if kelly < 10 else "[OK]"
     print(f"6. Kelly Criterion: {kelly:.1f}%  {kelly_status}")
 
@@ -629,11 +695,19 @@ def print_metrics_report(metrics: Dict, show_detail: bool = False):
 
 def main():
     """Main backtest execution."""
-    parser = argparse.ArgumentParser(description='Backtest with Professional Metrics')
-    parser.add_argument('--days', type=int, default=90, help='Days to backtest (default: 90)')
-    parser.add_argument('--symbols', type=str, help='Comma-separated symbols (default: all validated)')
-    parser.add_argument('--portfolio', type=str, help='Single portfolio to test (AGG/CON/HYB/SMT/CVR/RDT)')
-    parser.add_argument('--output', type=str, help='Output JSON file for metrics')
+    parser = argparse.ArgumentParser(description="Backtest with Professional Metrics")
+    parser.add_argument(
+        "--days", type=int, default=90, help="Days to backtest (default: 90)"
+    )
+    parser.add_argument(
+        "--symbols", type=str, help="Comma-separated symbols (default: all validated)"
+    )
+    parser.add_argument(
+        "--portfolio",
+        type=str,
+        help="Single portfolio to test (AGG/CON/HYB/SMT/CVR/RDT)",
+    )
+    parser.add_argument("--output", type=str, help="Output JSON file for metrics")
     args = parser.parse_args()
 
     # Date range
@@ -641,13 +715,13 @@ def main():
     start_date = end_date - timedelta(days=args.days)
 
     print(f"\n{'='*70}")
-    print(f"  PROFESSIONAL METRICS BACKTEST")
+    print("  PROFESSIONAL METRICS BACKTEST")
     print(f"{'='*70}")
     print(f"Period: {start_date.date()} to {end_date.date()} ({args.days} days)")
 
     # Load symbols
     if args.symbols:
-        symbols = [s.strip() for s in args.symbols.split(',')]
+        symbols = [s.strip() for s in args.symbols.split(",")]
     else:
         symbols = load_symbols()
 
@@ -656,32 +730,45 @@ def main():
     # Initialize portfolios
     if args.portfolio:
         pf_short = args.portfolio.upper()
-        pf_map = {'AGG': 'aggressive', 'CON': 'conservative', 'HYB': 'hybrid',
-                  'SMT': 'smart', 'CVR': 'carver', 'RDT': 'reddit'}
+        pf_map = {
+            "AGG": "aggressive",
+            "CON": "conservative",
+            "HYB": "hybrid",
+            "SMT": "smart",
+            "CVR": "carver",
+            "RDT": "reddit",
+        }
         if pf_short not in pf_map:
-            print(f"Error: Invalid portfolio '{args.portfolio}'. Use: AGG/CON/HYB/SMT/CVR/RDT")
+            print(
+                f"Error: Invalid portfolio '{args.portfolio}'. Use: AGG/CON/HYB/SMT/CVR/RDT"
+            )
             return
         portfolios = {pf_short: PortfolioState(name=pf_map[pf_short])}
     else:
         portfolios = {
-            'AGG': PortfolioState(name='aggressive'),
-            'CON': PortfolioState(name='conservative'),
-            'HYB': PortfolioState(name='hybrid'),
-            'SMT': PortfolioState(name='smart'),
-            'CVR': PortfolioState(name='carver'),
-            'RDT': PortfolioState(name='reddit'),
+            "AGG": PortfolioState(name="aggressive"),
+            "CON": PortfolioState(name="conservative"),
+            "HYB": PortfolioState(name="hybrid"),
+            "SMT": PortfolioState(name="smart"),
+            "CVR": PortfolioState(name="carver"),
+            "RDT": PortfolioState(name="reddit"),
         }
 
     print(f"Portfolios: {', '.join(portfolios.keys())}")
-    print(f"\nRunning backtest...")
+    print("\nRunning backtest...")
 
     # Initialize scorer
     scorer = UnifiedSignalScorer()
 
     # Run backtest per symbol
     for symbol in tqdm(symbols, desc="Backtesting"):
-        run_backtest_symbol(symbol, portfolios, start_date.strftime('%Y-%m-%d'),
-                          end_date.strftime('%Y-%m-%d'), scorer)
+        run_backtest_symbol(
+            symbol,
+            portfolios,
+            start_date.strftime("%Y-%m-%d"),
+            end_date.strftime("%Y-%m-%d"),
+            scorer,
+        )
 
     # Calculate metrics for each portfolio
     all_metrics = []
@@ -693,36 +780,41 @@ def main():
     # Save to JSON if requested
     if args.output:
         output_path = Path(args.output)
-        with open(output_path, 'w') as f:
-            json.dump({
-                'backtest_config': {
-                    'start_date': start_date.isoformat(),
-                    'end_date': end_date.isoformat(),
-                    'days': args.days,
-                    'num_symbols': len(symbols),
+        with open(output_path, "w") as f:
+            json.dump(
+                {
+                    "backtest_config": {
+                        "start_date": start_date.isoformat(),
+                        "end_date": end_date.isoformat(),
+                        "days": args.days,
+                        "num_symbols": len(symbols),
+                    },
+                    "metrics": all_metrics,
                 },
-                'metrics': all_metrics
-            }, f, indent=2)
+                f,
+                indent=2,
+            )
         print(f"\n[OK] Metrics saved to: {output_path}")
 
     # Summary ranking
     print(f"\n{'='*70}")
     print("  PORTFOLIO RANKING BY EXPECTANCY")
     print(f"{'='*70}")
-    ranked = sorted(all_metrics, key=lambda x: x.get('expectancy', 0), reverse=True)
+    ranked = sorted(all_metrics, key=lambda x: x.get("expectancy", 0), reverse=True)
     for i, m in enumerate(ranked, 1):
-        if m['total_trades'] == 0:
+        if m["total_trades"] == 0:
             print(f"{i}. {m['portfolio']:3s}  No trades")
         else:
-            exp_status = "[OK]" if m['expectancy'] > 0 else "[FAIL]"
-            print(f"{i}. {m['portfolio']:3s}  Exp: ${m['expectancy']:+6.2f} {exp_status}  |  " +
-                  f"R: {m['avg_r']:+.2f}R  |  " +
-                  f"WR: {m['win_rate']:4.1f}%  |  " +
-                  f"Trades: {m['total_trades']:3d}T")
+            exp_status = "[OK]" if m["expectancy"] > 0 else "[FAIL]"
+            print(
+                f"{i}. {m['portfolio']:3s}  Exp: ${m['expectancy']:+6.2f} {exp_status}  |  "
+                + f"R: {m['avg_r']:+.2f}R  |  "
+                + f"WR: {m['win_rate']:4.1f}%  |  "
+                + f"Trades: {m['total_trades']:3d}T"
+            )
 
     print(f"{'='*70}\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-

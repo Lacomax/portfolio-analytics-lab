@@ -33,7 +33,6 @@ import json
 import logging
 
 # Import all strategies
-import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -41,8 +40,6 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from strategies.adx_trend import ADXTrendStrategy
 from strategies.gap_trading import GapTradingStrategy
@@ -58,6 +55,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class StrategySignal:
     """Individual strategy signal"""
+
     strategy_name: str
     signal: int  # -1, 0, 1
     confidence: float  # 0.0 to 1.0
@@ -69,6 +67,7 @@ class StrategySignal:
 @dataclass
 class EnsembleSignal:
     """Aggregated ensemble signal"""
+
     direction: str  # LONG, SHORT, NEUTRAL
     signal: int  # -1, 0, 1
     confidence: float  # 0.0 to 1.0
@@ -90,17 +89,18 @@ class EnsembleSignal:
             "strategies": {
                 s.strategy_name: {
                     "signal": s.signal,
-                    "confidence": round(s.confidence, 2)
+                    "confidence": round(s.confidence, 2),
                 }
                 for s in self.strategy_signals
                 if s.signal != 0  # Only show non-neutral signals
-            }
+            },
         }
 
 
 @dataclass
 class StrategyPerformance:
     """Track performance per strategy"""
+
     strategy_name: str
     total_signals: int = 0
     correct_signals: int = 0
@@ -116,7 +116,9 @@ class StrategyPerformance:
             self.correct_signals += 1
         self.total_return += return_pct
         self.avg_return = self.total_return / self.total_signals
-        self.win_rate = self.correct_signals / self.total_signals if self.total_signals > 0 else 0
+        self.win_rate = (
+            self.correct_signals / self.total_signals if self.total_signals > 0 else 0
+        )
 
         # Adaptive weight based on win rate
         # Strategies with >60% win rate get boosted, <40% get reduced
@@ -141,7 +143,7 @@ class StrategyEnsemble:
         "trend_following": ["SuperTrend", "Ichimoku", "ADX_Trend"],
         "momentum": ["MACD_Triple", "Linda_Raschke_MACD"],
         "mean_reversion": ["RSI_Bollinger"],
-        "event_driven": ["Gap_Trading"]
+        "event_driven": ["Gap_Trading"],
     }
 
     # Regime-based strategy multipliers (0.0 = disabled, 1.0 = full weight, 2.0 = double weight)
@@ -149,31 +151,51 @@ class StrategyEnsemble:
     REGIME_STRATEGY_WEIGHTS = {
         # Uptrend: boost trend-following, reduce mean-reversion
         "strong_bullish": {
-            "SuperTrend": 1.5, "Ichimoku": 1.3, "ADX_Trend": 1.3,
-            "MACD_Triple": 1.2, "Linda_Raschke_MACD": 1.0,
-            "RSI_Bollinger": 0.3, "Gap_Trading": 0.8
+            "SuperTrend": 1.5,
+            "Ichimoku": 1.3,
+            "ADX_Trend": 1.3,
+            "MACD_Triple": 1.2,
+            "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 0.3,
+            "Gap_Trading": 0.8,
         },
         "bullish": {
-            "SuperTrend": 1.3, "Ichimoku": 1.2, "ADX_Trend": 1.2,
-            "MACD_Triple": 1.1, "Linda_Raschke_MACD": 1.0,
-            "RSI_Bollinger": 0.5, "Gap_Trading": 0.9
+            "SuperTrend": 1.3,
+            "Ichimoku": 1.2,
+            "ADX_Trend": 1.2,
+            "MACD_Triple": 1.1,
+            "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 0.5,
+            "Gap_Trading": 0.9,
         },
         # Sideways: boost mean-reversion, reduce trend-following
         "sideways": {
-            "SuperTrend": 0.5, "Ichimoku": 0.5, "ADX_Trend": 0.3,
-            "MACD_Triple": 0.8, "Linda_Raschke_MACD": 1.0,
-            "RSI_Bollinger": 1.5, "Gap_Trading": 1.2
+            "SuperTrend": 0.5,
+            "Ichimoku": 0.5,
+            "ADX_Trend": 0.3,
+            "MACD_Triple": 0.8,
+            "Linda_Raschke_MACD": 1.0,
+            "RSI_Bollinger": 1.5,
+            "Gap_Trading": 1.2,
         },
         # Downtrend: DISABLE long strategies, only allow short signals
         "bearish": {
-            "SuperTrend": 0.0, "Ichimoku": 0.0, "ADX_Trend": 0.0,
-            "MACD_Triple": 0.0, "Linda_Raschke_MACD": 0.5,
-            "RSI_Bollinger": 0.0, "Gap_Trading": 0.3
+            "SuperTrend": 0.0,
+            "Ichimoku": 0.0,
+            "ADX_Trend": 0.0,
+            "MACD_Triple": 0.0,
+            "Linda_Raschke_MACD": 0.5,
+            "RSI_Bollinger": 0.0,
+            "Gap_Trading": 0.3,
         },
         "strong_bearish": {
-            "SuperTrend": 0.0, "Ichimoku": 0.0, "ADX_Trend": 0.0,
-            "MACD_Triple": 0.0, "Linda_Raschke_MACD": 0.3,
-            "RSI_Bollinger": 0.0, "Gap_Trading": 0.0
+            "SuperTrend": 0.0,
+            "Ichimoku": 0.0,
+            "ADX_Trend": 0.0,
+            "MACD_Triple": 0.0,
+            "Linda_Raschke_MACD": 0.3,
+            "RSI_Bollinger": 0.0,
+            "Gap_Trading": 0.0,
         },
     }
 
@@ -191,7 +213,7 @@ class StrategyEnsemble:
         voting_mode: str = "weighted",
         min_confidence_threshold: float = 0.2,  # Lower threshold to include more signals
         min_consensus_for_signal: float = 0.4,
-        performance_file: str = None
+        performance_file: str = None,
     ):
         """
         Initialize the strategy ensemble.
@@ -222,43 +244,28 @@ class StrategyEnsemble:
         # Signal history for analysis
         self.signal_history: List[Dict] = []
 
-        logger.info(f"StrategyEnsemble initialized with {len(self.strategies)} strategies")
+        logger.info(
+            f"StrategyEnsemble initialized with {len(self.strategies)} strategies"
+        )
 
     def _init_strategies(self):
         """Initialize all trading strategies"""
         self.strategies = {
             "SuperTrend": SuperTrendStrategy(
-                atr_period=10,
-                atr_multiplier=3.0,
-                use_ema_filter=True
+                atr_period=10, atr_multiplier=3.0, use_ema_filter=True
             ),
             "MACD_Triple": MACDTripleStrategy(
-                macd_fast=3,
-                macd_slow=10,
-                macd_signal=16
+                macd_fast=3, macd_slow=10, macd_signal=16
             ),
-            "Ichimoku": IchimokuStrategy(
-                tenkan_period=9,
-                kijun_period=26
-            ),
-            "ADX_Trend": ADXTrendStrategy(
-                adx_period=14,
-                adx_threshold=25
-            ),
+            "Ichimoku": IchimokuStrategy(tenkan_period=9, kijun_period=26),
+            "ADX_Trend": ADXTrendStrategy(adx_period=14, adx_threshold=25),
             "RSI_Bollinger": RSIBollingerStrategy(
-                rsi_period=14,
-                bb_period=20,
-                bb_std=2.0
+                rsi_period=14, bb_period=20, bb_std=2.0
             ),
             "Linda_Raschke_MACD": LindaRaschkeMACDStrategy(
-                macd_fast=3,
-                macd_slow=10,
-                macd_signal=16
+                macd_fast=3, macd_slow=10, macd_signal=16
             ),
-            "Gap_Trading": GapTradingStrategy(
-                min_gap_points=50,
-                max_gap_points=200
-            )
+            "Gap_Trading": GapTradingStrategy(min_gap_points=50, max_gap_points=200),
         }
 
     def _init_performance(self):
@@ -291,26 +298,26 @@ class StrategyEnsemble:
                     signal=result.get("signal", 0),
                     confidence=result.get("confidence", 0.0),
                     reason=result.get("reason", ""),
-                    raw_data=result
+                    raw_data=result,
                 )
                 signals.append(signal)
 
             except Exception as e:
                 logger.warning(f"Error getting signal from {name}: {e}")
                 # Add neutral signal on error
-                signals.append(StrategySignal(
-                    strategy_name=name,
-                    signal=0,
-                    confidence=0.0,
-                    reason=f"Error: {str(e)}"
-                ))
+                signals.append(
+                    StrategySignal(
+                        strategy_name=name,
+                        signal=0,
+                        confidence=0.0,
+                        reason=f"Error: {str(e)}",
+                    )
+                )
 
         return signals
 
     def get_ensemble_signal(
-        self,
-        df: pd.DataFrame,
-        include_details: bool = True
+        self, df: pd.DataFrame, include_details: bool = True
     ) -> EnsembleSignal:
         """
         Get aggregated ensemble signal from all strategies.
@@ -327,8 +334,7 @@ class StrategyEnsemble:
 
         # Filter by minimum confidence
         valid_signals = [
-            s for s in strategy_signals
-            if s.confidence >= self.min_confidence_threshold
+            s for s in strategy_signals if s.confidence >= self.min_confidence_threshold
         ]
 
         # Count votes
@@ -343,11 +349,13 @@ class StrategyEnsemble:
         elif self.voting_mode == "adaptive":
             long_score = sum(
                 s.confidence * self.performance[s.strategy_name].weight
-                for s in valid_signals if s.signal == 1
+                for s in valid_signals
+                if s.signal == 1
             )
             short_score = sum(
                 s.confidence * self.performance[s.strategy_name].weight
-                for s in valid_signals if s.signal == -1
+                for s in valid_signals
+                if s.signal == -1
             )
         else:  # majority or unanimous
             long_score = float(long_votes)
@@ -368,12 +376,20 @@ class StrategyEnsemble:
                 direction = "LONG"
                 final_signal = 1
                 agreeing = long_votes
-                confidence = long_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+                confidence = (
+                    long_score / (long_score + short_score)
+                    if (long_score + short_score) > 0
+                    else 0
+                )
             elif short_score > long_score:
                 direction = "SHORT"
                 final_signal = -1
                 agreeing = short_votes
-                confidence = short_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+                confidence = (
+                    short_score / (long_score + short_score)
+                    if (long_score + short_score) > 0
+                    else 0
+                )
             else:
                 direction = "NEUTRAL"
                 final_signal = 0
@@ -398,12 +414,18 @@ class StrategyEnsemble:
         if final_signal != 0:
             agreeing_strategies = [s for s in valid_signals if s.signal == final_signal]
             if agreeing_strategies:
-                confidence = sum(s.confidence for s in agreeing_strategies) / len(agreeing_strategies)
+                confidence = sum(s.confidence for s in agreeing_strategies) / len(
+                    agreeing_strategies
+                )
 
         # Generate recommendation
         recommendation = self._generate_recommendation(
-            direction, confidence, consensus_score,
-            long_votes, short_votes, total_strategies
+            direction,
+            confidence,
+            consensus_score,
+            long_votes,
+            short_votes,
+            total_strategies,
         )
 
         ensemble = EnsembleSignal(
@@ -412,9 +434,11 @@ class StrategyEnsemble:
             confidence=confidence,
             consensus_score=consensus_score,
             total_strategies=total_strategies,
-            agreeing_strategies=long_votes if final_signal == 1 else (short_votes if final_signal == -1 else 0),
+            agreeing_strategies=long_votes
+            if final_signal == 1
+            else (short_votes if final_signal == -1 else 0),
             strategy_signals=strategy_signals if include_details else [],
-            recommendation=recommendation
+            recommendation=recommendation,
         )
 
         # Store in history
@@ -426,7 +450,7 @@ class StrategyEnsemble:
         self,
         df: pd.DataFrame,
         trend_regime: str = "sideways",
-        include_details: bool = True
+        include_details: bool = True,
     ) -> Tuple[EnsembleSignal, Dict]:
         """
         Get ensemble signal with regime-based strategy filtering.
@@ -447,7 +471,9 @@ class StrategyEnsemble:
         """
         # Get regime weights (default to neutral if unknown)
         regime_key = trend_regime.lower().replace("_", "_")
-        regime_weights = self.REGIME_STRATEGY_WEIGHTS.get(regime_key, dict.fromkeys(self.strategies.keys(), 1.0))
+        regime_weights = self.REGIME_STRATEGY_WEIGHTS.get(
+            regime_key, dict.fromkeys(self.strategies.keys(), 1.0)
+        )
         position_multiplier = self.REGIME_POSITION_MULTIPLIER.get(regime_key, 0.5)
 
         # Get all individual signals
@@ -461,14 +487,16 @@ class StrategyEnsemble:
             if weight > 0 and s.confidence >= self.min_confidence_threshold:
                 # Adjust confidence by regime weight
                 adjusted_confidence = min(1.0, s.confidence * weight)
-                valid_signals.append(StrategySignal(
-                    strategy_name=s.strategy_name,
-                    signal=s.signal,
-                    confidence=adjusted_confidence,
-                    reason=s.reason,
-                    raw_data=s.raw_data,
-                    timestamp=s.timestamp
-                ))
+                valid_signals.append(
+                    StrategySignal(
+                        strategy_name=s.strategy_name,
+                        signal=s.signal,
+                        confidence=adjusted_confidence,
+                        reason=s.reason,
+                        raw_data=s.raw_data,
+                        timestamp=s.timestamp,
+                    )
+                )
             elif weight == 0:
                 filtered_strategies.append(s.strategy_name)
 
@@ -498,12 +526,20 @@ class StrategyEnsemble:
                 direction = "LONG"
                 final_signal = 1
                 agreeing = long_votes
-                confidence = long_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+                confidence = (
+                    long_score / (long_score + short_score)
+                    if (long_score + short_score) > 0
+                    else 0
+                )
             elif short_score > long_score:
                 direction = "SHORT"
                 final_signal = -1
                 agreeing = short_votes
-                confidence = short_score / (long_score + short_score) if (long_score + short_score) > 0 else 0
+                confidence = (
+                    short_score / (long_score + short_score)
+                    if (long_score + short_score) > 0
+                    else 0
+                )
             else:
                 direction = "NEUTRAL"
                 final_signal = 0
@@ -523,7 +559,11 @@ class StrategyEnsemble:
                 confidence = confidence * 0.5
                 recommendation = "Weak consensus - stay in cash."
             else:
-                filtered_note = f" (filtered: {', '.join(filtered_strategies)})" if filtered_strategies else ""
+                filtered_note = (
+                    f" (filtered: {', '.join(filtered_strategies)})"
+                    if filtered_strategies
+                    else ""
+                )
                 recommendation = f"REGIME-ADJUSTED: {direction} in {trend_regime} market{filtered_note}"
 
         # Build regime info
@@ -531,8 +571,10 @@ class StrategyEnsemble:
             "trend_regime": trend_regime,
             "position_multiplier": position_multiplier,
             "filtered_strategies": filtered_strategies,
-            "active_strategies": [s.strategy_name for s in valid_signals if s.signal != 0],
-            "regime_weights_applied": True
+            "active_strategies": [
+                s.strategy_name for s in valid_signals if s.signal != 0
+            ],
+            "regime_weights_applied": True,
         }
 
         ensemble = EnsembleSignal(
@@ -541,9 +583,11 @@ class StrategyEnsemble:
             confidence=confidence * position_multiplier,  # Scale by regime
             consensus_score=consensus_score,
             total_strategies=total_strategies,
-            agreeing_strategies=long_votes if final_signal == 1 else (short_votes if final_signal == -1 else 0),
+            agreeing_strategies=long_votes
+            if final_signal == 1
+            else (short_votes if final_signal == -1 else 0),
             strategy_signals=valid_signals if include_details else [],
-            recommendation=recommendation
+            recommendation=recommendation,
         )
 
         self._record_signal(ensemble)
@@ -557,7 +601,7 @@ class StrategyEnsemble:
         consensus: float,
         long_votes: int,
         short_votes: int,
-        total: int
+        total: int,
     ) -> str:
         """Generate human-readable recommendation"""
         if direction == "NEUTRAL":
@@ -566,8 +610,14 @@ class StrategyEnsemble:
             else:
                 return "WAIT: No actionable signals. Strategies neutral or below threshold."
 
-        strength = "STRONG" if confidence >= 0.7 else ("MODERATE" if confidence >= 0.5 else "WEAK")
-        consensus_desc = f"{long_votes if direction == 'LONG' else short_votes}/{total} strategies"
+        strength = (
+            "STRONG"
+            if confidence >= 0.7
+            else ("MODERATE" if confidence >= 0.5 else "WEAK")
+        )
+        consensus_desc = (
+            f"{long_votes if direction == 'LONG' else short_votes}/{total} strategies"
+        )
 
         if strength == "STRONG":
             return f"{strength} {direction}: High confidence ({confidence:.0%}), {consensus_desc} agree. Good entry."
@@ -584,10 +634,7 @@ class StrategyEnsemble:
             "signal": signal.signal,
             "confidence": signal.confidence,
             "consensus": signal.consensus_score,
-            "strategies": {
-                s.strategy_name: s.signal
-                for s in signal.strategy_signals
-            }
+            "strategies": {s.strategy_name: s.signal for s in signal.strategy_signals},
         }
         self.signal_history.append(record)
 
@@ -596,10 +643,7 @@ class StrategyEnsemble:
             self.signal_history = self.signal_history[-1000:]
 
     def update_strategy_performance(
-        self,
-        strategy_name: str,
-        was_correct: bool,
-        return_pct: float
+        self, strategy_name: str, was_correct: bool, return_pct: float
     ):
         """
         Update performance stats for a strategy after trade outcome.
@@ -627,13 +671,15 @@ class StrategyEnsemble:
 
         for name, perf in self.performance.items():
             if perf.total_signals >= 5:  # Minimum sample size
-                rankings.append({
-                    "strategy": name,
-                    "win_rate": round(perf.win_rate * 100, 1),
-                    "avg_return": round(perf.avg_return, 2),
-                    "total_signals": perf.total_signals,
-                    "weight": round(perf.weight, 2)
-                })
+                rankings.append(
+                    {
+                        "strategy": name,
+                        "win_rate": round(perf.win_rate * 100, 1),
+                        "avg_return": round(perf.avg_return, 2),
+                        "total_signals": perf.total_signals,
+                        "weight": round(perf.weight, 2),
+                    }
+                )
 
         # Sort by win rate descending
         rankings.sort(key=lambda x: x["win_rate"], reverse=True)
@@ -657,9 +703,7 @@ class StrategyEnsemble:
 
         for category, strategy_names in self.STRATEGY_CATEGORIES.items():
             category_signals = [
-                signal_map[name]
-                for name in strategy_names
-                if name in signal_map
+                signal_map[name] for name in strategy_names if name in signal_map
             ]
 
             if not category_signals:
@@ -667,7 +711,9 @@ class StrategyEnsemble:
 
             long_count = sum(1 for s in category_signals if s.signal == 1)
             short_count = sum(1 for s in category_signals if s.signal == -1)
-            avg_confidence = sum(s.confidence for s in category_signals) / len(category_signals)
+            avg_confidence = sum(s.confidence for s in category_signals) / len(
+                category_signals
+            )
 
             if long_count > short_count:
                 direction = "LONG"
@@ -681,7 +727,7 @@ class StrategyEnsemble:
                 "long_count": long_count,
                 "short_count": short_count,
                 "avg_confidence": round(avg_confidence, 2),
-                "strategies": [s.strategy_name for s in category_signals]
+                "strategies": [s.strategy_name for s in category_signals],
             }
 
         return category_analysis
@@ -698,18 +744,24 @@ class StrategyEnsemble:
         """
         category_analysis = self.get_category_analysis(df)
 
-        trend_direction = category_analysis.get("trend_following", {}).get("direction", "NEUTRAL")
-        reversion_direction = category_analysis.get("mean_reversion", {}).get("direction", "NEUTRAL")
-        momentum_direction = category_analysis.get("momentum", {}).get("direction", "NEUTRAL")
+        trend_direction = category_analysis.get("trend_following", {}).get(
+            "direction", "NEUTRAL"
+        )
+        reversion_direction = category_analysis.get("mean_reversion", {}).get(
+            "direction", "NEUTRAL"
+        )
+        momentum_direction = category_analysis.get("momentum", {}).get(
+            "direction", "NEUTRAL"
+        )
 
         divergence = {
-            "trend_vs_reversion": trend_direction != reversion_direction and
-                                   trend_direction != "NEUTRAL" and
-                                   reversion_direction != "NEUTRAL",
-            "trend_vs_momentum": trend_direction != momentum_direction and
-                                  trend_direction != "NEUTRAL" and
-                                  momentum_direction != "NEUTRAL",
-            "categories": category_analysis
+            "trend_vs_reversion": trend_direction != reversion_direction
+            and trend_direction != "NEUTRAL"
+            and reversion_direction != "NEUTRAL",
+            "trend_vs_momentum": trend_direction != momentum_direction
+            and trend_direction != "NEUTRAL"
+            and momentum_direction != "NEUTRAL",
+            "categories": category_analysis,
         }
 
         if divergence["trend_vs_reversion"]:
@@ -725,7 +777,9 @@ class StrategyEnsemble:
                 "Possible trend exhaustion."
             )
         else:
-            divergence["interpretation"] = "No significant divergence. Strategies aligned."
+            divergence["interpretation"] = (
+                "No significant divergence. Strategies aligned."
+            )
 
         return divergence
 
@@ -734,12 +788,9 @@ class StrategyEnsemble:
         if not self.performance_file:
             return
 
-        data = {
-            name: asdict(perf)
-            for name, perf in self.performance.items()
-        }
+        data = {name: asdict(perf) for name, perf in self.performance.items()}
 
-        with open(self.performance_file, 'w') as f:
+        with open(self.performance_file, "w") as f:
             json.dump(data, f, indent=2)
 
     def _load_performance(self):
@@ -775,14 +826,16 @@ class StrategyEnsemble:
             "divergence": divergence,
             "top_strategies": rankings[:3] if rankings else [],
             "signal_history_count": len(self.signal_history),
-            "voting_mode": self.voting_mode
+            "voting_mode": self.voting_mode,
         }
 
         return summary
 
     def __repr__(self):
         strategy_names = ", ".join(self.strategies.keys())
-        return f"StrategyEnsemble(strategies=[{strategy_names}], mode={self.voting_mode})"
+        return (
+            f"StrategyEnsemble(strategies=[{strategy_names}], mode={self.voting_mode})"
+        )
 
 
 # ==============================================================================
@@ -803,14 +856,16 @@ if __name__ == "__main__":
     noise = np.random.normal(0, 30, n)
     prices = trend + noise
 
-    df = pd.DataFrame({
-        'time': pd.date_range('2024-01-01 09:00', periods=n, freq='5min'),
-        'open': prices,
-        'high': prices + np.abs(np.random.normal(0, 15, n)),
-        'low': prices - np.abs(np.random.normal(0, 15, n)),
-        'close': prices + np.random.normal(0, 10, n),
-        'volume': np.random.randint(100, 1000, n)
-    })
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2024-01-01 09:00", periods=n, freq="5min"),
+            "open": prices,
+            "high": prices + np.abs(np.random.normal(0, 15, n)),
+            "low": prices - np.abs(np.random.normal(0, 15, n)),
+            "close": prices + np.random.normal(0, 10, n),
+            "volume": np.random.randint(100, 1000, n),
+        }
+    )
 
     # Create ensemble
     ensemble = StrategyEnsemble(voting_mode="weighted")
@@ -824,8 +879,12 @@ if __name__ == "__main__":
 
     signals = ensemble.get_all_signals(df)
     for s in signals:
-        signal_str = "LONG" if s.signal == 1 else ("SHORT" if s.signal == -1 else "NEUTRAL")
-        print(f"  {s.strategy_name:20} | {signal_str:8} | Confidence: {s.confidence:.0%}")
+        signal_str = (
+            "LONG" if s.signal == 1 else ("SHORT" if s.signal == -1 else "NEUTRAL")
+        )
+        print(
+            f"  {s.strategy_name:20} | {signal_str:8} | Confidence: {s.confidence:.0%}"
+        )
 
     # Get ensemble signal
     print("\n" + "-" * 50)
@@ -836,7 +895,9 @@ if __name__ == "__main__":
     print(f"  Direction: {ensemble_signal.direction}")
     print(f"  Signal: {ensemble_signal.signal}")
     print(f"  Confidence: {ensemble_signal.confidence:.0%}")
-    print(f"  Consensus: {ensemble_signal.agreeing_strategies}/{ensemble_signal.total_strategies}")
+    print(
+        f"  Consensus: {ensemble_signal.agreeing_strategies}/{ensemble_signal.total_strategies}"
+    )
     print(f"  Recommendation: {ensemble_signal.recommendation}")
 
     # Get compact format for API
@@ -852,7 +913,9 @@ if __name__ == "__main__":
     print("-" * 50)
     categories = ensemble.get_category_analysis(df)
     for cat, data in categories.items():
-        print(f"  {cat:18} | {data['direction']:8} | Confidence: {data['avg_confidence']:.0%}")
+        print(
+            f"  {cat:18} | {data['direction']:8} | Confidence: {data['avg_confidence']:.0%}"
+        )
 
     # Divergence analysis
     print("\n" + "-" * 50)

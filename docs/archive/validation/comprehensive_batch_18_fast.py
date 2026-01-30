@@ -10,23 +10,17 @@ Output: data/validation_results/comprehensive_batch_18.json
 """
 
 import json
-import sys
-import signal
+import warnings
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-import warnings
+from typing import Dict, List, Optional
 
 warnings.filterwarnings("ignore")
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 import pandas as pd
-import numpy as np
 import yfinance as yf
 
 from src.signals.unified_scorer import UnifiedSignalScorer
-from src.montecarlo.simulator import MonteCarloSimulator, SimulationConfig, SimulationMethod
 
 
 class TimeoutException(Exception):
@@ -55,19 +49,22 @@ class ComprehensiveBatch18FastValidator:
                 "walk_forward": {
                     "oos_win_rate_min": 0.50,
                     "overfitting_max": 0.20,
-                    "min_oos_trades": 20
+                    "min_oos_trades": 20,
                 },
                 "monte_carlo": {
                     "probability_of_ruin_max": 0.05,
-                    "num_simulations": 2000
-                }
-            }
+                    "num_simulations": 2000,
+                },
+            },
         }
 
     def load_batch_symbols(self) -> List[str]:
         """Load batch 18 symbols from wf_batch_18.txt."""
         batch_path = (
-            Path(__file__).parent.parent / "data" / "validation_results" / "wf_batch_18.txt"
+            Path(__file__).parent.parent
+            / "data"
+            / "validation_results"
+            / "wf_batch_18.txt"
         )
         symbols = []
 
@@ -114,7 +111,7 @@ class ComprehensiveBatch18FastValidator:
         step = 10
         for i in range(50, len(df), step):
             try:
-                window_df = df.iloc[max(0, i-200):i+1]
+                window_df = df.iloc[max(0, i - 200) : i + 1]
                 signal = self.scorer.generate_signal(window_df, symbol)
 
                 if signal is None or signal.entry_quality not in ["EXCELLENT", "GOOD"]:
@@ -205,7 +202,7 @@ class ComprehensiveBatch18FastValidator:
                 self.results["failed"].append(symbol)
                 self.results["failed_details"][symbol] = {
                     "symbol": symbol,
-                    "reason": f"Only {len(trades)} trades < 20"
+                    "reason": f"Only {len(trades)} trades < 20",
                 }
                 return False
 
@@ -216,7 +213,7 @@ class ComprehensiveBatch18FastValidator:
                 self.results["failed"].append(symbol)
                 self.results["failed_details"][symbol] = {
                     "symbol": symbol,
-                    "reason": f"WR {wr*100:.1f}% < 50%"
+                    "reason": f"WR {wr*100:.1f}% < 50%",
                 }
                 return False
 
@@ -227,16 +224,16 @@ class ComprehensiveBatch18FastValidator:
                 "symbol": symbol,
                 "trades": len(trades),
                 "win_rate": round(wr * 100, 2),
-                "comprehensive_status": "PASSED"
+                "comprehensive_status": "PASSED",
             }
             return True
 
         except Exception as e:
-            print(f"ERROR")
+            print("ERROR")
             self.results["failed"].append(symbol)
             self.results["failed_details"][symbol] = {
                 "symbol": symbol,
-                "reason": f"Exception: {str(e)[:50]}"
+                "reason": f"Exception: {str(e)[:50]}",
             }
             return False
 
@@ -250,10 +247,10 @@ class ComprehensiveBatch18FastValidator:
         self.results["total_symbols"] = len(symbols)
 
         print(f"\n{'='*70}")
-        print(f"COMPREHENSIVE BATCH 18 VALIDATION (Fast 2-Stage)")
+        print("COMPREHENSIVE BATCH 18 VALIDATION (Fast 2-Stage)")
         print(f"{'='*70}")
         print(f"Symbols: {len(symbols)}")
-        print(f"Stage 1: Walk-Forward (OOS WR >= 50%, Min 20 trades)")
+        print("Stage 1: Walk-Forward (OOS WR >= 50%, Min 20 trades)")
         print(f"{'='*70}\n")
 
         validated_count = 0
@@ -263,7 +260,9 @@ class ComprehensiveBatch18FastValidator:
 
             # Progress indicator
             if i % 20 == 0:
-                print(f"  [{i}/{len(symbols)}] Passed: {validated_count}, Failed: {i-validated_count}")
+                print(
+                    f"  [{i}/{len(symbols)}] Passed: {validated_count}, Failed: {i-validated_count}"
+                )
 
         # Summary
         print(f"\n{'='*70}")
@@ -272,8 +271,12 @@ class ComprehensiveBatch18FastValidator:
         print(f"Passed:  {len(self.results['passed'])} symbols")
         print(f"Failed:  {len(self.results['failed'])} symbols")
         print(f"Skipped: {len(self.results['skipped'])} symbols")
-        total_processed = len(self.results['passed']) + len(self.results['failed'])
-        pass_rate = len(self.results['passed']) / total_processed * 100 if total_processed > 0 else 0
+        total_processed = len(self.results["passed"]) + len(self.results["failed"])
+        pass_rate = (
+            len(self.results["passed"]) / total_processed * 100
+            if total_processed > 0
+            else 0
+        )
         print(f"Pass Rate: {pass_rate:.1f}%")
 
         if self.results["passed"]:

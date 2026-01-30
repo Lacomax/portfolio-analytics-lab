@@ -19,8 +19,9 @@ from typing import Any, Dict, List, Optional
 
 try:
     import pytz
-    MUNICH_TZ = pytz.timezone('Europe/Berlin')
-    ET_TZ = pytz.timezone('US/Eastern')
+
+    MUNICH_TZ = pytz.timezone("Europe/Berlin")
+    ET_TZ = pytz.timezone("US/Eastern")
     PYTZ_AVAILABLE = True
 except ImportError:
     MUNICH_TZ = ET_TZ = None
@@ -29,33 +30,38 @@ except ImportError:
 # File locking for safe concurrent access
 try:
     import filelock
+
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
     import logging as _log
-    _log.critical("filelock not installed - state file access will NOT be atomic! Run: pip install filelock")
+
+    _log.critical(
+        "filelock not installed - state file access will NOT be atomic! Run: pip install filelock"
+    )
 
 # Load .env using python-dotenv if available, fallback to manual parsing
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).parent / '.env')
+
+    load_dotenv(Path(__file__).parent / ".env")
 except ImportError:
     # Fallback: manual .env parsing with better error handling
-    env_path = Path(__file__).parent / '.env'
+    env_path = Path(__file__).parent / ".env"
     if env_path.exists():
         try:
-            with open(env_path, encoding='utf-8') as f:
+            with open(env_path, encoding="utf-8") as f:
                 for line_num, line in enumerate(f, 1):
                     line = line.strip()
-                    if not line or line.startswith('#'):
+                    if not line or line.startswith("#"):
                         continue
-                    if '=' not in line:
+                    if "=" not in line:
                         continue
-                    key, _, val = line.partition('=')
+                    key, _, val = line.partition("=")
                     key = key.strip()
                     val = val.strip().strip('"').strip("'")
                     # Validate key format (alphanumeric and underscore only)
-                    if key and key.replace('_', '').isalnum():
+                    if key and key.replace("_", "").isalnum():
                         if key not in os.environ:
                             os.environ[key] = val
         except (OSError, UnicodeDecodeError) as e:
@@ -72,12 +78,11 @@ try:
         MessageHandler,
         filters,
     )
+
     TELEGRAM_ERRORS_AVAILABLE = True
 except ImportError:
     print("ERROR: pip install python-telegram-bot")
     sys.exit(1)
-
-sys.path.insert(0, str(Path(__file__).parent))
 
 # Load configuration from config.yaml
 from src.config import get_config
@@ -92,24 +97,28 @@ if _cfg is None:
 
 # Entry thresholds from config
 MIN_RISK_REWARD = _cfg.min_risk_reward  # Load R:R threshold from config
-MIN_VOLUME_MULT = _cfg._raw.get('smart', {}).get('volume_multiplier', 1.3)  # A3 volume filter
-MIN_EFFICIENCY_RATIO = _cfg._raw.get('entry', {}).get('min_efficiency_ratio', 0.15)  # Perry Kaufman ER
+MIN_VOLUME_MULT = _cfg._raw.get("smart", {}).get(
+    "volume_multiplier", 1.3
+)  # A3 volume filter
+MIN_EFFICIENCY_RATIO = _cfg._raw.get("entry", {}).get(
+    "min_efficiency_ratio", 0.15
+)  # Perry Kaufman ER
 
 # Telegram settings from config.yaml
-_tg_cfg = _cfg._raw.get('telegram', {})
-TG_MAX_SIGNALS_DISPLAY = _tg_cfg.get('max_signals_display', 10)
-TG_MAX_SIGNALS_NAV = _tg_cfg.get('max_signals_nav', 10)
-TG_MAX_SIGNALS_PER_MARKET = _tg_cfg.get('max_signals_per_market', 5)
-TG_MAX_SECTORS_DISPLAY = _tg_cfg.get('max_sectors_display', 10)
-TG_MAX_TRADES_DISPLAY = _tg_cfg.get('max_trades_display', 8)
-TG_FILE_TIMEOUT = _tg_cfg.get('file_timeout_seconds', 10)
-TG_DAILY_SUMMARY_HOUR = _tg_cfg.get('daily_summary_hour', 18)
-TG_DRAWDOWN_CHECK_INTERVAL = _tg_cfg.get('drawdown_check_interval_seconds', 900)
-TG_DRAWDOWN_FIRST_CHECK = _tg_cfg.get('drawdown_first_check_seconds', 60)
-TG_NOTIFICATION_INTERVAL = _tg_cfg.get('notification_check_interval_seconds', 30)
-TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get('notification_first_check_seconds', 10)
-TG_ANALYSIS_DAYS = _tg_cfg.get('analysis_days', 45)
-TG_MIN_BARS_ANALYSIS = _tg_cfg.get('min_bars_analysis', 100)
+_tg_cfg = _cfg._raw.get("telegram", {})
+TG_MAX_SIGNALS_DISPLAY = _tg_cfg.get("max_signals_display", 10)
+TG_MAX_SIGNALS_NAV = _tg_cfg.get("max_signals_nav", 10)
+TG_MAX_SIGNALS_PER_MARKET = _tg_cfg.get("max_signals_per_market", 5)
+TG_MAX_SECTORS_DISPLAY = _tg_cfg.get("max_sectors_display", 10)
+TG_MAX_TRADES_DISPLAY = _tg_cfg.get("max_trades_display", 8)
+TG_FILE_TIMEOUT = _tg_cfg.get("file_timeout_seconds", 10)
+TG_DAILY_SUMMARY_HOUR = _tg_cfg.get("daily_summary_hour", 18)
+TG_DRAWDOWN_CHECK_INTERVAL = _tg_cfg.get("drawdown_check_interval_seconds", 900)
+TG_DRAWDOWN_FIRST_CHECK = _tg_cfg.get("drawdown_first_check_seconds", 60)
+TG_NOTIFICATION_INTERVAL = _tg_cfg.get("notification_check_interval_seconds", 30)
+TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get("notification_first_check_seconds", 10)
+TG_ANALYSIS_DAYS = _tg_cfg.get("analysis_days", 45)
+TG_MIN_BARS_ANALYSIS = _tg_cfg.get("min_bars_analysis", 100)
 
 # Configure logging with file handler
 LOG_DIR = Path(__file__).parent / "logs"
@@ -126,19 +135,20 @@ for handler in logger.handlers[:]:
 
 # D4 FIX: File handler with actual rotation (10MB, keep 5 backups)
 file_handler = RotatingFileHandler(
-    LOG_FILE, maxBytes=10*1024*1024, backupCount=5, encoding='utf-8'
+    LOG_FILE, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
 )
 file_handler.setLevel(logging.INFO)
-file_handler.setFormatter(logging.Formatter(
-    '%(asctime)s [%(levelname)s] %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-))
+file_handler.setFormatter(
+    logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
+    )
+)
 logger.addHandler(file_handler)
 
 # Console handler (for debugging when run directly)
 console_handler = logging.StreamHandler()
 console_handler.setLevel(logging.INFO)
-console_handler.setFormatter(logging.Formatter('[%(levelname)s] %(message)s'))
+console_handler.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
 logger.addHandler(console_handler)
 
 # Shared utilities
@@ -154,6 +164,7 @@ from src.utils.price_fetcher import fetch_live_prices
 # Optional regime detector
 try:
     from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
+
     REGIME_AVAILABLE = True
 except ImportError:
     REGIME_AVAILABLE = False
@@ -162,6 +173,7 @@ except ImportError:
 # Trade analytics
 try:
     from src.analytics.trade_analytics import TradeAnalytics
+
     ANALYTICS_AVAILABLE = True
 except ImportError:
     ANALYTICS_AVAILABLE = False
@@ -171,6 +183,7 @@ except ImportError:
 try:
     from src.market_data.live_fetcher import LiveMarketFetcher
     from src.signals.unified_scorer import UnifiedSignalScorer
+
     SCORER_AVAILABLE = True
 except ImportError:
     SCORER_AVAILABLE = False
@@ -224,8 +237,8 @@ PAPER_TRADING_PORTS = [7497, 4002]
 
 def check_ib_gateway() -> Dict[str, Any]:
     """Check IB Gateway connection status using simple socket test."""
-    host = os.environ.get('IB_HOST', _cfg.data_source.ibkr.host)
-    port = int(os.environ.get('IB_PORT', str(_cfg.data_source.ibkr.port)))
+    host = os.environ.get("IB_HOST", _cfg.data_source.ibkr.host)
+    port = int(os.environ.get("IB_PORT", str(_cfg.data_source.ibkr.port)))
 
     try:
         # F4 FIX: Use context manager for socket
@@ -235,39 +248,42 @@ def check_ib_gateway() -> Dict[str, Any]:
 
             if result == 0:
                 return {
-                    'status': 'connected',
-                    'host': host,
-                    'port': port,
-                    'type': 'PAPER' if port in PAPER_TRADING_PORTS else 'LIVE'
+                    "status": "connected",
+                    "host": host,
+                    "port": port,
+                    "type": "PAPER" if port in PAPER_TRADING_PORTS else "LIVE",
                 }
             else:
-                return {'status': 'disconnected', 'host': host, 'port': port}
+                return {"status": "disconnected", "host": host, "port": port}
     except Exception as e:
-        return {'status': 'error', 'reason': str(e)[:30]}
+        return {"status": "error", "reason": str(e)[:30]}
 
 
 async def async_read_json(file_path: Path) -> Optional[Dict]:
     """Read JSON file asynchronously with file locking to prevent race conditions."""
+
     def _read():
         if not file_path.exists():
             return None
 
         # Use same lock file as paper_trader_v3.py
-        lock_file = file_path.with_suffix('.json.lock')
+        lock_file = file_path.with_suffix(".json.lock")
 
         try:
             if FILE_LOCK_AVAILABLE:
                 lock = filelock.FileLock(lock_file, timeout=5)
-                with lock, open(file_path, encoding='utf-8') as f:
+                with lock, open(file_path, encoding="utf-8") as f:
                     return json.load(f)
             else:
                 # Fallback without locking
-                with open(file_path, encoding='utf-8') as f:
+                with open(file_path, encoding="utf-8") as f:
                     return json.load(f)
         except Exception as lock_err:
             # A1 FIX: Don't read without lock - could get corrupted data
             if FILE_LOCK_AVAILABLE and isinstance(lock_err, filelock.Timeout):
-                logger.warning(f"Could not acquire lock for {file_path}, returning None")
+                logger.warning(
+                    f"Could not acquire lock for {file_path}, returning None"
+                )
                 return None
             # For non-timeout errors, log and return None
             logger.error(f"Lock error for {file_path}: {lock_err}")
@@ -288,20 +304,20 @@ def atomic_write_json(file_path: Path, data: Dict) -> bool:
 
     Returns True if successful, False otherwise.
     """
-    temp_file = file_path.with_suffix('.json.tmp')
-    lock_file = file_path.with_suffix('.json.lock')
+    temp_file = file_path.with_suffix(".json.tmp")
+    lock_file = file_path.with_suffix(".json.lock")
 
     try:
         if FILE_LOCK_AVAILABLE:
             lock = filelock.FileLock(lock_file, timeout=5)
             with lock:
                 # Write to temp file first
-                temp_file.write_text(json.dumps(data, indent=2), encoding='utf-8')
+                temp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
                 # Atomic rename (on POSIX) / replace (on Windows)
                 temp_file.replace(file_path)
         else:
             # Fallback without locking
-            temp_file.write_text(json.dumps(data, indent=2), encoding='utf-8')
+            temp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temp_file.replace(file_path)
         return True
     except Exception as e:
@@ -322,6 +338,7 @@ class TradingTelegramBot:
     Provides commands for monitoring portfolio status, positions, trades,
     signals, regime, and trading control.
     """
+
     # Telegram message length limit
     MAX_MESSAGE_LENGTH = 4096
 
@@ -341,8 +358,8 @@ class TradingTelegramBot:
     RATE_LIMIT_CLEANUP_SECONDS = 3600
 
     def __init__(self) -> None:
-        self.token = os.environ.get('TELEGRAM_BOT_TOKEN')
-        self.chat_id = os.environ.get('TELEGRAM_CHAT_ID')
+        self.token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        self.chat_id = os.environ.get("TELEGRAM_CHAT_ID")
         if not self.token or not self.chat_id:
             raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID required")
 
@@ -373,9 +390,12 @@ class TradingTelegramBot:
         """Get state from cache if fresh, otherwise read from file (thread-safe)."""
         async with self._state_cache_lock:
             now = datetime.now()
-            if (self._state_cache is not None and
-                self._state_cache_time is not None and
-                (now - self._state_cache_time).total_seconds() < self.STATE_CACHE_TTL):
+            if (
+                self._state_cache is not None
+                and self._state_cache_time is not None
+                and (now - self._state_cache_time).total_seconds()
+                < self.STATE_CACHE_TTL
+            ):
                 return self._state_cache
 
             # Cache miss - read from file
@@ -416,9 +436,7 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _fetch_prices_with_timeout(
-        self,
-        symbols: List[str],
-        timeout: float = 15.0
+        self, symbols: List[str], timeout: float = 15.0
     ) -> Dict[str, float]:
         """Fetch live prices with explicit timeout (D3).
 
@@ -435,11 +453,12 @@ class TradingTelegramBot:
 
         try:
             return await asyncio.wait_for(
-                asyncio.to_thread(fetch_live_prices, symbols),
-                timeout=timeout
+                asyncio.to_thread(fetch_live_prices, symbols), timeout=timeout
             )
         except asyncio.TimeoutError:
-            logger.warning(f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s")
+            logger.warning(
+                f"Timeout fetching prices for {len(symbols)} symbols after {timeout}s"
+            )
             return {}
         except Exception as e:
             logger.error(f"Error fetching prices: {e}")
@@ -449,11 +468,7 @@ class TradingTelegramBot:
     # E1: Extracted P&L Calculation Methods
     # =========================================================================
 
-    def _calc_position_pnl(
-        self,
-        pos: Dict[str, Any],
-        live_price: float
-    ) -> float:
+    def _calc_position_pnl(self, pos: Dict[str, Any], live_price: float) -> float:
         """Calculate P&L for a single position (E1).
 
         Args:
@@ -462,19 +477,17 @@ class TradingTelegramBot:
 
         Returns: Gross P&L (price difference only, no fees)
         """
-        entry = pos.get('entry_price', 0)
-        shares = pos.get('shares', 0)
-        direction = pos.get('direction', 'long').lower()
+        entry = pos.get("entry_price", 0)
+        shares = pos.get("shares", 0)
+        direction = pos.get("direction", "long").lower()
 
-        if direction == 'long':
+        if direction == "long":
             return (live_price - entry) * shares
         else:
             return (entry - live_price) * shares
 
     def _calc_portfolio_stats(
-        self,
-        pdata: Dict[str, Any],
-        live_prices: Dict[str, float]
+        self, pdata: Dict[str, Any], live_prices: Dict[str, float]
     ) -> Dict[str, Any]:
         """Calculate comprehensive portfolio statistics (E1).
 
@@ -487,16 +500,16 @@ class TradingTelegramBot:
         Returns: Dict with equity, cash, realized, unrealized, fees, total,
                  positions, trades, wins, losses, win_rate, avg_win, avg_loss, heat
         """
-        positions = pdata.get('position_details', [])
-        trades = pdata.get('trades_history', [])
+        positions = pdata.get("position_details", [])
+        trades = pdata.get("trades_history", [])
 
         # Realized P&L GROSS = price diff only (add back fees that were deducted)
         realized_gross = 0.0
         closed_fees = 0.0
         for t in trades:
-            net_pnl = t.get('pnl', 0)
-            entry_comm = t.get('entry_commission', 0)
-            exit_comm = t.get('exit_commission', 0)
+            net_pnl = t.get("pnl", 0)
+            entry_comm = t.get("entry_commission", 0)
+            exit_comm = t.get("exit_commission", 0)
             realized_gross += net_pnl + entry_comm + exit_comm
             closed_fees += entry_comm + exit_comm
 
@@ -504,10 +517,12 @@ class TradingTelegramBot:
         unrealized_gross = 0.0
         open_entry_fees = 0.0
         for pos in positions:
-            symbol = pos.get('symbol', '')
-            price = live_prices.get(symbol, pos.get('current_price', pos.get('entry_price', 0)))
+            symbol = pos.get("symbol", "")
+            price = live_prices.get(
+                symbol, pos.get("current_price", pos.get("entry_price", 0))
+            )
             unrealized_gross += self._calc_position_pnl(pos, price)
-            open_entry_fees += pos.get('entry_commission', 0)
+            open_entry_fees += pos.get("entry_commission", 0)
 
         # Estimated exit fees (same as entry)
         open_exit_fees = open_entry_fees
@@ -519,23 +534,23 @@ class TradingTelegramBot:
         total_pnl = realized_gross + unrealized_gross - total_fees
 
         # Win/Loss stats
-        wins = sum(1 for t in trades if t.get('pnl', 0) >= 0)
+        wins = sum(1 for t in trades if t.get("pnl", 0) >= 0)
         losses = len(trades) - wins
-        win_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) >= 0]
-        loss_pnls = [t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0]
+        win_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) >= 0]
+        loss_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < 0]
         avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
         avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
 
         # Read initial_capital from state
-        initial_cap = pdata.get('initial_capital', 10000)
+        initial_cap = pdata.get("initial_capital", 10000)
         equity = initial_cap + total_pnl
 
         # Portfolio Heat = Total $ at risk if ALL stops hit / equity * 100
         total_risk = 0.0
         for pos in positions:
-            entry = pos.get('entry_price', 0)
-            stop = pos.get('stop_loss', entry)
-            shares = pos.get('shares', 0)
+            entry = pos.get("entry_price", 0)
+            stop = pos.get("stop_loss", entry)
+            shares = pos.get("shares", 0)
             risk_per_share = abs(entry - stop)
             total_risk += risk_per_share * shares
         heat_pct = (total_risk / equity * 100) if equity > 0 else 0
@@ -544,36 +559,38 @@ class TradingTelegramBot:
         # Per-trade Sharpe annualized by sqrt of trade count
         sharpe = 0.0
         if len(trades) >= 2:
-            pnls = [t.get('pnl', 0) for t in trades]
+            pnls = [t.get("pnl", 0) for t in trades]
             mean_pnl = sum(pnls) / len(pnls)
             variance = sum((p - mean_pnl) ** 2 for p in pnls) / len(pnls)
-            std_pnl = variance ** 0.5
+            std_pnl = variance**0.5
             if std_pnl > 0.001:
                 sharpe = (mean_pnl / std_pnl) * (len(pnls) ** 0.5)
 
         return {
-            'equity': equity,
-            'cash': pdata.get('cash', initial_cap),
-            'realized': realized_gross,
-            'unrealized': unrealized_gross,
-            'fees': total_fees,
-            'total': total_pnl,
-            'positions': pdata.get('open_positions', len(positions)),
-            'trades': len(trades),
-            'wins': wins,
-            'losses': losses,
-            'win_rate': (wins / len(trades) * 100) if trades else 0,
-            'avg_win': avg_win,
-            'avg_loss': avg_loss,
-            'heat': heat_pct,
-            'sharpe': sharpe,
+            "equity": equity,
+            "cash": pdata.get("cash", initial_cap),
+            "realized": realized_gross,
+            "unrealized": unrealized_gross,
+            "fees": total_fees,
+            "total": total_pnl,
+            "positions": pdata.get("open_positions", len(positions)),
+            "trades": len(trades),
+            "wins": wins,
+            "losses": losses,
+            "win_rate": (wins / len(trades) * 100) if trades else 0,
+            "avg_win": avg_win,
+            "avg_loss": avg_loss,
+            "heat": heat_pct,
+            "sharpe": sharpe,
         }
 
     # =========================================================================
     # F1: Rate Limit Cache Cleanup
     # =========================================================================
 
-    async def _cleanup_rate_limit_cache(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def _cleanup_rate_limit_cache(
+        self, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Remove old entries from rate limit cache to prevent memory leak.
 
         Scheduled job handler - must be async with context parameter.
@@ -582,7 +599,8 @@ class TradingTelegramBot:
         cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
         # Create list of keys to remove (can't modify dict while iterating)
         old_users = [
-            uid for uid, last_time in self._last_command_time.items()
+            uid
+            for uid, last_time in self._last_command_time.items()
             if last_time < cutoff
         ]
         for uid in old_users:
@@ -599,9 +617,9 @@ class TradingTelegramBot:
         if len(msg) <= self.MAX_MESSAGE_LENGTH:
             return msg
         # Leave room for truncation notice
-        truncated = msg[:self.MAX_MESSAGE_LENGTH - 30]
+        truncated = msg[: self.MAX_MESSAGE_LENGTH - 30]
         # Try to break at last newline for clean cut
-        last_nl = truncated.rfind('\n')
+        last_nl = truncated.rfind("\n")
         if last_nl > self.MAX_MESSAGE_LENGTH - 200:
             truncated = truncated[:last_nl]
         return truncated + "\n\n<i>... (truncated)</i>"
@@ -614,7 +632,10 @@ class TradingTelegramBot:
         async with self._rate_limit_lock:
             now = datetime.now()
             last_time = self._last_command_time.get(user_id)
-            if last_time and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS:
+            if (
+                last_time
+                and (now - last_time).total_seconds() < self.RATE_LIMIT_SECONDS
+            ):
                 return True
             self._last_command_time[user_id] = now
             return False
@@ -687,7 +708,9 @@ class TradingTelegramBot:
             user_info = ""
             if update.effective_user:
                 user_info = f" (user: {update.effective_user.username or update.effective_user.id})"
-            logger.warning(f"Unauthorized access attempt from chat_id={chat_id}{user_info}")
+            logger.warning(
+                f"Unauthorized access attempt from chat_id={chat_id}{user_info}"
+            )
             return False
         return True
 
@@ -696,10 +719,7 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _safe_reply(
-        self,
-        update: Update,
-        text: str,
-        parse_mode: str = 'HTML'
+        self, update: Update, text: str, parse_mode: str = "HTML"
     ) -> bool:
         """Send reply with proper Telegram API error handling (C2).
 
@@ -720,15 +740,18 @@ class TradingTelegramBot:
             try:
                 # Strip HTML tags for fallback
                 import re
-                plain_text = re.sub(r'<[^>]+>', '', text)
-                await update.message.reply_text(plain_text[:self.MAX_MESSAGE_LENGTH])
+
+                plain_text = re.sub(r"<[^>]+>", "", text)
+                await update.message.reply_text(plain_text[: self.MAX_MESSAGE_LENGTH])
                 return True
             except Exception as inner_e:
                 logger.error(f"Failed to send plain text fallback: {inner_e}")
                 return False
         except Forbidden as e:
             # User blocked the bot or chat not found
-            logger.warning(f"Forbidden sending message (user may have blocked bot): {e}")
+            logger.warning(
+                f"Forbidden sending message (user may have blocked bot): {e}"
+            )
             return False
         except (NetworkError, TimedOut) as e:
             # Network issues - log but don't crash
@@ -753,7 +776,9 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
         app.add_handler(CommandHandler("signals", self.cmd_signals))
-        app.add_handler(CommandHandler("regime", self.cmd_regime))  # includes sector momentum
+        app.add_handler(
+            CommandHandler("regime", self.cmd_regime)
+        )  # includes sector momentum
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
         app.add_handler(CommandHandler("analytics", self.cmd_analytics))
@@ -762,7 +787,7 @@ class TradingTelegramBot:
 
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
-        app.add_handler(MessageHandler(filters.Regex(r'^/close\b'), self.cmd_close))
+        app.add_handler(MessageHandler(filters.Regex(r"^/close\b"), self.cmd_close))
         app.add_handler(CommandHandler("pause", self.cmd_pause))
         app.add_handler(CommandHandler("resume", self.cmd_resume))
 
@@ -776,7 +801,9 @@ class TradingTelegramBot:
         app.add_handler(CallbackQueryHandler(self.button_callback))
 
         # Handle non-command messages with /help
-        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown))
+        app.add_handler(
+            MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_unknown)
+        )
 
     def _schedule_jobs(self, app) -> None:
         """Schedule background jobs for alerts and notifications (E2 refactor).
@@ -794,48 +821,51 @@ class TradingTelegramBot:
             self.check_drawdown_alerts,
             interval=TG_DRAWDOWN_CHECK_INTERVAL,
             first=TG_DRAWDOWN_FIRST_CHECK,
-            name='drawdown_alerts'
+            name="drawdown_alerts",
         )
-        logger.info(f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)")
+        logger.info(
+            f"Drawdown alert job scheduled (every {TG_DRAWDOWN_CHECK_INTERVAL}s)"
+        )
 
         # Notification checker (every 30 sec)
         job_queue.run_repeating(
             self.check_notifications,
             interval=TG_NOTIFICATION_INTERVAL,
             first=TG_NOTIFICATION_FIRST_CHECK,
-            name='notifications'
+            name="notifications",
         )
-        logger.info(f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)")
+        logger.info(
+            f"Notification checker scheduled (every {TG_NOTIFICATION_INTERVAL}s)"
+        )
 
         # Startup status (after 3 seconds)
-        job_queue.run_once(
-            self.send_startup_status,
-            when=3,
-            name='startup_status'
-        )
+        job_queue.run_once(self.send_startup_status, when=3, name="startup_status")
         logger.info("Startup status scheduled")
 
         # Daily summary at configured hour (Munich time)
         if PYTZ_AVAILABLE and MUNICH_TZ:
             import datetime as dt
+
             daily_time = dt.time(hour=TG_DAILY_SUMMARY_HOUR, minute=0, tzinfo=MUNICH_TZ)
             job_queue.run_daily(
-                self.send_daily_summary,
-                time=daily_time,
-                name='daily_summary'
+                self.send_daily_summary, time=daily_time, name="daily_summary"
             )
-            logger.info(f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time")
+            logger.info(
+                f"Daily summary scheduled for {TG_DAILY_SUMMARY_HOUR}:00 Munich time"
+            )
 
         # F1: Rate limit cache cleanup (hourly to prevent memory leak)
         job_queue.run_repeating(
             self._cleanup_rate_limit_cache,
             interval=3600,  # Every hour
             first=3600,
-            name='rate_limit_cleanup'
+            name="rate_limit_cleanup",
         )
         logger.info("Rate limit cache cleanup scheduled (hourly)")
 
-    async def _global_error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def _global_error_handler(
+        self, update: object, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Global error handler for unhandled exceptions in handlers.
 
         This catches any exception not handled by individual handlers,
@@ -845,11 +875,11 @@ class TradingTelegramBot:
 
         # Try to notify user if possible
         try:
-            if update and hasattr(update, 'effective_chat') and update.effective_chat:
+            if update and hasattr(update, "effective_chat") and update.effective_chat:
                 await context.bot.send_message(
                     chat_id=update.effective_chat.id,
                     text="Error interno. Por favor intenta de nuevo.",
-                    parse_mode=None
+                    parse_mode=None,
                 )
         except Exception:
             pass  # Don't crash the error handler
@@ -917,7 +947,7 @@ class TradingTelegramBot:
             "/pause /resume - Pausar/reanudar\n\n"
             "<code>/help full - Ver detalles</code>"
         )
-        await update.message.reply_text(msg, parse_mode='HTML')
+        await update.message.reply_text(msg, parse_mode="HTML")
 
     async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show help. /help full shows detailed explanations."""
@@ -928,7 +958,7 @@ class TradingTelegramBot:
 
         # Check for /help full
         msg_text = update.message.text if update.message else ""
-        show_full = 'full' in msg_text.lower()
+        show_full = "full" in msg_text.lower()
 
         if not show_full:
             await self.cmd_start(update, context)
@@ -1000,7 +1030,7 @@ Cerrar posiciones manualmente:
 <b>/pause /resume</b>
 Kill switch - para trading"""
 
-        await update.message.reply_text(msg, parse_mode='HTML')
+        await update.message.reply_text(msg, parse_mode="HTML")
 
     async def handle_unknown(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle non-command messages by showing help."""
@@ -1012,10 +1042,12 @@ Kill switch - para trading"""
         msg_text = update.message.text if update.message else "N/A"
         logger.info(f"handle_unknown caught: '{msg_text}'")
         # If this looks like a command that wasn't matched, log it
-        if msg_text and msg_text.startswith('/'):
+        if msg_text and msg_text.startswith("/"):
             logger.warning(f"Command not matched by handlers: {msg_text}")
             # Don't show help for unmatched commands, show error instead
-            await update.message.reply_text(f"Comando no reconocido: {msg_text.split()[0]}")
+            await update.message.reply_text(
+                f"Comando no reconocido: {msg_text.split()[0]}"
+            )
             return
         await self.cmd_start(update, context)
 
@@ -1026,17 +1058,25 @@ Kill switch - para trading"""
         if not self._is_authorized(update):
             return
         if not context.args:
-            await update.message.reply_text("Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL")
+            await update.message.reply_text(
+                "Uso: /analyze SYMBOL\nEjemplo: /analyze AAPL"
+            )
             return
 
         if not SCORER_AVAILABLE:
-            await update.message.reply_text("El analizador de senales no esta disponible.")
+            await update.message.reply_text(
+                "El analizador de senales no esta disponible."
+            )
             return
 
         symbol = context.args[0].upper()
 
         # Validate symbol (1-15 chars, alphanumeric with . - allowed)
-        if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in '.-' for c in symbol):
+        if (
+            not symbol
+            or len(symbol) > 15
+            or not all(c.isalnum() or c in ".-" for c in symbol)
+        ):
             await update.message.reply_text("Invalid symbol format.")
             return
 
@@ -1051,23 +1091,26 @@ Kill switch - para trading"""
             try:
                 # H1-TG FIX: Use safe_read_json with file locking
                 from src.utils.file_io import safe_read_json
-                watchlist_path = Path(__file__).parent / 'data' / 'validated_watchlist.json'
+
+                watchlist_path = (
+                    Path(__file__).parent / "data" / "validated_watchlist.json"
+                )
                 wl = safe_read_json(watchlist_path, default={})
-                if symbol in wl.get('validated', []):
-                    watchlist_interval = '5m'
-                    watchlist_market = 'US'
-                elif symbol in wl.get('validated_4h', []):
-                    watchlist_interval = '4h'
-                    watchlist_market = 'CRYPTO'
-                elif symbol in wl.get('validated_europe_4h', []):
-                    watchlist_interval = '4h'
-                    watchlist_market = 'EUROPA'
-                elif symbol in wl.get('validated_asia_1h', []):
-                    watchlist_interval = '1h'
-                    watchlist_market = 'ASIA'
-                elif symbol in wl.get('validated_emerging_1h', []):
-                    watchlist_interval = '1h'
-                    watchlist_market = 'EMERGENTE'
+                if symbol in wl.get("validated", []):
+                    watchlist_interval = "5m"
+                    watchlist_market = "US"
+                elif symbol in wl.get("validated_4h", []):
+                    watchlist_interval = "4h"
+                    watchlist_market = "CRYPTO"
+                elif symbol in wl.get("validated_europe_4h", []):
+                    watchlist_interval = "4h"
+                    watchlist_market = "EUROPA"
+                elif symbol in wl.get("validated_asia_1h", []):
+                    watchlist_interval = "1h"
+                    watchlist_market = "ASIA"
+                elif symbol in wl.get("validated_emerging_1h", []):
+                    watchlist_interval = "1h"
+                    watchlist_market = "EMERGENTE"
             except Exception:
                 pass  # Fall back to suffix detection
 
@@ -1075,33 +1118,40 @@ Kill switch - para trading"""
                 # Use watchlist-defined timeframe
                 interval = watchlist_interval
                 market = watchlist_market
-                days = TG_ANALYSIS_DAYS if interval in ['4h', '1h'] else 5
+                days = TG_ANALYSIS_DAYS if interval in ["4h", "1h"] else 5
             else:
                 # Fall back to suffix detection for unknown symbols
-                is_crypto = symbol.endswith('-USD')
-                is_europe = any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW'])
-                is_asia = any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS'])
-                is_emerging = any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN'])
+                is_crypto = symbol.endswith("-USD")
+                is_europe = any(
+                    symbol.endswith(ext)
+                    for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
+                )
+                is_asia = any(
+                    symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"]
+                )
+                is_emerging = any(
+                    symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"]
+                )
 
                 if is_crypto:
                     market = "CRYPTO"
-                    interval = '4h'
+                    interval = "4h"
                     days = TG_ANALYSIS_DAYS
                 elif is_europe:
                     market = "EUROPA"
-                    interval = '4h'
+                    interval = "4h"
                     days = TG_ANALYSIS_DAYS
                 elif is_asia:
                     market = "ASIA"
-                    interval = '1h'
+                    interval = "1h"
                     days = TG_ANALYSIS_DAYS
                 elif is_emerging:
                     market = "EMERGENTE"
-                    interval = '1h'
+                    interval = "1h"
                     days = TG_ANALYSIS_DAYS
                 else:
                     market = "US"
-                    interval = '5m'
+                    interval = "5m"
                     days = 5
 
             # Fetch data, signal, and stock info
@@ -1118,9 +1168,10 @@ Kill switch - para trading"""
                 stock_name = symbol
                 try:
                     import yfinance as yf
+
                     ticker = yf.Ticker(symbol)
                     info = ticker.info
-                    stock_name = info.get('shortName', info.get('longName', symbol))
+                    stock_name = info.get("shortName", info.get("longName", symbol))
                     if stock_name and len(stock_name) > 40:
                         stock_name = stock_name[:37] + "..."
                 except Exception:
@@ -1131,7 +1182,9 @@ Kill switch - para trading"""
             df, signal, stock_name = await asyncio.to_thread(_fetch_and_score)
 
             if df is None or signal is None:
-                await update.message.reply_text(f"No hay suficientes datos para {symbol}")
+                await update.message.reply_text(
+                    f"No hay suficientes datos para {symbol}"
+                )
                 return
 
             if signal.price == 0:
@@ -1142,11 +1195,17 @@ Kill switch - para trading"""
             state = await self._get_cached_state()
             positions_in = []
             if state:
-                for pf_name in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
+                for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
                     pf_data = state.get(pf_name, {})
-                    for pos in pf_data.get('position_details', []):
-                        if pos.get('symbol') == symbol:
-                            pf_short = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR', 'max': 'MAX'}
+                    for pos in pf_data.get("position_details", []):
+                        if pos.get("symbol") == symbol:
+                            pf_short = {
+                                "conservative": "CON",
+                                "hybrid": "HYB",
+                                "smart": "SMT",
+                                "carver": "CVR",
+                                "max": "MAX",
+                            }
                             positions_in.append(pf_short.get(pf_name, pf_name.upper()))
 
             # Calculate percentages
@@ -1154,19 +1213,25 @@ Kill switch - para trading"""
             stop_pct = ((signal.stop_loss / signal.price) - 1) * 100
 
             # Extract component scores
-            trend_score = signal.components.get('trend', 0)
-            momentum_score = signal.components.get('momentum', 0)
-            volume_score = signal.components.get('volume', 0)
-            volatility_score = signal.components.get('volatility', 0)
+            trend_score = signal.components.get("trend", 0)
+            momentum_score = signal.components.get("momentum", 0)
+            volume_score = signal.components.get("volume", 0)
+            volatility_score = signal.components.get("volatility", 0)
 
             # New indicators
-            efficiency_ratio = getattr(signal, 'efficiency_ratio', None)
-            volume_mult = getattr(signal, 'volume_multiplier', None)
-            atr = getattr(signal, 'atr', None)
+            efficiency_ratio = getattr(signal, "efficiency_ratio", None)
+            volume_mult = getattr(signal, "volume_multiplier", None)
+            atr = getattr(signal, "atr", None)
 
             # Determine trend direction
             macd_bullish = momentum_score > 0
-            trend_dir = "Alcista" if trend_score > 0 else "Bajista" if trend_score < 0 else "Neutral"
+            trend_dir = (
+                "Alcista"
+                if trend_score > 0
+                else "Bajista"
+                if trend_score < 0
+                else "Neutral"
+            )
 
             # Build message
             msg = f"<b>{symbol}</b> - {stock_name}\n"
@@ -1200,7 +1265,10 @@ Kill switch - para trading"""
 
             msg += "<b>FILTROS ENTRY</b>\n<pre>"
             # Efficiency Ratio
-            er_ok = efficiency_ratio is not None and efficiency_ratio >= MIN_EFFICIENCY_RATIO
+            er_ok = (
+                efficiency_ratio is not None
+                and efficiency_ratio >= MIN_EFFICIENCY_RATIO
+            )
             er_str = f"{efficiency_ratio:.2f}" if efficiency_ratio else "N/A"
             er_status = "OK" if er_ok else "!!"
             msg += f"ER:     {er_str:>5} {er_status} (min {MIN_EFFICIENCY_RATIO})\n"
@@ -1222,7 +1290,7 @@ Kill switch - para trading"""
             else:
                 msg += "</pre>"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_analyze: {e}")
             await update.message.reply_text(self._format_error("analizar simbolo"))
@@ -1240,13 +1308,15 @@ Kill switch - para trading"""
             state = await self._get_cached_state()
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py")
+                await update.message.reply_text(
+                    "V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py"
+                )
                 return
 
             # Generate full status
             msg = await self._format_full_status(state)
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_status: {e}")
             await update.message.reply_text(self._format_error("obtener status"))
@@ -1254,19 +1324,19 @@ Kill switch - para trading"""
     async def _format_status_summary(self, state: Dict) -> str:
         """Format a quick status summary for the main status command."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get('conservative', {})
-        hybrid = state.get('hybrid', {})
-        smart = state.get('smart', {})
-        carver = state.get('carver', {})
-        max_portfolio = state.get('max', {})
-        shared = state.get('shared', {})
+        con = state.get("conservative", {})
+        hybrid = state.get("hybrid", {})
+        smart = state.get("smart", {})
+        carver = state.get("carver", {})
+        max_portfolio = state.get("max", {})
+        shared = state.get("shared", {})
 
         # Fetch live prices for all positions (run in thread to avoid blocking)
         all_symbols = []
         for portfolio in [con, hybrid, smart, carver, max_portfolio]:
-            for pos in portfolio.get('position_details', []):
-                if pos['symbol'] not in all_symbols:
-                    all_symbols.append(pos['symbol'])
+            for pos in portfolio.get("position_details", []):
+                if pos["symbol"] not in all_symbols:
+                    all_symbols.append(pos["symbol"])
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
@@ -1274,11 +1344,13 @@ Kill switch - para trading"""
             gross_pnl = 0.0
             entry_fees = 0.0
             for pos in positions:
-                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                entry = pos['entry_price']
-                shares = pos['shares']
-                entry_fees += pos.get('entry_commission', 0)
-                if pos['direction'] == 'long':
+                current = live_prices.get(
+                    pos["symbol"], pos.get("current_price", pos["entry_price"])
+                )
+                entry = pos["entry_price"]
+                shares = pos["shares"]
+                entry_fees += pos.get("entry_commission", 0)
+                if pos["direction"] == "long":
                     gross_pnl += (current - entry) * shares
                 else:  # short
                     gross_pnl += (entry - current) * shares
@@ -1290,36 +1362,52 @@ Kill switch - para trading"""
         def calc_closed_trades(trades):
             realized_pnl = 0.0  # NET (already has fees subtracted)
             for t in trades:
-                pnl = t.get('pnl', 0)
+                pnl = t.get("pnl", 0)
                 realized_pnl += pnl
             return realized_pnl
 
         # Calculate for each portfolio (5 portfolios)
-        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
-        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(hybrid.get('position_details', []))
-        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
-        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
-        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(max_portfolio.get('position_details', []))
+        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(
+            con.get("position_details", [])
+        )
+        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(
+            hybrid.get("position_details", [])
+        )
+        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(
+            smart.get("position_details", [])
+        )
+        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(
+            carver.get("position_details", [])
+        )
+        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(
+            max_portfolio.get("position_details", [])
+        )
 
-        con_realized = calc_closed_trades(con.get('trades_history', []))
-        hybrid_realized = calc_closed_trades(hybrid.get('trades_history', []))
-        smart_realized = calc_closed_trades(smart.get('trades_history', []))
-        carver_realized = calc_closed_trades(carver.get('trades_history', []))
-        max_realized = calc_closed_trades(max_portfolio.get('trades_history', []))
+        con_realized = calc_closed_trades(con.get("trades_history", []))
+        hybrid_realized = calc_closed_trades(hybrid.get("trades_history", []))
+        smart_realized = calc_closed_trades(smart.get("trades_history", []))
+        carver_realized = calc_closed_trades(carver.get("trades_history", []))
+        max_realized = calc_closed_trades(max_portfolio.get("trades_history", []))
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
-        hybrid_total = hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
-        smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
-        carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        hybrid_total = (
+            hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
+        )
+        smart_total = (
+            smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
+        )
+        carver_total = (
+            carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        )
         max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
 
         # FIX: Read initial_capital from state instead of hardcoding 10000
-        con_initial = con.get('initial_capital', 10000)
-        hybrid_initial = hybrid.get('initial_capital', 10000)
-        smart_initial = smart.get('initial_capital', 10000)
-        carver_initial = carver.get('initial_capital', 10000)
-        max_initial = max_portfolio.get('initial_capital', 10000)
+        con_initial = con.get("initial_capital", 10000)
+        hybrid_initial = hybrid.get("initial_capital", 10000)
+        smart_initial = smart.get("initial_capital", 10000)
+        carver_initial = carver.get("initial_capital", 10000)
+        max_initial = max_portfolio.get("initial_capital", 10000)
 
         # Equity
         con_equity = con_initial + con_total
@@ -1344,7 +1432,13 @@ Kill switch - para trading"""
         msg += "</pre>"
 
         # Winner
-        pnls = [('CON', con_total), ('HYBRID', hybrid_total), ('SMART', smart_total), ('CARVER', carver_total), ('MAX', max_total)]
+        pnls = [
+            ("CON", con_total),
+            ("HYBRID", hybrid_total),
+            ("SMART", smart_total),
+            ("CARVER", carver_total),
+            ("MAX", max_total),
+        ]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1353,8 +1447,8 @@ Kill switch - para trading"""
             msg += "\nEmpate!"
 
         # Regime - SPY and Crypto
-        spy_regime = shared.get('regime', 'N/A')
-        crypto_regime = shared.get('crypto_regime', spy_regime)
+        spy_regime = shared.get("regime", "N/A")
+        crypto_regime = shared.get("crypto_regime", spy_regime)
         msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
 
         msg += "\n\n<i>Selecciona una opcion:</i>"
@@ -1364,33 +1458,41 @@ Kill switch - para trading"""
     async def _format_full_status(self, state: Dict) -> str:
         """Format full status with all stats and open positions table."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get('conservative', {})
-        hybrid = state.get('hybrid', {})
-        smart = state.get('smart', {})
-        carver = state.get('carver', {})
-        max_portfolio = state.get('max', {})
-        shared = state.get('shared', {})
+        con = state.get("conservative", {})
+        hybrid = state.get("hybrid", {})
+        smart = state.get("smart", {})
+        carver = state.get("carver", {})
+        max_portfolio = state.get("max", {})
+        shared = state.get("shared", {})
 
         # Collect all symbols from all portfolios
         all_positions = {}  # symbol -> {portfolio: position}
-        for pname, pdata in [('CON', con), ('HYB', hybrid), ('SMT', smart), ('CVR', carver), ('MAX', max_portfolio)]:
-            for pos in pdata.get('position_details', []):
-                symbol = pos['symbol']
+        for pname, pdata in [
+            ("CON", con),
+            ("HYB", hybrid),
+            ("SMT", smart),
+            ("CVR", carver),
+            ("MAX", max_portfolio),
+        ]:
+            for pos in pdata.get("position_details", []):
+                symbol = pos["symbol"]
                 if symbol not in all_positions:
                     all_positions[symbol] = {}
                 all_positions[symbol][pname] = pos
 
         # Fetch live prices with timeout (D3)
         all_symbols = list(all_positions.keys())
-        live_prices = await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
+        live_prices = (
+            await self._fetch_prices_with_timeout(all_symbols) if all_symbols else {}
+        )
 
         # E1 FIX: Use extracted class method instead of nested function
         stats = {
-            'CON': self._calc_portfolio_stats(con, live_prices),
-            'HYB': self._calc_portfolio_stats(hybrid, live_prices),
-            'SMT': self._calc_portfolio_stats(smart, live_prices),
-            'CVR': self._calc_portfolio_stats(carver, live_prices),
-            'MAX': self._calc_portfolio_stats(max_portfolio, live_prices),
+            "CON": self._calc_portfolio_stats(con, live_prices),
+            "HYB": self._calc_portfolio_stats(hybrid, live_prices),
+            "SMT": self._calc_portfolio_stats(smart, live_prices),
+            "CVR": self._calc_portfolio_stats(carver, live_prices),
+            "MAX": self._calc_portfolio_stats(max_portfolio, live_prices),
         }
 
         # Helper for money formatting with proper spacing
@@ -1414,6 +1516,7 @@ Kill switch - para trading"""
         # Helper for formatting (5 portfolios) - NO $ prefix ($ in label)
         def fmt_eq4(val):
             return f"{val:>6,.0f}"
+
         def fmt_pnl4(val):
             return f"{val:>+6,.0f}"
 
@@ -1423,9 +1526,11 @@ Kill switch - para trading"""
         msg += "\n"
         msg += f"{'Real $':<8}{fmt_pnl4(stats['CON']['realized'])}{fmt_pnl4(stats['HYB']['realized'])}{fmt_pnl4(stats['SMT']['realized'])}{fmt_pnl4(stats['CVR']['realized'])}{fmt_pnl4(stats['MAX']['realized'])}\n"
         msg += f"{'Unrl $':<8}{fmt_pnl4(stats['CON']['unrealized'])}{fmt_pnl4(stats['HYB']['unrealized'])}{fmt_pnl4(stats['SMT']['unrealized'])}{fmt_pnl4(stats['CVR']['unrealized'])}{fmt_pnl4(stats['MAX']['unrealized'])}\n"
+
         # All broker fees (shown as negative)
         def fmt_fees(val):
             return f"{-val:>+6,.0f}"  # Show as negative, no $ prefix
+
         msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])}{fmt_fees(stats['HYB']['fees'])}{fmt_fees(stats['SMT']['fees'])}{fmt_fees(stats['CVR']['fees'])}{fmt_fees(stats['MAX']['fees'])}\n"
         msg += f"{'Tot $':<8}{fmt_pnl4(stats['CON']['total'])}{fmt_pnl4(stats['HYB']['total'])}{fmt_pnl4(stats['SMT']['total'])}{fmt_pnl4(stats['CVR']['total'])}{fmt_pnl4(stats['MAX']['total'])}\n"
         msg += "\n"
@@ -1445,11 +1550,11 @@ Kill switch - para trading"""
 
             # Sort by market: Europe, US, Crypto, Asia
             def market_sort_key(sym):
-                if any(sym.endswith(s) for s in ['.L', '.MC', '.PA', '.MI', '.DE']):
+                if any(sym.endswith(s) for s in [".L", ".MC", ".PA", ".MI", ".DE"]):
                     return (0, sym)  # Europe first
-                elif '-USD' in sym:
+                elif "-USD" in sym:
                     return (2, sym)  # Crypto
-                elif any(sym.endswith(s) for s in ['.T', '.SI', '.HK', '.NS']):
+                elif any(sym.endswith(s) for s in [".T", ".SI", ".HK", ".NS"]):
                     return (3, sym)  # Asia
                 else:
                     return (1, sym)  # US stocks
@@ -1458,11 +1563,15 @@ Kill switch - para trading"""
                 pos_data = all_positions[symbol]
                 sym_short = symbol[:7].ljust(8)
                 row = f"{sym_short}"
-                for pname in ['CON', 'HYB', 'SMT', 'CVR', 'MAX']:
+                for pname in ["CON", "HYB", "SMT", "CVR", "MAX"]:
                     if pname in pos_data:
                         pos = pos_data[pname]
-                        price = live_prices.get(symbol, pos.get('current_price', pos.get('entry_price', 0)))
-                        pnl = self._calc_position_pnl(pos, price)  # E1: Use extracted method
+                        price = live_prices.get(
+                            symbol, pos.get("current_price", pos.get("entry_price", 0))
+                        )
+                        pnl = self._calc_position_pnl(
+                            pos, price
+                        )  # E1: Use extracted method
                         row += f"{pnl:>+6.0f}"
                     else:
                         row += f"{'-':>6}"
@@ -1471,7 +1580,9 @@ Kill switch - para trading"""
         msg += "</pre>\n"
 
         # Leader and regime
-        totals = [(name, stats[name]['total']) for name in ['CON', 'HYB', 'SMT', 'CVR', 'MAX']]
+        totals = [
+            (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
+        ]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
         if winner[1] > totals[1][1]:
@@ -1479,8 +1590,8 @@ Kill switch - para trading"""
         else:
             leader_str = "🏆 TIED"
 
-        spy_regime = shared.get('regime', 'N/A')
-        crypto_regime = shared.get('crypto_regime', spy_regime)
+        spy_regime = shared.get("regime", "N/A")
+        crypto_regime = shared.get("crypto_regime", spy_regime)
         msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}\n"
 
         # System status indicators
@@ -1493,8 +1604,11 @@ Kill switch - para trading"""
         if ib_heartbeat.exists():
             try:
                 import json
-                hb_data = json.loads(ib_heartbeat.read_text(encoding='utf-8'))
-                last_hb = datetime.fromisoformat(hb_data.get('timestamp', '').replace('Z', '+00:00'))
+
+                hb_data = json.loads(ib_heartbeat.read_text(encoding="utf-8"))
+                last_hb = datetime.fromisoformat(
+                    hb_data.get("timestamp", "").replace("Z", "+00:00")
+                )
                 if last_hb.tzinfo:
                     last_hb = last_hb.replace(tzinfo=None)
                 age_secs = (datetime.now() - last_hb).total_seconds()
@@ -1522,9 +1636,9 @@ Kill switch - para trading"""
         try:
             quotes_file = Path(__file__).parent / "data" / "trading_quotes.json"
             if quotes_file.exists():
-                with open(quotes_file, 'r', encoding='utf-8') as f:
+                with open(quotes_file, encoding="utf-8") as f:
                     quotes_data = json.load(f)
-                    quotes = quotes_data.get('quotes', [])
+                    quotes = quotes_data.get("quotes", [])
                     if quotes:
                         random_quote = random.choice(quotes)
                         msg += f"\n\n<i>💡 {random_quote}</i>"
@@ -1541,9 +1655,9 @@ Kill switch - para trading"""
         if data is None:
             return "V3 no ha escaneado aun. Espera al proximo ciclo."
 
-        signals = data.get('signals', [])
-        regime = data.get('regime', 'N/A')
-        crypto_regime = data.get('crypto_regime', 'N/A')
+        signals = data.get("signals", [])
+        regime = data.get("regime", "N/A")
+        crypto_regime = data.get("crypto_regime", "N/A")
 
         if not signals:
             return f"<b>SIGNALS</b>\n\nNo hay señales | SPY: {regime} | BTC: {crypto_regime}"
@@ -1551,9 +1665,9 @@ Kill switch - para trading"""
         # Simple format for callback (shorter than full cmd_signals)
         msg = f"<b>SIGNALS</b> (SPY: {regime} | BTC: {crypto_regime})\n\n<pre>"
         for s in signals[:TG_MAX_SIGNALS_NAV]:
-            symbol = s['symbol'][:8].ljust(8)
-            score = s.get('score', 0)
-            quality = s.get('entry_quality', '')[:3]
+            symbol = s["symbol"][:8].ljust(8)
+            score = s.get("score", 0)
+            quality = s.get("entry_quality", "")[:3]
             msg += f"{symbol} {score:>+5.0f} {quality}\n"
         msg += "</pre>"
         return msg
@@ -1586,6 +1700,7 @@ Kill switch - para trading"""
             # H2 FIX: Use to_thread for blocking sector ranking
             def _get_ranking():
                 from src.regime.sector_ranking import get_sector_ranker
+
                 ranker = get_sector_ranker()
                 return ranker.get_sector_ranking()
 
@@ -1631,31 +1746,37 @@ Kill switch - para trading"""
         if not portfolio:
             return f"Portfolio {portfolio_name} no encontrado"
 
-        positions = portfolio.get('position_details', [])
+        positions = portfolio.get("position_details", [])
 
         # Fetch live prices (run in thread to avoid blocking)
-        all_symbols = [p['symbol'] for p in positions]
+        all_symbols = [p["symbol"] for p in positions]
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # E1 FIX: Use extracted method for portfolio stats
         stats = self._calc_portfolio_stats(portfolio, live_prices)
 
         # Extract values from stats dict
-        equity = stats['equity']
-        cash = stats['cash']
-        realized = stats['realized']
-        unrealized = stats['unrealized']
-        total_pnl = stats['total']
-        wins = stats['wins']
-        losses = stats['losses']
-        win_rate = stats['win_rate']
-        avg_win = stats['avg_win']
-        avg_loss = stats['avg_loss']
+        equity = stats["equity"]
+        cash = stats["cash"]
+        realized = stats["realized"]
+        unrealized = stats["unrealized"]
+        total_pnl = stats["total"]
+        wins = stats["wins"]
+        losses = stats["losses"]
+        win_rate = stats["win_rate"]
+        avg_win = stats["avg_win"]
+        avg_loss = stats["avg_loss"]
 
         name_display = portfolio_name.upper()
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        emoji_map = {'conservative': 'C', 'hybrid': 'H', 'smart': 'S', 'carver': 'V', 'max': 'M'}
-        emoji = emoji_map.get(portfolio_name, 'X')
+        emoji_map = {
+            "conservative": "C",
+            "hybrid": "H",
+            "smart": "S",
+            "carver": "V",
+            "max": "M",
+        }
+        emoji = emoji_map.get(portfolio_name, "X")
 
         msg = f"<b>{emoji} {name_display}</b>\n\n"
         msg += "<pre>"
@@ -1677,12 +1798,14 @@ Kill switch - para trading"""
         if positions:
             msg += "\n<b>Posiciones:</b>\n<pre>"
             for pos in positions[:5]:
-                symbol = pos['symbol'][:8].ljust(8)
-                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                entry = pos['entry_price']
-                direction = pos['direction']
-                shares = pos['shares']
-                if direction == 'long':
+                symbol = pos["symbol"][:8].ljust(8)
+                current = live_prices.get(
+                    pos["symbol"], pos.get("current_price", pos["entry_price"])
+                )
+                entry = pos["entry_price"]
+                direction = pos["direction"]
+                shares = pos["shares"]
+                if direction == "long":
                     pnl = (current - entry) * shares
                 else:
                     pnl = (entry - current) * shares
@@ -1700,19 +1823,19 @@ Kill switch - para trading"""
             return "V3 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get('conservative', {})
-        hybrid = state.get('hybrid', {})
-        smart = state.get('smart', {})
-        carver = state.get('carver', {})
-        max_portfolio = state.get('max', {})
-        shared = state.get('shared', {})
+        con = state.get("conservative", {})
+        hybrid = state.get("hybrid", {})
+        smart = state.get("smart", {})
+        carver = state.get("carver", {})
+        max_portfolio = state.get("max", {})
+        shared = state.get("shared", {})
 
         # Fetch live prices for all positions
         all_symbols = []
         for portfolio in [con, hybrid, smart, carver, max_portfolio]:
-            for pos in portfolio.get('position_details', []):
-                if pos['symbol'] not in all_symbols:
-                    all_symbols.append(pos['symbol'])
+            for pos in portfolio.get("position_details", []):
+                if pos["symbol"] not in all_symbols:
+                    all_symbols.append(pos["symbol"])
         live_prices = await self._fetch_prices_with_timeout(all_symbols)
 
         # Calculate unrealized P&L and commissions from open positions
@@ -1720,11 +1843,13 @@ Kill switch - para trading"""
             gross_pnl = 0.0
             entry_fees = 0.0
             for pos in positions:
-                current = live_prices.get(pos['symbol'], pos.get('current_price', pos['entry_price']))
-                entry = pos['entry_price']
-                shares = pos['shares']
-                entry_fees += pos.get('entry_commission', 0)
-                if pos['direction'] == 'long':
+                current = live_prices.get(
+                    pos["symbol"], pos.get("current_price", pos["entry_price"])
+                )
+                entry = pos["entry_price"]
+                shares = pos["shares"]
+                entry_fees += pos.get("entry_commission", 0)
+                if pos["direction"] == "long":
                     gross_pnl += (current - entry) * shares
                 else:  # short
                     gross_pnl += (entry - current) * shares
@@ -1738,7 +1863,7 @@ Kill switch - para trading"""
             wins = []
             losses = []
             for t in trades:
-                pnl = t.get('pnl', 0)
+                pnl = t.get("pnl", 0)
                 realized_pnl += pnl
                 if pnl > 0:
                     wins.append(pnl)
@@ -1749,38 +1874,64 @@ Kill switch - para trading"""
             return realized_pnl, avg_win, avg_loss
 
         # Calculate for each portfolio (5 portfolios)
-        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(con.get('position_details', []))
-        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(hybrid.get('position_details', []))
-        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(smart.get('position_details', []))
-        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(carver.get('position_details', []))
-        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(max_portfolio.get('position_details', []))
+        con_unrealized, con_open_entry, con_open_exit = calc_open_positions(
+            con.get("position_details", [])
+        )
+        hybrid_unrealized, hybrid_open_entry, hybrid_open_exit = calc_open_positions(
+            hybrid.get("position_details", [])
+        )
+        smart_unrealized, smart_open_entry, smart_open_exit = calc_open_positions(
+            smart.get("position_details", [])
+        )
+        carver_unrealized, carver_open_entry, carver_open_exit = calc_open_positions(
+            carver.get("position_details", [])
+        )
+        max_unrealized, max_open_entry, max_open_exit = calc_open_positions(
+            max_portfolio.get("position_details", [])
+        )
 
-        con_realized, con_avg_win, con_avg_loss = calc_closed_trades(con.get('trades_history', []))
-        hybrid_realized, hybrid_avg_win, hybrid_avg_loss = calc_closed_trades(hybrid.get('trades_history', []))
-        smart_realized, smart_avg_win, smart_avg_loss = calc_closed_trades(smart.get('trades_history', []))
-        carver_realized, carver_avg_win, carver_avg_loss = calc_closed_trades(carver.get('trades_history', []))
-        max_realized, max_avg_win, max_avg_loss = calc_closed_trades(max_portfolio.get('trades_history', []))
+        con_realized, con_avg_win, con_avg_loss = calc_closed_trades(
+            con.get("trades_history", [])
+        )
+        hybrid_realized, hybrid_avg_win, hybrid_avg_loss = calc_closed_trades(
+            hybrid.get("trades_history", [])
+        )
+        smart_realized, smart_avg_win, smart_avg_loss = calc_closed_trades(
+            smart.get("trades_history", [])
+        )
+        carver_realized, carver_avg_win, carver_avg_loss = calc_closed_trades(
+            carver.get("trades_history", [])
+        )
+        max_realized, max_avg_win, max_avg_loss = calc_closed_trades(
+            max_portfolio.get("trades_history", [])
+        )
 
         # Total P&L = realized (net) + unrealized (gross) - open fees (entry + expected exit)
         con_total = con_realized + con_unrealized - con_open_entry - con_open_exit
-        hybrid_total = hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
-        smart_total = smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
-        carver_total = carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        hybrid_total = (
+            hybrid_realized + hybrid_unrealized - hybrid_open_entry - hybrid_open_exit
+        )
+        smart_total = (
+            smart_realized + smart_unrealized - smart_open_entry - smart_open_exit
+        )
+        carver_total = (
+            carver_realized + carver_unrealized - carver_open_entry - carver_open_exit
+        )
         max_total = max_realized + max_unrealized - max_open_entry - max_open_exit
 
         # FIX: Read initial_capital from state instead of hardcoding 10000
-        con_initial = con.get('initial_capital', 10000)
-        hybrid_initial = hybrid.get('initial_capital', 10000)
-        smart_initial = smart.get('initial_capital', 10000)
-        carver_initial = carver.get('initial_capital', 10000)
-        max_initial = max_portfolio.get('initial_capital', 10000)
+        con_initial = con.get("initial_capital", 10000)
+        hybrid_initial = hybrid.get("initial_capital", 10000)
+        smart_initial = smart.get("initial_capital", 10000)
+        carver_initial = carver.get("initial_capital", 10000)
+        max_initial = max_portfolio.get("initial_capital", 10000)
 
         # Cash from state
-        con_cash = con.get('cash', con_initial)
-        hybrid_cash = hybrid.get('cash', hybrid_initial)
-        smart_cash = smart.get('cash', smart_initial)
-        carver_cash = carver.get('cash', carver_initial)
-        max_cash = max_portfolio.get('cash', max_initial)
+        con_cash = con.get("cash", con_initial)
+        hybrid_cash = hybrid.get("cash", hybrid_initial)
+        smart_cash = smart.get("cash", smart_initial)
+        carver_cash = carver.get("cash", carver_initial)
+        max_cash = max_portfolio.get("cash", max_initial)
 
         # Equity
         con_equity = con_initial + con_total
@@ -1809,7 +1960,13 @@ Kill switch - para trading"""
         msg += "</pre>"
 
         # Winner
-        pnls = [('CON', con_total), ('HYB', hybrid_total), ('SMT', smart_total), ('CVR', carver_total), ('MAX', max_total)]
+        pnls = [
+            ("CON", con_total),
+            ("HYB", hybrid_total),
+            ("SMT", smart_total),
+            ("CVR", carver_total),
+            ("MAX", max_total),
+        ]
         pnls.sort(key=lambda x: x[1], reverse=True)
         winner = pnls[0]
         if winner[1] > pnls[1][1]:
@@ -1818,8 +1975,8 @@ Kill switch - para trading"""
             msg += "Empate!"
 
         # Regime - SPY and Crypto
-        spy_regime = shared.get('regime', 'N/A')
-        crypto_regime = shared.get('crypto_regime', spy_regime)
+        spy_regime = shared.get("regime", "N/A")
+        crypto_regime = shared.get("crypto_regime", spy_regime)
         msg += f" | SPY: {spy_regime} | Crypto: {crypto_regime}"
 
         return msg
@@ -1833,23 +1990,36 @@ Kill switch - para trading"""
             return "V3 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get('conservative', {})
-        hybrid = state.get('hybrid', {})
-        smart = state.get('smart', {})
-        carver = state.get('carver', {})
-        max_portfolio = state.get('max', {})
+        con = state.get("conservative", {})
+        hybrid = state.get("hybrid", {})
+        smart = state.get("smart", {})
+        carver = state.get("carver", {})
+        max_portfolio = state.get("max", {})
 
-        con_positions = con.get('position_details', [])
-        hybrid_positions = hybrid.get('position_details', [])
-        smart_positions = smart.get('position_details', [])
-        carver_positions = carver.get('position_details', [])
-        max_positions = max_portfolio.get('position_details', [])
+        con_positions = con.get("position_details", [])
+        hybrid_positions = hybrid.get("position_details", [])
+        smart_positions = smart.get("position_details", [])
+        carver_positions = carver.get("position_details", [])
+        max_positions = max_portfolio.get("position_details", [])
 
-        if not con_positions and not hybrid_positions and not smart_positions and not carver_positions and not max_positions:
+        if (
+            not con_positions
+            and not hybrid_positions
+            and not smart_positions
+            and not carver_positions
+            and not max_positions
+        ):
             return "No hay posiciones abiertas"
 
         # Fetch live prices (run in thread to avoid blocking)
-        all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions + max_positions]
+        all_symbols = [
+            p["symbol"]
+            for p in con_positions
+            + hybrid_positions
+            + smart_positions
+            + carver_positions
+            + max_positions
+        ]
         live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
         def format_positions(positions: list, portfolio_name: str) -> str:
@@ -1859,11 +2029,13 @@ Kill switch - para trading"""
             total_pnl = 0.0
             msg = ""
             for pos in positions[:3]:  # Max 3 per portfolio
-                symbol = pos['symbol']
-                current = live_prices.get(symbol, pos.get('current_price', pos['entry_price']))
-                entry = pos['entry_price']
-                shares = pos['shares']
-                if pos['direction'] == 'long':
+                symbol = pos["symbol"]
+                current = live_prices.get(
+                    symbol, pos.get("current_price", pos["entry_price"])
+                )
+                entry = pos["entry_price"]
+                shares = pos["shares"]
+                if pos["direction"] == "long":
                     pnl = (current - entry) * shares
                 else:
                     pnl = (entry - current) * shares
@@ -1890,27 +2062,33 @@ Kill switch - para trading"""
             return "V3 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get('conservative', {})
-        hybrid = state.get('hybrid', {})
-        smart = state.get('smart', {})
-        carver = state.get('carver', {})
-        max_portfolio = state.get('max', {})
+        con = state.get("conservative", {})
+        hybrid = state.get("hybrid", {})
+        smart = state.get("smart", {})
+        carver = state.get("carver", {})
+        max_portfolio = state.get("max", {})
 
-        con_trades = con.get('trades_history', [])
-        hybrid_trades = hybrid.get('trades_history', [])
-        smart_trades = smart.get('trades_history', [])
-        carver_trades = carver.get('trades_history', [])
-        max_trades = max_portfolio.get('trades_history', [])
+        con_trades = con.get("trades_history", [])
+        hybrid_trades = hybrid.get("trades_history", [])
+        smart_trades = smart.get("trades_history", [])
+        carver_trades = carver.get("trades_history", [])
+        max_trades = max_portfolio.get("trades_history", [])
 
-        if not con_trades and not hybrid_trades and not smart_trades and not carver_trades and not max_trades:
+        if (
+            not con_trades
+            and not hybrid_trades
+            and not smart_trades
+            and not carver_trades
+            and not max_trades
+        ):
             return "No hay trades en historial"
 
         def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
-            total = portfolio_data.get('total_trades', 0)
-            wins = portfolio_data.get('wins', 0)
-            losses = portfolio_data.get('losses', 0)
-            wr = portfolio_data.get('win_rate', 0)
-            realized_pnl = sum(t.get('pnl', 0) for t in trades)
+            total = portfolio_data.get("total_trades", 0)
+            wins = portfolio_data.get("wins", 0)
+            losses = portfolio_data.get("losses", 0)
+            wr = portfolio_data.get("win_rate", 0)
+            realized_pnl = sum(t.get("pnl", 0) for t in trades)
             return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
 
         def format_trades(trades: list, max_trades: int = 3) -> str:
@@ -1919,8 +2097,8 @@ Kill switch - para trading"""
 
             msg = "<pre>"
             for trade in trades[-max_trades:]:
-                pnl = trade.get('pnl', 0)
-                symbol = trade['symbol'][:8].ljust(8)
+                pnl = trade.get("pnl", 0)
+                symbol = trade["symbol"][:8].ljust(8)
                 msg += f"  {symbol} ${pnl:>+5.0f}\n"
             msg += "</pre>"
             return msg
@@ -1948,11 +2126,8 @@ Kill switch - para trading"""
 
         # F2 FIX: Wrap callback processing with timeout to prevent hangs
         try:
-            msg = await asyncio.wait_for(
-                self._process_button_action(data),
-                timeout=30
-            )
-            await query.edit_message_text(text=msg, parse_mode='HTML')
+            msg = await asyncio.wait_for(self._process_button_action(data), timeout=30)
+            await query.edit_message_text(text=msg, parse_mode="HTML")
         except asyncio.TimeoutError:
             logger.warning(f"Button callback timed out for action: {data}")
             try:
@@ -2014,24 +2189,37 @@ Kill switch - para trading"""
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
-            con = state.get('conservative', {})
-            hybrid = state.get('hybrid', {})
-            smart = state.get('smart', {})
-            carver = state.get('carver', {})
-            max_portfolio = state.get('max', {})
+            con = state.get("conservative", {})
+            hybrid = state.get("hybrid", {})
+            smart = state.get("smart", {})
+            carver = state.get("carver", {})
+            max_portfolio = state.get("max", {})
 
-            con_positions = con.get('position_details', [])
-            hybrid_positions = hybrid.get('position_details', [])
-            smart_positions = smart.get('position_details', [])
-            carver_positions = carver.get('position_details', [])
-            max_positions = max_portfolio.get('position_details', [])
+            con_positions = con.get("position_details", [])
+            hybrid_positions = hybrid.get("position_details", [])
+            smart_positions = smart.get("position_details", [])
+            carver_positions = carver.get("position_details", [])
+            max_positions = max_portfolio.get("position_details", [])
 
-            if not con_positions and not hybrid_positions and not smart_positions and not carver_positions and not max_positions:
+            if (
+                not con_positions
+                and not hybrid_positions
+                and not smart_positions
+                and not carver_positions
+                and not max_positions
+            ):
                 await update.message.reply_text("No hay posiciones abiertas")
                 return
 
             # Fetch live prices (run in thread to avoid blocking)
-            all_symbols = [p['symbol'] for p in con_positions + hybrid_positions + smart_positions + carver_positions + max_positions]
+            all_symbols = [
+                p["symbol"]
+                for p in con_positions
+                + hybrid_positions
+                + smart_positions
+                + carver_positions
+                + max_positions
+            ]
             live_prices = await self._fetch_prices_with_timeout(list(set(all_symbols)))
 
             def format_positions(positions: list, portfolio_name: str) -> str:
@@ -2039,22 +2227,24 @@ Kill switch - para trading"""
                     return f"<b>{portfolio_name}</b>: -\n\n"
 
                 # First pass: calculate all P&Ls and categorize
-                secured = []     # trailing stop guarantees profit
-                protected = []   # at_breakeven=True (stop at entry price)
-                winning = []     # pnl > 0 but not yet protected
-                losing = []      # pnl < 0
+                secured = []  # trailing stop guarantees profit
+                protected = []  # at_breakeven=True (stop at entry price)
+                winning = []  # pnl > 0 but not yet protected
+                losing = []  # pnl < 0
                 total_pnl = 0.0
 
                 for pos in positions:
-                    symbol = pos['symbol']
-                    direction = pos['direction'].upper()
-                    entry_price = float(pos.get('entry_price', 0))
-                    current = float(live_prices.get(symbol, pos.get('current_price', entry_price)))
-                    shares = float(pos.get('shares', 0))
-                    entry_commission = float(pos.get('entry_commission', 0))
-                    at_breakeven = pos.get('at_breakeven', False)
-                    trailing_stop = pos.get('trailing_stop')
-                    stop_loss = pos.get('stop_loss')
+                    symbol = pos["symbol"]
+                    direction = pos["direction"].upper()
+                    entry_price = float(pos.get("entry_price", 0))
+                    current = float(
+                        live_prices.get(symbol, pos.get("current_price", entry_price))
+                    )
+                    shares = float(pos.get("shares", 0))
+                    entry_commission = float(pos.get("entry_commission", 0))
+                    at_breakeven = pos.get("at_breakeven", False)
+                    trailing_stop = pos.get("trailing_stop")
+                    stop_loss = pos.get("stop_loss")
 
                     # Skip invalid positions
                     if entry_price <= 0:
@@ -2064,7 +2254,7 @@ Kill switch - para trading"""
                     effective_stop = trailing_stop if trailing_stop else stop_loss
 
                     # Calculate P&L (both net, after commission for consistency)
-                    if direction == 'LONG':
+                    if direction == "LONG":
                         gross_pnl = (current - entry_price) * shares
                     else:
                         gross_pnl = (entry_price - current) * shares
@@ -2075,10 +2265,14 @@ Kill switch - para trading"""
                     # Calculate P&L if stopped out
                     pnl_at_stop = None
                     if effective_stop and effective_stop > 0:
-                        if direction == 'LONG':
-                            pnl_at_stop = (effective_stop - entry_price) * shares - entry_commission
+                        if direction == "LONG":
+                            pnl_at_stop = (
+                                effective_stop - entry_price
+                            ) * shares - entry_commission
                         else:
-                            pnl_at_stop = (entry_price - effective_stop) * shares - entry_commission
+                            pnl_at_stop = (
+                                entry_price - effective_stop
+                            ) * shares - entry_commission
 
                     # Calculate NET percentage (including commission impact)
                     position_value = entry_price * shares
@@ -2086,28 +2280,32 @@ Kill switch - para trading"""
 
                     # Time held
                     held_str = "0h"
-                    entry_time = pos.get('entry_time')
+                    entry_time = pos.get("entry_time")
                     if entry_time:
                         try:
-                            entry_dt = datetime.fromisoformat(entry_time.replace('Z', '+00:00'))
+                            entry_dt = datetime.fromisoformat(
+                                entry_time.replace("Z", "+00:00")
+                            )
                             # Handle timezone-aware datetimes by stripping tzinfo for comparison
                             if entry_dt.tzinfo is not None:
                                 entry_dt = entry_dt.replace(tzinfo=None)
-                            hours = int((datetime.now() - entry_dt).total_seconds() // 3600)
+                            hours = int(
+                                (datetime.now() - entry_dt).total_seconds() // 3600
+                            )
                             held_str = f"{hours}h"
                         except (ValueError, AttributeError):
                             held_str = "?"
 
-                    dir_str = "LONG" if direction == 'LONG' else "SHORT"
+                    dir_str = "LONG" if direction == "LONG" else "SHORT"
                     pos_data = {
-                        'symbol': symbol,
-                        'direction': dir_str,
-                        'shares': shares,
-                        'entry_price': entry_price,
-                        'pnl': pnl,
-                        'pnl_pct': pnl_pct,
-                        'held': held_str,
-                        'pnl_at_stop': pnl_at_stop  # P&L if stop triggers
+                        "symbol": symbol,
+                        "direction": dir_str,
+                        "shares": shares,
+                        "entry_price": entry_price,
+                        "pnl": pnl,
+                        "pnl_pct": pnl_pct,
+                        "held": held_str,
+                        "pnl_at_stop": pnl_at_stop,  # P&L if stop triggers
                     }
 
                     # Categorize: Secured > Protected > Winning > Losing
@@ -2115,11 +2313,13 @@ Kill switch - para trading"""
                     is_secured = False
                     if trailing_stop and at_breakeven:
                         # FIX: Added parentheses for clear operator precedence
-                        if (direction == 'LONG' and trailing_stop > entry_price) or (direction == 'SHORT' and trailing_stop < entry_price):
+                        if (direction == "LONG" and trailing_stop > entry_price) or (
+                            direction == "SHORT" and trailing_stop < entry_price
+                        ):
                             is_secured = True
 
                     if is_secured:
-                        secured.append(pos_data)   # Guaranteed profit if stopped
+                        secured.append(pos_data)  # Guaranteed profit if stopped
                     elif at_breakeven:
                         protected.append(pos_data)  # Stop at entry = "free ride"
                     elif pnl > 0:
@@ -2128,18 +2328,20 @@ Kill switch - para trading"""
                         losing.append(pos_data)
 
                 # Format header with total
-                msg = f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
+                msg = (
+                    f"<b>{portfolio_name} ({len(positions)})</b> ${total_pnl:>+,.0f}\n"
+                )
 
-                def format_pos_line(p: dict, category: str = '') -> str:
+                def format_pos_line(p: dict, category: str = "") -> str:
                     # Compact format: SYMBOL D QTY P&L % HRS @STOP
-                    sym = p['symbol'][:7].ljust(7)
-                    dir_s = "L" if p['direction'] == 'LONG' else "S"
-                    qty_s = TradingTelegramBot._format_shares(p['shares']).ljust(6)
+                    sym = p["symbol"][:7].ljust(7)
+                    dir_s = "L" if p["direction"] == "LONG" else "S"
+                    qty_s = TradingTelegramBot._format_shares(p["shares"]).ljust(6)
                     pnl_s = f"${p['pnl']:+.0f}".rjust(5)
                     pct_s = f"{p['pnl_pct']:+.1f}%".rjust(6)
-                    held_s = p['held'].rjust(3)
+                    held_s = p["held"].rjust(3)
                     # P&L at stop: positive = secured profit, negative = at risk
-                    pnl_at_stop = p.get('pnl_at_stop')
+                    pnl_at_stop = p.get("pnl_at_stop")
                     if pnl_at_stop is not None:
                         stop_s = f"[{pnl_at_stop:+.0f}]"
                     else:
@@ -2149,13 +2351,13 @@ Kill switch - para trading"""
                 # Single <pre> block with all positions sorted by category
                 msg += "<pre>"
                 for p in secured:
-                    msg += format_pos_line(p, 'secured')
+                    msg += format_pos_line(p, "secured")
                 for p in protected:
-                    msg += format_pos_line(p, 'protected')
+                    msg += format_pos_line(p, "protected")
                 for p in winning:
-                    msg += format_pos_line(p, 'winning')
+                    msg += format_pos_line(p, "winning")
                 for p in losing:
-                    msg += format_pos_line(p, 'losing')
+                    msg += format_pos_line(p, "losing")
                 msg += "</pre>\n"
                 return msg
 
@@ -2166,7 +2368,9 @@ Kill switch - para trading"""
             msg += format_positions(carver_positions, "CVR")
             msg += format_positions(max_positions, "MAX")
 
-            await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
+            await update.message.reply_text(
+                self._truncate_message(msg), parse_mode="HTML"
+            )
         except Exception as e:
             logger.exception(f"Error in cmd_positions: {e}")
             await update.message.reply_text(self._format_error("obtener posiciones"))
@@ -2188,29 +2392,35 @@ Kill switch - para trading"""
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
-            con = state.get('conservative', {})
-            hybrid = state.get('hybrid', {})
-            smart = state.get('smart', {})
-            carver = state.get('carver', {})
-            max_portfolio = state.get('max', {})
+            con = state.get("conservative", {})
+            hybrid = state.get("hybrid", {})
+            smart = state.get("smart", {})
+            carver = state.get("carver", {})
+            max_portfolio = state.get("max", {})
 
-            con_trades = con.get('trades_history', [])
-            hybrid_trades = hybrid.get('trades_history', [])
-            smart_trades = smart.get('trades_history', [])
-            carver_trades = carver.get('trades_history', [])
-            max_trades = max_portfolio.get('trades_history', [])
+            con_trades = con.get("trades_history", [])
+            hybrid_trades = hybrid.get("trades_history", [])
+            smart_trades = smart.get("trades_history", [])
+            carver_trades = carver.get("trades_history", [])
+            max_trades = max_portfolio.get("trades_history", [])
 
-            if not con_trades and not hybrid_trades and not smart_trades and not carver_trades and not max_trades:
+            if (
+                not con_trades
+                and not hybrid_trades
+                and not smart_trades
+                and not carver_trades
+                and not max_trades
+            ):
                 await update.message.reply_text("No hay trades en historial")
                 return
 
             def format_summary(portfolio_data: dict, name: str, trades: list) -> str:
-                total = portfolio_data.get('total_trades', 0)
-                wins = portfolio_data.get('wins', 0)
-                losses = portfolio_data.get('losses', 0)
-                wr = portfolio_data.get('win_rate', 0)
+                total = portfolio_data.get("total_trades", 0)
+                wins = portfolio_data.get("wins", 0)
+                losses = portfolio_data.get("losses", 0)
+                wr = portfolio_data.get("win_rate", 0)
                 # Calculate realized P&L from closed trades only
-                realized_pnl = sum(t.get('pnl', 0) for t in trades)
+                realized_pnl = sum(t.get("pnl", 0) for t in trades)
 
                 return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
 
@@ -2221,38 +2431,44 @@ Kill switch - para trading"""
                 # Simplify exit reasons
                 def short_exit(reason: str) -> str:
                     reason = reason.upper()
-                    if 'TRAILING' in reason:
-                        return 'TRAIL'
-                    elif 'STOP_LOSS' in reason:
-                        return 'STOP'
-                    elif 'BREAKEVEN' in reason:
-                        return 'BE'
-                    elif 'EOD' in reason or 'MARKET_CLOSE' in reason or 'US_MARKET' in reason:
-                        return 'EOD'
-                    elif 'TARGET' in reason:
-                        return 'TARGET'
+                    if "TRAILING" in reason:
+                        return "TRAIL"
+                    elif "STOP_LOSS" in reason:
+                        return "STOP"
+                    elif "BREAKEVEN" in reason:
+                        return "BE"
+                    elif (
+                        "EOD" in reason
+                        or "MARKET_CLOSE" in reason
+                        or "US_MARKET" in reason
+                    ):
+                        return "EOD"
+                    elif "TARGET" in reason:
+                        return "TARGET"
                     else:
                         return reason[:6]
 
                 msg = "<pre>"
                 for trade in trades[-max_trades:]:
-                    pnl = trade.get('pnl', 0)
-                    pnl_pct = trade.get('pnl_pct', 0)
-                    shares = trade.get('shares', 0)
-                    direction = "L" if trade['direction'].lower() == 'long' else "S"
-                    exit_reason = short_exit(trade.get('exit_reason', ''))
+                    pnl = trade.get("pnl", 0)
+                    pnl_pct = trade.get("pnl_pct", 0)
+                    shares = trade.get("shares", 0)
+                    direction = "L" if trade["direction"].lower() == "long" else "S"
+                    exit_reason = short_exit(trade.get("exit_reason", ""))
 
                     # Format exit time (day + time)
-                    exit_time = trade.get('exit_time', '')
+                    exit_time = trade.get("exit_time", "")
                     time_str = ""
                     if exit_time:
                         try:
-                            et = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
+                            et = datetime.fromisoformat(
+                                exit_time.replace("Z", "+00:00")
+                            )
                             time_str = et.strftime("%d/%m %H:%M")
                         except (ValueError, TypeError):
                             time_str = ""
 
-                    symbol = trade['symbol'][:7].ljust(7)
+                    symbol = trade["symbol"][:7].ljust(7)
                     qty_s = TradingTelegramBot._format_shares(shares).ljust(6)
                     pnl_str = f"${pnl:+.0f}".rjust(6)
 
@@ -2276,7 +2492,9 @@ Kill switch - para trading"""
             msg += format_summary(max_portfolio, "MAX", max_trades)
             msg += format_trades(max_trades)
 
-            await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
+            await update.message.reply_text(
+                self._truncate_message(msg), parse_mode="HTML"
+            )
         except Exception as e:
             logger.exception(f"Error in cmd_trades: {e}")
             await update.message.reply_text(self._format_error("obtener trades"))
@@ -2294,19 +2512,21 @@ Kill switch - para trading"""
             data = await async_read_json(signals_file)
 
             if data is None:
-                await update.message.reply_text("V3 no ha escaneado aun. Espera al proximo ciclo.")
+                await update.message.reply_text(
+                    "V3 no ha escaneado aun. Espera al proximo ciclo."
+                )
                 return
 
-            signals = data.get('signals', [])
-            scan_time = data.get('timestamp', '')
-            regime = data.get('regime', 'N/A')
-            crypto_regime = data.get('crypto_regime', 'N/A')
+            signals = data.get("signals", [])
+            scan_time = data.get("timestamp", "")
+            regime = data.get("regime", "N/A")
+            crypto_regime = data.get("crypto_regime", "N/A")
 
             # Calculate age of scan
             # A5 FIX: Handle timezone-aware vs naive datetime comparison
             age_str = ""
             try:
-                ts = datetime.fromisoformat(scan_time.replace('Z', '+00:00'))
+                ts = datetime.fromisoformat(scan_time.replace("Z", "+00:00"))
                 # Normalize to naive datetime for comparison
                 if ts.tzinfo is not None:
                     ts = ts.replace(tzinfo=None)
@@ -2318,27 +2538,32 @@ Kill switch - para trading"""
 
             def get_market(symbol: str) -> str:
                 """Classify symbol by market for display grouping."""
-                if symbol.endswith('-USD'):
-                    return 'crypto'
-                elif any(symbol.endswith(ext) for ext in ['.L', '.MC', '.PA', '.DE', '.MI', '.AS', '.SW']):
-                    return 'europe'
-                elif any(symbol.endswith(ext) for ext in ['.T', '.HK', '.SI', '.NS', '.KS']):
-                    return 'asia'
-                elif any(symbol.endswith(ext) for ext in ['.JO', '.BA', '.AX', '.SN']):
-                    return 'emerging'  # South Africa, Argentina, Australia, Chile
-                elif symbol.endswith('.CA'):
-                    return 'us'  # Canada uses same hours as US
+                if symbol.endswith("-USD"):
+                    return "crypto"
+                elif any(
+                    symbol.endswith(ext)
+                    for ext in [".L", ".MC", ".PA", ".DE", ".MI", ".AS", ".SW"]
+                ):
+                    return "europe"
+                elif any(
+                    symbol.endswith(ext) for ext in [".T", ".HK", ".SI", ".NS", ".KS"]
+                ):
+                    return "asia"
+                elif any(symbol.endswith(ext) for ext in [".JO", ".BA", ".AX", ".SN"]):
+                    return "emerging"  # South Africa, Argentina, Australia, Chile
+                elif symbol.endswith(".CA"):
+                    return "us"  # Canada uses same hours as US
                 else:
-                    return 'us'
+                    return "us"
 
             # B3 FIX: Use singleton instead of creating new instance
             cal = self._get_trading_calendar()
             # Keep original signals for display, but identify closed markets
             closed_markets = set()
             for s in signals:
-                symbol = s['symbol']
+                symbol = s["symbol"]
                 market = get_market(symbol)
-                if market != 'crypto' and not cal.is_market_open(symbol):
+                if market != "crypto" and not cal.is_market_open(symbol):
                     closed_markets.add(market.upper())
 
             # FIX (2026-01-21): Load actual positions to override flags + direction
@@ -2352,20 +2577,29 @@ Kill switch - para trading"""
                 actual_directions = {}  # {symbol: 'long' or 'short'}
                 if state_data:
                     for portfolio_name, portfolio_key in [
-                        ('CON', 'conservative'), ('HYB', 'hybrid'),
-                        ('SMT', 'smart'), ('CVR', 'carver'), ('MAX', 'max')
+                        ("CON", "conservative"),
+                        ("HYB", "hybrid"),
+                        ("SMT", "smart"),
+                        ("CVR", "carver"),
+                        ("MAX", "max"),
                     ]:
                         if portfolio_key in state_data:
-                            positions = state_data[portfolio_key].get('position_details', [])
+                            positions = state_data[portfolio_key].get(
+                                "position_details", []
+                            )
                             for pos in positions:
-                                sym = pos.get('symbol')
+                                sym = pos.get("symbol")
                                 if sym:
                                     if sym not in actual_positions:
                                         actual_positions[sym] = set()
                                         # Use first portfolio's direction (all should match)
-                                        actual_directions[sym] = pos.get('direction', 'long')
+                                        actual_directions[sym] = pos.get(
+                                            "direction", "long"
+                                        )
                                     actual_positions[sym].add(portfolio_name)
-                logger.debug(f"Loaded {len(actual_positions)} symbols with actual positions")
+                logger.debug(
+                    f"Loaded {len(actual_positions)} symbols with actual positions"
+                )
             except Exception as e:
                 logger.warning(f"Could not load actual positions for /signals: {e}")
                 actual_positions = {}
@@ -2393,17 +2627,17 @@ Kill switch - para trading"""
                 Example: ('OPEN', 'closes in 1h 23m', 83)
                 """
                 market = get_market(symbol)
-                if market == 'crypto':
-                    return ('OPEN', '24/7', 999999)
+                if market == "crypto":
+                    return ("OPEN", "24/7", 999999)
 
                 try:
                     mh = _get_market_hours(market)
                     if not mh:
-                        return ('??', '--', 999999)
+                        return ("??", "--", 999999)
 
-                    market_tz = mh.get('timezone')
+                    market_tz = mh.get("timezone")
                     if not market_tz or not PYTZ_AVAILABLE:
-                        return ('??', '--', 999999)
+                        return ("??", "--", 999999)
 
                     local_now = datetime.now(market_tz)
                     t = local_now.time()
@@ -2416,14 +2650,14 @@ Kill switch - para trading"""
                             days_until_monday = 7
                         next_open = datetime.combine(
                             local_now.date() + timedelta(days=days_until_monday),
-                            mh['open_time']
+                            mh["open_time"],
                         )
                         next_open = market_tz.localize(next_open)
                         mins = int((next_open - local_now).total_seconds() // 60)
-                        return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+                        return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
-                    open_t = mh['open_time']
-                    close_t = mh['close_time']
+                    open_t = mh["open_time"]
+                    close_t = mh["close_time"]
 
                     # Calculate trading window boundaries
                     start_min = open_t.minute + 30
@@ -2441,38 +2675,46 @@ Kill switch - para trading"""
                         open_dt = datetime.combine(local_now.date(), open_t)
                         open_dt = market_tz.localize(open_dt)
                         mins = int((open_dt - local_now).total_seconds() // 60)
-                        return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+                        return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
                     # Opening volatility (open <= t < start)
                     if open_t <= t < start_t:
                         start_dt = datetime.combine(local_now.date(), start_t)
                         start_dt = market_tz.localize(start_dt)
                         mins = int((start_dt - local_now).total_seconds() // 60)
-                        return ('WAIT', f"starts trading in {format_countdown(mins)}", mins)
+                        return (
+                            "WAIT",
+                            f"starts trading in {format_countdown(mins)}",
+                            mins,
+                        )
 
                     # Check lunch break if exists
-                    lunch_start = mh.get('lunch_start')
-                    lunch_end = mh.get('lunch_end')
+                    lunch_start = mh.get("lunch_start")
+                    lunch_end = mh.get("lunch_end")
                     if lunch_start and lunch_end:
                         if lunch_start <= t < lunch_end:
                             lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
                             lunch_end_dt = market_tz.localize(lunch_end_dt)
                             mins = int((lunch_end_dt - local_now).total_seconds() // 60)
-                            return ('WAIT', f"resumes in {format_countdown(mins)}", mins)
+                            return (
+                                "WAIT",
+                                f"resumes in {format_countdown(mins)}",
+                                mins,
+                            )
 
                     # Trading window (start <= t < stop)
                     if start_t <= t < stop_t:
                         close_dt = datetime.combine(local_now.date(), close_t)
                         close_dt = market_tz.localize(close_dt)
                         mins = int((close_dt - local_now).total_seconds() // 60)
-                        return ('OPEN', f"closes in {format_countdown(mins)}", mins)
+                        return ("OPEN", f"closes in {format_countdown(mins)}", mins)
 
                     # Closing volatility (stop <= t < close)
                     if stop_t <= t < close_t:
                         close_dt = datetime.combine(local_now.date(), close_t)
                         close_dt = market_tz.localize(close_dt)
                         mins = int((close_dt - local_now).total_seconds() // 60)
-                        return ('WAIT', f"closes in {format_countdown(mins)}", mins)
+                        return ("WAIT", f"closes in {format_countdown(mins)}", mins)
 
                     # After market close - next day
                     next_day = local_now.date() + timedelta(days=1)
@@ -2481,78 +2723,83 @@ Kill switch - para trading"""
                     next_open = datetime.combine(next_day, open_t)
                     next_open = market_tz.localize(next_open)
                     mins = int((next_open - local_now).total_seconds() // 60)
-                    return ('CLOSED', f"opens in {format_countdown(mins)}", mins)
+                    return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
                 except Exception as e:
                     logger.warning(f"Error calculating market state for {symbol}: {e}")
-                    return ('??', '--', 999999)
+                    return ("??", "--", 999999)
 
             def _get_market_hours(market: str) -> Optional[dict]:
                 """Get market hours dict for a market code."""
                 from src.calendar.trading_calendar import MARKET_HOURS
+
                 return MARKET_HOURS.get(market.upper())
 
             def format_signal_row(s: dict) -> str:
                 """Format a single signal row with full entry criteria."""
-                symbol = s['symbol']
-                score = s.get('score', 0)
-                direction = s.get('direction', 'LONG')
-                rr = s.get('risk_reward', 0)
+                symbol = s["symbol"]
+                score = s.get("score", 0)
+                direction = s.get("direction", "LONG")
+                rr = s.get("risk_reward", 0)
 
                 # Detect if crypto (for conditional MO/VOL display)
-                is_crypto = symbol.endswith('-USD')
+                is_crypto = symbol.endswith("-USD")
 
                 # FIX (2026-01-21): Override direction with actual position direction if exists
                 # Prevents showing SHORT when portfolio holds LONG (cache bypass issue)
                 if symbol in actual_directions:
                     actual_dir = actual_directions[symbol]  # 'long' or 'short'
                     # Convert to STRONG_LONG/LONG/SHORT/STRONG_SHORT format
-                    if actual_dir == 'long':
-                        direction = 'STRONG_LONG' if abs(score) >= 40 else 'LONG'
+                    if actual_dir == "long":
+                        direction = "STRONG_LONG" if abs(score) >= 40 else "LONG"
                     else:
-                        direction = 'STRONG_SHORT' if abs(score) >= 40 else 'SHORT'
+                        direction = "STRONG_SHORT" if abs(score) >= 40 else "SHORT"
 
                 # Portfolio flags - FIX (2026-01-21): Use ACTUAL positions if available
                 # 2026-01-29: Updated to 5 portfolios (added MAX)
                 if symbol in actual_positions:
                     # Override with real position data
                     portfolios = actual_positions[symbol]
-                    con_ok = 'CON' in portfolios
-                    hybrid_ok = 'HYB' in portfolios
-                    smart_ok = 'SMT' in portfolios
-                    carver_ok = 'CVR' in portfolios
-                    max_ok = 'MAX' in portfolios
+                    con_ok = "CON" in portfolios
+                    hybrid_ok = "HYB" in portfolios
+                    smart_ok = "SMT" in portfolios
+                    carver_ok = "CVR" in portfolios
+                    max_ok = "MAX" in portfolios
                 else:
                     # Fallback to scanned flags
-                    con_ok = s.get('con_ok', False)
-                    hybrid_ok = s.get('hybrid_ok', False)
-                    smart_ok = s.get('smart_ok', False)
-                    carver_ok = s.get('carver_ok', False)
-                    max_ok = s.get('max_ok', False)
+                    con_ok = s.get("con_ok", False)
+                    hybrid_ok = s.get("hybrid_ok", False)
+                    smart_ok = s.get("smart_ok", False)
+                    carver_ok = s.get("carver_ok", False)
+                    max_ok = s.get("max_ok", False)
 
                 # Entry criteria fields
-                regime_ok = s.get('regime_ok', False)
-                sector_regime_ok = s.get('sector_regime_ok', True)  # Default True for backwards compat
-                correlation_with = s.get('correlation_with')  # Symbol this is correlated with (if any)
+                regime_ok = s.get("regime_ok", False)
+                sector_regime_ok = s.get(
+                    "sector_regime_ok", True
+                )  # Default True for backwards compat
+                correlation_with = s.get(
+                    "correlation_with"
+                )  # Symbol this is correlated with (if any)
 
                 # FIX (2026-01-21): If symbol has actual position, regime MUST have been OK
                 # Override regime flags to show reality (position exists = passed all filters)
                 if symbol in actual_positions:
                     regime_ok = True  # If entered, regime was OK
                     sector_regime_ok = True  # If entered, sector regime was OK
-                momentum_ok = s.get('momentum_ok')  # None, True, or False
-                volume_mult = s.get('volume_mult')  # None or float
-                efficiency_ratio = s.get('efficiency_ratio', 0)  # Perry Kaufman ER
+                momentum_ok = s.get("momentum_ok")  # None, True, or False
+                volume_mult = s.get("volume_mult")  # None or float
+                efficiency_ratio = s.get("efficiency_ratio", 0)  # Perry Kaufman ER
 
                 # DIR: Direction (L+, L, N, S, S+) - 2 chars fixed
                 dir_map = {
-                    'STRONG_LONG': 'L+',
-                    'LONG': 'L ',
-                    'NEUTRAL': 'N ',
-                    'SHORT': 'S ',
-                    'STRONG_SHORT': 'S+',
+                    "STRONG_LONG": "L+",
+                    "LONG": "L ",
+                    "NEUTRAL": "N ",
+                    "SHORT": "S ",
+                    "STRONG_SHORT": "S+",
                 }
-                dir_str = dir_map.get(direction, 'L ')
+                dir_str = dir_map.get(direction, "L ")
 
                 # REG: Regime match (OK or !!) - 2 chars fixed
                 # Shows OK only if BOTH global/crypto regime AND sector regime allow the trade
@@ -2594,7 +2841,9 @@ Kill switch - para trading"""
                 elif volume_mult is None:
                     vol_str = "-- "
                 else:
-                    vol_str = f"{volume_mult:.1f}"[:3].ljust(3)  # e.g., "1.3" or "2.1" (3 chars)
+                    vol_str = f"{volume_mult:.1f}"[:3].ljust(
+                        3
+                    )  # e.g., "1.3" or "2.1" (3 chars)
 
                 # R:R - 3 chars fixed width
                 rr_str = f"{rr:.1f}"[:3].rjust(3)
@@ -2603,14 +2852,18 @@ Kill switch - para trading"""
                 # FIX (2026-01-23): Better handling of low ER values for international markets
                 # Show value clearly with ! prefix only for actual problematic data (NaN, etc)
                 # Handle NaN values from market data issues (especially international stocks)
-                if efficiency_ratio != efficiency_ratio:  # NaN check (NaN != NaN is True)
+                if (
+                    efficiency_ratio != efficiency_ratio
+                ):  # NaN check (NaN != NaN is True)
                     er_str = "nan "  # NaN marker
                 elif efficiency_ratio >= MIN_EFFICIENCY_RATIO:
                     # Green: ER meets threshold
                     er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)  # e.g., "0.45"
                 elif efficiency_ratio > 0:
                     # Yellow/amber: ER below threshold but valid (international markets)
-                    er_str = f"{efficiency_ratio:.2f}"[:4].rjust(4)  # e.g., "0.12" with ! prefix coming from score
+                    er_str = f"{efficiency_ratio:.2f}"[:4].rjust(
+                        4
+                    )  # e.g., "0.12" with ! prefix coming from score
                 else:
                     # Red: Invalid or missing ER
                     er_str = "!0.0"
@@ -2636,11 +2889,11 @@ Kill switch - para trading"""
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
-                symbol = s['symbol']
-                entry = s.get('entry_price', 0)
-                stop = s.get('stop_loss', 0)
-                target = s.get('target', 0)
-                rr = s.get('risk_reward', 0)
+                symbol = s["symbol"]
+                entry = s.get("entry_price", 0)
+                stop = s.get("stop_loss", 0)
+                target = s.get("target", 0)
+                rr = s.get("risk_reward", 0)
 
                 # Format prices based on magnitude
                 if entry > 100:
@@ -2653,8 +2906,8 @@ Kill switch - para trading"""
                 return f"  {symbol}: {prices} R:R={rr:.2f}\n"
 
             # FIX (2026-01-23): Show total symbols scanned (filtered by market hours), not just signals generated
-            total_scanned = data.get('total_scanned', len(data.get('signals', [])))
-            num_signals = len(data.get('signals', []))
+            total_scanned = data.get("total_scanned", len(data.get("signals", [])))
+            num_signals = len(data.get("signals", []))
             msg = "<b>SENALES REAL-TIME</b>\n\n"
             msg += f"<b>Scan:</b>{age_str} | <b>Escaneados:</b> {total_scanned} | <b>Señales:</b> {num_signals} | <b>SPY:</b> {regime} | <b>BTC:</b> {crypto_regime}\n"
             msg += f"<code>R:R>={MIN_RISK_REWARD} ER>={MIN_EFFICIENCY_RATIO} VOL>={MIN_VOLUME_MULT}x</code>\n"
@@ -2689,25 +2942,31 @@ Kill switch - para trading"""
             # FIX (2026-01-23): Show ALL scanned signals with full entry details
             # not just those from open markets. More educational & useful for debugging.
             # Use original signals array (before market filtering) for comprehensive view
-            if not data.get('signals', []):
+            if not data.get("signals", []):
                 msg += "<i>V3 no ha escaneado aun</i>"
             else:
                 # Group ALL scanned signals by market (including closed markets)
-                all_signals = data.get('signals', [])
-                markets = {'us': [], 'crypto': [], 'europe': [], 'asia': [], 'emerging': []}
+                all_signals = data.get("signals", [])
+                markets = {
+                    "us": [],
+                    "crypto": [],
+                    "europe": [],
+                    "asia": [],
+                    "emerging": [],
+                }
                 for s in all_signals:
-                    market = get_market(s['symbol'])
+                    market = get_market(s["symbol"])
                     if market in markets:
                         markets[market].append(s)
                     else:
-                        markets['us'].append(s)  # Fallback
+                        markets["us"].append(s)  # Fallback
 
                 market_headers = {
-                    'us': 'US/CANADA',
-                    'crypto': 'CRYPTO',
-                    'europe': 'EUROPA',
-                    'asia': 'ASIA',
-                    'emerging': 'EMERGENTES'  # Argentina, South Africa, Chile, Australia
+                    "us": "US/CANADA",
+                    "crypto": "CRYPTO",
+                    "europe": "EUROPA",
+                    "asia": "ASIA",
+                    "emerging": "EMERGENTES",  # Argentina, South Africa, Chile, Australia
                 }
 
                 # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CA(2) CO(2) MO(2) VOL(3) FLAGS(5)
@@ -2715,12 +2974,16 @@ Kill switch - para trading"""
                 header = "SYMBOL  DR SCR R:R ER   RG CA CO MO VOL CHSKM\n"
                 header += "------- -- --- --- ---- -- -- -- -- --- -----\n"
 
-                for market_key in ['us', 'crypto', 'europe', 'asia', 'emerging']:
+                for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
                     market_signals = markets[market_key]
                     if market_signals:
                         total_count = len(market_signals)
                         # Sort by abs(score) descending so strongest signals (long OR short) appear first
-                        market_signals = sorted(market_signals, key=lambda x: abs(x.get('score', 0)), reverse=True)
+                        market_signals = sorted(
+                            market_signals,
+                            key=lambda x: abs(x.get("score", 0)),
+                            reverse=True,
+                        )
 
                         # Show all signals for each market (up to MAX)
                         MAX_SIGNALS_DISPLAY = 10
@@ -2730,10 +2993,10 @@ Kill switch - para trading"""
                         market_label = market_headers[market_key]
                         if market_signals:
                             # Use first symbol to determine market state
-                            sample_symbol = market_signals[0]['symbol']
+                            sample_symbol = market_signals[0]["symbol"]
                             state, next_event, mins = get_market_state(sample_symbol)
                             # Add status and next event to label
-                            if next_event != '--':
+                            if next_event != "--":
                                 market_label += f" ({next_event})"
 
                         msg += f"<b>{market_label} ({total_count})</b>\n<pre>"
@@ -2750,7 +3013,9 @@ Kill switch - para trading"""
             msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
             msg += "<code>NOTA: (CERRADO) = mercado cerrado pero mostrando últimos signals escaneados</code>"
 
-            await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
+            await update.message.reply_text(
+                self._truncate_message(msg), parse_mode="HTML"
+            )
         except Exception as e:
             logger.exception(f"Error in cmd_signals: {e}")
             await update.message.reply_text(self._format_error("obtener senales"))
@@ -2790,7 +3055,9 @@ Kill switch - para trading"""
 
             if symbol:
                 # Show symbol-specific regime
-                await self._show_symbol_regime(update, symbol, detector, sector_detector)
+                await self._show_symbol_regime(
+                    update, symbol, detector, sector_detector
+                )
                 return
 
             # H2 FIX: Wrap all blocking regime calls in to_thread
@@ -2828,7 +3095,12 @@ Kill switch - para trading"""
 
                 return global_regime, vix_level, crypto_value, sector_results
 
-            global_regime, vix_level, crypto_value, sector_results = await asyncio.to_thread(_get_all_regimes)
+            (
+                global_regime,
+                vix_level,
+                crypto_value,
+                sector_results,
+            ) = await asyncio.to_thread(_get_all_regimes)
 
             # VIX interpretation
             if vix_level < 15:
@@ -2849,12 +3121,14 @@ Kill switch - para trading"""
 
             # Regime trading implications
             regime_implication = {
-                'BULL': ('LONG allowed', 'No shorts'),
-                'BEAR': ('SHORT allowed', 'No longs'),
-                'SIDEWAYS': ('Both allowed', '50% size'),
+                "BULL": ("LONG allowed", "No shorts"),
+                "BEAR": ("SHORT allowed", "No longs"),
+                "SIDEWAYS": ("Both allowed", "50% size"),
             }
-            regime_base = global_regime.split('_')[0] if '_' in global_regime else global_regime
-            impl = regime_implication.get(regime_base, ('Check', 'Check'))
+            regime_base = (
+                global_regime.split("_")[0] if "_" in global_regime else global_regime
+            )
+            impl = regime_implication.get(regime_base, ("Check", "Check"))
 
             msg = "<b>MARKET REGIME</b>\n\n"
 
@@ -2867,23 +3141,35 @@ Kill switch - para trading"""
 
             # Crypto section
             msg += "<b>CRYPTO (BTC)</b>\n"
-            crypto_base = crypto_value.split('_')[0] if '_' in crypto_value else crypto_value
-            crypto_impl = regime_implication.get(crypto_base, ('Check', 'Check'))
+            crypto_base = (
+                crypto_value.split("_")[0] if "_" in crypto_value else crypto_value
+            )
+            crypto_impl = regime_implication.get(crypto_base, ("Check", "Check"))
             msg += f"<pre>Regime:   {crypto_value}\n"
             msg += f"Trading:  {crypto_impl[0]}</pre>\n\n"
 
             # Sectors as compact table (regime)
             msg += "<b>SECTORS REGIME</b>\n<pre>"
             for name, regime_value in sector_results:
-                regime_short = regime_value[:4].upper() if regime_value != 'N/A' else 'N/A '
-                indicator = "+" if 'BULL' in regime_value else "-" if 'BEAR' in regime_value else "~"
+                regime_short = (
+                    regime_value[:4].upper() if regime_value != "N/A" else "N/A "
+                )
+                indicator = (
+                    "+"
+                    if "BULL" in regime_value
+                    else "-"
+                    if "BEAR" in regime_value
+                    else "~"
+                )
                 msg += f"{name:<13} {regime_short} {indicator}\n"
             msg += "</pre>\n"
 
             # Sector momentum ranking (merged from /sectors)
             try:
+
                 def _get_sector_ranking():
                     from src.regime.sector_ranking import get_sector_ranker
+
                     ranker = get_sector_ranker()
                     return ranker.get_sector_ranking()
 
@@ -2898,19 +3184,21 @@ Kill switch - para trading"""
 
             msg += "<code>CON/HYB/SMART/CARVER: sector filter</code>"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_regime: {e}")
             await update.message.reply_text(self._format_error("obtener regimen"))
 
-    async def _show_symbol_regime(self, update: Update, symbol: str, detector, sector_detector):
+    async def _show_symbol_regime(
+        self, update: Update, symbol: str, detector, sector_detector
+    ):
         """Show regime information for a specific symbol."""
         try:
             from src.regime.sector_mapping import (
-                get_sector_proxy,
-                get_region,
                 get_global_proxy_for_region,
-                get_sector_info
+                get_region,
+                get_sector_info,
+                get_sector_proxy,
             )
 
             def _get_symbol_regime_data():
@@ -2928,7 +3216,9 @@ Kill switch - para trading"""
 
                 # Get sector regime
                 try:
-                    sector_regime_obj, _ = sector_detector.get_sector_regime(sector_proxy)
+                    sector_regime_obj, _ = sector_detector.get_sector_regime(
+                        sector_proxy
+                    )
                     sector_regime = sector_regime_obj.value
                 except Exception:
                     sector_regime = "N/A"
@@ -2936,7 +3226,9 @@ Kill switch - para trading"""
                 # Get global proxy regime (if different from sector)
                 if global_proxy != sector_proxy:
                     try:
-                        global_proxy_regime_obj, _ = sector_detector.get_sector_regime(global_proxy)
+                        global_proxy_regime_obj, _ = sector_detector.get_sector_regime(
+                            global_proxy
+                        )
                         global_proxy_regime = global_proxy_regime_obj.value
                     except Exception:
                         global_proxy_regime = "N/A"
@@ -2951,24 +3243,32 @@ Kill switch - para trading"""
                     "global_regime": global_regime,
                     "global_proxy_regime": global_proxy_regime,
                     "sector_regime": sector_regime,
-                    "vix_level": vix_level
+                    "vix_level": vix_level,
                 }
 
             data = await asyncio.to_thread(_get_symbol_regime_data)
 
             # Determine trading decision
-            global_allowed = "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
-            sector_allowed = "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
+            global_allowed = (
+                "BULL" in data["global_regime"] or "SIDEWAYS" in data["global_regime"]
+            )
+            sector_allowed = (
+                "BULL" in data["sector_regime"] or "SIDEWAYS" in data["sector_regime"]
+            )
 
             if global_allowed and sector_allowed:
                 decision = "✅ ALLOWED"
                 decision_detail = "Both global and sector regimes support entry"
             elif not sector_allowed:
                 decision = "❌ BLOCKED"
-                decision_detail = f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
+                decision_detail = (
+                    f"Sector veto ({data['sector_proxy']} {data['sector_regime']})"
+                )
             elif not global_allowed:
                 decision = "❌ BLOCKED"
-                decision_detail = f"Global veto ({data['global_proxy']} {data['global_regime']})"
+                decision_detail = (
+                    f"Global veto ({data['global_proxy']} {data['global_regime']})"
+                )
             else:
                 decision = "⚠️ CHECK"
                 decision_detail = "Verify regime conditions"
@@ -2989,27 +3289,28 @@ Kill switch - para trading"""
             msg += f"<pre>Proxy:        {data['sector_proxy']}\n"
             msg += f"Regime:       {data['sector_regime']}</pre>\n\n"
 
-            msg += f"<b>TRADING DECISION</b>\n"
+            msg += "<b>TRADING DECISION</b>\n"
             msg += f"<pre>{decision}\n"
             msg += f"{decision_detail}</pre>\n\n"
 
             # Show mapping tier
             from src.config import get_config
+
             cfg = get_config()
-            overrides = cfg._raw.get('sector_regime', {}).get('overrides', {})
+            overrides = cfg._raw.get("sector_regime", {}).get("overrides", {})
 
             if symbol in overrides:
                 tier = "Tier 1: Config Override"
-            elif data['sector_name'] != "general":
+            elif data["sector_name"] != "general":
                 tier = "Tier 2: Built-in Mapping"
-            elif data['sector_proxy'] != data['global_proxy']:
+            elif data["sector_proxy"] != data["global_proxy"]:
                 tier = "Tier 3: Auto-mapped (yfinance)"
             else:
                 tier = "Tier 4: Regional Fallback"
 
             msg += f"<code>Mapping: {tier}</code>"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
 
         except Exception as e:
             logger.exception(f"Error in _show_symbol_regime: {e}")
@@ -3038,14 +3339,14 @@ Kill switch - para trading"""
 
             # Markets to show
             markets_info = [
-                ('Crypto', 'BTC-USD', 'CRYPTO'),
-                ('US', 'AAPL', 'US'),
-                ('Europe', 'BNP.PA', 'EU'),
-                ('UK', 'BA.L', 'UK'),
-                ('Japan', '9984.T', 'JP'),
-                ('Singapore', 'D05.SI', 'SG'),
-                ('HongKong', '3690.HK', 'HK'),
-                ('India', 'TCS.NS', 'IN'),
+                ("Crypto", "BTC-USD", "CRYPTO"),
+                ("US", "AAPL", "US"),
+                ("Europe", "BNP.PA", "EU"),
+                ("UK", "BA.L", "UK"),
+                ("Japan", "9984.T", "JP"),
+                ("Singapore", "D05.SI", "SG"),
+                ("HongKong", "3690.HK", "HK"),
+                ("India", "TCS.NS", "IN"),
             ]
 
             def format_countdown(total_mins: int) -> str:
@@ -3062,9 +3363,9 @@ Kill switch - para trading"""
                     return f"{days}d{hours}h"
                 return f"{hours}h{mins:02d}m"
 
-            def time_to_munich(market_code: str, t: 'time') -> str:
+            def time_to_munich(market_code: str, t: "time") -> str:
                 """Convert market local time to Munich time string."""
-                if market_code == 'CRYPTO':
+                if market_code == "CRYPTO":
                     return "24/7"
                 mh = MARKET_HOURS.get(market_code)
                 if not mh or not PYTZ_AVAILABLE or not mh.timezone:
@@ -3079,13 +3380,16 @@ Kill switch - para trading"""
 
             def get_market_times(market_code: str) -> dict:
                 """Get all relevant times for a market in Munich timezone."""
-                if market_code == 'CRYPTO':
+                if market_code == "CRYPTO":
                     return {
-                        'open': '24/7', 'start': '24/7', 'stop': '24/7', 'close': '24/7'
+                        "open": "24/7",
+                        "start": "24/7",
+                        "stop": "24/7",
+                        "close": "24/7",
                     }
                 mh = MARKET_HOURS.get(market_code)
                 if not mh:
-                    return {'open': '--', 'start': '--', 'stop': '--', 'close': '--'}
+                    return {"open": "--", "start": "--", "stop": "--", "close": "--"}
 
                 open_t = mh.open_time
                 close_t = mh.close_time
@@ -3103,10 +3407,10 @@ Kill switch - para trading"""
                     stop_t = time((close_t.hour - 1) % 24, close_t.minute + 30)
 
                 return {
-                    'open': time_to_munich(market_code, open_t),
-                    'start': time_to_munich(market_code, start_t),
-                    'stop': time_to_munich(market_code, stop_t),
-                    'close': time_to_munich(market_code, close_t),
+                    "open": time_to_munich(market_code, open_t),
+                    "start": time_to_munich(market_code, start_t),
+                    "stop": time_to_munich(market_code, stop_t),
+                    "close": time_to_munich(market_code, close_t),
                 }
 
             def get_market_state(symbol: str, market_code: str) -> tuple:
@@ -3115,12 +3419,12 @@ Kill switch - para trading"""
                 Returns: (state, next_event_desc, mins_until_next)
                 States: OPEN, WAIT, CLOSED
                 """
-                if market_code == 'CRYPTO':
-                    return ('OPEN', '--', 999999)
+                if market_code == "CRYPTO":
+                    return ("OPEN", "--", 999999)
 
                 mh = MARKET_HOURS.get(market_code)
                 if not mh or not PYTZ_AVAILABLE or not mh.timezone:
-                    return ('??', '--', 999999)
+                    return ("??", "--", 999999)
 
                 market_tz = mh.timezone
                 local_now = datetime.now(market_tz)
@@ -3135,11 +3439,11 @@ Kill switch - para trading"""
                         days_until_monday = 7
                     next_open = datetime.combine(
                         local_now.date() + timedelta(days=days_until_monday),
-                        mh.open_time
+                        mh.open_time,
                     )
                     next_open = market_tz.localize(next_open)
                     mins = int((next_open - local_now).total_seconds() // 60)
-                    return ('CLOSED', f"open {format_countdown(mins)}", mins)
+                    return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
                 open_t = mh.open_time
                 close_t = mh.close_time
@@ -3160,14 +3464,14 @@ Kill switch - para trading"""
                     open_dt = datetime.combine(local_now.date(), open_t)
                     open_dt = market_tz.localize(open_dt)
                     mins = int((open_dt - local_now).total_seconds() // 60)
-                    return ('CLOSED', f"open {format_countdown(mins)}", mins)
+                    return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
                 # Opening volatility (open <= t < start)
                 if open_t <= t < start_t:
                     start_dt = datetime.combine(local_now.date(), start_t)
                     start_dt = market_tz.localize(start_dt)
                     mins = int((start_dt - local_now).total_seconds() // 60)
-                    return ('WAIT', f"start {format_countdown(mins)}", mins)
+                    return ("WAIT", f"start {format_countdown(mins)}", mins)
 
                 # Check lunch break if exists
                 if mh.lunch_start and mh.lunch_end:
@@ -3175,21 +3479,21 @@ Kill switch - para trading"""
                         lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
                         lunch_end_dt = market_tz.localize(lunch_end_dt)
                         mins = int((lunch_end_dt - local_now).total_seconds() // 60)
-                        return ('WAIT', f"lunch {format_countdown(mins)}", mins)
+                        return ("WAIT", f"lunch {format_countdown(mins)}", mins)
 
                 # Trading window (start <= t < stop)
                 if start_t <= t < stop_t:
                     stop_dt = datetime.combine(local_now.date(), stop_t)
                     stop_dt = market_tz.localize(stop_dt)
                     mins = int((stop_dt - local_now).total_seconds() // 60)
-                    return ('OPEN', f"stop {format_countdown(mins)}", mins)
+                    return ("OPEN", f"stop {format_countdown(mins)}", mins)
 
                 # Closing volatility (stop <= t < close)
                 if stop_t <= t < close_t:
                     close_dt = datetime.combine(local_now.date(), close_t)
                     close_dt = market_tz.localize(close_dt)
                     mins = int((close_dt - local_now).total_seconds() // 60)
-                    return ('WAIT', f"close {format_countdown(mins)}", mins)
+                    return ("WAIT", f"close {format_countdown(mins)}", mins)
 
                 # After market close - next day
                 next_day = local_now.date() + timedelta(days=1)
@@ -3198,27 +3502,31 @@ Kill switch - para trading"""
                 next_open = datetime.combine(next_day, open_t)
                 next_open = market_tz.localize(next_open)
                 mins = int((next_open - local_now).total_seconds() // 60)
-                return ('CLOSED', f"open {format_countdown(mins)}", mins)
+                return ("CLOSED", f"open {format_countdown(mins)}", mins)
 
             # Build market data
             market_rows = []
             for name, symbol, market_code in markets_info:
                 state, next_event, mins = get_market_state(symbol, market_code)
                 times = get_market_times(market_code)
-                market_rows.append({
-                    'name': name,
-                    'state': state,
-                    'next': next_event,
-                    'mins': mins,
-                    'open': times['open'],
-                    'start': times['start'],
-                    'stop': times['stop'],
-                    'close': times['close'],
-                })
+                market_rows.append(
+                    {
+                        "name": name,
+                        "state": state,
+                        "next": next_event,
+                        "mins": mins,
+                        "open": times["open"],
+                        "start": times["start"],
+                        "stop": times["stop"],
+                        "close": times["close"],
+                    }
+                )
 
             # Sort by state priority (OPEN first, then WAIT, then CLOSED) and within by mins
-            state_priority = {'OPEN': 0, 'WAIT': 1, 'CLOSED': 2, '??': 3}
-            market_rows.sort(key=lambda x: (state_priority.get(x['state'], 3), x['mins']))
+            state_priority = {"OPEN": 0, "WAIT": 1, "CLOSED": 2, "??": 3}
+            market_rows.sort(
+                key=lambda x: (state_priority.get(x["state"], 3), x["mins"])
+            )
 
             # Header
             msg = "<b>MARKET CALENDAR</b>\n"
@@ -3232,29 +3540,29 @@ Kill switch - para trading"""
 
             # Short market names
             short_names = {
-                'Crypto': 'Crypto',
-                'US': 'US',
-                'Europe': 'Europe',
-                'UK': 'UK',
-                'Japan': 'Japan',
-                'Singapore': 'Singap',
-                'HongKong': 'HK',
-                'India': 'India',
+                "Crypto": "Crypto",
+                "US": "US",
+                "Europe": "Europe",
+                "UK": "UK",
+                "Japan": "Japan",
+                "Singapore": "Singap",
+                "HongKong": "HK",
+                "India": "India",
             }
 
             # Table rows
             for row in market_rows:
                 # State: OPEN/WAIT/CLSD (4 chars)
-                st = row['state'][:4]
-                if st == 'CLOS':
-                    st = 'CLSD'
+                st = row["state"][:4]
+                if st == "CLOS":
+                    st = "CLSD"
                 state_str = st.ljust(4)
 
                 # Market name (6 chars)
-                name_str = short_names.get(row['name'], row['name'][:6]).ljust(6)
+                name_str = short_names.get(row["name"], row["name"][:6]).ljust(6)
 
                 # Next event (9 chars)
-                next_str = row['next'][:9].ljust(9)
+                next_str = row["next"][:9].ljust(9)
 
                 msg += f"{state_str} {name_str} {next_str} {row['start']:>5} {row['stop']:>5}\n"
 
@@ -3269,20 +3577,24 @@ Kill switch - para trading"""
 
             if cal.is_cpi_day():
                 if now_et.hour < 10:
-                    release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                    release_et = now_et.replace(
+                        hour=8, minute=30, second=0, microsecond=0
+                    )
                     safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
-                    release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
-                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    release_munich = release_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime("%H:%M")
                     events.append(f"[CPI] {release_munich} - esperar {safe_munich}")
                 else:
                     events.append("[OK] CPI publicado")
 
             if cal.is_nfp_day():
                 if now_et.hour < 10:
-                    release_et = now_et.replace(hour=8, minute=30, second=0, microsecond=0)
+                    release_et = now_et.replace(
+                        hour=8, minute=30, second=0, microsecond=0
+                    )
                     safe_et = now_et.replace(hour=10, minute=0, second=0, microsecond=0)
-                    release_munich = release_et.astimezone(MUNICH_TZ).strftime('%H:%M')
-                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime('%H:%M')
+                    release_munich = release_et.astimezone(MUNICH_TZ).strftime("%H:%M")
+                    safe_munich = safe_et.astimezone(MUNICH_TZ).strftime("%H:%M")
                     events.append(f"[NFP] {release_munich} - esperar {safe_munich}")
                 else:
                     events.append("[OK] NFP publicado")
@@ -3291,7 +3603,9 @@ Kill switch - para trading"""
             for fomc in FOMC_DATES:
                 days_until = (fomc.date() - now_munich.date()).days
                 if 0 < days_until <= 7:
-                    events.append(f"[FOMC] en {days_until} dias ({fomc.strftime('%b %d')})")
+                    events.append(
+                        f"[FOMC] en {days_until} dias ({fomc.strftime('%b %d')})"
+                    )
                     break
 
             if not events:
@@ -3300,7 +3614,7 @@ Kill switch - para trading"""
             for event in events:
                 msg += f"  {event}\n"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_calendar: {e}")
             await update.message.reply_text(self._format_error("obtener calendario"))
@@ -3320,65 +3634,94 @@ Kill switch - para trading"""
                 await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
-            portfolios = ['conservative', 'hybrid', 'smart', 'carver', 'max']
-            pf_names = {'conservative': 'CON', 'hybrid': 'HYB', 'smart': 'SMT', 'carver': 'CVR', 'max': 'MAX'}
+            portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
+            pf_names = {
+                "conservative": "CON",
+                "hybrid": "HYB",
+                "smart": "SMT",
+                "carver": "CVR",
+                "max": "MAX",
+            }
 
             def calc_portfolio_stats(pdata: dict) -> dict:
                 """Calculate detailed stats for a portfolio."""
-                trades = pdata.get('trades_history', [])
-                positions = pdata.get('position_details', [])
+                trades = pdata.get("trades_history", [])
+                positions = pdata.get("position_details", [])
 
                 if not trades:
                     return {
-                        'total': 0, 'wins': 0, 'losses': 0, 'win_rate': 0,
-                        'total_pnl': 0, 'avg_win': 0, 'avg_loss': 0,
-                        'best': 0, 'worst': 0, 'profit_factor': 0,
-                        'avg_hold_hrs': 0, 'open_pos': len(positions),
-                        'longs': 0, 'shorts': 0, 'long_pnl': 0, 'short_pnl': 0,
-                        'symbols': {}, 'best_trade': None, 'worst_trade': None,
-                        'breakevens': 0
+                        "total": 0,
+                        "wins": 0,
+                        "losses": 0,
+                        "win_rate": 0,
+                        "total_pnl": 0,
+                        "avg_win": 0,
+                        "avg_loss": 0,
+                        "best": 0,
+                        "worst": 0,
+                        "profit_factor": 0,
+                        "avg_hold_hrs": 0,
+                        "open_pos": len(positions),
+                        "longs": 0,
+                        "shorts": 0,
+                        "long_pnl": 0,
+                        "short_pnl": 0,
+                        "symbols": {},
+                        "best_trade": None,
+                        "worst_trade": None,
+                        "breakevens": 0,
                     }
 
                 # FIX (2026-01-21): Separate wins/losses/breakevens properly
                 # Breakevens: -$1 to +$1 (scratch trades, don't affect win rate)
                 # Wins: > +$1 (real gains)
                 # Losses: < -$1 (real losses)
-                breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]
-                wins = [t for t in trades if t.get('pnl', 0) > 1]
-                losses = [t for t in trades if t.get('pnl', 0) < -1]
-                total_pnl = sum(t.get('pnl', 0) for t in trades)
+                breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]
+                wins = [t for t in trades if t.get("pnl", 0) > 1]
+                losses = [t for t in trades if t.get("pnl", 0) < -1]
+                total_pnl = sum(t.get("pnl", 0) for t in trades)
 
-                gross_wins = sum(t.get('pnl', 0) for t in wins)
-                gross_losses = sum(t.get('pnl', 0) for t in losses)  # Keep negative (it's a loss!)
+                gross_wins = sum(t.get("pnl", 0) for t in wins)
+                gross_losses = sum(
+                    t.get("pnl", 0) for t in losses
+                )  # Keep negative (it's a loss!)
 
                 # Long/Short breakdown
-                long_trades = [t for t in trades if t.get('direction', '').lower() == 'long']
-                short_trades = [t for t in trades if t.get('direction', '').lower() == 'short']
-                long_pnl = sum(t.get('pnl', 0) for t in long_trades)
-                short_pnl = sum(t.get('pnl', 0) for t in short_trades)
+                long_trades = [
+                    t for t in trades if t.get("direction", "").lower() == "long"
+                ]
+                short_trades = [
+                    t for t in trades if t.get("direction", "").lower() == "short"
+                ]
+                long_pnl = sum(t.get("pnl", 0) for t in long_trades)
+                short_pnl = sum(t.get("pnl", 0) for t in short_trades)
 
                 # Symbol breakdown
                 symbols = {}
                 for t in trades:
-                    sym = t.get('symbol', 'UNK')
+                    sym = t.get("symbol", "UNK")
                     if sym not in symbols:
-                        symbols[sym] = {'count': 0, 'pnl': 0}
-                    symbols[sym]['count'] += 1
-                    symbols[sym]['pnl'] += t.get('pnl', 0)
+                        symbols[sym] = {"count": 0, "pnl": 0}
+                    symbols[sym]["count"] += 1
+                    symbols[sym]["pnl"] += t.get("pnl", 0)
 
                 # Best/Worst trades
-                best_trade = max(trades, key=lambda x: x.get('pnl', 0))
-                worst_trade = min(trades, key=lambda x: x.get('pnl', 0))
+                best_trade = max(trades, key=lambda x: x.get("pnl", 0))
+                worst_trade = min(trades, key=lambda x: x.get("pnl", 0))
 
                 # Calculate average hold time
                 hold_times = []
                 for t in trades:
-                    entry_time = t.get('entry_time')
-                    exit_time = t.get('exit_time')
+                    entry_time = t.get("entry_time")
+                    exit_time = t.get("exit_time")
                     if entry_time and exit_time:
                         try:
-                            entry = datetime.fromisoformat(entry_time.replace('Z', '+00:00'))
-                            exit = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
+                            entry = datetime.fromisoformat(
+                                entry_time.replace("Z", "+00:00")
+                            )
+                            exit = datetime.fromisoformat(
+                                exit_time.replace("Z", "+00:00")
+                            )
                             hours = (exit - entry).total_seconds() / 3600
                             hold_times.append(hours)
                         except (ValueError, TypeError):
@@ -3386,32 +3729,40 @@ Kill switch - para trading"""
 
                 # Win rate excludes breakevens (only wins vs losses)
                 decisive_trades = len(wins) + len(losses)
-                win_rate = (len(wins) / decisive_trades * 100) if decisive_trades > 0 else 0
+                win_rate = (
+                    (len(wins) / decisive_trades * 100) if decisive_trades > 0 else 0
+                )
 
                 # Profit factor: gross_wins / abs(gross_losses)
-                profit_factor = (gross_wins / abs(gross_losses)) if gross_losses < 0 else 0
+                profit_factor = (
+                    (gross_wins / abs(gross_losses)) if gross_losses < 0 else 0
+                )
 
                 return {
-                    'total': len(trades),
-                    'wins': len(wins),
-                    'losses': len(losses),
-                    'breakevens': len(breakevens),
-                    'win_rate': win_rate,
-                    'total_pnl': total_pnl,
-                    'avg_win': (gross_wins / len(wins)) if wins else 0,
-                    'avg_loss': (gross_losses / len(losses)) if losses else 0,  # Negative (it's a loss!)
-                    'best': max((t.get('pnl', 0) for t in trades), default=0),
-                    'worst': min((t.get('pnl', 0) for t in trades), default=0),
-                    'profit_factor': profit_factor,
-                    'avg_hold_hrs': (sum(hold_times) / len(hold_times)) if hold_times else 0,
-                    'open_pos': len(positions),
-                    'longs': len(long_trades),
-                    'shorts': len(short_trades),
-                    'long_pnl': long_pnl,
-                    'short_pnl': short_pnl,
-                    'symbols': symbols,
-                    'best_trade': best_trade,
-                    'worst_trade': worst_trade
+                    "total": len(trades),
+                    "wins": len(wins),
+                    "losses": len(losses),
+                    "breakevens": len(breakevens),
+                    "win_rate": win_rate,
+                    "total_pnl": total_pnl,
+                    "avg_win": (gross_wins / len(wins)) if wins else 0,
+                    "avg_loss": (gross_losses / len(losses))
+                    if losses
+                    else 0,  # Negative (it's a loss!)
+                    "best": max((t.get("pnl", 0) for t in trades), default=0),
+                    "worst": min((t.get("pnl", 0) for t in trades), default=0),
+                    "profit_factor": profit_factor,
+                    "avg_hold_hrs": (sum(hold_times) / len(hold_times))
+                    if hold_times
+                    else 0,
+                    "open_pos": len(positions),
+                    "longs": len(long_trades),
+                    "shorts": len(short_trades),
+                    "long_pnl": long_pnl,
+                    "short_pnl": short_pnl,
+                    "symbols": symbols,
+                    "best_trade": best_trade,
+                    "worst_trade": worst_trade,
                 }
 
             msg = "<b>ANALYTICS</b>\n\n"
@@ -3432,7 +3783,11 @@ Kill switch - para trading"""
                 wl = f"{stats['wins']}/{stats['losses']}"[:4].rjust(4)
                 wr = f"{stats['win_rate']:.0f}%".rjust(4)
                 pnl = f"${stats['total_pnl']:+,.0f}"[:6].rjust(6)
-                pf_val = f"{stats['profit_factor']:.1f}" if stats['profit_factor'] > 0 else "-"
+                pf_val = (
+                    f"{stats['profit_factor']:.1f}"
+                    if stats["profit_factor"] > 0
+                    else "-"
+                )
                 pf_str = pf_val[:3].rjust(3)
 
                 msg += f"{name} {trades_str} {wl} {wr} {pnl} {pf_str}\n"
@@ -3441,14 +3796,16 @@ Kill switch - para trading"""
             # Per-portfolio detailed stats
             for pf in portfolios:
                 stats = all_stats[pf]
-                if stats['total'] == 0:
+                if stats["total"] == 0:
                     continue
 
                 msg += f"<b>{pf_names[pf]}</b>\n<pre>"
                 # Win/Loss/BE breakdown with averages
                 msg += f"Wins:  {stats['wins']:>2}T  Avg: ${stats['avg_win']:>+5.0f}\n"
-                msg += f"Loss:  {stats['losses']:>2}T  Avg: ${stats['avg_loss']:>+5.0f}\n"
-                if stats['breakevens'] > 0:
+                msg += (
+                    f"Loss:  {stats['losses']:>2}T  Avg: ${stats['avg_loss']:>+5.0f}\n"
+                )
+                if stats["breakevens"] > 0:
                     msg += f"B/E:   {stats['breakevens']:>2}T  (-$1 to +$1)\n"
 
                 # Direction breakdown
@@ -3456,21 +3813,25 @@ Kill switch - para trading"""
                 msg += f"Short: {stats['shorts']:>2}T ${stats['short_pnl']:>+6,.0f}\n"
 
                 # Top symbols (by count)
-                top_syms = sorted(stats['symbols'].items(), key=lambda x: x[1]['count'], reverse=True)[:3]
+                top_syms = sorted(
+                    stats["symbols"].items(), key=lambda x: x[1]["count"], reverse=True
+                )[:3]
                 if top_syms:
-                    sym_str = " ".join([f"{s[0][:5]}({s[1]['count']})" for s in top_syms])
+                    sym_str = " ".join(
+                        [f"{s[0][:5]}({s[1]['count']})" for s in top_syms]
+                    )
                     msg += f"Top:   {sym_str}\n"
 
                 # Best/Worst trade
-                if stats['best_trade']:
-                    bt = stats['best_trade']
+                if stats["best_trade"]:
+                    bt = stats["best_trade"]
                     msg += f"Best:  {bt['symbol'][:6]} ${bt.get('pnl', 0):+.0f}\n"
-                if stats['worst_trade'] and stats['worst_trade'].get('pnl', 0) < 0:
-                    wt = stats['worst_trade']
+                if stats["worst_trade"] and stats["worst_trade"].get("pnl", 0) < 0:
+                    wt = stats["worst_trade"]
                     msg += f"Worst: {wt['symbol'][:6]} ${wt.get('pnl', 0):+.0f}\n"
                 msg += "</pre>\n"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_analytics: {e}")
             await update.message.reply_text(self._format_error("obtener analytics"))
@@ -3487,13 +3848,18 @@ Kill switch - para trading"""
             # Get portfolio argument or default to all
             # 2026-01-29: Updated to 5 portfolios (added MAX)
             portfolio_arg = context.args[0].upper() if context.args else None
-            valid_portfolios = {'CON': 'conservative', 'HYB': 'hybrid',
-                              'SMT': 'smart', 'CVR': 'carver', 'MAX': 'max'}
+            valid_portfolios = {
+                "CON": "conservative",
+                "HYB": "hybrid",
+                "SMT": "smart",
+                "CVR": "carver",
+                "MAX": "max",
+            }
 
             if portfolio_arg and portfolio_arg not in valid_portfolios:
                 await update.message.reply_text(
-                    f"Portfolio invalido. Usa: CON, HYB, SMT, CVR, MAX\n"
-                    f"O sin argumento para ver todos."
+                    "Portfolio invalido. Usa: CON, HYB, SMT, CVR, MAX\n"
+                    "O sin argumento para ver todos."
                 )
                 return
 
@@ -3512,23 +3878,25 @@ Kill switch - para trading"""
 
             for pf_short, pf_key in portfolios_to_analyze.items():
                 pdata = state.get(pf_key, {})
-                trades = pdata.get('trades_history', [])
+                trades = pdata.get("trades_history", [])
 
                 if not trades:
                     continue
 
                 # Separate wins/losses/breakevens
-                breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]
-                wins = [t for t in trades if t.get('pnl', 0) > 1]
-                losses = [t for t in trades if t.get('pnl', 0) < -1]
+                breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]
+                wins = [t for t in trades if t.get("pnl", 0) > 1]
+                losses = [t for t in trades if t.get("pnl", 0) < -1]
 
                 if not wins and not losses:
                     continue
 
                 # === 1. EXPECTANCY ===
-                win_rate = len(wins) / (len(wins) + len(losses)) if (wins or losses) else 0
-                avg_win = sum(t['pnl'] for t in wins) / len(wins) if wins else 0
-                avg_loss = sum(t['pnl'] for t in losses) / len(losses) if losses else 0
+                win_rate = (
+                    len(wins) / (len(wins) + len(losses)) if (wins or losses) else 0
+                )
+                avg_win = sum(t["pnl"] for t in wins) / len(wins) if wins else 0
+                avg_loss = sum(t["pnl"] for t in losses) / len(losses) if losses else 0
                 expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
 
                 # === 2. R-MULTIPLES ===
@@ -3537,14 +3905,14 @@ Kill switch - para trading"""
                 for t in trades:
                     # Try to get stop_loss from trade (future enhancement)
                     # For now, estimate from MAE/MFE
-                    pnl = t.get('pnl', 0)
-                    mae = abs(t.get('mae', 0))  # Max adverse excursion (%)
+                    pnl = t.get("pnl", 0)
+                    mae = abs(t.get("mae", 0))  # Max adverse excursion (%)
 
                     # Estimate initial risk as max of: MAE or 2% (conservative default)
                     initial_risk_pct = max(mae, 2.0) if mae > 0 else 2.0
 
                     # R-multiple = pnl% / initial_risk%
-                    pnl_pct = t.get('pnl_pct', 0)
+                    pnl_pct = t.get("pnl_pct", 0)
                     if initial_risk_pct > 0:
                         r_mult = pnl_pct / initial_risk_pct
                         r_multiples.append(r_mult)
@@ -3552,16 +3920,16 @@ Kill switch - para trading"""
                 avg_r = sum(r_multiples) / len(r_multiples) if r_multiples else 0
 
                 # === 3. MAE/MFE ===
-                mae_values = [abs(t.get('mae', 0)) for t in trades if 'mae' in t]
-                mfe_values = [abs(t.get('mfe', 0)) for t in trades if 'mfe' in t]
+                mae_values = [abs(t.get("mae", 0)) for t in trades if "mae" in t]
+                mfe_values = [abs(t.get("mfe", 0)) for t in trades if "mfe" in t]
                 avg_mae = sum(mae_values) / len(mae_values) if mae_values else 0
                 avg_mfe = sum(mfe_values) / len(mfe_values) if mfe_values else 0
 
                 # Calculate "money left on table" - MFE vs actual exit
                 money_left = []
                 for t in trades:
-                    mfe_pct = abs(t.get('mfe', 0))
-                    exit_pct = abs(t.get('pnl_pct', 0))
+                    mfe_pct = abs(t.get("mfe", 0))
+                    exit_pct = abs(t.get("pnl_pct", 0))
                     if mfe_pct > exit_pct:
                         money_left.append(mfe_pct - exit_pct)
                 avg_money_left = sum(money_left) / len(money_left) if money_left else 0
@@ -3569,19 +3937,21 @@ Kill switch - para trading"""
                 # === 4. CONSECUTIVE LOSSES ===
                 max_consecutive_losses = 0
                 current_streak = 0
-                for t in sorted(trades, key=lambda x: x.get('exit_time', '')):
-                    if t.get('pnl', 0) < -1:
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    if t.get("pnl", 0) < -1:
                         current_streak += 1
-                        max_consecutive_losses = max(max_consecutive_losses, current_streak)
+                        max_consecutive_losses = max(
+                            max_consecutive_losses, current_streak
+                        )
                     else:
                         current_streak = 0
 
                 # === 5. EXIT REASON BREAKDOWN ===
                 exit_reasons = {}
                 for t in trades:
-                    reason = t.get('exit_reason', 'UNKNOWN')
+                    reason = t.get("exit_reason", "UNKNOWN")
                     # Extract main reason (before parenthesis)
-                    main_reason = reason.split('(')[0].strip()
+                    main_reason = reason.split("(")[0].strip()
                     exit_reasons[main_reason] = exit_reasons.get(main_reason, 0) + 1
 
                 # === 6. KELLY CRITERION ===
@@ -3614,8 +3984,10 @@ Kill switch - para trading"""
                 msg += f"Max Streak:  {max_consecutive_losses}L {streak_symbol}\n"
 
                 # 5. Exit Reasons (top 3)
-                msg += f"\nExits:\n"
-                sorted_exits = sorted(exit_reasons.items(), key=lambda x: x[1], reverse=True)[:3]
+                msg += "\nExits:\n"
+                sorted_exits = sorted(
+                    exit_reasons.items(), key=lambda x: x[1], reverse=True
+                )[:3]
                 for reason, count in sorted_exits:
                     pct = count / len(trades) * 100
                     reason_short = reason[:12].ljust(12)
@@ -3637,7 +4009,9 @@ Kill switch - para trading"""
             msg += "<code>MFE: Max profit during trade</code>\n"
             msg += "<code>Kelly%: Optimal position size</code>"
 
-            await update.message.reply_text(self._truncate_message(msg), parse_mode='HTML')
+            await update.message.reply_text(
+                self._truncate_message(msg), parse_mode="HTML"
+            )
         except Exception as e:
             logger.exception(f"Error in cmd_metrics: {e}")
             await update.message.reply_text(self._format_error("calcular metrics"))
@@ -3668,7 +4042,7 @@ Kill switch - para trading"""
             msg += "<i>Compara rendimiento 30d vs 6m</i>\n"
             msg += "<i>Alerta si Sharpe cae >30%</i>\n\n"
 
-            for pf_name in ['conservative', 'hybrid', 'smart', 'carver']:
+            for pf_name in ["conservative", "hybrid", "smart", "carver"]:
                 metrics = results.get(pf_name)
                 if metrics:
                     msg += format_decay_alert(pf_name, metrics)
@@ -3677,7 +4051,7 @@ Kill switch - para trading"""
             msg += "\n<code>30d: últimos 30 días | 6m: últimos 6 meses</code>\n"
             msg += "<code>Sharpe: ratio riesgo/retorno (>1.0 = bueno)</code>"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"Error in cmd_alpha: {e}")
             await update.message.reply_text(self._format_error("obtener alpha decay"))
@@ -3713,7 +4087,7 @@ Kill switch - para trading"""
                     "<code>/close AAPL CON</code> - Close from CONSERVATIVE\n"
                     "<code>/close ALL CON</code> - Close ALL from CONSERVATIVE\n"
                     "<code>/close ALL HYB</code> - Close ALL from HYBRID",
-                    parse_mode='HTML'
+                    parse_mode="HTML",
                 )
                 return
 
@@ -3722,26 +4096,34 @@ Kill switch - para trading"""
 
             # Map abbreviations (2026-01-29: updated to 5 portfolios)
             portfolio_map = {
-                'CON': 'conservative', 'CONSERVATIVE': 'conservative',
-                'HYBRID': 'hybrid', 'HYB': 'hybrid',
-                'SMART': 'smart', 'SMT': 'smart',
-                'CARVER': 'carver', 'CVR': 'carver', 'V': 'carver',
-                'MAX': 'max', 'M': 'max',
+                "CON": "conservative",
+                "CONSERVATIVE": "conservative",
+                "HYBRID": "hybrid",
+                "HYB": "hybrid",
+                "SMART": "smart",
+                "SMT": "smart",
+                "CARVER": "carver",
+                "CVR": "carver",
+                "V": "carver",
+                "MAX": "max",
+                "M": "max",
             }
 
             # Handle /close ALL PORTFOLIO
-            if symbol == 'ALL':
+            if symbol == "ALL":
                 if not portfolio_filter:
                     await update.message.reply_text(
                         "<b>Error:</b> Portfolio required for /close ALL\n"
                         "<code>/close ALL CON</code> - Close all from CONSERVATIVE",
-                        parse_mode='HTML'
+                        parse_mode="HTML",
                     )
                     return
 
                 target_portfolio = portfolio_map.get(portfolio_filter)
                 if not target_portfolio:
-                    await update.message.reply_text(f"Unknown portfolio: {portfolio_filter}")
+                    await update.message.reply_text(
+                        f"Unknown portfolio: {portfolio_filter}"
+                    )
                     return
 
                 # Load state and get all positions from that portfolio
@@ -3753,62 +4135,82 @@ Kill switch - para trading"""
                     return
 
                 pdata = state.get(target_portfolio, {})
-                positions = pdata.get('position_details', [])
+                positions = pdata.get("position_details", [])
 
                 if not positions:
-                    await update.message.reply_text(f"No positions in {portfolio_filter}")
+                    await update.message.reply_text(
+                        f"No positions in {portfolio_filter}"
+                    )
                     return
 
                 # Create close requests for all positions
                 closed = []
                 for pos in positions:
-                    closed.append({
-                        'portfolio': target_portfolio.upper(),
-                        'symbol': pos.get('symbol'),
-                        'direction': pos.get('direction', 'long'),
-                        'shares': pos.get('shares', 0),
-                        'entry_price': pos.get('entry_price', 0),
-                    })
+                    closed.append(
+                        {
+                            "portfolio": target_portfolio.upper(),
+                            "symbol": pos.get("symbol"),
+                            "direction": pos.get("direction", "long"),
+                            "shares": pos.get("shares", 0),
+                            "entry_price": pos.get("entry_price", 0),
+                        }
+                    )
 
                 # Write close requests
-                close_request_file = Path(__file__).parent / "data" / "close_requests.json"
+                close_request_file = (
+                    Path(__file__).parent / "data" / "close_requests.json"
+                )
 
                 def write_bulk_close_requests():
                     requests = []
                     if FILE_LOCK_AVAILABLE:
-                        lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)
+                        lock = filelock.FileLock(
+                            str(close_request_file) + ".lock", timeout=5
+                        )
                         with lock:
                             if close_request_file.exists():
                                 try:
-                                    requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                                    requests = json.loads(
+                                        close_request_file.read_text(encoding="utf-8")
+                                    )
                                 except json.JSONDecodeError:
                                     requests = []
 
                             for c in closed:
-                                requests.append({
-                                    'symbol': c['symbol'],
-                                    'portfolio': c['portfolio'].lower(),
-                                    'requested_at': datetime.now().isoformat(),
-                                    'reason': 'MANUAL_TELEGRAM_ALL',
-                                })
+                                requests.append(
+                                    {
+                                        "symbol": c["symbol"],
+                                        "portfolio": c["portfolio"].lower(),
+                                        "requested_at": datetime.now().isoformat(),
+                                        "reason": "MANUAL_TELEGRAM_ALL",
+                                    }
+                                )
 
-                            close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                            close_request_file.write_text(
+                                json.dumps(requests, indent=2), encoding="utf-8"
+                            )
                     else:
                         if close_request_file.exists():
                             try:
-                                requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                                requests = json.loads(
+                                    close_request_file.read_text(encoding="utf-8")
+                                )
                             except json.JSONDecodeError:
                                 requests = []
 
                         for c in closed:
-                            requests.append({
-                                'symbol': c['symbol'],
-                                'portfolio': c['portfolio'].lower(),
-                                'requested_at': datetime.now().isoformat(),
-                                'reason': 'MANUAL_TELEGRAM_ALL',
-                            })
+                            requests.append(
+                                {
+                                    "symbol": c["symbol"],
+                                    "portfolio": c["portfolio"].lower(),
+                                    "requested_at": datetime.now().isoformat(),
+                                    "reason": "MANUAL_TELEGRAM_ALL",
+                                }
+                            )
 
-                        close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                        close_request_file.write_text(
+                            json.dumps(requests, indent=2), encoding="utf-8"
+                        )
 
                 await asyncio.to_thread(write_bulk_close_requests)
 
@@ -3818,12 +4220,16 @@ Kill switch - para trading"""
                     msg += f"  {c['symbol'][:10]:<10} {c['direction'][:5]}\n"
                 msg += "</pre>\n<i>Will be processed in next scan cycle.</i>"
 
-                await update.message.reply_text(msg, parse_mode='HTML')
+                await update.message.reply_text(msg, parse_mode="HTML")
                 return
 
             # Original single-symbol close logic
             # Validate symbol (1-15 chars, alphanumeric with . - allowed)
-            if not symbol or len(symbol) > 15 or not all(c.isalnum() or c in '.-' for c in symbol):
+            if (
+                not symbol
+                or len(symbol) > 15
+                or not all(c.isalnum() or c in ".-" for c in symbol)
+            ):
                 await update.message.reply_text("Invalid symbol format.")
                 return
 
@@ -3836,41 +4242,55 @@ Kill switch - para trading"""
                 return
 
             closed = []
-            portfolios_to_check = ['conservative', 'hybrid', 'smart', 'carver']
+            portfolios_to_check = ["conservative", "hybrid", "smart", "carver"]
 
             if portfolio_filter:
                 target_portfolio = portfolio_map.get(portfolio_filter)
                 if not target_portfolio:
-                    await update.message.reply_text(f"Unknown portfolio: {portfolio_filter}")
+                    await update.message.reply_text(
+                        f"Unknown portfolio: {portfolio_filter}"
+                    )
                     return
                 portfolios_to_check = [target_portfolio]
 
             for pname in portfolios_to_check:
                 pdata = state.get(pname, {})
                 # C7 fix: position_details is a list, not a dict
-                positions = pdata.get('position_details', [])
-                logger.info(f"Checking {pname}: {len(positions)} positions, symbols: {[p.get('symbol') for p in positions]}")
+                positions = pdata.get("position_details", [])
+                logger.info(
+                    f"Checking {pname}: {len(positions)} positions, symbols: {[p.get('symbol') for p in positions]}"
+                )
                 for pos in positions:
-                    pos_symbol = pos.get('symbol')
-                    logger.info(f"Comparing '{pos_symbol}' == '{symbol}' -> {pos_symbol == symbol}")
+                    pos_symbol = pos.get("symbol")
+                    logger.info(
+                        f"Comparing '{pos_symbol}' == '{symbol}' -> {pos_symbol == symbol}"
+                    )
                     if pos_symbol == symbol:
-                        closed.append({
-                            'portfolio': pname.upper(),
-                            'symbol': symbol,
-                            'direction': pos.get('direction', 'long'),
-                            'shares': pos.get('shares', 0),
-                            'entry_price': pos.get('entry_price', 0),
-                        })
+                        closed.append(
+                            {
+                                "portfolio": pname.upper(),
+                                "symbol": symbol,
+                                "direction": pos.get("direction", "long"),
+                                "shares": pos.get("shares", 0),
+                                "entry_price": pos.get("entry_price", 0),
+                            }
+                        )
 
             if not closed:
                 # Debug info to help diagnose matching issues
                 all_symbols = []
                 for pname in portfolios_to_check:
                     pdata = state.get(pname, {})
-                    positions = pdata.get('position_details', [])
-                    all_symbols.extend([f"{pname}: {p.get('symbol')}" for p in positions])
-                debug_info = f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
-                await update.message.reply_text(f"No position found for {symbol}.{debug_info}")
+                    positions = pdata.get("position_details", [])
+                    all_symbols.extend(
+                        [f"{pname}: {p.get('symbol')}" for p in positions]
+                    )
+                debug_info = (
+                    f"\nSearched: {portfolios_to_check}\nFound symbols: {all_symbols}"
+                )
+                await update.message.reply_text(
+                    f"No position found for {symbol}.{debug_info}"
+                )
                 return
 
             # Write close request file for paper_trader to process (with file locking)
@@ -3880,40 +4300,54 @@ Kill switch - para trading"""
                 requests = []
                 # Use file lock if available with context manager for safe release
                 if FILE_LOCK_AVAILABLE:
-                    lock = filelock.FileLock(str(close_request_file) + ".lock", timeout=5)
+                    lock = filelock.FileLock(
+                        str(close_request_file) + ".lock", timeout=5
+                    )
                     with lock:
                         if close_request_file.exists():
                             try:
-                                requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                                requests = json.loads(
+                                    close_request_file.read_text(encoding="utf-8")
+                                )
                             except json.JSONDecodeError:
                                 requests = []
 
                         for c in closed:
-                            requests.append({
-                                'symbol': c['symbol'],
-                                'portfolio': c['portfolio'].lower(),
-                                'requested_at': datetime.now().isoformat(),
-                                'reason': 'MANUAL_TELEGRAM',
-                            })
+                            requests.append(
+                                {
+                                    "symbol": c["symbol"],
+                                    "portfolio": c["portfolio"].lower(),
+                                    "requested_at": datetime.now().isoformat(),
+                                    "reason": "MANUAL_TELEGRAM",
+                                }
+                            )
 
-                        close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                        close_request_file.write_text(
+                            json.dumps(requests, indent=2), encoding="utf-8"
+                        )
                 else:
                     # Fallback without locking
                     if close_request_file.exists():
                         try:
-                            requests = json.loads(close_request_file.read_text(encoding='utf-8'))
+                            requests = json.loads(
+                                close_request_file.read_text(encoding="utf-8")
+                            )
                         except json.JSONDecodeError:
                             requests = []
 
                     for c in closed:
-                        requests.append({
-                            'symbol': c['symbol'],
-                            'portfolio': c['portfolio'].lower(),
-                            'requested_at': datetime.now().isoformat(),
-                            'reason': 'MANUAL_TELEGRAM',
-                        })
+                        requests.append(
+                            {
+                                "symbol": c["symbol"],
+                                "portfolio": c["portfolio"].lower(),
+                                "requested_at": datetime.now().isoformat(),
+                                "reason": "MANUAL_TELEGRAM",
+                            }
+                        )
 
-                    close_request_file.write_text(json.dumps(requests, indent=2), encoding='utf-8')
+                    close_request_file.write_text(
+                        json.dumps(requests, indent=2), encoding="utf-8"
+                    )
 
             await asyncio.to_thread(write_close_requests)
 
@@ -3927,7 +4361,7 @@ Kill switch - para trading"""
                 msg += f"   {c['shares']:.2f} shares @ ${c['entry_price']:.2f}\n"
             msg += "\n<i>Will be processed in next scan cycle.</i>"
 
-            await update.message.reply_text(msg, parse_mode='HTML')
+            await update.message.reply_text(msg, parse_mode="HTML")
 
         except Exception as e:
             logger.exception(f"Error in cmd_close: {e}")
@@ -3956,7 +4390,7 @@ Kill switch - para trading"""
                 "• Existing positions still managed\n"
                 "• Use /resume to restart\n\n"
                 "<i>STOP_TRADING file created</i>",
-                parse_mode='HTML'
+                parse_mode="HTML",
             )
             logger.info("Trading paused via Telegram command")
         except Exception as e:
@@ -3981,14 +4415,13 @@ Kill switch - para trading"""
                     "• New entries are now allowed\n"
                     "• Normal trading operations restored\n\n"
                     "<i>STOP_TRADING file removed</i>",
-                    parse_mode='HTML'
+                    parse_mode="HTML",
                 )
                 logger.info("Trading resumed via Telegram command")
             else:
                 await update.message.reply_text(
-                    "ℹ️ Trading was not paused.\n"
-                    "No STOP_TRADING file found.",
-                    parse_mode='HTML'
+                    "ℹ️ Trading was not paused.\n" "No STOP_TRADING file found.",
+                    parse_mode="HTML",
                 )
         except Exception as e:
             logger.exception(f"Error in cmd_resume: {e}")
@@ -4007,9 +4440,7 @@ Kill switch - para trading"""
                 msg += await self._format_full_status(state)
 
             await context.bot.send_message(
-                chat_id=self.chat_id,
-                text=msg,
-                parse_mode='HTML'
+                chat_id=self.chat_id, text=msg, parse_mode="HTML"
             )
             logger.info("Startup status sent")
         except Exception as e:
@@ -4042,18 +4473,18 @@ Kill switch - para trading"""
             state_changed = False
 
             for portfolio_name, status in drawdown_status.items():
-                drawdown_pct = status['drawdown_pct']
+                drawdown_pct = status["drawdown_pct"]
 
                 for threshold in thresholds:
                     if drawdown_pct >= threshold:
                         # Check if already alerted for this threshold today
                         alert_key = f"drawdown_{portfolio_name}_{threshold}"
-                        today = datetime.now().strftime('%Y-%m-%d')
+                        today = datetime.now().strftime("%Y-%m-%d")
                         last_alert = alert_state.get(alert_key)
 
                         if last_alert != today:
                             # Send alert
-                            equity = status['equity']
+                            equity = status["equity"]
                             emoji = "WARNING" if threshold < 10 else "CRITICAL"
 
                             # Determine status based on threshold
@@ -4068,7 +4499,7 @@ Kill switch - para trading"""
                                 action_text = "Nuevas entradas detenidas"
 
                             # Get total drawdown from initial capital for context
-                            total_dd = status.get('total_drawdown_pct', 0)
+                            total_dd = status.get("total_drawdown_pct", 0)
 
                             msg = (
                                 f"<b>{emoji} DRAWDOWN ALERT</b>\n\n"
@@ -4081,9 +4512,7 @@ Kill switch - para trading"""
                             )
 
                             await context.bot.send_message(
-                                chat_id=self.chat_id,
-                                text=msg,
-                                parse_mode='HTML'
+                                chat_id=self.chat_id, text=msg, parse_mode="HTML"
                             )
                             alert_state[alert_key] = today
                             state_changed = True
@@ -4099,15 +4528,15 @@ Kill switch - para trading"""
         except Exception as e:
             logger.exception(f"Error in check_drawdown_alerts: {e}")
 
-    def _update_heartbeat(self, status: str = 'running'):
+    def _update_heartbeat(self, status: str = "running"):
         """Update heartbeat file so watchdog knows daemon is alive."""
         try:
-            heartbeat_file = Path(__file__).parent / 'data' / 'heartbeat_telegram.json'
+            heartbeat_file = Path(__file__).parent / "data" / "heartbeat_telegram.json"
             heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
             data = {
-                'timestamp': datetime.now().isoformat(),
-                'status': status,
-                'daemon': 'telegram_daemon',
+                "timestamp": datetime.now().isoformat(),
+                "status": status,
+                "daemon": "telegram_daemon",
             }
             atomic_write_json(heartbeat_file, data)
         except Exception as e:
@@ -4117,8 +4546,8 @@ Kill switch - para trading"""
         self,
         context: ContextTypes.DEFAULT_TYPE,
         text: str,
-        parse_mode: str = 'HTML',
-        max_retries: int = 3
+        parse_mode: str = "HTML",
+        max_retries: int = 3,
     ) -> bool:
         """Send message with exponential backoff retry (D2).
 
@@ -4135,20 +4564,20 @@ Kill switch - para trading"""
         for attempt in range(max_retries):
             try:
                 await context.bot.send_message(
-                    chat_id=self.chat_id,
-                    text=text,
-                    parse_mode=parse_mode
+                    chat_id=self.chat_id, text=text, parse_mode=parse_mode
                 )
                 return True
             except BadRequest as e:
                 # BadRequest often means malformed HTML - try without parse_mode
-                logger.warning(f"BadRequest (attempt {attempt + 1}), trying plain text: {e}")
+                logger.warning(
+                    f"BadRequest (attempt {attempt + 1}), trying plain text: {e}"
+                )
                 try:
                     import re
-                    plain_text = re.sub(r'<[^>]+>', '', text)
+
+                    plain_text = re.sub(r"<[^>]+>", "", text)
                     await context.bot.send_message(
-                        chat_id=self.chat_id,
-                        text=plain_text[:self.MAX_MESSAGE_LENGTH]
+                        chat_id=self.chat_id, text=plain_text[: self.MAX_MESSAGE_LENGTH]
                     )
                     return True
                 except Exception:
@@ -4159,8 +4588,10 @@ Kill switch - para trading"""
                 return False
             except (NetworkError, TimedOut) as e:
                 # Network issues - retry with backoff
-                wait_time = 2 ** attempt  # 1, 2, 4 seconds
-                logger.warning(f"Network error (attempt {attempt + 1}/{max_retries}), retrying in {wait_time}s: {e}")
+                wait_time = 2**attempt  # 1, 2, 4 seconds
+                logger.warning(
+                    f"Network error (attempt {attempt + 1}/{max_retries}), retrying in {wait_time}s: {e}"
+                )
                 if attempt < max_retries - 1:
                     await asyncio.sleep(wait_time)
                 else:
@@ -4192,9 +4623,13 @@ Kill switch - para trading"""
                 # D2 FIX: Use retry helper for resilient sending
                 success = await self._send_with_retry(context, msg)
                 if success:
-                    logger.info(f"Sent notification: {notif.get('type')} {notif.get('symbol')}")
+                    logger.info(
+                        f"Sent notification: {notif.get('type')} {notif.get('symbol')}"
+                    )
                 else:
-                    logger.warning(f"Failed to send notification: {notif.get('type')} {notif.get('symbol')}")
+                    logger.warning(
+                        f"Failed to send notification: {notif.get('type')} {notif.get('symbol')}"
+                    )
 
         except Exception as e:
             logger.exception(f"Error in check_notifications: {e}")
@@ -4215,9 +4650,7 @@ Kill switch - para trading"""
 
             msg = format_daily_summary(summary)
             await context.bot.send_message(
-                chat_id=self.chat_id,
-                text=msg,
-                parse_mode='HTML'
+                chat_id=self.chat_id, text=msg, parse_mode="HTML"
             )
             logger.info("Sent daily summary")
 
@@ -4251,7 +4684,7 @@ def main():
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
     # Windows doesn't have SIGHUP, so only add if available
-    if hasattr(signal, 'SIGHUP'):
+    if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal_handler)
 
     try:

@@ -10,19 +10,17 @@ Same criteria as Batch 01.
 """
 
 import json
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 try:
     import yfinance as yf
+
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -47,25 +45,28 @@ class ComprehensiveBatch02:
                     "description": "Backtest generated signals",
                     "min_oos_trades": 20,
                     "oos_win_rate_min": 0.50,
-                    "overfitting_max": 0.20
+                    "overfitting_max": 0.20,
                 },
                 "stage_2_monte_carlo": {
                     "description": "Risk simulation",
                     "probability_of_ruin_max": 0.05,
-                    "num_simulations": 2000
-                }
+                    "num_simulations": 2000,
+                },
             },
             "methodology": {
                 "walk_forward": "3-month rolling train/1-month test windows",
                 "signals": "Simple trend-based entries (3x ATR stops)",
-                "monte_carlo": "Parametric simulation from OOS trade returns"
-            }
+                "monte_carlo": "Parametric simulation from OOS trade returns",
+            },
         }
 
     def load_batch_symbols(self) -> List[str]:
         """Load batch 02 symbols."""
         batch_path = (
-            Path(__file__).parent.parent / "data" / "validation_results" / "wf_batch_02.txt"
+            Path(__file__).parent.parent
+            / "data"
+            / "validation_results"
+            / "wf_batch_02.txt"
         )
         symbols = []
 
@@ -156,17 +157,21 @@ class ComprehensiveBatch02:
                 # Exit logic
                 if in_position:
                     if close <= stop_loss or close >= target or i - entry_bar > 40:
-                        exit_price = min(close, stop_loss) if close <= stop_loss else close
+                        exit_price = (
+                            min(close, stop_loss) if close <= stop_loss else close
+                        )
                         if close >= target:
                             exit_price = target
 
                         pnl = exit_price - entry_price
-                        trades.append({
-                            "entry": entry_price,
-                            "exit": exit_price,
-                            "pnl": pnl,
-                            "bars_held": i - entry_bar
-                        })
+                        trades.append(
+                            {
+                                "entry": entry_price,
+                                "exit": exit_price,
+                                "pnl": pnl,
+                                "bars_held": i - entry_bar,
+                            }
+                        )
                         in_position = False
 
                 # Entry logic
@@ -195,12 +200,14 @@ class ComprehensiveBatch02:
         if in_position:
             final_price = df["Close"].iloc[-1]
             pnl = final_price - entry_price
-            trades.append({
-                "entry": entry_price,
-                "exit": final_price,
-                "pnl": pnl,
-                "bars_held": len(df) - entry_bar
-            })
+            trades.append(
+                {
+                    "entry": entry_price,
+                    "exit": final_price,
+                    "pnl": pnl,
+                    "bars_held": len(df) - entry_bar,
+                }
+            )
 
         return trades
 
@@ -217,7 +224,7 @@ class ComprehensiveBatch02:
                 "reason": "Insufficient data",
                 "trades": [],
                 "oos_trades": [],
-                "oos_win_rate": 0.0
+                "oos_win_rate": 0.0,
             }
 
         try:
@@ -230,10 +237,9 @@ class ComprehensiveBatch02:
             all_trades = self.simple_backtest(df)
 
             # Simulate OOS trades (last portion)
-            oos_trades = [
-                t for t in all_trades
-                if t.get("bars_held", 0) > 0
-            ][-5:]  # Last 5 trades as OOS estimate
+            oos_trades = [t for t in all_trades if t.get("bars_held", 0) > 0][
+                -5:
+            ]  # Last 5 trades as OOS estimate
 
             if len(oos_trades) == 0:
                 oos_trades = self.simple_backtest(test_df)
@@ -248,7 +254,7 @@ class ComprehensiveBatch02:
                     "reason": "Insufficient data",
                     "trades": all_trades,
                     "oos_trades": oos_trades,
-                    "oos_win_rate": 0.0
+                    "oos_win_rate": 0.0,
                 }
 
             # Win rate (OOS)
@@ -276,7 +282,7 @@ class ComprehensiveBatch02:
                 "oos_trade_count": oos_trade_count,
                 "train_win_rate": train_win_rate,
                 "overfitting_ratio": overfitting_ratio,
-                "all_trade_count": total_trades
+                "all_trade_count": total_trades,
             }
 
         except Exception as e:
@@ -285,7 +291,7 @@ class ComprehensiveBatch02:
                 "reason": str(e),
                 "trades": [],
                 "oos_trades": [],
-                "oos_win_rate": 0.0
+                "oos_win_rate": 0.0,
             }
 
     def monte_carlo_simulation(self, trades: List[Dict], num_sims: int = 2000) -> Dict:
@@ -324,7 +330,7 @@ class ComprehensiveBatch02:
                 "por": por,
                 "mean_pnl": float(mean_pnl),
                 "std_pnl": float(std_pnl),
-                "num_trades": len(trades)
+                "num_trades": len(trades),
             }
 
         except Exception:
@@ -349,12 +355,15 @@ class ComprehensiveBatch02:
 
         if wf_result["status"] == "FAILED":
             print(f"FAILED ({wf_result['reason']})")
-            return ("FAILED", {
-                "symbol": symbol,
-                "stage": "walk_forward",
-                "status": "FAILED",
-                "reason": wf_result["reason"]
-            })
+            return (
+                "FAILED",
+                {
+                    "symbol": symbol,
+                    "stage": "walk_forward",
+                    "status": "FAILED",
+                    "reason": wf_result["reason"],
+                },
+            )
 
         # Check OOS criteria
         oos_count = wf_result.get("oos_trade_count", 0)
@@ -365,21 +374,27 @@ class ComprehensiveBatch02:
 
         if oos_count < min_oos_trades:
             print(f"FAILED (Only {oos_count} OOS trades)")
-            return ("FAILED", {
-                "symbol": symbol,
-                "stage": "walk_forward",
-                "status": "FAILED",
-                "reason": f"Only {oos_count} OOS trades"
-            })
+            return (
+                "FAILED",
+                {
+                    "symbol": symbol,
+                    "stage": "walk_forward",
+                    "status": "FAILED",
+                    "reason": f"Only {oos_count} OOS trades",
+                },
+            )
 
         if oos_wr < min_oos_wr:
             print(f"FAILED (OOS WR {oos_wr*100:.1f}% < 50%)")
-            return ("FAILED", {
-                "symbol": symbol,
-                "stage": "walk_forward",
-                "status": "FAILED",
-                "reason": f"OOS WR {oos_wr*100:.1f}% < 50%"
-            })
+            return (
+                "FAILED",
+                {
+                    "symbol": symbol,
+                    "stage": "walk_forward",
+                    "status": "FAILED",
+                    "reason": f"OOS WR {oos_wr*100:.1f}% < 50%",
+                },
+            )
 
         # Stage 2: Monte Carlo
         mc_result = self.monte_carlo_simulation(wf_result["oos_trades"])
@@ -388,25 +403,31 @@ class ComprehensiveBatch02:
 
         if por > max_por:
             print(f"FAILED (POR {por*100:.1f}% > 5%)")
-            return ("FAILED", {
-                "symbol": symbol,
-                "stage": "monte_carlo",
-                "status": "FAILED",
-                "reason": f"POR {por*100:.1f}% > 5%"
-            })
+            return (
+                "FAILED",
+                {
+                    "symbol": symbol,
+                    "stage": "monte_carlo",
+                    "status": "FAILED",
+                    "reason": f"POR {por*100:.1f}% > 5%",
+                },
+            )
 
         # PASSED both stages
         print("PASSED")
-        return ("PASSED", {
-            "symbol": symbol,
-            "stage": "monte_carlo",
-            "status": "PASSED",
-            "oos_win_rate": oos_wr,
-            "oos_trades": oos_count,
-            "por": por,
-            "mean_pnl": mc_result.get("mean_pnl", 0),
-            "std_pnl": mc_result.get("std_pnl", 0)
-        })
+        return (
+            "PASSED",
+            {
+                "symbol": symbol,
+                "stage": "monte_carlo",
+                "status": "PASSED",
+                "oos_win_rate": oos_wr,
+                "oos_trades": oos_count,
+                "por": por,
+                "mean_pnl": mc_result.get("mean_pnl", 0),
+                "std_pnl": mc_result.get("std_pnl", 0),
+            },
+        )
 
     def run(self) -> Dict:
         """Run comprehensive validation for batch 02."""
@@ -439,7 +460,9 @@ class ComprehensiveBatch02:
                 elapsed = time.time() - self.start_time
                 rate = i / elapsed
                 remaining = (len(symbols) - i) / rate if rate > 0 else 0
-                print(f"  [{i}/{len(symbols)}] Elapsed: {elapsed:.0f}s, ETA: {remaining:.0f}s\n")
+                print(
+                    f"  [{i}/{len(symbols)}] Elapsed: {elapsed:.0f}s, ETA: {remaining:.0f}s\n"
+                )
 
         # Summary
         elapsed = time.time() - self.start_time
@@ -454,8 +477,10 @@ class ComprehensiveBatch02:
         """Save results to JSON."""
         if output_path is None:
             output_path = (
-                Path(__file__).parent.parent / "data" / "validation_results" /
-                "comprehensive_batch_02.json"
+                Path(__file__).parent.parent
+                / "data"
+                / "validation_results"
+                / "comprehensive_batch_02.json"
             )
 
         output_path = Path(output_path)

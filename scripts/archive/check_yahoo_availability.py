@@ -16,10 +16,7 @@ Usage:
 
 import argparse
 import json
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import yfinance as yf
 
@@ -35,14 +32,10 @@ def check_yahoo_availability(symbol: str) -> dict:
         ticker = yf.Ticker(symbol)
 
         # Try to fetch minimal data (1 day)
-        df = ticker.history(period='1d', interval='1d')
+        df = ticker.history(period="1d", interval="1d")
 
         if df.empty:
-            return {
-                'symbol': symbol,
-                'available': False,
-                'reason': 'No data returned'
-            }
+            return {"symbol": symbol, "available": False, "reason": "No data returned"}
 
         # Get some metadata
         info = {}
@@ -52,32 +45,30 @@ def check_yahoo_availability(symbol: str) -> dict:
             pass
 
         return {
-            'symbol': symbol,
-            'available': True,
-            'bars_1d': len(df),
-            'last_price': float(df['Close'].iloc[-1]) if len(df) > 0 else None,
-            'name': info.get('longName', info.get('shortName', 'Unknown'))
+            "symbol": symbol,
+            "available": True,
+            "bars_1d": len(df),
+            "last_price": float(df["Close"].iloc[-1]) if len(df) > 0 else None,
+            "name": info.get("longName", info.get("shortName", "Unknown")),
         }
 
     except Exception as e:
-        return {
-            'symbol': symbol,
-            'available': False,
-            'reason': str(e)
-        }
+        return {"symbol": symbol, "available": False, "reason": str(e)}
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Check Yahoo Finance availability')
-    parser.add_argument('--file', help='File with symbols')
-    parser.add_argument('--tier', type=int, choices=[1,2,3,4], help='Check specific tier')
-    parser.add_argument('--save', help='Save results to JSON')
+    parser = argparse.ArgumentParser(description="Check Yahoo Finance availability")
+    parser.add_argument("--file", help="File with symbols")
+    parser.add_argument(
+        "--tier", type=int, choices=[1, 2, 3, 4], help="Check specific tier"
+    )
+    parser.add_argument("--save", help="Save results to JSON")
 
     args = parser.parse_args()
 
     # Load symbols
     if args.tier:
-        symbols_file = Path('data/ibkr_research/high_priority_symbols.txt')
+        symbols_file = Path("data/ibkr_research/high_priority_symbols.txt")
     elif args.file:
         symbols_file = Path(args.file)
     else:
@@ -93,7 +84,7 @@ def main():
     with open(symbols_file) as f:
         for line in f:
             line = line.strip()
-            if line and not line.startswith('#'):
+            if line and not line.startswith("#"):
                 symbols.append(line)
 
     if args.tier:
@@ -108,7 +99,7 @@ def main():
             symbols = symbols[36:]
 
     print(f"\n{'='*70}")
-    print(f"  YAHOO FINANCE AVAILABILITY CHECK")
+    print("  YAHOO FINANCE AVAILABILITY CHECK")
     print(f"{'='*70}")
     print(f"\nChecking {len(symbols)} symbols...")
 
@@ -121,49 +112,59 @@ def main():
         result = check_yahoo_availability(symbol)
         results[symbol] = result
 
-        if result['available']:
+        if result["available"]:
             available_count += 1
-            price = result.get('last_price', 0)
-            name = result.get('name', 'Unknown')
-            print(f"[{i:2}/{len(symbols)}] OK   | {symbol:12} | ${price:8.2f} | {name[:40]}")
+            price = result.get("last_price", 0)
+            name = result.get("name", "Unknown")
+            print(
+                f"[{i:2}/{len(symbols)}] OK   | {symbol:12} | ${price:8.2f} | {name[:40]}"
+            )
         else:
             unavailable_count += 1
-            reason = result.get('reason', 'Unknown')
+            reason = result.get("reason", "Unknown")
             print(f"[{i:2}/{len(symbols)}] MISS | {symbol:12} | {reason[:50]}")
 
     # Summary
     print(f"\n{'='*70}")
-    print(f"  SUMMARY")
+    print("  SUMMARY")
     print(f"{'='*70}")
-    print(f"\nAvailable on Yahoo:     {available_count}/{len(symbols)} ({available_count/len(symbols)*100:.1f}%)")
-    print(f"Not available on Yahoo: {unavailable_count}/{len(symbols)} ({unavailable_count/len(symbols)*100:.1f}%)")
+    print(
+        f"\nAvailable on Yahoo:     {available_count}/{len(symbols)} ({available_count/len(symbols)*100:.1f}%)"
+    )
+    print(
+        f"Not available on Yahoo: {unavailable_count}/{len(symbols)} ({unavailable_count/len(symbols)*100:.1f}%)"
+    )
 
-    available_symbols = [s for s, r in results.items() if r['available']]
-    unavailable_symbols = [s for s, r in results.items() if not r['available']]
+    available_symbols = [s for s, r in results.items() if r["available"]]
+    unavailable_symbols = [s for s, r in results.items() if not r["available"]]
 
     if available_symbols:
-        print(f"\n[CAN VALIDATE] These {len(available_symbols)} symbols available on Yahoo:")
+        print(
+            f"\n[CAN VALIDATE] These {len(available_symbols)} symbols available on Yahoo:"
+        )
         for s in available_symbols:
             print(f"  {s}")
 
     if unavailable_symbols:
-        print(f"\n[IBKR-ONLY] These {len(unavailable_symbols)} symbols need IB Gateway:")
+        print(
+            f"\n[IBKR-ONLY] These {len(unavailable_symbols)} symbols need IB Gateway:"
+        )
         for s in unavailable_symbols:
             print(f"  {s} - {results[s].get('reason', 'No data')}")
 
     # Save if requested
     if args.save:
         output = {
-            'timestamp': datetime.now().isoformat(),
-            'total_checked': len(symbols),
-            'available': available_count,
-            'unavailable': unavailable_count,
-            'available_symbols': available_symbols,
-            'unavailable_symbols': unavailable_symbols,
-            'results': results
+            "timestamp": datetime.now().isoformat(),
+            "total_checked": len(symbols),
+            "available": available_count,
+            "unavailable": unavailable_count,
+            "available_symbols": available_symbols,
+            "unavailable_symbols": unavailable_symbols,
+            "results": results,
         }
 
-        with open(args.save, 'w') as f:
+        with open(args.save, "w") as f:
             json.dump(output, f, indent=2)
 
         print(f"\nResults saved to: {args.save}")
@@ -171,16 +172,18 @@ def main():
     # Generate validation commands
     if available_symbols:
         print(f"\n{'='*70}")
-        print(f"  NEXT STEPS")
+        print("  NEXT STEPS")
         print(f"{'='*70}")
-        print(f"\n1. Validate Yahoo-available symbols:")
-        print(f"   python scripts/validate_symbols_enhanced.py --new {','.join(available_symbols[:5])}")
+        print("\n1. Validate Yahoo-available symbols:")
+        print(
+            f"   python scripts/validate_symbols_enhanced.py --new {','.join(available_symbols[:5])}"
+        )
 
         if unavailable_symbols:
-            print(f"\n2. For IBKR-only symbols, need IB Gateway running:")
-            print(f"   - Start IB Gateway on localhost:4002")
+            print("\n2. For IBKR-only symbols, need IB Gateway running:")
+            print("   - Start IB Gateway on localhost:4002")
             print(f"   - Then validate: {','.join(unavailable_symbols[:3])}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -18,13 +18,9 @@ Options:
 
 import re
 import sys
-from pathlib import Path
-from collections import Counter, defaultdict
 from datetime import datetime
-from typing import Dict, List, Tuple
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+from pathlib import Path
+from typing import Dict, List
 
 from src.config import get_config
 
@@ -37,10 +33,14 @@ class SignalAnomalyDetector:
 
     # Thresholds for anomaly detection - loaded from config.yaml
     # Uses 'anomaly_detection' section if present, otherwise defaults
-    _anomaly_cfg = _cfg._raw.get('anomaly_detection', {})
-    MIN_HEALTHY_RR = _anomaly_cfg.get('min_healthy_rr', 0.8)  # Minimum acceptable R:R
-    MIN_TARGET_MULT = _anomaly_cfg.get('min_target_mult', 2.0)  # Minimum target distance (ATR multiplier)
-    MAX_CACHE_BYPASS_PCT = _anomaly_cfg.get('max_cache_bypass_pct', 30)  # Max % of cache bypasses acceptable
+    _anomaly_cfg = _cfg._raw.get("anomaly_detection", {})
+    MIN_HEALTHY_RR = _anomaly_cfg.get("min_healthy_rr", 0.8)  # Minimum acceptable R:R
+    MIN_TARGET_MULT = _anomaly_cfg.get(
+        "min_target_mult", 2.0
+    )  # Minimum target distance (ATR multiplier)
+    MAX_CACHE_BYPASS_PCT = _anomaly_cfg.get(
+        "max_cache_bypass_pct", 30
+    )  # Max % of cache bypasses acceptable
 
     def __init__(self, log_path: str = "logs/paper_trader_v3.log"):
         self.log_path = Path(log_path)
@@ -60,7 +60,7 @@ class SignalAnomalyDetector:
             return {"error": f"Log file not found: {self.log_path}"}
 
         # Read last N lines
-        with open(self.log_path, 'r', encoding='utf-8') as f:
+        with open(self.log_path, encoding="utf-8") as f:
             lines = f.readlines()[-tail_lines:]
 
         # Parse logs
@@ -74,36 +74,38 @@ class SignalAnomalyDetector:
 
         for line in lines:
             # Extract R:R from FINAL debug logs
-            match = re.search(r'DEBUG.*FINAL:.*RR=(\d+\.\d+)', line)
+            match = re.search(r"DEBUG.*FINAL:.*RR=(\d+\.\d+)", line)
             if match:
                 rr = float(match.group(1))
                 rr_values.append(rr)
                 if rr < self.MIN_HEALTHY_RR:
-                    symbol_match = re.search(r'(\w+[.-]\w+)', line)
+                    symbol_match = re.search(r"(\w+[.-]\w+)", line)
                     symbol = symbol_match.group(1) if symbol_match else "UNKNOWN"
                     suspicious_rr.append((symbol, rr))
 
             # Extract target multipliers
-            match = re.search(r'DEBUG.*FINAL:.*target=\$[\d.]+\s*\((\d+\.\d+)x\)', line)
+            match = re.search(r"DEBUG.*FINAL:.*target=\$[\d.]+\s*\((\d+\.\d+)x\)", line)
             if match:
                 target_mult = float(match.group(1))
                 target_mults.append(target_mult)
                 if target_mult < self.MIN_TARGET_MULT:
-                    symbol_match = re.search(r'(\w+[.-]\w+)', line)
+                    symbol_match = re.search(r"(\w+[.-]\w+)", line)
                     symbol = symbol_match.group(1) if symbol_match else "UNKNOWN"
                     low_targets.append((symbol, target_mult))
 
             # Count cache operations
-            if '[SIGNAL_CACHE_HIT]' in line:
+            if "[SIGNAL_CACHE_HIT]" in line:
                 cache_hits += 1
-            if '[CACHE_BYPASS]' in line:
+            if "[CACHE_BYPASS]" in line:
                 cache_bypasses += 1
-            if '[CACHE_RECALC]' in line:
+            if "[CACHE_RECALC]" in line:
                 cache_recalcs += 1
 
         # Calculate statistics
         total_cache_ops = cache_hits + cache_bypasses
-        bypass_pct = (cache_bypasses / total_cache_ops * 100) if total_cache_ops > 0 else 0
+        bypass_pct = (
+            (cache_bypasses / total_cache_ops * 100) if total_cache_ops > 0 else 0
+        )
 
         report = {
             "timestamp": datetime.now().isoformat(),
@@ -112,18 +114,20 @@ class SignalAnomalyDetector:
                 "rr_avg": sum(rr_values) / len(rr_values) if rr_values else 0,
                 "rr_min": min(rr_values) if rr_values else 0,
                 "rr_max": max(rr_values) if rr_values else 0,
-                "target_mult_avg": sum(target_mults) / len(target_mults) if target_mults else 0,
+                "target_mult_avg": sum(target_mults) / len(target_mults)
+                if target_mults
+                else 0,
                 "cache_hits": cache_hits,
                 "cache_bypasses": cache_bypasses,
                 "cache_recalcs": cache_recalcs,
-                "bypass_pct": bypass_pct
+                "bypass_pct": bypass_pct,
             },
             "anomalies": {
                 "suspicious_rr": suspicious_rr[:10],  # Top 10
                 "low_target_mults": low_targets[:10],
-                "high_bypass_rate": bypass_pct > self.MAX_CACHE_BYPASS_PCT
+                "high_bypass_rate": bypass_pct > self.MAX_CACHE_BYPASS_PCT,
             },
-            "health": "HEALTHY"
+            "health": "HEALTHY",
         }
 
         # Determine health status
@@ -148,7 +152,7 @@ class SignalAnomalyDetector:
 
         lines = [
             f"{emoji} SIGNAL ANOMALY REPORT - {report['health']}",
-            f"=" * 60,
+            "=" * 60,
             f"Checked: {report['lines_checked']} log lines",
             f"Timestamp: {report['timestamp']}",
             "",
@@ -157,7 +161,7 @@ class SignalAnomalyDetector:
             f"  Target mults: avg={stats['target_mult_avg']:.2f}x ATR",
             f"  Cache: {stats['cache_hits']} hits, {stats['cache_bypasses']} bypasses ({stats['bypass_pct']:.1f}%)",
             f"  Cache recalcs: {stats['cache_recalcs']}",
-            ""
+            "",
         ]
 
         if anomalies["suspicious_rr"]:
@@ -188,8 +192,12 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Monitor signal anomalies in logs")
-    parser.add_argument("--tail", type=int, default=500, help="Number of log lines to check")
-    parser.add_argument("--alert", action="store_true", help="Send Telegram alert if anomalies found")
+    parser.add_argument(
+        "--tail", type=int, default=500, help="Number of log lines to check"
+    )
+    parser.add_argument(
+        "--alert", action="store_true", help="Send Telegram alert if anomalies found"
+    )
     args = parser.parse_args()
 
     detector = SignalAnomalyDetector()
@@ -201,6 +209,7 @@ def main():
     if args.alert and report.get("health") != "HEALTHY":
         try:
             from src.telegram.bot import send_alert
+
             message = f"🚨 Signal Anomaly Alert\n\n{detector.format_report(report)}"
             send_alert(message)
             print("\n📱 Telegram alert sent")

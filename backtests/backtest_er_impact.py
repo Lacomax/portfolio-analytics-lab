@@ -17,19 +17,15 @@ Created: 2026-01-30
 
 import argparse
 import json
-import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.config import get_config
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =============================================================================
@@ -48,22 +44,45 @@ ATR_MULTIPLIER_TARGET = 3.0
 BREAKEVEN_PCT = 0.75  # C8 FIX: 0.75% matches config.yaml exit.breakeven_pct
 
 # Fixed parameters (isolate ER impact)
-FIXED_RR = 1.2      # Minimum R:R (permissive)
-FIXED_SCORE = 40    # Minimum score
+FIXED_RR = 1.2  # Minimum R:R (permissive)
+FIXED_SCORE = 40  # Minimum score
 
 # ER values to test
 ER_VALUES = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40]
 
 # Symbol lists
 CRYPTO_SYMBOLS = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'DOT-USD', 'ADA-USD',
-    'ATOM-USD', 'NEAR-USD', 'AVAX-USD', 'LINK-USD',
-    'BNB-USD', 'LTC-USD', 'MANA-USD', 'SAND-USD', 'FET-USD'
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "DOT-USD",
+    "ADA-USD",
+    "ATOM-USD",
+    "NEAR-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "BNB-USD",
+    "LTC-USD",
+    "MANA-USD",
+    "SAND-USD",
+    "FET-USD",
 ]
 
 STOCK_SYMBOLS = [
-    'NVDA', 'AAPL', 'MRNA', 'UPST', 'QBTS', 'GE', 'HOOD', 'PLTR',
-    'BA.L', 'TEF.MC', 'RIO.L', 'RR.L', 'HSBA.L', 'SAN.MC'
+    "NVDA",
+    "AAPL",
+    "MRNA",
+    "UPST",
+    "QBTS",
+    "GE",
+    "HOOD",
+    "PLTR",
+    "BA.L",
+    "TEF.MC",
+    "RIO.L",
+    "RR.L",
+    "HSBA.L",
+    "SAN.MC",
 ]
 
 
@@ -101,14 +120,14 @@ class ERResult:
     avg_win: float = 0.0
     avg_loss: float = 0.0
     avg_er_winners: float = 0.0  # Average ER of winning trades
-    avg_er_losers: float = 0.0   # Average ER of losing trades
+    avg_er_losers: float = 0.0  # Average ER of losing trades
     sharpe: float = 0.0
 
     # ER distribution analysis
-    er_below_10: int = 0   # Signals with ER < 0.10
-    er_10_20: int = 0      # Signals with ER 0.10-0.20
-    er_20_30: int = 0      # Signals with ER 0.20-0.30
-    er_above_30: int = 0   # Signals with ER > 0.30
+    er_below_10: int = 0  # Signals with ER < 0.10
+    er_10_20: int = 0  # Signals with ER 0.10-0.20
+    er_20_30: int = 0  # Signals with ER 0.20-0.30
+    er_above_30: int = 0  # Signals with ER > 0.30
 
 
 def run_er_backtest(
@@ -117,7 +136,7 @@ def run_er_backtest(
     months: int,
     er_threshold: float,
     asset_type: str,
-    verbose: bool = False
+    verbose: bool = False,
 ) -> ERResult:
     """Run backtest with specific ER threshold."""
 
@@ -134,21 +153,27 @@ def run_er_backtest(
     all_data = {}
     for symbol in symbols:
         try:
-            df = yf.download(symbol, start=start_date, end=end_date, interval=interval, progress=False)
+            df = yf.download(
+                symbol,
+                start=start_date,
+                end=end_date,
+                interval=interval,
+                progress=False,
+            )
 
             # Flatten MultiIndex
-            if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+            if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
                 df.columns = df.columns.get_level_values(0)
 
             if len(df) > 50:
-                df['tr'] = np.maximum(
-                    df['High'] - df['Low'],
+                df["tr"] = np.maximum(
+                    df["High"] - df["Low"],
                     np.maximum(
-                        abs(df['High'] - df['Close'].shift(1)),
-                        abs(df['Low'] - df['Close'].shift(1))
-                    )
+                        abs(df["High"] - df["Close"].shift(1)),
+                        abs(df["Low"] - df["Close"].shift(1)),
+                    ),
                 )
-                df['atr'] = df['tr'].rolling(ATR_PERIOD).mean()
+                df["atr"] = df["tr"].rolling(ATR_PERIOD).mean()
                 all_data[symbol] = df
         except Exception as e:
             if verbose:
@@ -161,7 +186,9 @@ def run_er_backtest(
     common_dates = None
     for df in all_data.values():
         dates = set(df.index)
-        common_dates = dates if common_dates is None else common_dates.intersection(dates)
+        common_dates = (
+            dates if common_dates is None else common_dates.intersection(dates)
+        )
 
     if not common_dates:
         return result
@@ -173,11 +200,10 @@ def run_er_backtest(
     equity = INITIAL_CAPITAL
     peak_equity = INITIAL_CAPITAL
 
-    commission_rate = COMMISSION_CRYPTO if asset_type == 'crypto' else COMMISSION_STOCK
-    trail_mult = 1.5 if asset_type == 'crypto' else 2.5
+    commission_rate = COMMISSION_CRYPTO if asset_type == "crypto" else COMMISSION_STOCK
+    trail_mult = 1.5 if asset_type == "crypto" else 2.5
 
     for i, date in enumerate(common_dates[50:], 50):
-
         # Update positions
         for symbol in list(positions.keys()):
             if symbol not in all_data or date not in all_data[symbol].index:
@@ -185,13 +211,13 @@ def run_er_backtest(
 
             pos = positions[symbol]
             bar = all_data[symbol].loc[date]
-            current_price = bar['Close']
-            atr = bar['atr'] if not pd.isna(bar['atr']) else pos.entry_price * 0.02
+            current_price = bar["Close"]
+            atr = bar["atr"] if not pd.isna(bar["atr"]) else pos.entry_price * 0.02
 
             exit_reason = None
             exit_price = current_price
 
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 if current_price <= pos.stop_loss:
                     exit_reason = "stop_loss"
                     exit_price = pos.stop_loss
@@ -221,7 +247,7 @@ def run_er_backtest(
                         pos.stop_loss = new_trail
 
             if exit_reason:
-                if pos.direction == 'long':
+                if pos.direction == "long":
                     raw_pnl = (exit_price - pos.entry_price) * pos.shares
                 else:
                     raw_pnl = (pos.entry_price - exit_price) * pos.shares
@@ -246,7 +272,7 @@ def run_er_backtest(
             continue
 
         # Check for new entries
-        for symbol in all_data.keys():
+        for symbol in all_data:
             if symbol in positions or len(positions) >= MAX_POSITIONS:
                 continue
 
@@ -258,14 +284,14 @@ def run_er_backtest(
             if idx < 50:
                 continue
 
-            lookback_df = df.iloc[idx-50:idx+1].copy()
+            lookback_df = df.iloc[idx - 50 : idx + 1].copy()
 
             try:
                 signal = scorer.generate_signal(lookback_df, symbol)
             except Exception:
                 continue
 
-            if not signal or signal.entry_quality not in ('EXCELLENT', 'GOOD'):
+            if not signal or signal.entry_quality not in ("EXCELLENT", "GOOD"):
                 continue
 
             score = abs(signal.score)
@@ -273,15 +299,19 @@ def run_er_backtest(
                 continue
 
             raw_direction = signal.direction
-            if raw_direction in ('STRONG_LONG', 'LONG'):
-                direction = 'long'
-            elif raw_direction in ('STRONG_SHORT', 'SHORT'):
-                direction = 'short'
+            if raw_direction in ("STRONG_LONG", "LONG"):
+                direction = "long"
+            elif raw_direction in ("STRONG_SHORT", "SHORT"):
+                direction = "short"
             else:
                 continue
 
             # Get signal's ER
-            signal_er = signal.efficiency_ratio if hasattr(signal, 'efficiency_ratio') and signal.efficiency_ratio else 0
+            signal_er = (
+                signal.efficiency_ratio
+                if hasattr(signal, "efficiency_ratio") and signal.efficiency_ratio
+                else 0
+            )
 
             result.total_signals += 1
 
@@ -303,19 +333,23 @@ def run_er_backtest(
             result.signals_passed_er += 1
 
             # R:R check
-            signal_rr = signal.risk_reward if hasattr(signal, 'risk_reward') and signal.risk_reward else 0
+            signal_rr = (
+                signal.risk_reward
+                if hasattr(signal, "risk_reward") and signal.risk_reward
+                else 0
+            )
             if signal_rr < FIXED_RR:
                 continue
 
             bar = df.loc[date]
-            current_price = bar['Close']
-            atr = bar['atr'] if not pd.isna(bar['atr']) else current_price * 0.02
+            current_price = bar["Close"]
+            atr = bar["atr"] if not pd.isna(bar["atr"]) else current_price * 0.02
 
-            if hasattr(signal, 'stop_loss') and signal.stop_loss:
+            if hasattr(signal, "stop_loss") and signal.stop_loss:
                 stop_loss = signal.stop_loss
                 target = signal.target
             else:
-                if direction == 'long':
+                if direction == "long":
                     stop_loss = current_price - atr * ATR_MULTIPLIER_STOP
                     target = current_price + atr * ATR_MULTIPLIER_TARGET
                 else:
@@ -335,15 +369,15 @@ def run_er_backtest(
                 shares=shares,
                 stop_loss=stop_loss,
                 target=target,
-                commission=entry_commission
+                commission=entry_commission,
             )
             positions[symbol] = pos
 
     # Close remaining positions
     for symbol, pos in positions.items():
         if symbol in all_data:
-            exit_price = all_data[symbol]['Close'].iloc[-1]
-            if pos.direction == 'long':
+            exit_price = all_data[symbol]["Close"].iloc[-1]
+            if pos.direction == "long":
                 raw_pnl = (exit_price - pos.entry_price) * pos.shares
             else:
                 raw_pnl = (pos.entry_price - exit_price) * pos.shares
@@ -356,7 +390,11 @@ def run_er_backtest(
 
     # Calculate metrics
     result.total_trades = len(trades)
-    result.filter_rate = result.signals_filtered_er / result.total_signals * 100 if result.total_signals > 0 else 0
+    result.filter_rate = (
+        result.signals_filtered_er / result.total_signals * 100
+        if result.total_signals > 0
+        else 0
+    )
 
     if trades:
         winners = [t for t in trades if t.pnl > 0]
@@ -389,12 +427,12 @@ def run_er_backtest(
 def run_er_sweep(asset_type: str, months: int, verbose: bool = True) -> List[ERResult]:
     """Run ER sweep for an asset type."""
 
-    if asset_type == 'crypto':
+    if asset_type == "crypto":
         symbols = CRYPTO_SYMBOLS
-        interval = '4h'
+        interval = "4h"
     else:
         symbols = STOCK_SYMBOLS
-        interval = '1h'
+        interval = "1h"
 
     print(f"\n{'='*70}")
     print(f"ER IMPACT ANALYSIS: {asset_type.upper()}")
@@ -419,14 +457,16 @@ def run_er_sweep(asset_type: str, months: int, verbose: bool = True) -> List[ERR
             months=months,
             er_threshold=er,
             asset_type=asset_type,
-            verbose=False
+            verbose=False,
         )
         results.append(result)
 
         if verbose:
-            print(f"Signals: {result.total_signals}, Filtered: {result.filter_rate:.0f}%, "
-                  f"Trades: {result.total_trades}, WR: {result.win_rate*100:.1f}%, "
-                  f"PnL: ${result.net_pnl:.2f}")
+            print(
+                f"Signals: {result.total_signals}, Filtered: {result.filter_rate:.0f}%, "
+                f"Trades: {result.total_trades}, WR: {result.win_rate*100:.1f}%, "
+                f"PnL: ${result.net_pnl:.2f}"
+            )
 
     return results
 
@@ -443,15 +483,19 @@ def print_er_analysis(results: List[ERResult]):
     print(f"ER IMPACT RESULTS: {asset_type.upper()}")
     print(f"{'='*90}")
 
-    print(f"\n{'ER':>6} {'Signals':>8} {'Filtered':>9} {'Trades':>7} {'Wins':>5} {'WR%':>6} "
-          f"{'Net PnL':>10} {'PF':>6} {'AvgER Win':>10} {'AvgER Loss':>10}")
+    print(
+        f"\n{'ER':>6} {'Signals':>8} {'Filtered':>9} {'Trades':>7} {'Wins':>5} {'WR%':>6} "
+        f"{'Net PnL':>10} {'PF':>6} {'AvgER Win':>10} {'AvgER Loss':>10}"
+    )
     print("-" * 90)
 
     for r in results:
-        print(f"{r.er_threshold:>6.2f} {r.total_signals:>8} {r.filter_rate:>8.0f}% "
-              f"{r.total_trades:>7} {r.wins:>5} {r.win_rate*100:>5.1f}% "
-              f"${r.net_pnl:>9.2f} {r.profit_factor:>6.2f} "
-              f"{r.avg_er_winners:>10.3f} {r.avg_er_losers:>10.3f}")
+        print(
+            f"{r.er_threshold:>6.2f} {r.total_signals:>8} {r.filter_rate:>8.0f}% "
+            f"{r.total_trades:>7} {r.wins:>5} {r.win_rate*100:>5.1f}% "
+            f"${r.net_pnl:>9.2f} {r.profit_factor:>6.2f} "
+            f"{r.avg_er_winners:>10.3f} {r.avg_er_losers:>10.3f}"
+        )
 
     # Find optimal ER
     profitable = [r for r in results if r.net_pnl > 0 and r.total_trades >= 10]
@@ -463,9 +507,15 @@ def print_er_analysis(results: List[ERResult]):
         print(f"\n{'='*90}")
         print("OPTIMAL ER THRESHOLDS")
         print(f"{'='*90}")
-        print(f"Best by Net PnL:       ER >= {best_pnl.er_threshold:.2f} (${best_pnl.net_pnl:.2f}, {best_pnl.total_trades} trades)")
-        print(f"Best by Profit Factor: ER >= {best_pf.er_threshold:.2f} (PF={best_pf.profit_factor:.2f}, {best_pf.total_trades} trades)")
-        print(f"Best by Win Rate:      ER >= {best_wr.er_threshold:.2f} (WR={best_wr.win_rate*100:.1f}%, {best_wr.total_trades} trades)")
+        print(
+            f"Best by Net PnL:       ER >= {best_pnl.er_threshold:.2f} (${best_pnl.net_pnl:.2f}, {best_pnl.total_trades} trades)"
+        )
+        print(
+            f"Best by Profit Factor: ER >= {best_pf.er_threshold:.2f} (PF={best_pf.profit_factor:.2f}, {best_pf.total_trades} trades)"
+        )
+        print(
+            f"Best by Win Rate:      ER >= {best_wr.er_threshold:.2f} (WR={best_wr.win_rate*100:.1f}%, {best_wr.total_trades} trades)"
+        )
 
     # ER distribution analysis (from ER=0 baseline)
     baseline = next((r for r in results if r.er_threshold == 0), None)
@@ -474,13 +524,23 @@ def print_er_analysis(results: List[ERResult]):
         print("SIGNAL ER DISTRIBUTION (baseline, no filter)")
         print(f"{'='*90}")
         total = baseline.total_signals
-        print(f"ER < 0.10:    {baseline.er_below_10:>5} ({baseline.er_below_10/total*100:>5.1f}%) - Very choppy")
-        print(f"ER 0.10-0.20: {baseline.er_10_20:>5} ({baseline.er_10_20/total*100:>5.1f}%) - Choppy")
-        print(f"ER 0.20-0.30: {baseline.er_20_30:>5} ({baseline.er_20_30/total*100:>5.1f}%) - Moderate trend")
-        print(f"ER > 0.30:    {baseline.er_above_30:>5} ({baseline.er_above_30/total*100:>5.1f}%) - Strong trend")
+        print(
+            f"ER < 0.10:    {baseline.er_below_10:>5} ({baseline.er_below_10/total*100:>5.1f}%) - Very choppy"
+        )
+        print(
+            f"ER 0.10-0.20: {baseline.er_10_20:>5} ({baseline.er_10_20/total*100:>5.1f}%) - Choppy"
+        )
+        print(
+            f"ER 0.20-0.30: {baseline.er_20_30:>5} ({baseline.er_20_30/total*100:>5.1f}%) - Moderate trend"
+        )
+        print(
+            f"ER > 0.30:    {baseline.er_above_30:>5} ({baseline.er_above_30/total*100:>5.1f}%) - Strong trend"
+        )
 
     # Winner vs Loser ER comparison
-    baseline_with_trades = next((r for r in results if r.er_threshold == 0 and r.total_trades > 0), None)
+    baseline_with_trades = next(
+        (r for r in results if r.er_threshold == 0 and r.total_trades > 0), None
+    )
     if baseline_with_trades:
         print(f"\n{'='*90}")
         print("WINNER VS LOSER ER ANALYSIS (no ER filter)")
@@ -489,11 +549,15 @@ def print_er_analysis(results: List[ERResult]):
         print(f"Average ER of LOSERS:  {baseline_with_trades.avg_er_losers:.3f}")
 
         if baseline_with_trades.avg_er_winners > baseline_with_trades.avg_er_losers:
-            diff = baseline_with_trades.avg_er_winners - baseline_with_trades.avg_er_losers
+            diff = (
+                baseline_with_trades.avg_er_winners - baseline_with_trades.avg_er_losers
+            )
             print(f"→ Winners have {diff:.3f} HIGHER ER than losers")
-            print(f"→ RECOMMENDATION: ER filter IS useful, threshold ~{baseline_with_trades.avg_er_losers:.2f}")
+            print(
+                f"→ RECOMMENDATION: ER filter IS useful, threshold ~{baseline_with_trades.avg_er_losers:.2f}"
+            )
         else:
-            print(f"→ Winners and losers have similar ER")
+            print("→ Winners and losers have similar ER")
             print(f"→ RECOMMENDATION: ER filter may NOT be useful for {asset_type}")
 
 
@@ -518,22 +582,33 @@ def main():
         print_er_analysis(stock_results)
 
     # Save results
-    output_path = Path(args.output) if args.output else Path(__file__).parent / "er_impact_results.json"
+    output_path = (
+        Path(args.output)
+        if args.output
+        else Path(__file__).parent / "er_impact_results.json"
+    )
 
-    with open(output_path, 'w') as f:
-        json.dump([{
-            'er': r.er_threshold,
-            'asset': r.asset_type,
-            'signals': r.total_signals,
-            'filtered_pct': round(r.filter_rate, 1),
-            'trades': r.total_trades,
-            'wins': r.wins,
-            'win_rate': round(r.win_rate * 100, 1),
-            'net_pnl': round(r.net_pnl, 2),
-            'profit_factor': round(r.profit_factor, 2),
-            'avg_er_winners': round(r.avg_er_winners, 3),
-            'avg_er_losers': round(r.avg_er_losers, 3),
-        } for r in all_results], f, indent=2)
+    with open(output_path, "w") as f:
+        json.dump(
+            [
+                {
+                    "er": r.er_threshold,
+                    "asset": r.asset_type,
+                    "signals": r.total_signals,
+                    "filtered_pct": round(r.filter_rate, 1),
+                    "trades": r.total_trades,
+                    "wins": r.wins,
+                    "win_rate": round(r.win_rate * 100, 1),
+                    "net_pnl": round(r.net_pnl, 2),
+                    "profit_factor": round(r.profit_factor, 2),
+                    "avg_er_winners": round(r.avg_er_winners, 3),
+                    "avg_er_losers": round(r.avg_er_losers, 3),
+                }
+                for r in all_results
+            ],
+            f,
+            indent=2,
+        )
 
     print(f"\nResults saved to: {output_path}")
 

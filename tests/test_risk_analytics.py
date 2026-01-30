@@ -5,15 +5,10 @@ Tests for Risk Analytics Module
 Comprehensive tests for risk metrics, position sizing, and monitoring.
 """
 
-import sys
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import numpy as np
 import pytest
-
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.risk.analytics import (
     PositionSizer,
@@ -38,7 +33,7 @@ class TestTradeRecord:
             quantity=100,
             side="LONG",
             pnl=1200.0,
-            return_pct=2.5
+            return_pct=2.5,
         )
 
     @pytest.fixture
@@ -52,7 +47,7 @@ class TestTradeRecord:
             quantity=50,
             side="LONG",
             pnl=-250.0,
-            return_pct=-2.63
+            return_pct=-2.63,
         )
 
     def test_holding_days(self, winning_trade):
@@ -84,17 +79,19 @@ class TestRiskAnalyzerBasics:
 
     def test_single_winning_trade(self, analyzer):
         """Single winning trade analysis"""
-        trades = [TradeRecord(
-            symbol="SPY",
-            entry_date=datetime(2024, 1, 1),
-            exit_date=datetime(2024, 1, 5),
-            entry_price=480.0,
-            exit_price=500.0,
-            quantity=100,
-            side="LONG",
-            pnl=2000.0,
-            return_pct=4.17
-        )]
+        trades = [
+            TradeRecord(
+                symbol="SPY",
+                entry_date=datetime(2024, 1, 1),
+                exit_date=datetime(2024, 1, 5),
+                entry_price=480.0,
+                exit_price=500.0,
+                quantity=100,
+                side="LONG",
+                pnl=2000.0,
+                return_pct=4.17,
+            )
+        ]
 
         metrics = analyzer.analyze_trades(trades)
 
@@ -106,17 +103,19 @@ class TestRiskAnalyzerBasics:
 
     def test_single_losing_trade(self, analyzer):
         """Single losing trade analysis"""
-        trades = [TradeRecord(
-            symbol="SPY",
-            entry_date=datetime(2024, 1, 1),
-            exit_date=datetime(2024, 1, 5),
-            entry_price=480.0,
-            exit_price=460.0,
-            quantity=100,
-            side="LONG",
-            pnl=-2000.0,
-            return_pct=-4.17
-        )]
+        trades = [
+            TradeRecord(
+                symbol="SPY",
+                entry_date=datetime(2024, 1, 1),
+                exit_date=datetime(2024, 1, 5),
+                entry_price=480.0,
+                exit_price=460.0,
+                quantity=100,
+                side="LONG",
+                pnl=-2000.0,
+                return_pct=-4.17,
+            )
+        ]
 
         metrics = analyzer.analyze_trades(trades)
 
@@ -142,30 +141,32 @@ class TestRiskMetrics:
 
         # 7 winners, 3 losers (70% win rate)
         results = [
-            (2.5, 1250),   # Win
-            (3.0, 1500),   # Win
-            (-2.0, -1000), # Loss
-            (1.5, 750),    # Win
-            (4.0, 2000),   # Win
+            (2.5, 1250),  # Win
+            (3.0, 1500),  # Win
+            (-2.0, -1000),  # Loss
+            (1.5, 750),  # Win
+            (4.0, 2000),  # Win
             (-1.5, -750),  # Loss
-            (2.0, 1000),   # Win
-            (1.0, 500),    # Win
-            (-3.0, -1500), # Loss
-            (2.5, 1250),   # Win
+            (2.0, 1000),  # Win
+            (1.0, 500),  # Win
+            (-3.0, -1500),  # Loss
+            (2.5, 1250),  # Win
         ]
 
         for i, (ret, pnl) in enumerate(results):
-            trades.append(TradeRecord(
-                symbol="SPY",
-                entry_date=base_date + timedelta(days=i*7),
-                exit_date=base_date + timedelta(days=i*7+3),
-                entry_price=480.0,
-                exit_price=480.0 * (1 + ret/100),
-                quantity=100,
-                side="LONG",
-                pnl=pnl,
-                return_pct=ret
-            ))
+            trades.append(
+                TradeRecord(
+                    symbol="SPY",
+                    entry_date=base_date + timedelta(days=i * 7),
+                    exit_date=base_date + timedelta(days=i * 7 + 3),
+                    entry_price=480.0,
+                    exit_price=480.0 * (1 + ret / 100),
+                    quantity=100,
+                    side="LONG",
+                    pnl=pnl,
+                    return_pct=ret,
+                )
+            )
 
         return trades
 
@@ -217,17 +218,19 @@ class TestSharpeRatio:
         base_date = datetime(2024, 1, 1)
 
         for i in range(20):
-            trades.append(TradeRecord(
-                symbol="SPY",
-                entry_date=base_date + timedelta(days=i*5),
-                exit_date=base_date + timedelta(days=i*5+3),
-                entry_price=480.0,
-                exit_price=485.0,
-                quantity=100,
-                side="LONG",
-                pnl=500.0,
-                return_pct=1.04
-            ))
+            trades.append(
+                TradeRecord(
+                    symbol="SPY",
+                    entry_date=base_date + timedelta(days=i * 5),
+                    exit_date=base_date + timedelta(days=i * 5 + 3),
+                    entry_price=480.0,
+                    exit_price=485.0,
+                    quantity=100,
+                    side="LONG",
+                    pnl=500.0,
+                    return_pct=1.04,
+                )
+            )
 
         metrics = analyzer.analyze_trades(trades)
         assert metrics.sharpe_ratio > 0
@@ -238,17 +241,19 @@ class TestSharpeRatio:
         base_date = datetime(2024, 1, 1)
 
         for i in range(20):
-            trades.append(TradeRecord(
-                symbol="SPY",
-                entry_date=base_date + timedelta(days=i*5),
-                exit_date=base_date + timedelta(days=i*5+3),
-                entry_price=480.0,
-                exit_price=475.0,
-                quantity=100,
-                side="LONG",
-                pnl=-500.0,
-                return_pct=-1.04
-            ))
+            trades.append(
+                TradeRecord(
+                    symbol="SPY",
+                    entry_date=base_date + timedelta(days=i * 5),
+                    exit_date=base_date + timedelta(days=i * 5 + 3),
+                    entry_price=480.0,
+                    exit_price=475.0,
+                    quantity=100,
+                    side="LONG",
+                    pnl=-500.0,
+                    return_pct=-1.04,
+                )
+            )
 
         metrics = analyzer.analyze_trades(trades)
         assert metrics.sharpe_ratio < 0
@@ -379,7 +384,7 @@ class TestRiskMetricsOutput:
             largest_loss=1200,
             avg_holding_days=3.5,
             calmar_ratio=3.75,
-            risk_reward_ratio=2.0
+            risk_reward_ratio=2.0,
         )
 
     def test_to_dict(self, sample_metrics):
@@ -399,7 +404,7 @@ class TestRiskMetricsOutput:
         summary = sample_metrics.summary()
 
         assert "25.0%" in summary  # Total return
-        assert "1.50" in summary   # Sharpe
+        assert "1.50" in summary  # Sharpe
         assert "70.0%" in summary  # Win rate
 
 
@@ -409,9 +414,7 @@ class TestPositionSizer:
     @pytest.fixture
     def sizer(self):
         return PositionSizer(
-            portfolio_value=100000,
-            risk_per_trade=0.02,
-            max_position_pct=0.20
+            portfolio_value=100000, risk_per_trade=0.02, max_position_pct=0.20
         )
 
     def test_fixed_fractional_basic(self, sizer):
@@ -422,10 +425,7 @@ class TestPositionSizer:
         # BUT max_position_pct = 20%, so max = $100k * 0.20 / $100 = 200 shares
         # Position is capped at 200 shares
 
-        shares, value = sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=95.0
-        )
+        shares, value = sizer.fixed_fractional(entry_price=100.0, stop_loss_price=95.0)
 
         assert shares == 200  # Capped by max_position_pct
         assert value == 20000.0
@@ -437,7 +437,7 @@ class TestPositionSizer:
 
         shares, value = sizer.fixed_fractional(
             entry_price=50.0,
-            stop_loss_price=49.0  # $1 risk per share = 2000 shares wanted
+            stop_loss_price=49.0,  # $1 risk per share = 2000 shares wanted
         )
 
         # Should be capped at 400 (20% / $50)
@@ -446,10 +446,7 @@ class TestPositionSizer:
 
     def test_fixed_fractional_zero_risk(self, sizer):
         """Zero risk distance returns zero shares"""
-        shares, value = sizer.fixed_fractional(
-            entry_price=100.0,
-            stop_loss_price=100.0
-        )
+        shares, value = sizer.fixed_fractional(entry_price=100.0, stop_loss_price=100.0)
 
         assert shares == 0
         assert value == 0
@@ -464,7 +461,7 @@ class TestPositionSizer:
             win_rate=0.60,
             avg_win=1000,
             avg_loss=500,
-            kelly_fraction=1.0  # Full Kelly
+            kelly_fraction=1.0,  # Full Kelly
         )
 
         assert kelly == pytest.approx(0.20, abs=0.01)  # Capped at 20%
@@ -472,17 +469,11 @@ class TestPositionSizer:
     def test_kelly_criterion_fractional(self, sizer):
         """Fractional Kelly reduces position"""
         full_kelly = sizer.kelly_criterion(
-            win_rate=0.60,
-            avg_win=1000,
-            avg_loss=500,
-            kelly_fraction=1.0
+            win_rate=0.60, avg_win=1000, avg_loss=500, kelly_fraction=1.0
         )
 
         quarter_kelly = sizer.kelly_criterion(
-            win_rate=0.60,
-            avg_win=1000,
-            avg_loss=500,
-            kelly_fraction=0.25
+            win_rate=0.60, avg_win=1000, avg_loss=500, kelly_fraction=0.25
         )
 
         assert quarter_kelly < full_kelly
@@ -492,7 +483,7 @@ class TestPositionSizer:
         kelly = sizer.kelly_criterion(
             win_rate=0.30,  # Low win rate
             avg_win=500,
-            avg_loss=1000   # Big losses
+            avg_loss=1000,  # Big losses
         )
 
         assert kelly == 0
@@ -504,9 +495,7 @@ class TestPositionSizer:
         # Shares = 200
 
         shares, value = sizer.volatility_based(
-            entry_price=100.0,
-            atr=5.0,
-            atr_multiplier=2.0
+            entry_price=100.0, atr=5.0, atr_multiplier=2.0
         )
 
         assert shares == 200
@@ -532,7 +521,7 @@ class TestRiskMonitor:
             portfolio_value=100000,
             daily_loss_limit=0.05,
             max_drawdown_alert=0.10,
-            concentration_limit=0.25
+            concentration_limit=0.25,
         )
 
     def test_initial_state(self, monitor):
@@ -567,7 +556,7 @@ class TestRiskMonitor:
         """Position concentration triggers alert"""
         positions = {
             "SPY": 30000,  # 30% concentration
-            "QQQ": 20000
+            "QQQ": 20000,
         }
 
         monitor.update(100000, positions)

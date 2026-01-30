@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.26.0] - 2026-01-30
+
+### Architecture Refactoring
+
+Major architecture improvements to reduce technical debt and improve maintainability.
+
+#### Phase 1: Import System Modernization
+- **Removed sys.path.insert from 108 files** - Replaced anti-pattern with proper package imports
+- Updated `pyproject.toml` to include `cli*`, `backtests*`, `validation*`, `scripts*` as packages
+- All imports now work via standard `pip install -e .` mechanism
+- Fixed import in `tests/test_signal_aware_trailing.py` (`backtest_parametric` → `backtests.backtest_parametric`)
+
+#### Phase 2: Dependency Locking
+- **Created `requirements.lock`** - 3,111 lines with cryptographic hashes
+- Ensures reproducible installations across environments
+- Generated via `pip-compile --generate-hashes`
+
+#### Phase 3: Type Consolidation (CRITICAL)
+- **paper_trader_v3.py now uses src/core types** - Position and Trade imported from `src/core/types.py`
+- Removed 103 lines of duplicate dataclass definitions
+- Ensures parity between production V3 and backtests
+- Changes to Position/Trade now propagate to all code automatically
+
+#### Phase 4: Dead Code Cleanup
+- Archived 3 unused modules to `archive/src_unused_2026-01-30/`:
+  - `src/monitoring/` - Never imported
+  - `src/pnl/` - Never imported
+  - `src/sizing/` - Never imported (production uses `src/core/position_sizer.py`)
+
+#### Phase 5: Documentation & Quality Tools
+- **Updated CLAUDE.md** with architectural principles:
+  - Single source of truth for types
+  - Production/logic separation rules
+  - Module import rules
+  - Naming conventions
+  - Design patterns (required and prohibited)
+  - Golden rules (7 rules to never violate)
+- **Created `.pre-commit-config.yaml`** - Ruff linting, formatting, pytest quick check
+- **Created `src/exceptions.py`** - Custom exception hierarchy for typed error handling
+- **Updated ruff config** - Added pylint rules (max-args=8, max-branches=15)
+
+#### Phase 6: Test Coverage for Daemons (0% → 50%)
+- **Created `tests/test_telegram_daemon.py`** - 16 tests covering:
+  - Alert state persistence (_load_alert_state, _save_alert_state)
+  - IB Gateway checking (check_ib_gateway)
+  - Async JSON reading (async_read_json)
+  - Atomic JSON writing (atomic_write_json)
+- **Created `tests/test_daemon_watchdog.py`** - 14 tests covering:
+  - Watchdog config loading
+  - Singleton lock mechanism (PID file)
+  - Process checking
+  - Kill switch handling
+  - Daemon configuration validation
+
+#### Stats
+- **3,882 tests pass** (+30 new tests for daemons)
+- Net cleanup: 108 files modernized, ~103 LOC removed from paper_trader_v3.py
+- New files: requirements.lock, .pre-commit-config.yaml, src/exceptions.py, tests/test_telegram_daemon.py, tests/test_daemon_watchdog.py
+
+---
+
 ## [3.25.4] - 2026-01-30
 
 ### Audit Phase 3: Module Consolidation & Documentation

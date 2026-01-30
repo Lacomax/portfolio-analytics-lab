@@ -14,56 +14,77 @@ Usage:
 
 import argparse
 import json
-import sys
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+warnings.filterwarnings("ignore")
 
 import pandas as pd
 import yfinance as yf
-
-from src.indicators.core import atr as calculate_atr
-from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =============================================================================
 # CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
 # FIX (2026-01-23): Load from config.yaml instead of hardcoding
 from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
-    CONSERVATIVE_MIN_SCORE, HYBRID_MIN_SCORE, SMART_MIN_SCORE, CARVER_MIN_SCORE,
+    BREAKEVEN_PCT,
+    CARVER_MIN_SCORE,
+    CONSERVATIVE_MIN_SCORE,
+    HYBRID_MIN_SCORE,
+    INITIAL_CAPITAL,
+    MAX_POSITION_PCT,
+    MAX_POSITIONS,
+    SMART_MIN_SCORE,
 )
+from src.indicators.core import atr as calculate_atr
+from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Portfolio score thresholds (loaded from config)
 # NOTE: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22
 THRESHOLDS = {
-    'CONSERVATIVE': {'min_score': CONSERVATIVE_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
-    'HYBRID': {'min_score': HYBRID_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
-    'SMART': {'min_score': SMART_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
-    'CARVER': {'min_score': CARVER_MIN_SCORE, 'qualities': ['EXCELLENT', 'GOOD']},
+    "CONSERVATIVE": {
+        "min_score": CONSERVATIVE_MIN_SCORE,
+        "qualities": ["EXCELLENT", "GOOD"],
+    },
+    "HYBRID": {"min_score": HYBRID_MIN_SCORE, "qualities": ["EXCELLENT", "GOOD"]},
+    "SMART": {"min_score": SMART_MIN_SCORE, "qualities": ["EXCELLENT", "GOOD"]},
+    "CARVER": {"min_score": CARVER_MIN_SCORE, "qualities": ["EXCELLENT", "GOOD"]},
 }
 
 # Symbol lists
 CRYPTO_SYMBOLS = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD',
-    'ATOM-USD', 'NEAR-USD', 'DOT-USD', 'ADA-USD'
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "NEAR-USD",
+    "DOT-USD",
+    "ADA-USD",
 ]
 
 US_STOCK_SYMBOLS = [
-    'NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA',
-    'HOOD', 'SOFI', 'COIN'
+    "NVDA",
+    "AMD",
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "AMZN",
+    "META",
+    "TSLA",
+    "HOOD",
+    "SOFI",
+    "COIN",
 ]
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
+
 
 @dataclass
 class Position:
@@ -79,12 +100,12 @@ class Position:
     at_breakeven: bool = False
 
     def unrealized_pnl(self, current_price: float) -> float:
-        if self.direction == 'long':
+        if self.direction == "long":
             return (current_price - self.entry_price) * self.shares
         return (self.entry_price - current_price) * self.shares
 
     def unrealized_pct(self, current_price: float) -> float:
-        if self.direction == 'long':
+        if self.direction == "long":
             return (current_price - self.entry_price) / self.entry_price * 100
         return (self.entry_price - current_price) / self.entry_price * 100
 
@@ -123,7 +144,7 @@ class PortfolioResult:
     def profit_factor(self) -> float:
         gross_profit = sum(t.pnl for t in self.trades if t.pnl > 0)
         gross_loss = abs(sum(t.pnl for t in self.trades if t.pnl < 0))
-        return gross_profit / gross_loss if gross_loss > 0 else float('inf')
+        return gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     @property
     def max_drawdown(self) -> float:
@@ -146,10 +167,11 @@ class PortfolioResult:
 # BACKTEST ENGINE
 # =============================================================================
 
+
 class FourPortfolioBacktester:
     """Backtest comparing all 4 V3 portfolios: CON, HYBRID, SMART, CARVER."""
 
-    def __init__(self, symbols: List[str], interval: str = '4h', months: int = 3):
+    def __init__(self, symbols: List[str], interval: str = "4h", months: int = 3):
         self.symbols = symbols
         self.interval = interval
         self.months = months
@@ -160,7 +182,7 @@ class FourPortfolioBacktester:
         # Results per portfolio
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+            for name in ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]
         }
 
         # Positions per portfolio
@@ -184,9 +206,11 @@ class FourPortfolioBacktester:
             return None
 
     def _get_commission(self, symbol: str) -> float:
-        return 0.0014 if '-USD' in symbol else 0.001
+        return 0.0014 if "-USD" in symbol else 0.001
 
-    def _check_exit(self, pos: Position, price: float, bar: int, atr_val: float) -> Tuple[bool, str, float]:
+    def _check_exit(
+        self, pos: Position, price: float, bar: int, atr_val: float
+    ) -> Tuple[bool, str, float]:
         """Check if position should exit."""
         pnl_pct = pos.unrealized_pct(price)
 
@@ -198,34 +222,34 @@ class FourPortfolioBacktester:
         # Update trailing
         if pos.at_breakeven:
             trail_dist = atr_val * 1.5
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
             else:
                 pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
 
         # Check stops
-        if pos.direction == 'long':
+        if pos.direction == "long":
             if price <= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price <= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price >= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
         else:
             if price >= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price >= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price <= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
 
-        return False, '', 0.0
+        return False, "", 0.0
 
     def _close_position(self, pos: Position, exit_price: float, bar: int, reason: str):
         """Close position and record trade."""
         commission = self._get_commission(pos.symbol)
 
-        if pos.direction == 'long':
+        if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * pos.shares
         else:
             gross = (pos.entry_price - exit_price) * pos.shares
@@ -243,26 +267,28 @@ class FourPortfolioBacktester:
             pnl_pct=net_pnl / (pos.entry_price * pos.shares) * 100,
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
-            portfolio=pos.portfolio
+            portfolio=pos.portfolio,
         )
 
         self.equity[pos.portfolio] += net_pnl
         self.results[pos.portfolio].trades.append(trade)
 
-    def _can_enter(self, portfolio: str, signal_score: float, quality: str, direction: str) -> bool:
+    def _can_enter(
+        self, portfolio: str, signal_score: float, quality: str, direction: str
+    ) -> bool:
         """Check if portfolio allows this entry."""
         cfg = THRESHOLDS[portfolio]
 
-        if abs(signal_score) < cfg['min_score']:
+        if abs(signal_score) < cfg["min_score"]:
             return False
 
-        if quality not in cfg['qualities']:
+        if quality not in cfg["qualities"]:
             return False
 
         # Direction check
-        if direction == 'long' and signal_score < 0:
+        if direction == "long" and signal_score < 0:
             return False
-        if direction == 'short' and signal_score > 0:
+        if direction == "short" and signal_score > 0:
             return False
 
         return True
@@ -275,19 +301,23 @@ class FourPortfolioBacktester:
 
         print(f"  {symbol}: {len(df)} bars")
 
-        is_crypto = '-USD' in symbol
-        atr_values = calculate_atr(df['High'].values, df['Low'].values, df['Close'].values, 14)
+        is_crypto = "-USD" in symbol
+        atr_values = calculate_atr(
+            df["High"].values, df["Low"].values, df["Close"].values, 14
+        )
 
         for i in range(50, len(df)):
-            price = df['Close'].iloc[i]
+            price = df["Close"].iloc[i]
             atr_val = atr_values[i] if i < len(atr_values) else atr_values[-1]
-            df_slice = df.iloc[:i+1].copy()
+            df_slice = df.iloc[: i + 1].copy()
 
             # Check exits for all portfolios
             for pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
-                    should_exit, reason, exit_price = self._check_exit(pos, price, i, atr_val)
+                    should_exit, reason, exit_price = self._check_exit(
+                        pos, price, i, atr_val
+                    )
                     if should_exit:
                         self._close_position(pos, exit_price, i, reason)
                         del pf_positions[symbol]
@@ -315,19 +345,29 @@ class FourPortfolioBacktester:
                     quality = unified_result.entry_quality
 
                     if score > 0:
-                        direction = 'long'
+                        direction = "long"
                     elif score < 0:
-                        direction = 'short'
+                        direction = "short"
 
-                    if direction and self._can_enter(pf_name, score, quality, direction):
+                    if direction and self._can_enter(
+                        pf_name, score, quality, direction
+                    ):
                         should_enter = True
 
                 if should_enter and direction:
                     shares = (self.equity[pf_name] * MAX_POSITION_PCT) / price
 
                     # Calculate stop loss and target based on ATR
-                    stop_loss = price - (2 * atr_val) if direction == 'long' else price + (2 * atr_val)
-                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    stop_loss = (
+                        price - (2 * atr_val)
+                        if direction == "long"
+                        else price + (2 * atr_val)
+                    )
+                    target = (
+                        price + (3 * atr_val)
+                        if direction == "long"
+                        else price - (3 * atr_val)
+                    )
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,
@@ -338,15 +378,15 @@ class FourPortfolioBacktester:
                         stop_loss=stop_loss,
                         target=target,
                         portfolio=pf_name,
-                        trailing_stop=stop_loss
+                        trailing_stop=stop_loss,
                     )
 
         # Close remaining positions
-        last_price = df['Close'].iloc[-1]
+        last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
         for pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
-                self._close_position(pf_positions[symbol], last_price, last_bar, 'end')
+                self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]
 
     def run(self):
@@ -354,7 +394,9 @@ class FourPortfolioBacktester:
         print(f"\n{'='*70}")
         print("4-PORTFOLIO COMPARISON BACKTEST")
         print(f"{'='*70}")
-        print(f"Symbols: {len(self.symbols)} | Interval: {self.interval} | Period: {self.months} months")
+        print(
+            f"Symbols: {len(self.symbols)} | Interval: {self.interval} | Period: {self.months} months"
+        )
         print(f"{'='*70}\n")
 
         for symbol in self.symbols:
@@ -371,30 +413,43 @@ class FourPortfolioBacktester:
         print(f"{'='*90}\n")
 
         # Header
-        print(f"{'Portfolio':<12} {'Trades':>8} {'Win Rate':>10} {'P&L':>12} {'Max DD':>10} {'PF':>8} {'Equity':>14}")
+        print(
+            f"{'Portfolio':<12} {'Trades':>8} {'Win Rate':>10} {'P&L':>12} {'Max DD':>10} {'PF':>8} {'Equity':>14}"
+        )
         print(f"{'-'*12} {'-'*8} {'-'*10} {'-'*12} {'-'*10} {'-'*8} {'-'*14}")
 
         # Sort by P&L
-        sorted_results = sorted(self.results.values(), key=lambda x: x.total_pnl, reverse=True)
+        sorted_results = sorted(
+            self.results.values(), key=lambda x: x.total_pnl, reverse=True
+        )
 
         for r in sorted_results:
-            pf_str = f"{r.profit_factor:.2f}" if r.profit_factor != float('inf') else "∞"
-            print(f"{r.name:<12} {len(r.trades):>8} {r.win_rate:>9.1f}% ${r.total_pnl:>10,.2f} {r.max_drawdown:>9.1f}% {pf_str:>8} ${r.equity:>12,.2f}")
+            pf_str = (
+                f"{r.profit_factor:.2f}" if r.profit_factor != float("inf") else "∞"
+            )
+            print(
+                f"{r.name:<12} {len(r.trades):>8} {r.win_rate:>9.1f}% ${r.total_pnl:>10,.2f} {r.max_drawdown:>9.1f}% {pf_str:>8} ${r.equity:>12,.2f}"
+            )
 
         # Winner
         winner = sorted_results[0]
         print(f"\n{'='*90}")
-        print(f"WINNER: {winner.name} with ${winner.total_pnl:,.2f} P&L and {winner.win_rate:.1f}% Win Rate")
+        print(
+            f"WINNER: {winner.name} with ${winner.total_pnl:,.2f} P&L and {winner.win_rate:.1f}% Win Rate"
+        )
         print(f"{'='*90}\n")
 
-        return {name: {
-            'trades': len(r.trades),
-            'win_rate': r.win_rate,
-            'pnl': r.total_pnl,
-            'max_dd': r.max_drawdown,
-            'pf': r.profit_factor,
-            'equity': r.equity
-        } for name, r in self.results.items()}
+        return {
+            name: {
+                "trades": len(r.trades),
+                "win_rate": r.win_rate,
+                "pnl": r.total_pnl,
+                "max_dd": r.max_drawdown,
+                "pf": r.profit_factor,
+                "equity": r.equity,
+            }
+            for name, r in self.results.items()
+        }
 
 
 # Backward-compatible alias (file was originally 6-portfolio)
@@ -402,14 +457,16 @@ SixPortfolioBacktester = FourPortfolioBacktester
 
 
 def main():
-    parser = argparse.ArgumentParser(description='4-Portfolio Backtest')
-    parser.add_argument('--quick', action='store_true', help='Quick 1-month test')
-    parser.add_argument('--stocks', action='store_true', help='Test US stocks instead of crypto')
-    parser.add_argument('--months', type=int, default=3, help='Months of data')
+    parser = argparse.ArgumentParser(description="4-Portfolio Backtest")
+    parser.add_argument("--quick", action="store_true", help="Quick 1-month test")
+    parser.add_argument(
+        "--stocks", action="store_true", help="Test US stocks instead of crypto"
+    )
+    parser.add_argument("--months", type=int, default=3, help="Months of data")
     args = parser.parse_args()
 
     symbols = US_STOCK_SYMBOLS if args.stocks else CRYPTO_SYMBOLS
-    interval = '1h' if args.stocks else '4h'
+    interval = "1h" if args.stocks else "4h"
     months = 1 if args.quick else args.months
 
     bt = FourPortfolioBacktester(symbols=symbols, interval=interval, months=months)
@@ -418,14 +475,14 @@ def main():
 
     # Save results
     output = {
-        'timestamp': datetime.now().isoformat(),
-        'config': {'symbols': symbols, 'interval': interval, 'months': months},
-        'results': results
+        "timestamp": datetime.now().isoformat(),
+        "config": {"symbols": symbols, "interval": interval, "months": months},
+        "results": results,
     }
-    with open(Path(__file__).parent / 'backtest_6portfolios_results.json', 'w') as f:
+    with open(Path(__file__).parent / "backtest_6portfolios_results.json", "w") as f:
         json.dump(output, f, indent=2, default=str)
     print("Results saved to backtest_6portfolios_results.json")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

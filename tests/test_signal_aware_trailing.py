@@ -18,10 +18,11 @@ import pytest
 
 # Test fixtures
 
+
 @pytest.fixture
 def sample_ohlcv_data():
     """Create sample OHLCV data for testing."""
-    dates = pd.date_range(start='2026-01-01', periods=100, freq='4h')
+    dates = pd.date_range(start="2026-01-01", periods=100, freq="4h")
     np.random.seed(42)
 
     # Generate realistic price movement
@@ -31,13 +32,10 @@ def sample_ohlcv_data():
     open_ = close + np.random.randn(100) * 0.2
     volume = np.random.randint(1000, 10000, 100)
 
-    df = pd.DataFrame({
-        'Open': open_,
-        'High': high,
-        'Low': low,
-        'Close': close,
-        'Volume': volume
-    }, index=dates)
+    df = pd.DataFrame(
+        {"Open": open_, "High": high, "Low": low, "Close": close, "Volume": volume},
+        index=dates,
+    )
 
     return df
 
@@ -45,8 +43,9 @@ def sample_ohlcv_data():
 @dataclass
 class MockPosition:
     """Mock position for testing."""
-    symbol: str = 'BTC-USD'
-    direction: str = 'long'
+
+    symbol: str = "BTC-USD"
+    direction: str = "long"
     entry_price: float = 100.0
     shares: float = 10.0
     stop_loss: float = 95.0
@@ -65,33 +64,37 @@ class TestSignalAwareTrailingConfig:
     def test_config_defaults(self):
         """Test default configuration values from config.yaml."""
         from src.config import get_config
+
         cfg = get_config()
 
-        signal_aware_cfg = cfg._raw.get('signal_aware_trailing', {})
+        signal_aware_cfg = cfg._raw.get("signal_aware_trailing", {})
 
         # Check that config section exists
         assert signal_aware_cfg is not None
 
         # Check default values
-        assert signal_aware_cfg.get('enabled', False) in [True, False]
-        assert signal_aware_cfg.get('max_resets_per_position', 2) >= 1
-        assert signal_aware_cfg.get('cooldown_minutes', 30) >= 0
-        assert signal_aware_cfg.get('min_score_for_reset', 20) >= 0
+        assert signal_aware_cfg.get("enabled", False) in [True, False]
+        assert signal_aware_cfg.get("max_resets_per_position", 2) >= 1
+        assert signal_aware_cfg.get("cooldown_minutes", 30) >= 0
+        assert signal_aware_cfg.get("min_score_for_reset", 20) >= 0
 
     def test_portfolios_configured(self):
         """Test that portfolios are correctly configured."""
         from src.config import get_config
+
         cfg = get_config()
 
-        signal_aware_cfg = cfg._raw.get('signal_aware_trailing', {})
-        portfolios = signal_aware_cfg.get('portfolios', [])
+        signal_aware_cfg = cfg._raw.get("signal_aware_trailing", {})
+        portfolios = signal_aware_cfg.get("portfolios", [])
 
         # Should include at least these portfolios
-        expected = {'hybrid', 'smart', 'carver'}
+        expected = {"hybrid", "smart", "carver"}
         configured = set(p.lower() for p in portfolios)
 
         # Check overlap (some expected portfolios should be configured)
-        assert len(expected & configured) > 0 or not signal_aware_cfg.get('enabled', False)
+        assert len(expected & configured) > 0 or not signal_aware_cfg.get(
+            "enabled", False
+        )
 
 
 class TestSignalAwareTrailingReset:
@@ -154,7 +157,7 @@ class TestSignalValidation:
 
     def test_long_position_bullish_signal_valid(self):
         """Test that long position with bullish signal is valid for reset."""
-        position = MockPosition(direction='long')
+        position = MockPosition(direction="long")
         new_score = 30  # Bullish (positive)
         min_score = 20
 
@@ -167,7 +170,7 @@ class TestSignalValidation:
 
     def test_long_position_bearish_signal_invalid(self):
         """Test that long position with bearish signal is NOT valid for reset."""
-        position = MockPosition(direction='long')
+        position = MockPosition(direction="long")
         new_score = -30  # Bearish (negative)
         min_score = 20
 
@@ -179,7 +182,7 @@ class TestSignalValidation:
 
     def test_short_position_bearish_signal_valid(self):
         """Test that short position with bearish signal is valid for reset."""
-        position = MockPosition(direction='short')
+        position = MockPosition(direction="short")
         new_score = -30  # Bearish (negative)
         min_score = 20
 
@@ -192,7 +195,7 @@ class TestSignalValidation:
 
     def test_short_position_bullish_signal_invalid(self):
         """Test that short position with bullish signal is NOT valid for reset."""
-        position = MockPosition(direction='short')
+        position = MockPosition(direction="short")
         new_score = 30  # Bullish (positive)
 
         # Direction does NOT match (short position, positive score)
@@ -203,7 +206,7 @@ class TestSignalValidation:
 
     def test_weak_signal_not_valid(self):
         """Test that weak signal (below min_score) is NOT valid for reset."""
-        position = MockPosition(direction='long')
+        position = MockPosition(direction="long")
         new_score = 15  # Weak positive
         min_score = 20
 
@@ -219,39 +222,31 @@ class TestBacktestParametricSignalAware:
 
     def test_config_flag_disabled(self):
         """Test that signal-aware trailing can be disabled."""
-        import sys
-        from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).parent.parent / 'backtests'))
-
-        from backtest_parametric import TestConfig
+        from backtests.backtest_parametric import TestConfig
 
         config = TestConfig(
             name="Test",
             description="Test config",
-            symbols=['BTC-USD'],
-            interval='4h',
-            signal_aware_trailing=False
+            symbols=["BTC-USD"],
+            interval="4h",
+            signal_aware_trailing=False,
         )
 
         assert config.signal_aware_trailing is False
 
     def test_config_flag_enabled(self):
         """Test that signal-aware trailing can be enabled."""
-        import sys
-        from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).parent.parent / 'backtests'))
-
-        from backtest_parametric import TestConfig
+        from backtests.backtest_parametric import TestConfig
 
         config = TestConfig(
             name="Test",
             description="Test config",
-            symbols=['BTC-USD'],
-            interval='4h',
+            symbols=["BTC-USD"],
+            interval="4h",
             signal_aware_trailing=True,
             signal_aware_max_resets=2,
             signal_aware_cooldown_bars=6,
-            signal_aware_min_score=20
+            signal_aware_min_score=20,
         )
 
         assert config.signal_aware_trailing is True
@@ -261,27 +256,23 @@ class TestBacktestParametricSignalAware:
 
     def test_position_has_reset_fields(self):
         """Test that Position dataclass has reset tracking fields."""
-        import sys
-        from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).parent.parent / 'backtests'))
-
-        from backtest_parametric import Position
+        from backtests.backtest_parametric import Position
 
         position = Position(
-            symbol='BTC-USD',
-            direction='long',
+            symbol="BTC-USD",
+            direction="long",
             entry_price=100.0,
             shares=10.0,
             stop_loss=95.0,
             target=115.0,
             entry_time=datetime.now(),
             entry_commission=1.0,
-            atr=2.0
+            atr=2.0,
         )
 
         # Should have these fields with defaults
-        assert hasattr(position, 'trailing_resets')
-        assert hasattr(position, 'last_reset_bar')
+        assert hasattr(position, "trailing_resets")
+        assert hasattr(position, "last_reset_bar")
         assert position.trailing_resets == 0
         assert position.last_reset_bar == -999
 
@@ -293,12 +284,12 @@ class TestTrailingResetIntegration:
         """Test the complete reset flow from trailing stop hit to reset."""
         # Initial state
         position = MockPosition(
-            direction='long',
+            direction="long",
             entry_price=100.0,
             trailing_stop=103.0,  # In profit, trailing stop active
             stop_loss=95.0,
             trailing_resets=0,
-            last_reset_bar=-999
+            last_reset_bar=-999,
         )
 
         # Trailing stop hit at bar 50
@@ -313,10 +304,10 @@ class TestTrailingResetIntegration:
 
         # Should we reset?
         can_reset = (
-            position.trailing_resets < max_resets and
-            (current_bar - position.last_reset_bar) >= cooldown_bars and
-            new_score > 0 and  # Direction matches (long)
-            abs(new_score) >= min_score
+            position.trailing_resets < max_resets
+            and (current_bar - position.last_reset_bar) >= cooldown_bars
+            and new_score > 0  # Direction matches (long)
+            and abs(new_score) >= min_score
         )
 
         assert can_reset is True
@@ -340,19 +331,13 @@ class TestTrailingResetIntegration:
         position = MockPosition(trailing_resets=0)
 
         # Even if all other conditions are met, should not reset
-        can_reset = (
-            signal_aware_enabled and
-            position.trailing_resets < 2
-        )
+        can_reset = signal_aware_enabled and position.trailing_resets < 2
 
         assert can_reset is False
 
     def test_second_reset_after_cooldown(self):
         """Test that second reset works after cooldown passes."""
-        position = MockPosition(
-            trailing_resets=1,
-            last_reset_bar=40
-        )
+        position = MockPosition(trailing_resets=1, last_reset_bar=40)
 
         current_bar = 50  # 10 bars later
         cooldown_bars = 6
@@ -369,7 +354,7 @@ class TestTrailingResetIntegration:
         """Test that third reset is blocked after max (2) reached."""
         position = MockPosition(
             trailing_resets=2,  # Already at max
-            last_reset_bar=40
+            last_reset_bar=40,
         )
 
         current_bar = 100  # Well past cooldown
@@ -385,16 +370,18 @@ class TestEdgeCases:
 
     def test_neutral_signal_no_reset(self):
         """Test that neutral signal (score = 0) does not allow reset."""
-        position = MockPosition(direction='long')
+        position = MockPosition(direction="long")
         new_score = 0  # Neutral
 
-        direction_valid = new_score > 0 if position.direction == 'long' else new_score < 0
+        direction_valid = (
+            new_score > 0 if position.direction == "long" else new_score < 0
+        )
 
         assert direction_valid is False
 
     def test_exactly_min_score_allows_reset(self):
         """Test that exactly min_score allows reset."""
-        position = MockPosition(direction='long')
+        position = MockPosition(direction="long")
         new_score = 20  # Exactly min_score
         min_score = 20
 
@@ -406,10 +393,7 @@ class TestEdgeCases:
 
     def test_first_bar_after_reset(self):
         """Test behavior on first bar after reset (inside cooldown)."""
-        position = MockPosition(
-            trailing_resets=1,
-            last_reset_bar=50
-        )
+        position = MockPosition(trailing_resets=1, last_reset_bar=50)
 
         current_bar = 51  # Just 1 bar later
         cooldown_bars = 6
@@ -420,10 +404,7 @@ class TestEdgeCases:
 
     def test_exactly_cooldown_bars_allows_reset(self):
         """Test that exactly cooldown_bars allows reset."""
-        position = MockPosition(
-            trailing_resets=1,
-            last_reset_bar=50
-        )
+        position = MockPosition(trailing_resets=1, last_reset_bar=50)
 
         current_bar = 56  # Exactly 6 bars later
         cooldown_bars = 6
@@ -433,5 +414,5 @@ class TestEdgeCases:
         assert cooldown_passed is True
 
 
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

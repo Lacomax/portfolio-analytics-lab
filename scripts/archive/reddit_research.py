@@ -29,67 +29,63 @@ Note: This is a MANUAL tool - you run searches and analyze results yourself.
 
 import argparse
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Set
 
 # Add project root
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 
 # Predefined search templates for common research tasks
 SEARCH_TEMPLATES = {
-    'profitable_strategies': {
-        'queries': [
+    "profitable_strategies": {
+        "queries": [
             'site:reddit.com/r/Daytrading "profitable" "strategy" "backtest"',
             'site:reddit.com/r/algotrading "consistent" "edge" "win rate"',
-            'site:reddit.com/r/options "strategy" "successful" "year"'
+            'site:reddit.com/r/options "strategy" "successful" "year"',
         ],
-        'description': 'Find strategies with proven profitability'
+        "description": "Find strategies with proven profitability",
     },
-    'technical_setups': {
-        'queries': [
+    "technical_setups": {
+        "queries": [
             'site:reddit.com/r/Daytrading "setup" "win rate" "reliable"',
             'site:reddit.com/r/stocks "pattern" "consistently profitable"',
-            'site:reddit.com/r/Forex "price action" "strategy" "works"'
+            'site:reddit.com/r/Forex "price action" "strategy" "works"',
         ],
-        'description': 'Technical analysis setups and patterns'
+        "description": "Technical analysis setups and patterns",
     },
-    'risk_management': {
-        'queries': [
+    "risk_management": {
+        "queries": [
             'site:reddit.com/r/Daytrading "risk management" "position sizing"',
             'site:reddit.com/r/options "risk" "management" "strategy"',
-            'site:reddit.com/r/algotrading "money management" "Kelly"'
+            'site:reddit.com/r/algotrading "money management" "Kelly"',
         ],
-        'description': 'Risk and money management techniques'
+        "description": "Risk and money management techniques",
     },
-    'indicators': {
-        'queries': [
+    "indicators": {
+        "queries": [
             'site:reddit.com/r/Daytrading "indicator" "reliable" "strategy"',
             'site:reddit.com/r/algotrading "indicator" "edge" "backtest"',
-            'site:reddit.com/r/technicalanalysis "best indicators"'
+            'site:reddit.com/r/technicalanalysis "best indicators"',
         ],
-        'description': 'Indicator combinations and usage'
+        "description": "Indicator combinations and usage",
     },
-    'market_structure': {
-        'queries': [
+    "market_structure": {
+        "queries": [
             'site:reddit.com/r/Daytrading "market structure" "higher high" "lower low"',
             'site:reddit.com/r/Forex "price action" "structure" "trading"',
-            'site:reddit.com/r/Daytrading "support resistance" "structure"'
+            'site:reddit.com/r/Daytrading "support resistance" "structure"',
         ],
-        'description': 'Market structure and price action'
+        "description": "Market structure and price action",
     },
-    'entry_exit': {
-        'queries': [
+    "entry_exit": {
+        "queries": [
             'site:reddit.com/r/Daytrading "entry" "exit" "strategy" "profitable"',
             'site:reddit.com/r/algotrading "entry rules" "exit rules"',
-            'site:reddit.com/r/options "when to exit" "take profit"'
+            'site:reddit.com/r/options "when to exit" "take profit"',
         ],
-        'description': 'Entry and exit timing strategies'
-    }
+        "description": "Entry and exit timing strategies",
+    },
 }
-
 
 # Tracking file for URLs already reviewed
 URLS_TRACKED_FILE = Path("data/reddit_urls_reviewed.json")
@@ -104,7 +100,7 @@ def load_reviewed_urls() -> Set[str]:
     try:
         with open(URLS_TRACKED_FILE) as f:
             data = json.load(f)
-            return set(data.get('urls', []))
+            return set(data.get("urls", []))
     except Exception as e:
         print(f"[WARN] Could not load reviewed URLs: {e}")
         return set()
@@ -117,18 +113,19 @@ def save_reviewed_url(url: str):
 
     URLS_TRACKED_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(URLS_TRACKED_FILE, 'w') as f:
-        json.dump({
-            'urls': list(reviewed),
-            'last_updated': datetime.now().isoformat()
-        }, f, indent=2)
+    with open(URLS_TRACKED_FILE, "w") as f:
+        json.dump(
+            {"urls": list(reviewed), "last_updated": datetime.now().isoformat()},
+            f,
+            indent=2,
+        )
 
 
 def print_menu():
     """Print interactive menu."""
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("  REDDIT TRADING RESEARCH TOOL")
-    print("="*60)
+    print("=" * 60)
     print("\n Options:")
     print("  1. Search with predefined template")
     print("  2. Custom search")
@@ -141,9 +138,9 @@ def print_menu():
 
 def show_templates():
     """Show available search templates."""
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("  AVAILABLE SEARCH TEMPLATES")
-    print("="*60)
+    print("=" * 60)
 
     for i, (name, template) in enumerate(SEARCH_TEMPLATES.items(), 1):
         print(f"\n{i}. {name}")
@@ -154,7 +151,7 @@ def show_templates():
 def get_search_queries(template_name: str) -> List[str]:
     """Get search queries for a template."""
     if template_name in SEARCH_TEMPLATES:
-        return SEARCH_TEMPLATES[template_name]['queries']
+        return SEARCH_TEMPLATES[template_name]["queries"]
     return []
 
 
@@ -165,8 +162,8 @@ def save_finding(finding: Dict):
     # Append to findings log
     findings_log = FINDINGS_DIR / "research_log.jsonl"
 
-    with open(findings_log, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(finding) + '\n')
+    with open(findings_log, "a", encoding="utf-8") as f:
+        f.write(json.dumps(finding) + "\n")
 
     print(f"[OK] Finding saved to {findings_log}")
 
@@ -174,7 +171,9 @@ def save_finding(finding: Dict):
 def export_findings_to_markdown(output_path: Optional[Path] = None):
     """Export findings to Markdown report."""
     if output_path is None:
-        output_path = FINDINGS_DIR / f"reddit_research_{datetime.now().strftime('%Y-%m-%d')}.md"
+        output_path = (
+            FINDINGS_DIR / f"reddit_research_{datetime.now().strftime('%Y-%m-%d')}.md"
+        )
 
     findings_log = FINDINGS_DIR / "research_log.jsonl"
 
@@ -184,14 +183,14 @@ def export_findings_to_markdown(output_path: Optional[Path] = None):
 
     # Read all findings
     findings = []
-    with open(findings_log, encoding='utf-8') as f:
+    with open(findings_log, encoding="utf-8") as f:
         for line in f:
             findings.append(json.loads(line))
 
     # Group by category
     by_category = {}
     for finding in findings:
-        category = finding.get('category', 'Uncategorized')
+        category = finding.get("category", "Uncategorized")
         if category not in by_category:
             by_category[category] = []
         by_category[category].append(finding)
@@ -199,8 +198,8 @@ def export_findings_to_markdown(output_path: Optional[Path] = None):
     # Generate Markdown
     output_path.parent.mkdir(exist_ok=True)
 
-    with open(output_path, 'w', encoding='utf-8') as f:
-        f.write(f"# Reddit Trading Research\n\n")
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write("# Reddit Trading Research\n\n")
         f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         f.write(f"**Total Findings:** {len(findings)}\n\n")
 
@@ -212,22 +211,22 @@ def export_findings_to_markdown(output_path: Optional[Path] = None):
             for finding in cat_findings:
                 f.write(f"### {finding.get('technique_name', 'Unnamed')}\n\n")
 
-                if 'url' in finding:
+                if "url" in finding:
                     f.write(f"**Source:** {finding['url']}\n\n")
 
-                if 'upvotes' in finding:
+                if "upvotes" in finding:
                     f.write(f"**Upvotes:** {finding['upvotes']}\n\n")
 
-                if 'summary' in finding:
+                if "summary" in finding:
                     f.write(f"{finding['summary']}\n\n")
 
-                if 'indicators' in finding:
+                if "indicators" in finding:
                     f.write(f"**Indicators:** {', '.join(finding['indicators'])}\n\n")
 
-                if 'win_rate_claimed' in finding:
+                if "win_rate_claimed" in finding:
                     f.write(f"**Win Rate:** {finding['win_rate_claimed']:.1f}%\n\n")
 
-                if 'notes' in finding:
+                if "notes" in finding:
                     f.write(f"**Notes:** {finding['notes']}\n\n")
 
                 f.write("---\n\n")
@@ -242,7 +241,7 @@ def interactive_mode():
 
         choice = input("Select option (1-6): ").strip()
 
-        if choice == '1':
+        if choice == "1":
             # Template search
             show_templates()
             template_choice = input("\nSelect template (1-6): ").strip()
@@ -255,13 +254,15 @@ def interactive_mode():
                     queries = get_search_queries(template_name)
 
                     print(f"\n[INFO] Template: {template_name}")
-                    print(f"[INFO] Queries to run:")
+                    print("[INFO] Queries to run:")
                     for i, query in enumerate(queries, 1):
                         print(f"  {i}. {query}")
 
-                    print(f"\n[INFO] Copy these queries and paste into Google/search engine")
-                    print(f"[INFO] Review results manually")
-                    print(f"[INFO] When you find interesting posts, record them below")
+                    print(
+                        "\n[INFO] Copy these queries and paste into Google/search engine"
+                    )
+                    print("[INFO] Review results manually")
+                    print("[INFO] When you find interesting posts, record them below")
 
                     # Let user record findings
                     url = input("\nEnter post URL (or press Enter to skip): ").strip()
@@ -274,15 +275,15 @@ def interactive_mode():
                         upvotes = input("Upvotes (optional): ").strip()
 
                         finding = {
-                            'timestamp': datetime.now().isoformat(),
-                            'url': url,
-                            'category': template_name,
-                            'technique_name': technique,
-                            'summary': summary,
+                            "timestamp": datetime.now().isoformat(),
+                            "url": url,
+                            "category": template_name,
+                            "technique_name": technique,
+                            "summary": summary,
                         }
 
                         if upvotes:
-                            finding['upvotes'] = int(upvotes)
+                            finding["upvotes"] = int(upvotes)
 
                         save_finding(finding)
 
@@ -291,19 +292,19 @@ def interactive_mode():
             except ValueError:
                 print("[ERR] Invalid input")
 
-        elif choice == '2':
+        elif choice == "2":
             # Custom search
             query = input("Enter custom search query: ").strip()
             if query:
                 full_query = f"site:reddit.com {query}"
                 print(f"\n[INFO] Search query: {full_query}")
-                print(f"[INFO] Copy this and paste into Google")
+                print("[INFO] Copy this and paste into Google")
 
-        elif choice == '3':
+        elif choice == "3":
             # Review findings
             findings_log = FINDINGS_DIR / "research_log.jsonl"
             if findings_log.exists():
-                with open(findings_log, encoding='utf-8') as f:
+                with open(findings_log, encoding="utf-8") as f:
                     findings = [json.loads(line) for line in f]
 
                 print(f"\n[INFO] Total findings: {len(findings)}")
@@ -314,15 +315,15 @@ def interactive_mode():
             else:
                 print("[INFO] No findings yet")
 
-        elif choice == '4':
+        elif choice == "4":
             # Export
             export_findings_to_markdown()
 
-        elif choice == '5':
+        elif choice == "5":
             # Show templates
             show_templates()
 
-        elif choice == '6':
+        elif choice == "6":
             print("\nExiting...")
             break
 
@@ -332,12 +333,14 @@ def interactive_mode():
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(description='Reddit Trading Research Tool')
-    parser.add_argument('--search', help='Quick search query')
-    parser.add_argument('--min-score', type=int, help='Minimum Reddit score (upvotes)')
-    parser.add_argument('--review', action='store_true', help='Review findings')
-    parser.add_argument('--export', help='Export findings to Markdown file')
-    parser.add_argument('--templates', action='store_true', help='Show search templates')
+    parser = argparse.ArgumentParser(description="Reddit Trading Research Tool")
+    parser.add_argument("--search", help="Quick search query")
+    parser.add_argument("--min-score", type=int, help="Minimum Reddit score (upvotes)")
+    parser.add_argument("--review", action="store_true", help="Review findings")
+    parser.add_argument("--export", help="Export findings to Markdown file")
+    parser.add_argument(
+        "--templates", action="store_true", help="Show search templates"
+    )
 
     args = parser.parse_args()
 
@@ -351,7 +354,7 @@ def main():
     elif args.review:
         findings_log = FINDINGS_DIR / "research_log.jsonl"
         if findings_log.exists():
-            with open(findings_log, encoding='utf-8') as f:
+            with open(findings_log, encoding="utf-8") as f:
                 findings = [json.loads(line) for line in f]
 
             print(f"\nTotal findings: {len(findings)}")
@@ -382,5 +385,5 @@ def main():
         interactive_mode()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

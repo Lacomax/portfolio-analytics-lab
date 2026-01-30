@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class Position:
     """Represents an open position."""
+
     symbol: str
     shares: int
     entry_price: float
@@ -61,6 +62,7 @@ class Position:
 @dataclass
 class ClosedTrade:
     """Represents a closed trade."""
+
     symbol: str
     shares: int
     entry_price: float
@@ -105,6 +107,7 @@ class ClosedTrade:
 @dataclass
 class DailyPnL:
     """Daily P&L summary."""
+
     date: date
     starting_value: float
     ending_value: float
@@ -185,14 +188,18 @@ class PnLTracker:
     @property
     def total_return_pct(self) -> float:
         """Total return as percentage of initial capital."""
-        return ((self.portfolio_value - self.initial_capital) / self.initial_capital) * 100
+        return (
+            (self.portfolio_value - self.initial_capital) / self.initial_capital
+        ) * 100
 
     @property
     def current_drawdown(self) -> float:
         """Current drawdown from high water mark."""
         if self.high_water_mark == 0:
             return 0.0
-        return ((self.high_water_mark - self.portfolio_value) / self.high_water_mark) * 100
+        return (
+            (self.high_water_mark - self.portfolio_value) / self.high_water_mark
+        ) * 100
 
     def update_price(self, symbol: str, price: float) -> Optional[Dict[str, Any]]:
         """
@@ -224,13 +231,13 @@ class PnLTracker:
             self.max_drawdown_date = datetime.now().date()
 
         return {
-            'symbol': symbol,
-            'shares': position.shares,
-            'entry_price': position.entry_price,
-            'current_price': price,
-            'unrealized_pnl': new_pnl,
-            'unrealized_pnl_pct': position.unrealized_pnl_pct,
-            'pnl_change': new_pnl - old_pnl
+            "symbol": symbol,
+            "shares": position.shares,
+            "entry_price": position.entry_price,
+            "current_price": price,
+            "unrealized_pnl": new_pnl,
+            "unrealized_pnl_pct": position.unrealized_pnl_pct,
+            "pnl_change": new_pnl - old_pnl,
         }
 
     def open_position(
@@ -241,7 +248,7 @@ class PnLTracker:
         direction: str = "long",
         stop_loss: Optional[float] = None,
         target: Optional[float] = None,
-        notes: str = ""
+        notes: str = "",
     ) -> Dict[str, Any]:
         """
         Open a new position.
@@ -279,7 +286,7 @@ class PnLTracker:
                 stop_loss=stop_loss,
                 target=target,
                 direction=direction,
-                notes=notes
+                notes=notes,
             )
             self.positions[symbol] = position
 
@@ -292,11 +299,11 @@ class PnLTracker:
         logger.info(f"Opened {direction} position: {shares} {symbol} @ ${price:.2f}")
 
         return {
-            'symbol': symbol,
-            'shares': position.shares,
-            'entry_price': position.entry_price,
-            'cost': cost,
-            'remaining_cash': self.current_cash
+            "symbol": symbol,
+            "shares": position.shares,
+            "entry_price": position.entry_price,
+            "cost": cost,
+            "remaining_cash": self.current_cash,
         }
 
     def close_position(
@@ -306,7 +313,7 @@ class PnLTracker:
         shares: Optional[int] = None,
         commission: float = 0.0,
         slippage: float = 0.0,
-        notes: str = ""
+        notes: str = "",
     ) -> Optional[Dict[str, Any]]:
         """
         Close a position (fully or partially).
@@ -330,7 +337,9 @@ class PnLTracker:
         close_shares = shares or position.shares
 
         if close_shares > position.shares:
-            logger.warning(f"Cannot close {close_shares} shares, only have {position.shares}")
+            logger.warning(
+                f"Cannot close {close_shares} shares, only have {position.shares}"
+            )
             close_shares = position.shares
 
         # Create closed trade record
@@ -344,7 +353,7 @@ class PnLTracker:
             direction=position.direction,
             commission=commission,
             slippage=slippage,
-            notes=notes
+            notes=notes,
         )
         self.closed_trades.append(trade)
 
@@ -369,7 +378,7 @@ class PnLTracker:
             trades_closed=1,
             realized_pnl=trade.net_pnl,
             commissions=commission,
-            is_winner=trade.is_winner
+            is_winner=trade.is_winner,
         )
 
         logger.info(
@@ -378,15 +387,15 @@ class PnLTracker:
         )
 
         return {
-            'symbol': symbol,
-            'shares': close_shares,
-            'entry_price': position.entry_price,
-            'exit_price': price,
-            'gross_pnl': trade.gross_pnl,
-            'net_pnl': trade.net_pnl,
-            'pnl_pct': trade.pnl_pct,
-            'hold_time': str(trade.hold_time),
-            'is_winner': trade.is_winner
+            "symbol": symbol,
+            "shares": close_shares,
+            "entry_price": position.entry_price,
+            "exit_price": price,
+            "gross_pnl": trade.gross_pnl,
+            "net_pnl": trade.net_pnl,
+            "pnl_pct": trade.pnl_pct,
+            "hold_time": str(trade.hold_time),
+            "is_winner": trade.is_winner,
         }
 
     def _update_daily_stats(
@@ -395,7 +404,7 @@ class PnLTracker:
         trades_closed: int = 0,
         realized_pnl: float = 0.0,
         commissions: float = 0.0,
-        is_winner: Optional[bool] = None
+        is_winner: Optional[bool] = None,
     ) -> None:
         """Update daily P&L statistics."""
         today = datetime.now().date()
@@ -406,7 +415,7 @@ class PnLTracker:
                 starting_value=self.portfolio_value,
                 ending_value=self.portfolio_value,
                 realized_pnl=0.0,
-                unrealized_pnl=0.0
+                unrealized_pnl=0.0,
             )
 
         daily = self.daily_pnl[today]
@@ -427,17 +436,17 @@ class PnLTracker:
         """Get summary of all open positions."""
         return [
             {
-                'symbol': p.symbol,
-                'shares': p.shares,
-                'direction': p.direction,
-                'entry_price': p.entry_price,
-                'current_price': p.current_price,
-                'market_value': p.market_value,
-                'unrealized_pnl': p.unrealized_pnl,
-                'unrealized_pnl_pct': p.unrealized_pnl_pct,
-                'days_held': p.days_held,
-                'stop_loss': p.stop_loss,
-                'target': p.target
+                "symbol": p.symbol,
+                "shares": p.shares,
+                "direction": p.direction,
+                "entry_price": p.entry_price,
+                "current_price": p.current_price,
+                "market_value": p.market_value,
+                "unrealized_pnl": p.unrealized_pnl,
+                "unrealized_pnl_pct": p.unrealized_pnl_pct,
+                "days_held": p.days_held,
+                "stop_loss": p.stop_loss,
+                "target": p.target,
             }
             for p in self.positions.values()
         ]
@@ -460,30 +469,32 @@ class PnLTracker:
         # Calculate profit factor
         gross_profit = sum(winning_trades) if winning_trades else 0
         gross_loss = abs(sum(losing_trades)) if losing_trades else 0
-        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
         return {
-            'initial_capital': self.initial_capital,
-            'current_cash': self.current_cash,
-            'positions_value': sum(p.market_value for p in self.positions.values()),
-            'portfolio_value': self.portfolio_value,
-            'total_realized_pnl': self.total_realized_pnl,
-            'total_unrealized_pnl': self.total_unrealized_pnl,
-            'total_pnl': self.total_pnl,
-            'total_return_pct': self.total_return_pct,
-            'high_water_mark': self.high_water_mark,
-            'current_drawdown': self.current_drawdown,
-            'max_drawdown': self.max_drawdown,
-            'max_drawdown_date': str(self.max_drawdown_date) if self.max_drawdown_date else None,
-            'total_trades': total_trades,
-            'winners': winners,
-            'losers': total_trades - winners,
-            'win_rate': win_rate,
-            'avg_win': avg_win,
-            'avg_loss': avg_loss,
-            'profit_factor': profit_factor,
-            'open_positions': len(self.positions),
-            'positions': positions
+            "initial_capital": self.initial_capital,
+            "current_cash": self.current_cash,
+            "positions_value": sum(p.market_value for p in self.positions.values()),
+            "portfolio_value": self.portfolio_value,
+            "total_realized_pnl": self.total_realized_pnl,
+            "total_unrealized_pnl": self.total_unrealized_pnl,
+            "total_pnl": self.total_pnl,
+            "total_return_pct": self.total_return_pct,
+            "high_water_mark": self.high_water_mark,
+            "current_drawdown": self.current_drawdown,
+            "max_drawdown": self.max_drawdown,
+            "max_drawdown_date": str(self.max_drawdown_date)
+            if self.max_drawdown_date
+            else None,
+            "total_trades": total_trades,
+            "winners": winners,
+            "losers": total_trades - winners,
+            "win_rate": win_rate,
+            "avg_win": avg_win,
+            "avg_loss": avg_loss,
+            "profit_factor": profit_factor,
+            "open_positions": len(self.positions),
+            "positions": positions,
         }
 
     def get_daily_summary(self, days: int = 7) -> List[Dict[str, Any]]:
@@ -491,43 +502,50 @@ class PnLTracker:
         sorted_dates = sorted(self.daily_pnl.keys(), reverse=True)[:days]
         return [
             {
-                'date': str(d),
-                'starting_value': self.daily_pnl[d].starting_value,
-                'ending_value': self.daily_pnl[d].ending_value,
-                'realized_pnl': self.daily_pnl[d].realized_pnl,
-                'unrealized_pnl': self.daily_pnl[d].unrealized_pnl,
-                'total_pnl': self.daily_pnl[d].total_pnl,
-                'pnl_pct': self.daily_pnl[d].pnl_pct,
-                'trades': self.daily_pnl[d].trades_closed,
-                'win_rate': (self.daily_pnl[d].winners /
-                             (self.daily_pnl[d].winners + self.daily_pnl[d].losers) * 100)
-                if (self.daily_pnl[d].winners + self.daily_pnl[d].losers) > 0 else 0
+                "date": str(d),
+                "starting_value": self.daily_pnl[d].starting_value,
+                "ending_value": self.daily_pnl[d].ending_value,
+                "realized_pnl": self.daily_pnl[d].realized_pnl,
+                "unrealized_pnl": self.daily_pnl[d].unrealized_pnl,
+                "total_pnl": self.daily_pnl[d].total_pnl,
+                "pnl_pct": self.daily_pnl[d].pnl_pct,
+                "trades": self.daily_pnl[d].trades_closed,
+                "win_rate": (
+                    self.daily_pnl[d].winners
+                    / (self.daily_pnl[d].winners + self.daily_pnl[d].losers)
+                    * 100
+                )
+                if (self.daily_pnl[d].winners + self.daily_pnl[d].losers) > 0
+                else 0,
             }
             for d in sorted_dates
         ]
 
     def to_json(self) -> str:
         """Export tracker state to JSON."""
-        return json.dumps({
-            'initial_capital': self.initial_capital,
-            'current_cash': self.current_cash,
-            'high_water_mark': self.high_water_mark,
-            'max_drawdown': self.max_drawdown,
-            'positions': [
-                {
-                    'symbol': p.symbol,
-                    'shares': p.shares,
-                    'entry_price': p.entry_price,
-                    'entry_time': p.entry_time.isoformat(),
-                    'current_price': p.current_price,
-                    'direction': p.direction,
-                    'stop_loss': p.stop_loss,
-                    'target': p.target
-                }
-                for p in self.positions.values()
-            ],
-            'closed_trades_count': len(self.closed_trades)
-        }, indent=2)
+        return json.dumps(
+            {
+                "initial_capital": self.initial_capital,
+                "current_cash": self.current_cash,
+                "high_water_mark": self.high_water_mark,
+                "max_drawdown": self.max_drawdown,
+                "positions": [
+                    {
+                        "symbol": p.symbol,
+                        "shares": p.shares,
+                        "entry_price": p.entry_price,
+                        "entry_time": p.entry_time.isoformat(),
+                        "current_price": p.current_price,
+                        "direction": p.direction,
+                        "stop_loss": p.stop_loss,
+                        "target": p.target,
+                    }
+                    for p in self.positions.values()
+                ],
+                "closed_trades_count": len(self.closed_trades),
+            },
+            indent=2,
+        )
 
 
 def create_pnl_tracker(initial_capital: float = 100000.0) -> PnLTracker:
@@ -542,7 +560,9 @@ if __name__ == "__main__":
     tracker = PnLTracker(initial_capital=100000.0)
 
     # Open some positions
-    tracker.open_position("AAPL", 100, 150.0, direction="long", stop_loss=145.0, target=165.0)
+    tracker.open_position(
+        "AAPL", 100, 150.0, direction="long", stop_loss=145.0, target=165.0
+    )
     tracker.open_position("MSFT", 50, 300.0, direction="long")
     tracker.open_position("TSLA", 25, 200.0, direction="short")
 
@@ -557,7 +577,9 @@ if __name__ == "__main__":
 
     print("\nAfter price updates:")
     for p in tracker.get_position_summary():
-        print(f"  {p['symbol']}: P&L ${p['unrealized_pnl']:.2f} ({p['unrealized_pnl_pct']:.1f}%)")
+        print(
+            f"  {p['symbol']}: P&L ${p['unrealized_pnl']:.2f} ({p['unrealized_pnl_pct']:.1f}%)"
+        )
 
     # Close a position
     result = tracker.close_position("AAPL", 158.0, commission=2.0)

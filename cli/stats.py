@@ -22,88 +22,100 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-
 # =============================================================================
 # SYMBOL CLASSIFICATION
 # =============================================================================
 
+
 def classify_symbol(symbol: str) -> str:
     """Classify symbol into a region (US, EU, ASIA, or CRYPTO)."""
-    if symbol.endswith('-USD'):
-        return 'CRYPTO'
-    elif any(symbol.endswith(s) for s in ['.L', '.MC', '.PA', '.MI', '.DE', '.AS', '.SW']):
-        return 'EU'
-    elif any(symbol.endswith(s) for s in ['.T', '.HK', '.SI', '.NS', '.KS']):
-        return 'ASIA'
+    if symbol.endswith("-USD"):
+        return "CRYPTO"
+    elif any(
+        symbol.endswith(s) for s in [".L", ".MC", ".PA", ".MI", ".DE", ".AS", ".SW"]
+    ):
+        return "EU"
+    elif any(symbol.endswith(s) for s in [".T", ".HK", ".SI", ".NS", ".KS"]):
+        return "ASIA"
     else:
-        return 'US'
+        return "US"
 
 
 # =============================================================================
 # STATISTICS CALCULATION
 # =============================================================================
 
+
 def calc_stats(trades: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Calculate comprehensive statistics for a list of trades."""
     if not trades:
         return {
-            'trades': 0, 'pnl': 0, 'wr': 0, 'max_win': 0, 'max_loss': 0,
-            'longs': 0, 'shorts': 0, 'wr_long': 0, 'wr_short': 0,
-            'pnl_long': 0, 'pnl_short': 0, 'wins': 0, 'losses': 0
+            "trades": 0,
+            "pnl": 0,
+            "wr": 0,
+            "max_win": 0,
+            "max_loss": 0,
+            "longs": 0,
+            "shorts": 0,
+            "wr_long": 0,
+            "wr_short": 0,
+            "pnl_long": 0,
+            "pnl_short": 0,
+            "wins": 0,
+            "losses": 0,
         }
 
-    wins = [t for t in trades if t['pnl'] > 0]
-    losses = [t for t in trades if t['pnl'] <= 0]
-    longs = [t for t in trades if t['direction'] == 'long']
-    shorts = [t for t in trades if t['direction'] == 'short']
-    long_wins = [t for t in longs if t['pnl'] > 0]
-    short_wins = [t for t in shorts if t['pnl'] > 0]
+    wins = [t for t in trades if t["pnl"] > 0]
+    losses = [t for t in trades if t["pnl"] <= 0]
+    longs = [t for t in trades if t["direction"] == "long"]
+    shorts = [t for t in trades if t["direction"] == "short"]
+    long_wins = [t for t in longs if t["pnl"] > 0]
+    short_wins = [t for t in shorts if t["pnl"] > 0]
 
-    pnls = [t['pnl'] for t in trades]
+    pnls = [t["pnl"] for t in trades]
 
     return {
-        'trades': len(trades),
-        'pnl': sum(pnls),
-        'wr': len(wins) / len(trades) * 100 if trades else 0,
-        'max_win': max(pnls) if pnls else 0,
-        'max_loss': min(pnls) if pnls else 0,
-        'longs': len(longs),
-        'shorts': len(shorts),
-        'wr_long': len(long_wins) / len(longs) * 100 if longs else 0,
-        'wr_short': len(short_wins) / len(shorts) * 100 if shorts else 0,
-        'pnl_long': sum(t['pnl'] for t in longs),
-        'pnl_short': sum(t['pnl'] for t in shorts),
-        'wins': len(wins),
-        'losses': len(losses),
+        "trades": len(trades),
+        "pnl": sum(pnls),
+        "wr": len(wins) / len(trades) * 100 if trades else 0,
+        "max_win": max(pnls) if pnls else 0,
+        "max_loss": min(pnls) if pnls else 0,
+        "longs": len(longs),
+        "shorts": len(shorts),
+        "wr_long": len(long_wins) / len(longs) * 100 if longs else 0,
+        "wr_short": len(short_wins) / len(shorts) * 100 if shorts else 0,
+        "pnl_long": sum(t["pnl"] for t in longs),
+        "pnl_short": sum(t["pnl"] for t in shorts),
+        "wins": len(wins),
+        "losses": len(losses),
     }
 
 
 def calc_region_stats(trades: List[Dict[str, Any]], region: str) -> Dict[str, Any]:
     """Calculate statistics for a specific region."""
-    region_trades = [t for t in trades if t.get('region') == region]
+    region_trades = [t for t in trades if t.get("region") == region]
     if not region_trades:
-        return {'trades': 0, 'wins': 0, 'losses': 0, 'pnl': 0, 'longs': 0, 'shorts': 0}
+        return {"trades": 0, "wins": 0, "losses": 0, "pnl": 0, "longs": 0, "shorts": 0}
 
-    wins = [t for t in region_trades if t['pnl'] > 0]
-    losses = [t for t in region_trades if t['pnl'] <= 0]
-    longs = [t for t in region_trades if t['direction'] == 'long']
-    shorts = [t for t in region_trades if t['direction'] == 'short']
+    wins = [t for t in region_trades if t["pnl"] > 0]
+    losses = [t for t in region_trades if t["pnl"] <= 0]
+    longs = [t for t in region_trades if t["direction"] == "long"]
+    shorts = [t for t in region_trades if t["direction"] == "short"]
 
     return {
-        'trades': len(region_trades),
-        'wins': len(wins),
-        'losses': len(losses),
-        'pnl': sum(t['pnl'] for t in region_trades),
-        'longs': len(longs),
-        'shorts': len(shorts),
+        "trades": len(region_trades),
+        "wins": len(wins),
+        "losses": len(losses),
+        "pnl": sum(t["pnl"] for t in region_trades),
+        "longs": len(longs),
+        "shorts": len(shorts),
     }
 
 
 # =============================================================================
 # DATA LOADING
 # =============================================================================
+
 
 def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     """Load all trades and portfolio state from paper_trading_v3.json.
@@ -112,7 +124,7 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
         Tuple of (all_trades, portfolio_state) where portfolio_state maps
         portfolio short name (CON/HYB/SMA/CAR) to its saved state dict.
     """
-    data_file = Path(__file__).parent.parent / 'data' / 'paper_trading_v3.json'
+    data_file = Path(__file__).parent.parent / "data" / "paper_trading_v3.json"
 
     if not data_file.exists():
         print(f"Error: {data_file} not found")
@@ -121,10 +133,10 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     data = json.loads(data_file.read_text())
 
     pf_name_map = {
-        'conservative': 'CON',
-        'hybrid': 'HYB',
-        'smart': 'SMA',
-        'carver': 'CAR',
+        "conservative": "CON",
+        "hybrid": "HYB",
+        "smart": "SMA",
+        "carver": "CAR",
     }
 
     all_trades = []
@@ -132,20 +144,22 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     for pf_name, short_name in pf_name_map.items():
         pf = data.get(pf_name, {})
         portfolio_state[short_name] = {
-            'total_pnl': float(pf.get('total_pnl', 0)),
-            'equity': float(pf.get('equity', 0)),
-            'total_trades': int(pf.get('total_trades', 0)),
-            'win_rate': float(pf.get('win_rate', 0)),
-            'total_commissions': float(pf.get('total_commissions', 0)),
+            "total_pnl": float(pf.get("total_pnl", 0)),
+            "equity": float(pf.get("equity", 0)),
+            "total_trades": int(pf.get("total_trades", 0)),
+            "win_rate": float(pf.get("win_rate", 0)),
+            "total_commissions": float(pf.get("total_commissions", 0)),
         }
-        for trade in pf.get('trades_history', []):
-            trade['portfolio'] = short_name
-            trade['region'] = classify_symbol(trade['symbol'])
+        for trade in pf.get("trades_history", []):
+            trade["portfolio"] = short_name
+            trade["region"] = classify_symbol(trade["symbol"])
             try:
-                exit_dt = datetime.fromisoformat(trade['exit_time'].replace('Z', '+00:00'))
-                trade['exit_date'] = exit_dt.strftime('%Y-%m-%d')
+                exit_dt = datetime.fromisoformat(
+                    trade["exit_time"].replace("Z", "+00:00")
+                )
+                trade["exit_date"] = exit_dt.strftime("%Y-%m-%d")
             except:
-                trade['exit_date'] = 'unknown'
+                trade["exit_date"] = "unknown"
             all_trades.append(trade)
 
     return all_trades, portfolio_state
@@ -155,87 +169,99 @@ def load_trades() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
 # OUTPUT FORMATTING
 # =============================================================================
 
+
 def print_portfolio_table(trades: List[Dict[str, Any]], portfolio: str) -> None:
     """Print stats table for a single portfolio."""
-    pf_trades = [t for t in trades if t['portfolio'] == portfolio]
+    pf_trades = [t for t in trades if t["portfolio"] == portfolio]
 
     if not pf_trades:
         print(f"\n{portfolio}: No trades found")
         return
 
-    dates = sorted(set(t['exit_date'] for t in pf_trades))
+    dates = sorted(set(t["exit_date"] for t in pf_trades))
 
     # Header
     print(f"\n{'='*120}")
     print(f"  {portfolio} PORTFOLIO")
     print(f"{'='*120}")
-    print(f"{'Date':<12}{'Trades':>7}{'PnL':>10}{'WR%':>6}{'MaxW':>9}{'MaxL':>9}{'Long':>6}{'Short':>6}{'WR_L':>6}{'WR_S':>6}{'US':>5}{'US$':>8}{'EU':>4}{'EU$':>8}{'CR':>4}{'CR$':>8}{'AS':>4}{'AS$':>8}")
+    print(
+        f"{'Date':<12}{'Trades':>7}{'PnL':>10}{'WR%':>6}{'MaxW':>9}{'MaxL':>9}{'Long':>6}{'Short':>6}{'WR_L':>6}{'WR_S':>6}{'US':>5}{'US$':>8}{'EU':>4}{'EU$':>8}{'CR':>4}{'CR$':>8}{'AS':>4}{'AS$':>8}"
+    )
     print("-" * 120)
 
-    totals = {'trades': 0, 'pnl': 0, 'wins': 0, 'longs': 0, 'shorts': 0}
-    region_totals = {r: {'trades': 0, 'pnl': 0} for r in ['US', 'EU', 'CRYPTO', 'ASIA']}
+    totals = {"trades": 0, "pnl": 0, "wins": 0, "longs": 0, "shorts": 0}
+    region_totals = {r: {"trades": 0, "pnl": 0} for r in ["US", "EU", "CRYPTO", "ASIA"]}
 
     for date in dates:
-        day_trades = [t for t in pf_trades if t['exit_date'] == date]
+        day_trades = [t for t in pf_trades if t["exit_date"] == date]
         stats = calc_stats(day_trades)
-        us = calc_region_stats(day_trades, 'US')
-        eu = calc_region_stats(day_trades, 'EU')
-        cr = calc_region_stats(day_trades, 'CRYPTO')
-        asia = calc_region_stats(day_trades, 'ASIA')
+        us = calc_region_stats(day_trades, "US")
+        eu = calc_region_stats(day_trades, "EU")
+        cr = calc_region_stats(day_trades, "CRYPTO")
+        asia = calc_region_stats(day_trades, "ASIA")
 
         # Accumulate totals
-        totals['trades'] += stats['trades']
-        totals['pnl'] += stats['pnl']
-        totals['wins'] += stats['wins']
-        totals['longs'] += stats['longs']
-        totals['shorts'] += stats['shorts']
-        for r, s in [('US', us), ('EU', eu), ('CRYPTO', cr), ('ASIA', asia)]:
-            region_totals[r]['trades'] += s['trades']
-            region_totals[r]['pnl'] += s['pnl']
+        totals["trades"] += stats["trades"]
+        totals["pnl"] += stats["pnl"]
+        totals["wins"] += stats["wins"]
+        totals["longs"] += stats["longs"]
+        totals["shorts"] += stats["shorts"]
+        for r, s in [("US", us), ("EU", eu), ("CRYPTO", cr), ("ASIA", asia)]:
+            region_totals[r]["trades"] += s["trades"]
+            region_totals[r]["pnl"] += s["pnl"]
 
         date_short = date[5:]  # Remove year
-        print(f"{date_short:<12}{stats['trades']:>7}{stats['pnl']:>+10.0f}{stats['wr']:>5.0f}%{stats['max_win']:>+9.0f}{stats['max_loss']:>+9.0f}"
-              f"{stats['longs']:>6}{stats['shorts']:>6}{stats['wr_long']:>5.0f}%{stats['wr_short']:>5.0f}%"
-              f"{us['trades']:>5}{us['pnl']:>+8.0f}{eu['trades']:>4}{eu['pnl']:>+8.0f}"
-              f"{cr['trades']:>4}{cr['pnl']:>+8.0f}{asia['trades']:>4}{asia['pnl']:>+8.0f}")
+        print(
+            f"{date_short:<12}{stats['trades']:>7}{stats['pnl']:>+10.0f}{stats['wr']:>5.0f}%{stats['max_win']:>+9.0f}{stats['max_loss']:>+9.0f}"
+            f"{stats['longs']:>6}{stats['shorts']:>6}{stats['wr_long']:>5.0f}%{stats['wr_short']:>5.0f}%"
+            f"{us['trades']:>5}{us['pnl']:>+8.0f}{eu['trades']:>4}{eu['pnl']:>+8.0f}"
+            f"{cr['trades']:>4}{cr['pnl']:>+8.0f}{asia['trades']:>4}{asia['pnl']:>+8.0f}"
+        )
 
     # Totals row
     print("-" * 120)
     all_stats = calc_stats(pf_trades)
-    print(f"{'TOTAL':<12}{all_stats['trades']:>7}{all_stats['pnl']:>+10.0f}{all_stats['wr']:>5.0f}%{all_stats['max_win']:>+9.0f}{all_stats['max_loss']:>+9.0f}"
-          f"{all_stats['longs']:>6}{all_stats['shorts']:>6}{all_stats['wr_long']:>5.0f}%{all_stats['wr_short']:>5.0f}%"
-          f"{region_totals['US']['trades']:>5}{region_totals['US']['pnl']:>+8.0f}"
-          f"{region_totals['EU']['trades']:>4}{region_totals['EU']['pnl']:>+8.0f}"
-          f"{region_totals['CRYPTO']['trades']:>4}{region_totals['CRYPTO']['pnl']:>+8.0f}"
-          f"{region_totals['ASIA']['trades']:>4}{region_totals['ASIA']['pnl']:>+8.0f}")
+    print(
+        f"{'TOTAL':<12}{all_stats['trades']:>7}{all_stats['pnl']:>+10.0f}{all_stats['wr']:>5.0f}%{all_stats['max_win']:>+9.0f}{all_stats['max_loss']:>+9.0f}"
+        f"{all_stats['longs']:>6}{all_stats['shorts']:>6}{all_stats['wr_long']:>5.0f}%{all_stats['wr_short']:>5.0f}%"
+        f"{region_totals['US']['trades']:>5}{region_totals['US']['pnl']:>+8.0f}"
+        f"{region_totals['EU']['trades']:>4}{region_totals['EU']['pnl']:>+8.0f}"
+        f"{region_totals['CRYPTO']['trades']:>4}{region_totals['CRYPTO']['pnl']:>+8.0f}"
+        f"{region_totals['ASIA']['trades']:>4}{region_totals['ASIA']['pnl']:>+8.0f}"
+    )
 
 
-def print_summary(trades: List[Dict[str, Any]], portfolio_state: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
+def print_summary(
+    trades: List[Dict[str, Any]],
+    portfolio_state: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> None:
     """Print summary comparison of all portfolios."""
     print("\n" + "=" * 80)
     print("  PORTFOLIO SUMMARY")
     print("=" * 80)
-    print(f"{'Portfolio':<12}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'Best Region':<15}{'Worst Region':<15}")
+    print(
+        f"{'Portfolio':<12}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'Best Region':<15}{'Worst Region':<15}"
+    )
     print("-" * 80)
 
     total_pnl_sum = 0
-    for pf in ['CON', 'HYB', 'SMA', 'CAR']:
-        pf_trades = [t for t in trades if t['portfolio'] == pf]
+    for pf in ["CON", "HYB", "SMA", "CAR"]:
+        pf_trades = [t for t in trades if t["portfolio"] == pf]
         stats = calc_stats(pf_trades)
 
         # Use portfolio state PnL (from equity) when available — it includes
         # trades that may have been truncated from trades_history in the past.
-        pnl_display = stats['pnl']
+        pnl_display = stats["pnl"]
         if portfolio_state and pf in portfolio_state:
-            pnl_display = portfolio_state[pf]['total_pnl']
+            pnl_display = portfolio_state[pf]["total_pnl"]
         total_pnl_sum += pnl_display
 
         # Find best/worst region
         regions = {}
-        for r in ['US', 'EU', 'CRYPTO', 'ASIA']:
+        for r in ["US", "EU", "CRYPTO", "ASIA"]:
             rs = calc_region_stats(pf_trades, r)
-            if rs['trades'] > 0:
-                regions[r] = rs['pnl']
+            if rs["trades"] > 0:
+                regions[r] = rs["pnl"]
 
         if regions:
             best = max(regions, key=regions.get)
@@ -245,12 +271,16 @@ def print_summary(trades: List[Dict[str, Any]], portfolio_state: Optional[Dict[s
         else:
             best_str = worst_str = "-"
 
-        print(f"{pf:<12}{stats['trades']:>8}{pnl_display:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}")
+        print(
+            f"{pf:<12}{stats['trades']:>8}{pnl_display:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}"
+        )
 
     # Grand total
     print("-" * 80)
     all_stats = calc_stats(trades)
-    print(f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%")
+    print(
+        f"{'TOTAL':<12}{all_stats['trades']:>8}{total_pnl_sum:>+12.0f}{all_stats['wr']:>7.0f}%"
+    )
 
 
 def print_region_breakdown(trades: List[Dict[str, Any]]) -> None:
@@ -258,17 +288,25 @@ def print_region_breakdown(trades: List[Dict[str, Any]]) -> None:
     print("\n" + "=" * 90)
     print("  REGION BREAKDOWN (All Portfolios)")
     print("=" * 90)
-    print(f"{'Region':<10}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'Long (WR/PnL)':<20}{'Short (WR/PnL)':<20}")
+    print(
+        f"{'Region':<10}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'Long (WR/PnL)':<20}{'Short (WR/PnL)':<20}"
+    )
     print("-" * 90)
 
-    for region in ['US', 'EU', 'CRYPTO', 'ASIA']:
-        region_trades = [t for t in trades if t['region'] == region]
+    for region in ["US", "EU", "CRYPTO", "ASIA"]:
+        region_trades = [t for t in trades if t["region"] == region]
         stats = calc_stats(region_trades)
 
-        long_str = f"{stats['longs']} ({stats['wr_long']:.0f}%/${stats['pnl_long']:+.0f})"
-        short_str = f"{stats['shorts']} ({stats['wr_short']:.0f}%/${stats['pnl_short']:+.0f})"
+        long_str = (
+            f"{stats['longs']} ({stats['wr_long']:.0f}%/${stats['pnl_long']:+.0f})"
+        )
+        short_str = (
+            f"{stats['shorts']} ({stats['wr_short']:.0f}%/${stats['pnl_short']:+.0f})"
+        )
 
-        print(f"{region:<10}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{long_str:<20}{short_str:<20}")
+        print(
+            f"{region:<10}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{long_str:<20}{short_str:<20}"
+        )
 
 
 def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
@@ -279,35 +317,37 @@ def print_daily_breakdown(trades: List[Dict[str, Any]]) -> None:
     print(f"{'Date':<12}{'Trades':>8}{'PnL':>12}{'WR%':>8}{'MaxW':>10}{'MaxL':>10}")
     print("-" * 70)
 
-    dates = sorted(set(t['exit_date'] for t in trades))
+    dates = sorted(set(t["exit_date"] for t in trades))
     for date in dates:
-        day_trades = [t for t in trades if t['exit_date'] == date]
+        day_trades = [t for t in trades if t["exit_date"] == date]
         stats = calc_stats(day_trades)
-        print(f"{date:<12}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{stats['max_win']:>+10.0f}{stats['max_loss']:>+10.0f}")
+        print(
+            f"{date:<12}{stats['trades']:>8}{stats['pnl']:>+12.0f}{stats['wr']:>7.0f}%{stats['max_win']:>+10.0f}{stats['max_loss']:>+10.0f}"
+        )
 
 
 def output_json(trades: List[Dict[str, Any]]) -> None:
     """Output all stats as JSON."""
     result = {
-        'generated': datetime.now().isoformat(),
-        'total_trades': len(trades),
-        'portfolios': {},
-        'regions': {},
-        'daily': {}
+        "generated": datetime.now().isoformat(),
+        "total_trades": len(trades),
+        "portfolios": {},
+        "regions": {},
+        "daily": {},
     }
 
-    for pf in ['CON', 'HYB', 'SMA', 'CAR']:
-        pf_trades = [t for t in trades if t['portfolio'] == pf]
-        result['portfolios'][pf] = calc_stats(pf_trades)
+    for pf in ["CON", "HYB", "SMA", "CAR"]:
+        pf_trades = [t for t in trades if t["portfolio"] == pf]
+        result["portfolios"][pf] = calc_stats(pf_trades)
 
-    for region in ['US', 'EU', 'CRYPTO', 'ASIA']:
-        region_trades = [t for t in trades if t['region'] == region]
-        result['regions'][region] = calc_stats(region_trades)
+    for region in ["US", "EU", "CRYPTO", "ASIA"]:
+        region_trades = [t for t in trades if t["region"] == region]
+        result["regions"][region] = calc_stats(region_trades)
 
-    dates = sorted(set(t['exit_date'] for t in trades))
+    dates = sorted(set(t["exit_date"] for t in trades))
     for date in dates:
-        day_trades = [t for t in trades if t['exit_date'] == date]
-        result['daily'][date] = calc_stats(day_trades)
+        day_trades = [t for t in trades if t["exit_date"] == date]
+        result["daily"][date] = calc_stats(day_trades)
 
     print(json.dumps(result, indent=2))
 
@@ -316,13 +356,16 @@ def output_json(trades: List[Dict[str, Any]]) -> None:
 # MAIN
 # =============================================================================
 
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description='Trade Statistics')
-    parser.add_argument('--summary', action='store_true', help='Summary only')
-    parser.add_argument('--portfolio', '-p', type=str, help='Single portfolio (CON/HYB/SMA/CAR)')
-    parser.add_argument('--region', '-r', action='store_true', help='Region breakdown')
-    parser.add_argument('--daily', '-d', action='store_true', help='Daily breakdown')
-    parser.add_argument('--json', '-j', action='store_true', help='JSON output')
+    parser = argparse.ArgumentParser(description="Trade Statistics")
+    parser.add_argument("--summary", action="store_true", help="Summary only")
+    parser.add_argument(
+        "--portfolio", "-p", type=str, help="Single portfolio (CON/HYB/SMA/CAR)"
+    )
+    parser.add_argument("--region", "-r", action="store_true", help="Region breakdown")
+    parser.add_argument("--daily", "-d", action="store_true", help="Daily breakdown")
+    parser.add_argument("--json", "-j", action="store_true", help="JSON output")
     args = parser.parse_args()
 
     trades, portfolio_state = load_trades()
@@ -331,7 +374,9 @@ def main() -> None:
         print("No trades found")
         return
 
-    print(f"\n[STATS] Trade Statistics | {len(trades)} trades | {min(t['exit_date'] for t in trades)} to {max(t['exit_date'] for t in trades)}")
+    print(
+        f"\n[STATS] Trade Statistics | {len(trades)} trades | {min(t['exit_date'] for t in trades)} to {max(t['exit_date'] for t in trades)}"
+    )
 
     if args.json:
         output_json(trades)
@@ -348,12 +393,12 @@ def main() -> None:
         print_daily_breakdown(trades)
     else:
         # Full output
-        for pf in ['CON', 'HYB', 'SMA', 'CAR']:
+        for pf in ["CON", "HYB", "SMA", "CAR"]:
             print_portfolio_table(trades, pf)
         print_summary(trades, portfolio_state)
         print_region_breakdown(trades)
         print_daily_breakdown(trades)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

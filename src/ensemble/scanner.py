@@ -24,18 +24,14 @@ Usage:
 
 import argparse
 import logging
-import sys
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.ensemble.strategy_ensemble import StrategyEnsemble
 from src.regime.detector import RegimeDetector
@@ -44,6 +40,7 @@ from src.regime.detector import RegimeDetector
 @dataclass
 class ScanResult:
     """Result from scanning a single symbol"""
+
     symbol: str
     direction: str
     signal: int
@@ -69,20 +66,30 @@ class SignalScanner:
     # Default watchlist of liquid, popular trading symbols
     DEFAULT_WATCHLIST = [
         # Major ETFs
-        "SPY", "QQQ", "IWM", "DIA",
+        "SPY",
+        "QQQ",
+        "IWM",
+        "DIA",
         # Tech Giants
-        "AAPL", "MSFT", "GOOGL", "AMZN", "META", "NVDA",
+        "AAPL",
+        "MSFT",
+        "GOOGL",
+        "AMZN",
+        "META",
+        "NVDA",
         # High Volume
-        "TSLA", "AMD", "COIN", "NFLX",
+        "TSLA",
+        "AMD",
+        "COIN",
+        "NFLX",
         # Sector ETFs
-        "XLF", "XLE", "XLK", "XLV"
+        "XLF",
+        "XLE",
+        "XLK",
+        "XLV",
     ]
 
-    def __init__(
-        self,
-        min_confidence: float = 0.3,
-        min_consensus: float = 0.2
-    ):
+    def __init__(self, min_confidence: float = 0.3, min_consensus: float = 0.2):
         """
         Initialize the scanner.
 
@@ -96,7 +103,7 @@ class SignalScanner:
         self.ensemble = StrategyEnsemble(
             voting_mode="weighted",
             min_confidence_threshold=min_confidence,
-            min_consensus_for_signal=min_consensus
+            min_consensus_for_signal=min_consensus,
         )
 
         # Regime detector for regime-aware scanning
@@ -112,11 +119,24 @@ class SignalScanner:
         np.random.seed(hash(symbol + datetime.now().strftime("%Y%m%d%H")) % (2**32))
 
         base_prices = {
-            "SPY": 480.0, "QQQ": 420.0, "IWM": 220.0, "DIA": 390.0,
-            "AAPL": 190.0, "MSFT": 380.0, "GOOGL": 140.0, "AMZN": 180.0,
-            "META": 350.0, "NVDA": 500.0, "TSLA": 250.0, "AMD": 140.0,
-            "COIN": 180.0, "NFLX": 500.0,
-            "XLF": 40.0, "XLE": 85.0, "XLK": 200.0, "XLV": 140.0
+            "SPY": 480.0,
+            "QQQ": 420.0,
+            "IWM": 220.0,
+            "DIA": 390.0,
+            "AAPL": 190.0,
+            "MSFT": 380.0,
+            "GOOGL": 140.0,
+            "AMZN": 180.0,
+            "META": 350.0,
+            "NVDA": 500.0,
+            "TSLA": 250.0,
+            "AMD": 140.0,
+            "COIN": 180.0,
+            "NFLX": 500.0,
+            "XLF": 40.0,
+            "XLE": 85.0,
+            "XLK": 200.0,
+            "XLV": 140.0,
         }
         base = base_prices.get(symbol, 100.0)
 
@@ -129,36 +149,38 @@ class SignalScanner:
 
         prices = np.array(prices)
 
-        df = pd.DataFrame({
-            'time': pd.date_range(end=datetime.now(), periods=bars, freq='5min'),
-            'open': prices - np.abs(np.random.normal(0, 0.001, bars) * prices),
-            'high': prices + np.abs(np.random.normal(0.002, 0.001, bars) * prices),
-            'low': prices - np.abs(np.random.normal(0.002, 0.001, bars) * prices),
-            'close': prices,
-            'volume': np.random.randint(10000, 100000, bars)
-        })
+        df = pd.DataFrame(
+            {
+                "time": pd.date_range(end=datetime.now(), periods=bars, freq="5min"),
+                "open": prices - np.abs(np.random.normal(0, 0.001, bars) * prices),
+                "high": prices + np.abs(np.random.normal(0.002, 0.001, bars) * prices),
+                "low": prices - np.abs(np.random.normal(0.002, 0.001, bars) * prices),
+                "close": prices,
+                "volume": np.random.randint(10000, 100000, bars),
+            }
+        )
 
         # Ensure high >= close, open >= low
-        df['high'] = df[['high', 'close', 'open']].max(axis=1)
-        df['low'] = df[['low', 'close', 'open']].min(axis=1)
+        df["high"] = df[["high", "close", "open"]].max(axis=1)
+        df["low"] = df[["low", "close", "open"]].min(axis=1)
 
         return df
 
     def scan_symbol(self, symbol: str) -> ScanResult:
         """Scan a single symbol and return results with regime awareness"""
         df = self.generate_symbol_data(symbol)
-        current_price = df.iloc[-1]['close']
+        current_price = df.iloc[-1]["close"]
 
         # Feed data to regime detector
         for i in range(max(0, len(df) - 50), len(df)):
             row = df.iloc[i]
             self.regime_detector.update(
                 symbol=symbol,
-                price=row['close'],
-                high=row['high'],
-                low=row['low'],
-                volume=row.get('volume', 0),
-                timestamp=datetime.now()
+                price=row["close"],
+                high=row["high"],
+                low=row["low"],
+                volume=row.get("volume", 0),
+                timestamp=datetime.now(),
             )
 
         # Get current trend regime
@@ -175,8 +197,7 @@ class SignalScanner:
 
         # Get strategy breakdown
         strategy_breakdown = {
-            s.strategy_name: s.signal
-            for s in signal.strategy_signals
+            s.strategy_name: s.signal for s in signal.strategy_signals
         }
 
         # Generate recommendation based on signal strength AND regime
@@ -185,7 +206,9 @@ class SignalScanner:
         elif signal.direction == "NEUTRAL":
             recommendation = "NO TRADE - No actionable signal"
         elif strength_score >= 0.6:
-            recommendation = f"STRONG {signal.direction} - High confidence in {trend_regime} market"
+            recommendation = (
+                f"STRONG {signal.direction} - High confidence in {trend_regime} market"
+            )
         elif strength_score >= 0.4:
             recommendation = f"MODERATE {signal.direction} - Consider with caution"
         elif strength_score >= 0.25:
@@ -207,13 +230,11 @@ class SignalScanner:
             current_price=current_price,
             trend_regime=trend_regime,
             position_multiplier=regime_info["position_multiplier"],
-            filtered_strategies=regime_info["filtered_strategies"]
+            filtered_strategies=regime_info["filtered_strategies"],
         )
 
     def scan_watchlist(
-        self,
-        symbols: Optional[List[str]] = None,
-        sort_by: str = "strength"
+        self, symbols: Optional[List[str]] = None, sort_by: str = "strength"
     ) -> List[ScanResult]:
         """
         Scan a list of symbols.
@@ -246,9 +267,7 @@ class SignalScanner:
         return results
 
     def print_scan_results(
-        self,
-        results: List[ScanResult],
-        detail_level: str = "medium"
+        self, results: List[ScanResult], detail_level: str = "medium"
     ):
         """
         Print scan results in a formatted table.
@@ -269,7 +288,9 @@ class SignalScanner:
         if actionable:
             print(f"\nACTIONABLE SIGNALS ({len(actionable)} found):")
             print("-" * 90)
-            print(f"{'Symbol':<8} {'Dir':<7} {'Regime':<12} {'Conf':<8} {'Consensus':<10} {'Strength':<10} {'Price':<10}")
+            print(
+                f"{'Symbol':<8} {'Dir':<7} {'Regime':<12} {'Conf':<8} {'Consensus':<10} {'Strength':<10} {'Price':<10}"
+            )
             print("-" * 90)
 
             for r in actionable:
@@ -297,7 +318,9 @@ class SignalScanner:
                         print(f"         SHORT signals: {', '.join(shorts)}")
                     # Show filtered strategies (regime-blocked)
                     if r.filtered_strategies:
-                        print(f"         BLOCKED by regime: {', '.join(r.filtered_strategies)}")
+                        print(
+                            f"         BLOCKED by regime: {', '.join(r.filtered_strategies)}"
+                        )
                     print()
 
             print("-" * 90)
@@ -312,19 +335,21 @@ class SignalScanner:
         if strong_signals:
             print("\nTOP OPPORTUNITIES:")
             for i, r in enumerate(strong_signals[:3], 1):
-                print(f"  {i}. {r.symbol} - {r.direction} "
-                      f"(Strength: {r.strength_score:.2f}, Confidence: {r.confidence:.0%})")
+                print(
+                    f"  {i}. {r.symbol} - {r.direction} "
+                    f"(Strength: {r.strength_score:.2f}, Confidence: {r.confidence:.0%})"
+                )
 
         print("\n" + "=" * 80)
-        print(f"Scanned {len(results)} symbols. "
-              f"Found {len(actionable)} with signals, "
-              f"{len(strong_signals)} strong opportunities.")
+        print(
+            f"Scanned {len(results)} symbols. "
+            f"Found {len(actionable)} with signals, "
+            f"{len(strong_signals)} strong opportunities."
+        )
         print("=" * 80 + "\n")
 
     def get_top_opportunities(
-        self,
-        symbols: Optional[List[str]] = None,
-        top_n: int = 5
+        self, symbols: Optional[List[str]] = None, top_n: int = 5
     ) -> List[ScanResult]:
         """
         Get the top N trading opportunities.
@@ -347,35 +372,26 @@ def main():
         description="Scan symbols for ensemble trading signals"
     )
     parser.add_argument(
-        "symbols",
-        nargs="*",
-        help="Symbols to scan (default: standard watchlist)"
+        "symbols", nargs="*", help="Symbols to scan (default: standard watchlist)"
     )
     parser.add_argument(
         "--detail",
         choices=["low", "medium", "high"],
         default="medium",
-        help="Detail level for output"
+        help="Detail level for output",
     )
     parser.add_argument(
-        "--min-confidence",
-        type=float,
-        default=0.3,
-        help="Minimum confidence threshold"
+        "--min-confidence", type=float, default=0.3, help="Minimum confidence threshold"
     )
     parser.add_argument(
-        "--min-consensus",
-        type=float,
-        default=0.2,
-        help="Minimum consensus threshold"
+        "--min-consensus", type=float, default=0.2, help="Minimum consensus threshold"
     )
 
     args = parser.parse_args()
 
     # Create scanner
     scanner = SignalScanner(
-        min_confidence=args.min_confidence,
-        min_consensus=args.min_consensus
+        min_confidence=args.min_confidence, min_consensus=args.min_consensus
     )
 
     # Determine symbols to scan

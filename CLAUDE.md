@@ -474,6 +474,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-01-30**: Architecture refactor - removed 108 sys.path.insert hacks, V3 now uses src/core types, added requirements.lock, archived 3 unused modules
 **2026-01-27**: CPCV optimizer accelerated (65h→10min), full 864-combo sweep completed, findings documented
 **2026-01-24**: 3rd exhaustive audit v3.14.3 (10 agents), config dataclass fixes (PositionConfig/TimingConfig/ConstantsConfig)
 **2026-01-24**: Daemon stability fixes (telegram async job, config dataclass sync, V3 AttributeError)
@@ -495,7 +496,7 @@ python daemon_watchdog.py --restart-all
 ### Development Workflow
 1. **Read before editing** - Always use Read tool before Edit/Write
 2. **Config-driven** - All constants in `config.yaml`, never hardcode
-3. **Test coverage** - 3,472 tests, maintain 100% pass rate
+3. **Test coverage** - 3,882 tests, maintain 100% pass rate
 4. **Parallel agents** - Use multiple agents for independent tasks
 5. **Commit frequently** - Document changes, use co-authored commits
 
@@ -517,3 +518,113 @@ When fixing bugs or adding features:
 2. **Diagnostics** - If bug can recur, add troubleshooting steps to Quick Diagnostics section
 3. **Warnings** - Document lessons learned as warnings (e.g., "sync dataclass with config.yaml")
 4. **Config sync** - When adding to `config.yaml`, update corresponding dataclass in `src/config.py`
+
+---
+
+## Architectural Principles (2026-01-30)
+
+### 1. Single Source of Truth for Types
+
+**All Position/Trade/PortfolioSnapshot types MUST come from `src/core/types.py`.**
+
+```python
+# CORRECT - Import from src/core
+from src.core import Position, Trade, PortfolioSnapshot
+
+# WRONG - Never define Position/Trade locally
+@dataclass
+class Position:  # NO! This creates divergence
+    ...
+```
+
+This ensures:
+- Backtest and production use identical types
+- Changes to Position fields propagate everywhere
+- No "works in backtest but fails in production" bugs
+
+### 2. Production/Logic Separation
+
+| Layer | Location | I/O Allowed? | Examples |
+|-------|----------|--------------|----------|
+| **Pure Logic** | `src/core/` | NO | entry_filters, exit_engine, position_sizer |
+| **Daemons** | Root | YES | paper_trader_v3.py, telegram_daemon.py |
+| **Backtests** | `backtests/` | File only | backtest_production_v2.py |
+
+**`src/core/` is PURE**: No network, no filesystem, no logging side-effects.
+All state is passed in via parameters; all config via TradingConfig.
+
+### 3. Module Import Rules
+
+```python
+# CORRECT - Use package imports after pip install -e .
+from src.core import Position
+from src.signals.unified_scorer import UnifiedSignalScorer
+from backtests.backtest_parametric import TestConfig
+
+# WRONG - Never use sys.path.insert
+import sys
+sys.path.insert(0, ...)  # NEVER DO THIS
+```
+
+Run `pip install -e .` once after cloning, then imports work everywhere.
+
+### 4. Modules Used in Production
+
+**Core modules** (used by paper_trader_v3.py, telegram_daemon.py, dashboard_app.py):
+- `src/calendar` - Trading calendar, market hours
+- `src/config` - Configuration loader
+- `src/core` - Types, entry filters, exit engine, sizing
+- `src/dashboard` - Streamlit data loaders
+- `src/market_data` - HybridFetcher (Yahoo/IBKR)
+- `src/regime` - Market regime detection
+- `src/risk` - Circuit breaker
+- `src/signals` - UnifiedSignalScorer
+- `src/utils` - File I/O, notifications, price fetcher
+
+**Extended modules** (used by backtests/tests):
+- `src/indicators`, `src/volatility`, `src/correlation`, etc.
+
+**Archived modules** (in `archive/src_unused_*/`):
+- monitoring, pnl, sizing (no longer imported anywhere)
+
+---
+
+## Naming Conventions
+
+| Element | Style | Example |
+|---------|-------|---------|
+| Files | snake_case | `paper_trader_v3.py` |
+| Classes | PascalCase | `PortfolioSnapshot` |
+| Functions | snake_case | `calculate_atr()` |
+| Constants | UPPER_SNAKE | `MAX_POSITIONS` |
+| Private | _underscore | `_load_config()` |
+| Type aliases | PascalCase | `SignalDict = Dict[str, Any]` |
+
+---
+
+## Design Patterns
+
+### Required Patterns
+
+1. **Dataclasses for DTOs**: Position, Trade, Config, etc.
+2. **Factory methods**: `TradingConfig.from_yaml()`, `Position.from_dict()`
+3. **Dependency injection**: Pass config/dependencies, don't use globals
+
+### Prohibited Patterns
+
+1. **God Classes**: Max ~500 LOC per file (except paper_trader_v3.py legacy)
+2. **sys.path.insert**: Use `pip install -e .` instead
+3. **Generic catches**: Use specific exceptions, not `except Exception:`
+4. **Duplicate types**: Only one Position class (in src/core/types.py)
+
+---
+
+## Golden Rules (DO NOT VIOLATE)
+
+1. **Read before Edit**: ALWAYS read a file before modifying it
+2. **Test before Deploy**: ALWAYS `pytest tests/ -v` before commit
+3. **Config sync**: Change in config.yaml → update dataclass in src/config.py
+4. **One Position class**: Only in src/core/types.py, nowhere else
+5. **Pure core**: src/core/ must have NO I/O (network, filesystem, logging)
+6. **Restart after changes**: `daemon_watchdog.py --restart-all`
+7. **Lock dependencies**: Use `requirements.lock` for reproducible installs

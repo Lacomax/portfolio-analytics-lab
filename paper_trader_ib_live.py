@@ -37,7 +37,6 @@ import logging
 import math
 import os
 import shutil
-import sys
 import time
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
@@ -51,28 +50,30 @@ import pandas as pd
 # Try to import filelock for atomic state writes
 try:
     import filelock
+
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
     import logging as _log
-    _log.critical("filelock not installed - state writes will NOT be atomic! Run: pip install filelock")
+
+    _log.critical(
+        "filelock not installed - state writes will NOT be atomic! Run: pip install filelock"
+    )
 
 # FIX (2026-01-23): Import file I/O utilities for proper locking
-from src.utils.file_io import safe_read_json, append_jsonl, atomic_write_json
+from src.utils.file_io import append_jsonl, atomic_write_json, safe_read_json
 
 # Load .env
-env_path = Path(__file__).parent / '.env'
+env_path = Path(__file__).parent / ".env"
 if env_path.exists():
     with open(env_path) as f:
         for line in f:
             line = line.strip()
-            if '=' in line and not line.startswith('#'):
-                key, val = line.split('=', 1)
+            if "=" in line and not line.startswith("#"):
+                key, val = line.split("=", 1)
                 val = val.strip().strip('"').strip("'")
                 if key not in os.environ:
                     os.environ[key] = val
-
-sys.path.insert(0, str(Path(__file__).parent))
 
 from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
 from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
@@ -81,95 +82,100 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Load configuration from config.yaml
 _cfg = get_config()
-_ibkr_cfg = _cfg._raw.get('ibkr_live', {})
+_ibkr_cfg = _cfg._raw.get("ibkr_live", {})
 
 # IBKR Live settings from config (ibkr_live section)
-IBKR_CLIENT_ID = _ibkr_cfg.get('client_id', 11)  # Unique client ID for IB live
-IBKR_SCAN_INTERVAL = _ibkr_cfg.get('scan_interval', 300)  # 5 min between scans
-IBKR_TRAILING_INTERVAL = _ibkr_cfg.get('trailing_update_interval', 60)  # 1 min for trailing
-IBKR_MAX_POSITIONS = _ibkr_cfg.get('max_positions', 5)
-IBKR_DAILY_LOSS_LIMIT = _ibkr_cfg.get('daily_loss_limit_pct', -3.0)
-IBKR_COMPARE_WITH_V3 = _ibkr_cfg.get('compare_with_v3', True)
-IBKR_INITIAL_EQUITY = _ibkr_cfg.get('initial_equity', 10000)  # Virtual equity for sizing (matches V3)
+IBKR_CLIENT_ID = _ibkr_cfg.get("client_id", 11)  # Unique client ID for IB live
+IBKR_SCAN_INTERVAL = _ibkr_cfg.get("scan_interval", 300)  # 5 min between scans
+IBKR_TRAILING_INTERVAL = _ibkr_cfg.get(
+    "trailing_update_interval", 60
+)  # 1 min for trailing
+IBKR_MAX_POSITIONS = _ibkr_cfg.get("max_positions", 5)
+IBKR_DAILY_LOSS_LIMIT = _ibkr_cfg.get("daily_loss_limit_pct", -3.0)
+IBKR_COMPARE_WITH_V3 = _ibkr_cfg.get("compare_with_v3", True)
+IBKR_INITIAL_EQUITY = _ibkr_cfg.get(
+    "initial_equity", 10000
+)  # Virtual equity for sizing (matches V3)
 
 # Connection settings (from data_source.ibkr)
-_ds_cfg = _cfg._raw.get('data_source', {}).get('ibkr', {})
-IBKR_DEFAULT_HOST = _ds_cfg.get('host', '127.0.0.1')
-IBKR_DEFAULT_PORT = _ds_cfg.get('port', 4002)
+_ds_cfg = _cfg._raw.get("data_source", {}).get("ibkr", {})
+IBKR_DEFAULT_HOST = _ds_cfg.get("host", "127.0.0.1")
+IBKR_DEFAULT_PORT = _ds_cfg.get("port", 4002)
 
 # Order settings (from ibkr_live or defaults)
-IBKR_CONNECT_TIMEOUT = _ibkr_cfg.get('connect_timeout', 15)
-IBKR_ORDER_FILL_TIMEOUT = _ibkr_cfg.get('order_fill_timeout', 30)
-IBKR_ERROR_SLEEP = _ibkr_cfg.get('error_sleep_seconds', 30)
-IBKR_FILE_LOCK_TIMEOUT = _ibkr_cfg.get('file_lock_timeout', 10)
-IBKR_ORDER_MAX_RETRIES = _ibkr_cfg.get('order_max_retries', 3)
-IBKR_ORDER_BACKOFF_BASE = _ibkr_cfg.get('order_backoff_base', 2)
+IBKR_CONNECT_TIMEOUT = _ibkr_cfg.get("connect_timeout", 15)
+IBKR_ORDER_FILL_TIMEOUT = _ibkr_cfg.get("order_fill_timeout", 30)
+IBKR_ERROR_SLEEP = _ibkr_cfg.get("error_sleep_seconds", 30)
+IBKR_FILE_LOCK_TIMEOUT = _ibkr_cfg.get("file_lock_timeout", 10)
+IBKR_ORDER_MAX_RETRIES = _ibkr_cfg.get("order_max_retries", 3)
+IBKR_ORDER_BACKOFF_BASE = _ibkr_cfg.get("order_backoff_base", 2)
 
 # Position sizing (from entry config)
-_entry_cfg = _cfg._raw.get('entry', {})
-MIN_RISK_REWARD = _entry_cfg.get('min_risk_reward', 1.2)
-MIN_EFFICIENCY_RATIO = _entry_cfg.get('min_efficiency_ratio', 0.15)
+_entry_cfg = _cfg._raw.get("entry", {})
+MIN_RISK_REWARD = _entry_cfg.get("min_risk_reward", 1.2)
+MIN_EFFICIENCY_RATIO = _entry_cfg.get("min_efficiency_ratio", 0.15)
 
 # Trailing stops (from exit config)
-_exit_cfg = _cfg._raw.get('exit', {})
-_trailing_cfg = _exit_cfg.get('trailing_stop', {})
-TRAILING_ATR_STOCK = _trailing_cfg.get('stock', 1.5)
-TRAILING_ATR_CRYPTO = _trailing_cfg.get('crypto', 2.0)
-TRAILING_ATR_LEVERAGED = _trailing_cfg.get('leveraged', 2.5)
-BREAKEVEN_PCT = _exit_cfg.get('breakeven_pct', 0.75) / 100  # Convert to decimal
+_exit_cfg = _cfg._raw.get("exit", {})
+_trailing_cfg = _exit_cfg.get("trailing_stop", {})
+TRAILING_ATR_STOCK = _trailing_cfg.get("stock", 1.5)
+TRAILING_ATR_CRYPTO = _trailing_cfg.get("crypto", 2.0)
+TRAILING_ATR_LEVERAGED = _trailing_cfg.get("leveraged", 2.5)
+BREAKEVEN_PCT = _exit_cfg.get("breakeven_pct", 0.75) / 100  # Convert to decimal
 
 # SMART partial exit (A1)
-_smart_cfg = _cfg._raw.get('smart', {})
-PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 0.015)  # 1.5%
+_smart_cfg = _cfg._raw.get("smart", {})
+PARTIAL_EXIT_PCT = _smart_cfg.get("partial_exit_pct", 0.015)  # 1.5%
 
 # Crypto-specific filter overrides (C5-C6 FIX: load from config instead of hardcoding)
-_crypto_filters = _cfg._raw.get('crypto', {}).get('filters', {})
-CRYPTO_MIN_SCORE = _crypto_filters.get('min_score', 55)
-CRYPTO_MIN_RR = _crypto_filters.get('min_rr_ratio', 1.1)
-CRYPTO_MIN_ER = _crypto_filters.get('min_efficiency_ratio', 0.30)
+_crypto_filters = _cfg._raw.get("crypto", {}).get("filters", {})
+CRYPTO_MIN_SCORE = _crypto_filters.get("min_score", 55)
+CRYPTO_MIN_RR = _crypto_filters.get("min_rr_ratio", 1.1)
+CRYPTO_MIN_ER = _crypto_filters.get("min_efficiency_ratio", 0.30)
 
 # HYBRID portfolio score threshold (for stocks in HYBRID strategy)
-_hybrid_entry = _cfg._raw.get('entry', {}).get('hybrid', {})
-HYBRID_MIN_SCORE = _hybrid_entry.get('min_score', 40)
+_hybrid_entry = _cfg._raw.get("entry", {}).get("hybrid", {})
+HYBRID_MIN_SCORE = _hybrid_entry.get("min_score", 40)
 
 # Minimum bars for signal generation (from indicators config)
-_indicators_cfg = _cfg._raw.get('indicators', {})
-MIN_BARS_REQUIRED = _indicators_cfg.get('min_trend_bars', 50)
+_indicators_cfg = _cfg._raw.get("indicators", {})
+MIN_BARS_REQUIRED = _indicators_cfg.get("min_trend_bars", 50)
 
 # Ensure logs directory exists before setting up FileHandler
-Path('logs').mkdir(exist_ok=True)
+Path("logs").mkdir(exist_ok=True)
 
 # Setup logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s | %(levelname)-8s | %(message)s',
+    format="%(asctime)s | %(levelname)-8s | %(message)s",
     handlers=[
         logging.StreamHandler(),
-        logging.FileHandler('logs/paper_trader_ib_live.log')
-    ]
+        logging.FileHandler("logs/paper_trader_ib_live.log"),
+    ],
 )
 logger = logging.getLogger(__name__)
 
 # File paths (new files, not sharing with mirror)
-IB_LIVE_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_ib_live.json'
-IB_LIVE_DECISIONS_FILE = Path(__file__).parent / 'data' / 'ib_live_decisions.jsonl'
-HEARTBEAT_FILE = Path(__file__).parent / 'data' / 'heartbeat_ib_live.json'
-STOP_TRADING_FILE = Path(__file__).parent / 'STOP_TRADING'
+IB_LIVE_STATE_FILE = Path(__file__).parent / "data" / "paper_trading_ib_live.json"
+IB_LIVE_DECISIONS_FILE = Path(__file__).parent / "data" / "ib_live_decisions.jsonl"
+HEARTBEAT_FILE = Path(__file__).parent / "data" / "heartbeat_ib_live.json"
+STOP_TRADING_FILE = Path(__file__).parent / "STOP_TRADING"
 
 # Watchlist for signal scanning
-WATCHLIST_FILE = Path(__file__).parent / 'data' / 'validated_watchlist.json'
+WATCHLIST_FILE = Path(__file__).parent / "data" / "validated_watchlist.json"
 
 # V3 files for comparison (optional - only read if compare_with_v3=true)
-V3_SIGNALS_FILE = Path(__file__).parent / 'data' / 'v3_signals.json'
-V3_STATE_FILE = Path(__file__).parent / 'data' / 'paper_trading_v3.json'
+V3_SIGNALS_FILE = Path(__file__).parent / "data" / "v3_signals.json"
+V3_STATE_FILE = Path(__file__).parent / "data" / "paper_trading_v3.json"
 
 
 class PositionState(Enum):
     """State machine for position lifecycle."""
-    PENDING = "PENDING"      # Order submitted, waiting for fill
-    OPEN = "OPEN"           # Position open, SL/TP active
-    PARTIAL = "PARTIAL"     # Partial exit done (A1)
-    CLOSED = "CLOSED"       # Position closed
+
+    PENDING = "PENDING"  # Order submitted, waiting for fill
+    OPEN = "OPEN"  # Position open, SL/TP active
+    PARTIAL = "PARTIAL"  # Partial exit done (A1)
+    CLOSED = "CLOSED"  # Position closed
 
 
 @dataclass
@@ -180,6 +186,7 @@ class IBPosition:
     This is the core data structure for the independent trader.
     Unlike the mirror, we track all IB order IDs for bracket management.
     """
+
     # Basic position info
     symbol: str
     direction: str  # 'long' / 'short'
@@ -188,12 +195,12 @@ class IBPosition:
     atr: float
 
     # IB Order IDs (critical for bracket management)
-    parent_order_id: int = 0          # Entry order
+    parent_order_id: int = 0  # Entry order
     sl_order_id: Optional[int] = None  # Stop loss child order
     tp_order_id: Optional[int] = None  # Take profit child order
 
     # Position state machine
-    state: str = 'PENDING'  # PENDING, OPEN, PARTIAL, CLOSED
+    state: str = "PENDING"  # PENDING, OPEN, PARTIAL, CLOSED
     entry_time: str = ""
 
     # Stop/Target prices
@@ -202,8 +209,8 @@ class IBPosition:
     target: float = 0.0
 
     # Trailing stop tracking
-    highest_price: float = 0.0   # For long positions
-    lowest_price: float = 0.0    # For short positions
+    highest_price: float = 0.0  # For long positions
+    lowest_price: float = 0.0  # For short positions
     at_breakeven: bool = False
 
     # Partial exit tracking (A1)
@@ -229,6 +236,7 @@ class IBPosition:
 @dataclass
 class CompletedTrade:
     """Record of a completed trade with full comparison data."""
+
     symbol: str
     direction: str
 
@@ -261,6 +269,7 @@ class CompletedTrade:
 @dataclass
 class IBLiveState:
     """Persistent state for the IB Live trader."""
+
     account_id: str = ""
     equity: float = 0.0
     positions: Dict[str, dict] = field(default_factory=dict)
@@ -297,7 +306,7 @@ class IBKRLiveTrader:
         scan_interval: int = None,
         trailing_interval: int = None,
         dry_run: bool = False,
-        scan_only: bool = False
+        scan_only: bool = False,
     ):
         """
         Initialize the IB Live trader.
@@ -314,8 +323,14 @@ class IBKRLiveTrader:
         self.host = host or IBKR_DEFAULT_HOST
         self.port = port or IBKR_DEFAULT_PORT
         self.client_id = client_id if client_id is not None else IBKR_CLIENT_ID
-        self.scan_interval = scan_interval if scan_interval is not None else IBKR_SCAN_INTERVAL
-        self.trailing_interval = trailing_interval if trailing_interval is not None else IBKR_TRAILING_INTERVAL
+        self.scan_interval = (
+            scan_interval if scan_interval is not None else IBKR_SCAN_INTERVAL
+        )
+        self.trailing_interval = (
+            trailing_interval
+            if trailing_interval is not None
+            else IBKR_TRAILING_INTERVAL
+        )
         self.dry_run = dry_run
         self.scan_only = scan_only
 
@@ -330,12 +345,18 @@ class IBKRLiveTrader:
 
         # Watchlist
         self.watchlist: List[str] = []
-        self._watchlist_mtime: float = 0  # File modification time for cache invalidation
+        self._watchlist_mtime: float = (
+            0  # File modification time for cache invalidation
+        )
 
         # Caches for performance
         self._contract_cache: Dict[str, Any] = {}  # symbol -> qualified contract
-        self._ib_contract_cache: Dict[str, dict] = {}  # symbol -> IB contract params (from reconciliation)
-        self._historical_cache: Dict[str, Tuple[datetime, pd.DataFrame]] = {}  # symbol -> (timestamp, df)
+        self._ib_contract_cache: Dict[
+            str, dict
+        ] = {}  # symbol -> IB contract params (from reconciliation)
+        self._historical_cache: Dict[
+            str, Tuple[datetime, pd.DataFrame]
+        ] = {}  # symbol -> (timestamp, df)
         self._historical_cache_ttl: int = 300  # 5 min cache TTL
 
         # Timing
@@ -367,7 +388,7 @@ class IBKRLiveTrader:
                 host=self.host,
                 port=self.port,
                 client_id=self.client_id,
-                timeout=IBKR_CONNECT_TIMEOUT
+                timeout=IBKR_CONNECT_TIMEOUT,
             )
 
             if not self.connector.connect():
@@ -376,8 +397,7 @@ class IBKRLiveTrader:
 
             # Initialize order manager
             self.order_manager = OrderManager(
-                self.connector.ib,
-                self.connector.account_id
+                self.connector.ib, self.connector.account_id
             )
 
             self.state.account_id = self.connector.account_id
@@ -432,17 +452,17 @@ class IBKRLiveTrader:
 
             # Get validated symbols suitable for HYBRID
             symbols = []
-            for sym_data in data.get('symbols', []):
-                symbol = sym_data.get('symbol', '')
+            for sym_data in data.get("symbols", []):
+                symbol = sym_data.get("symbol", "")
                 # Check per_portfolio for HYBRID (supports both bool and dict formats)
-                per_portfolio = sym_data.get('per_portfolio', {})
-                hybrid_flag = per_portfolio.get('HYBRID', False)
+                per_portfolio = sym_data.get("per_portfolio", {})
+                hybrid_flag = per_portfolio.get("HYBRID", False)
                 # Support boolean format: {"HYBRID": true}
                 # And dict format: {"HYBRID": {"valid": true}}
                 if isinstance(hybrid_flag, bool):
                     is_hybrid_valid = hybrid_flag
                 elif isinstance(hybrid_flag, dict):
-                    is_hybrid_valid = hybrid_flag.get('valid', False)
+                    is_hybrid_valid = hybrid_flag.get("valid", False)
                 else:
                     is_hybrid_valid = False
                 if is_hybrid_valid:
@@ -480,14 +500,14 @@ class IBKRLiveTrader:
             with open(V3_SIGNALS_FILE) as f:
                 data = json.load(f)
 
-            for signal in data.get('signals', []):
-                if signal.get('symbol') == symbol:
+            for signal in data.get("signals", []):
+                if signal.get("symbol") == symbol:
                     return {
-                        'entry_price': signal.get('entry_price'),
-                        'score': signal.get('score'),
-                        'quality': signal.get('entry_quality'),
-                        'stop_loss': signal.get('stop_loss'),
-                        'target': signal.get('target')
+                        "entry_price": signal.get("entry_price"),
+                        "score": signal.get("score"),
+                        "quality": signal.get("entry_quality"),
+                        "stop_loss": signal.get("stop_loss"),
+                        "target": signal.get("target"),
                     }
 
             return None
@@ -511,16 +531,25 @@ class IBKRLiveTrader:
             # Guard against division by zero
             if trade.v3_entry_price and trade.v3_entry_price > 0:
                 # Entry slippage: (IB price - V3 price) / V3 price
-                entry_slip = (trade.entry_price - trade.v3_entry_price) / trade.v3_entry_price * 100
+                entry_slip = (
+                    (trade.entry_price - trade.v3_entry_price)
+                    / trade.v3_entry_price
+                    * 100
+                )
                 slippages.append(entry_slip)
 
         return {
-            'total_trades': len(self.trades),
-            'trades_with_v3_comparison': len(slippages),
-            'avg_entry_slippage_pct': sum(slippages) / len(slippages) if slippages else 0,
-            'total_pnl': sum(t.net_pnl for t in self.trades),
-            'win_rate': (self.state.winning_trades / self.state.total_trades * 100
-                        if self.state.total_trades > 0 else 0)
+            "total_trades": len(self.trades),
+            "trades_with_v3_comparison": len(slippages),
+            "avg_entry_slippage_pct": sum(slippages) / len(slippages)
+            if slippages
+            else 0,
+            "total_pnl": sum(t.net_pnl for t in self.trades),
+            "win_rate": (
+                self.state.winning_trades / self.state.total_trades * 100
+                if self.state.total_trades > 0
+                else 0
+            ),
         }
 
     # =========================================================================
@@ -533,66 +562,85 @@ class IBKRLiveTrader:
 
         Handles: US, LSE, XETRA, Euronext, Tokyo, Hong Kong, Singapore
         """
-        if '.' in symbol:
-            suffix = symbol.split('.')[-1]
-            base_symbol = symbol.split('.')[0]
+        if "." in symbol:
+            suffix = symbol.split(".")[-1]
+            base_symbol = symbol.split(".")[0]
 
             # LSE symbols needing period suffix
-            lse_period_symbols = {'BP', 'BA', 'RR', 'NG', 'VOD', 'BT'}
-            if suffix == 'L' and base_symbol in lse_period_symbols:
-                base_symbol = base_symbol + '.'
+            lse_period_symbols = {"BP", "BA", "RR", "NG", "VOD", "BT"}
+            if suffix == "L" and base_symbol in lse_period_symbols:
+                base_symbol = base_symbol + "."
 
             # Exchange mapping (SMART for European)
             exchange_map = {
-                'L': 'SMART', 'MC': 'SMART', 'PA': 'SMART',
-                'MI': 'SMART', 'DE': 'SMART', 'AS': 'SMART', 'SW': 'SMART',
-                'HK': 'SEHK', 'T': 'TSEJ', 'SI': 'SGX', 'NS': 'NSE',
-                'AX': 'ASX', 'KS': 'KSE',
+                "L": "SMART",
+                "MC": "SMART",
+                "PA": "SMART",
+                "MI": "SMART",
+                "DE": "SMART",
+                "AS": "SMART",
+                "SW": "SMART",
+                "HK": "SEHK",
+                "T": "TSEJ",
+                "SI": "SGX",
+                "NS": "NSE",
+                "AX": "ASX",
+                "KS": "KSE",
             }
-            exchange = exchange_map.get(suffix, 'SMART')
+            exchange = exchange_map.get(suffix, "SMART")
 
             # Currency mapping
             currency_map = {
-                'L': 'GBP', 'MC': 'EUR', 'PA': 'EUR', 'MI': 'EUR',
-                'DE': 'EUR', 'AS': 'EUR', 'SW': 'CHF',
-                'HK': 'HKD', 'T': 'JPY', 'SI': 'SGD', 'NS': 'INR',
-                'AX': 'AUD', 'KS': 'KRW'
+                "L": "GBP",
+                "MC": "EUR",
+                "PA": "EUR",
+                "MI": "EUR",
+                "DE": "EUR",
+                "AS": "EUR",
+                "SW": "CHF",
+                "HK": "HKD",
+                "T": "JPY",
+                "SI": "SGD",
+                "NS": "INR",
+                "AX": "AUD",
+                "KS": "KRW",
             }
-            currency = currency_map.get(suffix, 'USD')
+            currency = currency_map.get(suffix, "USD")
 
             return {
-                'symbol': base_symbol,
-                'sec_type': 'STK',
-                'exchange': exchange,
-                'currency': currency
+                "symbol": base_symbol,
+                "sec_type": "STK",
+                "exchange": exchange,
+                "currency": currency,
             }
 
-        elif symbol.endswith('-USD'):
+        elif symbol.endswith("-USD"):
             # Crypto
-            base = symbol.replace('-USD', '')
+            base = symbol.replace("-USD", "")
             # PAXOS vs ZEROHASH routing
-            zerohash_cryptos = {'DOGE', 'SOL', 'ADA', 'XRP', 'AVAX', 'LINK', 'SUI'}
-            exchange = 'ZEROHASH' if base in zerohash_cryptos else 'PAXOS'
+            zerohash_cryptos = {"DOGE", "SOL", "ADA", "XRP", "AVAX", "LINK", "SUI"}
+            exchange = "ZEROHASH" if base in zerohash_cryptos else "PAXOS"
             return {
-                'symbol': base,
-                'sec_type': 'CRYPTO',
-                'exchange': exchange,
-                'currency': 'USD'
+                "symbol": base,
+                "sec_type": "CRYPTO",
+                "exchange": exchange,
+                "currency": "USD",
             }
 
         else:
             # US stock
             return {
-                'symbol': symbol,
-                'sec_type': 'STK',
-                'exchange': 'SMART',
-                'currency': 'USD'
+                "symbol": symbol,
+                "sec_type": "STK",
+                "exchange": "SMART",
+                "currency": "USD",
             }
 
     def _is_crypto(self, symbol: str) -> bool:
         """Check if symbol is a cryptocurrency."""
         # HIGH-6 FIX (2026-01-20): Use centralized utility
         from src.utils.symbol_utils import is_crypto
+
         return is_crypto(symbol)
 
     def _is_leveraged_etf(self, symbol: str) -> bool:
@@ -623,7 +671,7 @@ class IBKRLiveTrader:
             Returns (None, 'ERROR') if no price available
         """
         if not self.connector or not self.connector.ib:
-            return None, 'ERROR'
+            return None, "ERROR"
 
         ib = self.connector.ib
         parsed = self._ib_contract_cache.get(symbol) or self._parse_symbol(symbol)
@@ -635,13 +683,15 @@ class IBKRLiveTrader:
 
         try:
             contract = self.connector.create_contract(
-                parsed['symbol'], parsed['sec_type'],
-                parsed['exchange'], parsed['currency']
+                parsed["symbol"],
+                parsed["sec_type"],
+                parsed["exchange"],
+                parsed["currency"],
             )
 
             # Try real-time first
             ib.reqMarketDataType(1)
-            ticker = ib.reqMktData(contract, '', False, False)
+            ticker = ib.reqMktData(contract, "", False, False)
             try:
                 ib.sleep(2)
 
@@ -654,7 +704,7 @@ class IBKRLiveTrader:
                     price = (ticker.bid + ticker.ask) / 2
 
                 if price is not None:
-                    return price, 'IB_REALTIME'
+                    return price, "IB_REALTIME"
             finally:
                 # Always cancel market data to prevent leaks
                 if contract:
@@ -662,7 +712,7 @@ class IBKRLiveTrader:
 
             # Try delayed
             ib.reqMarketDataType(3)
-            ticker = ib.reqMktData(contract, '', False, False)
+            ticker = ib.reqMktData(contract, "", False, False)
             try:
                 ib.sleep(3)
 
@@ -675,13 +725,13 @@ class IBKRLiveTrader:
                     price = (ticker.bid + ticker.ask) / 2
 
                 if price is not None:
-                    return price, 'IB_DELAYED'
+                    return price, "IB_DELAYED"
             finally:
                 # Always cancel market data to prevent leaks
                 if contract:
                     ib.cancelMktData(contract)
 
-            return None, 'ERROR'
+            return None, "ERROR"
 
         except Exception as e:
             logger.error(f"Error getting price for {symbol}: {e}")
@@ -691,10 +741,14 @@ class IBKRLiveTrader:
                     ib.cancelMktData(contract)
                 except Exception as cancel_err:
                     # M3 FIX (2026-01-20): Log cancel order error instead of silent pass
-                    logger.debug(f"Could not cancel market data for {symbol}: {cancel_err}")
-            return None, 'ERROR'
+                    logger.debug(
+                        f"Could not cancel market data for {symbol}: {cancel_err}"
+                    )
+            return None, "ERROR"
 
-    def _get_historical_data(self, symbol: str, duration: str = '60 D', bar_size: str = '1 day') -> Optional[Any]:
+    def _get_historical_data(
+        self, symbol: str, duration: str = "60 D", bar_size: str = "1 day"
+    ) -> Optional[Any]:
         """
         Get historical data from IB for signal generation.
 
@@ -718,7 +772,9 @@ class IBKRLiveTrader:
             cached_time, cached_df = self._historical_cache[cache_key]
             age_seconds = (datetime.now() - cached_time).total_seconds()
             if age_seconds < self._historical_cache_ttl:
-                logger.debug(f"Using cached historical data for {symbol} ({age_seconds:.0f}s old)")
+                logger.debug(
+                    f"Using cached historical data for {symbol} ({age_seconds:.0f}s old)"
+                )
                 return cached_df
 
         parsed = self._ib_contract_cache.get(symbol) or self._parse_symbol(symbol)
@@ -729,19 +785,21 @@ class IBKRLiveTrader:
         try:
             # Call connector with correct parameter names
             bars = self.connector.get_historical_data(
-                symbol=parsed['symbol'],
+                symbol=parsed["symbol"],
                 duration=duration,
                 bar_size=bar_size,
-                security_type=parsed['sec_type'],
-                exchange=parsed['exchange'],
-                currency=parsed['currency'],
-                use_rth=use_rth
+                security_type=parsed["sec_type"],
+                exchange=parsed["exchange"],
+                currency=parsed["currency"],
+                use_rth=use_rth,
             )
 
             if not bars:
                 # Silent skip if no IBKR data (likely no subscription)
                 # This is expected for symbols without market data subscriptions
-                logger.info(f"{symbol}: No IBKR data available (skipping - check subscriptions if needed)")
+                logger.info(
+                    f"{symbol}: No IBKR data available (skipping - check subscriptions if needed)"
+                )
                 return None
 
             # Convert List[Dict] to DataFrame for UnifiedScorer
@@ -749,14 +807,16 @@ class IBKRLiveTrader:
             df = pd.DataFrame(bars)
 
             # Convert time column to DatetimeIndex
-            df['time'] = pd.to_datetime(df['time'])
-            df = df.set_index('time')
+            df["time"] = pd.to_datetime(df["time"])
+            df = df.set_index("time")
             df.index.name = None
 
             # Ensure required columns exist (lowercase for UnifiedScorer)
-            required_cols = ['open', 'high', 'low', 'close', 'volume']
+            required_cols = ["open", "high", "low", "close", "volume"]
             if not all(col in df.columns for col in required_cols):
-                logger.error(f"Missing required columns for {symbol}: {df.columns.tolist()}")
+                logger.error(
+                    f"Missing required columns for {symbol}: {df.columns.tolist()}"
+                )
                 return None
 
             logger.debug(f"Historical data for {symbol}: {len(df)} bars")
@@ -769,9 +829,16 @@ class IBKRLiveTrader:
         except Exception as e:
             # Differentiate between subscription errors (info) vs real errors (error)
             error_str = str(e).lower()
-            if 'no market data' in error_str or 'no security definition' in error_str or '162' in error_str or '200' in error_str:
+            if (
+                "no market data" in error_str
+                or "no security definition" in error_str
+                or "162" in error_str
+                or "200" in error_str
+            ):
                 # Subscription error - expected without market data subscriptions
-                logger.info(f"{symbol}: IBKR data not available (no subscription) - skipping")
+                logger.info(
+                    f"{symbol}: IBKR data not available (no subscription) - skipping"
+                )
             else:
                 # Real error - unexpected
                 logger.error(f"Error getting historical data for {symbol}: {e}")
@@ -791,12 +858,14 @@ class IBKRLiveTrader:
         try:
             # Get historical data (use 4H for crypto, daily for stocks)
             if self._is_crypto(symbol):
-                df = self._get_historical_data(symbol, '30 D', '4 hours')
+                df = self._get_historical_data(symbol, "30 D", "4 hours")
             else:
-                df = self._get_historical_data(symbol, '60 D', '1 day')
+                df = self._get_historical_data(symbol, "60 D", "1 day")
 
             if df is None or len(df) < MIN_BARS_REQUIRED:
-                logger.debug(f"Insufficient data for {symbol}: {len(df) if df is not None else 0} < {MIN_BARS_REQUIRED}")
+                logger.debug(
+                    f"Insufficient data for {symbol}: {len(df) if df is not None else 0} < {MIN_BARS_REQUIRED}"
+                )
                 return None
 
             # Generate signal using UnifiedScorer
@@ -809,44 +878,58 @@ class IBKRLiveTrader:
             if self._is_crypto(symbol):
                 # SMART rules for crypto (use crypto-specific threshold from config)
                 if abs(signal.score) < CRYPTO_MIN_SCORE:
-                    logger.debug(f"{symbol}: score {signal.score} < {CRYPTO_MIN_SCORE} (crypto threshold)")
+                    logger.debug(
+                        f"{symbol}: score {signal.score} < {CRYPTO_MIN_SCORE} (crypto threshold)"
+                    )
                     return None
-                if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+                if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
                     return None
             else:
                 # CARVER rules for stocks (use HYBRID threshold from config)
                 if abs(signal.score) < HYBRID_MIN_SCORE:
-                    logger.debug(f"{symbol}: score {signal.score} < {HYBRID_MIN_SCORE} (stock threshold)")
+                    logger.debug(
+                        f"{symbol}: score {signal.score} < {HYBRID_MIN_SCORE} (stock threshold)"
+                    )
                     return None
-                if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+                if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
                     return None
 
             # Check efficiency ratio (C6 FIX: use crypto-specific ER from config)
-            if hasattr(signal, 'efficiency_ratio'):
-                min_er = CRYPTO_MIN_ER if self._is_crypto(symbol) else MIN_EFFICIENCY_RATIO
+            if hasattr(signal, "efficiency_ratio"):
+                min_er = (
+                    CRYPTO_MIN_ER if self._is_crypto(symbol) else MIN_EFFICIENCY_RATIO
+                )
                 if signal.efficiency_ratio < min_er:
-                    logger.debug(f"{symbol}: ER {signal.efficiency_ratio:.2f} < {min_er}")
+                    logger.debug(
+                        f"{symbol}: ER {signal.efficiency_ratio:.2f} < {min_er}"
+                    )
                     return None
 
             # Get current price (with historical fallback)
             current_price, price_source = self._get_current_price(symbol)
             if current_price is None:
                 # Fallback: use last close from historical data
-                if df is not None and len(df) > 0 and 'close' in df.columns:
-                    current_price = float(df['close'].iloc[-1])
-                    price_source = 'HIST_CLOSE'
-                    logger.info(f"{symbol}: Using historical close {current_price:.2f} (no real-time data)")
+                if df is not None and len(df) > 0 and "close" in df.columns:
+                    current_price = float(df["close"].iloc[-1])
+                    price_source = "HIST_CLOSE"
+                    logger.info(
+                        f"{symbol}: Using historical close {current_price:.2f} (no real-time data)"
+                    )
                 else:
                     logger.warning(f"No price available for {symbol}")
                     return None
 
             # Calculate ATR-based stops
-            atr = signal.atr if hasattr(signal, 'atr') else (df['high'] - df['low']).rolling(14).mean().iloc[-1]
+            atr = (
+                signal.atr
+                if hasattr(signal, "atr")
+                else (df["high"] - df["low"]).rolling(14).mean().iloc[-1]
+            )
             atr_mult = self._get_atr_multiplier(symbol)
 
-            direction = 'long' if signal.score > 0 else 'short'
+            direction = "long" if signal.score > 0 else "short"
 
-            if direction == 'long':
+            if direction == "long":
                 stop = current_price - (2.0 * atr)  # Initial stop at 2x ATR
                 target = current_price + (3.0 * atr)  # Target at 3x ATR
             else:
@@ -869,17 +952,17 @@ class IBKRLiveTrader:
                 return None
 
             return {
-                'symbol': symbol,
-                'score': signal.score,
-                'quality': signal.entry_quality,
-                'direction': direction,
-                'entry_price': round(current_price, 2),
-                'stop_loss': stop,
-                'target': target,
-                'atr': atr,
-                'rr_ratio': rr,
-                'price_source': price_source,
-                'timestamp': datetime.now().isoformat()
+                "symbol": symbol,
+                "score": signal.score,
+                "quality": signal.entry_quality,
+                "direction": direction,
+                "entry_price": round(current_price, 2),
+                "stop_loss": stop,
+                "target": target,
+                "atr": atr,
+                "rr_ratio": rr,
+                "price_source": price_source,
+                "timestamp": datetime.now().isoformat(),
             }
 
         except Exception as e:
@@ -912,14 +995,16 @@ class IBKRLiveTrader:
             if signal:
                 signals.append(signal)
                 symbols_with_data += 1
-                logger.info(f"  ✅ {symbol}: {signal['direction'].upper()} "
-                           f"score={signal['score']:.1f} Q={signal['quality']}")
+                logger.info(
+                    f"  ✅ {symbol}: {signal['direction'].upper()} "
+                    f"score={signal['score']:.1f} Q={signal['quality']}"
+                )
             else:
                 symbols_skipped += 1
                 # No data or no signal - already logged in _generate_signal
 
         # Sort by absolute score
-        signals.sort(key=lambda x: abs(x['score']), reverse=True)
+        signals.sort(key=lambda x: abs(x["score"]), reverse=True)
 
         # Summary
         logger.info("=" * 60)
@@ -948,9 +1033,9 @@ class IBKRLiveTrader:
         # This ensures we don't use the full IB paper account ($1M)
         equity = IBKR_INITIAL_EQUITY
 
-        entry_price = signal['entry_price']
-        atr = signal['atr']
-        symbol = signal['symbol']
+        entry_price = signal["entry_price"]
+        atr = signal["atr"]
+        symbol = signal["symbol"]
 
         # CARVER: Risk 1% of equity per trade
         # Position size = (equity * risk_pct) / (ATR * multiplier)
@@ -970,8 +1055,10 @@ class IBKRLiveTrader:
 
         shares = int(position_value / entry_price)
 
-        logger.info(f"Position size for {symbol}: {shares} shares "
-                    f"(${position_value:.0f}, {position_value/equity*100:.1f}% of ${equity:,.0f} virtual equity)")
+        logger.info(
+            f"Position size for {symbol}: {shares} shares "
+            f"(${position_value:.0f}, {position_value/equity*100:.1f}% of ${equity:,.0f} virtual equity)"
+        )
 
         return max(1, shares)
 
@@ -979,7 +1066,9 @@ class IBKRLiveTrader:
     # ORDER EXECUTION
     # =========================================================================
 
-    def _wait_for_fill(self, order_id: int, timeout: int = None) -> Tuple[Optional[float], float]:
+    def _wait_for_fill(
+        self, order_id: int, timeout: int = None
+    ) -> Tuple[Optional[float], float]:
         """
         Wait for an order to be filled.
 
@@ -1000,10 +1089,12 @@ class IBKRLiveTrader:
         # C4 FIX: Check immediately in case order filled before loop starts
         status = self.order_manager.get_order_status(order_id)
         if status:
-            if status.status == 'Filled':
+            if status.status == "Filled":
                 return status.avg_fill_price, status.commission or 0.0
-            elif status.status in ('Cancelled', 'Rejected', 'Inactive', 'ApiCancelled'):
-                logger.warning(f"Order {order_id} already in terminal state: {status.status}")
+            elif status.status in ("Cancelled", "Rejected", "Inactive", "ApiCancelled"):
+                logger.warning(
+                    f"Order {order_id} already in terminal state: {status.status}"
+                )
                 return None, 0.0
 
         for _ in range(timeout):
@@ -1014,15 +1105,17 @@ class IBKRLiveTrader:
                 continue
 
             # C4 FIX: Handle all terminal states
-            if status.status == 'Filled':
+            if status.status == "Filled":
                 # Check for partial fills
-                if hasattr(status, 'filled') and hasattr(status, 'remaining'):
+                if hasattr(status, "filled") and hasattr(status, "remaining"):
                     if status.remaining > 0:
-                        logger.warning(f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining")
+                        logger.warning(
+                            f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining"
+                        )
                         # For partial fills, still return the fill price but log warning
                 return status.avg_fill_price, status.commission or 0.0
 
-            elif status.status in ('Cancelled', 'Rejected', 'Inactive', 'ApiCancelled'):
+            elif status.status in ("Cancelled", "Rejected", "Inactive", "ApiCancelled"):
                 logger.warning(f"Order {order_id} failed with status: {status.status}")
                 return None, 0.0
 
@@ -1035,13 +1128,15 @@ class IBKRLiveTrader:
 
         Returns IBPosition on success, None on failure.
         """
-        symbol = signal['symbol']
-        direction = signal['direction']
+        symbol = signal["symbol"]
+        direction = signal["direction"]
 
         logger.info(f"ENTRY: {symbol} {direction.upper()}")
         logger.info(f"  Score: {signal['score']:.1f}, Quality: {signal['quality']}")
-        logger.info(f"  Price: ${signal['entry_price']:.2f}, SL: ${signal['stop_loss']:.2f}, "
-                   f"TP: ${signal['target']:.2f}")
+        logger.info(
+            f"  Price: ${signal['entry_price']:.2f}, SL: ${signal['stop_loss']:.2f}, "
+            f"TP: ${signal['target']:.2f}"
+        )
 
         if self.dry_run or self.scan_only:
             logger.info(f"  [DRY RUN] Would enter {symbol}")
@@ -1063,20 +1158,22 @@ class IBKRLiveTrader:
             # Parse symbol for IB contract
             parsed = self._parse_symbol(symbol)
             contract = self.connector.create_contract(
-                parsed['symbol'], parsed['sec_type'],
-                parsed['exchange'], parsed['currency']
+                parsed["symbol"],
+                parsed["sec_type"],
+                parsed["exchange"],
+                parsed["currency"],
             )
 
             # Create market order with bracket (SL + TP)
             # Tick size rounding is applied in orders.py to avoid Error 110
-            action = 'BUY' if direction == 'long' else 'SELL'
+            action = "BUY" if direction == "long" else "SELL"
             order_request = OrderRequest(
                 contract=contract,
                 action=action,
                 quantity=shares,
                 order_type=OrderType.MARKET,
-                stop_loss=signal['stop_loss'],
-                take_profit=signal['target']
+                stop_loss=signal["stop_loss"],
+                take_profit=signal["target"],
             )
 
             # Execute order with retry logic (H5-IB FIX: Use IBKR_ORDER_MAX_RETRIES)
@@ -1087,11 +1184,15 @@ class IBKRLiveTrader:
                 if order_id:
                     break
                 if attempt < IBKR_ORDER_MAX_RETRIES - 1:
-                    logger.warning(f"Order creation attempt {attempt + 1}/{IBKR_ORDER_MAX_RETRIES} failed for {symbol}, retrying...")
+                    logger.warning(
+                        f"Order creation attempt {attempt + 1}/{IBKR_ORDER_MAX_RETRIES} failed for {symbol}, retrying..."
+                    )
                     time.sleep(1)
 
             if not order_id:
-                logger.error(f"Order creation failed for {symbol} after {IBKR_ORDER_MAX_RETRIES} attempts")
+                logger.error(
+                    f"Order creation failed for {symbol} after {IBKR_ORDER_MAX_RETRIES} attempts"
+                )
                 return None
 
             # Wait for fill using helper
@@ -1106,23 +1207,29 @@ class IBKRLiveTrader:
             # Get child order IDs from bracket
             # IB stores bracket orders with parentId = parent_order_id
             bracket_ids = self.order_manager.get_bracket_order_ids(order_id)
-            sl_order_id = bracket_ids.get('sl_order_id')
-            tp_order_id = bracket_ids.get('tp_order_id')
+            sl_order_id = bracket_ids.get("sl_order_id")
+            tp_order_id = bracket_ids.get("tp_order_id")
             logger.info(f"  Bracket IDs: SL={sl_order_id}, TP={tp_order_id}")
 
             # H3-IB FIX: Warn if bracket order IDs are null (order may not be protected)
             if sl_order_id is None:
-                logger.warning(f"  ⚠️ SL order ID is null for {symbol} - position may not have stop loss protection!")
+                logger.warning(
+                    f"  ⚠️ SL order ID is null for {symbol} - position may not have stop loss protection!"
+                )
             if tp_order_id is None:
-                logger.warning(f"  ⚠️ TP order ID is null for {symbol} - position may not have take profit order")
+                logger.warning(
+                    f"  ⚠️ TP order ID is null for {symbol} - position may not have take profit order"
+                )
 
             # Capture V3 price for comparison (optional)
             v3_signal = self._get_v3_signal(symbol)
-            v3_entry = v3_signal.get('entry_price') if v3_signal else None
-            v3_score = v3_signal.get('score') if v3_signal else None
+            v3_entry = v3_signal.get("entry_price") if v3_signal else None
+            v3_score = v3_signal.get("score") if v3_signal else None
             if v3_entry:
                 slippage = (fill_price - v3_entry) / v3_entry * 100
-                logger.info(f"  V3 comparison: ${v3_entry:.2f} -> ${fill_price:.2f} (slip: {slippage:+.2f}%)")
+                logger.info(
+                    f"  V3 comparison: ${v3_entry:.2f} -> ${fill_price:.2f} (slip: {slippage:+.2f}%)"
+                )
 
             # Create position
             position = IBPosition(
@@ -1130,28 +1237,28 @@ class IBKRLiveTrader:
                 direction=direction,
                 entry_price=fill_price,
                 shares=shares,
-                atr=signal['atr'],
+                atr=signal["atr"],
                 parent_order_id=order_id,
                 sl_order_id=sl_order_id,
                 tp_order_id=tp_order_id,
-                state='OPEN',
+                state="OPEN",
                 entry_time=datetime.now().isoformat(),
-                initial_stop=signal['stop_loss'],
-                current_stop=signal['stop_loss'],
-                target=signal['target'],
-                highest_price=fill_price if direction == 'long' else 0,
-                lowest_price=fill_price if direction == 'short' else 999999999.0,
-                signal_quality=signal['quality'],
-                signal_score=signal['score'],
-                price_source=signal['price_source'],
+                initial_stop=signal["stop_loss"],
+                current_stop=signal["stop_loss"],
+                target=signal["target"],
+                highest_price=fill_price if direction == "long" else 0,
+                lowest_price=fill_price if direction == "short" else 999999999.0,
+                signal_quality=signal["quality"],
+                signal_score=signal["score"],
+                price_source=signal["price_source"],
                 entry_commission=commission,
                 remaining_shares=shares,
                 v3_entry_price=v3_entry,
-                v3_signal_score=v3_score
+                v3_signal_score=v3_score,
             )
 
             self.positions[symbol] = position
-            self._log_decision('ENTER', symbol, signal, position)
+            self._log_decision("ENTER", symbol, signal, position)
             self._save_state()
 
             logger.info(f"  FILLED: {action} {shares} {symbol} @ ${fill_price:.2f}")
@@ -1163,7 +1270,7 @@ class IBKRLiveTrader:
             logger.exception(f"Error entering {symbol}: {e}")
             return None
 
-    def _exit_position(self, symbol: str, reason: str = 'MANUAL') -> bool:
+    def _exit_position(self, symbol: str, reason: str = "MANUAL") -> bool:
         """
         Exit position by cancelling bracket orders and selling.
 
@@ -1201,19 +1308,21 @@ class IBKRLiveTrader:
             # Parse symbol
             parsed = self._parse_symbol(symbol)
             contract = self.connector.create_contract(
-                parsed['symbol'], parsed['sec_type'],
-                parsed['exchange'], parsed['currency']
+                parsed["symbol"],
+                parsed["sec_type"],
+                parsed["exchange"],
+                parsed["currency"],
             )
 
             # Create market order to close
-            action = 'SELL' if position.direction == 'long' else 'BUY'
+            action = "SELL" if position.direction == "long" else "BUY"
             shares_to_close = int(position.remaining_shares)
 
             order_request = OrderRequest(
                 contract=contract,
                 action=action,
                 quantity=shares_to_close,
-                order_type=OrderType.MARKET
+                order_type=OrderType.MARKET,
             )
 
             order_id = self.order_manager.create_order(order_request)
@@ -1230,7 +1339,7 @@ class IBKRLiveTrader:
                 return False
 
             # Calculate P&L
-            if position.direction == 'long':
+            if position.direction == "long":
                 gross_pnl = (fill_price - position.entry_price) * shares_to_close
             else:
                 gross_pnl = (position.entry_price - fill_price) * shares_to_close
@@ -1257,7 +1366,7 @@ class IBKRLiveTrader:
                 net_pnl=net_pnl,
                 pnl_pct=pnl_pct,
                 signal_quality=position.signal_quality,
-                signal_score=position.signal_score
+                signal_score=position.signal_score,
             )
 
             self.trades.append(trade)
@@ -1274,10 +1383,12 @@ class IBKRLiveTrader:
 
             # Remove position
             del self.positions[symbol]
-            self._log_decision('EXIT', symbol, {'reason': reason}, trade)
+            self._log_decision("EXIT", symbol, {"reason": reason}, trade)
             self._save_state()
 
-            logger.info(f"  FILLED: {action} {shares_to_close} {symbol} @ ${fill_price:.2f}")
+            logger.info(
+                f"  FILLED: {action} {shares_to_close} {symbol} @ ${fill_price:.2f}"
+            )
             logger.info(f"  P&L: ${net_pnl:+.2f} ({pnl_pct:+.2f}%)")
 
             return True
@@ -1312,18 +1423,22 @@ class IBKRLiveTrader:
             atr_mult = self._get_atr_multiplier(symbol)
             new_stop = None
 
-            if position.direction == 'long':
+            if position.direction == "long":
                 # Update highest price
                 if current_price > position.highest_price:
                     position.highest_price = current_price
 
                 # C2 FIX: Guard against division by zero
                 if position.entry_price <= 0:
-                    logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update")
+                    logger.error(
+                        f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update"
+                    )
                     continue
 
                 # Check breakeven
-                profit_pct = (current_price - position.entry_price) / position.entry_price
+                profit_pct = (
+                    current_price - position.entry_price
+                ) / position.entry_price
                 if not position.at_breakeven and profit_pct >= BREAKEVEN_PCT:
                     # Move to breakeven
                     new_stop = position.entry_price
@@ -1343,11 +1458,15 @@ class IBKRLiveTrader:
 
                 # C2 FIX: Guard against division by zero (already checked above for long)
                 if position.entry_price <= 0:
-                    logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update")
+                    logger.error(
+                        f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update"
+                    )
                     continue
 
                 # Check breakeven
-                profit_pct = (position.entry_price - current_price) / position.entry_price
+                profit_pct = (
+                    position.entry_price - current_price
+                ) / position.entry_price
                 if not position.at_breakeven and profit_pct >= BREAKEVEN_PCT:
                     new_stop = position.entry_price
                     position.at_breakeven = True
@@ -1381,13 +1500,19 @@ class IBKRLiveTrader:
             return True
 
         if not position.sl_order_id:
-            logger.warning(f"No SL order ID for {position.symbol}, placing new protective stop")
+            logger.warning(
+                f"No SL order ID for {position.symbol}, placing new protective stop"
+            )
             if not self.connector or not self.order_manager:
                 return False
-            parsed = self._ib_contract_cache.get(position.symbol) or self._parse_symbol(position.symbol)
+            parsed = self._ib_contract_cache.get(position.symbol) or self._parse_symbol(
+                position.symbol
+            )
             contract = self.connector.create_contract(
-                parsed['symbol'], parsed['sec_type'],
-                parsed['exchange'], parsed['currency']
+                parsed["symbol"],
+                parsed["sec_type"],
+                parsed["exchange"],
+                parsed["currency"],
             )
             position.current_stop = new_stop
             return self._place_protective_stop(position, contract)
@@ -1399,19 +1524,22 @@ class IBKRLiveTrader:
             # Check if order is still active before modifying
             status = self.order_manager.get_order_status(position.sl_order_id)
             if not status:
-                logger.warning(f"SL order {position.sl_order_id} not found for {position.symbol}")
+                logger.warning(
+                    f"SL order {position.sl_order_id} not found for {position.symbol}"
+                )
                 return False
 
             # Only modify if order is still active (not filled/cancelled)
-            active_statuses = {'PreSubmitted', 'Submitted', 'PendingSubmit'}
+            active_statuses = {"PreSubmitted", "Submitted", "PendingSubmit"}
             if status.status not in active_statuses:
-                logger.warning(f"SL order {position.sl_order_id} is {status.status}, cannot modify")
+                logger.warning(
+                    f"SL order {position.sl_order_id} is {status.status}, cannot modify"
+                )
                 return False
 
             # Use modify_order to change stop price
             success = self.order_manager.modify_order(
-                position.sl_order_id,
-                new_stop_price=new_stop
+                position.sl_order_id, new_stop_price=new_stop
             )
             return success
 
@@ -1434,29 +1562,35 @@ class IBKRLiveTrader:
             True if stop order was placed successfully
         """
         if self.dry_run:
-            logger.info(f"  [DRY RUN] Would place protective stop for {position.symbol} @ ${position.current_stop:.2f}")
+            logger.info(
+                f"  [DRY RUN] Would place protective stop for {position.symbol} @ ${position.current_stop:.2f}"
+            )
             return True
 
         if not self.order_manager:
-            logger.warning(f"No order manager - cannot place protective stop for {position.symbol}")
+            logger.warning(
+                f"No order manager - cannot place protective stop for {position.symbol}"
+            )
             return False
 
         try:
-            sl_action = 'SELL' if position.direction == 'long' else 'BUY'
+            sl_action = "SELL" if position.direction == "long" else "BUY"
             sl_request = OrderRequest(
                 contract=contract,
                 action=sl_action,
                 quantity=int(position.remaining_shares),
                 order_type=OrderType.STOP,
                 stop_price=round(position.current_stop, 2),
-                time_in_force=TimeInForce.GTC
+                time_in_force=TimeInForce.GTC,
             )
             new_sl_id = self.order_manager.create_order(sl_request)
             if new_sl_id:
                 position.sl_order_id = new_sl_id
-                logger.info(f"  Protective stop placed for {position.symbol}: "
-                            f"order {new_sl_id}, {sl_action} {position.remaining_shares} "
-                            f"shares @ ${position.current_stop:.2f} (GTC)")
+                logger.info(
+                    f"  Protective stop placed for {position.symbol}: "
+                    f"order {new_sl_id}, {sl_action} {position.remaining_shares} "
+                    f"shares @ ${position.current_stop:.2f} (GTC)"
+                )
                 return True
             else:
                 logger.error(f"  Failed to place protective stop for {position.symbol}")
@@ -1491,18 +1625,26 @@ class IBKRLiveTrader:
 
             # C2 FIX: Guard against division by zero
             if position.entry_price <= 0:
-                logger.error(f"{symbol}: Invalid entry_price {position.entry_price}, skipping partial exit check")
+                logger.error(
+                    f"{symbol}: Invalid entry_price {position.entry_price}, skipping partial exit check"
+                )
                 continue
 
             # Calculate profit %
-            if position.direction == 'long':
-                profit_pct = (current_price - position.entry_price) / position.entry_price
+            if position.direction == "long":
+                profit_pct = (
+                    current_price - position.entry_price
+                ) / position.entry_price
             else:
-                profit_pct = (position.entry_price - current_price) / position.entry_price
+                profit_pct = (
+                    position.entry_price - current_price
+                ) / position.entry_price
 
             # Check A1 threshold
             if profit_pct >= PARTIAL_EXIT_PCT:
-                logger.info(f"A1 PARTIAL EXIT: {symbol} at {profit_pct*100:.1f}% profit")
+                logger.info(
+                    f"A1 PARTIAL EXIT: {symbol} at {profit_pct*100:.1f}% profit"
+                )
                 self._execute_partial_exit(position, current_price)
 
     def _execute_partial_exit(self, position: IBPosition, current_price: float):
@@ -1521,17 +1663,19 @@ class IBKRLiveTrader:
         try:
             parsed = self._parse_symbol(symbol)
             contract = self.connector.create_contract(
-                parsed['symbol'], parsed['sec_type'],
-                parsed['exchange'], parsed['currency']
+                parsed["symbol"],
+                parsed["sec_type"],
+                parsed["exchange"],
+                parsed["currency"],
             )
 
-            action = 'SELL' if position.direction == 'long' else 'BUY'
+            action = "SELL" if position.direction == "long" else "BUY"
 
             order_request = OrderRequest(
                 contract=contract,
                 action=action,
                 quantity=shares_to_close,
-                order_type=OrderType.MARKET
+                order_type=OrderType.MARKET,
             )
 
             order_id = self.order_manager.create_order(order_request)
@@ -1561,18 +1705,20 @@ class IBKRLiveTrader:
                     logger.info(f"  Cancelled old SL order {position.sl_order_id}")
 
                     # Create new SL for remaining shares at breakeven
-                    sl_action = 'SELL' if position.direction == 'long' else 'BUY'
+                    sl_action = "SELL" if position.direction == "long" else "BUY"
                     sl_request = OrderRequest(
                         contract=contract,
                         action=sl_action,
                         quantity=int(position.remaining_shares),
                         order_type=OrderType.STOP,
-                        stop_price=position.entry_price  # Breakeven
+                        stop_price=position.entry_price,  # Breakeven
                     )
                     new_sl_id = self.order_manager.create_order(sl_request)
                     if new_sl_id:
                         position.sl_order_id = new_sl_id
-                        logger.info(f"  New SL order {new_sl_id} for {position.remaining_shares} shares @ breakeven")
+                        logger.info(
+                            f"  New SL order {new_sl_id} for {position.remaining_shares} shares @ breakeven"
+                        )
 
                 # Update TP order for remaining shares
                 if position.tp_order_id:
@@ -1581,21 +1727,27 @@ class IBKRLiveTrader:
                     logger.info(f"  Cancelled old TP order {position.tp_order_id}")
 
                     # Create new TP for remaining shares
-                    tp_action = 'SELL' if position.direction == 'long' else 'BUY'
+                    tp_action = "SELL" if position.direction == "long" else "BUY"
                     tp_request = OrderRequest(
                         contract=contract,
                         action=tp_action,
                         quantity=int(position.remaining_shares),
                         order_type=OrderType.LIMIT,
-                        limit_price=position.target
+                        limit_price=position.target,
                     )
                     new_tp_id = self.order_manager.create_order(tp_request)
                     if new_tp_id:
                         position.tp_order_id = new_tp_id
-                        logger.info(f"  New TP order {new_tp_id} for {position.remaining_shares} shares")
+                        logger.info(
+                            f"  New TP order {new_tp_id} for {position.remaining_shares} shares"
+                        )
 
-                logger.info(f"  Partial exit: {shares_to_close} shares @ ${fill_price:.2f}")
-                logger.info(f"  Remaining: {position.remaining_shares} shares, stop @ breakeven")
+                logger.info(
+                    f"  Partial exit: {shares_to_close} shares @ ${fill_price:.2f}"
+                )
+                logger.info(
+                    f"  Remaining: {position.remaining_shares} shares, stop @ breakeven"
+                )
 
                 self._save_state()
 
@@ -1617,7 +1769,9 @@ class IBKRLiveTrader:
                     return
 
                 # Load state
-                known_fields = {f.name for f in IBLiveState.__dataclass_fields__.values()}
+                known_fields = {
+                    f.name for f in IBLiveState.__dataclass_fields__.values()
+                }
                 filtered_data = {k: v for k, v in data.items() if k in known_fields}
                 self.state = IBLiveState(**filtered_data)
 
@@ -1625,15 +1779,19 @@ class IBKRLiveTrader:
                 valid_states = {s.value for s in PositionState}
                 for symbol, pos_data in self.state.positions.items():
                     # Validate position state
-                    if pos_data.get('state') not in valid_states:
-                        logger.warning(f"Invalid state '{pos_data.get('state')}' for {symbol}, defaulting to OPEN")
-                        pos_data['state'] = PositionState.OPEN.value
+                    if pos_data.get("state") not in valid_states:
+                        logger.warning(
+                            f"Invalid state '{pos_data.get('state')}' for {symbol}, defaulting to OPEN"
+                        )
+                        pos_data["state"] = PositionState.OPEN.value
                     self.positions[symbol] = IBPosition(**pos_data)
 
                 # Reconstruct trades
                 self.trades = [CompletedTrade(**t) for t in self.state.trades]
 
-                logger.info(f"Loaded state: {len(self.positions)} positions, {len(self.trades)} trades")
+                logger.info(
+                    f"Loaded state: {len(self.positions)} positions, {len(self.trades)} trades"
+                )
 
         except Exception as e:
             logger.warning(f"Could not load state: {e}")
@@ -1660,7 +1818,9 @@ class IBKRLiveTrader:
                 logger.critical("  Expected: DU prefix (paper trading)")
                 logger.critical("  REFUSING TO TRADE - This is a safety check")
                 logger.critical("=" * 60)
-                raise RuntimeError(f"Live account detected ({current_account}). Refusing to trade. Use paper account only.")
+                raise RuntimeError(
+                    f"Live account detected ({current_account}). Refusing to trade. Use paper account only."
+                )
 
             # Check account ID mismatch (could indicate wrong account)
             if self.state.account_id and self.state.account_id != current_account:
@@ -1675,45 +1835,51 @@ class IBKRLiveTrader:
             ib_symbols = {}
 
             for pos in ib_positions:
-                symbol = pos.get('symbol', '')
-                position = pos.get('position', 0)
-                avg_cost = pos.get('avg_cost', 0)
+                symbol = pos.get("symbol", "")
+                position = pos.get("position", 0)
+                avg_cost = pos.get("avg_cost", 0)
                 if position != 0:
-                    ib_symbols[symbol] = {
-                        'position': position,
-                        'avg_cost': avg_cost
-                    }
+                    ib_symbols[symbol] = {"position": position, "avg_cost": avg_cost}
                     # Cache IB contract info for correct currency/exchange routing
-                    contract = pos.get('contract')
+                    contract = pos.get("contract")
                     if contract:
                         self._ib_contract_cache[symbol] = {
-                            'symbol': contract.symbol,
-                            'sec_type': getattr(contract, 'secType', 'STK'),
-                            'exchange': 'SMART',  # Use SMART for routing
-                            'currency': getattr(contract, 'currency', 'USD'),
+                            "symbol": contract.symbol,
+                            "sec_type": getattr(contract, "secType", "STK"),
+                            "exchange": "SMART",  # Use SMART for routing
+                            "currency": getattr(contract, "currency", "USD"),
                         }
-                        logger.debug(f"  Cached contract for {symbol}: currency={contract.currency}")
+                        logger.debug(
+                            f"  Cached contract for {symbol}: currency={contract.currency}"
+                        )
 
-            logger.info(f"Reconciling: State has {len(self.positions)} positions, IB has {len(ib_symbols)}")
+            logger.info(
+                f"Reconciling: State has {len(self.positions)} positions, IB has {len(ib_symbols)}"
+            )
 
             # Check state positions that don't exist in IB
             for symbol in list(self.positions.keys()):
                 if symbol not in ib_symbols:
-                    logger.warning(f"  State has {symbol} but IB doesn't - removing from state")
+                    logger.warning(
+                        f"  State has {symbol} but IB doesn't - removing from state"
+                    )
                     del self.positions[symbol]
 
             # Check IB positions that don't exist in state
             for symbol, ib_data in ib_symbols.items():
                 if symbol not in self.positions:
                     # Create a minimal position record for tracking
-                    direction = 'long' if ib_data['position'] > 0 else 'short'
-                    shares = abs(int(ib_data['position']))
-                    entry_price = ib_data['avg_cost']
+                    direction = "long" if ib_data["position"] > 0 else "short"
+                    shares = abs(int(ib_data["position"]))
+                    entry_price = ib_data["avg_cost"]
 
-                    logger.warning(f"  IB has {symbol} {direction.upper()} {shares} shares - adding to state")
+                    logger.warning(
+                        f"  IB has {symbol} {direction.upper()} {shares} shares - adding to state"
+                    )
 
                     # Create position with conservative defaults
                     from datetime import datetime
+
                     position = IBPosition(
                         symbol=symbol,
                         direction=direction,
@@ -1723,19 +1889,23 @@ class IBKRLiveTrader:
                         parent_order_id=0,  # Use 0 instead of None for int field
                         sl_order_id=0,
                         tp_order_id=0,
-                        state='OPEN',
+                        state="OPEN",
                         entry_time=datetime.now().isoformat(),  # Use ISO string
-                        initial_stop=entry_price * (0.95 if direction == 'long' else 1.05),
-                        current_stop=entry_price * (0.95 if direction == 'long' else 1.05),
-                        target=entry_price * (1.10 if direction == 'long' else 0.90),
-                        highest_price=entry_price if direction == 'long' else 0,
-                        lowest_price=entry_price if direction == 'short' else 999999999.0,
+                        initial_stop=entry_price
+                        * (0.95 if direction == "long" else 1.05),
+                        current_stop=entry_price
+                        * (0.95 if direction == "long" else 1.05),
+                        target=entry_price * (1.10 if direction == "long" else 0.90),
+                        highest_price=entry_price if direction == "long" else 0,
+                        lowest_price=entry_price
+                        if direction == "short"
+                        else 999999999.0,
                         at_breakeven=False,
                         partial_exit_done=False,
                         remaining_shares=shares,
-                        signal_quality='UNKNOWN',
+                        signal_quality="UNKNOWN",
                         signal_score=0,
-                        price_source='IB_RECONCILE'
+                        price_source="IB_RECONCILE",
                     )
                     self.positions[symbol] = position
 
@@ -1744,15 +1914,21 @@ class IBKRLiveTrader:
                     if cached and self.order_manager and self.connector:
                         try:
                             contract = self.connector.create_contract(
-                                cached['symbol'], cached['sec_type'],
-                                cached['exchange'], cached['currency']
+                                cached["symbol"],
+                                cached["sec_type"],
+                                cached["exchange"],
+                                cached["currency"],
                             )
                             self._place_protective_stop(position, contract)
                         except Exception as e:
-                            logger.error(f"  Failed to place protective stop for {symbol}: {e}")
+                            logger.error(
+                                f"  Failed to place protective stop for {symbol}: {e}"
+                            )
 
             self._save_state()
-            logger.info(f"Reconciliation complete: {len(self.positions)} positions tracked")
+            logger.info(
+                f"Reconciliation complete: {len(self.positions)} positions tracked"
+            )
 
         except Exception as e:
             logger.exception(f"Error reconciling positions: {e}")
@@ -1765,32 +1941,37 @@ class IBKRLiveTrader:
 
             IB_LIVE_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-            lock = filelock.FileLock(
-                IB_LIVE_STATE_FILE.with_suffix('.json.lock'),
-                timeout=IBKR_FILE_LOCK_TIMEOUT
-            ) if FILE_LOCK_AVAILABLE else nullcontext()
+            lock = (
+                filelock.FileLock(
+                    IB_LIVE_STATE_FILE.with_suffix(".json.lock"),
+                    timeout=IBKR_FILE_LOCK_TIMEOUT,
+                )
+                if FILE_LOCK_AVAILABLE
+                else nullcontext()
+            )
 
             with lock:
                 if IB_LIVE_STATE_FILE.exists():
                     shutil.copy2(
                         IB_LIVE_STATE_FILE,
-                        IB_LIVE_STATE_FILE.with_suffix('.json.backup')
+                        IB_LIVE_STATE_FILE.with_suffix(".json.backup"),
                     )
 
-                temp_file = IB_LIVE_STATE_FILE.with_suffix('.json.tmp')
-                with open(temp_file, 'w', encoding='utf-8') as f:
+                temp_file = IB_LIVE_STATE_FILE.with_suffix(".json.tmp")
+                with open(temp_file, "w", encoding="utf-8") as f:
                     # Custom JSON encoder for datetime and special floats
                     def default_encoder(obj):
                         if isinstance(obj, datetime):
                             return obj.isoformat()
                         if isinstance(obj, float):
-                            if obj == float('inf'):
+                            if obj == float("inf"):
                                 return 999999999.0
-                            if obj == float('-inf'):
+                            if obj == float("-inf"):
                                 return -999999999.0
-                        if hasattr(obj, '__dict__'):
+                        if hasattr(obj, "__dict__"):
                             return obj.__dict__
                         return str(obj)
+
                     json.dump(asdict(self.state), f, indent=2, default=default_encoder)
 
                 temp_file.replace(IB_LIVE_STATE_FILE)
@@ -1798,17 +1979,21 @@ class IBKRLiveTrader:
         except Exception as e:
             logger.error(f"Error saving state: {e}")
 
-    def _log_decision(self, decision_type: str, symbol: str, signal: dict, extra: Any = None):
+    def _log_decision(
+        self, decision_type: str, symbol: str, signal: dict, extra: Any = None
+    ):
         """Log trading decision to JSONL file."""
         try:
             IB_LIVE_DECISIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
 
             entry = {
-                'timestamp': datetime.now().isoformat(),
-                'type': decision_type,
-                'symbol': symbol,
-                'signal': signal,
-                'extra': asdict(extra) if hasattr(extra, '__dataclass_fields__') else extra
+                "timestamp": datetime.now().isoformat(),
+                "type": decision_type,
+                "symbol": symbol,
+                "signal": signal,
+                "extra": asdict(extra)
+                if hasattr(extra, "__dataclass_fields__")
+                else extra,
             }
 
             # FIX (2026-01-23): Use append_jsonl with file locking
@@ -1821,14 +2006,14 @@ class IBKRLiveTrader:
         """Write heartbeat file."""
         try:
             heartbeat = {
-                'daemon': 'paper_trader_ib_live',
-                'status': 'running',
-                'timestamp': datetime.now().isoformat(),
-                'connected': self.is_connected(),
-                'positions': len(self.positions),
-                'trades': len(self.trades),
-                'dry_run': self.dry_run,
-                'scan_only': self.scan_only
+                "daemon": "paper_trader_ib_live",
+                "status": "running",
+                "timestamp": datetime.now().isoformat(),
+                "connected": self.is_connected(),
+                "positions": len(self.positions),
+                "trades": len(self.trades),
+                "dry_run": self.dry_run,
+                "scan_only": self.scan_only,
             }
 
             HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -1842,7 +2027,9 @@ class IBKRLiveTrader:
     # =========================================================================
 
     # C3 FIX: VIX halt threshold from config
-    VIX_HALT_THRESHOLD = _cfg._raw.get('circuit_breakers', {}).get('vix_halt_level', 35.0)
+    VIX_HALT_THRESHOLD = _cfg._raw.get("circuit_breakers", {}).get(
+        "vix_halt_level", 35.0
+    )
     # C3 FIX: VIX cache to avoid repeated fetches
     _vix_cache: Optional[Tuple[float, datetime]] = None
     VIX_CACHE_TTL = 300  # 5 minutes
@@ -1865,13 +2052,14 @@ class IBKRLiveTrader:
 
         try:
             import yfinance as yf
-            vix = yf.Ticker('^VIX')
-            hist = vix.history(period='1d')
+
+            vix = yf.Ticker("^VIX")
+            hist = vix.history(period="1d")
             if hist.empty:
                 logger.warning("VIX data empty, using fail-close value 30.0")
                 return 30.0
 
-            current_vix = float(hist['Close'].iloc[-1])
+            current_vix = float(hist["Close"].iloc[-1])
             self._vix_cache = (current_vix, datetime.now())
             return current_vix
 
@@ -1885,7 +2073,7 @@ class IBKRLiveTrader:
 
         This prevents daily_pnl from accumulating indefinitely across days.
         """
-        today = datetime.now().strftime('%Y-%m-%d')
+        today = datetime.now().strftime("%Y-%m-%d")
         if self.state.last_trading_day != today:
             if self.state.last_trading_day:  # Not first run
                 logger.info(f"New trading day: {today}")
@@ -1922,7 +2110,9 @@ class IBKRLiveTrader:
             if not self.state.cooling_until:
                 cooling_end = datetime.now() + timedelta(hours=2)
                 self.state.cooling_until = cooling_end.isoformat()
-                logger.warning(f"Cooling period: 3 consecutive losses, pausing until {cooling_end}")
+                logger.warning(
+                    f"Cooling period: 3 consecutive losses, pausing until {cooling_end}"
+                )
 
             if datetime.now() < datetime.fromisoformat(self.state.cooling_until):
                 return False
@@ -1948,13 +2138,13 @@ class IBKRLiveTrader:
         logger.info("=" * 60)
         logger.info("IBKR LIVE TRADER - Starting")
         logger.info("=" * 60)
-        logger.info(f"Data source: IBKR ONLY (no Yahoo fallback)")
+        logger.info("Data source: IBKR ONLY (no Yahoo fallback)")
         logger.info(f"Scan interval: {self.scan_interval}s")
         logger.info(f"Trailing interval: {self.trailing_interval}s")
         logger.info(f"Max positions: {IBKR_MAX_POSITIONS}")
         logger.info(f"Dry run: {self.dry_run}")
         logger.info(f"Scan only: {self.scan_only}")
-        logger.info(f"Note: Symbols without IBKR data subscriptions will be skipped")
+        logger.info("Note: Symbols without IBKR data subscriptions will be skipped")
         logger.info("Press Ctrl+C to stop")
         logger.info("=" * 60)
 
@@ -1962,6 +2152,7 @@ class IBKRLiveTrader:
         MAX_INITIAL_CONNECT_RETRIES = 20  # Give up after ~10 minutes of retrying
         if not self.dry_run:
             import random
+
             retry_count = 0
             base_client_id = self.client_id
 
@@ -1970,9 +2161,15 @@ class IBKRLiveTrader:
 
                 # H2-IB FIX: Fail after max retries instead of infinite loop
                 if retry_count >= MAX_INITIAL_CONNECT_RETRIES:
-                    logger.error(f"Failed to connect after {MAX_INITIAL_CONNECT_RETRIES} attempts. Exiting.")
-                    logger.error("Check that IB Gateway/TWS is running and accepting connections.")
-                    raise RuntimeError(f"Could not connect to IB after {MAX_INITIAL_CONNECT_RETRIES} attempts")
+                    logger.error(
+                        f"Failed to connect after {MAX_INITIAL_CONNECT_RETRIES} attempts. Exiting."
+                    )
+                    logger.error(
+                        "Check that IB Gateway/TWS is running and accepting connections."
+                    )
+                    raise RuntimeError(
+                        f"Could not connect to IB after {MAX_INITIAL_CONNECT_RETRIES} attempts"
+                    )
 
                 # Write heartbeat even during retry (so watchdog knows we're alive)
                 self._write_heartbeat()
@@ -1981,17 +2178,29 @@ class IBKRLiveTrader:
                 if retry_count >= 3:
                     # Use random client_id between 20-100 (avoid low numbers that might be in use)
                     self.client_id = random.randint(20, 100)
-                    logger.warning(f"Persistent connection issues, trying random client_id={self.client_id}")
+                    logger.warning(
+                        f"Persistent connection issues, trying random client_id={self.client_id}"
+                    )
 
-                wait_time = min(60, 15 + (retry_count % 4) * 10)  # 15s, 25s, 35s, 45s cycle
-                logger.warning(f"Could not connect to IB (attempt {retry_count}/{MAX_INITIAL_CONNECT_RETRIES}), retrying in {wait_time}s...")
+                wait_time = min(
+                    60, 15 + (retry_count % 4) * 10
+                )  # 15s, 25s, 35s, 45s cycle
+                logger.warning(
+                    f"Could not connect to IB (attempt {retry_count}/{MAX_INITIAL_CONNECT_RETRIES}), retrying in {wait_time}s..."
+                )
                 if retry_count <= 3:
-                    logger.warning("Tip: Check if IB Gateway is running, or restart Gateway to clear zombie connections")
+                    logger.warning(
+                        "Tip: Check if IB Gateway is running, or restart Gateway to clear zombie connections"
+                    )
                 time.sleep(wait_time)
 
-            logger.info(f"✅ Successfully connected to IB (client_id={self.client_id}) after {retry_count + 1} attempt(s)")
+            logger.info(
+                f"✅ Successfully connected to IB (client_id={self.client_id}) after {retry_count + 1} attempt(s)"
+            )
             if self.client_id != base_client_id:
-                logger.info(f"   Using client_id {self.client_id} (changed from {base_client_id} to avoid conflicts)")
+                logger.info(
+                    f"   Using client_id {self.client_id} (changed from {base_client_id} to avoid conflicts)"
+                )
 
         # Load state
         self._load_state()
@@ -2003,7 +2212,7 @@ class IBKRLiveTrader:
         self.watchlist = self._load_watchlist()
         if not self.watchlist:
             logger.warning("Empty watchlist, using defaults")
-            self.watchlist = ['AAPL', 'MSFT', 'GOOGL', 'BTC-USD', 'ETH-USD']
+            self.watchlist = ["AAPL", "MSFT", "GOOGL", "BTC-USD", "ETH-USD"]
 
         try:
             while True:
@@ -2023,11 +2232,15 @@ class IBKRLiveTrader:
                         # Write heartbeat during reconnect attempts
                         self._write_heartbeat()
                         wait = min(30, reconnect_attempts * 5)
-                        logger.warning(f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s...")
+                        logger.warning(
+                            f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s..."
+                        )
                         time.sleep(wait)
 
                     if not self.is_connected():
-                        logger.error("Failed to reconnect after 10 attempts, skipping this cycle")
+                        logger.error(
+                            "Failed to reconnect after 10 attempts, skipping this cycle"
+                        )
                         # Still write heartbeat to show we're alive even if not connected
                         self._write_heartbeat()
                         time.sleep(IBKR_ERROR_SLEEP)
@@ -2038,15 +2251,19 @@ class IBKRLiveTrader:
                 now = datetime.now()
 
                 # Update trailing stops (every trailing_interval)
-                if (not self.last_trailing_time or
-                    (now - self.last_trailing_time).total_seconds() >= self.trailing_interval):
+                if (
+                    not self.last_trailing_time
+                    or (now - self.last_trailing_time).total_seconds()
+                    >= self.trailing_interval
+                ):
                     self._update_trailing_stops()
                     self._check_partial_exits()
 
                 # Scan for signals (every scan_interval)
-                if (not self.last_scan_time or
-                    (now - self.last_scan_time).total_seconds() >= self.scan_interval):
-
+                if (
+                    not self.last_scan_time
+                    or (now - self.last_scan_time).total_seconds() >= self.scan_interval
+                ):
                     signals = self._scan_signals()
                     self.last_scan_time = now
                     self.state.last_scan_time = now.isoformat()
@@ -2088,9 +2305,11 @@ class IBKRLiveTrader:
 
         print(f"\nPositions: {len(self.positions)}")
         for symbol, pos in self.positions.items():
-            current_price, _ = self._get_current_price(symbol) if connected else (None, 'N/A')
+            current_price, _ = (
+                self._get_current_price(symbol) if connected else (None, "N/A")
+            )
 
-            if current_price is not None and pos.direction == 'long':
+            if current_price is not None and pos.direction == "long":
                 pnl = (current_price - pos.entry_price) * pos.remaining_shares
                 pnl_pct = (current_price - pos.entry_price) / pos.entry_price * 100
             elif current_price is not None:
@@ -2100,37 +2319,53 @@ class IBKRLiveTrader:
                 pnl = 0
                 pnl_pct = 0
 
-            print(f"  {symbol}: {pos.remaining_shares:.0f} shares @ ${pos.entry_price:.2f}")
-            print(f"    State: {pos.state}, Stop: ${pos.current_stop:.2f}, P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)")
+            print(
+                f"  {symbol}: {pos.remaining_shares:.0f} shares @ ${pos.entry_price:.2f}"
+            )
+            print(
+                f"    State: {pos.state}, Stop: ${pos.current_stop:.2f}, P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)"
+            )
 
         print(f"\nCompleted Trades: {len(self.trades)}")
         if self.trades:
             total_pnl = sum(t.net_pnl for t in self.trades)
-            win_rate = self.state.winning_trades / self.state.total_trades * 100 if self.state.total_trades > 0 else 0
+            win_rate = (
+                self.state.winning_trades / self.state.total_trades * 100
+                if self.state.total_trades > 0
+                else 0
+            )
             print(f"  Total P&L: ${total_pnl:+.2f}")
             print(f"  Win Rate: {win_rate:.1f}%")
 
         # V3 Comparison (if enabled)
         if IBKR_COMPARE_WITH_V3:
             comparison = self._calculate_v3_comparison()
-            if comparison.get('trades_with_v3_comparison', 0) > 0:
+            if comparison.get("trades_with_v3_comparison", 0) > 0:
                 print("\nV3 Comparison:")
-                print(f"  Trades with comparison: {comparison['trades_with_v3_comparison']}")
-                print(f"  Avg Entry Slippage: {comparison['avg_entry_slippage_pct']:+.3f}%")
+                print(
+                    f"  Trades with comparison: {comparison['trades_with_v3_comparison']}"
+                )
+                print(
+                    f"  Avg Entry Slippage: {comparison['avg_entry_slippage_pct']:+.3f}%"
+                )
 
         print("=" * 60)
 
 
 def main():
-    parser = argparse.ArgumentParser(description='IBKR Live Trader')
-    parser.add_argument('--status', action='store_true', help='Show status')
-    parser.add_argument('--dry-run', action='store_true', help='Log without executing')
-    parser.add_argument('--scan-only', action='store_true', help='Only scan signals')
-    parser.add_argument('--scan-interval', type=int, default=None, help='Scan interval seconds')
-    parser.add_argument('--trailing-interval', type=int, default=None, help='Trailing update interval')
-    parser.add_argument('--host', type=str, default=None, help='IBKR host')
-    parser.add_argument('--port', type=int, default=None, help='IBKR port')
-    parser.add_argument('--client-id', type=int, default=None, help='IB client ID')
+    parser = argparse.ArgumentParser(description="IBKR Live Trader")
+    parser.add_argument("--status", action="store_true", help="Show status")
+    parser.add_argument("--dry-run", action="store_true", help="Log without executing")
+    parser.add_argument("--scan-only", action="store_true", help="Only scan signals")
+    parser.add_argument(
+        "--scan-interval", type=int, default=None, help="Scan interval seconds"
+    )
+    parser.add_argument(
+        "--trailing-interval", type=int, default=None, help="Trailing update interval"
+    )
+    parser.add_argument("--host", type=str, default=None, help="IBKR host")
+    parser.add_argument("--port", type=int, default=None, help="IBKR port")
+    parser.add_argument("--client-id", type=int, default=None, help="IB client ID")
 
     args = parser.parse_args()
 
@@ -2138,13 +2373,17 @@ def main():
     if args.port is not None and not (1 <= args.port <= 65535):
         parser.error(f"Port must be between 1 and 65535, got {args.port}")
     if args.scan_interval is not None and args.scan_interval < 10:
-        parser.error(f"Scan interval must be at least 10 seconds, got {args.scan_interval}")
+        parser.error(
+            f"Scan interval must be at least 10 seconds, got {args.scan_interval}"
+        )
     if args.trailing_interval is not None and args.trailing_interval < 5:
-        parser.error(f"Trailing interval must be at least 5 seconds, got {args.trailing_interval}")
+        parser.error(
+            f"Trailing interval must be at least 5 seconds, got {args.trailing_interval}"
+        )
     if args.client_id is not None and not (1 <= args.client_id <= 32):
         parser.error(f"Client ID must be between 1 and 32, got {args.client_id}")
 
-    Path('logs').mkdir(exist_ok=True)
+    Path("logs").mkdir(exist_ok=True)
 
     trader = IBKRLiveTrader(
         host=args.host,
@@ -2153,7 +2392,7 @@ def main():
         scan_interval=args.scan_interval,
         trailing_interval=args.trailing_interval,
         dry_run=args.dry_run,
-        scan_only=args.scan_only
+        scan_only=args.scan_only,
     )
 
     if args.status:

@@ -14,8 +14,8 @@ from src.core.position_sizer import (
 )
 
 __all__ = [
-    'calculate_standard_size',
-    'calculate_smart_size',
-    'calculate_carver_size',
-    'get_transition_multiplier',
+    "calculate_standard_size",
+    "calculate_smart_size",
+    "calculate_carver_size",
+    "get_transition_multiplier",
 ]

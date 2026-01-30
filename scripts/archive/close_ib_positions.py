@@ -3,10 +3,9 @@
 Quick script to close all IB positions.
 Usage: python scripts/close_ib_positions.py
 """
+
 import sys
 import time
-
-sys.path.insert(0, '.')
 
 from ib_insync import IB, MarketOrder, Stock
 
@@ -14,6 +13,7 @@ from ib_insync import IB, MarketOrder, Stock
 HOST = "127.0.0.1"
 PORT = 4002  # IB Gateway Paper
 CLIENT_ID = 99  # Different from other traders
+
 
 def main():
     ib = IB()
@@ -45,10 +45,10 @@ def main():
 
         print(f"  {symbol}: {direction} {abs(shares)} shares @ ${avg_cost:.2f}")
 
-    print("\n" + "="*50)
+    print("\n" + "=" * 50)
     confirm = input("Close ALL positions? (yes/no): ")
 
-    if confirm.lower() != 'yes':
+    if confirm.lower() != "yes":
         print("Cancelled.")
         ib.disconnect()
         return 0
@@ -60,10 +60,10 @@ def main():
         shares = int(abs(pos.position))
 
         # Determine action (opposite of position)
-        action = 'SELL' if pos.position > 0 else 'BUY'
+        action = "SELL" if pos.position > 0 else "BUY"
 
         # Create contract
-        contract = Stock(symbol, 'SMART', 'USD')
+        contract = Stock(symbol, "SMART", "USD")
         ib.qualifyContracts(contract)
 
         # Create market order
@@ -79,7 +79,7 @@ def main():
         while not trade.isDone() and (time.time() - start) < timeout:
             ib.sleep(0.5)
 
-        if trade.orderStatus.status == 'Filled':
+        if trade.orderStatus.status == "Filled":
             fill_price = trade.orderStatus.avgFillPrice
             print(f"FILLED @ ${fill_price:.2f}")
         else:
@@ -90,12 +90,13 @@ def main():
     # Clear state file
     print("\nClearing IB Live state file...")
     import json
+
     state_file = "data/paper_trading_ib_live.json"
     try:
         with open(state_file) as f:
             state = json.load(f)
-        state['positions'] = {}
-        with open(state_file, 'w') as f:
+        state["positions"] = {}
+        with open(state_file, "w") as f:
             json.dump(state, f, indent=2)
         print(f"  Cleared positions from {state_file}")
     except Exception as e:
@@ -104,5 +105,6 @@ def main():
     ib.disconnect()
     return 0
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     sys.exit(main())

@@ -40,52 +40,72 @@ This backtest implements Option B (Best-of).
 """
 
 import argparse
-import sys
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+warnings.filterwarnings("ignore")
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.indicators.core import atr as calculate_atr
-from src.indicators.core import sma
-
 # Load shared config
 from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
-    COMMISSION_CRYPTO, COMMISSION_STOCK,
-    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
-    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
-    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
-    CARVER_MAX_POSITION_PCT, CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
-    CARVER_ATR_RISK_PCT, CARVER_ATR_MULTIPLIER, CARVER_KELLY_MIN_TRADES,
+    ATR_TRAIL_CRYPTO,
+    ATR_TRAIL_STOCK,
+    BREAKEVEN_PCT,
+    CARVER_ATR_MULTIPLIER,
+    CARVER_ATR_RISK_PCT,
     CARVER_KELLY_MAX,
-    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
-    QUANTUM_SYMBOLS, EXCLUDED_CRYPTO,
-    TIERED_ENABLED, TIERED_TIER1_PROFIT_PCT, TIERED_TIER1_MULTIPLIER,
-    TIERED_TIER2_PROFIT_PCT, TIERED_TIER2_MULTIPLIER,
+    CARVER_KELLY_MIN_TRADES,
+    CARVER_MAX_POSITION_PCT,
+    COMMISSION_CRYPTO,
+    COMMISSION_STOCK,
+    INITIAL_CAPITAL,
+    MAX_POSITION_PCT,
+    MAX_POSITIONS,
+    QUANTUM_SYMBOLS,
+    SMART_PARTIAL_EXIT_PCT,
+    SMART_SCORE_EXCELLENT,
+    SMART_SCORE_GOOD,
+    SMART_VOLUME_MULTIPLIER,
+    TIERED_ENABLED,
+    TIERED_TIER1_MULTIPLIER,
+    TIERED_TIER1_PROFIT_PCT,
+    TIERED_TIER2_MULTIPLIER,
+    TIERED_TIER2_PROFIT_PCT,
 )
-
+from backtests.shared_config import (
+    CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
+)
+from backtests.shared_config import (
+    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
+)
+from src.indicators.core import atr as calculate_atr
+from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Symbol lists
-CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']
-STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'COIN']
+CRYPTO_SYMBOLS = [
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "DOT-USD",
+    "ADA-USD",
+]
+STOCK_SYMBOLS = ["NVDA", "AMD", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "COIN"]
 
 # MAX-specific settings (combining best from each)
 MAX_CRYPTO_POSITIONS = 2
 MAX_CRYPTO_HOLD_HOURS = 24  # From crypto analysis
 MAX_US_STOCK_POSITIONS = 2  # Limited due to poor performance
-US_STOCK_MIN_SCORE = 50     # Stricter for US
-US_STOCK_MIN_ER = 0.20      # Stricter efficiency ratio
+US_STOCK_MIN_SCORE = 50  # Stricter for US
+US_STOCK_MIN_ER = 0.20  # Stricter efficiency ratio
 
 # MAX_AGGRESSIVE: Slightly relaxed for more returns
 MAX_AGG_CRYPTO_POSITIONS = 3
@@ -95,6 +115,7 @@ MAX_AGG_POSITION_MULTIPLIER = 1.15  # 15% larger positions
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
+
 
 @dataclass
 class Position:
@@ -116,7 +137,7 @@ class Position:
     entry_volume_ratio: float = 1.0
 
     def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == 'long' else -1
+        mult = 1 if self.direction == "long" else -1
         return mult * (price - self.entry_price) / self.entry_price * 100
 
 
@@ -173,7 +194,7 @@ class PortfolioResult:
         t = trades or self.trades
         wins = sum(x.pnl for x in t if x.pnl > 0)
         losses = abs(sum(x.pnl for x in t if x.pnl < 0))
-        return wins / losses if losses > 0 else float('inf')
+        return wins / losses if losses > 0 else float("inf")
 
     def max_drawdown(self, trades: List[Trade] = None) -> float:
         t = trades or self.trades
@@ -207,16 +228,16 @@ class PortfolioResult:
 
 def detect_regime(closes: np.ndarray) -> str:
     if len(closes) < 50:
-        return 'NEUTRAL'
+        return "NEUTRAL"
     sma20 = sma(closes, 20)
     sma50 = sma(closes, 50)
     if np.isnan(sma20[-1]) or np.isnan(sma50[-1]):
-        return 'NEUTRAL'
+        return "NEUTRAL"
     if sma20[-1] > sma50[-1] and closes[-1] > sma20[-1]:
-        return 'BULL'
+        return "BULL"
     elif sma20[-1] < sma50[-1] and closes[-1] < sma20[-1]:
-        return 'BEAR'
-    return 'NEUTRAL'
+        return "BEAR"
+    return "NEUTRAL"
 
 
 def calculate_efficiency_ratio(closes: np.ndarray, period: int = 10) -> float:
@@ -224,13 +245,14 @@ def calculate_efficiency_ratio(closes: np.ndarray, period: int = 10) -> float:
     if len(closes) < period + 1:
         return 0.5
     change = abs(closes[-1] - closes[-period])
-    volatility = sum(abs(closes[i] - closes[i-1]) for i in range(-period, 0))
+    volatility = sum(abs(closes[i] - closes[i - 1]) for i in range(-period, 0))
     return change / volatility if volatility > 0 else 0.5
 
 
 # =============================================================================
 # MAX PORTFOLIO BACKTEST ENGINE
 # =============================================================================
+
 
 class MaxPortfolioBacktester:
     """
@@ -244,7 +266,14 @@ class MaxPortfolioBacktester:
         # Create results for MAX variants and comparison portfolios
         self.results = {
             name: PortfolioResult(name=name)
-            for name in ['MAX', 'MAX_CONSENSUS', 'CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
+            for name in [
+                "MAX",
+                "MAX_CONSENSUS",
+                "CONSERVATIVE",
+                "HYBRID",
+                "SMART",
+                "CARVER",
+            ]
         }
 
         self.positions: Dict[str, Dict[str, Position]] = {
@@ -255,8 +284,8 @@ class MaxPortfolioBacktester:
 
         # Kelly tracking for MAX variants and CARVER
         self.kelly_stats = {
-            name: {'wins': 0, 'losses': 0, 'avg_win': 0.0, 'avg_loss': 0.0}
-            for name in ['MAX', 'MAX_CONSENSUS', 'CARVER']
+            name: {"wins": 0, "losses": 0, "avg_win": 0.0, "avg_loss": 0.0}
+            for name in ["MAX", "MAX_CONSENSUS", "CARVER"]
         }
 
         self.cooling_until = dict.fromkeys(self.results.keys(), 0)
@@ -273,17 +302,24 @@ class MaxPortfolioBacktester:
             return None
 
     def _get_commission(self, symbol: str) -> float:
-        return COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+        return COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
 
     def _get_trail_mult(self, symbol: str) -> float:
-        return ATR_TRAIL_CRYPTO if '-USD' in symbol else ATR_TRAIL_STOCK
+        return ATR_TRAIL_CRYPTO if "-USD" in symbol else ATR_TRAIL_STOCK
 
     # =========================================================================
     # MAX PORTFOLIO ENTRY LOGIC
     # =========================================================================
 
-    def _check_entry_max(self, signal, symbol: str,
-                         df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_entry_max(
+        self,
+        signal,
+        symbol: str,
+        df: pd.DataFrame,
+        regime: str,
+        atr_val: float,
+        is_crypto: bool,
+    ) -> Tuple[bool, str, float]:
         """
         MAX Entry: Combines best filters from all portfolios.
 
@@ -301,7 +337,7 @@ class MaxPortfolioBacktester:
             return False, None, 1.0
 
         # Quality gate (EXCELLENT/GOOD only)
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
 
         # Score thresholds
@@ -314,13 +350,13 @@ class MaxPortfolioBacktester:
         if abs_score < min_score:
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
         # Regime filter (from CON/SMART)
         if not is_crypto:  # Stocks need regime alignment
-            if direction == 'long' and regime == 'BEAR':
+            if direction == "long" and regime == "BEAR":
                 return False, None, 1.0
-            if direction == 'short' and regime == 'BULL':
+            if direction == "short" and regime == "BULL":
                 return False, None, 1.0
 
         # Quantum exclusion (from CON)
@@ -330,27 +366,29 @@ class MaxPortfolioBacktester:
         # A2: Momentum confirmation (from SMART)
         momentum_bars = 1 if is_crypto else 2  # Relaxed for crypto
         if len(df) >= momentum_bars + 2:
-            closes = df['Close'].values
-            if direction == 'long':
-                momentum_ok = all(closes[-(i+1)] > closes[-(i+2)] for i in range(momentum_bars))
+            closes = df["Close"].values
+            if direction == "long":
+                momentum_ok = all(
+                    closes[-(i + 1)] > closes[-(i + 2)] for i in range(momentum_bars)
+                )
             else:
-                momentum_ok = all(closes[-(i+1)] < closes[-(i+2)] for i in range(momentum_bars))
+                momentum_ok = all(
+                    closes[-(i + 1)] < closes[-(i + 2)] for i in range(momentum_bars)
+                )
             if not momentum_ok:
                 return False, None, 1.0
 
         # A3: Volume filter (from SMART)
         volume_mult = 0.8 if is_crypto else 1.3  # Relaxed for crypto
-        if 'Volume' in df.columns and len(df) >= 21:
-            vol = df['Volume'].values
+        if "Volume" in df.columns and len(df) >= 21:
+            vol = df["Volume"].values
             if vol[-1] < np.mean(vol[-21:-1]) * volume_mult:
                 return False, None, 1.0
 
         # Efficiency Ratio filter (skip choppy markets)
-        er = calculate_efficiency_ratio(df['Close'].values)
+        er = calculate_efficiency_ratio(df["Close"].values)
         min_er = 0.10 if is_crypto else 0.12
-        if not is_crypto and er < US_STOCK_MIN_ER:
-            return False, None, 1.0
-        elif is_crypto and er < min_er:
+        if not is_crypto and er < US_STOCK_MIN_ER or is_crypto and er < min_er:
             return False, None, 1.0
 
         # Position sizing: CARVER ATR + Kelly + Transition + SMART score scaling
@@ -363,9 +401,9 @@ class MaxPortfolioBacktester:
             score_mult = 0.7
 
         # Regime transition multiplier (from CARVER)
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             regime_mult = 0.7
-        elif 'LATE' in self._detect_transition_state(df, regime):
+        elif "LATE" in self._detect_transition_state(df, regime):
             regime_mult = 0.5
         else:
             regime_mult = 1.0
@@ -380,11 +418,11 @@ class MaxPortfolioBacktester:
             return f"{regime}_ESTABLISHED"
 
         try:
-            close = df['Close'].iloc[-1]
-            sma20 = df['Close'].rolling(20).mean().iloc[-1]
+            close = df["Close"].iloc[-1]
+            sma20 = df["Close"].rolling(20).mean().iloc[-1]
 
             # RSI calculation
-            delta = df['Close'].diff()
+            delta = df["Close"].diff()
             gain = delta.where(delta > 0, 0).rolling(14).mean()
             loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
             loss = loss.replace(0, np.nan)
@@ -394,12 +432,12 @@ class MaxPortfolioBacktester:
             if pd.isna(rsi):
                 rsi = 50
 
-            if regime == 'BULL':
+            if regime == "BULL":
                 if rsi > 70 or close > sma20 * 1.05:
-                    return 'BULL_LATE'
-            elif regime == 'BEAR':
+                    return "BULL_LATE"
+            elif regime == "BEAR":
                 if rsi < 30 or close < sma20 * 0.95:
-                    return 'BEAR_LATE'
+                    return "BEAR_LATE"
 
             return f"{regime}_ESTABLISHED"
         except Exception:
@@ -409,38 +447,54 @@ class MaxPortfolioBacktester:
     # COMPARISON PORTFOLIO ENTRIES (same as production backtest)
     # =========================================================================
 
-    def _check_entry_conservative(self, signal, symbol: str, regime: str) -> Tuple[bool, str, float]:
+    def _check_entry_conservative(
+        self, signal, symbol: str, regime: str
+    ) -> Tuple[bool, str, float]:
         if not signal or symbol in QUANTUM_SYMBOLS:
             return False, None, 1.0
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"] or abs(signal.score) <= 40:
             return False, None, 1.0
-        direction = 'long' if signal.score > 0 else 'short'
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        direction = "long" if signal.score > 0 else "short"
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
-        return True, direction, 0.7 if regime == 'NEUTRAL' else 1.0
+        return True, direction, 0.7 if regime == "NEUTRAL" else 1.0
 
-    def _check_entry_smart(self, signal, df: pd.DataFrame, regime: str, is_crypto: bool) -> Tuple[bool, str, float]:
-        if not signal or signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+    def _check_entry_smart(
+        self, signal, df: pd.DataFrame, regime: str, is_crypto: bool
+    ) -> Tuple[bool, str, float]:
+        if (
+            not signal
+            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
+            or abs(signal.score) <= 40
+        ):
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
         # A2: Momentum
         momentum_bars = 1 if is_crypto else 2
         if len(df) >= momentum_bars + 2:
-            closes = df['Close'].values
-            if direction == 'long' and not all(closes[-(i+1)] > closes[-(i+2)] for i in range(momentum_bars)):
+            closes = df["Close"].values
+            if direction == "long" and not all(
+                closes[-(i + 1)] > closes[-(i + 2)] for i in range(momentum_bars)
+            ):
                 return False, None, 1.0
-            if direction == 'short' and not all(closes[-(i+1)] < closes[-(i+2)] for i in range(momentum_bars)):
+            if direction == "short" and not all(
+                closes[-(i + 1)] < closes[-(i + 2)] for i in range(momentum_bars)
+            ):
                 return False, None, 1.0
 
         # A3: Volume
         volume_mult = 0.8 if is_crypto else SMART_VOLUME_MULTIPLIER
-        if 'Volume' in df.columns and len(df) >= 21:
-            vol = df['Volume'].values
+        if "Volume" in df.columns and len(df) >= 21:
+            vol = df["Volume"].values
             if vol[-1] < np.mean(vol[-21:-1]) * volume_mult:
                 return False, None, 1.0
 
@@ -453,36 +507,51 @@ class MaxPortfolioBacktester:
         else:
             size_mult = 0.5
 
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             size_mult *= 0.7
 
         return True, direction, size_mult
 
     def _check_entry_carver(self, signal, regime: str) -> Tuple[bool, str, float]:
-        if not signal or signal.entry_quality not in ['EXCELLENT', 'GOOD'] or abs(signal.score) <= 40:
+        if (
+            not signal
+            or signal.entry_quality not in ["EXCELLENT", "GOOD"]
+            or abs(signal.score) <= 40
+        ):
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
-        if (direction == 'long' and regime == 'BEAR') or (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
         # Half-Kelly sizing (placeholder - use stats)
         size_mult = 0.5
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             size_mult *= 0.7
 
         return True, direction, max(0.3, min(size_mult, 1.0))
 
-    def _check_entry_hybrid(self, signal, df: pd.DataFrame, regime: str, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_entry_hybrid(
+        self, signal, df: pd.DataFrame, regime: str, is_crypto: bool
+    ) -> Tuple[bool, str, float]:
         """HYBRID: SMART for crypto, CARVER for stocks."""
         if is_crypto:
             return self._check_entry_smart(signal, df, regime, is_crypto)
         else:
             return self._check_entry_carver(signal, regime)
 
-    def _check_entry_max_consensus(self, signal, symbol: str,
-                         df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_entry_max_consensus(
+        self,
+        signal,
+        symbol: str,
+        df: pd.DataFrame,
+        regime: str,
+        atr_val: float,
+        is_crypto: bool,
+    ) -> Tuple[bool, str, float]:
         """
         MAX_CONSENSUS Entry: Only enter when 3+ portfolios would agree.
 
@@ -492,14 +561,14 @@ class MaxPortfolioBacktester:
         if not signal:
             return False, None, 1.0
 
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
 
         abs_score = abs(signal.score)
         if abs_score < 40:
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
         # Count how many portfolios would enter
         votes = 0
@@ -535,27 +604,37 @@ class MaxPortfolioBacktester:
             size_mult = 1.0  # 3 agree - standard size
 
         # Apply regime adjustment
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             size_mult *= 0.8
-        elif 'LATE' in self._detect_transition_state(df, regime):
+        elif "LATE" in self._detect_transition_state(df, regime):
             size_mult *= 0.6
 
         return True, direction, size_mult
 
-    def _check_entry(self, pf_name: str, signal, symbol: str,
-                     df: pd.DataFrame, regime: str, atr_val: float, is_crypto: bool) -> Tuple[bool, str, float]:
+    def _check_entry(
+        self,
+        pf_name: str,
+        signal,
+        symbol: str,
+        df: pd.DataFrame,
+        regime: str,
+        atr_val: float,
+        is_crypto: bool,
+    ) -> Tuple[bool, str, float]:
         """Route to appropriate entry check."""
-        if pf_name == 'MAX':
+        if pf_name == "MAX":
             return self._check_entry_max(signal, symbol, df, regime, atr_val, is_crypto)
-        elif pf_name == 'MAX_CONSENSUS':
-            return self._check_entry_max_consensus(signal, symbol, df, regime, atr_val, is_crypto)
-        elif pf_name == 'CONSERVATIVE':
+        elif pf_name == "MAX_CONSENSUS":
+            return self._check_entry_max_consensus(
+                signal, symbol, df, regime, atr_val, is_crypto
+            )
+        elif pf_name == "CONSERVATIVE":
             return self._check_entry_conservative(signal, symbol, regime)
-        elif pf_name == 'SMART':
+        elif pf_name == "SMART":
             return self._check_entry_smart(signal, df, regime, is_crypto)
-        elif pf_name == 'CARVER':
+        elif pf_name == "CARVER":
             return self._check_entry_carver(signal, regime)
-        elif pf_name == 'HYBRID':
+        elif pf_name == "HYBRID":
             return self._check_entry_hybrid(signal, df, regime, is_crypto)
         return False, None, 1.0
 
@@ -566,16 +645,17 @@ class MaxPortfolioBacktester:
     def _should_do_partial_exit(self, pos: Position) -> bool:
         """Check if position should do A1 partial exit."""
         # MAX, SMART, and HYBRID-crypto use partial exits
-        if pos.portfolio == 'MAX':
+        if pos.portfolio == "MAX":
             return True
-        if pos.portfolio == 'SMART':
+        if pos.portfolio == "SMART":
             return True
-        if pos.portfolio == 'HYBRID' and pos.is_crypto:
+        if pos.portfolio == "HYBRID" and pos.is_crypto:
             return True
         return False
 
-    def _check_exit(self, pos: Position, price: float, bar: int, atr_val: float,
-                    signal=None) -> Tuple[bool, str, float, float]:
+    def _check_exit(
+        self, pos: Position, price: float, bar: int, atr_val: float, signal=None
+    ) -> Tuple[bool, str, float, float]:
         pnl_pct = pos.unrealized_pct(price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
@@ -590,10 +670,16 @@ class MaxPortfolioBacktester:
 
         # A4: Time exit (MAX, SMART and HYBRID-crypto)
         # For crypto: 24h max hold (from analysis)
-        max_hold = MAX_CRYPTO_HOLD_HOURS if (pos.portfolio == 'MAX' and pos.is_crypto) else SMART_MAX_HOLD_BARS
-        if pos.portfolio in ['MAX', 'SMART'] or (pos.portfolio == 'HYBRID' and pos.is_crypto):
+        max_hold = (
+            MAX_CRYPTO_HOLD_HOURS
+            if (pos.portfolio == "MAX" and pos.is_crypto)
+            else SMART_MAX_HOLD_BARS
+        )
+        if pos.portfolio in ["MAX", "SMART"] or (
+            pos.portfolio == "HYBRID" and pos.is_crypto
+        ):
             if (bar - pos.entry_bar) >= max_hold:
-                return True, 'time_exit', price, partial_shares
+                return True, "time_exit", price, partial_shares
 
         # Breakeven
         if not pos.at_breakeven and pnl_pct >= BREAKEVEN_PCT * 100:
@@ -618,49 +704,62 @@ class MaxPortfolioBacktester:
                     mult = trail_mult
 
             trail_dist = atr_val * mult
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
             else:
                 pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
 
         # Stop checks
-        if pos.direction == 'long':
+        if pos.direction == "long":
             if price <= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss, partial_shares
+                return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price <= pos.trailing_stop:
                 # Signal-aware V2 for MAX, HYBRID, SMART, CARVER
-                if pos.portfolio in ['MAX', 'HYBRID', 'SMART', 'CARVER'] and pos.trailing_resets < 2:
+                if (
+                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                    and pos.trailing_resets < 2
+                ):
                     if bar - pos.last_reset_bar >= 6 and signal and signal.score >= 20:
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price - (atr_val * trail_mult)
                         self.results[pos.portfolio].trailing_resets += 1
-                        return False, '', 0.0, partial_shares
-                return True, 'trailing', pos.trailing_stop, partial_shares
+                        return False, "", 0.0, partial_shares
+                return True, "trailing", pos.trailing_stop, partial_shares
             if price >= pos.target:
-                return True, 'target', pos.target, partial_shares
+                return True, "target", pos.target, partial_shares
         else:
             if price >= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss, partial_shares
+                return True, "stop_loss", pos.stop_loss, partial_shares
             if pos.at_breakeven and price >= pos.trailing_stop:
-                if pos.portfolio in ['MAX', 'HYBRID', 'SMART', 'CARVER'] and pos.trailing_resets < 2:
+                if (
+                    pos.portfolio in ["MAX", "HYBRID", "SMART", "CARVER"]
+                    and pos.trailing_resets < 2
+                ):
                     if bar - pos.last_reset_bar >= 6 and signal and signal.score <= -20:
                         pos.trailing_resets += 1
                         pos.last_reset_bar = bar
                         pos.trailing_stop = price + (atr_val * trail_mult)
                         self.results[pos.portfolio].trailing_resets += 1
-                        return False, '', 0.0, partial_shares
-                return True, 'trailing', pos.trailing_stop, partial_shares
+                        return False, "", 0.0, partial_shares
+                return True, "trailing", pos.trailing_stop, partial_shares
             if price <= pos.target:
-                return True, 'target', pos.target, partial_shares
+                return True, "target", pos.target, partial_shares
 
-        return False, '', 0.0, partial_shares
+        return False, "", 0.0, partial_shares
 
-    def _close_position(self, pos: Position, exit_price: float, bar: int, reason: str, partial_shares: float = 0.0):
+    def _close_position(
+        self,
+        pos: Position,
+        exit_price: float,
+        bar: int,
+        reason: str,
+        partial_shares: float = 0.0,
+    ):
         shares = partial_shares if partial_shares > 0 else pos.shares
         commission = self._get_commission(pos.symbol)
 
-        if pos.direction == 'long':
+        if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * shares
         else:
             gross = (pos.entry_price - exit_price) * shares
@@ -675,26 +774,32 @@ class MaxPortfolioBacktester:
             exit_price=exit_price,
             shares=shares,
             pnl=net_pnl,
-            pnl_pct=net_pnl / (pos.entry_price * shares) * 100 if pos.entry_price * shares > 0 else 0,
+            pnl_pct=net_pnl / (pos.entry_price * shares) * 100
+            if pos.entry_price * shares > 0
+            else 0,
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
             portfolio=pos.portfolio,
-            is_crypto=pos.is_crypto
+            is_crypto=pos.is_crypto,
         )
 
         self.equity[pos.portfolio] += net_pnl
         self.results[pos.portfolio].trades.append(trade)
 
         # Update Kelly stats for MAX and CARVER
-        if pos.portfolio in ['MAX', 'CARVER']:
+        if pos.portfolio in ["MAX", "CARVER"]:
             stats = self.kelly_stats[pos.portfolio]
             if net_pnl > 0:
-                stats['wins'] += 1
-                stats['avg_win'] = (stats['avg_win'] * (stats['wins'] - 1) + net_pnl) / stats['wins']
+                stats["wins"] += 1
+                stats["avg_win"] = (
+                    stats["avg_win"] * (stats["wins"] - 1) + net_pnl
+                ) / stats["wins"]
             else:
-                stats['losses'] += 1
-                if stats['losses'] > 0:
-                    stats['avg_loss'] = (stats['avg_loss'] * (stats['losses'] - 1) + net_pnl) / stats['losses']
+                stats["losses"] += 1
+                if stats["losses"] > 0:
+                    stats["avg_loss"] = (
+                        stats["avg_loss"] * (stats["losses"] - 1) + net_pnl
+                    ) / stats["losses"]
 
     def _calculate_kelly(self, portfolio_name: str) -> float:
         """Calculate Half-Kelly fraction for sizing."""
@@ -702,19 +807,19 @@ class MaxPortfolioBacktester:
         if not stats:
             return CARVER_KELLY_FRACTION
 
-        total = stats['wins'] + stats['losses']
+        total = stats["wins"] + stats["losses"]
         if total < CARVER_KELLY_MIN_TRADES:
             return CARVER_KELLY_FRACTION
 
-        if stats['wins'] == 0 or stats['losses'] == 0:
+        if stats["wins"] == 0 or stats["losses"] == 0:
             return CARVER_KELLY_FRACTION
 
-        win_rate = stats['wins'] / total
-        avg_loss = abs(stats['avg_loss'])
+        win_rate = stats["wins"] / total
+        avg_loss = abs(stats["avg_loss"])
         if avg_loss <= 0:
             return CARVER_KELLY_FRACTION
 
-        b = stats['avg_win'] / avg_loss
+        b = stats["avg_win"] / avg_loss
         b = min(b, 20.0)  # Cap extreme ratios
 
         kelly = (win_rate * b - (1 - win_rate)) / b
@@ -727,16 +832,22 @@ class MaxPortfolioBacktester:
         if df is None:
             return
 
-        is_crypto = '-USD' in symbol
+        is_crypto = "-USD" in symbol
         print(f"  {symbol} ({'CRYPTO' if is_crypto else 'STOCK'}): {len(df)} bars")
 
-        atr_values = calculate_atr(df['High'].values, df['Low'].values, df['Close'].values, 14)
+        atr_values = calculate_atr(
+            df["High"].values, df["Low"].values, df["Close"].values, 14
+        )
 
         for i in range(50, len(df)):
-            price = df['Close'].iloc[i]
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else (df['High'].iloc[i] - df['Low'].iloc[i])
-            df_slice = df.iloc[:i+1].copy()
-            regime = detect_regime(df_slice['Close'].values)
+            price = df["Close"].iloc[i]
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else (df["High"].iloc[i] - df["Low"].iloc[i])
+            )
+            df_slice = df.iloc[: i + 1].copy()
+            regime = detect_regime(df_slice["Close"].values)
 
             # Generate signal
             unified_signal = None
@@ -749,10 +860,12 @@ class MaxPortfolioBacktester:
             for pf_name, pf_positions in self.positions.items():
                 if symbol in pf_positions:
                     pos = pf_positions[symbol]
-                    should_exit, reason, exit_price, partial = self._check_exit(pos, price, i, atr_val, unified_signal)
+                    should_exit, reason, exit_price, partial = self._check_exit(
+                        pos, price, i, atr_val, unified_signal
+                    )
 
                     if partial > 0:
-                        self._close_position(pos, price, i, 'partial_a1', partial)
+                        self._close_position(pos, price, i, "partial_a1", partial)
 
                     if should_exit:
                         self._close_position(pos, exit_price, i, reason)
@@ -768,29 +881,43 @@ class MaxPortfolioBacktester:
                     continue
 
                 # Check crypto position limits for MAX variants
-                if pf_name == 'MAX' and is_crypto:
-                    crypto_count = sum(1 for s in self.positions[pf_name] if '-USD' in s)
+                if pf_name == "MAX" and is_crypto:
+                    crypto_count = sum(
+                        1 for s in self.positions[pf_name] if "-USD" in s
+                    )
                     if crypto_count >= MAX_CRYPTO_POSITIONS:
                         continue
-                if pf_name == 'MAX_CONSENSUS' and is_crypto:
-                    crypto_count = sum(1 for s in self.positions[pf_name] if '-USD' in s)
+                if pf_name == "MAX_CONSENSUS" and is_crypto:
+                    crypto_count = sum(
+                        1 for s in self.positions[pf_name] if "-USD" in s
+                    )
                     if crypto_count >= MAX_CRYPTO_POSITIONS:
                         continue
 
                 can_enter, direction, size_mult = self._check_entry(
-                    pf_name, unified_signal, symbol, df_slice, regime, atr_val, is_crypto
+                    pf_name,
+                    unified_signal,
+                    symbol,
+                    df_slice,
+                    regime,
+                    atr_val,
+                    is_crypto,
                 )
 
                 if can_enter and direction:
                     # Position sizing
-                    if pf_name in ['MAX', 'MAX_CONSENSUS', 'CARVER']:
+                    if pf_name in ["MAX", "MAX_CONSENSUS", "CARVER"]:
                         # CARVER ATR-based sizing
                         kelly = self._calculate_kelly(pf_name)
                         risk_amount = self.equity[pf_name] * (CARVER_ATR_RISK_PCT / 100)
                         stop_distance = atr_val * CARVER_ATR_MULTIPLIER
                         if stop_distance > 0:
                             base_shares = risk_amount / stop_distance
-                            shares = base_shares * (kelly / CARVER_KELLY_FRACTION) * size_mult
+                            shares = (
+                                base_shares
+                                * (kelly / CARVER_KELLY_FRACTION)
+                                * size_mult
+                            )
                             # Cap at max position
                             max_val = self.equity[pf_name] * CARVER_MAX_POSITION_PCT
                             shares = min(shares, max_val / price)
@@ -804,9 +931,21 @@ class MaxPortfolioBacktester:
                         continue
 
                     # ATR-based stop and target
-                    atr_mult = CARVER_ATR_MULTIPLIER if pf_name in ['MAX', 'MAX_CONSENSUS', 'CARVER'] else 2.0
-                    stop = price - (atr_mult * atr_val) if direction == 'long' else price + (atr_mult * atr_val)
-                    target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    atr_mult = (
+                        CARVER_ATR_MULTIPLIER
+                        if pf_name in ["MAX", "MAX_CONSENSUS", "CARVER"]
+                        else 2.0
+                    )
+                    stop = (
+                        price - (atr_mult * atr_val)
+                        if direction == "long"
+                        else price + (atr_mult * atr_val)
+                    )
+                    target = (
+                        price + (3 * atr_val)
+                        if direction == "long"
+                        else price - (3 * atr_val)
+                    )
 
                     self.positions[pf_name][symbol] = Position(
                         symbol=symbol,
@@ -819,34 +958,36 @@ class MaxPortfolioBacktester:
                         target=target,
                         portfolio=pf_name,
                         is_crypto=is_crypto,
-                        trailing_stop=stop
+                        trailing_stop=stop,
                     )
 
         # Close remaining
-        last_price = df['Close'].iloc[-1]
+        last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
         for pf_name, pf_positions in self.positions.items():
             if symbol in pf_positions:
-                self._close_position(pf_positions[symbol], last_price, last_bar, 'end')
+                self._close_position(pf_positions[symbol], last_price, last_bar, "end")
                 del pf_positions[symbol]
 
     def run(self):
         print(f"\n{'='*90}")
         print("MAX PORTFOLIO BACKTEST - Best-of-Breed Combination")
         print(f"{'='*90}")
-        print(f"Crypto: {len(CRYPTO_SYMBOLS)} symbols (4h) | Stocks: {len(STOCK_SYMBOLS)} symbols (1h)")
+        print(
+            f"Crypto: {len(CRYPTO_SYMBOLS)} symbols (4h) | Stocks: {len(STOCK_SYMBOLS)} symbols (1h)"
+        )
         print(f"Period: {self.months} months")
         print(f"{'='*90}\n")
 
         # Run crypto (4h)
         print("CRYPTO (4h interval):")
         for symbol in CRYPTO_SYMBOLS:
-            self._run_symbol(symbol, '4h')
+            self._run_symbol(symbol, "4h")
 
         # Run stocks (1h)
         print("\nSTOCKS (1h interval):")
         for symbol in STOCK_SYMBOLS:
-            self._run_symbol(symbol, '1h')
+            self._run_symbol(symbol, "1h")
 
         for name, result in self.results.items():
             result.equity = self.equity[name]
@@ -858,30 +999,38 @@ class MaxPortfolioBacktester:
 
         header = f"{'Portfolio':<12} {'Total':>6} {'Crypto':>6} {'Stock':>5} {'WR%':>7} {'P&L':>10} {'CryptoP&L':>10} {'StockP&L':>10} {'MaxDD':>7} {'Sharpe':>7} {'PF':>6}"
         print(header)
-        print('-' * 120)
+        print("-" * 120)
 
-        sorted_results = sorted(self.results.values(), key=lambda x: x.total_pnl, reverse=True)
+        sorted_results = sorted(
+            self.results.values(), key=lambda x: x.total_pnl, reverse=True
+        )
 
         for r in sorted_results:
             ct = len(r.crypto_trades)
             st = len(r.stock_trades)
             sharpe = r.sharpe_ratio()
             pf = r.profit_factor()
-            pf_str = f"{pf:.2f}" if pf != float('inf') else "Inf"
-            print(f"{r.name:<12} {len(r.trades):>6} {ct:>6} {st:>5} {r.win_rate():>6.1f}% ${r.total_pnl:>9,.0f} ${r.crypto_pnl:>9,.0f} ${r.stock_pnl:>9,.0f} {r.max_drawdown():>6.1f}% {sharpe:>7.2f} {pf_str:>6}")
+            pf_str = f"{pf:.2f}" if pf != float("inf") else "Inf"
+            print(
+                f"{r.name:<12} {len(r.trades):>6} {ct:>6} {st:>5} {r.win_rate():>6.1f}% ${r.total_pnl:>9,.0f} ${r.crypto_pnl:>9,.0f} ${r.stock_pnl:>9,.0f} {r.max_drawdown():>6.1f}% {sharpe:>7.2f} {pf_str:>6}"
+            )
 
         print(f"\n{'='*120}")
         winner = sorted_results[0]
         print(f"WINNER: {winner.name} with ${winner.total_pnl:,.2f} total P&L")
 
         # MAX-specific analysis
-        max_result = self.results['MAX']
+        max_result = self.results["MAX"]
         print(f"\n{'='*120}")
         print("MAX PORTFOLIO ANALYSIS")
         print(f"{'='*120}")
         print(f"Total Trades: {len(max_result.trades)}")
-        print(f"  Crypto: {len(max_result.crypto_trades)} trades, ${max_result.crypto_pnl:,.2f} P&L")
-        print(f"  Stocks: {len(max_result.stock_trades)} trades, ${max_result.stock_pnl:,.2f} P&L")
+        print(
+            f"  Crypto: {len(max_result.crypto_trades)} trades, ${max_result.crypto_pnl:,.2f} P&L"
+        )
+        print(
+            f"  Stocks: {len(max_result.stock_trades)} trades, ${max_result.stock_pnl:,.2f} P&L"
+        )
         print(f"Win Rate: {max_result.win_rate():.1f}%")
         print(f"Max Drawdown: {max_result.max_drawdown():.1f}%")
         print(f"Sharpe Ratio: {max_result.sharpe_ratio():.2f}")
@@ -890,18 +1039,20 @@ class MaxPortfolioBacktester:
         print(f"Trailing Resets (V2): {max_result.trailing_resets}")
 
         # Compare to best individual
-        smart = self.results['SMART']
-        print(f"\nMAX vs SMART (Best Individual):")
+        smart = self.results["SMART"]
+        print("\nMAX vs SMART (Best Individual):")
         print(f"  P&L Difference: ${max_result.total_pnl - smart.total_pnl:+,.2f}")
         print(f"  WR Difference: {max_result.win_rate() - smart.win_rate():+.1f}%")
-        print(f"  Sharpe Difference: {max_result.sharpe_ratio() - smart.sharpe_ratio():+.2f}")
+        print(
+            f"  Sharpe Difference: {max_result.sharpe_ratio() - smart.sharpe_ratio():+.2f}"
+        )
         print(f"{'='*120}\n")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--months', type=int, default=3)
-    parser.add_argument('--quick', action='store_true')
+    parser.add_argument("--months", type=int, default=3)
+    parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
@@ -911,5 +1062,5 @@ def main():
     bt.print_results()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

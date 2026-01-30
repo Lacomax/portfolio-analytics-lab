@@ -22,72 +22,92 @@ Usage:
 
 import argparse
 import json
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.signals.unified_scorer import UnifiedSignalScorer
-from src.indicators.core import atr as calculate_atr, sma
-
 # Load shared config
 from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT,
-    BREAKEVEN_PCT, COMMISSION_CRYPTO, COMMISSION_STOCK,
-    CARVER_ATR_RISK_PCT, CARVER_ATR_MULTIPLIER, CARVER_MAX_POSITION_PCT,
-    CARVER_KELLY_MIN_TRADES, CARVER_KELLY_DEFAULT, CARVER_KELLY_MAX,
-    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
-    EXCLUDED_QUANTUM, EXCLUDED_CRYPTO,
-    VIX_ELEVATED, VIX_HIGH, VIX_PANIC,
+    ATR_TRAIL_CRYPTO,
+    ATR_TRAIL_STOCK,
+    BREAKEVEN_PCT,
+    COMMISSION_CRYPTO,
+    COMMISSION_STOCK,
+    EXCLUDED_CRYPTO,
+    EXCLUDED_QUANTUM,
+    INITIAL_CAPITAL,
+    MAX_POSITIONS,
 )
+from src.indicators.core import atr as calculate_atr
+from src.indicators.core import sma
+from src.signals.unified_scorer import UnifiedSignalScorer
 
 # =============================================================================
 # SYMBOL LISTS
 # =============================================================================
-CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']
-STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA', 'COIN', 'HOOD']
+CRYPTO_SYMBOLS = [
+    "BTC-USD",
+    "ETH-USD",
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "ATOM-USD",
+    "DOT-USD",
+    "ADA-USD",
+]
+STOCK_SYMBOLS = [
+    "NVDA",
+    "AMD",
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "AMZN",
+    "META",
+    "TSLA",
+    "COIN",
+    "HOOD",
+]
 ALL_SYMBOLS = CRYPTO_SYMBOLS + STOCK_SYMBOLS
 
 EXCLUDED_SYMBOLS = EXCLUDED_QUANTUM | EXCLUDED_CRYPTO
-
 
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
 
+
 @dataclass
 class CarverConfig:
     """CARVER-specific configuration for testing."""
+
     name: str
     description: str
 
     # ATR-based volatility targeting
-    atr_risk_pct: float = 0.01        # Risk % of equity per trade (1% default)
-    atr_multiplier: float = 1.5       # Stop at N x ATR
-    max_position_pct: float = 0.15    # Max position size (15% default)
+    atr_risk_pct: float = 0.01  # Risk % of equity per trade (1% default)
+    atr_multiplier: float = 1.5  # Stop at N x ATR
+    max_position_pct: float = 0.15  # Max position size (15% default)
 
     # Kelly criterion
     kelly_enabled: bool = True
-    kelly_fraction: float = 0.5       # Half-Kelly default
-    kelly_min_trades: int = 20        # Min trades before using Kelly
+    kelly_fraction: float = 0.5  # Half-Kelly default
+    kelly_min_trades: int = 20  # Min trades before using Kelly
     kelly_max_fraction: float = 0.10  # Cap Kelly at 10%
 
     # Regime filter
     regime_filter_enabled: bool = True
     vix_halt_threshold: float = 35.0  # No entries if VIX > this
-    reduce_size_vix: float = 25.0     # Reduce position size if VIX > this
-    reduce_size_mult: float = 0.5     # Multiplier when VIX elevated
+    reduce_size_vix: float = 25.0  # Reduce position size if VIX > this
+    reduce_size_mult: float = 0.5  # Multiplier when VIX elevated
 
     # Backtest settings
     months: int = 3
-    interval: str = '4h'
+    interval: str = "4h"
     min_score: int = 40
 
 
@@ -105,7 +125,7 @@ class Position:
     is_crypto: bool = False
 
     def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == 'long' else -1
+        mult = 1 if self.direction == "long" else -1
         return mult * (price - self.entry_price) / self.entry_price * 100
 
 
@@ -142,7 +162,7 @@ class CarverResult:
     def profit_factor(self) -> float:
         wins = sum(t.pnl for t in self.trades if t.pnl > 0)
         losses = abs(sum(t.pnl for t in self.trades if t.pnl < 0))
-        return wins / losses if losses > 0 else float('inf')
+        return wins / losses if losses > 0 else float("inf")
 
     @property
     def max_drawdown(self) -> float:
@@ -189,6 +209,7 @@ class CarverResult:
 # CARVER BACKTESTER
 # =============================================================================
 
+
 class CarverBacktester:
     """Backtest engine specifically for CARVER optimization."""
 
@@ -213,7 +234,9 @@ class CarverBacktester:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.config.months * 30 + 10)
-            df = yf.Ticker(symbol).history(start=start, end=end, interval=self.config.interval)
+            df = yf.Ticker(symbol).history(
+                start=start, end=end, interval=self.config.interval
+            )
             if df.empty or len(df) < 60:
                 return None
             return df
@@ -225,7 +248,7 @@ class CarverBacktester:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.config.months * 30 + 10)
-            df = yf.Ticker('^VIX').history(start=start, end=end, interval='1d')
+            df = yf.Ticker("^VIX").history(start=start, end=end, interval="1d")
             if not df.empty:
                 return df
         except Exception:
@@ -243,7 +266,7 @@ class CarverBacktester:
             valid_dates = [d for d in vix_dates if d.date() <= timestamp.date()]
             if valid_dates:
                 closest = max(valid_dates)
-                return float(self.vix_data.loc[closest, 'Close'])
+                return float(self.vix_data.loc[closest, "Close"])
         except Exception:
             pass
         return 20.0
@@ -251,20 +274,20 @@ class CarverBacktester:
     def _detect_regime(self, closes: np.ndarray) -> str:
         """Detect market regime from price data."""
         if len(closes) < 50:
-            return 'NEUTRAL'
+            return "NEUTRAL"
         sma20 = sma(closes, 20)
         sma50 = sma(closes, 50)
         if np.isnan(sma20[-1]) or np.isnan(sma50[-1]):
-            return 'NEUTRAL'
+            return "NEUTRAL"
         if sma20[-1] > sma50[-1] and closes[-1] > sma20[-1]:
-            return 'BULL'
+            return "BULL"
         elif sma20[-1] < sma50[-1] and closes[-1] < sma20[-1]:
-            return 'BEAR'
-        return 'NEUTRAL'
+            return "BEAR"
+        return "NEUTRAL"
 
     def _get_commission(self, symbol: str) -> float:
         """Get commission rate for symbol."""
-        return COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+        return COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
 
     def _calculate_kelly_fraction(self) -> float:
         """Calculate Kelly fraction based on historical performance."""
@@ -299,8 +322,9 @@ class CarverBacktester:
 
         return kelly
 
-    def _calculate_position_size(self, price: float, atr_val: float,
-                                  timestamp, regime: str) -> float:
+    def _calculate_position_size(
+        self, price: float, atr_val: float, timestamp, regime: str
+    ) -> float:
         """
         Calculate position size using CARVER's volatility targeting.
 
@@ -340,19 +364,20 @@ class CarverBacktester:
                 final_value *= self.config.reduce_size_mult
 
         # Regime-based reduction
-        if regime == 'NEUTRAL':
+        if regime == "NEUTRAL":
             final_value *= 0.7  # Reduce in sideways markets
 
         return final_value / price if price > 0 else 0
 
-    def _check_entry(self, signal, symbol: str, regime: str,
-                     timestamp) -> Tuple[bool, str, float]:
+    def _check_entry(
+        self, signal, symbol: str, regime: str, timestamp
+    ) -> Tuple[bool, str, float]:
         """Check if CARVER should enter this trade."""
         if not signal:
             return False, None, 1.0
 
         # Quality filter
-        if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
 
         # Score filter
@@ -363,11 +388,12 @@ class CarverBacktester:
         if symbol in EXCLUDED_SYMBOLS:
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
         # Regime alignment
-        if (direction == 'long' and regime == 'BEAR') or \
-           (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
         # VIX halt
@@ -378,8 +404,9 @@ class CarverBacktester:
 
         return True, direction, 1.0
 
-    def _check_exit(self, pos: Position, price: float, bar: int,
-                    atr_val: float) -> Tuple[bool, str, float]:
+    def _check_exit(
+        self, pos: Position, price: float, bar: int, atr_val: float
+    ) -> Tuple[bool, str, float]:
         """Check if position should exit."""
         pnl_pct = pos.unrealized_pct(price)
         trail_mult = ATR_TRAIL_CRYPTO if pos.is_crypto else ATR_TRAIL_STOCK
@@ -399,35 +426,34 @@ class CarverBacktester:
                 mult = trail_mult
 
             trail_dist = atr_val * mult
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
             else:
                 pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
 
         # Stop checks
-        if pos.direction == 'long':
+        if pos.direction == "long":
             if price <= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price <= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price >= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
         else:
             if price >= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price >= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price <= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
 
-        return False, '', 0.0
+        return False, "", 0.0
 
-    def _close_position(self, pos: Position, exit_price: float,
-                        bar: int, reason: str):
+    def _close_position(self, pos: Position, exit_price: float, bar: int, reason: str):
         """Close position and record trade."""
         commission = self._get_commission(pos.symbol)
 
-        if pos.direction == 'long':
+        if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * pos.shares
         else:
             gross = (pos.entry_price - exit_price) * pos.shares
@@ -444,7 +470,7 @@ class CarverBacktester:
             pnl=net_pnl,
             pnl_pct=net_pnl / (pos.entry_price * pos.shares) * 100,
             bars_held=bar - pos.entry_bar,
-            exit_reason=reason
+            exit_reason=reason,
         )
 
         self.equity += net_pnl
@@ -453,24 +479,33 @@ class CarverBacktester:
         # Update Kelly tracking
         if net_pnl > 0:
             self.kelly_wins += 1
-            self.kelly_avg_win = (self.kelly_avg_win * (self.kelly_wins - 1) + net_pnl) / self.kelly_wins
+            self.kelly_avg_win = (
+                self.kelly_avg_win * (self.kelly_wins - 1) + net_pnl
+            ) / self.kelly_wins
         else:
             self.kelly_losses += 1
             if self.kelly_losses > 0:
-                self.kelly_avg_loss = (self.kelly_avg_loss * (self.kelly_losses - 1) + net_pnl) / self.kelly_losses
+                self.kelly_avg_loss = (
+                    self.kelly_avg_loss * (self.kelly_losses - 1) + net_pnl
+                ) / self.kelly_losses
 
     def _run_symbol(self, symbol: str, df: pd.DataFrame):
         """Run backtest for a single symbol."""
-        is_crypto = '-USD' in symbol
-        atr_values = calculate_atr(df['High'].values, df['Low'].values,
-                                    df['Close'].values, 14)
+        is_crypto = "-USD" in symbol
+        atr_values = calculate_atr(
+            df["High"].values, df["Low"].values, df["Close"].values, 14
+        )
 
         for i in range(50, len(df)):
-            price = df['Close'].iloc[i]
+            price = df["Close"].iloc[i]
             timestamp = df.index[i]
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else (df['High'].iloc[i] - df['Low'].iloc[i])
-            df_slice = df.iloc[:i+1].copy()
-            regime = self._detect_regime(df_slice['Close'].values)
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else (df["High"].iloc[i] - df["Low"].iloc[i])
+            )
+            df_slice = df.iloc[: i + 1].copy()
+            regime = self._detect_regime(df_slice["Close"].values)
 
             # Generate signal
             signal = None
@@ -482,21 +517,37 @@ class CarverBacktester:
             # Check exit
             if symbol in self.positions:
                 pos = self.positions[symbol]
-                should_exit, reason, exit_price = self._check_exit(pos, price, i, atr_val)
+                should_exit, reason, exit_price = self._check_exit(
+                    pos, price, i, atr_val
+                )
                 if should_exit:
                     self._close_position(pos, exit_price, i, reason)
                     del self.positions[symbol]
 
             # Check entry
             if symbol not in self.positions and len(self.positions) < MAX_POSITIONS:
-                can_enter, direction, _ = self._check_entry(signal, symbol, regime, timestamp)
+                can_enter, direction, _ = self._check_entry(
+                    signal, symbol, regime, timestamp
+                )
 
                 if can_enter and direction:
-                    shares = self._calculate_position_size(price, atr_val, timestamp, regime)
+                    shares = self._calculate_position_size(
+                        price, atr_val, timestamp, regime
+                    )
 
-                    if shares > 0 and shares * price < self.equity * 0.95:  # Leave some cash
-                        stop = price - (self.config.atr_multiplier * atr_val) if direction == 'long' else price + (self.config.atr_multiplier * atr_val)
-                        target = price + (3 * atr_val) if direction == 'long' else price - (3 * atr_val)
+                    if (
+                        shares > 0 and shares * price < self.equity * 0.95
+                    ):  # Leave some cash
+                        stop = (
+                            price - (self.config.atr_multiplier * atr_val)
+                            if direction == "long"
+                            else price + (self.config.atr_multiplier * atr_val)
+                        )
+                        target = (
+                            price + (3 * atr_val)
+                            if direction == "long"
+                            else price - (3 * atr_val)
+                        )
 
                         self.positions[symbol] = Position(
                             symbol=symbol,
@@ -507,13 +558,13 @@ class CarverBacktester:
                             stop_loss=stop,
                             target=target,
                             trailing_stop=stop,
-                            is_crypto=is_crypto
+                            is_crypto=is_crypto,
                         )
 
         # Close remaining position
         if symbol in self.positions:
-            last_price = df['Close'].iloc[-1]
-            self._close_position(self.positions[symbol], last_price, len(df) - 1, 'end')
+            last_price = df["Close"].iloc[-1]
+            self._close_position(self.positions[symbol], last_price, len(df) - 1, "end")
             del self.positions[symbol]
 
     def run(self) -> CarverResult:
@@ -539,6 +590,7 @@ class CarverBacktester:
 # TEST CONFIGURATIONS
 # =============================================================================
 
+
 def create_atr_risk_tests(months: int = 3) -> List[CarverConfig]:
     """Test different ATR risk percentages (Kelly disabled to isolate ATR effect)."""
     return [
@@ -547,28 +599,28 @@ def create_atr_risk_tests(months: int = 3) -> List[CarverConfig]:
             description="ATR risk = 0.5% (conservative, no Kelly)",
             atr_risk_pct=0.005,
             kelly_enabled=False,  # Disable Kelly to see pure ATR effect
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="ATR_1.0%",
             description="ATR risk = 1.0% (default, no Kelly)",
             atr_risk_pct=0.01,
             kelly_enabled=False,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="ATR_1.5%",
             description="ATR risk = 1.5% (moderate, no Kelly)",
             atr_risk_pct=0.015,
             kelly_enabled=False,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="ATR_2.0%",
             description="ATR risk = 2.0% (aggressive, no Kelly)",
             atr_risk_pct=0.02,
             kelly_enabled=False,
-            months=months
+            months=months,
         ),
     ]
 
@@ -580,25 +632,25 @@ def create_kelly_fraction_tests(months: int = 3) -> List[CarverConfig]:
             name="Kelly_0.25",
             description="Quarter-Kelly (most conservative)",
             kelly_fraction=0.25,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Kelly_0.50",
             description="Half-Kelly (default - balanced)",
             kelly_fraction=0.50,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Kelly_0.75",
             description="Three-quarter Kelly",
             kelly_fraction=0.75,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Kelly_1.00",
             description="Full Kelly (most aggressive)",
             kelly_fraction=1.0,
-            months=months
+            months=months,
         ),
     ]
 
@@ -610,25 +662,25 @@ def create_kelly_min_trades_tests(months: int = 3) -> List[CarverConfig]:
             name="MinTrades_10",
             description="Kelly after 10 trades (early adaptation)",
             kelly_min_trades=10,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="MinTrades_20",
             description="Kelly after 20 trades (default)",
             kelly_min_trades=20,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="MinTrades_30",
             description="Kelly after 30 trades (more data)",
             kelly_min_trades=30,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="MinTrades_50",
             description="Kelly after 50 trades (conservative start)",
             kelly_min_trades=50,
-            months=months
+            months=months,
         ),
     ]
 
@@ -640,7 +692,7 @@ def create_regime_tests(months: int = 3) -> List[CarverConfig]:
             name="Regime_OFF",
             description="No regime filtering",
             regime_filter_enabled=False,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Regime_ON_VIX35",
@@ -648,7 +700,7 @@ def create_regime_tests(months: int = 3) -> List[CarverConfig]:
             regime_filter_enabled=True,
             vix_halt_threshold=35.0,
             reduce_size_vix=25.0,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Regime_ON_VIX30",
@@ -656,7 +708,7 @@ def create_regime_tests(months: int = 3) -> List[CarverConfig]:
             regime_filter_enabled=True,
             vix_halt_threshold=30.0,
             reduce_size_vix=20.0,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Regime_ON_VIX25",
@@ -664,7 +716,7 @@ def create_regime_tests(months: int = 3) -> List[CarverConfig]:
             regime_filter_enabled=True,
             vix_halt_threshold=25.0,
             reduce_size_vix=18.0,
-            months=months
+            months=months,
         ),
     ]
 
@@ -679,7 +731,7 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
             kelly_enabled=True,
             kelly_fraction=0.5,
             regime_filter_enabled=True,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="CARVER_NoKelly",
@@ -687,7 +739,7 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
             atr_risk_pct=0.01,
             kelly_enabled=False,
             regime_filter_enabled=True,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="CARVER_NoRegime",
@@ -696,7 +748,7 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
             kelly_enabled=True,
             kelly_fraction=0.5,
             regime_filter_enabled=False,
-            months=months
+            months=months,
         ),
         CarverConfig(
             name="Fixed_20%",
@@ -705,7 +757,7 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
             kelly_enabled=False,
             regime_filter_enabled=False,
             max_position_pct=0.20,
-            months=months
+            months=months,
         ),
     ]
 
@@ -714,11 +766,14 @@ def create_comparison_tests(months: int = 3) -> List[CarverConfig]:
 # RESULT FORMATTING
 # =============================================================================
 
+
 def format_results(results: List[CarverResult]) -> str:
     """Format results as a comparison table."""
     lines = []
     lines.append(f"\n{'='*100}")
-    lines.append(f"{'Config':<20} {'P&L':>10} {'WR%':>8} {'PF':>8} {'MaxDD':>8} {'Trades':>8} {'AvgWin':>10} {'AvgLoss':>10} {'Sharpe':>8}")
+    lines.append(
+        f"{'Config':<20} {'P&L':>10} {'WR%':>8} {'PF':>8} {'MaxDD':>8} {'Trades':>8} {'AvgWin':>10} {'AvgLoss':>10} {'Sharpe':>8}"
+    )
     lines.append("-" * 100)
 
     # Sort by P&L descending
@@ -736,16 +791,20 @@ def format_results(results: List[CarverResult]) -> str:
 
         pf_str = f"{pf:.2f}" if pf < 100 else "INF"
 
-        lines.append(f"{r.config_name:<20} ${pnl:>+8,.0f} {wr:>7.1f}% {pf_str:>8} {dd:>7.1f}% {trades:>8} ${avg_win:>+8,.0f} ${avg_loss:>+8,.0f} {sharpe:>7.2f}")
+        lines.append(
+            f"{r.config_name:<20} ${pnl:>+8,.0f} {wr:>7.1f}% {pf_str:>8} {dd:>7.1f}% {trades:>8} ${avg_win:>+8,.0f} ${avg_loss:>+8,.0f} {sharpe:>7.2f}"
+        )
 
     lines.append("=" * 100)
 
     # Winner
     if sorted_results:
         winner = sorted_results[0]
-        lines.append(f"\nWINNER: {winner.config_name} with ${winner.total_pnl:+,.2f} P&L, {winner.win_rate:.1f}% WR, {winner.max_drawdown:.1f}% MaxDD")
+        lines.append(
+            f"\nWINNER: {winner.config_name} with ${winner.total_pnl:+,.2f} P&L, {winner.win_rate:.1f}% WR, {winner.max_drawdown:.1f}% MaxDD"
+        )
 
-    return '\n'.join(lines)
+    return "\n".join(lines)
 
 
 def run_test_suite(configs: List[CarverConfig], test_name: str) -> List[CarverResult]:
@@ -759,7 +818,9 @@ def run_test_suite(configs: List[CarverConfig], test_name: str) -> List[CarverRe
         bt = CarverBacktester(config)
         result = bt.run()
         results.append(result)
-        print(f"    {config.name}: ${result.total_pnl:+,.0f} ({result.win_rate:.1f}% WR, {len(result.trades)} trades)")
+        print(
+            f"    {config.name}: ${result.total_pnl:+,.0f} ({result.win_rate:.1f}% WR, {len(result.trades)} trades)"
+        )
 
     return results
 
@@ -768,13 +829,21 @@ def run_test_suite(configs: List[CarverConfig], test_name: str) -> List[CarverRe
 # MAIN
 # =============================================================================
 
+
 def main():
-    parser = argparse.ArgumentParser(description='CARVER Portfolio Optimization Backtest')
-    parser.add_argument('--test', type=str,
-                        choices=['atr', 'kelly', 'min-trades', 'regime', 'compare'],
-                        help='Run specific test suite')
-    parser.add_argument('--quick', action='store_true', help='Quick 1-month test')
-    parser.add_argument('--months', type=int, default=3, help='Backtest period in months')
+    parser = argparse.ArgumentParser(
+        description="CARVER Portfolio Optimization Backtest"
+    )
+    parser.add_argument(
+        "--test",
+        type=str,
+        choices=["atr", "kelly", "min-trades", "regime", "compare"],
+        help="Run specific test suite",
+    )
+    parser.add_argument("--quick", action="store_true", help="Quick 1-month test")
+    parser.add_argument(
+        "--months", type=int, default=3, help="Backtest period in months"
+    )
     args = parser.parse_args()
 
     months = 1 if args.quick else args.months
@@ -782,40 +851,40 @@ def main():
     all_results = {}
 
     print(f"\n{'='*80}")
-    print(f"  CARVER PORTFOLIO OPTIMIZATION BACKTEST")
+    print("  CARVER PORTFOLIO OPTIMIZATION BACKTEST")
     print(f"  Period: {months} month(s)")
     print(f"{'='*80}")
 
     # Run selected or all tests
-    if args.test == 'atr' or args.test is None:
+    if args.test == "atr" or args.test is None:
         configs = create_atr_risk_tests(months)
         results = run_test_suite(configs, "TEST 1: ATR Risk % Comparison")
         print(format_results(results))
-        all_results['atr_risk'] = results
+        all_results["atr_risk"] = results
 
-    if args.test == 'kelly' or args.test is None:
+    if args.test == "kelly" or args.test is None:
         configs = create_kelly_fraction_tests(months)
         results = run_test_suite(configs, "TEST 2: Kelly Fraction Comparison")
         print(format_results(results))
-        all_results['kelly_fraction'] = results
+        all_results["kelly_fraction"] = results
 
-    if args.test == 'min-trades' or args.test is None:
+    if args.test == "min-trades" or args.test is None:
         configs = create_kelly_min_trades_tests(months)
         results = run_test_suite(configs, "TEST 3: Kelly Minimum Trades Comparison")
         print(format_results(results))
-        all_results['kelly_min_trades'] = results
+        all_results["kelly_min_trades"] = results
 
-    if args.test == 'regime' or args.test is None:
+    if args.test == "regime" or args.test is None:
         configs = create_regime_tests(months)
         results = run_test_suite(configs, "TEST 4: Regime Filter Comparison")
         print(format_results(results))
-        all_results['regime_filter'] = results
+        all_results["regime_filter"] = results
 
-    if args.test == 'compare' or args.test is None:
+    if args.test == "compare" or args.test is None:
         configs = create_comparison_tests(months)
         results = run_test_suite(configs, "TEST 5: CARVER vs Fixed Sizing")
         print(format_results(results))
-        all_results['comparison'] = results
+        all_results["comparison"] = results
 
     # Summary
     if all_results and args.test is None:
@@ -825,32 +894,48 @@ def main():
 
         recommendations = []
 
-        if 'atr_risk' in all_results:
-            winner = max(all_results['atr_risk'], key=lambda r: r.total_pnl)
-            recommendations.append(f"  ATR Risk %: {winner.config_name} (${winner.total_pnl:+,.0f})")
+        if "atr_risk" in all_results:
+            winner = max(all_results["atr_risk"], key=lambda r: r.total_pnl)
+            recommendations.append(
+                f"  ATR Risk %: {winner.config_name} (${winner.total_pnl:+,.0f})"
+            )
 
-        if 'kelly_fraction' in all_results:
-            winner = max(all_results['kelly_fraction'], key=lambda r: r.total_pnl)
-            recommendations.append(f"  Kelly Fraction: {winner.config_name} (${winner.total_pnl:+,.0f})")
+        if "kelly_fraction" in all_results:
+            winner = max(all_results["kelly_fraction"], key=lambda r: r.total_pnl)
+            recommendations.append(
+                f"  Kelly Fraction: {winner.config_name} (${winner.total_pnl:+,.0f})"
+            )
 
-        if 'kelly_min_trades' in all_results:
-            winner = max(all_results['kelly_min_trades'], key=lambda r: r.total_pnl)
-            recommendations.append(f"  Kelly Min Trades: {winner.config_name} (${winner.total_pnl:+,.0f})")
+        if "kelly_min_trades" in all_results:
+            winner = max(all_results["kelly_min_trades"], key=lambda r: r.total_pnl)
+            recommendations.append(
+                f"  Kelly Min Trades: {winner.config_name} (${winner.total_pnl:+,.0f})"
+            )
 
-        if 'regime_filter' in all_results:
-            winner = max(all_results['regime_filter'], key=lambda r: r.total_pnl)
-            recommendations.append(f"  Regime Filter: {winner.config_name} (${winner.total_pnl:+,.0f})")
+        if "regime_filter" in all_results:
+            winner = max(all_results["regime_filter"], key=lambda r: r.total_pnl)
+            recommendations.append(
+                f"  Regime Filter: {winner.config_name} (${winner.total_pnl:+,.0f})"
+            )
 
-        if 'comparison' in all_results:
+        if "comparison" in all_results:
             # Compare CARVER_Full with Fixed_20%
-            carver_full = next((r for r in all_results['comparison'] if 'Full' in r.config_name), None)
-            fixed = next((r for r in all_results['comparison'] if 'Fixed' in r.config_name), None)
+            carver_full = next(
+                (r for r in all_results["comparison"] if "Full" in r.config_name), None
+            )
+            fixed = next(
+                (r for r in all_results["comparison"] if "Fixed" in r.config_name), None
+            )
             if carver_full and fixed:
                 diff = carver_full.total_pnl - fixed.total_pnl
                 better = "CARVER" if diff > 0 else "Fixed"
-                recommendations.append(f"\n  Volatility Targeting: {better} is better by ${abs(diff):,.0f}")
+                recommendations.append(
+                    f"\n  Volatility Targeting: {better} is better by ${abs(diff):,.0f}"
+                )
                 if carver_full.max_drawdown < fixed.max_drawdown:
-                    recommendations.append(f"  Risk-Adjusted: CARVER has {fixed.max_drawdown - carver_full.max_drawdown:.1f}% less drawdown")
+                    recommendations.append(
+                        f"  Risk-Adjusted: CARVER has {fixed.max_drawdown - carver_full.max_drawdown:.1f}% less drawdown"
+                    )
 
         for rec in recommendations:
             print(rec)
@@ -859,28 +944,28 @@ def main():
 
     # Save results
     if all_results:
-        output_file = Path(__file__).parent / 'carver_optimization_results.json'
+        output_file = Path(__file__).parent / "carver_optimization_results.json"
         serializable = {}
         for test_name, results in all_results.items():
             serializable[test_name] = [
                 {
-                    'config': r.config_name,
-                    'pnl': r.total_pnl,
-                    'win_rate': r.win_rate,
-                    'profit_factor': r.profit_factor if r.profit_factor < 100 else 999,
-                    'max_drawdown': r.max_drawdown,
-                    'trades': len(r.trades),
-                    'avg_win': r.avg_win,
-                    'avg_loss': r.avg_loss,
-                    'sharpe': r.sharpe_ratio
+                    "config": r.config_name,
+                    "pnl": r.total_pnl,
+                    "win_rate": r.win_rate,
+                    "profit_factor": r.profit_factor if r.profit_factor < 100 else 999,
+                    "max_drawdown": r.max_drawdown,
+                    "trades": len(r.trades),
+                    "avg_win": r.avg_win,
+                    "avg_loss": r.avg_loss,
+                    "sharpe": r.sharpe_ratio,
                 }
                 for r in results
             ]
 
-        with open(output_file, 'w') as f:
+        with open(output_file, "w") as f:
             json.dump(serializable, f, indent=2)
         print(f"\nResults saved to: {output_file}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

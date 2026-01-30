@@ -14,40 +14,36 @@ Usage:
 import argparse
 import gzip
 import shutil
-import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List
 
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 # Configuration
-BACKUP_DIR = Path(__file__).resolve().parent.parent / 'backups'
-DATA_DIR = Path(__file__).resolve().parent.parent / 'data'
+BACKUP_DIR = Path(__file__).resolve().parent.parent / "backups"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 KEEP_DAYS = 7  # Keep backups for this many days
 
 # Files to backup
 STATE_FILES = [
-    'paper_trading_v3.json',
-    'paper_trading_ib_live.json',
-    'paper_trading_ibkr.json',
-    'v3_signals.json',
-    'validated_watchlist.json',
+    "paper_trading_v3.json",
+    "paper_trading_ib_live.json",
+    "paper_trading_ibkr.json",
+    "v3_signals.json",
+    "validated_watchlist.json",
 ]
 
 
 def create_backup(dry_run: bool = False) -> Dict:
     """Create a backup of all state files."""
-    today = datetime.now().strftime('%Y-%m-%d')
+    today = datetime.now().strftime("%Y-%m-%d")
     backup_path = BACKUP_DIR / today
 
     result = {
-        'date': today,
-        'path': str(backup_path),
-        'files_backed_up': [],
-        'files_missing': [],
-        'errors': [],
+        "date": today,
+        "path": str(backup_path),
+        "files_backed_up": [],
+        "files_missing": [],
+        "errors": [],
     }
 
     if dry_run:
@@ -62,38 +58,44 @@ def create_backup(dry_run: bool = False) -> Dict:
             if dry_run:
                 size_kb = src.stat().st_size / 1024
                 print(f"  Would backup: {filename} ({size_kb:.1f} KB)")
-                result['files_backed_up'].append(filename)
+                result["files_backed_up"].append(filename)
             else:
                 try:
                     dst = backup_path / filename
                     shutil.copy2(src, dst)
                     size_kb = src.stat().st_size / 1024
                     print(f"  Backed up: {filename} ({size_kb:.1f} KB)")
-                    result['files_backed_up'].append(filename)
+                    result["files_backed_up"].append(filename)
                 except Exception as e:
-                    result['errors'].append(f"{filename}: {e}")
+                    result["errors"].append(f"{filename}: {e}")
                     print(f"  ERROR: {filename} - {e}")
         else:
-            result['files_missing'].append(filename)
+            result["files_missing"].append(filename)
             if dry_run:
                 print(f"  Skip (missing): {filename}")
 
     # Also backup decisions log (compressed)
-    decisions_file = DATA_DIR / 'v3_decisions.jsonl'
+    decisions_file = DATA_DIR / "v3_decisions.jsonl"
     if decisions_file.exists():
         if dry_run:
             size_kb = decisions_file.stat().st_size / 1024
-            print(f"  Would backup: v3_decisions.jsonl ({size_kb:.1f} KB) -> compressed")
+            print(
+                f"  Would backup: v3_decisions.jsonl ({size_kb:.1f} KB) -> compressed"
+            )
         else:
             try:
-                with open(decisions_file, 'rb') as f_in:
-                    with gzip.open(backup_path / 'v3_decisions.jsonl.gz', 'wb') as f_out:
+                with open(decisions_file, "rb") as f_in:
+                    with gzip.open(
+                        backup_path / "v3_decisions.jsonl.gz", "wb"
+                    ) as f_out:
                         shutil.copyfileobj(f_in, f_out)
                 size_kb = decisions_file.stat().st_size / 1024
-                print(f"  Backed up: v3_decisions.jsonl ({size_kb:.1f} KB) -> compressed")
-                result['files_backed_up'].append('v3_decisions.jsonl.gz')
+                print(
+                    f"  Backed up: v3_decisions.jsonl ({size_kb:.1f} KB) -> compressed"
+                )
+                result["files_backed_up"].append("v3_decisions.jsonl.gz")
             except Exception as e:
-                result['errors'].append(f"v3_decisions.jsonl: {e}")
+                result["errors"].append(f"v3_decisions.jsonl: {e}")
 
     return result
 
@@ -112,7 +114,7 @@ def cleanup_old_backups(dry_run: bool = False) -> List[str]:
 
         try:
             # Parse date from directory name
-            dir_date = datetime.strptime(backup_dir.name, '%Y-%m-%d')
+            dir_date = datetime.strptime(backup_dir.name, "%Y-%m-%d")
             if dir_date < cutoff:
                 if dry_run:
                     print(f"  Would remove: {backup_dir.name}")
@@ -149,9 +151,13 @@ def list_backups() -> None:
         if not backup_dir.is_dir():
             continue
 
-        files = list(backup_dir.glob('*'))
+        files = list(backup_dir.glob("*"))
         total_size = sum(f.stat().st_size for f in files if f.is_file())
-        size_str = f"{total_size/1024:.1f} KB" if total_size < 1024*1024 else f"{total_size/(1024*1024):.1f} MB"
+        size_str = (
+            f"{total_size/1024:.1f} KB"
+            if total_size < 1024 * 1024
+            else f"{total_size/(1024*1024):.1f} MB"
+        )
 
         print(f"{backup_dir.name:<12} {len(files):<8} {size_str:<12} {backup_dir}")
 
@@ -169,20 +175,20 @@ def restore_backup(date_str: str) -> bool:
 
     # Confirm
     confirm = input("Type 'yes' to confirm: ")
-    if confirm.lower() != 'yes':
+    if confirm.lower() != "yes":
         print("Restore cancelled.")
         return False
 
     restored = []
     errors = []
 
-    for backup_file in backup_path.glob('*'):
-        if backup_file.suffix == '.gz':
+    for backup_file in backup_path.glob("*"):
+        if backup_file.suffix == ".gz":
             # Decompress
             dst = DATA_DIR / backup_file.stem
             try:
-                with gzip.open(backup_file, 'rb') as f_in:
-                    with open(dst, 'wb') as f_out:
+                with gzip.open(backup_file, "rb") as f_in:
+                    with open(dst, "wb") as f_out:
                         shutil.copyfileobj(f_in, f_out)
                 print(f"  Restored: {dst.name}")
                 restored.append(dst.name)
@@ -208,11 +214,15 @@ def restore_backup(date_str: str) -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='State Backup Automation')
-    parser.add_argument('--dry-run', action='store_true', help='Preview without writing')
-    parser.add_argument('--list', action='store_true', help='List existing backups')
-    parser.add_argument('--restore', type=str, help='Restore from date (YYYY-MM-DD)')
-    parser.add_argument('--no-cleanup', action='store_true', help='Skip cleanup of old backups')
+    parser = argparse.ArgumentParser(description="State Backup Automation")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Preview without writing"
+    )
+    parser.add_argument("--list", action="store_true", help="List existing backups")
+    parser.add_argument("--restore", type=str, help="Restore from date (YYYY-MM-DD)")
+    parser.add_argument(
+        "--no-cleanup", action="store_true", help="Skip cleanup of old backups"
+    )
     args = parser.parse_args()
 
     print("=" * 60)
@@ -248,11 +258,11 @@ def main():
     print(f"  Files missing:   {len(result['files_missing'])}")
     print(f"  Errors:          {len(result['errors'])}")
 
-    if result['errors']:
+    if result["errors"]:
         print("\nErrors:")
-        for error in result['errors']:
+        for error in result["errors"]:
             print(f"  - {error}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

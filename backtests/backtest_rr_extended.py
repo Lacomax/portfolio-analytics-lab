@@ -14,72 +14,69 @@ Created: 2026-01-25 (Phase 1 backtest suite)
 
 import argparse
 import json
-import sys
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-warnings.filterwarnings('ignore')
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+warnings.filterwarnings("ignore")
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+# Load constants from config
+from backtests.shared_config import (
+    ATR_TRAIL_CRYPTO,
+    ATR_TRAIL_STOCK,
+    BREAKEVEN_PCT,
+    COMMISSION_CRYPTO,
+    COMMISSION_STOCK,
+    INITIAL_CAPITAL,
+    MAX_POSITION_PCT,
+    MAX_POSITIONS,
+)
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
-
-# Load constants from config
-from backtests.shared_config import (
-    INITIAL_CAPITAL, MAX_POSITIONS, MAX_POSITION_PCT, BREAKEVEN_PCT,
-    COMMISSION_CRYPTO, COMMISSION_STOCK,
-    SMART_PARTIAL_EXIT_PCT, SMART_MOMENTUM_BARS, SMART_VOLUME_MULTIPLIER,
-    SMART_MAX_HOLD_HOURS as SMART_MAX_HOLD_BARS,
-    SMART_SCORE_EXCELLENT, SMART_SCORE_GOOD,
-    CARVER_MAX_POSITION_PCT, CARVER_KELLY_DEFAULT as CARVER_KELLY_FRACTION,
-    ATR_TRAIL_STOCK, ATR_TRAIL_CRYPTO,
-    QUANTUM_SYMBOLS, EXCLUDED_CRYPTO,
-)
 
 # =============================================================================
 # LOAD ALL VALIDATED SYMBOLS FROM WATCHLIST
 # =============================================================================
 
+
 def load_validated_symbols() -> Dict[str, List[str]]:
     """Load symbols from validated_watchlist.json organized by timeframe."""
-    watchlist_path = Path(__file__).parent.parent / 'data' / 'validated_watchlist.json'
+    watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 
-    with open(watchlist_path, 'r') as f:
+    with open(watchlist_path) as f:
         data = json.load(f)
 
     symbols = {
-        'us_5m': [],      # US stocks (5m)
-        'crypto_4h': [],  # Crypto (4h)
-        'europe_4h': [],  # European (4h)
-        'asia_1h': [],    # Asian (1h)
-        'emerging_1h': [] # Emerging markets (1h)
+        "us_5m": [],  # US stocks (5m)
+        "crypto_4h": [],  # Crypto (4h)
+        "europe_4h": [],  # European (4h)
+        "asia_1h": [],  # Asian (1h)
+        "emerging_1h": [],  # Emerging markets (1h)
     }
 
     # Parse from detailed symbols array
-    for item in data.get('symbols', []):
-        symbol = item['symbol']
-        timeframe = item['timeframe']
-        region = item['region']
+    for item in data.get("symbols", []):
+        symbol = item["symbol"]
+        timeframe = item["timeframe"]
+        region = item["region"]
 
-        if region == 'us':
-            symbols['us_5m'].append(symbol)
-        elif region == 'crypto':
-            symbols['crypto_4h'].append(symbol)
-        elif region == 'europe':
-            symbols['europe_4h'].append(symbol)
-        elif region == 'asia':
-            symbols['asia_1h'].append(symbol)
-        elif region == 'emerging':
-            symbols['emerging_1h'].append(symbol)
+        if region == "us":
+            symbols["us_5m"].append(symbol)
+        elif region == "crypto":
+            symbols["crypto_4h"].append(symbol)
+        elif region == "europe":
+            symbols["europe_4h"].append(symbol)
+        elif region == "asia":
+            symbols["asia_1h"].append(symbol)
+        elif region == "emerging":
+            symbols["emerging_1h"].append(symbol)
 
     return symbols
 
@@ -87,6 +84,7 @@ def load_validated_symbols() -> Dict[str, List[str]]:
 # =============================================================================
 # DATA CLASSES
 # =============================================================================
+
 
 @dataclass
 class Position:
@@ -107,7 +105,7 @@ class Position:
     last_reset_bar: int = 0
 
     def unrealized_pct(self, price: float) -> float:
-        mult = 1 if self.direction == 'long' else -1
+        mult = 1 if self.direction == "long" else -1
         return mult * (price - self.entry_price) / self.entry_price * 100
 
 
@@ -140,35 +138,36 @@ class BacktestResult:
 
     def to_dict(self) -> dict:
         return {
-            'rr_ratio': self.rr_ratio,
-            'total_trades': self.total_trades,
-            'win_rate': round(self.win_rate, 2),
-            'total_pnl': round(self.total_pnl, 2),
-            'profit_factor': round(self.profit_factor, 2),
-            'max_drawdown': round(self.max_drawdown, 2),
-            'sharpe_ratio': round(self.sharpe_ratio, 3),
-            'avg_win': round(self.avg_win, 2),
-            'avg_loss': round(self.avg_loss, 2)
+            "rr_ratio": self.rr_ratio,
+            "total_trades": self.total_trades,
+            "win_rate": round(self.win_rate, 2),
+            "total_pnl": round(self.total_pnl, 2),
+            "profit_factor": round(self.profit_factor, 2),
+            "max_drawdown": round(self.max_drawdown, 2),
+            "sharpe_ratio": round(self.sharpe_ratio, 3),
+            "avg_win": round(self.avg_win, 2),
+            "avg_loss": round(self.avg_loss, 2),
         }
 
 
 def detect_regime(closes: np.ndarray) -> str:
     if len(closes) < 50:
-        return 'NEUTRAL'
+        return "NEUTRAL"
     sma20 = sma(closes, 20)
     sma50 = sma(closes, 50)
     if np.isnan(sma20[-1]) or np.isnan(sma50[-1]):
-        return 'NEUTRAL'
+        return "NEUTRAL"
     if sma20[-1] > sma50[-1] and closes[-1] > sma20[-1]:
-        return 'BULL'
+        return "BULL"
     elif sma20[-1] < sma50[-1] and closes[-1] < sma20[-1]:
-        return 'BEAR'
-    return 'NEUTRAL'
+        return "BEAR"
+    return "NEUTRAL"
 
 
 # =============================================================================
 # BACKTEST ENGINE WITH CONFIGURABLE R:R
 # =============================================================================
+
 
 class RRBacktester:
     """Backtester with configurable Risk:Reward ratio."""
@@ -198,31 +197,34 @@ class RRBacktester:
             return None
 
     def _get_commission(self, symbol: str) -> float:
-        return COMMISSION_CRYPTO if '-USD' in symbol else COMMISSION_STOCK
+        return COMMISSION_CRYPTO if "-USD" in symbol else COMMISSION_STOCK
 
     def _get_trail_mult(self, symbol: str) -> float:
-        return ATR_TRAIL_CRYPTO if '-USD' in symbol else ATR_TRAIL_STOCK
+        return ATR_TRAIL_CRYPTO if "-USD" in symbol else ATR_TRAIL_STOCK
 
-    def _check_entry(self, signal, symbol: str, df: pd.DataFrame,
-                     regime: str) -> Tuple[bool, str, float]:
+    def _check_entry(
+        self, signal, symbol: str, df: pd.DataFrame, regime: str
+    ) -> Tuple[bool, str, float]:
         """Entry check using HYBRID logic."""
-        if not signal or signal.entry_quality not in ['EXCELLENT', 'GOOD']:
+        if not signal or signal.entry_quality not in ["EXCELLENT", "GOOD"]:
             return False, None, 1.0
         if abs(signal.score) <= 40:
             return False, None, 1.0
 
-        direction = 'long' if signal.score > 0 else 'short'
+        direction = "long" if signal.score > 0 else "short"
 
         # Regime filter
-        if (direction == 'long' and regime == 'BEAR') or \
-           (direction == 'short' and regime == 'BULL'):
+        if (direction == "long" and regime == "BEAR") or (
+            direction == "short" and regime == "BULL"
+        ):
             return False, None, 1.0
 
-        size_mult = 1.0 if regime != 'NEUTRAL' else 0.7
+        size_mult = 1.0 if regime != "NEUTRAL" else 0.7
         return True, direction, size_mult
 
-    def _check_exit(self, pos: Position, price: float, bar: int,
-                    atr_val: float) -> Tuple[bool, str, float]:
+    def _check_exit(
+        self, pos: Position, price: float, bar: int, atr_val: float
+    ) -> Tuple[bool, str, float]:
         """Check if position should exit."""
         pnl_pct = pos.unrealized_pct(price)
         trail_mult = self._get_trail_mult(pos.symbol)
@@ -242,35 +244,34 @@ class RRBacktester:
                 mult = trail_mult
 
             trail_dist = atr_val * mult
-            if pos.direction == 'long':
+            if pos.direction == "long":
                 pos.trailing_stop = max(pos.trailing_stop, price - trail_dist)
             else:
                 pos.trailing_stop = min(pos.trailing_stop, price + trail_dist)
 
         # Stop checks
-        if pos.direction == 'long':
+        if pos.direction == "long":
             if price <= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price <= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price >= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
         else:
             if price >= pos.stop_loss:
-                return True, 'stop_loss', pos.stop_loss
+                return True, "stop_loss", pos.stop_loss
             if pos.at_breakeven and price >= pos.trailing_stop:
-                return True, 'trailing', pos.trailing_stop
+                return True, "trailing", pos.trailing_stop
             if price <= pos.target:
-                return True, 'target', pos.target
+                return True, "target", pos.target
 
-        return False, '', 0.0
+        return False, "", 0.0
 
-    def _close_position(self, pos: Position, exit_price: float,
-                        bar: int, reason: str):
+    def _close_position(self, pos: Position, exit_price: float, bar: int, reason: str):
         """Close position and record trade."""
         commission = self._get_commission(pos.symbol)
 
-        if pos.direction == 'long':
+        if pos.direction == "long":
             gross = (exit_price - pos.entry_price) * pos.shares
         else:
             gross = (pos.entry_price - exit_price) * pos.shares
@@ -288,8 +289,8 @@ class RRBacktester:
             pnl_pct=net_pnl / (pos.entry_price * pos.shares) * 100,
             bars_held=bar - pos.entry_bar,
             exit_reason=reason,
-            portfolio='TEST',
-            is_crypto=pos.is_crypto
+            portfolio="TEST",
+            is_crypto=pos.is_crypto,
         )
 
         self.equity += net_pnl
@@ -310,16 +311,21 @@ class RRBacktester:
         if df is None:
             return
 
-        is_crypto = '-USD' in symbol
+        is_crypto = "-USD" in symbol
 
-        atr_values = calculate_atr(df['High'].values, df['Low'].values,
-                                   df['Close'].values, 14)
+        atr_values = calculate_atr(
+            df["High"].values, df["Low"].values, df["Close"].values, 14
+        )
 
         for i in range(50, len(df)):
-            price = df['Close'].iloc[i]
-            atr_val = atr_values[i] if i < len(atr_values) and not np.isnan(atr_values[i]) else (df['High'].iloc[i] - df['Low'].iloc[i])
-            df_slice = df.iloc[:i+1].copy()
-            regime = detect_regime(df_slice['Close'].values)
+            price = df["Close"].iloc[i]
+            atr_val = (
+                atr_values[i]
+                if i < len(atr_values) and not np.isnan(atr_values[i])
+                else (df["High"].iloc[i] - df["Low"].iloc[i])
+            )
+            df_slice = df.iloc[: i + 1].copy()
+            regime = detect_regime(df_slice["Close"].values)
 
             # Generate signal
             signal = None
@@ -331,7 +337,9 @@ class RRBacktester:
             # Check exits
             if symbol in self.positions:
                 pos = self.positions[symbol]
-                should_exit, reason, exit_price = self._check_exit(pos, price, i, atr_val)
+                should_exit, reason, exit_price = self._check_exit(
+                    pos, price, i, atr_val
+                )
                 if should_exit:
                     self._close_position(pos, exit_price, i, reason)
                     del self.positions[symbol]
@@ -349,7 +357,7 @@ class RRBacktester:
                     stop_dist = 2 * atr_val  # Stop at 2x ATR
                     target_dist = stop_dist * self.rr_ratio  # Target based on R:R
 
-                    if direction == 'long':
+                    if direction == "long":
                         stop = price - stop_dist
                         target = price + target_dist
                     else:
@@ -365,19 +373,21 @@ class RRBacktester:
                         initial_shares=shares,
                         stop_loss=stop,
                         target=target,
-                        portfolio='TEST',
+                        portfolio="TEST",
                         is_crypto=is_crypto,
-                        trailing_stop=stop
+                        trailing_stop=stop,
                     )
 
         # Close remaining positions at end
-        last_price = df['Close'].iloc[-1]
+        last_price = df["Close"].iloc[-1]
         last_bar = len(df) - 1
         if symbol in self.positions:
-            self._close_position(self.positions[symbol], last_price, last_bar, 'end')
+            self._close_position(self.positions[symbol], last_price, last_bar, "end")
             del self.positions[symbol]
 
-    def run(self, symbols_dict: Dict[str, List[str]], verbose: bool = True) -> BacktestResult:
+    def run(
+        self, symbols_dict: Dict[str, List[str]], verbose: bool = True
+    ) -> BacktestResult:
         """Run backtest on all symbols."""
         if verbose:
             print(f"\n{'='*70}")
@@ -386,25 +396,29 @@ class RRBacktester:
 
         # Run each category with appropriate interval
         intervals = {
-            'us_5m': '1h',      # Use 1h for faster backtest (5m too slow)
-            'crypto_4h': '4h',
-            'europe_4h': '4h',
-            'asia_1h': '1h',
-            'emerging_1h': '1h'
+            "us_5m": "1h",  # Use 1h for faster backtest (5m too slow)
+            "crypto_4h": "4h",
+            "europe_4h": "4h",
+            "asia_1h": "1h",
+            "emerging_1h": "1h",
         }
 
         total_symbols = sum(len(s) for s in symbols_dict.values())
         processed = 0
 
         for category, symbols in symbols_dict.items():
-            interval = intervals.get(category, '1h')
+            interval = intervals.get(category, "1h")
             if verbose:
                 print(f"\n{category.upper()} ({interval}):")
 
             for symbol in symbols:
                 processed += 1
                 if verbose:
-                    print(f"  [{processed}/{total_symbols}] {symbol}...", end='', flush=True)
+                    print(
+                        f"  [{processed}/{total_symbols}] {symbol}...",
+                        end="",
+                        flush=True,
+                    )
                 self._run_symbol(symbol, interval)
                 if verbose:
                     print(" done")
@@ -417,9 +431,14 @@ class RRBacktester:
         if not self.trades:
             return BacktestResult(
                 rr_ratio=self.rr_ratio,
-                total_trades=0, win_rate=0, total_pnl=0,
-                profit_factor=0, max_drawdown=0, sharpe_ratio=0,
-                avg_win=0, avg_loss=0
+                total_trades=0,
+                win_rate=0,
+                total_pnl=0,
+                profit_factor=0,
+                max_drawdown=0,
+                sharpe_ratio=0,
+                avg_win=0,
+                avg_loss=0,
             )
 
         wins = [t for t in self.trades if t.pnl > 0]
@@ -430,7 +449,7 @@ class RRBacktester:
 
         total_wins = sum(t.pnl for t in wins) if wins else 0
         total_losses = abs(sum(t.pnl for t in losses)) if losses else 0
-        profit_factor = total_wins / total_losses if total_losses > 0 else float('inf')
+        profit_factor = total_wins / total_losses if total_losses > 0 else float("inf")
 
         avg_win = total_wins / len(wins) if wins else 0
         avg_loss = total_losses / len(losses) if losses else 0
@@ -452,13 +471,14 @@ class RRBacktester:
             max_drawdown=self.max_dd,
             sharpe_ratio=sharpe,
             avg_win=avg_win,
-            avg_loss=avg_loss
+            avg_loss=avg_loss,
         )
 
 
 # =============================================================================
 # MAIN
 # =============================================================================
+
 
 def run_rr_sweep(months: int = 6, verbose: bool = True) -> List[BacktestResult]:
     """Run backtest across all R:R ratios."""
@@ -479,9 +499,11 @@ def run_rr_sweep(months: int = 6, verbose: bool = True) -> List[BacktestResult]:
         result = bt.run(symbols, verbose=verbose)
         results.append(result)
 
-        print(f"\n[R:R={rr}] Trades: {result.total_trades}, "
-              f"WR: {result.win_rate:.1f}%, P&L: ${result.total_pnl:,.0f}, "
-              f"PF: {result.profit_factor:.2f}, DD: {result.max_drawdown:.1f}%")
+        print(
+            f"\n[R:R={rr}] Trades: {result.total_trades}, "
+            f"WR: {result.win_rate:.1f}%, P&L: ${result.total_pnl:,.0f}, "
+            f"PF: {result.profit_factor:.2f}, DD: {result.max_drawdown:.1f}%"
+        )
 
     return results
 
@@ -493,17 +515,21 @@ def print_results_table(results: List[BacktestResult]):
     print(f"{'='*90}\n")
 
     # Header
-    print(f"{'R:R':<6} {'Trades':>8} {'WR%':>8} {'P&L':>12} {'PF':>8} {'Sharpe':>8} {'MaxDD':>8} {'AvgWin':>10} {'AvgLoss':>10}")
-    print('-' * 90)
+    print(
+        f"{'R:R':<6} {'Trades':>8} {'WR%':>8} {'P&L':>12} {'PF':>8} {'Sharpe':>8} {'MaxDD':>8} {'AvgWin':>10} {'AvgLoss':>10}"
+    )
+    print("-" * 90)
 
     # Sort by Sharpe (primary metric)
     sorted_results = sorted(results, key=lambda x: x.sharpe_ratio, reverse=True)
 
     for r in sorted_results:
-        marker = ' <-- BEST' if r == sorted_results[0] else ''
-        print(f"{r.rr_ratio:<6.1f} {r.total_trades:>8} {r.win_rate:>7.1f}% ${r.total_pnl:>10,.0f} "
-              f"{r.profit_factor:>7.2f} {r.sharpe_ratio:>7.3f} {r.max_drawdown:>7.1f}% "
-              f"${r.avg_win:>8,.0f} ${r.avg_loss:>8,.0f}{marker}")
+        marker = " <-- BEST" if r == sorted_results[0] else ""
+        print(
+            f"{r.rr_ratio:<6.1f} {r.total_trades:>8} {r.win_rate:>7.1f}% ${r.total_pnl:>10,.0f} "
+            f"{r.profit_factor:>7.2f} {r.sharpe_ratio:>7.3f} {r.max_drawdown:>7.1f}% "
+            f"${r.avg_win:>8,.0f} ${r.avg_loss:>8,.0f}{marker}"
+        )
 
     print(f"\n{'='*90}")
 
@@ -516,36 +542,40 @@ def print_results_table(results: List[BacktestResult]):
     print(f"  - Max Drawdown: {best.max_drawdown:.1f}%")
 
     # Save results to JSON
-    output_path = Path(__file__).parent / 'results' / 'rr_extended_results.json'
+    output_path = Path(__file__).parent / "results" / "rr_extended_results.json"
     output_path.parent.mkdir(exist_ok=True)
 
-    with open(output_path, 'w') as f:
-        json.dump({
-            'timestamp': datetime.now().isoformat(),
-            'results': [r.to_dict() for r in results],
-            'recommendation': best.rr_ratio
-        }, f, indent=2)
+    with open(output_path, "w") as f:
+        json.dump(
+            {
+                "timestamp": datetime.now().isoformat(),
+                "results": [r.to_dict() for r in results],
+                "recommendation": best.rr_ratio,
+            },
+            f,
+            indent=2,
+        )
 
     print(f"\nResults saved to: {output_path}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description='R:R Extended Backtest')
-    parser.add_argument('--months', type=int, default=6,
-                        help='Backtest period in months (default: 6)')
-    parser.add_argument('--quick', action='store_true',
-                        help='Quick run with fewer symbols for testing')
-    parser.add_argument('--quiet', action='store_true',
-                        help='Suppress verbose output')
+    parser = argparse.ArgumentParser(description="R:R Extended Backtest")
+    parser.add_argument(
+        "--months", type=int, default=6, help="Backtest period in months (default: 6)"
+    )
+    parser.add_argument(
+        "--quick", action="store_true", help="Quick run with fewer symbols for testing"
+    )
+    parser.add_argument("--quiet", action="store_true", help="Suppress verbose output")
     args = parser.parse_args()
 
     results = run_rr_sweep(
-        months=1 if args.quick else args.months,
-        verbose=not args.quiet
+        months=1 if args.quick else args.months, verbose=not args.quiet
     )
 
     print_results_table(results)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

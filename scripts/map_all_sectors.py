@@ -21,18 +21,15 @@ Created: 2026-01-21
 """
 
 import json
-import sys
 from pathlib import Path
-from collections import Counter, defaultdict
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
 
 
 def map_all_sectors():
     """Generate comprehensive sector mapping report for all watchlist symbols."""
-    from src.regime.sector_mapping import get_sector_proxy, get_region, get_sector
+    from src.regime.sector_mapping import get_region, get_sector, get_sector_proxy
 
     # Load watchlist
     watchlist_path = project_root / "data" / "validated_watchlist.json"
@@ -41,12 +38,12 @@ def map_all_sectors():
 
     # Results structure
     results = {
-        "mapped": {},           # symbol → {region, proxy, sector, mapping_tier}
-        "by_proxy": {},         # proxy → count
-        "by_region": {},        # region → count
-        "by_tier": {},          # tier → count
-        "unmapped": [],         # symbols with no specific mapping (using regional fallback)
-        "summary": {}
+        "mapped": {},  # symbol → {region, proxy, sector, mapping_tier}
+        "by_proxy": {},  # proxy → count
+        "by_region": {},  # region → count
+        "by_tier": {},  # tier → count
+        "unmapped": [],  # symbols with no specific mapping (using regional fallback)
+        "summary": {},
     }
 
     # Collect all symbols from different arrays
@@ -55,10 +52,10 @@ def map_all_sectors():
 
     # Define all possible keys in watchlist JSON
     watchlist_keys = [
-        "validated",              # US stocks (5m)
-        "validated_4h",           # Crypto (4H)
-        "validated_europe_4h",    # European stocks (4H)
-        "validated_asia_1h",      # Asian stocks (1H)
+        "validated",  # US stocks (5m)
+        "validated_4h",  # Crypto (4H)
+        "validated_europe_4h",  # European stocks (4H)
+        "validated_asia_1h",  # Asian stocks (1H)
         "validated_emerging_1h",  # Emerging markets (1H)
     ]
 
@@ -69,10 +66,10 @@ def map_all_sectors():
             symbol_sources[symbol] = key
 
     print(f"\n{'=' * 70}")
-    print(f"SECTOR MAPPING VERIFICATION")
+    print("SECTOR MAPPING VERIFICATION")
     print(f"{'=' * 70}")
     print(f"\nMapping {len(all_symbols)} symbols...")
-    print(f"Progress: ", end="", flush=True)
+    print("Progress: ", end="", flush=True)
 
     # Map each symbol
     for i, symbol in enumerate(all_symbols):
@@ -86,9 +83,10 @@ def map_all_sectors():
 
         # Determine mapping tier
         from src.config import get_config
+
         try:
             cfg = get_config()
-            overrides = cfg._raw.get('sector_regime', {}).get('overrides', {})
+            overrides = cfg._raw.get("sector_regime", {}).get("overrides", {})
             if symbol in overrides:
                 tier = "Tier 1: Config Override"
             elif sector:
@@ -112,7 +110,7 @@ def map_all_sectors():
             "proxy": proxy,
             "sector": sector or "N/A",
             "tier": tier,
-            "source": source
+            "source": source,
         }
 
         # Count by proxy
@@ -129,7 +127,7 @@ def map_all_sectors():
         if proxy == regional_fallback and sector is None:
             try:
                 cfg = get_config()
-                overrides = cfg._raw.get('sector_regime', {}).get('overrides', {})
+                overrides = cfg._raw.get("sector_regime", {}).get("overrides", {})
                 if symbol not in overrides:
                     results["unmapped"].append(symbol)
             except Exception:
@@ -144,7 +142,7 @@ def map_all_sectors():
         "unique_proxies": len(results["by_proxy"]),
         "mapping_coverage_pct": round(
             (1 - len(results["unmapped"]) / len(all_symbols)) * 100, 1
-        )
+        ),
     }
 
     # Save detailed report
@@ -154,17 +152,19 @@ def map_all_sectors():
 
     # Print summary to console
     print(f"{'=' * 70}")
-    print(f"SUMMARY")
+    print("SUMMARY")
     print(f"{'=' * 70}\n")
 
     print(f"Total symbols:              {results['summary']['total_symbols']}")
-    print(f"Mapped (sector-specific):   {results['summary']['total_symbols'] - len(results['unmapped'])}")
+    print(
+        f"Mapped (sector-specific):   {results['summary']['total_symbols'] - len(results['unmapped'])}"
+    )
     print(f"Unmapped (regional proxy):  {len(results['unmapped'])}")
     print(f"Mapping coverage:           {results['summary']['mapping_coverage_pct']}%")
     print(f"Unique sector proxies:      {results['summary']['unique_proxies']}")
 
     print(f"\n{'=' * 70}")
-    print(f"TOP 15 SECTOR PROXIES")
+    print("TOP 15 SECTOR PROXIES")
     print(f"{'=' * 70}\n")
 
     sorted_proxies = sorted(results["by_proxy"].items(), key=lambda x: -x[1])
@@ -178,7 +178,7 @@ def map_all_sectors():
         print(f"  {'[Other]':15} {other_count:4} symbols ({other_pct:5.1f}%)")
 
     print(f"\n{'=' * 70}")
-    print(f"BY REGION")
+    print("BY REGION")
     print(f"{'=' * 70}\n")
 
     for region in sorted(results["by_region"].keys()):
@@ -187,14 +187,14 @@ def map_all_sectors():
         print(f"  {region:10} {count:4} symbols ({pct:5.1f}%)")
 
     print(f"\n{'=' * 70}")
-    print(f"BY MAPPING TIER")
+    print("BY MAPPING TIER")
     print(f"{'=' * 70}\n")
 
     tier_order = [
         "Tier 1: Config Override",
         "Tier 2: Built-in Mapping",
         "Tier 3: Auto-mapped (yfinance)",
-        "Tier 4: Regional Fallback"
+        "Tier 4: Regional Fallback",
     ]
 
     for tier in tier_order:
@@ -205,7 +205,7 @@ def map_all_sectors():
     # Show sample unmapped symbols (if any)
     if results["unmapped"]:
         print(f"\n{'=' * 70}")
-        print(f"SAMPLE UNMAPPED SYMBOLS (first 20)")
+        print("SAMPLE UNMAPPED SYMBOLS (first 20)")
         print(f"{'=' * 70}\n")
 
         for symbol in results["unmapped"][:20]:

@@ -15,18 +15,16 @@ Usage:
 import argparse
 import json
 import sqlite3
-import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 try:
     import numpy as np
     import pandas as pd
     import yfinance as yf
+
     YFINANCE_AVAILABLE = True
 except ImportError:
     yf = None
@@ -35,13 +33,13 @@ except ImportError:
     YFINANCE_AVAILABLE = False
 
 # Database paths
-PAPER_DB = Path('data/paper_trading.db')
-SIGNALS_DB = Path('data/signals.db')
-
+PAPER_DB = Path("data/paper_trading.db")
+SIGNALS_DB = Path("data/signals.db")
 
 # =============================================================================
 # SHARED UTILITIES
 # =============================================================================
+
 
 def get_db_connection(db_path: Path):
     """Get database connection."""
@@ -90,12 +88,15 @@ def get_symbol_signals(symbol: str, limit: int = 20) -> List[Dict]:
 
     try:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT * FROM signals
             WHERE symbol = ?
             ORDER BY timestamp DESC
             LIMIT ?
-        """, (symbol.upper(), limit))
+        """,
+            (symbol.upper(), limit),
+        )
         signals = [dict(row) for row in cursor.fetchall()]
         conn.close()
         return signals
@@ -109,31 +110,37 @@ def calculate_stats(trades: List[Dict]) -> Dict[str, Any]:
         return {}
 
     total = len(trades)
-    winners = [t for t in trades if t.get('pnl', 0) > 0]
-    losers = [t for t in trades if t.get('pnl', 0) <= 0]
+    winners = [t for t in trades if t.get("pnl", 0) > 0]
+    losers = [t for t in trades if t.get("pnl", 0) <= 0]
 
-    total_pnl = sum(t.get('pnl', 0) for t in trades)
-    gross_profit = sum(t.get('pnl', 0) for t in winners)
-    gross_loss = abs(sum(t.get('pnl', 0) for t in losers))
+    total_pnl = sum(t.get("pnl", 0) for t in trades)
+    gross_profit = sum(t.get("pnl", 0) for t in winners)
+    gross_loss = abs(sum(t.get("pnl", 0) for t in losers))
 
     # Direction breakdown
-    longs = [t for t in trades if t.get('direction', '').lower() == 'long']
-    shorts = [t for t in trades if t.get('direction', '').lower() == 'short']
+    longs = [t for t in trades if t.get("direction", "").lower() == "long"]
+    shorts = [t for t in trades if t.get("direction", "").lower() == "short"]
 
     return {
-        'total_trades': total,
-        'winners': len(winners),
-        'losers': len(losers),
-        'win_rate': len(winners) / total * 100 if total > 0 else 0,
-        'total_pnl': total_pnl,
-        'avg_pnl': total_pnl / total if total > 0 else 0,
-        'avg_win': gross_profit / len(winners) if winners else 0,
-        'avg_loss': gross_loss / len(losers) if losers else 0,
-        'profit_factor': gross_profit / gross_loss if gross_loss > 0 else float('inf'),
-        'long_trades': len(longs),
-        'short_trades': len(shorts),
-        'long_win_rate': sum(1 for t in longs if t.get('pnl', 0) > 0) / len(longs) * 100 if longs else 0,
-        'short_win_rate': sum(1 for t in shorts if t.get('pnl', 0) > 0) / len(shorts) * 100 if shorts else 0,
+        "total_trades": total,
+        "winners": len(winners),
+        "losers": len(losers),
+        "win_rate": len(winners) / total * 100 if total > 0 else 0,
+        "total_pnl": total_pnl,
+        "avg_pnl": total_pnl / total if total > 0 else 0,
+        "avg_win": gross_profit / len(winners) if winners else 0,
+        "avg_loss": gross_loss / len(losers) if losers else 0,
+        "profit_factor": gross_profit / gross_loss if gross_loss > 0 else float("inf"),
+        "long_trades": len(longs),
+        "short_trades": len(shorts),
+        "long_win_rate": sum(1 for t in longs if t.get("pnl", 0) > 0) / len(longs) * 100
+        if longs
+        else 0,
+        "short_win_rate": sum(1 for t in shorts if t.get("pnl", 0) > 0)
+        / len(shorts)
+        * 100
+        if shorts
+        else 0,
     }
 
 
@@ -155,21 +162,23 @@ def get_price_data(symbol: str, days: int = 60) -> Optional[pd.DataFrame]:
 # STATS MODE - Symbol statistics
 # =============================================================================
 
-def show_symbol_stats(symbol: str, days: int = 90, include_signals: bool = False,
-                      as_json: bool = False) -> Dict:
+
+def show_symbol_stats(
+    symbol: str, days: int = 90, include_signals: bool = False, as_json: bool = False
+) -> Dict:
     """Show statistics for a symbol."""
     trades = get_symbol_trades(symbol, days)
     stats = calculate_stats(trades)
 
     result = {
-        'mode': 'stats',
-        'symbol': symbol.upper(),
-        'days': days,
-        'stats': stats,
+        "mode": "stats",
+        "symbol": symbol.upper(),
+        "days": days,
+        "stats": stats,
     }
 
     if include_signals:
-        result['signals'] = get_symbol_signals(symbol)
+        result["signals"] = get_symbol_signals(symbol)
 
     if as_json:
         print(json.dumps(result, indent=2, default=str))
@@ -191,13 +200,15 @@ def show_symbol_stats(symbol: str, days: int = 90, include_signals: bool = False
     print(f"  Profit Factor: {stats['profit_factor']:.2f}")
     print("-" * 60)
     print(f"  Long Trades: {stats['long_trades']} ({stats['long_win_rate']:.1f}% WR)")
-    print(f"  Short Trades: {stats['short_trades']} ({stats['short_win_rate']:.1f}% WR)")
+    print(
+        f"  Short Trades: {stats['short_trades']} ({stats['short_win_rate']:.1f}% WR)"
+    )
 
-    if include_signals and result.get('signals'):
+    if include_signals and result.get("signals"):
         print("\nRECENT SIGNALS:")
-        for sig in result['signals'][:5]:
-            score = sig.get('score', 0)
-            ts = sig.get('timestamp', '')[:16]
+        for sig in result["signals"][:5]:
+            score = sig.get("score", 0)
+            ts = sig.get("timestamp", "")[:16]
             print(f"  [{score:+.0f}] {ts}")
 
     print("=" * 60)
@@ -210,16 +221,12 @@ def show_all_symbols(days: int = 90, as_json: bool = False) -> Dict:
 
     by_symbol = defaultdict(list)
     for t in trades:
-        by_symbol[t.get('symbol', 'Unknown')].append(t)
+        by_symbol[t.get("symbol", "Unknown")].append(t)
 
-    result = {
-        'mode': 'all',
-        'days': days,
-        'symbols': {}
-    }
+    result = {"mode": "all", "days": days, "symbols": {}}
 
     for symbol, symbol_trades in by_symbol.items():
-        result['symbols'][symbol] = calculate_stats(symbol_trades)
+        result["symbols"][symbol] = calculate_stats(symbol_trades)
 
     if as_json:
         print(json.dumps(result, indent=2, default=str))
@@ -231,11 +238,14 @@ def show_all_symbols(days: int = 90, as_json: bool = False) -> Dict:
     print(f"{'Symbol':<10} {'Trades':>6} {'WR%':>8} {'P&L':>12} {'PF':>8}")
     print("-" * 70)
 
-    for symbol, stats in sorted(result['symbols'].items(),
-                                 key=lambda x: -x[1].get('total_pnl', 0)):
-        print(f"{symbol:<10} {stats['total_trades']:>6} "
-              f"{stats['win_rate']:>7.1f}% ${stats['total_pnl']:>10.2f} "
-              f"{stats['profit_factor']:>7.2f}")
+    for symbol, stats in sorted(
+        result["symbols"].items(), key=lambda x: -x[1].get("total_pnl", 0)
+    ):
+        print(
+            f"{symbol:<10} {stats['total_trades']:>6} "
+            f"{stats['win_rate']:>7.1f}% ${stats['total_pnl']:>10.2f} "
+            f"{stats['profit_factor']:>7.2f}"
+        )
 
     print("=" * 70)
     return result
@@ -245,34 +255,36 @@ def show_all_symbols(days: int = 90, as_json: bool = False) -> Dict:
 # CORRELATION MODE - Check correlation
 # =============================================================================
 
-def check_correlation(symbol: str, existing: List[str] = None, days: int = 60,
-                      as_json: bool = False) -> Dict:
+
+def check_correlation(
+    symbol: str, existing: List[str] = None, days: int = 60, as_json: bool = False
+) -> Dict:
     """Check correlation of symbol with existing positions."""
     if not YFINANCE_AVAILABLE:
-        return {'error': 'yfinance not available'}
+        return {"error": "yfinance not available"}
 
     result = {
-        'mode': 'correlation',
-        'symbol': symbol.upper(),
-        'days': days,
-        'correlations': {},
-        'recommendation': 'PROCEED',
-        'size_multiplier': 1.0,
+        "mode": "correlation",
+        "symbol": symbol.upper(),
+        "days": days,
+        "correlations": {},
+        "recommendation": "PROCEED",
+        "size_multiplier": 1.0,
     }
 
     # Get price data for new symbol
     new_df = get_price_data(symbol, days)
     if new_df is None or len(new_df) < 20:
-        result['error'] = f'No price data for {symbol}'
+        result["error"] = f"No price data for {symbol}"
         if as_json:
             print(json.dumps(result, indent=2))
         return result
 
-    new_returns = new_df['Close'].pct_change().dropna()
+    new_returns = new_df["Close"].pct_change().dropna()
 
     # Default comparison symbols if none provided
     if not existing:
-        existing = ['SPY', 'QQQ']
+        existing = ["SPY", "QQQ"]
 
     high_correlation = False
     for comp_symbol in existing:
@@ -280,26 +292,26 @@ def check_correlation(symbol: str, existing: List[str] = None, days: int = 60,
         if comp_df is None or len(comp_df) < 20:
             continue
 
-        comp_returns = comp_df['Close'].pct_change().dropna()
+        comp_returns = comp_df["Close"].pct_change().dropna()
 
         # Align dates
-        aligned = pd.concat([new_returns, comp_returns], axis=1, join='inner')
+        aligned = pd.concat([new_returns, comp_returns], axis=1, join="inner")
         if len(aligned) < 20:
             continue
 
         corr = aligned.iloc[:, 0].corr(aligned.iloc[:, 1])
-        result['correlations'][comp_symbol] = round(corr, 3)
+        result["correlations"][comp_symbol] = round(corr, 3)
 
         if abs(corr) > 0.7:
             high_correlation = True
 
     # Determine recommendation
     if high_correlation:
-        result['recommendation'] = 'CAUTION'
-        result['size_multiplier'] = 0.5
-    elif any(abs(c) > 0.5 for c in result['correlations'].values()):
-        result['recommendation'] = 'REDUCE'
-        result['size_multiplier'] = 0.75
+        result["recommendation"] = "CAUTION"
+        result["size_multiplier"] = 0.5
+    elif any(abs(c) > 0.5 for c in result["correlations"].values()):
+        result["recommendation"] = "REDUCE"
+        result["size_multiplier"] = 0.75
 
     if as_json:
         print(json.dumps(result, indent=2, default=str))
@@ -309,10 +321,12 @@ def check_correlation(symbol: str, existing: List[str] = None, days: int = 60,
     print(f"CORRELATION CHECK: {symbol.upper()}")
     print("=" * 60)
 
-    if result['correlations']:
+    if result["correlations"]:
         print("\nCorrelations:")
-        for comp, corr in result['correlations'].items():
-            level = 'HIGH' if abs(corr) > 0.7 else 'MODERATE' if abs(corr) > 0.5 else 'LOW'
+        for comp, corr in result["correlations"].items():
+            level = (
+                "HIGH" if abs(corr) > 0.7 else "MODERATE" if abs(corr) > 0.5 else "LOW"
+            )
             print(f"  vs {comp}: {corr:+.3f} ({level})")
 
     print(f"\nRecommendation: {result['recommendation']}")
@@ -326,21 +340,23 @@ def check_correlation(symbol: str, existing: List[str] = None, days: int = 60,
 # MATRIX MODE - Full correlation matrix
 # =============================================================================
 
-def show_correlation_matrix(symbols: List[str] = None, days: int = 60,
-                            as_json: bool = False) -> Dict:
+
+def show_correlation_matrix(
+    symbols: List[str] = None, days: int = 60, as_json: bool = False
+) -> Dict:
     """Show correlation matrix for symbols."""
     if not YFINANCE_AVAILABLE:
-        return {'error': 'yfinance not available'}
+        return {"error": "yfinance not available"}
 
     # Default symbols if none provided
     if not symbols:
-        symbols = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA', 'TSLA']
+        symbols = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "TSLA"]
 
     result = {
-        'mode': 'matrix',
-        'days': days,
-        'symbols': symbols,
-        'matrix': {},
+        "mode": "matrix",
+        "days": days,
+        "symbols": symbols,
+        "matrix": {},
     }
 
     # Get all price data
@@ -348,26 +364,27 @@ def show_correlation_matrix(symbols: List[str] = None, days: int = 60,
     for symbol in symbols:
         df = get_price_data(symbol, days)
         if df is not None and len(df) >= 20:
-            returns_data[symbol] = df['Close'].pct_change().dropna()
+            returns_data[symbol] = df["Close"].pct_change().dropna()
 
     if len(returns_data) < 2:
-        result['error'] = 'Not enough price data'
+        result["error"] = "Not enough price data"
         if as_json:
             print(json.dumps(result, indent=2))
         return result
 
     # Calculate correlation matrix
     for sym1 in returns_data:
-        result['matrix'][sym1] = {}
+        result["matrix"][sym1] = {}
         for sym2 in returns_data:
             if sym1 == sym2:
-                result['matrix'][sym1][sym2] = 1.0
+                result["matrix"][sym1][sym2] = 1.0
             else:
-                aligned = pd.concat([returns_data[sym1], returns_data[sym2]],
-                                    axis=1, join='inner')
+                aligned = pd.concat(
+                    [returns_data[sym1], returns_data[sym2]], axis=1, join="inner"
+                )
                 if len(aligned) >= 20:
                     corr = aligned.iloc[:, 0].corr(aligned.iloc[:, 1])
-                    result['matrix'][sym1][sym2] = round(corr, 3)
+                    result["matrix"][sym1][sym2] = round(corr, 3)
 
     if as_json:
         print(json.dumps(result, indent=2, default=str))
@@ -386,7 +403,7 @@ def show_correlation_matrix(symbols: List[str] = None, days: int = 60,
     for sym1 in returns_data:
         row = f"{sym1:<8}"
         for sym2 in returns_data:
-            corr = result['matrix'].get(sym1, {}).get(sym2, 0)
+            corr = result["matrix"].get(sym1, {}).get(sym2, 0)
             row += f"{corr:>8.2f}"
         print(row)
 
@@ -398,6 +415,7 @@ def show_correlation_matrix(symbols: List[str] = None, days: int = 60,
 # PROFILE MODE - Detailed symbol profile
 # =============================================================================
 
+
 def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> Dict:
     """Show detailed profile for a symbol."""
     trades = get_symbol_trades(symbol, days)
@@ -405,22 +423,26 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
     signals = get_symbol_signals(symbol, 10)
 
     result = {
-        'mode': 'profile',
-        'symbol': symbol.upper(),
-        'days': days,
-        'trading_stats': stats,
-        'recent_signals': signals,
-        'price_data': {},
+        "mode": "profile",
+        "symbol": symbol.upper(),
+        "days": days,
+        "trading_stats": stats,
+        "recent_signals": signals,
+        "price_data": {},
     }
 
     # Get current price data
     if YFINANCE_AVAILABLE:
         df = get_price_data(symbol, 5)
         if df is not None and len(df) > 0:
-            result['price_data'] = {
-                'current_price': float(df['Close'].iloc[-1]),
-                'change_1d': float((df['Close'].iloc[-1] / df['Close'].iloc[-2] - 1) * 100) if len(df) > 1 else 0,
-                'volume': int(df['Volume'].iloc[-1]),
+            result["price_data"] = {
+                "current_price": float(df["Close"].iloc[-1]),
+                "change_1d": float(
+                    (df["Close"].iloc[-1] / df["Close"].iloc[-2] - 1) * 100
+                )
+                if len(df) > 1
+                else 0,
+                "volume": int(df["Volume"].iloc[-1]),
             }
 
     if as_json:
@@ -431,8 +453,8 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
     print(f"SYMBOL PROFILE: {symbol.upper()}")
     print("=" * 60)
 
-    if result['price_data']:
-        pd_data = result['price_data']
+    if result["price_data"]:
+        pd_data = result["price_data"]
         print("\nPRICE DATA:")
         print(f"  Current: ${pd_data.get('current_price', 0):.2f}")
         print(f"  Change (1d): {pd_data.get('change_1d', 0):+.2f}%")
@@ -440,18 +462,22 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
 
     if stats:
         print(f"\nTRADING STATS ({days} days):")
-        print(f"  Trades: {stats['total_trades']} ({stats['winners']}W/{stats['losers']}L)")
+        print(
+            f"  Trades: {stats['total_trades']} ({stats['winners']}W/{stats['losers']}L)"
+        )
         print(f"  Win Rate: {stats['win_rate']:.1f}%")
         print(f"  P&L: ${stats['total_pnl']:,.2f}")
         print(f"  Profit Factor: {stats['profit_factor']:.2f}")
-        print(f"  Long WR: {stats['long_win_rate']:.1f}% | Short WR: {stats['short_win_rate']:.1f}%")
+        print(
+            f"  Long WR: {stats['long_win_rate']:.1f}% | Short WR: {stats['short_win_rate']:.1f}%"
+        )
 
     if signals:
         print("\nRECENT SIGNALS:")
         for sig in signals[:5]:
-            score = sig.get('score', 0)
-            ts = sig.get('timestamp', '')[:16]
-            direction = 'LONG' if score > 0 else 'SHORT'
+            score = sig.get("score", 0)
+            ts = sig.get("timestamp", "")[:16]
+            direction = "LONG" if score > 0 else "SHORT"
             print(f"  [{score:+.0f}] {direction} @ {ts}")
 
     print("=" * 60)
@@ -462,9 +488,10 @@ def show_symbol_profile(symbol: str, days: int = 90, as_json: bool = False) -> D
 # MAIN
 # =============================================================================
 
+
 def main():
     parser = argparse.ArgumentParser(
-        description='Unified symbol analysis',
+        description="Unified symbol analysis",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Modes:
@@ -480,19 +507,24 @@ Examples:
   python analysis/symbol.py correlation TSLA  # Correlation check
   python analysis/symbol.py matrix            # Correlation matrix
   python analysis/symbol.py profile NVDA      # Full profile
-        """
+        """,
     )
 
-    parser.add_argument('mode_or_symbol', nargs='?', default=None,
-                        help='Mode (correlation/matrix/profile) or symbol')
-    parser.add_argument('symbol', nargs='?', default=None,
-                        help='Symbol for correlation/profile modes')
-    parser.add_argument('--all', '-a', action='store_true', help='Show all symbols')
-    parser.add_argument('--signals', action='store_true', help='Include signals')
-    parser.add_argument('--days', '-d', type=int, default=90, help='Days to analyze')
-    parser.add_argument('--symbols', '-s', nargs='+', help='Symbols for matrix')
-    parser.add_argument('--compare', '-c', nargs='+', help='Comparison symbols')
-    parser.add_argument('--json', '-j', action='store_true', help='JSON output')
+    parser.add_argument(
+        "mode_or_symbol",
+        nargs="?",
+        default=None,
+        help="Mode (correlation/matrix/profile) or symbol",
+    )
+    parser.add_argument(
+        "symbol", nargs="?", default=None, help="Symbol for correlation/profile modes"
+    )
+    parser.add_argument("--all", "-a", action="store_true", help="Show all symbols")
+    parser.add_argument("--signals", action="store_true", help="Include signals")
+    parser.add_argument("--days", "-d", type=int, default=90, help="Days to analyze")
+    parser.add_argument("--symbols", "-s", nargs="+", help="Symbols for matrix")
+    parser.add_argument("--compare", "-c", nargs="+", help="Comparison symbols")
+    parser.add_argument("--json", "-j", action="store_true", help="JSON output")
 
     args = parser.parse_args()
 
@@ -500,29 +532,29 @@ Examples:
     mode = args.mode_or_symbol
     symbol = args.symbol
 
-    if mode in ['correlation', 'matrix', 'profile']:
+    if mode in ["correlation", "matrix", "profile"]:
         # Mode specified explicitly
         pass
     elif mode and mode.upper() != mode.lower():
         # Looks like a symbol (has letters)
         symbol = mode
-        mode = 'stats'
+        mode = "stats"
     elif args.all:
-        mode = 'all'
+        mode = "all"
     else:
-        mode = 'stats'
+        mode = "stats"
 
     # Execute
-    if mode == 'all':
+    if mode == "all":
         show_all_symbols(args.days, args.json)
-    elif mode == 'correlation':
+    elif mode == "correlation":
         if not symbol:
             print("Error: Symbol required for correlation check")
             return
         check_correlation(symbol, args.compare, args.days, args.json)
-    elif mode == 'matrix':
+    elif mode == "matrix":
         show_correlation_matrix(args.symbols, args.days, args.json)
-    elif mode == 'profile':
+    elif mode == "profile":
         if not symbol:
             print("Error: Symbol required for profile")
             return

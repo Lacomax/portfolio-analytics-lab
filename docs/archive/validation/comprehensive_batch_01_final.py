@@ -10,19 +10,17 @@ Streamlined for speed and reliability.
 """
 
 import json
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 try:
     import yfinance as yf
+
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -47,25 +45,28 @@ class ComprehensiveBatch01Final:
                     "description": "Backtest generated signals",
                     "min_oos_trades": 20,
                     "oos_win_rate_min": 0.50,
-                    "overfitting_max": 0.20
+                    "overfitting_max": 0.20,
                 },
                 "stage_2_monte_carlo": {
                     "description": "Risk simulation",
                     "probability_of_ruin_max": 0.05,
-                    "num_simulations": 2000
-                }
+                    "num_simulations": 2000,
+                },
             },
             "methodology": {
                 "walk_forward": "3-month rolling train/1-month test windows",
                 "signals": "Simple trend-based entries (3x ATR stops)",
-                "monte_carlo": "Parametric simulation from OOS trade returns"
-            }
+                "monte_carlo": "Parametric simulation from OOS trade returns",
+            },
         }
 
     def load_batch_symbols(self) -> List[str]:
         """Load batch 01 symbols."""
         batch_path = (
-            Path(__file__).parent.parent / "data" / "validation_results" / "wf_batch_01.txt"
+            Path(__file__).parent.parent
+            / "data"
+            / "validation_results"
+            / "wf_batch_01.txt"
         )
         symbols = []
 
@@ -156,17 +157,21 @@ class ComprehensiveBatch01Final:
                 # Exit logic
                 if in_position:
                     if close <= stop_loss or close >= target or i - entry_bar > 40:
-                        exit_price = min(close, stop_loss) if close <= stop_loss else close
+                        exit_price = (
+                            min(close, stop_loss) if close <= stop_loss else close
+                        )
                         if close >= target:
                             exit_price = target
 
                         pnl = exit_price - entry_price
-                        trades.append({
-                            "entry": entry_price,
-                            "exit": exit_price,
-                            "pnl": pnl,
-                            "bars_held": i - entry_bar
-                        })
+                        trades.append(
+                            {
+                                "entry": entry_price,
+                                "exit": exit_price,
+                                "pnl": pnl,
+                                "bars_held": i - entry_bar,
+                            }
+                        )
                         in_position = False
 
                 # Entry logic
@@ -195,28 +200,24 @@ class ComprehensiveBatch01Final:
         if in_position:
             final_price = df["Close"].iloc[-1]
             pnl = final_price - entry_price
-            trades.append({
-                "entry": entry_price,
-                "exit": final_price,
-                "pnl": pnl,
-                "bars_held": len(df) - entry_bar
-            })
+            trades.append(
+                {
+                    "entry": entry_price,
+                    "exit": final_price,
+                    "pnl": pnl,
+                    "bars_held": len(df) - entry_bar,
+                }
+            )
 
         return trades
 
-    def run_walk_forward(
-        self, df: pd.DataFrame, symbol: str
-    ) -> Tuple[bool, Dict]:
+    def run_walk_forward(self, df: pd.DataFrame, symbol: str) -> Tuple[bool, Dict]:
         """
         Walk-forward validation.
 
         Returns: (passed, details)
         """
-        details = {
-            "symbol": symbol,
-            "stage": "walk_forward",
-            "status": "FAILED"
-        }
+        details = {"symbol": symbol, "stage": "walk_forward", "status": "FAILED"}
 
         if len(df) < 600:
             details["reason"] = "Insufficient data"
@@ -254,28 +255,24 @@ class ComprehensiveBatch01Final:
             details["reason"] = f"Overfitting {degradation*100:.1f}% > 20%"
             return False, details
 
-        details.update({
-            "status": "PASSED",
-            "oos_trades": len(test_trades),
-            "oos_win_rate": round(oos_wr * 100, 1),
-            "overfitting": round(degradation * 100, 1)
-        })
+        details.update(
+            {
+                "status": "PASSED",
+                "oos_trades": len(test_trades),
+                "oos_win_rate": round(oos_wr * 100, 1),
+                "overfitting": round(degradation * 100, 1),
+            }
+        )
 
         return True, details
 
-    def run_monte_carlo(
-        self, trades: List[Dict], symbol: str
-    ) -> Tuple[bool, Dict]:
+    def run_monte_carlo(self, trades: List[Dict], symbol: str) -> Tuple[bool, Dict]:
         """
         Monte Carlo risk analysis.
 
         Returns: (passed, details)
         """
-        details = {
-            "symbol": symbol,
-            "stage": "monte_carlo",
-            "status": "FAILED"
-        }
+        details = {"symbol": symbol, "stage": "monte_carlo", "status": "FAILED"}
 
         if not trades or len(trades) < 10:
             details["reason"] = "Insufficient trades"
@@ -312,13 +309,15 @@ class ComprehensiveBatch01Final:
                 details["reason"] = f"P(Ruin) {prob_ruin*100:.4f}% >= 5%"
                 return False, details
 
-            details.update({
-                "status": "PASSED",
-                "probability_of_ruin": round(prob_ruin * 100, 4),
-                "num_simulations": num_sims,
-                "mean_return": round(mean_return, 2),
-                "std_return": round(std_return, 2)
-            })
+            details.update(
+                {
+                    "status": "PASSED",
+                    "probability_of_ruin": round(prob_ruin * 100, 4),
+                    "num_simulations": num_sims,
+                    "mean_return": round(mean_return, 2),
+                    "std_return": round(std_return, 2),
+                }
+            )
 
             return True, details
 
@@ -342,7 +341,7 @@ class ComprehensiveBatch01Final:
             return False
 
         # Get trades for MC
-        trades = self.simple_backtest(df.iloc[int(len(df) * 0.6):])
+        trades = self.simple_backtest(df.iloc[int(len(df) * 0.6) :])
 
         # Stage 2: Monte Carlo
         mc_passed, mc_details = self.run_monte_carlo(trades, symbol)
@@ -356,7 +355,7 @@ class ComprehensiveBatch01Final:
         self.results["pass_details"][symbol] = {
             **wf_details,
             **mc_details,
-            "overall_status": "PASSED"
+            "overall_status": "PASSED",
         }
         return True
 
@@ -370,12 +369,12 @@ class ComprehensiveBatch01Final:
         self.results["total_symbols"] = len(symbols)
 
         print(f"\n{'='*70}")
-        print(f"COMPREHENSIVE BATCH 01 VALIDATION (Final)")
+        print("COMPREHENSIVE BATCH 01 VALIDATION (Final)")
         print(f"{'='*70}")
         print(f"Total Symbols: {len(symbols)}")
-        print(f"Criteria:")
-        print(f"  Stage 1: OOS WR >= 50%, Overfitting < 20%, Min 20 trades")
-        print(f"  Stage 2: P(Ruin) < 5% (2000 simulations)")
+        print("Criteria:")
+        print("  Stage 1: OOS WR >= 50%, Overfitting < 20%, Min 20 trades")
+        print("  Stage 2: P(Ruin) < 5% (2000 simulations)")
         print(f"{'='*70}\n")
 
         passed_count = 0
@@ -388,9 +387,11 @@ class ComprehensiveBatch01Final:
                 elapsed = time.time() - self.start_time
                 rate = i / elapsed if elapsed > 0 else 0
                 remaining = (len(symbols) - i) / rate if rate > 0 else 0
-                print(f"  [{i:3d}/{len(symbols)}] Passed: {passed_count:3d} | "
-                      f"Speed: {rate:.1f}/s | "
-                      f"ETA: {remaining:.0f}s")
+                print(
+                    f"  [{i:3d}/{len(symbols)}] Passed: {passed_count:3d} | "
+                    f"Speed: {rate:.1f}/s | "
+                    f"ETA: {remaining:.0f}s"
+                )
 
         # Summary
         print(f"\n{'='*70}")
@@ -399,15 +400,17 @@ class ComprehensiveBatch01Final:
         print(f"Passed:  {len(self.results['passed'])}")
         print(f"Failed:  {len(self.results['failed'])}")
         print(f"Skipped: {len(self.results['skipped'])}")
-        pass_rate = len(self.results['passed']) / len(symbols) * 100 if symbols else 0
+        pass_rate = len(self.results["passed"]) / len(symbols) * 100 if symbols else 0
         print(f"Pass Rate: {pass_rate:.1f}%")
 
         if self.results["passed"]:
-            print(f"\nSample Passed Symbols (first 10):")
+            print("\nSample Passed Symbols (first 10):")
             for sym in sorted(self.results["passed"])[:10]:
                 details = self.results["pass_details"][sym]
-                print(f"  - {sym}: WR={details.get('oos_win_rate', 'N/A')}% | "
-                      f"P(Ruin)={details.get('probability_of_ruin', 'N/A')}%")
+                print(
+                    f"  - {sym}: WR={details.get('oos_win_rate', 'N/A')}% | "
+                    f"P(Ruin)={details.get('probability_of_ruin', 'N/A')}%"
+                )
 
         # Save
         self.save_results()
