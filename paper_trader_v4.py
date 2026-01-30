@@ -1730,8 +1730,34 @@ class PaperTraderV4:
         )
 
         total_cost = (shares * entry_price) + commission
+
+        # FIX (2026-01-30): If not enough cash, reduce shares to fit (instead of skipping)
         if total_cost > portfolio.cash:
-            return False
+            is_crypto = self._is_crypto(symbol)
+            available_for_shares = portfolio.cash * 0.98  # Leave 2% buffer for commission
+            max_affordable_shares = available_for_shares / entry_price
+
+            if is_crypto:
+                shares = max_affordable_shares
+            else:
+                shares = int(max_affordable_shares)
+
+            if shares < (0.01 if is_crypto else 1):
+                logger.debug(f"Insufficient cash for even 1 share of {symbol}")
+                return False
+
+            # Recalculate with adjusted shares
+            commission = calculate_commission(
+                shares, entry_price, symbol,
+                self.config.commissions, self.config.leveraged_etfs
+            )
+            total_cost = (shares * entry_price) + commission
+
+            if total_cost > portfolio.cash:
+                logger.debug(f"Still insufficient cash after adjustment: ${total_cost:.0f} > ${portfolio.cash:.0f}")
+                return False
+
+            logger.info(f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f}")
 
         # Create position using core Position type
         position = Position(
@@ -2247,7 +2273,13 @@ class PaperTraderV4:
                 max_position = equity * max_position_pct * vix_adjustment
                 signal_price = price if price else signal_obj.price
                 if signal_price > 0:
-                    signal['shares'] = max_position / signal_price
+                    shares = max_position / signal_price
+                    # FIX (2026-01-30): Round down to whole shares for stocks
+                    # Crypto can have fractional shares
+                    is_crypto = self._is_crypto(symbol)
+                    if not is_crypto:
+                        shares = int(shares)
+                    signal['shares'] = shares if shares >= (0.01 if is_crypto else 1) else 0
                 else:
                     signal['shares'] = 0
 

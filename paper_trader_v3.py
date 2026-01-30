@@ -2612,14 +2612,18 @@ class PaperTraderV3:
         if not can_trade:
             return False, reason
 
-        # Cash check - ensure we have enough to enter position
+        # Cash check - warn if position will need adjustment (actual adjustment in _enter_position)
         entry_price = signal.get('entry_price', 0)
         shares = signal.get('shares', 0)
         if entry_price > 0 and shares > 0:
             estimated_commission = self._calculate_commission(shares, entry_price, symbol)
             total_cost = (shares * entry_price) + estimated_commission
-            if total_cost > portfolio.cash:
-                return False, f"Insufficient cash (${portfolio.cash:.0f}/${total_cost:.0f})"
+            # Only reject if we can't afford even 1 share (crypto: 0.01)
+            is_crypto = self._is_crypto(symbol)
+            min_shares = 0.01 if is_crypto else 1
+            min_cost = (min_shares * entry_price) + self._calculate_commission(min_shares, entry_price, symbol)
+            if min_cost > portfolio.cash:
+                return False, f"Insufficient cash for even 1 share (${portfolio.cash:.0f}/${min_cost:.0f})"
 
         return True, "OK"
 
@@ -3673,8 +3677,34 @@ class PaperTraderV3:
         commission = self._calculate_commission(shares, entry_price, symbol)
         total_cost = (shares * entry_price) + commission
 
+        # FIX: If not enough cash, reduce shares to fit (instead of skipping)
         if total_cost > portfolio.cash:
-            return None
+            # Calculate max affordable shares (leaving room for commission)
+            is_crypto = self._is_crypto(symbol)
+            available_for_shares = portfolio.cash * 0.98  # Leave 2% buffer for commission
+            max_affordable_shares = available_for_shares / entry_price
+
+            if is_crypto:
+                # Crypto: fractional shares OK
+                shares = max_affordable_shares
+            else:
+                # Stocks: must be whole shares
+                shares = int(max_affordable_shares)
+
+            if shares < (0.01 if is_crypto else 1):
+                logger.debug(f"Insufficient cash for even 1 share of {symbol}")
+                return None
+
+            # Recalculate with adjusted shares
+            commission = self._calculate_commission(shares, entry_price, symbol)
+            total_cost = (shares * entry_price) + commission
+
+            # Final validation
+            if total_cost > portfolio.cash:
+                logger.debug(f"Still insufficient cash after adjustment: ${total_cost:.0f} > ${portfolio.cash:.0f}")
+                return None
+
+            logger.info(f"Adjusted {symbol} shares to fit cash: ${total_cost:.0f} (was over by ${total_cost - portfolio.cash:.0f})")
 
         # Create position
         position = Position(
@@ -4303,6 +4333,14 @@ class PaperTraderV3:
                         max_position = equity * (MAX_POSITION_PCT / 100)
                         max_position *= vix_adjustment
                         shares = max_position / signal.price
+
+                        # Round down to whole shares for stocks (brokers don't allow fractional)
+                        # Crypto can have fractional shares
+                        if not is_crypto:
+                            shares = int(shares)
+                            if shares < 1:
+                                logger.debug(f"Skip {symbol}: Position too small for 1 share")
+                                continue
 
                         # Calculate ATR and Efficiency Ratio
                         atr = self._calculate_atr(df)

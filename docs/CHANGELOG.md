@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.25.2] - 2026-01-30
+
+### Position Sizing & Cash Handling Fix
+
+#### BUG FIX: Insufficient Cash Handling
+- **Problem**: Trades were rejected with "Insufficient cash ($1956/$1996)" instead of adjusting shares
+- **Solution**: Added cash-fitting logic to reduce shares to fit available cash
+- Stocks now rounded to whole shares (fractional not allowed for RWE.DE, etc.)
+- Crypto still allows fractional shares
+- If can't afford even 1 share, trade is rejected
+- Applied to both V3 and V4
+
+#### Changes
+- `paper_trader_v3.py`:
+  - Signal generation: Added `int(shares)` for stocks
+  - `_enter_position()`: Added cash-fitting logic (reduce shares instead of skip)
+  - `_check_base_entry_criteria()`: Only reject if < 1 share affordable
+- `paper_trader_v4.py`:
+  - Signal generation: Added `int(shares)` for stocks
+  - `_enter_position()`: Added cash-fitting logic (reduce shares instead of skip)
+
+---
+
 ## [3.25.1] - 2026-01-30
 
 ### V4 Integration & Dynamic R:R Fix
