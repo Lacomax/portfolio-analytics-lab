@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-V3 Five Portfolio Backtest
+V3 Four Portfolio Backtest
 ===========================
-Simulates the five V3 portfolios (AGGRESSIVE, CONSERVATIVE, HYBRID, SMART, CARVER)
+Simulates the four V3 portfolios (CONSERVATIVE, HYBRID, SMART, CARVER)
 with their specific entry criteria on historical data.
+
+Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22.
 
 Usage:
     python backtests/backtest_v3_portfolios.py                    # Default 6 months
@@ -37,13 +39,13 @@ MAX_CRYPTO = 3
 MAX_STOCKS = 3
 MAX_POSITION_PCT = 0.20
 
-# Entry thresholds by portfolio
+# Entry thresholds by portfolio (C12 FIX: AGGRESSIVE eliminated 2026-01-22)
+# Note: Thresholds match config.yaml (CON=45, HYB=40, SMART=45, CARVER=45)
 ENTRY_THRESHOLDS = {
-    'AGGRESSIVE': {'min_quality': ['EXCELLENT'], 'min_score': 35},
-    'CONSERVATIVE': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
+    'CONSERVATIVE': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45},
     'HYBRID': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'SMART': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'CARVER': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 40}
+    'SMART': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45},
+    'CARVER': {'min_quality': ['EXCELLENT', 'GOOD'], 'min_score': 45}
 }
 
 # SMART portfolio specific features (A1, A4)
@@ -54,8 +56,8 @@ SMART_MAX_HOLD_HOURS = 48  # Exit after N hours
 CARVER_ATR_RISK_PCT = 0.01  # Risk 1% of equity per trade
 CARVER_MAX_POSITION_PCT = 0.15  # Max 15% per position
 
-# ATR trailing stop multipliers
-ATR_TRAIL = {'crypto': 2.0, 'stock': 1.5, 'leveraged': 2.5}
+# ATR trailing stop multipliers (C12 FIX: values match config.yaml)
+ATR_TRAIL = {'crypto': 1.5, 'stock': 2.0, 'leveraged': 2.5}
 
 # Breakeven threshold (% profit to move stop to breakeven)
 BREAKEVEN_PCT = 0.75

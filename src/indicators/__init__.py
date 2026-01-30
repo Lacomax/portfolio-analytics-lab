@@ -14,6 +14,7 @@ from .core import (
     atr,
     bollinger_bands,
     cci,
+    efficiency_ratio,
     ema,
     macd,
     momentum,
@@ -60,6 +61,7 @@ __all__ = [
     'roc',
     'cci',
     'williams_r',
+    'efficiency_ratio',
     # Opening Range Breakout (ORB)
     'OpeningRangeResult',
     'calculate_opening_range',

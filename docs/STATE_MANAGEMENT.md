@@ -10,24 +10,24 @@ The trading bot uses **JSON files** for state persistence with **file locking** 
 
 ### data/paper_trading_v3.json (V3 Portfolio State)
 
-**Purpose**: Stores state for all 6 portfolios (AGG, CON, HYBRID, SMART, CARVER, REDDIT)
+**Purpose**: Stores state for all 4 portfolios (CON, HYBRID, SMART, CARVER)
+
+*Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22.*
 
 **Structure**:
 ```json
 {
   "last_update": "2026-01-20T15:30:45",
-  "aggressive": {
+  "conservative": {
     "capital": 10000.0,
     "equity": 10150.25,
     "positions": [...],
     "closed_trades": [...],
     "stats": {...}
   },
-  "conservative": {...},
   "hybrid": {...},
   "smart": {...},
   "carver": {...},
-  "reddit": {...},
   "circuit_breakers": {
     "daily_loss": false,
     "vix_halt": false,

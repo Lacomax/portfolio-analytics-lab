@@ -473,6 +473,50 @@ def atr(
     return result
 
 
+def efficiency_ratio(data: ArrayLike, period: int = 10, min_floor: float = 0.05) -> float:
+    """
+    Perry Kaufman Efficiency Ratio (H2 FIX: centralized implementation).
+
+    ER = |Total Change| / Sum(|Daily Changes|)
+
+    Measures how efficiently price moves in one direction.
+    - ER > 0.3: Strong trend, good for momentum trading
+    - ER < 0.15: Choppy market, skip entry
+
+    Args:
+        data: Price data (typically close prices)
+        period: Lookback period (default 10)
+        min_floor: Minimum return value for sparse data (default 0.05)
+
+    Returns:
+        Efficiency Ratio between min_floor and 1.0
+    """
+    arr = _to_numpy(data)
+
+    if len(arr) < period + 1:
+        return 0.5  # Neutral default for insufficient data
+
+    # Use last period+1 values
+    close = arr[-(period + 1):]
+
+    # Net directional change (signal)
+    direction = abs(close[-1] - close[0])
+
+    # Sum of individual bar changes (noise/volatility)
+    volatility = np.sum(np.abs(np.diff(close)))
+
+    if volatility == 0:
+        return 1.0  # Perfect efficiency (no volatility)
+
+    er = direction / volatility
+
+    # Floor for sparse data (international markets with gaps)
+    if er < min_floor:
+        return min_floor
+
+    return float(np.clip(er, 0, 1))
+
+
 # =============================================================================
 # Volume Indicators
 # =============================================================================

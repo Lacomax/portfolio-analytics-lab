@@ -45,7 +45,7 @@ COMMISSION_STOCK = 0.0008
 ATR_PERIOD = 14
 ATR_MULTIPLIER_STOP = 2.0
 ATR_MULTIPLIER_TARGET = 3.0
-BREAKEVEN_PCT = 1.0
+BREAKEVEN_PCT = 0.75  # C8 FIX: 0.75% matches config.yaml exit.breakeven_pct
 
 # Fixed parameters (isolate ER impact)
 FIXED_RR = 1.2      # Minimum R:R (permissive)

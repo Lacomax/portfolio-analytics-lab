@@ -173,7 +173,7 @@
 | **Test Files** | 65 | Organized by module |
 | **Config Sections** | 39 | In config.yaml |
 | **Validated Symbols** | 58 | Across 5 markets |
-| **Portfolios** | 6 | AGG/CON/HYB/SMT/CVR/RDT |
+| **Portfolios** | 4 | CON/HYB/SMART/CARVER |
 
 ---
 

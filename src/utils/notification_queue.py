@@ -414,8 +414,8 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
 
         summary = {}
 
-        # All 5 portfolios
-        all_portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']
+        # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+        all_portfolios = ['conservative', 'hybrid', 'smart', 'carver']
 
         for portfolio_key in all_portfolios:
             portfolio_data = state.get(portfolio_key, {})
@@ -479,10 +479,9 @@ def format_daily_summary(summary: Dict) -> str:
     msg += "Portfolio    P&L Hoy    W/L\n"
     msg += "─" * 30 + "\n"
 
-    # All 5 portfolios with short names
-    portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']
+    # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
     short_names = {
-        'aggressive': 'AGG',
         'conservative': 'CON',
         'hybrid': 'HYBRID',
         'smart': 'SMART',

@@ -57,8 +57,8 @@ ATR_MULTIPLIER_TRAIL_CRYPTO = 1.5
 ATR_MULTIPLIER_TRAIL_STOCK = 2.5
 ATR_MULTIPLIER_TARGET = 3.0
 
-# Breakeven
-BREAKEVEN_PCT = 1.0  # Move to breakeven at +1.0%
+# Breakeven (C8 FIX: 0.75% matches config.yaml exit.breakeven_pct)
+BREAKEVEN_PCT = 0.75  # Move to breakeven at +0.75%
 
 # Symbol lists
 CRYPTO_SYMBOLS = [

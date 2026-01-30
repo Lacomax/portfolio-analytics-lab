@@ -48,8 +48,8 @@ class TradeAnalytics:
             logger.error(f"Error loading trades: {e}")
             return {}
 
+        # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
         return {
-            'aggressive': data.get('aggressive', {}).get('trades_history', []),
             'conservative': data.get('conservative', {}).get('trades_history', []),
             'hybrid': data.get('hybrid', {}).get('trades_history', []),
             'smart': data.get('smart', {}).get('trades_history', []),
@@ -72,7 +72,7 @@ class TradeAnalytics:
         """Win rate breakdown by symbol.
 
         Args:
-            portfolio: Optional portfolio name to filter ('aggressive', 'conservative', 'hybrid').
+            portfolio: Optional portfolio name to filter ('conservative', 'hybrid', 'smart', 'carver').
                       If None, aggregates across all portfolios.
 
         Returns:
@@ -285,7 +285,7 @@ class TradeAnalytics:
         sortino_ratios = self.calculate_sortino_ratio()
 
         portfolios = {}
-        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
+        for name in ['conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             trades = p.get('trades_history', [])
             wins = sum(1 for t in trades if float(t.get('pnl', 0)) >= 0)
@@ -332,7 +332,7 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         result = {}
-        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
+        for name in ['conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             equity = float(p.get('equity', initial_capital))
 
@@ -511,7 +511,7 @@ class TradeAnalytics:
         sortino = self.calculate_sortino_ratio()
 
         results = {}
-        for name in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver']:
+        for name in ['conservative', 'hybrid', 'smart', 'carver']:
             p = data.get(name, {})
             trade_list = trades.get(name, [])
 
@@ -690,20 +690,20 @@ class TradeAnalytics:
         msg += "<b>INSIGHTS</b>\n"
         insights = []
 
-        agg = portfolios.get('aggressive', {})
+        # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
         con = portfolios.get('conservative', {})
         hybrid = portfolios.get('hybrid', {})
         smart = portfolios.get('smart', {})
         carver = portfolios.get('carver', {})
 
-        # Win rate comparison
-        if con.get('win_rate', 0) > agg.get('win_rate', 0):
-            diff = con['win_rate'] - agg['win_rate']
-            insights.append(f"  - CON filters improve win rate by {diff:.0f}%")
+        # Win rate comparison (4 portfolios)
+        if smart.get('win_rate', 0) > hybrid.get('win_rate', 0):
+            diff = smart['win_rate'] - hybrid['win_rate']
+            insights.append(f"  - SMART filters improve win rate by {diff:.0f}%")
 
-        if agg.get('win_rate', 0) > hybrid.get('win_rate', 0):
-            diff = agg['win_rate'] - hybrid['win_rate']
-            insights.append(f"  - Quality filters save {diff:.0f}% vs HYBRID")
+        if con.get('win_rate', 0) > hybrid.get('win_rate', 0):
+            diff = con['win_rate'] - hybrid['win_rate']
+            insights.append(f"  - CON filters save {diff:.0f}% vs HYBRID")
 
         # SMART vs CONSERVATIVE comparison
         if smart.get('win_rate', 0) > con.get('win_rate', 0):

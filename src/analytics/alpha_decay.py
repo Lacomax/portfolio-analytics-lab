@@ -240,7 +240,8 @@ def check_all_portfolios(state: Dict) -> Dict[str, AlphaDecayMetrics]:
     """
     results = {}
 
-    portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']
+    # 4 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
 
     for pf_name in portfolios:
         pf_data = state.get(pf_name, {})

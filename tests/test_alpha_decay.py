@@ -617,13 +617,12 @@ class TestCheckAllPortfolios:
                 'exit_time': (now - timedelta(days=i * 3)).isoformat()
             })
 
+        # 4 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
         return {
-            'aggressive': {'trades_history': trades.copy()},
             'conservative': {'trades_history': trades.copy()},
             'hybrid': {'trades_history': trades.copy()},
             'smart': {'trades_history': trades.copy()},
             'carver': {'trades_history': trades.copy()},
-            'reddit': {'trades_history': []},  # Empty for testing
         }
 
     def test_check_all_portfolios_returns_dict(self, sample_state):
@@ -631,10 +630,10 @@ class TestCheckAllPortfolios:
         result = check_all_portfolios(sample_state)
         assert isinstance(result, dict)
 
-    def test_check_all_portfolios_all_six_portfolios(self, sample_state):
-        """Test that all 6 portfolios are checked."""
+    def test_check_all_portfolios_all_four_portfolios(self, sample_state):
+        """Test that all 4 portfolios are checked."""
         result = check_all_portfolios(sample_state)
-        expected_portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']
+        expected_portfolios = ['conservative', 'hybrid', 'smart', 'carver']
         for pf in expected_portfolios:
             assert pf in result
             assert isinstance(result[pf], AlphaDecayMetrics)
@@ -642,29 +641,29 @@ class TestCheckAllPortfolios:
     def test_check_all_portfolios_empty_state(self):
         """Test with completely empty state."""
         result = check_all_portfolios({})
-        # Should still return results for all expected portfolios
-        assert len(result) == 6
+        # Should still return results for all 4 expected portfolios
+        assert len(result) == 4
 
     def test_check_all_portfolios_missing_portfolio(self):
         """Test with missing portfolio data."""
         state = {
-            'aggressive': {'trades_history': []},
+            'conservative': {'trades_history': []},
             # Other portfolios missing
         }
         result = check_all_portfolios(state)
         # Should handle gracefully with INSUFFICIENT_DATA
-        assert 'conservative' in result
-        assert result['conservative'].alert_level == 'INSUFFICIENT_DATA'
+        assert 'hybrid' in result
+        assert result['hybrid'].alert_level == 'INSUFFICIENT_DATA'
 
     def test_check_all_portfolios_missing_trades_history(self):
         """Test with portfolio missing trades_history key."""
         state = {
-            'aggressive': {},  # Missing trades_history
-            'conservative': {'trades_history': []},
+            'conservative': {},  # Missing trades_history
+            'hybrid': {'trades_history': []},
         }
         result = check_all_portfolios(state)
         # Should handle gracefully
-        assert isinstance(result['aggressive'], AlphaDecayMetrics)
+        assert isinstance(result['conservative'], AlphaDecayMetrics)
 
 
 class TestFormatDecayAlert:

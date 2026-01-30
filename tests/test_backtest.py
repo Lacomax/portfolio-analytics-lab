@@ -27,7 +27,7 @@ from src.backtest.engine import ExitReason, Position
 def sample_config():
     """Sample backtest configuration."""
     return BacktestConfig(
-        initial_capital=100000.0,
+        initial_capital=10000.0,
         position_size_pct=0.10,
         max_positions=3,
         stop_loss_pct=0.08,
@@ -64,7 +64,7 @@ def sample_data():
         'high': highs,
         'low': lows,
         'close': closes,
-        'volume': np.random.randint(100000, 1000000, n_bars)
+        'volume': np.random.randint(10000, 100000, n_bars)
     })
 
 
@@ -91,7 +91,7 @@ def trending_data():
         'high': highs,
         'low': lows,
         'close': closes,
-        'volume': np.random.randint(100000, 1000000, n_bars)
+        'volume': np.random.randint(10000, 100000, n_bars)
     })
 
 
@@ -243,7 +243,7 @@ class TestBacktestConfig:
         FIX: Updated to match config.yaml defaults (10000 capital, 20% position size, 5 positions)
         """
         config = BacktestConfig()
-        assert config.initial_capital == 10000.0  # Updated from 100000
+        assert config.initial_capital == 10000.0  # Updated from 10000
         assert config.position_size_pct == 0.20   # Updated from 0.10
         assert config.max_positions == 5          # Updated from 3
         assert config.stop_loss_pct == 0.08
@@ -252,7 +252,7 @@ class TestBacktestConfig:
 
     def test_custom_config(self, sample_config):
         """Test custom configuration."""
-        assert sample_config.initial_capital == 100000.0
+        assert sample_config.initial_capital == 10000.0
         assert sample_config.commission_per_trade == 1.0
 
 
@@ -290,7 +290,7 @@ class TestBacktestResult:
     def sample_result(self):
         """Create sample backtest result."""
         return BacktestResult(
-            initial_capital=100000.0,
+            initial_capital=10000.0,
             final_capital=120000.0,
             total_return=20000.0,
             total_return_pct=20.0,
@@ -311,13 +311,13 @@ class TestBacktestResult:
             end_date=datetime(2024, 3, 31),
             trading_days=90,
             trades=[],
-            equity_curve=[100000, 105000, 110000, 120000],
+            equity_curve=[10000, 105000, 110000, 120000],
             drawdown_curve=[0, 0, -2000, 0]
         )
 
     def test_creation(self, sample_result):
         """Test result creation."""
-        assert sample_result.initial_capital == 100000.0
+        assert sample_result.initial_capital == 10000.0
         assert sample_result.final_capital == 120000.0
         assert sample_result.win_rate == 0.7
 
@@ -353,7 +353,7 @@ class TestBacktestEngine:
         FIX: Updated to match config.yaml default (10000)
         """
         engine = BacktestEngine()
-        assert engine.config.initial_capital == 10000.0  # Updated from 100000
+        assert engine.config.initial_capital == 10000.0  # Updated from 10000
 
     def test_creation_custom_config(self, sample_config):
         """Test engine creation with custom config."""
@@ -510,7 +510,7 @@ class TestBacktestEngine:
             'high': [c * 1.01 for c in closes],
             'low': [c * 0.99 for c in closes],
             'close': closes,
-            'volume': [100000] * 20
+            'volume': [10000] * 20
         })
 
         config = BacktestConfig(
@@ -544,7 +544,7 @@ class TestBacktestEngine:
             'high': [c * 1.02 for c in closes],
             'low': [c * 0.98 for c in closes],
             'close': closes,
-            'volume': [100000] * 20
+            'volume': [10000] * 20
         })
 
         config = BacktestConfig(

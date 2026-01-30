@@ -479,7 +479,8 @@ def main():
     # Analyze each portfolio
     print("Analyzing portfolios...")
     analyses = {}
-    portfolio_names = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']
+    # C9 FIX: 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolio_names = ['conservative', 'hybrid', 'smart', 'carver']
 
     for name in portfolio_names:
         if name in data:

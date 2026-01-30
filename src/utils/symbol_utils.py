@@ -129,6 +129,17 @@ ASIAN_SYMBOLS: Set[str] = {
     'TCS.NS', 'RELIANCE.NS', 'INFY.NS', 'HDFCBANK.NS',
 }
 
+# Emerging market symbols (Brazil, Mexico, South Africa)
+# Note: India (.NS) is classified as Asian, not Emerging
+EMERGING_SYMBOLS: Set[str] = {
+    # Brazil (São Paulo - B3)
+    'VALE3.SA', 'PETR4.SA', 'ITUB4.SA', 'BBDC4.SA',
+    # Mexico (BMV)
+    'AMXL.MX', 'WALMEX.MX', 'FEMSAUBD.MX',
+    # South Africa (JSE)
+    'NPN.JO', 'SOL.JO', 'BTI.JO',
+}
+
 
 def is_european(symbol: str) -> bool:
     """
@@ -156,9 +167,29 @@ def is_asian(symbol: str) -> bool:
     return symbol.upper() in ASIAN_SYMBOLS
 
 
+def is_emerging(symbol: str) -> bool:
+    """
+    Check if symbol is from an emerging market (Brazil, Mexico, South Africa).
+
+    Note: India (.NS) is classified as Asian, not Emerging.
+
+    Args:
+        symbol: Trading symbol (e.g., 'VALE3.SA', 'AMXL.MX')
+
+    Returns:
+        True if symbol is from emerging market, False otherwise
+    """
+    upper = symbol.upper()
+    if upper in EMERGING_SYMBOLS:
+        return True
+    # Also check by suffix for unlisted symbols
+    emerging_suffixes = ('.SA', '.MX', '.JO')
+    return any(upper.endswith(s) for s in emerging_suffixes)
+
+
 def is_us_stock(symbol: str) -> bool:
     """
-    Check if symbol is a US stock (not crypto, not European, not Asian).
+    Check if symbol is a US stock (not crypto, not European, not Asian, not Emerging).
 
     Args:
         symbol: Trading symbol
@@ -172,6 +203,8 @@ def is_us_stock(symbol: str) -> bool:
         return False
     if is_asian(symbol):
         return False
+    if is_emerging(symbol):
+        return False
     return True
 
 
@@ -183,7 +216,7 @@ def get_region(symbol: str) -> str:
         symbol: Trading symbol
 
     Returns:
-        Region string: 'crypto', 'european', 'asian', or 'us'
+        Region string: 'crypto', 'european', 'asian', 'emerging', or 'us'
     """
     if is_crypto(symbol):
         return 'crypto'
@@ -191,4 +224,6 @@ def get_region(symbol: str) -> str:
         return 'european'
     if is_asian(symbol):
         return 'asian'
+    if is_emerging(symbol):
+        return 'emerging'
     return 'us'

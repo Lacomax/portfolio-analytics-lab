@@ -41,7 +41,7 @@ cp .env.example .env
 ### 3. Start V3 Paper Trading
 
 ```bash
-# Start V3 paper trader (6 portfolios: AGG/CON/HYB/SMT/CVR/RDT, 5min intervals)
+# Start V3 paper trader (4 portfolios: CON/HYB/SMART/CARVER, 5min intervals)
 python paper_trader_v3.py
 
 # Or with custom settings
@@ -71,18 +71,18 @@ python daemon_watchdog.py --restart-all
 
 ---
 
-## V3 HEXA Portfolio System
+## V3 Portfolio System
 
-V3 runs **six portfolios simultaneously** to compare different trading strategies:
+V3 runs **four portfolios simultaneously** to compare different trading strategies:
 
 | Portfolio | Entry Criteria | Key Features |
 |-----------|----------------|--------------|
-| **AGGRESSIVE** | EXCELLENT signals, score > 35 | Correlation filter only |
-| **CONSERVATIVE** | EXCELLENT/GOOD, score > 40 | + Regime + Calendar + Sector limits + No Quantum |
+| **CONSERVATIVE** | EXCELLENT/GOOD, score > 45 | Regime + Calendar + Sector limits + No Quantum |
 | **HYBRID** | EXCELLENT/GOOD, score >= 40 | CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD, score > 40 | All CON + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD, score > 40 | ATR volatility targeting + Half-Kelly + Regime transitions |
-| **REDDIT** | EXCELLENT/GOOD/FAIR, score > 30 | r/Daytrading: ORB + SMA10+MACD + Market Structure |
+| **SMART** | EXCELLENT/GOOD, score > 45 | All CON + A1-A5 enhancements |
+| **CARVER** | EXCELLENT/GOOD, score > 45 | ATR volatility targeting + Half-Kelly + Regime transitions |
+
+*Note: AGGRESSIVE and REDDIT portfolios were eliminated 2026-01-22 based on performance analysis.*
 
 All portfolios:
 - Start with $10,000 capital

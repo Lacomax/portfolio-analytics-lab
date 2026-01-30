@@ -131,7 +131,7 @@ class TestPositionLimits:
     def test_max_positions_check(self):
         """Test that max positions limit is enforced."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
-        trader.aggressive = Portfolio("aggressive", 10000)
+        trader.conservative = Portfolio("conservative", 10000)
 
         # Add required attributes for _check_base_entry_criteria
         trader.calendar = Mock()
@@ -148,7 +148,7 @@ class TestPositionLimits:
 
         # Fill portfolio to max
         for i in range(MAX_POSITIONS):
-            trader.aggressive.positions[f"SYM{i}"] = Position(
+            trader.conservative.positions[f"SYM{i}"] = Position(
                 symbol=f"SYM{i}", direction="long", entry_price=100,
                 shares=10, stop_loss=90, target=110, entry_time=datetime.now(),
                 entry_commission=1.5
@@ -156,7 +156,7 @@ class TestPositionLimits:
 
         # Try to add another
         signal = {"symbol": "NEW", "entry_quality": "EXCELLENT", "score": 50}
-        can_enter, reason = trader._check_base_entry_criteria(signal, trader.aggressive)
+        can_enter, reason = trader._check_base_entry_criteria(signal, trader.conservative)
 
         assert not can_enter
         assert "Max positions" in reason
@@ -186,20 +186,20 @@ class TestStateValidation:
     def test_load_positions_validates_required_fields(self):
         """Test that position loading validates required fields."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
-        trader.aggressive = Portfolio("aggressive", 10000)
+        trader.conservative = Portfolio("conservative", 10000)
 
         # Position missing required field
         invalid_positions = [{"symbol": "AAPL"}]  # Missing direction, price, etc.
 
-        trader._load_positions(trader.aggressive, invalid_positions)
+        trader._load_positions(trader.conservative, invalid_positions)
 
         # Should not load invalid position
-        assert len(trader.aggressive.positions) == 0
+        assert len(trader.conservative.positions) == 0
 
     def test_load_positions_validates_values(self):
         """Test that position loading validates field values."""
         trader = PaperTraderV3.__new__(PaperTraderV3)
-        trader.aggressive = Portfolio("aggressive", 10000)
+        trader.conservative = Portfolio("conservative", 10000)
 
         # Position with invalid direction
         invalid_positions = [{
@@ -210,10 +210,10 @@ class TestStateValidation:
             "entry_time": datetime.now().isoformat()
         }]
 
-        trader._load_positions(trader.aggressive, invalid_positions)
+        trader._load_positions(trader.conservative, invalid_positions)
 
         # Should not load invalid position
-        assert len(trader.aggressive.positions) == 0
+        assert len(trader.conservative.positions) == 0
 
 
 class TestKellyFraction:

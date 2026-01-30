@@ -5,6 +5,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.25.0] - 2026-01-30
+
+### Major - Comprehensive Codebase Audit & Cleanup
+
+**Audit Summary**: 10-agent Opus 4.5 parallel audit. 89 issues identified, 63 fixed.
+
+#### CRITICAL Fixes (12)
+- **C2**: Added missing `is_emerging()` function to `src/utils/symbol_utils.py` (ImportError fix)
+- **C3-C4**: Fixed `test_alpha_decay.py` and `test_paper_trader_v3.py` (removed AGGRESSIVE/REDDIT references)
+- **C5-C6**: Fixed `paper_trader_ib_live.py` hardcoded values (min_bars=30→50, score=40→config)
+- **C7**: Fixed `weekly_symbol_validator.py` to load thresholds from config.yaml
+- **C8**: Fixed backtest BREAKEVEN_PCT (1.0→0.75 in backtest_er_impact.py, backtest_er_rr_sweep.py)
+- **C9-C11**: Updated all scripts/src files with 6-portfolio lists to 4 portfolios
+- **C12**: Fixed `backtest_v3_portfolios.py` (removed AGGRESSIVE, fixed ATR_TRAIL values)
+
+#### HIGH Fixes (19)
+- **H2**: Added `efficiency_ratio()` to `src/indicators/core.py` (centralized implementation)
+- **H14-H18**: Updated README.md, docs/INDEX.md, docs/EXAMPLES.md, docs/STATE_MANAGEMENT.md, docs/portfolios.md
+
+#### Files Deleted
+- `backtests/backtest_reddit.py` - REDDIT portfolio eliminated
+- `backtests/backtest_reddit_results.json` - Associated results
+- `backtests/backtest_production.py` - Superseded by v2
+- `scripts/generate_dashboard.py` - Superseded by Streamlit
+- `scripts/optimize_parameters.py` - No actual functionality
+- `src/strategies/` - Empty module
+- `docs/backtest_results_portfolios.md` - Historical AGGRESSIVE content
+- `docs/backtest_results_parameters.md` - Historical AGG params
+- `docs/backtest_results_entry.md` - Historical AGGRESSIVE entry
+
+#### New Functions
+- `is_emerging(symbol)` in `src/utils/symbol_utils.py` - Checks Brazil (.SA), Mexico (.MX), South Africa (.JO)
+- `EMERGING_SYMBOLS` set with VALE3.SA, PETR4.SA, AMXL.MX, etc.
+- `efficiency_ratio(data, period, min_floor)` in `src/indicators/core.py` - Perry Kaufman ER
+
+#### Config Consistency
+- IB Live now loads crypto-specific thresholds (CRYPTO_MIN_SCORE=55, CRYPTO_MIN_ER=0.30)
+- Weekly validator now loads thresholds from config.yaml
+- All backtest scripts use correct BREAKEVEN_PCT=0.75
+
+#### Test Updates
+- `test_alpha_decay.py`: 6→4 portfolios
+- `test_paper_trader_v3.py`: aggressive→conservative
+- `test_allocator.py`: capital 100000→10000 (production parity)
+- `test_backtest.py`: capital 100000→10000
+
+---
+
 ## [3.24.0] - 2026-01-30
 
 ### Changed - Dynamic R:R and Optimized ER for MAX Portfolio

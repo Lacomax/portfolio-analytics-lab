@@ -43,22 +43,26 @@ class MorningRoutine:
     """Automated morning trading preparation."""
 
     def __init__(self):
-        self.project_dir = Path(__file__).parent
+        self.project_dir = Path(__file__).parent.parent  # Go up from cli/ to project root
         self.paper_db = self.project_dir / "data" / "paper_trading.db"
         self.signals_db = self.project_dir / "data" / "signals.db"
 
-        # VALIDATED WATCHLIST - only symbols profitable after 0.12% transaction costs
-        # Updated 2026-01-03 based on 90-day backtests
-        self.watchlist = [
-            # Quantum Computing (5 symbols - highest alpha)
-            'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',
-            # BTC Miners
-            'BITF', 'RIOT',
-            # Lidar (exceptional alpha)
-            'LAZR',
-            # Reference only (for market context)
-            'SPY', 'QQQ'
-        ]
+        # C10 FIX: Load from validated_watchlist.json (excludes quantum symbols)
+        watchlist_path = self.project_dir / "data" / "validated_watchlist.json"
+        try:
+            import json
+            with open(watchlist_path, 'r') as f:
+                watchlist_data = json.load(f)
+            # Extract all symbols from regions
+            self.watchlist = []
+            for region, symbols in watchlist_data.items():
+                if isinstance(symbols, list):
+                    self.watchlist.extend(symbols)
+            # Add market reference symbols
+            self.watchlist.extend(['SPY', 'QQQ'])
+        except (FileNotFoundError, json.JSONDecodeError):
+            # Fallback to minimal safe watchlist (no excluded quantum)
+            self.watchlist = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'BTC-USD', 'ETH-USD']
 
         self.report = []
 

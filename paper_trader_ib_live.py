@@ -122,6 +122,20 @@ BREAKEVEN_PCT = _exit_cfg.get('breakeven_pct', 0.75) / 100  # Convert to decimal
 _smart_cfg = _cfg._raw.get('smart', {})
 PARTIAL_EXIT_PCT = _smart_cfg.get('partial_exit_pct', 0.015)  # 1.5%
 
+# Crypto-specific filter overrides (C5-C6 FIX: load from config instead of hardcoding)
+_crypto_filters = _cfg._raw.get('crypto', {}).get('filters', {})
+CRYPTO_MIN_SCORE = _crypto_filters.get('min_score', 55)
+CRYPTO_MIN_RR = _crypto_filters.get('min_rr_ratio', 1.1)
+CRYPTO_MIN_ER = _crypto_filters.get('min_efficiency_ratio', 0.30)
+
+# HYBRID portfolio score threshold (for stocks in HYBRID strategy)
+_hybrid_entry = _cfg._raw.get('entry', {}).get('hybrid', {})
+HYBRID_MIN_SCORE = _hybrid_entry.get('min_score', 40)
+
+# Minimum bars for signal generation (from indicators config)
+_indicators_cfg = _cfg._raw.get('indicators', {})
+MIN_BARS_REQUIRED = _indicators_cfg.get('min_trend_bars', 50)
+
 # Ensure logs directory exists before setting up FileHandler
 Path('logs').mkdir(exist_ok=True)
 
@@ -781,8 +795,8 @@ class IBKRLiveTrader:
             else:
                 df = self._get_historical_data(symbol, '60 D', '1 day')
 
-            if df is None or len(df) < 30:
-                logger.debug(f"Insufficient data for {symbol}")
+            if df is None or len(df) < MIN_BARS_REQUIRED:
+                logger.debug(f"Insufficient data for {symbol}: {len(df) if df is not None else 0} < {MIN_BARS_REQUIRED}")
                 return None
 
             # Generate signal using UnifiedScorer
@@ -791,24 +805,27 @@ class IBKRLiveTrader:
             if not signal:
                 return None
 
-            # Apply HYBRID filters based on asset type
+            # Apply HYBRID filters based on asset type (C6 FIX: use config thresholds)
             if self._is_crypto(symbol):
-                # SMART rules for crypto
-                if abs(signal.score) < 40:
+                # SMART rules for crypto (use crypto-specific threshold from config)
+                if abs(signal.score) < CRYPTO_MIN_SCORE:
+                    logger.debug(f"{symbol}: score {signal.score} < {CRYPTO_MIN_SCORE} (crypto threshold)")
                     return None
                 if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
                     return None
             else:
-                # CARVER rules for stocks
-                if abs(signal.score) < 40:
+                # CARVER rules for stocks (use HYBRID threshold from config)
+                if abs(signal.score) < HYBRID_MIN_SCORE:
+                    logger.debug(f"{symbol}: score {signal.score} < {HYBRID_MIN_SCORE} (stock threshold)")
                     return None
                 if signal.entry_quality not in ['EXCELLENT', 'GOOD']:
                     return None
 
-            # Check efficiency ratio
+            # Check efficiency ratio (C6 FIX: use crypto-specific ER from config)
             if hasattr(signal, 'efficiency_ratio'):
-                if signal.efficiency_ratio < MIN_EFFICIENCY_RATIO:
-                    logger.debug(f"{symbol}: ER {signal.efficiency_ratio:.2f} < {MIN_EFFICIENCY_RATIO}")
+                min_er = CRYPTO_MIN_ER if self._is_crypto(symbol) else MIN_EFFICIENCY_RATIO
+                if signal.efficiency_ratio < min_er:
+                    logger.debug(f"{symbol}: ER {signal.efficiency_ratio:.2f} < {min_er}")
                     return None
 
             # Get current price (with historical fallback)
@@ -845,8 +862,10 @@ class IBKRLiveTrader:
             reward = abs(target - current_price)
             rr = reward / risk if risk > 0 else 0
 
-            if rr < MIN_RISK_REWARD:
-                logger.debug(f"{symbol}: R:R {rr:.2f} < {MIN_RISK_REWARD}")
+            # C6 FIX: Use crypto-specific R:R threshold from config
+            min_rr = CRYPTO_MIN_RR if self._is_crypto(symbol) else MIN_RISK_REWARD
+            if rr < min_rr:
+                logger.debug(f"{symbol}: R:R {rr:.2f} < {min_rr}")
                 return None
 
             return {

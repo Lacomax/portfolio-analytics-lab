@@ -60,7 +60,8 @@ def get_day_type(dt: datetime) -> str:
 def extract_all_trades(data: Dict, portfolio_filter: Optional[str] = None) -> List[Dict]:
     """Extract all trades from portfolio data."""
     all_trades = []
-    portfolio_names = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']
+    # C9 FIX: 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
+    portfolio_names = ['conservative', 'hybrid', 'smart', 'carver']
 
     for pf_name in portfolio_names:
         if portfolio_filter and pf_name.upper() != portfolio_filter.upper():

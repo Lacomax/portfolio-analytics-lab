@@ -129,13 +129,13 @@ class TestAllocationResult:
         result = AllocationResult(
             allocations={"a": 0.5},
             method=AllocationMethod.RISK_PARITY,
-            total_capital=100000,
+            total_capital=10000,
             reasoning="Test",
         )
         d = result.to_dict()
         assert d["allocations"]["a"] == 0.5
         assert d["method"] == "risk_parity"
-        assert d["total_capital"] == 100000
+        assert d["total_capital"] == 10000
 
 
 class TestRebalanceEvent:
@@ -177,11 +177,11 @@ class TestStrategyAllocator:
     @pytest.fixture
     def allocator(self):
         """Create a basic allocator."""
-        return StrategyAllocator(total_capital=100000)
+        return StrategyAllocator(total_capital=10000)
 
     def test_create_allocator(self, allocator):
         """Test allocator creation."""
-        assert allocator.total_capital == 100000
+        assert allocator.total_capital == 10000
         assert len(allocator.strategies) == 0
 
     def test_create_with_custom_params(self):
@@ -211,7 +211,7 @@ class TestStrategyRegistration:
 
     @pytest.fixture
     def allocator(self):
-        return StrategyAllocator(total_capital=100000)
+        return StrategyAllocator(total_capital=10000)
 
     def test_register_strategy(self, allocator):
         """Test basic strategy registration."""
@@ -231,7 +231,7 @@ class TestStrategyRegistration:
             initial_allocation=0.25,
         )
         assert strategy.current_allocation == 0.25
-        assert strategy.allocated_capital == 25000
+        assert strategy.allocated_capital == 2500  # 25% of 10000
 
     def test_register_with_constraints(self, allocator):
         """Test registration with min/max constraints."""
@@ -361,7 +361,7 @@ class TestRecordReturns:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000)
+        allocator = StrategyAllocator(total_capital=10000)
         allocator.register_strategy(
             name="Test",
             strategy_id="test_1",
@@ -458,7 +458,7 @@ class TestMetricsCalculation:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000, risk_free_rate=0.05)
+        allocator = StrategyAllocator(total_capital=10000, risk_free_rate=0.05)
         allocator.register_strategy(
             name="Test",
             strategy_id="test_1",
@@ -842,7 +842,7 @@ class TestApplyAllocations:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000)
+        allocator = StrategyAllocator(total_capital=10000)
         allocator.register_strategy(name="A", strategy_id="a", initial_allocation=0.3)
         allocator.register_strategy(name="B", strategy_id="b", initial_allocation=0.3)
         return allocator
@@ -877,7 +877,7 @@ class TestApplyAllocations:
         allocator.apply_allocations(result)
 
         strategy_a = allocator.get_strategy("a")
-        assert strategy_a.allocated_capital == 60000
+        assert strategy_a.allocated_capital == 6000  # 60% of 10000
 
     def test_trades_required_calculated(self, allocator):
         """Test trades required are calculated."""
@@ -1013,7 +1013,7 @@ class TestPortfolioMetrics:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000)
+        allocator = StrategyAllocator(total_capital=10000)
         allocator.register_strategy(name="A", strategy_id="a", initial_allocation=0.5)
         allocator.register_strategy(name="B", strategy_id="b", initial_allocation=0.5)
         return allocator
@@ -1032,7 +1032,7 @@ class TestPortfolioMetrics:
         allocator.record_return("b", 0.05)
         metrics = allocator.get_portfolio_metrics()
         # Total value should be updated
-        assert metrics["total_value"] > 100000
+        assert metrics["total_value"] > 10000  # Production capital
 
     def test_portfolio_pnl(self, allocator):
         """Test portfolio P&L calculation."""
@@ -1126,7 +1126,7 @@ class TestToDict:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000)
+        allocator = StrategyAllocator(total_capital=10000)
         allocator.register_strategy(
             name="A",
             strategy_id="a",
@@ -1137,7 +1137,7 @@ class TestToDict:
     def test_to_dict(self, allocator):
         """Test allocator to_dict."""
         d = allocator.to_dict()
-        assert d["total_capital"] == 100000
+        assert d["total_capital"] == 10000
         assert "strategies" in d
         assert "a" in d["strategies"]
         assert "portfolio_metrics" in d
@@ -1258,7 +1258,7 @@ class TestAllocationMethods:
 
     @pytest.fixture
     def allocator(self):
-        allocator = StrategyAllocator(total_capital=100000)
+        allocator = StrategyAllocator(total_capital=10000)
         for i in range(5):
             allocator.register_strategy(name=f"Strategy{i}", strategy_id=f"s{i}")
             # Add some varied data

@@ -12,21 +12,21 @@ This document shows **real outputs** from the trading bot with annotations expla
 
 **Real Output**:
 ```
-📊 V3 HEXA PORTFOLIO STATUS
+📊 V3 PORTFOLIO STATUS
 
-              AGG    CON    HYB    SMT    CVR    RDT
-────────────────────────────────────────────────────
-Equity    $10,125 $9,950 $10,230 $10,450 $9,875 $10,350
-Realized  $   +85 $  -25 $  +150 $  +325 $  -50 $  +275
-Unrealzd  $   +40 $  -25 $   +80 $  +125 $  -75 $   +75
-Fees      $    -0 $   -0 $    -0 $    -0 $   -0 $    -0
-────────────────────────────────────────────────────
-Positions     2/5    1/5    3/5    2/5    2/5    4/5
-Stocks        1/3    1/3    1/3    1/3    1/3    2/3
-Crypto        1/3    0/3    2/3    1/3    1/3    2/3
-Win Rate     55%    48%    62%    68%    45%    51%
-Trades         20     15     25     18     22     30
-────────────────────────────────────────────────────
+              CON    HYB    SMART  CARVER
+───────────────────────────────────────────
+Equity    $9,950 $10,230 $10,450 $9,875
+Realized  $  -25 $  +150 $  +325 $  -50
+Unrealzd  $  -25 $   +80 $  +125 $  -75
+Fees      $   -0 $    -0 $    -0 $   -0
+───────────────────────────────────────────
+Positions    1/5    3/5    2/5    2/5
+Stocks       1/3    1/3    1/3    1/3
+Crypto       0/3    2/3    1/3    1/3
+Win Rate    48%    62%    68%    45%
+Trades        15     25     18     22
+───────────────────────────────────────────
 
 🔴 CIRCUIT BREAKERS:
   Daily Loss: ✅ OK

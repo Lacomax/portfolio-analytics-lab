@@ -49,9 +49,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import pandas as pd
 import yfinance as yf
 
+from src.config import get_config
+
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (C7 FIX: Load from config.yaml for parity with paper_trader_v3.py)
 # =============================================================================
+
+_cfg = get_config()
 
 CANDIDATE_FILES = {
     'crypto': PROJECT_ROOT / 'docs' / 'crypto_watchlist_candidates.json',
@@ -75,17 +79,29 @@ PORTFOLIOS = ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']
 # Quantum stocks excluded from CONSERVATIVE/SMART/CARVER/HYBRID
 QUANTUM_STOCKS = ['IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT']
 
-# Portfolio-specific thresholds (from paper_trader_v3.py)
-PORTFOLIO_THRESHOLDS = {
-    'CONSERVATIVE': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'HYBRID': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},  # Delegates to CARVER/SMART
-    'SMART': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-    'CARVER': {'quality': ['EXCELLENT', 'GOOD'], 'min_score': 40},
-}
+# Portfolio-specific thresholds (C7 FIX: load from config.yaml for parity with paper_trader_v3.py)
+def _build_portfolio_thresholds():
+    """Build portfolio thresholds from config.yaml to ensure parity with paper_trader_v3."""
+    thresholds = {}
+    for portfolio in ['conservative', 'hybrid', 'smart', 'carver']:
+        min_quality, min_score = _cfg.get_entry_threshold(portfolio)
+        # Map quality string to list (GOOD includes both EXCELLENT and GOOD)
+        if min_quality == 'GOOD':
+            quality_list = ['EXCELLENT', 'GOOD']
+        else:
+            quality_list = ['EXCELLENT']
+        thresholds[portfolio.upper()] = {
+            'quality': quality_list,
+            'min_score': min_score
+        }
+    return thresholds
 
-# SMART portfolio A2/A3 filter settings
-SMART_MOMENTUM_BARS = 2  # A2: Consecutive bars in same direction
-SMART_VOLUME_MULTIPLIER = 1.3  # A3: Current volume > 1.3x average
+PORTFOLIO_THRESHOLDS = _build_portfolio_thresholds()
+
+# SMART portfolio A2/A3 filter settings (from config.yaml smart section)
+_smart_cfg = _cfg._raw.get('smart', {})
+SMART_MOMENTUM_BARS = _smart_cfg.get('momentum_bars', 0)  # A2: 0 = disabled per config
+SMART_VOLUME_MULTIPLIER = _smart_cfg.get('volume_multiplier', 1.3)  # A3: Volume filter
 
 # Market configurations
 MARKET_CONFIG = {
