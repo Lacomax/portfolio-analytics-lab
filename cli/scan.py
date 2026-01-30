@@ -39,47 +39,72 @@ except ImportError:
 
 
 # =============================================================================
-# WATCHLISTS
+# WATCHLISTS - H8, H9 FIX: Load from config and validated_watchlist.json
 # =============================================================================
+import json as _json
 
-VALIDATED_WATCHLIST = [
-    'IONQ', 'RGTI', 'QUBT', 'QBTS', 'ARQQ',  # Quantum
-    'BITF', 'RIOT',  # BTC Miners
-    'LAZR', 'FCEL',  # Lidar, Clean Energy
-]
+# H9 FIX: Load entry thresholds from config
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    # Entry score thresholds from config.yaml
+    _SCORE_CONSERVATIVE = _cfg._raw.get("entry", {}).get("conservative", {}).get("min_score", 45)
+    _SCORE_HYBRID = _cfg._raw.get("entry", {}).get("hybrid", {}).get("min_score", 40)
+    _SCORE_SMART = _cfg._raw.get("entry", {}).get("smart", {}).get("min_score", 45)
+    _SCORE_CARVER = _cfg._raw.get("entry", {}).get("carver", {}).get("min_score", 45)
+    # Crypto filter from config
+    _SCORE_CRYPTO = _cfg._raw.get("crypto", {}).get("filters", {}).get("min_score", 55)
+except ImportError:
+    # Fallback defaults matching config.yaml
+    _SCORE_CONSERVATIVE = 45
+    _SCORE_HYBRID = 40
+    _SCORE_SMART = 45
+    _SCORE_CARVER = 45
+    _SCORE_CRYPTO = 55
 
-CORE_WATCHLIST = VALIDATED_WATCHLIST + ['SPY', 'QQQ']
+# H8 FIX: Load watchlist from validated_watchlist.json instead of hardcoding
+_WATCHLIST_FILE = Path(__file__).parent.parent / 'data' / 'validated_watchlist.json'
+try:
+    with open(_WATCHLIST_FILE) as f:
+        _watchlist_data = _json.load(f)
+    # Extract symbols by category
+    _us_stocks = _watchlist_data.get('us_stocks', [])
+    _crypto = _watchlist_data.get('crypto', [])
+    _european = _watchlist_data.get('european', [])
+    _asian = _watchlist_data.get('asian', [])
+    # Build watchlists
+    VALIDATED_WATCHLIST = _us_stocks[:15] if _us_stocks else []  # Top 15 US stocks
+    CORE_WATCHLIST = VALIDATED_WATCHLIST + ['SPY', 'QQQ']
+    EXTENDED_WATCHLIST = CORE_WATCHLIST + _european[:5] + _asian[:5]  # Add international
+    CRYPTO_WATCHLIST = _crypto if _crypto else ['BTC-USD', 'ETH-USD', 'SOL-USD']
+except (FileNotFoundError, _json.JSONDecodeError):
+    # Fallback to minimal watchlists
+    VALIDATED_WATCHLIST = ['SOXS', 'LABD', 'TZA', 'HOOD', 'PLTR']
+    CORE_WATCHLIST = VALIDATED_WATCHLIST + ['SPY', 'QQQ']
+    EXTENDED_WATCHLIST = CORE_WATCHLIST + ['TSLA', 'NVDA', 'AMD', 'AAPL', 'MSFT']
+    CRYPTO_WATCHLIST = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'DOT-USD']
 
-EXTENDED_WATCHLIST = CORE_WATCHLIST + [
-    'TSLA', 'NVDA', 'AMD', 'AAPL', 'MSFT',
-    'MARA', 'CLSK', 'COIN', 'MSTR',
-]
-
-CRYPTO_WATCHLIST = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD', 'DOGE-USD',
-    'AVAX-USD', 'LINK-USD', 'ADA-USD', 'DOT-USD', 'ATOM-USD',
-]
-
+# H9 FIX: Use config-based thresholds for strategies
 STRATEGIES = {
     "market": {
         "description": "General market scan - core validated symbols",
         "symbols": CORE_WATCHLIST,
-        "min_score": 15,
+        "min_score": _SCORE_HYBRID,  # H9 FIX: Use hybrid threshold (most flexible)
     },
     "alpha": {
         "description": "High-alpha symbols from backtests",
         "symbols": ['CLSK', 'MARA', 'RIOT', 'COIN', 'BITF', 'SOXL', 'TQQQ', 'PLTR', 'TSLA'],
-        "min_score": 25,
+        "min_score": _SCORE_SMART,  # H9 FIX: Use smart threshold
     },
     "validated": {
         "description": "Cost-validated symbols (PF >= 1.0 after costs)",
         "symbols": VALIDATED_WATCHLIST,
-        "min_score": 35,
+        "min_score": _SCORE_CONSERVATIVE,  # H9 FIX: Use conservative threshold
     },
     "crypto": {
         "description": "Cryptocurrency symbols",
         "symbols": CRYPTO_WATCHLIST,
-        "min_score": 20,
+        "min_score": _SCORE_CRYPTO,  # H9 FIX: Use crypto-specific threshold from config
     },
 }
 

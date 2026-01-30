@@ -26,14 +26,21 @@ from typing import Dict, List, Tuple
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from src.config import get_config
+
+# Load configuration
+_cfg = get_config()
+
 
 class SignalAnomalyDetector:
     """Detects anomalies in signal generation logs."""
 
-    # Thresholds for anomaly detection
-    MIN_HEALTHY_RR = 0.8  # Minimum acceptable R:R
-    MIN_TARGET_MULT = 2.0  # Minimum target distance (ATR multiplier)
-    MAX_CACHE_BYPASS_PCT = 30  # Max % of cache bypasses acceptable
+    # Thresholds for anomaly detection - loaded from config.yaml
+    # Uses 'anomaly_detection' section if present, otherwise defaults
+    _anomaly_cfg = _cfg._raw.get('anomaly_detection', {})
+    MIN_HEALTHY_RR = _anomaly_cfg.get('min_healthy_rr', 0.8)  # Minimum acceptable R:R
+    MIN_TARGET_MULT = _anomaly_cfg.get('min_target_mult', 2.0)  # Minimum target distance (ATR multiplier)
+    MAX_CACHE_BYPASS_PCT = _anomaly_cfg.get('max_cache_bypass_pct', 30)  # Max % of cache bypasses acceptable
 
     def __init__(self, log_path: str = "logs/paper_trader_v3.log"):
         self.log_path = Path(log_path)

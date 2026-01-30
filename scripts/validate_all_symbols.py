@@ -18,11 +18,15 @@ sys.path.insert(0, str(project_root))
 from src.config import get_config
 from src.market_data.hybrid_fetcher import HybridFetcher
 
-# Constants
-MIN_BARS_REQUIRED = 50
-MIN_VOLUME = 100  # Minimum average volume
-MIN_PRICE = 0.01  # Minimum price to avoid penny stocks issues
-MAX_PRICE = 1000000  # Sanity check
+# Load configuration
+_cfg = get_config()
+
+# Constants from config.yaml (validation section or defaults)
+_validation_cfg = _cfg._raw.get('validation', {})
+MIN_BARS_REQUIRED = _validation_cfg.get('min_bars_required', 50)
+MIN_VOLUME = _validation_cfg.get('min_volume', 100)  # Minimum average volume
+MIN_PRICE = _validation_cfg.get('min_price', 0.01)  # Minimum price to avoid penny stocks issues
+MAX_PRICE = _validation_cfg.get('max_price', 1000000)  # Sanity check
 
 
 class SymbolValidator:
@@ -123,7 +127,9 @@ class SymbolValidator:
             max_change = price_changes.max()
             details["max_daily_change_pct"] = round(max_change * 100, 2)
 
-            if max_change > 0.90:  # 90% single-bar move (likely data error)
+            # Max gap threshold from config or default 90%
+            max_gap_threshold = _validation_cfg.get('max_gap_pct', 0.90)
+            if max_change > max_gap_threshold:  # Single-bar move (likely data error)
                 print(f"[WARN] EXTREME GAP ({max_change*100:.0f}%)")
                 return "WARNING", f"Extreme price gap: {max_change*100:.0f}%", details
 

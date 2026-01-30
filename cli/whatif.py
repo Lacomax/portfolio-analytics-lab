@@ -80,11 +80,11 @@ class WhatIfSimulator:
             'quality': ['EXCELLENT'],
             'asset_classes': None
         },
-        'aggressive': {
-            'name': 'Aggressive',
-            'description': 'Lower threshold, more trades',
-            'min_score': 35,
-            'quality': ['EXCELLENT', 'GOOD', 'FAIR'],
+        'hybrid': {
+            'name': 'Hybrid',
+            'description': 'Balanced threshold (CARVER stocks + SMART crypto)',
+            'min_score': 40,
+            'quality': ['EXCELLENT', 'GOOD'],
             'asset_classes': None
         },
         'tech-stocks': {

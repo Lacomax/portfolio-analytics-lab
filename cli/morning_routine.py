@@ -21,9 +21,24 @@ Usage:
 import argparse
 import os
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
+
+# Add project root to path for imports
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# H7 FIX: Load VIX thresholds from config instead of hardcoding
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    VIX_HIGH = _cfg.vix_thresholds.high       # 30 (was hardcoded)
+    VIX_MODERATE = _cfg.vix_thresholds.moderate  # 20 (was hardcoded)
+except ImportError:
+    # Fallback defaults matching config.yaml
+    VIX_HIGH = 30
+    VIX_MODERATE = 20
 
 # Check dependencies
 try:
@@ -90,10 +105,11 @@ class MorningRoutine:
                 prev_vix = vix_data['Close'].iloc[-2]
                 vix_change = ((current_vix - prev_vix) / prev_vix) * 100
 
-                if current_vix > 30:
+                # H7 FIX: Use config VIX thresholds instead of hardcoded values
+                if current_vix > VIX_HIGH:
                     result['vix_status'] = 'HIGH FEAR'
                     result['status'] = 'CAUTIOUS'
-                elif current_vix > 20:
+                elif current_vix > VIX_MODERATE:
                     result['vix_status'] = 'ELEVATED'
                     result['status'] = 'NORMAL'
                 else:

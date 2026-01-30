@@ -289,21 +289,22 @@ class TestBacktestResult:
     @pytest.fixture
     def sample_result(self):
         """Create sample backtest result."""
+        # FIX (v3.25.3): Use production capital 10000, consistent values
         return BacktestResult(
             initial_capital=10000.0,
-            final_capital=120000.0,
-            total_return=20000.0,
+            final_capital=12000.0,  # 20% return
+            total_return=2000.0,
             total_return_pct=20.0,
             num_trades=10,
             winning_trades=7,
             losing_trades=3,
             win_rate=0.7,
-            avg_win=4000.0,
-            avg_loss=-2000.0,
-            largest_win=8000.0,
-            largest_loss=-3000.0,
+            avg_win=400.0,  # Scaled down 10x
+            avg_loss=-200.0,
+            largest_win=800.0,
+            largest_loss=-300.0,
             profit_factor=2.33,
-            max_drawdown=5000.0,
+            max_drawdown=500.0,  # Scaled down 10x
             max_drawdown_pct=4.5,
             avg_bars_held=5.2,
             sharpe_ratio=1.5,
@@ -311,14 +312,14 @@ class TestBacktestResult:
             end_date=datetime(2024, 3, 31),
             trading_days=90,
             trades=[],
-            equity_curve=[10000, 105000, 110000, 120000],
-            drawdown_curve=[0, 0, -2000, 0]
+            equity_curve=[10000, 10500, 11000, 12000],
+            drawdown_curve=[0, 0, -200, 0]
         )
 
     def test_creation(self, sample_result):
         """Test result creation."""
         assert sample_result.initial_capital == 10000.0
-        assert sample_result.final_capital == 120000.0
+        assert sample_result.final_capital == 12000.0  # 20% return
         assert sample_result.win_rate == 0.7
 
     def test_to_dict(self, sample_result):
@@ -336,8 +337,8 @@ class TestBacktestResult:
         """Test summary generation."""
         summary = sample_result.summary()
         assert 'Backtest Summary' in summary
-        assert '100,000.00' in summary
-        assert '120,000.00' in summary
+        assert '10,000.00' in summary  # Initial capital
+        assert '12,000.00' in summary  # Final capital (20% return)
 
 
 # =============================================================================

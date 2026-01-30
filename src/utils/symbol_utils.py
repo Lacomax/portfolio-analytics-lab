@@ -129,15 +129,24 @@ ASIAN_SYMBOLS: Set[str] = {
     'TCS.NS', 'RELIANCE.NS', 'INFY.NS', 'HDFCBANK.NS',
 }
 
-# Emerging market symbols (Brazil, Mexico, South Africa)
+# Emerging market symbols (Brazil, Mexico, South Africa, Argentina)
 # Note: India (.NS) is classified as Asian, not Emerging
+# Includes both local tickers and US-traded ADRs
 EMERGING_SYMBOLS: Set[str] = {
-    # Brazil (São Paulo - B3)
+    # Brazil - Local tickers (São Paulo - B3)
     'VALE3.SA', 'PETR4.SA', 'ITUB4.SA', 'BBDC4.SA',
-    # Mexico (BMV)
+    # Brazil - US-traded ADRs
+    'VALE', 'PBR', 'ITUB', 'BBD', 'NU', 'PAGS', 'STNE',
+    # Mexico - Local tickers (BMV)
     'AMXL.MX', 'WALMEX.MX', 'FEMSAUBD.MX',
-    # South Africa (JSE)
+    # Mexico - US-traded ADRs
+    'FMX', 'AMX', 'CEMEX', 'BSMX',
+    # South Africa - Local tickers (JSE)
     'NPN.JO', 'SOL.JO', 'BTI.JO',
+    # South Africa - US-traded ADRs
+    'GOLD', 'GFI', 'HMY', 'SBSW', 'SIBANYE', 'AU',
+    # Argentina - US-traded ADRs (no local exchange access)
+    'GGAL', 'YPF', 'BMA', 'PAM', 'SUPV', 'TEO', 'LOMA',
 }
 
 

@@ -67,11 +67,13 @@ CANDIDATE_FILES = {
 
 VALIDATED_WATCHLIST = PROJECT_ROOT / 'data' / 'validated_watchlist.json'
 
-# Validation thresholds
-MIN_PROFIT_FACTOR = 1.0
-MIN_WIN_RATE = 35.0  # Lowered from 45% - momentum strategies often have low WR but high PF
-MIN_TRADES = 10
-MAX_DRAWDOWN = 25.0
+# Validation thresholds from config.yaml (or defaults if not present)
+# These thresholds determine if a symbol passes validation for trading
+_validation_cfg = _cfg._raw.get('validation', {})
+MIN_PROFIT_FACTOR = _validation_cfg.get('min_profit_factor', 1.0)
+MIN_WIN_RATE = _validation_cfg.get('min_win_rate', 35.0)  # Lowered from 45% - momentum strategies often have low WR but high PF
+MIN_TRADES = _validation_cfg.get('min_trades', 10)
+MAX_DRAWDOWN = _validation_cfg.get('max_drawdown', 25.0)
 
 # Portfolio names for per-portfolio validation (AGGRESSIVE eliminated 2026-01-22)
 PORTFOLIOS = ['CONSERVATIVE', 'HYBRID', 'SMART', 'CARVER']

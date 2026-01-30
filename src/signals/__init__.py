@@ -1,16 +1,10 @@
 """
-Signal Generator module for creating trading signals from technical indicators.
+Signal module for trading signal generation.
+
+The UnifiedSignalScorer is the active implementation for all signal generation.
+Legacy modules (generator.py, aggregator.py, confirmation.py) were removed in v3.25.3.
 """
 
-from .generator import (
-    Indicator,
-    IndicatorType,
-    Signal,
-    SignalConfig,
-    SignalGenerator,
-    SignalStrength,
-    SignalType,
-)
 from .unified_scorer import (
     TradingSignal,
     UnifiedSignalScorer,
@@ -19,14 +13,6 @@ from .unified_scorer import (
 )
 
 __all__ = [
-    "SignalGenerator",
-    "Signal",
-    "SignalType",
-    "SignalStrength",
-    "Indicator",
-    "IndicatorType",
-    "SignalConfig",
-    # Unified scorer
     "UnifiedSignalScorer",
     "TradingSignal",
     "scan_with_unified_scorer",

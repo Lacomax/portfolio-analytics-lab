@@ -23,6 +23,19 @@ from typing import Any, Dict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# H7 FIX: Load VIX thresholds from config instead of hardcoding
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    VIX_LOW = _cfg.vix_thresholds.low           # 15
+    VIX_ELEVATED = _cfg.vix_thresholds.elevated # 25
+    VIX_PANIC = _cfg.vix_thresholds.panic       # 35
+except ImportError:
+    # Fallback defaults matching config.yaml
+    VIX_LOW = 15
+    VIX_ELEVATED = 25
+    VIX_PANIC = 35
+
 
 # =============================================================================
 # SHARED UTILITIES
@@ -321,11 +334,12 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
         vix = yf.Ticker("^VIX")
         hist = vix.history(period="1d")
         if not hist.empty:
+            # H7 FIX: Use config VIX thresholds instead of hardcoded values
             result['vix'] = {
                 'value': hist['Close'].iloc[-1],
-                'level': 'LOW' if hist['Close'].iloc[-1] < 15 else
-                         'NORMAL' if hist['Close'].iloc[-1] < 25 else
-                         'HIGH' if hist['Close'].iloc[-1] < 35 else 'EXTREME'
+                'level': 'LOW' if hist['Close'].iloc[-1] < VIX_LOW else
+                         'NORMAL' if hist['Close'].iloc[-1] < VIX_ELEVATED else
+                         'HIGH' if hist['Close'].iloc[-1] < VIX_PANIC else 'EXTREME'
             }
     except Exception:
         result['vix'] = {'error': 'Could not fetch VIX'}

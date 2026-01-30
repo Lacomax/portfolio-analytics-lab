@@ -21,6 +21,33 @@ from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Load config for thresholds
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    # Position limits
+    MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert to percentage (20%)
+    # Risk/Reward settings
+    MIN_RR_RATIO = _cfg.min_risk_reward  # 1.1 (from entry.min_risk_reward)
+    # Default stop/target percentages (not directly in config, use ATR-based values as reference)
+    DEFAULT_STOP_PCT = 1.5  # 1.5% stop loss (approximate 1x ATR for typical stocks)
+    DEFAULT_TARGET_PCT = 3.0  # 3% target (2:1 R:R)
+    # Market hours from config
+    US_OPEN = _cfg.market_hours.us_open  # "09:30"
+    US_CLOSE = _cfg.market_hours.us_close  # "16:00"
+    AVOID_OPENING_MINUTES = _cfg.market_hours.avoid_opening_minutes  # 30
+    AVOID_CLOSING_MINUTES = _cfg.market_hours.avoid_closing_minutes  # 30
+except ImportError:
+    # Fallback defaults if config unavailable
+    MAX_POSITION_PCT = 20.0
+    MIN_RR_RATIO = 1.1
+    DEFAULT_STOP_PCT = 1.5
+    DEFAULT_TARGET_PCT = 3.0
+    US_OPEN = "09:30"
+    US_CLOSE = "16:00"
+    AVOID_OPENING_MINUTES = 30
+    AVOID_CLOSING_MINUTES = 30
+
 
 # =============================================================================
 # SHARED UTILITIES
@@ -105,13 +132,15 @@ def run_check(symbol: str, direction: str, shares: int = 100,
             print(f"ERROR: Could not get current price for {symbol}")
             return results
 
-    # Default stop/target
+    # Default stop/target (using config-based percentages)
+    stop_mult = 1 - (DEFAULT_STOP_PCT / 100)  # 0.985 for 1.5%
+    target_mult = 1 + (DEFAULT_TARGET_PCT / 100)  # 1.03 for 3%
     if direction.lower() in ['long', 'buy']:
-        if stop <= 0: stop = entry * 0.985  # 1.5% stop
-        if target <= 0: target = entry * 1.03  # 3% target
+        if stop <= 0: stop = entry * stop_mult
+        if target <= 0: target = entry * target_mult
     else:
-        if stop <= 0: stop = entry * 1.015
-        if target <= 0: target = entry * 0.97
+        if stop <= 0: stop = entry * (2 - stop_mult)  # 1.015 for 1.5%
+        if target <= 0: target = entry * (2 - target_mult)  # 0.97 for 3%
 
     # 1. Market Hours
     try:
@@ -142,34 +171,44 @@ def run_check(symbol: str, direction: str, shares: int = 100,
 
     if risk > 0:
         rr = reward / risk
-        # Use config value (1.2) for R:R minimum - matches paper_trader_v3
-        min_rr = 1.2
+        # Use config value for R:R minimum (MIN_RR_RATIO from config.yaml)
         results['checks'].append({
             'name': 'Risk/Reward',
-            'passed': rr >= min_rr,
-            'details': f"{rr:.2f}:1 (min {min_rr}:1)"
+            'passed': rr >= MIN_RR_RATIO,
+            'details': f"{rr:.2f}:1 (min {MIN_RR_RATIO}:1)"
         })
-        if rr < min_rr:
+        if rr < MIN_RR_RATIO:
             results['warnings'].append(f"Poor R:R: {rr:.2f}:1")
 
-    # 3. Position Size
+    # 3. Position Size (using config-based limit)
     trade_value = shares * entry
     position_pct = trade_value / portfolio_value * 100
     results['checks'].append({
         'name': 'Position Size',
-        'passed': position_pct <= 20,
-        'details': f"{position_pct:.1f}% of portfolio (max 20%)"
+        'passed': position_pct <= MAX_POSITION_PCT,
+        'details': f"{position_pct:.1f}% of portfolio (max {MAX_POSITION_PCT:.0f}%)"
     })
-    if position_pct > 20:
+    if position_pct > MAX_POSITION_PCT:
         results['warnings'].append(f"Position too large: {position_pct:.1f}%")
 
-    # 4. Time of Day
+    # 4. Time of Day (using config-based market hours)
     now = datetime.now()
-    if (now.hour == 9 and now.minute < 45) or (now.hour == 15 and now.minute >= 45):
+    # Parse market hours from config
+    open_hour, open_min = map(int, US_OPEN.split(':'))
+    close_hour, close_min = map(int, US_CLOSE.split(':'))
+    # Calculate avoid windows
+    avoid_open_end = open_hour * 60 + open_min + AVOID_OPENING_MINUTES
+    avoid_close_start = close_hour * 60 + close_min - AVOID_CLOSING_MINUTES
+    current_minutes = now.hour * 60 + now.minute
+
+    in_opening_avoid = current_minutes < avoid_open_end and current_minutes >= (open_hour * 60 + open_min)
+    in_closing_avoid = current_minutes >= avoid_close_start and current_minutes < (close_hour * 60 + close_min)
+
+    if in_opening_avoid or in_closing_avoid:
         results['checks'].append({
             'name': 'Time of Day',
             'passed': False,
-            'details': "Avoid first/last 15 min"
+            'details': f"Avoid first/last {AVOID_OPENING_MINUTES} min"
         })
         results['warnings'].append("High volatility period")
     else:

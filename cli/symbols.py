@@ -62,6 +62,14 @@ DB_PATH = DATA_DIR / "discovery.db"
 WATCHLIST_PATH = DATA_DIR / "validated_watchlist.json"
 PARAMS_FILE = DATA_DIR / "symbol_params.json"
 
+# H8 FIX: Load validated watchlist for dynamic crypto_tokens
+try:
+    with open(WATCHLIST_PATH) as _f:
+        _validated_data = json.load(_f)
+    _CRYPTO_FROM_WATCHLIST = _validated_data.get('crypto', [])
+except (FileNotFoundError, json.JSONDecodeError):
+    _CRYPTO_FROM_WATCHLIST = []
+
 
 # =============================================================================
 # SECTOR DEFINITIONS
@@ -93,7 +101,8 @@ SECTORS = {
         'SPXL', 'SPXS', 'TNA', 'TZA', 'FNGU', 'FNGD',
         'NUGT', 'DUST', 'JNUG', 'JDST',
     ],
-    'crypto_tokens': [
+    # H8 FIX: Load crypto from validated_watchlist.json if available
+    'crypto_tokens': _CRYPTO_FROM_WATCHLIST if _CRYPTO_FROM_WATCHLIST else [
         'BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD', 'ADA-USD',
         'DOGE-USD', 'AVAX-USD', 'LINK-USD', 'DOT-USD', 'ATOM-USD',
         'LTC-USD', 'SHIB-USD', 'AAVE-USD',

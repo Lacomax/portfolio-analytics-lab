@@ -23,6 +23,7 @@ import argparse
 import logging
 import os
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -30,8 +31,57 @@ from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
+# Add project root to path for imports
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(message)s')
 logger = logging.getLogger(__name__)
+
+# H6, H7 FIX: Load config for thresholds instead of hardcoding
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    # H6: Signal threshold from config (conservative min_score = 45)
+    DEFAULT_SIGNAL_THRESHOLD = _cfg._raw.get("entry", {}).get("conservative", {}).get("min_score", 45)
+    # Score priority thresholds from scoring config
+    SCORE_EXCELLENT = _cfg.scoring.quality_excellent  # 60
+    SCORE_GOOD = _cfg.scoring.quality_good  # 40
+    # Exit/breakeven settings
+    BREAKEVEN_PCT = _cfg.exit.breakeven_pct  # 0.75
+    # H7: VIX thresholds from config
+    VIX_HIGH = _cfg.vix_thresholds.high  # 30
+    VIX_SPIKE_PCT = 20.0  # VIX spike threshold (not in config, keep as constant)
+    # Market move threshold
+    MARKET_MOVE_THRESHOLD = _cfg.sector_move_threshold  # 1.5
+except ImportError:
+    # Fallback defaults if config unavailable
+    DEFAULT_SIGNAL_THRESHOLD = 45  # H6: Match config.yaml entry.conservative.min_score
+    SCORE_EXCELLENT = 60
+    SCORE_GOOD = 40
+    BREAKEVEN_PCT = 0.75
+    VIX_HIGH = 30
+    VIX_SPIKE_PCT = 20.0
+    MARKET_MOVE_THRESHOLD = 1.5
+
+# H8 FIX: Load watchlist from validated_watchlist.json instead of hardcoding
+import json
+WATCHLIST_FILE = Path(__file__).parent.parent / 'data' / 'validated_watchlist.json'
+try:
+    with open(WATCHLIST_FILE) as f:
+        _watchlist_data = json.load(f)
+    # Extract all symbols from all regions
+    DEFAULT_WATCHLIST = []
+    for region, symbols in _watchlist_data.items():
+        if isinstance(symbols, list):
+            DEFAULT_WATCHLIST.extend(symbols)
+    # Add market reference symbols if not present
+    if 'SPY' not in DEFAULT_WATCHLIST:
+        DEFAULT_WATCHLIST.append('SPY')
+    if 'QQQ' not in DEFAULT_WATCHLIST:
+        DEFAULT_WATCHLIST.append('QQQ')
+except (FileNotFoundError, json.JSONDecodeError):
+    # Fallback to minimal watchlist
+    DEFAULT_WATCHLIST = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'BTC-USD', 'ETH-USD']
 
 # Check dependencies
 try:
@@ -132,16 +182,15 @@ class AlertMonitor:
 
     def __init__(
         self,
-        signal_threshold: float = 40,
+        signal_threshold: float = None,  # H6 FIX: Use config default
         check_interval: int = 60,
         watchlist: Optional[List[str]] = None
     ):
-        self.signal_threshold = signal_threshold
+        # H6 FIX: Default to config threshold (45) instead of hardcoded 40
+        self.signal_threshold = signal_threshold if signal_threshold is not None else DEFAULT_SIGNAL_THRESHOLD
         self.check_interval = check_interval
-        self.watchlist = watchlist or [
-            'SPY', 'QQQ', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'NVDA',
-            'META', 'AMD', 'BTC-USD', 'ETH-USD'
-        ]
+        # H8 FIX: Default to validated watchlist instead of hardcoded list
+        self.watchlist = watchlist or DEFAULT_WATCHLIST
 
         self.project_dir = Path(__file__).parent
         self.paper_db = self.project_dir / "data" / "paper_trading.db"
@@ -234,10 +283,10 @@ class AlertMonitor:
                     symbol = signal.get('symbol', 'UNK')
                     direction = "LONG" if score > 0 else "SHORT"
 
-                    # Determine priority based on score
-                    if abs(score) >= 70:
+                    # Determine priority based on score (using config thresholds)
+                    if abs(score) >= SCORE_EXCELLENT + 10:  # 70 = critical
                         priority = 4
-                    elif abs(score) >= 50:
+                    elif abs(score) >= SCORE_EXCELLENT - 10:  # 50 = high
                         priority = 3
                     else:
                         priority = 2
@@ -313,11 +362,13 @@ class AlertMonitor:
                                 priority=3,
                                 data={'pnl': pnl, 'current': current}
                             ))
-                        # Check breakeven zone
-                        # Breakeven is 0.75% per config.yaml (exit.breakeven_pct)
+                        # Check breakeven zone (using config threshold)
                         elif entry > 0:
                             gain_pct = ((current - entry) / entry) * 100
-                            if 0.65 <= gain_pct <= 0.85:  # Near 0.75% breakeven point
+                            # Near breakeven point (config: BREAKEVEN_PCT = 0.75%)
+                            breakeven_low = BREAKEVEN_PCT - 0.10
+                            breakeven_high = BREAKEVEN_PCT + 0.10
+                            if breakeven_low <= gain_pct <= breakeven_high:
                                 alerts.append(Alert(
                                     type=AlertType.POSITION_BREAKEVEN,
                                     symbol=symbol,
@@ -366,14 +417,14 @@ class AlertMonitor:
                 prev_vix = vix_data['Close'].iloc[-2] if len(vix_data) > 1 else current_vix
                 vix_change = ((current_vix - prev_vix) / prev_vix) * 100
 
-                if current_vix > 30:
+                if current_vix > VIX_HIGH:
                     alerts.append(Alert(
                         type=AlertType.MARKET_CONDITION,
                         symbol="VIX",
                         message=f"VIX at {current_vix:.1f} (HIGH FEAR)\nConsider reducing position sizes",
                         priority=3
                     ))
-                elif vix_change > 20:
+                elif vix_change > VIX_SPIKE_PCT:
                     alerts.append(Alert(
                         type=AlertType.MARKET_CONDITION,
                         symbol="VIX",
@@ -390,7 +441,7 @@ class AlertMonitor:
                 prev = spy_data['Close'].iloc[-2]
                 change = ((current - prev) / prev) * 100
 
-                if abs(change) > 2:
+                if abs(change) > MARKET_MOVE_THRESHOLD:
                     direction = "UP" if change > 0 else "DOWN"
                     alerts.append(Alert(
                         type=AlertType.MARKET_CONDITION,
@@ -496,8 +547,9 @@ class AlertMonitor:
 
 def main():
     parser = argparse.ArgumentParser(description='Unified alert monitor')
-    parser.add_argument('--threshold', '-t', type=float, default=40,
-                        help='Minimum signal score for alerts (default: 40)')
+    # H6 FIX: Use config threshold as default
+    parser.add_argument('--threshold', '-t', type=float, default=DEFAULT_SIGNAL_THRESHOLD,
+                        help=f'Minimum signal score for alerts (default: {DEFAULT_SIGNAL_THRESHOLD})')
     parser.add_argument('--interval', '-i', type=int, default=60,
                         help='Check interval in seconds (default: 60)')
     parser.add_argument('--check', '-c', action='store_true',

@@ -22,7 +22,7 @@ TOOLS = {
         ("cli/trade.py", "Unified trade operations", "python cli/trade.py check AAPL long"),
         ("cli/trade.py enter", "Enter trades with validation", "python cli/trade.py enter AAPL long 100"),
         ("cli/trade.py exit", "Exit positions", "python cli/trade.py exit AAPL"),
-        ("paper_trader_v3.py", "V3 Paper trading (triple portfolio)", "python paper_trader_v3.py --status"),
+        ("paper_trader_v3.py", "V3 Paper trading (4 portfolio)", "python paper_trader_v3.py --status"),
         ("paper_trader_ib_live.py", "IBKR Independent Live Trader", "python paper_trader_ib_live.py --status"),
     ],
     "Portfolio & Status": [

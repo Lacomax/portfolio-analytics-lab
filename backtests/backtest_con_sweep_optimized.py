@@ -29,14 +29,19 @@ import yfinance as yf
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
+from src.config import get_config
 
-# Constants
-INITIAL_CAPITAL = 10000.0
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075
-COMMISSION_CRYPTO = 0.0014
-COMMISSION_STOCK = 0.005
+# Load configuration
+_cfg = get_config()
+
+# Constants from config.yaml
+INITIAL_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000.0)
+MAX_POSITIONS = _cfg._raw.get('positions', {}).get('max_total', 5)
+MAX_POSITION_PCT = _cfg._raw.get('positions', {}).get('max_position_pct', 0.20)
+BREAKEVEN_PCT = _cfg._raw.get('exit', {}).get('breakeven_pct', 0.75) / 100  # Convert to decimal
+_comm = _cfg._raw.get('commissions', {})
+COMMISSION_CRYPTO = _comm.get('crypto', {}).get('rate_pct', 0.0014)
+COMMISSION_STOCK = _comm.get('stocks', {}).get('per_share', 0.005)
 
 # Symbol lists
 CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']

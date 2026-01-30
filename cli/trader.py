@@ -57,75 +57,53 @@ except ImportError:
 
 
 # =============================================================================
-# WATCHLISTS
+# WATCHLISTS - H8 FIX: Load from validated_watchlist.json
 # =============================================================================
 
-WATCHLISTS = {
-    # 16 US stocks validated on 5m timeframe (55-68% win rate)
-    'validated': [
-        # Quantum (EXCELLENT: 65-68% WR)
-        'ARQQ', 'RGTI', 'QUBT', 'IONQ', 'QBTS',
-        # Semiconductors - Global chip supply (EXCELLENT: 61-62% WR)
-        'SOXL', 'SOXS',
-        # Gold Miners - Global gold prices (GOOD: 55-56% WR)
-        'JDST', 'DUST',
-        # Biotech (GOOD: 55-56% WR)
-        'LABD', 'LABU',
-        # Natural Gas - Europe/Asia demand (GOOD: 62% WR)
-        'BOIL',
-        # Small Cap Bear
-        'TZA',
-        # Fintech & Space
-        'HOOD', 'UPST', 'SPCE',
-    ],
-    'optimal': ['ARQQ', 'RGTI', 'SOXS', 'DUST', 'BOIL'],  # Highest alpha
+# H8 FIX: Load watchlist from validated_watchlist.json instead of hardcoding
+_WATCHLIST_FILE = Path(__file__).parent.parent / 'data' / 'validated_watchlist.json'
+try:
+    with open(_WATCHLIST_FILE) as f:
+        _watchlist_data = json.load(f)
+    # Extract symbols by category
+    _us_stocks = _watchlist_data.get('us_stocks', [])
+    _crypto = _watchlist_data.get('crypto', [])
+    _leveraged = _watchlist_data.get('leveraged_etfs', [])
+    _european = _watchlist_data.get('european', [])
+    _asian = _watchlist_data.get('asian', [])
 
-    # 16 Cryptos validated on 4H TIMEFRAME (61-80% win rate!) - 24/7 TRADING
-    'crypto_4h': [
-        # EXCELLENT (70%+ WR)
-        'DOT-USD',   # 79.6% WR, +52.4% alpha, PF 2.16
-        'AXS-USD',   # 75.0% WR, +60.7% alpha, PF 2.28
-        'NEAR-USD',  # 73.9% WR, +44.5% alpha, PF 1.74
-        'ADA-USD',   # 73.6% WR, +54.8% alpha, PF 1.86
-        'ATOM-USD',  # 70.7% WR, +44.9% alpha, PF 1.90
-        'AVAX-USD',  # 70.5% WR, +50.5% alpha, PF 1.33
-        # GOOD (65-70% WR)
-        'SAND-USD',  # 69.8% WR, +58.4% alpha, PF 2.13
-        'AAVE-USD',  # 69.6% WR, +42.2% alpha, PF 1.40
-        'SHIB-USD',  # 69.2% WR, +28.8% alpha, PF 1.44
-        'ETC-USD',   # 69.0% WR, +34.2% alpha, PF 1.29
-        'DOGE-USD',  # 67.4% WR, +42.3% alpha, PF 1.17
-        'BTC-USD',   # 65.3% WR, +23.6% alpha
-        # MODERATE (61-65% WR)
-        'LINK-USD',  # 64.4% WR, +38.8% alpha, PF 1.01
-        'SOL-USD',   # 64.0% WR, +39.3% alpha, PF 1.00
-        'LTC-USD',   # 62.2% WR, +30.8% alpha, PF 1.02
-        'MANA-USD',  # 61.0% WR, +57.8% alpha, PF 1.47
-    ],
+    WATCHLISTS = {
+        # US stocks from validated_watchlist.json
+        'validated': _us_stocks if _us_stocks else ['SOXS', 'LABD', 'TZA', 'HOOD', 'PLTR'],
+        'optimal': _us_stocks[:5] if _us_stocks else ['SOXS', 'LABD', 'TZA'],
 
-    # Combined 24/7 profile: stocks during US hours + crypto on 4h 24/7
-    '24_7': [
-        # US stocks (market hours only, 5m)
-        'ARQQ', 'RGTI', 'QUBT', 'IONQ', 'QBTS',
-        'SOXL', 'SOXS', 'DUST', 'BOIL',
-        # Top crypto (24/7, 4h) - best performers
-        'DOT-USD', 'AXS-USD', 'NEAR-USD', 'ADA-USD', 'ATOM-USD', 'AVAX-USD',
-    ],
+        # Crypto from validated_watchlist.json
+        'crypto_4h': _crypto if _crypto else ['BTC-USD', 'ETH-USD', 'SOL-USD'],
 
-    'crypto': [
-        # Legacy - use crypto_4h instead for 4h timeframe
-        'BTC-USD', 'ETH-USD', 'SOL-USD',
-    ],
-    'stocks': [
-        'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'TSLA', 'META',
-        'AMD', 'NFLX', 'CRM', 'ORCL', 'ADBE', 'INTC',
-    ],
-    'etf': [
-        'SPY', 'QQQ', 'IWM', 'DIA',
-        'TQQQ', 'SQQQ', 'SOXL', 'SOXS',
-        'XLF', 'XLE', 'XLK', 'XLV',
-    ],
-}
+        # Combined 24/7 profile
+        '24_7': (_us_stocks[:9] if _us_stocks else []) + (_crypto[:6] if _crypto else []),
+
+        # Legacy crypto
+        'crypto': _crypto[:3] if _crypto else ['BTC-USD', 'ETH-USD', 'SOL-USD'],
+
+        # Stocks + international
+        'stocks': _us_stocks + _european + _asian if _us_stocks else [],
+
+        # ETFs
+        'etf': ['SPY', 'QQQ', 'IWM', 'DIA', 'TQQQ', 'SQQQ', 'SOXL', 'SOXS'],
+    }
+except (FileNotFoundError, json.JSONDecodeError):
+    # Fallback to hardcoded watchlists if file not found
+    WATCHLISTS = {
+        'validated': ['SOXS', 'LABD', 'TZA', 'HOOD', 'PLTR', 'RKLB'],
+        'optimal': ['SOXS', 'LABD', 'TZA'],
+        'crypto_4h': ['BTC-USD', 'ETH-USD', 'SOL-USD', 'DOT-USD', 'AVAX-USD'],
+        '24_7': ['SOXS', 'LABD', 'TZA', 'BTC-USD', 'ETH-USD', 'SOL-USD'],
+        'crypto': ['BTC-USD', 'ETH-USD', 'SOL-USD'],
+        'stocks': ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMD'],
+        'etf': ['SPY', 'QQQ', 'IWM', 'DIA', 'TQQQ', 'SQQQ', 'SOXL', 'SOXS'],
+    }
+
 WATCHLISTS['all'] = WATCHLISTS['24_7']  # Default to 24/7 profile
 
 
@@ -175,20 +153,34 @@ class TelegramNotifier:
 
 
 # =============================================================================
-# MARKET HOURS
+# MARKET HOURS (loaded from config)
 # =============================================================================
 
+# Load market hours from config
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    US_OPEN = _cfg.market_hours.us_open  # "09:30"
+    US_CLOSE = _cfg.market_hours.us_close  # "16:00"
+except ImportError:
+    US_OPEN = "09:30"
+    US_CLOSE = "16:00"
+
+
 def is_us_market_open() -> bool:
-    """Check if US stock market is open."""
+    """Check if US stock market is open (using config-based hours)."""
     now = datetime.now()
     if now.weekday() >= 5:
         return False
-    hour, minute = now.hour, now.minute
-    if hour < 9 or hour >= 16:
-        return False
-    if hour == 9 and minute < 30:
-        return False
-    return True
+    # Parse market hours from config
+    open_hour, open_min = map(int, US_OPEN.split(':'))
+    close_hour, close_min = map(int, US_CLOSE.split(':'))
+
+    current_minutes = now.hour * 60 + now.minute
+    open_minutes = open_hour * 60 + open_min
+    close_minutes = close_hour * 60 + close_min
+
+    return open_minutes <= current_minutes < close_minutes
 
 
 # =============================================================================

@@ -41,14 +41,14 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 _cfg = get_config()
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml)
 # =============================================================================
 
-INITIAL_CAPITAL = 10000
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-COMMISSION_RATE = 0.0014  # 0.14%
-MONTHS = 3
+INITIAL_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000)
+MAX_POSITIONS = _cfg._raw.get('positions', {}).get('max_total', 5)
+MAX_POSITION_PCT = _cfg._raw.get('positions', {}).get('max_position_pct', 0.20)
+COMMISSION_RATE = _cfg._raw.get('commissions', {}).get('crypto', {}).get('rate_pct', 0.0014)
+MONTHS = 3  # Backtest duration (not in config - sweep-specific)
 
 # Symbols for testing
 CRYPTO_SYMBOLS = [

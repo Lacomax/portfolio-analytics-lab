@@ -24,6 +24,24 @@ from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Load config for thresholds
+try:
+    from src.config import get_config
+    _cfg = get_config()
+    # Position limits
+    MAX_POSITION_PCT = _cfg.positions.max_position_pct * 100  # Convert to percentage (20%)
+    # Risk settings - use 2% as default risk per trade (standard for swing trading)
+    RISK_PCT = 2.0  # Not directly in config, standard default
+    # Win rate threshold for alerts
+    MIN_WIN_RATE = 40  # Standard threshold, not configurable
+    MIN_TRADES_FOR_ALERT = 10  # Need enough trades for statistical significance
+except ImportError:
+    # Fallback defaults if config unavailable
+    MAX_POSITION_PCT = 20.0
+    RISK_PCT = 2.0
+    MIN_WIN_RATE = 40
+    MIN_TRADES_FOR_ALERT = 10
+
 
 # =============================================================================
 # SHARED UTILITIES
@@ -136,10 +154,10 @@ def check_alerts(threshold: float = 5.0, as_json: bool = False) -> List[Dict]:
             'message': f"Portfolio down {abs(pnl_pct):.1f}% - approaching {threshold}% threshold"
         })
 
-    # Win rate alert
+    # Win rate alert (using config-based thresholds)
     win_rate = status['win_rate']
     total_trades = status['total_trades']
-    if total_trades >= 10 and win_rate < 40:
+    if total_trades >= MIN_TRADES_FOR_ALERT and win_rate < MIN_WIN_RATE:
         alerts.append({
             'level': 'WARNING',
             'title': 'Win Rate Low',
@@ -282,8 +300,8 @@ def list_snapshots(as_json: bool = False) -> List[Dict]:
 # =============================================================================
 
 def calculate_size(entry: float, stop: float, target: float = 0,
-                   portfolio: float = 10000, risk_pct: float = 2.0,
-                   max_position: float = 20.0, as_json: bool = False) -> Dict:
+                   portfolio: float = 10000, risk_pct: float = RISK_PCT,
+                   max_position: float = MAX_POSITION_PCT, as_json: bool = False) -> Dict:
     """Calculate position size."""
 
     # Default target if not provided

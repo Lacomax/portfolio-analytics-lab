@@ -35,25 +35,44 @@ import yfinance as yf
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
+from src.config import get_config
+
+# Load configuration
+_cfg = get_config()
 
 # =============================================================================
-# CONFIGURATION
+# CONFIGURATION (loaded from config.yaml)
 # =============================================================================
 
-INITIAL_CAPITAL = 10000
-MAX_POSITIONS = 5
-MAX_POSITION_PCT = 0.20
-BREAKEVEN_PCT = 0.0075  # 0.75%
-COMMISSION_CRYPTO = 0.0014  # 0.14%
-COMMISSION_STOCK = 0.0005  # $0.005 per share approx
+INITIAL_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000)
+MAX_POSITIONS = _cfg._raw.get('positions', {}).get('max_total', 5)
+MAX_POSITION_PCT = _cfg._raw.get('positions', {}).get('max_position_pct', 0.20)
+BREAKEVEN_PCT = _cfg._raw.get('exit', {}).get('breakeven_pct', 0.75) / 100  # Convert to decimal
+_comm = _cfg._raw.get('commissions', {})
+COMMISSION_CRYPTO = _comm.get('crypto', {}).get('rate_pct', 0.0014)
+COMMISSION_STOCK = _comm.get('stocks', {}).get('per_share', 0.005) / 1000  # Per share to approx pct
 
-# Default ATR trailing
-ATR_TRAIL_STOCK = 2.0
-ATR_TRAIL_CRYPTO = 1.5
+# Default ATR trailing from config
+_trail = _cfg._raw.get('exit', {}).get('trailing_stop', {})
+ATR_TRAIL_STOCK = _trail.get('stock', 2.0)
+ATR_TRAIL_CRYPTO = _trail.get('crypto', 1.5)
 
 # Symbols for testing
 CRYPTO_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'LINK-USD', 'ATOM-USD', 'DOT-USD', 'ADA-USD']
 STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA']
+
+# Load SMART A1-A5 defaults from config.yaml
+_smart_cfg = _cfg._raw.get('smart', {})
+_SMART_DEFAULTS = {
+    'partial_exit_pct': _smart_cfg.get('partial_exit_pct', 2.5),
+    'momentum_bars': _smart_cfg.get('momentum_bars', 0),  # 0 = disabled per config
+    'volume_multiplier': _smart_cfg.get('volume_multiplier', 1.3),
+    'max_hold_hours': _smart_cfg.get('max_hold_hours', 48),
+    'dynamic_sizing_enabled': _smart_cfg.get('dynamic_sizing_enabled', False),
+    'score_excellent': _smart_cfg.get('score_size_excellent', 80),
+    'score_good': _smart_cfg.get('score_size_good', 60),
+    'score_fair': _smart_cfg.get('score_size_fair', 40),
+}
 
 # =============================================================================
 # DATA CLASSES
@@ -61,30 +80,30 @@ STOCK_SYMBOLS = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'TSLA']
 
 @dataclass
 class SMARTConfig:
-    """Configuration for SMART A1-A5 features."""
+    """Configuration for SMART A1-A5 features. Defaults loaded from config.yaml."""
     name: str
 
     # A1: Partial Exit
     a1_enabled: bool = True
-    a1_partial_exit_pct: float = 2.5  # Take 50% at +2.5%
+    a1_partial_exit_pct: float = _SMART_DEFAULTS['partial_exit_pct']
 
     # A2: Momentum Confirmation
-    a2_enabled: bool = True
-    a2_momentum_bars: int = 2  # 2 consecutive confirming bars
+    a2_enabled: bool = (_SMART_DEFAULTS['momentum_bars'] > 0)  # Disabled if 0 in config
+    a2_momentum_bars: int = _SMART_DEFAULTS['momentum_bars'] if _SMART_DEFAULTS['momentum_bars'] > 0 else 2
 
     # A3: Volume Filter
     a3_enabled: bool = True
-    a3_volume_multiplier: float = 1.3  # Volume > 1.3x average
+    a3_volume_multiplier: float = _SMART_DEFAULTS['volume_multiplier']
 
     # A4: Time Exit
     a4_enabled: bool = True
-    a4_max_hold_bars: int = 48  # Exit after 48 bars
+    a4_max_hold_bars: int = _SMART_DEFAULTS['max_hold_hours']  # In bars (approx)
 
     # A5: Dynamic Sizing
-    a5_enabled: bool = True
-    a5_score_excellent: int = 80  # 100% size
-    a5_score_good: int = 60  # 75% size
-    a5_score_fair: int = 40  # 50% size
+    a5_enabled: bool = _SMART_DEFAULTS['dynamic_sizing_enabled']
+    a5_score_excellent: int = _SMART_DEFAULTS['score_excellent']
+    a5_score_good: int = _SMART_DEFAULTS['score_good']
+    a5_score_fair: int = _SMART_DEFAULTS['score_fair']
 
 
 @dataclass
