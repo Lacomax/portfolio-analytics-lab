@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.24.0] - 2026-01-30
+
+### Changed - Dynamic R:R and Optimized ER for MAX Portfolio
+
+**Problem Identified**: MAX portfolio was not entering any trades because:
+- Static R:R=3.0 for crypto was filtering 100% of signals (actual signals have R:R ~1.2-1.7)
+- ER=0.10 for crypto was suboptimal (backtest showed 14x better PnL at ER=0.30)
+
+**Dynamic R:R Implementation** (`paper_trader_v3.py`, `config.yaml`):
+- R:R threshold now adapts to volatility regime (HIGH/NORMAL/LOW)
+- Crypto: HIGH=2.0, NORMAL=1.5, LOW=1.2 (was static 3.0)
+- Stock: HIGH=2.5, NORMAL=2.0, LOW=1.5 (uses VIX for determination)
+- New method `_get_dynamic_rr_threshold()` calculates appropriate R:R
+- Rejection messages now show volatility regime: `R:R 1.4 < 1.5 (vol=NORMAL)`
+
+**ER Optimization** (`config.yaml`):
+- Crypto ER raised from 0.10 to 0.30 based on parametric backtest
+- Backtest results: ER=0.10 → +$54 PnL, ER=0.30 → +$783 PnL (14x improvement)
+- Stock ER unchanged at 0.20 (reasonable middle ground)
+
+**New Backtest Tools** (`backtests/`):
+- `backtest_er_rr_sweep.py`: Parameter sweep for R:R and ER optimization
+- `backtest_er_impact.py`: Focused ER impact analysis with winner/loser comparison
+
+**Config Changes** (`config.yaml`):
+```yaml
+# MAX portfolio - Dynamic R:R
+max.entry.crypto.dynamic_rr: true
+max.entry.crypto.rr_high_vol: 2.0
+max.entry.crypto.rr_normal_vol: 1.5
+max.entry.crypto.rr_low_vol: 1.2
+
+# Crypto ER optimization
+crypto.filters.min_efficiency_ratio: 0.30  # was 0.10
+```
+
+---
+
 ## [3.23.1] - 2026-01-29
 
 ### Improved - /signals Display Enhancements

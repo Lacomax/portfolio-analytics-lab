@@ -201,9 +201,22 @@ _max_cfg = _cfg._raw.get('max', {})
 MAX_ENABLED = _max_cfg.get('enabled', False)
 _max_entry = _max_cfg.get('entry', {})
 MAX_CRYPTO_MIN_SCORE = _max_entry.get('crypto', {}).get('min_score', 45)
-MAX_CRYPTO_MIN_RR = _max_entry.get('crypto', {}).get('min_rr_ratio', 3.0)
 MAX_STOCK_MIN_SCORE = _max_entry.get('stock', {}).get('min_score', 50)
-MAX_STOCK_MIN_RR = _max_entry.get('stock', {}).get('min_rr_ratio', 2.0)
+
+# Dynamic R:R settings (2026-01-30: replaces static R:R=3.0 which filtered 100% of signals)
+_max_crypto_entry = _max_entry.get('crypto', {})
+MAX_CRYPTO_DYNAMIC_RR = _max_crypto_entry.get('dynamic_rr', True)
+MAX_CRYPTO_RR_HIGH = _max_crypto_entry.get('rr_high_vol', 2.0)
+MAX_CRYPTO_RR_NORMAL = _max_crypto_entry.get('rr_normal_vol', 1.5)
+MAX_CRYPTO_RR_LOW = _max_crypto_entry.get('rr_low_vol', 1.2)
+MAX_CRYPTO_MIN_RR = _max_crypto_entry.get('min_rr_ratio', 1.2)  # Fallback
+
+_max_stock_entry = _max_entry.get('stock', {})
+MAX_STOCK_DYNAMIC_RR = _max_stock_entry.get('dynamic_rr', True)
+MAX_STOCK_RR_HIGH = _max_stock_entry.get('rr_high_vol', 2.5)
+MAX_STOCK_RR_NORMAL = _max_stock_entry.get('rr_normal_vol', 2.0)
+MAX_STOCK_RR_LOW = _max_stock_entry.get('rr_low_vol', 1.5)
+MAX_STOCK_MIN_RR = _max_stock_entry.get('min_rr_ratio', 1.5)  # Fallback
 _max_trailing = _max_cfg.get('trailing', {})
 MAX_ATR_TRAIL_CRYPTO = _max_trailing.get('crypto', 1.5)
 MAX_ATR_TRAIL_STOCK = _max_trailing.get('stock', 2.5)
@@ -1430,6 +1443,41 @@ class PaperTraderV3:
                     abs(score) > CARVER_MIN_SCORE and
                     rr_ok and er_ok and regime_ok and sector_regime_ok
                 )
+                # MAX: CPCV-optimized with differentiated crypto/stock thresholds
+                # 2026-01-30: R:R is now DYNAMIC based on volatility regime
+                vol_regime = sig.get('volatility_regime', 'NORMAL')
+                if is_crypto:
+                    max_score_ok = abs(score) >= MAX_CRYPTO_MIN_SCORE
+                    # Dynamic R:R for crypto based on volatility
+                    if MAX_CRYPTO_DYNAMIC_RR:
+                        if vol_regime == 'HIGH':
+                            max_min_rr = MAX_CRYPTO_RR_HIGH
+                        elif vol_regime == 'LOW':
+                            max_min_rr = MAX_CRYPTO_RR_LOW
+                        else:
+                            max_min_rr = MAX_CRYPTO_RR_NORMAL
+                    else:
+                        max_min_rr = MAX_CRYPTO_MIN_RR
+                    max_rr_ok = risk_reward >= max_min_rr
+                else:
+                    max_score_ok = abs(score) >= MAX_STOCK_MIN_SCORE
+                    # Dynamic R:R for stocks based on VIX + volatility
+                    if MAX_STOCK_DYNAMIC_RR:
+                        vix = self.vix_store.get_vix() if hasattr(self, 'vix_store') else 20.0
+                        if vix > 25 or vol_regime == 'HIGH':
+                            max_min_rr = MAX_STOCK_RR_HIGH
+                        elif vix < 15 or vol_regime == 'LOW':
+                            max_min_rr = MAX_STOCK_RR_LOW
+                        else:
+                            max_min_rr = MAX_STOCK_RR_NORMAL
+                    else:
+                        max_min_rr = MAX_STOCK_MIN_RR
+                    max_rr_ok = risk_reward >= max_min_rr
+                max_ok = bool(
+                    quality in ['EXCELLENT', 'GOOD'] and
+                    max_score_ok and max_rr_ok and
+                    regime_ok and sector_regime_ok
+                )
                 # REMOVED (2026-01-22): REDDIT portfolio eliminated
 
                 # COR: Check for potential correlation conflicts
@@ -1460,11 +1508,12 @@ class PaperTraderV3:
                     'risk_reward': risk_reward,
                     'atr': atr,
                     'efficiency_ratio': self._safe_float(s.get('efficiency_ratio', 0)),  # Perry Kaufman ER (NaN-safe)
-                    # 5 portfolios (2026-01-22: AGG and REDDIT eliminated)
+                    # 5 portfolios (2026-01-29: Added MAX after CARVER)
                     'con_ok': con_ok,
                     'hybrid_ok': hybrid_ok,
                     'smart_ok': smart_ok,
                     'carver_ok': carver_ok,
+                    'max_ok': max_ok,
                     'regime_ok': regime_ok,
                     'sector_regime_ok': sector_regime_ok,  # Sector-specific regime check
                     'correlation_with': correlation_with,
@@ -2956,13 +3005,58 @@ class PaperTraderV3:
     # REMOVED (2026-01-22): _can_enter_reddit method - portfolio eliminated
     # RedditStrategy code preserved in src/strategies/reddit_strategy.py for future reference
 
+    def _get_dynamic_rr_threshold(self, signal: Dict, is_crypto: bool) -> float:
+        """
+        Calculate dynamic R:R threshold based on volatility regime.
+
+        2026-01-30: Static R:R=3.0 for crypto was filtering 100% of signals.
+        Market conditions changed - signals now have R:R ~1.2-1.7.
+        Dynamic R:R adapts to current volatility.
+
+        Args:
+            signal: Signal dict with volatility_regime
+            is_crypto: True if crypto asset
+
+        Returns:
+            Dynamic R:R threshold based on volatility
+        """
+        # Get volatility regime from signal (HIGH/NORMAL/LOW)
+        vol_regime = signal.get('volatility_regime', 'NORMAL')
+
+        if is_crypto:
+            if not MAX_CRYPTO_DYNAMIC_RR:
+                return MAX_CRYPTO_MIN_RR
+
+            if vol_regime == 'HIGH':
+                return MAX_CRYPTO_RR_HIGH    # 2.0 - more range available
+            elif vol_regime == 'LOW':
+                return MAX_CRYPTO_RR_LOW     # 1.2 - less range
+            else:
+                return MAX_CRYPTO_RR_NORMAL  # 1.5 - balanced
+        else:
+            if not MAX_STOCK_DYNAMIC_RR:
+                return MAX_STOCK_MIN_RR
+
+            # For stocks, also consider VIX
+            vix = self.vix_store.get_vix() if hasattr(self, 'vix_store') else 20.0
+
+            if vix > 25 or vol_regime == 'HIGH':
+                return MAX_STOCK_RR_HIGH     # 2.5 - elevated volatility
+            elif vix < 15 or vol_regime == 'LOW':
+                return MAX_STOCK_RR_LOW      # 1.5 - complacent market
+            else:
+                return MAX_STOCK_RR_NORMAL   # 2.0 - normal conditions
+
     def _can_enter_max(self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None) -> Tuple[bool, str]:
         """
         MAX: CPCV-optimized portfolio with differentiated crypto vs stock parameters.
 
         Entry criteria:
-        - Crypto: min_score=45, min_rr=3.0
-        - Stock: min_score=50, min_rr=2.0, sector regime required
+        - Crypto: min_score=45, dynamic R:R based on volatility (1.2-2.0)
+        - Stock: min_score=50, dynamic R:R based on VIX (1.5-2.5), sector regime required
+
+        2026-01-30: R:R is now DYNAMIC based on volatility regime.
+        Static R:R=3.0 was filtering 100% of crypto signals.
 
         Uses CARVER-style ATR sizing with Kelly criterion.
         Exit handling: Differentiated trailing stops, breakeven, partial exits, time exits.
@@ -2985,24 +3079,26 @@ class PaperTraderV3:
             return False, "MAX: NEUTRAL signal (score=0)"
         direction = 'long' if score > 0 else 'short'
 
-        # Differentiated score and R:R thresholds
+        # Differentiated score threshold
         if is_crypto:
             min_score = MAX_CRYPTO_MIN_SCORE
-            min_rr = MAX_CRYPTO_MIN_RR
         else:
             min_score = MAX_STOCK_MIN_SCORE
-            min_rr = MAX_STOCK_MIN_RR
 
         # Score threshold (differentiated)
         if abs(score) < min_score:
             asset_type = "crypto" if is_crypto else "stock"
             return False, f"MAX {asset_type}: Score {abs(score):.0f} < {min_score}"
 
-        # R:R threshold (differentiated) - use signal's R:R if available
+        # Dynamic R:R threshold based on volatility (2026-01-30)
+        min_rr = self._get_dynamic_rr_threshold(signal, is_crypto)
+        vol_regime = signal.get('volatility_regime', 'NORMAL')
+
+        # R:R threshold (dynamic) - use signal's R:R if available
         signal_rr = signal.get('risk_reward', 0)
         if signal_rr > 0 and signal_rr < min_rr:
             asset_type = "crypto" if is_crypto else "stock"
-            return False, f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr}"
+            return False, f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr:.1f} (vol={vol_regime})"
 
         # STOCK-SPECIFIC FILTERS
         if not is_crypto:
@@ -5067,9 +5163,9 @@ class TelegramNotifier:
         return False
 
 
-def write_heartbeat(status: str, conservative: Portfolio, hybrid: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None) -> bool:
+def write_heartbeat(status: str, conservative: Portfolio, hybrid: Portfolio = None, smart: Portfolio = None, carver: Portfolio = None, max_portfolio: Portfolio = None) -> bool:
     """Write heartbeat file. Returns True if successful.
-    Updated 2026-01-22: Removed aggressive and reddit portfolios.
+    Updated 2026-01-29: Added MAX portfolio (5 portfolios total).
     """
     try:
         data = {
@@ -5095,6 +5191,11 @@ def write_heartbeat(status: str, conservative: Portfolio, hybrid: Portfolio = No
             data['carver'] = {
                 'positions': len(carver.positions),
                 'equity': carver.get_equity(),
+            }
+        if max_portfolio:
+            data['max'] = {
+                'positions': len(max_portfolio.positions),
+                'equity': max_portfolio.get_equity(),
             }
         # Use atomic write for heartbeat file safety
         atomic_write_json(HEARTBEAT_FILE, data)

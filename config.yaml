@@ -313,7 +313,7 @@ crypto:
     momentum_bars: 1            # Lower from 2 (crypto moves faster, 4H bars = 4 hours each)
     volume_multiplier: 1.3      # Lower from 1.3 (24/7 market has different volume patterns)
     use_regime_filter: false    # Disable regime filter (crypto decoupled from SPY regime)
-    min_efficiency_ratio: 0.10  # Lower from 0.12 (crypto trends differently)
+    min_efficiency_ratio: 0.30  # 2026-01-30: Raised from 0.10 (backtest: 0.30 = 14x better PnL)
 
 # =============================================================================
 # TIMING
@@ -964,11 +964,21 @@ max:
     crypto:
       min_quality: "GOOD"
       min_score: 45                   # CPCV optimal for crypto
-      min_rr_ratio: 3.0               # Crypto optimal R:R
+      # Dynamic R:R based on volatility regime (2026-01-30)
+      # Static R:R=3.0 filtered 100% of signals - market has lower volatility now
+      dynamic_rr: true                # Enable dynamic R:R based on volatility
+      rr_high_vol: 2.0                # R:R when volatility HIGH (more range available)
+      rr_normal_vol: 1.5              # R:R when volatility NORMAL
+      rr_low_vol: 1.2                 # R:R when volatility LOW (less range)
+      min_rr_ratio: 1.2               # Absolute minimum (fallback if dynamic disabled)
     stock:
       min_quality: "GOOD"
       min_score: 50                   # CPCV optimal for stocks (higher than crypto)
-      min_rr_ratio: 2.0               # Stock optimal R:R
+      dynamic_rr: true                # Enable dynamic R:R based on volatility
+      rr_high_vol: 2.5                # R:R when VIX > 25 or volatility HIGH
+      rr_normal_vol: 2.0              # R:R when VIX 15-25
+      rr_low_vol: 1.5                 # R:R when VIX < 15 (complacent)
+      min_rr_ratio: 1.5               # Absolute minimum (fallback if dynamic disabled)
 
   # Trailing stops (ATR multipliers - per asset class)
   trailing:
