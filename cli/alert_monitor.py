@@ -20,6 +20,7 @@ Usage:
 """
 
 import argparse
+import json
 import logging
 import os
 import sqlite3
@@ -63,8 +64,6 @@ except ImportError:
     MARKET_MOVE_THRESHOLD = 1.5
 
 # H8 FIX: Load watchlist from validated_watchlist.json instead of hardcoding
-import json
-
 WATCHLIST_FILE = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 try:
     with open(WATCHLIST_FILE) as f:

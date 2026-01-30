@@ -12,10 +12,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 from scipy import optimize
-
-logger = logging.getLogger(__name__)
 from scipy.cluster import hierarchy
 from scipy.spatial.distance import squareform
+
+logger = logging.getLogger(__name__)
 
 
 class OptimizationMethod(Enum):

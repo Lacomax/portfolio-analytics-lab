@@ -31,10 +31,10 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-logger = logging.getLogger(__name__)
-
 from src.ensemble.strategy_ensemble import StrategyEnsemble
 from src.regime.detector import RegimeDetector
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
