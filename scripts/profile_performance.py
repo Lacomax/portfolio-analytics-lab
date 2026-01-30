@@ -109,8 +109,8 @@ def profile_unified_scorer() -> Dict:
         if size <= len(df):
             test_df = df.tail(size).copy()
 
-            def gen_signal_sized():
-                return scorer.generate_signal(test_df.copy())
+            def gen_signal_sized(df=test_df):
+                return scorer.generate_signal(df.copy())
 
             results["by_data_size"][f"{size}_bars"] = timeit(
                 gen_signal_sized, iterations=10
@@ -143,8 +143,8 @@ def profile_hybrid_fetcher() -> Dict:
     for symbol in symbols:
         print(f"  Testing {symbol}...")
 
-        def fetch_data():
-            return fetcher.fetch_historical(symbol, period="5d", interval="1h")
+        def fetch_data(sym=symbol):
+            return fetcher.fetch_historical(sym, period="5d", interval="1h")
 
         result = timeit(fetch_data, iterations=3, warmup=1)
         results["by_symbol"][symbol] = result
@@ -178,9 +178,9 @@ def profile_file_io() -> Dict:
             name = file_path.name
             print(f"  Testing read: {name}...")
 
-            def read_file():
-                with open(file_path) as f:
-                    if file_path.suffix == ".json":
+            def read_file(fp=file_path):
+                with open(fp) as f:
+                    if fp.suffix == ".json":
                         return json.load(f)
                     else:
                         return f.read()

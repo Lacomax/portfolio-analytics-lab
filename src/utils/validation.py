@@ -206,9 +206,9 @@ class SignalValidator:
         result = ValidationResult(is_valid=True)
 
         # Check required fields
-        for field in self.required_fields:
-            if field not in signal:
-                result.add_error(f"Missing required field: {field}")
+        for field_name in self.required_fields:
+            if field_name not in signal:
+                result.add_error(f"Missing required field: {field_name}")
 
         if not result.is_valid:
             return result

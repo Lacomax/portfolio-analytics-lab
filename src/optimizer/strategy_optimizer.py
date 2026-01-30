@@ -552,8 +552,8 @@ class StrategyOptimizer:
             test_data = data[test_start:test_end]
 
             # Optimize on training data
-            def train_objective(params):
-                return objective_func(params, train_data)
+            def train_objective(params, data=train_data):
+                return objective_func(params, data)
 
             is_result = self.optimize(
                 train_objective, method=OptimizationMethod.RANDOM_SEARCH

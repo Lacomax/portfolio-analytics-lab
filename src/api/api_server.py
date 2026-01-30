@@ -840,9 +840,9 @@ class TradingAPI:
 
         # Validate required fields
         required = ["symbol", "side", "order_type", "quantity"]
-        for field in required:
-            if field not in body:
-                raise ValueError(f"Missing required field: {field}")
+        for field_name in required:
+            if field_name not in body:
+                raise ValueError(f"Missing required field: {field_name}")
 
         # Create order
         order_id = secrets.token_hex(8)
