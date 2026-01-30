@@ -4,8 +4,9 @@ Analyze live trading data for score vs outcome relationship.
 """
 
 import json
-from pathlib import Path
 from collections import defaultdict
+from pathlib import Path
+
 
 def main():
     # Load trade data

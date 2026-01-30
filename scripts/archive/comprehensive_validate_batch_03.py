@@ -13,12 +13,12 @@ Validation Criteria (PASS if):
 """
 
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
-import yfinance as yf
-import pandas as pd
+
 import numpy as np
+import pandas as pd
+import yfinance as yf
 
 
 def load_symbols_from_file(file_path):

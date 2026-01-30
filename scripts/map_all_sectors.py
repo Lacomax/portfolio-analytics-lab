@@ -84,6 +84,9 @@ def map_all_sectors():
         # Determine mapping tier
         from src.config import get_config
 
+        # Import here to avoid circular dependency
+        from src.regime.sector_mapping import get_global_proxy_for_region
+
         try:
             cfg = get_config()
             overrides = cfg._raw.get("sector_regime", {}).get("overrides", {})
@@ -100,9 +103,6 @@ def map_all_sectors():
                 tier = "Tier 2: Built-in Mapping"
             else:
                 tier = "Tier 4: Regional Fallback"
-
-        # Import here to avoid circular dependency
-        from src.regime.sector_mapping import get_global_proxy_for_region
 
         # Store mapping data
         results["mapped"][symbol] = {

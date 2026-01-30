@@ -29,7 +29,7 @@ except ImportError:
     HAS_MATPLOTLIB = False
 
 try:
-    import seaborn as sns
+    import seaborn as sns  # noqa: F401 - Availability check for visualization tests
     HAS_SEABORN = True
 except ImportError:
     HAS_SEABORN = False

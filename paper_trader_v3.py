@@ -1549,7 +1549,7 @@ class PaperTraderV3:
                 )
                 # MAX: CPCV-optimized with differentiated crypto/stock thresholds
                 # 2026-01-30: R:R is now DYNAMIC based on volatility regime
-                vol_regime = sig.get("volatility_regime", "NORMAL")
+                vol_regime = s.get("volatility_regime", "NORMAL")
                 if is_crypto:
                     max_score_ok = abs(score) >= MAX_CRYPTO_MIN_SCORE
                     # Dynamic R:R for crypto based on volatility
@@ -4819,7 +4819,8 @@ class PaperTraderV3:
 
                         # Round down to whole shares for stocks (brokers don't allow fractional)
                         # Crypto can have fractional shares
-                        if not is_crypto:
+                        is_crypto_symbol = self._is_crypto(symbol)
+                        if not is_crypto_symbol:
                             shares = int(shares)
                             if shares < 1:
                                 logger.debug(

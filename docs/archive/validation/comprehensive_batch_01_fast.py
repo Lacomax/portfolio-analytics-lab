@@ -124,6 +124,7 @@ class FastBatch01Validator:
         trades = []
         in_position = False
         entry_price = None
+        entry_bar = 0  # FIX: Initialize entry_bar
         max_dd = 0.0
 
         # Scan every 10 bars (much faster)

@@ -12,7 +12,6 @@ import pytest
 from src.core.kelly import calculate_kelly_fraction, calculate_kelly_from_trades
 from src.core.types import Trade
 
-
 # =============================================================================
 # Golden-value tests
 # =============================================================================

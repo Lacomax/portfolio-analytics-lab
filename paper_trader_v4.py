@@ -24,9 +24,8 @@ import logging
 import os
 import shutil
 import signal
-import sys
-import time
 import threading
+import time
 from datetime import datetime, timedelta
 from enum import Enum
 from logging.handlers import RotatingFileHandler
@@ -58,30 +57,37 @@ except ImportError:
     )
 
 # Core imports - ALL trading logic delegated to src.core
-from src.core import (
-    Position, Trade, PortfolioSnapshot, ExitDecision,
-    is_crypto, is_leveraged_etf, is_european, is_asian, is_us_stock,
-    classify_asset, get_region,
-    calculate_commission, CommissionSchedule,
-    TradingConfig,
-    evaluate_exit, check_smart_partial_exit,
-    calculate_kelly_fraction, calculate_kelly_from_trades,
-    can_enter_conservative, can_enter_hybrid, can_enter_smart, can_enter_carver,
-    EntryDecision,
-    calculate_standard_size, calculate_smart_size, calculate_carver_size,
-    get_transition_multiplier,
-)
-from src.core.symbol_classifier import is_emerging, is_international
-
 # Infrastructure imports (SAME as v3 - these handle I/O)
 from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
+from src.core import (
+    PortfolioSnapshot,
+    Position,
+    Trade,
+    TradingConfig,
+    calculate_carver_size,
+    calculate_commission,
+    calculate_smart_size,
+    can_enter_carver,
+    can_enter_conservative,
+    can_enter_hybrid,
+    can_enter_smart,
+    check_smart_partial_exit,
+    evaluate_exit,
+    get_transition_multiplier,
+    is_asian,
+    is_crypto,
+    is_european,
+    is_leveraged_etf,
+    is_us_stock,
+)
+from src.core.symbol_classifier import is_emerging
 from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
-from src.regime.sector_ranking import get_sector_ranker
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
+from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
 from src.utils.notification_queue import (
     add_cooling_expired_notification,
     add_cooling_notification,
@@ -91,7 +97,6 @@ from src.utils.notification_queue import (
     add_partial_exit_notification,
 )
 from src.utils.price_fetcher import PriceFetcher, get_price_fetcher
-from src.utils.file_io import safe_write_json, atomic_write_json, append_jsonl
 
 # =============================================================================
 # LOGGING SETUP (v4 log file)

@@ -16,18 +16,15 @@ Test categories:
 """
 
 import json
-import os
-import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List
-from unittest.mock import MagicMock, patch, PropertyMock
+from typing import List
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.core.types import Position, Trade, PortfolioSnapshot
 from src.core.trading_config import TradingConfig
-
+from src.core.types import PortfolioSnapshot, Position, Trade
 
 # =============================================================================
 # Fixtures
@@ -614,7 +611,7 @@ class TestStateRoundTrip:
                              Set to False when loading from state to preserve
                              the value loaded from the state file.
         """
-        from paper_trader_v4 import PaperTraderV4, Portfolio
+        from paper_trader_v4 import PaperTraderV4
 
         mock_notifier = MagicMock()
         mock_notifier.enabled = False
@@ -969,12 +966,22 @@ class TestFilePaths:
 
     def test_all_v4_paths_are_distinct(self):
         """All v4 file paths should be distinct from each other."""
-        from paper_trader_v4 import STATE_FILE, HEARTBEAT_FILE, DECISIONS_FILE, SIGNALS_FILE
+        from paper_trader_v4 import (
+            DECISIONS_FILE,
+            HEARTBEAT_FILE,
+            SIGNALS_FILE,
+            STATE_FILE,
+        )
         paths = [str(STATE_FILE), str(HEARTBEAT_FILE), str(DECISIONS_FILE), str(SIGNALS_FILE)]
         assert len(set(paths)) == 4, f"Duplicate paths found: {paths}"
 
     def test_v4_paths_use_data_directory(self):
         """All v4 file paths should be in the data/ directory."""
-        from paper_trader_v4 import STATE_FILE, HEARTBEAT_FILE, DECISIONS_FILE, SIGNALS_FILE
+        from paper_trader_v4 import (
+            DECISIONS_FILE,
+            HEARTBEAT_FILE,
+            SIGNALS_FILE,
+            STATE_FILE,
+        )
         for path in [STATE_FILE, HEARTBEAT_FILE, DECISIONS_FILE, SIGNALS_FILE]:
             assert "data" in str(path), f"Path should be in data/: {path}"

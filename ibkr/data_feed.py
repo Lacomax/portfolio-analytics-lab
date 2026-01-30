@@ -17,6 +17,7 @@ except ImportError:
     IB = None
 
 from typing import TYPE_CHECKING
+
 if TYPE_CHECKING:
     from ib_async import IB
 

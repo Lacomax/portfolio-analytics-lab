@@ -4,11 +4,11 @@ Tests for src.core.types - Position, Trade, PortfolioSnapshot, ExitDecision.
 Golden-value tests for P&L calculations, MAE/MFE tracking, and __post_init__.
 """
 
-import pytest
 from datetime import datetime
 
-from src.core.types import Position, Trade, PortfolioSnapshot, ExitDecision, ExitReason
+import pytest
 
+from src.core.types import ExitDecision, ExitReason, PortfolioSnapshot, Position, Trade
 
 # =============================================================================
 # ExitDecision

@@ -20,7 +20,11 @@ from typing import List, Optional
 
 import numpy as np
 
-from src.montecarlo.simulator import MonteCarloSimulator, SimulationConfig, SimulationMethod
+from src.montecarlo.simulator import (
+    MonteCarloSimulator,
+    SimulationConfig,
+    SimulationMethod,
+)
 
 logger = logging.getLogger(__name__)
 

@@ -2,8 +2,9 @@
 """Quick validation for batch 9 symbols - shipping, meme stocks, Asian markets."""
 
 import json
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+
 import yfinance as yf
 
 # Batch 9 symbols from batch_9_symbols.txt

@@ -292,6 +292,7 @@ def format_notification_message(notif: Dict) -> str:
         if timestamp:
             try:
                 from datetime import datetime
+
                 import pytz
                 dt = datetime.fromisoformat(timestamp)
                 # Convert to Munich time (Europe/Berlin)

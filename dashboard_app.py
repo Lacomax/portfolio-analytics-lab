@@ -11,26 +11,26 @@ Usage:
     streamlit run dashboard_app.py
 """
 
-import streamlit as st
+from datetime import datetime
+
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import pandas as pd
-from datetime import datetime
+import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 
 from src.dashboard.data_loader import (
-    load_portfolio_state,
-    load_signals,
-    get_portfolio_summary,
+    classify_symbol,
     get_all_positions,
     get_all_trades,
     get_equity_curves,
-    classify_symbol,
-    get_win_rate_by_portfolio_region,
     get_pnl_by_region,
     get_pnl_by_symbol,
+    get_portfolio_summary,
+    get_win_rate_by_portfolio_region,
+    load_portfolio_state,
+    load_signals,
 )
-
 
 # =============================================================================
 # PAGE CONFIG

@@ -206,7 +206,7 @@ class HybridFetcher:
 
         # Check Yahoo
         try:
-            import yfinance
+            import yfinance  # noqa: F401 - Availability check
             self.sources_available['yahoo'] = True
         except ImportError:
             self.sources_available['yahoo'] = False
@@ -214,7 +214,7 @@ class HybridFetcher:
 
         # Check IBKR
         try:
-            from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
+            from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector  # noqa: F401
             self.sources_available['ibkr'] = IB_ASYNC_AVAILABLE
             if not IB_ASYNC_AVAILABLE:
                 logger.info("ib-async not installed - IBKR data unavailable")
@@ -883,6 +883,7 @@ class HybridFetcher:
 # Singleton for shared use (thread-safe)
 # FIX (2026-01-23): Added thread lock to prevent race conditions
 from threading import Lock
+
 _fetcher: Optional[HybridFetcher] = None
 _fetcher_lock = Lock()
 

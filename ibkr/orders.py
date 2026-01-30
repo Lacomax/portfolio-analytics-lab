@@ -25,11 +25,11 @@ from typing import Callable, Dict, List, Optional
 try:
     from ib_async import (
         IB,
-        Contract,
+        Contract,  # noqa: F401 - Used for type hints
         LimitOrder,
         MarketOrder,
         Order,
-        OrderStatus,
+        OrderStatus,  # noqa: F401 - Used for status checking
         StopOrder,
         Trade,
     )
@@ -361,7 +361,7 @@ class OrderManager:
         Raises:
             IBKROrderValidationError: If validation fails with details
         """
-        from ibkr.exceptions import IBKROrderValidationError, IBKRInsufficientFundsError
+        from ibkr.exceptions import IBKRInsufficientFundsError, IBKROrderValidationError
 
         validation_errors = []
 

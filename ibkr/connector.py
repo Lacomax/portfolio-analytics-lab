@@ -47,7 +47,7 @@ try:
         Order,
         Stock,
         StopOrder,
-        util,
+        util,  # noqa: F401 - Used for IBKR utilities
     )
     IB_ASYNC_AVAILABLE = True
 except ImportError:

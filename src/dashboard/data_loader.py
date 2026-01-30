@@ -4,14 +4,11 @@ Handles reading portfolio state, signals, and trade history.
 """
 
 import json
-import os
-from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import pandas as pd
 import streamlit as st
-
 
 # =============================================================================
 # FILE PATHS

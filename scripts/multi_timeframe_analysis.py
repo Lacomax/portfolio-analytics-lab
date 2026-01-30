@@ -16,7 +16,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 # Configuration
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -61,10 +61,8 @@ def is_crypto(symbol: str) -> bool:
     return symbol.endswith("-USD")
 
 
-def fetch_data(
-    symbol: str, interval: str, period: str = "5d"
-) -> Optional["pd.DataFrame"]:
-    """Fetch OHLCV data for a symbol."""
+def fetch_data(symbol: str, interval: str, period: str = "5d"):
+    """Fetch OHLCV data for a symbol. Returns DataFrame or None."""
     try:
         import yfinance as yf
 
@@ -78,8 +76,8 @@ def fetch_data(
         return None
 
 
-def calculate_signal(df: "pd.DataFrame") -> Dict:
-    """Calculate simplified signal from OHLCV data."""
+def calculate_signal(df) -> Dict:
+    """Calculate simplified signal from OHLCV DataFrame."""
     if df is None or len(df) < 20:
         return {"direction": "NEUTRAL", "score": 0, "reason": "Insufficient data"}
 

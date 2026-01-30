@@ -134,6 +134,7 @@ class ComprehensiveBatch01Final:
         trades = []
         in_position = False
         entry_price = None
+        entry_bar = 0  # FIX: Initialize entry_bar
         stop_loss = None
         target = None
 

@@ -30,9 +30,9 @@ except ImportError:
     DEPS_AVAILABLE = False
 
 try:
-    import polars as pl
+    import importlib.util
 
-    POLARS_AVAILABLE = True
+    POLARS_AVAILABLE = importlib.util.find_spec("polars") is not None
 except ImportError:
     POLARS_AVAILABLE = False
 

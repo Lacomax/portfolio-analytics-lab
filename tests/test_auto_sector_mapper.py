@@ -8,8 +8,10 @@ using yfinance metadata.
 Created: 2026-01-21
 """
 
-import pytest
 import time
+
+import pytest
+
 from src.regime.auto_sector_mapper import (
     auto_map_sector,
     clear_cache,

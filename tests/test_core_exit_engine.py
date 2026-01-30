@@ -5,15 +5,14 @@ Covers: stop loss, trailing stop, breakeven, tiered trailing, target exit,
 time exit (crypto 24h, SMART 48h), partial exit (SMART A1).
 """
 
-import pytest
 from datetime import datetime, timedelta
 
 from src.core.exit_engine import (
-    evaluate_exit,
     check_smart_partial_exit,
+    evaluate_exit,
 )
-from src.core.trading_config import TradingConfig, ExitConfig, SmartConfig, CryptoConfig
-from src.core.types import Position, ExitDecision
+from src.core.trading_config import CryptoConfig, ExitConfig, SmartConfig, TradingConfig
+from src.core.types import Position
 
 
 def make_config(**overrides) -> TradingConfig:

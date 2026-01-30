@@ -6,22 +6,16 @@ Tests construction, factory methods, and ATR multiplier bug fix.
 
 import pytest
 
+from src.core.commission import CommissionSchedule
 from src.core.trading_config import (
-    TradingConfig,
-    PositionLimits,
+    CarverConfig,
     EntryThresholds,
     ExitConfig,
-    SmartConfig,
-    CarverConfig,
-    CryptoConfig,
-    CooldownConfig,
-    SignalAwareConfig,
-    RiskConfig,
+    PositionLimits,
     SectorLimitsConfig,
+    TradingConfig,
     VixThresholdsConfig,
 )
-from src.core.commission import CommissionSchedule
-
 
 # =============================================================================
 # Default construction

@@ -729,8 +729,7 @@ class TradeAnalytics:
             insights.append("  - CARVER outperforming CONSERVATIVE")
         elif smart.get('pnl', 0) > con.get('pnl', 0):
             insights.append("  - SMART outperforming CONSERVATIVE")
-        elif con.get('pnl', 0) > agg.get('pnl', 0):
-            insights.append("  - CONSERVATIVE outperforming AGGRESSIVE")
+        # NOTE: AGGRESSIVE portfolio was eliminated 2026-01-22
 
         # HYBRID analysis
         if hybrid.get('losses', 0) > hybrid.get('wins', 0):

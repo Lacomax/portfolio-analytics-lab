@@ -12,7 +12,6 @@ Tests cover:
 - Performance benchmarks
 """
 
-import json
 import sqlite3
 import tempfile
 import threading
@@ -23,7 +22,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.persistence.market_data_store import MarketDataStore, DataFreshness
+from src.persistence.market_data_store import MarketDataStore
 
 
 @pytest.fixture

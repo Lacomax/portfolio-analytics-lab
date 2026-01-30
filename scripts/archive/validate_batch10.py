@@ -4,10 +4,10 @@ Quick validation script for batch 10 symbols.
 Runs validation/walk_forward_validate.py on each symbol and aggregates results.
 """
 
-import subprocess
 import json
-from pathlib import Path
+import subprocess
 import sys
+from pathlib import Path
 
 # Batch 10 symbols
 SYMBOLS = [

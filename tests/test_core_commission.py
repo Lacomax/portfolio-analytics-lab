@@ -11,13 +11,11 @@ Golden values computed by hand from paper_trader_v3.py:1871-1925 logic:
 import pytest
 
 from src.core.commission import (
-    CommissionConfig,
     CommissionSchedule,
     calculate_commission,
-    calculate_roundtrip_commission,
     calculate_dynamic_breakeven_pct,
+    calculate_roundtrip_commission,
 )
-
 
 # =============================================================================
 # CommissionConfig / CommissionSchedule factories

@@ -7,20 +7,19 @@ Verifies correct classification for all symbol types in the validated watchlist.
 import pytest
 
 from src.core.symbol_classifier import (
-    AssetType,
-    classify_asset,
-    is_crypto,
-    is_leveraged_etf,
-    is_european,
-    is_asian,
-    is_emerging,
-    is_international,
-    is_us_stock,
-    get_region,
     DEFAULT_LEVERAGED_ETFS,
     EMERGING_SYMBOLS,
+    AssetType,
+    classify_asset,
+    get_region,
+    is_asian,
+    is_crypto,
+    is_emerging,
+    is_european,
+    is_international,
+    is_leveraged_etf,
+    is_us_stock,
 )
-
 
 # =============================================================================
 # is_crypto

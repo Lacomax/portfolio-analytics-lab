@@ -7,12 +7,12 @@ Golden values computed by hand from paper_trader_v3.py formulas.
 import pytest
 
 from src.core.position_sizer import (
-    calculate_standard_size,
-    calculate_smart_size,
     calculate_carver_size,
+    calculate_smart_size,
+    calculate_standard_size,
     get_transition_multiplier,
 )
-from src.core.trading_config import TradingConfig, SmartConfig, CarverConfig
+from src.core.trading_config import CarverConfig, SmartConfig, TradingConfig
 
 
 def make_config(**kwargs) -> TradingConfig:
