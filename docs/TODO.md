@@ -1,6 +1,6 @@
 # Trading Bot - TODO Consolidado
 
-**Actualizado**: 2026-01-15
+**Actualizado**: 2026-01-30
 **Estado**: Sistema ~95% operativo
 
 ---
@@ -73,11 +73,11 @@
 ### 5 Portfolios Activos
 | Portfolio | Sizing | Entry | Features |
 |-----------|--------|-------|----------|
-| **AGGRESSIVE** | Fixed 20% | EXCELLENT, >35 | Mínimos filtros |
 | **CONSERVATIVE** | Fixed 20% | GOOD+, >40 | Regime + Calendar + Sector |
 | **HYBRID** | Mixed | GOOD+, >40 | CARVER stocks, SMART crypto |
 | **SMART** | Score-based | GOOD+, >40 | A1-A5: Momentum, Partial exits |
 | **CARVER** | ATR + Kelly | GOOD+, >40 | Volatility targeting, Transitions |
+| **MAX** | CPCV-optimized | GOOD+, >40 | 22 symbols, crypto-focused |
 
 ### Risk Management Activo
 ```

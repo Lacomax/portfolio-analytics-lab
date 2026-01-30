@@ -45,9 +45,12 @@ self.my_new = MyNewPortfolio(config)
 
 # Line ~1200: Add to state structure
 state = {
-    "aggressive": {...},
     "conservative": {...},
-    # ... existing portfolios
+    "hybrid": {...},
+    "smart": {...},
+    "carver": {...},
+    "max": {...},
+    # ... add your new portfolio
     "my_new": {
         "capital": self.initial_capital,
         "equity": self.initial_capital,
@@ -61,12 +64,12 @@ state = {
 4. **Add to telegram_daemon.py**:
 ```python
 # Line ~800: Add to _format_full_status()
-portfolios = ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit', 'my_new']
+portfolios = ['conservative', 'hybrid', 'smart', 'carver', 'max', 'my_new']
 
 # Add 3-letter abbreviation to header
-msg += f"{'':8}{'AGG':>6}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'RDT':>6}{'NEW':>6}\n"
+msg += f"{'':8}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'MAX':>6}{'NEW':>6}\n"
 
-# Update column extraction (add 7th column)
+# Update column extraction (add 6th column)
 ```
 
 5. **Add Tests**:
@@ -90,7 +93,7 @@ python daemon_watchdog.py --restart-all
 7. **Verify in Telegram**:
 ```
 /status
-# Should show 7 columns now
+# Should show 6 columns now (5 existing + your new one)
 ```
 
 ---

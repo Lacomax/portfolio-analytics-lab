@@ -16,6 +16,8 @@ import numpy as np
 import pytest
 
 from src.risk import (
+    AlertSeverity,
+    Position,
     PositionSizer,
     RiskAnalyzer,
     RiskConfig,
@@ -812,169 +814,375 @@ class TestPositionSizer:
 # RiskMonitor Tests
 # ============================================================================
 
-@pytest.mark.skip(reason="RiskMonitor API has changed - tests need to be rewritten for new API")
 class TestRiskMonitor:
-    """Tests for RiskMonitor class - SKIPPED: API has changed"""
+    """Tests for RiskMonitor class with new position-based API"""
 
-    def test_init(self, risk_monitor):
-        assert risk_monitor.initial_value == 100000
-        assert risk_monitor.current_value == 100000
-        assert risk_monitor.high_water_mark == 100000
-        assert risk_monitor.daily_loss_limit == 0.05
-        assert risk_monitor.is_halted is False
+    def test_init_empty(self):
+        """Test initializing RiskMonitor with no positions"""
+        monitor = RiskMonitor(portfolio_value=100000)
+        assert monitor.portfolio_value == 100000
+        assert monitor.positions == {}
+        assert monitor.daily_pnl == 0.0
 
-    def test_update_increases_hwm(self, risk_monitor):
-        risk_monitor.update(110000)
-        assert risk_monitor.high_water_mark == 110000
-        assert risk_monitor.current_value == 110000
-
-    def test_update_no_hwm_decrease(self, risk_monitor):
-        risk_monitor.update(110000)
-        risk_monitor.update(105000)
-        assert risk_monitor.high_water_mark == 110000
-        assert risk_monitor.current_value == 105000
-
-    def test_daily_loss_limit_triggered(self, risk_monitor):
-        # 6% loss triggers 5% limit
-        risk_monitor.update(94000)
-        assert risk_monitor.is_halted is True
-        assert len(risk_monitor.alerts) > 0
-        assert risk_monitor.alerts[0]["type"] == "DAILY_LOSS_LIMIT"
-        assert risk_monitor.alerts[0]["severity"] == "CRITICAL"
-
-    def test_daily_loss_limit_not_triggered(self, risk_monitor):
-        # 4% loss doesn't trigger 5% limit
-        risk_monitor.update(96000)
-        assert risk_monitor.is_halted is False
-
-    def test_daily_loss_limit_exact(self, risk_monitor):
-        # Exactly 5% loss triggers limit
-        risk_monitor.update(95000)
-        assert risk_monitor.is_halted is True
-
-    def test_drawdown_alert(self, risk_monitor):
-        risk_monitor.update(110000)  # New HWM
-        risk_monitor.update(99000)   # 10% drawdown
-
-        dd_alerts = [a for a in risk_monitor.alerts if a["type"] == "DRAWDOWN_ALERT"]
-        assert len(dd_alerts) > 0
-        assert dd_alerts[0]["severity"] == "WARNING"
-
-    def test_drawdown_alert_not_triggered(self, risk_monitor):
-        risk_monitor.update(110000)  # New HWM
-        risk_monitor.update(102000)  # Less than 10% drawdown
-
-        dd_alerts = [a for a in risk_monitor.alerts if a["type"] == "DRAWDOWN_ALERT"]
-        assert len(dd_alerts) == 0
-
-    def test_concentration_alert(self, risk_monitor):
-        positions = {"AAPL": 30000}  # 30% concentration (> 25% limit)
-        risk_monitor.update(100000, positions)
-
-        conc_alerts = [a for a in risk_monitor.alerts if a["type"] == "CONCENTRATION_ALERT"]
-        assert len(conc_alerts) > 0
-        assert "AAPL" in conc_alerts[0]["message"]
-
-    def test_concentration_alert_multiple(self, risk_monitor):
+    def test_init_with_positions(self):
+        """Test initializing RiskMonitor with positions"""
         positions = {
-            "AAPL": 30000,  # 30%
-            "MSFT": 28000   # 28%
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=155.0,
+                quantity=100,
+                stop_loss=145.0,
+                target=165.0,
+            )
         }
-        risk_monitor.update(100000, positions)
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        assert len(monitor.positions) == 1
+        assert "AAPL" in monitor.positions
 
-        conc_alerts = [a for a in risk_monitor.alerts if a["type"] == "CONCENTRATION_ALERT"]
+    def test_init_with_config(self):
+        """Test initializing RiskMonitor with custom config"""
+        config = RiskConfig(
+            max_daily_loss_pct=3.0,
+            max_position_pct=15.0,
+        )
+        monitor = RiskMonitor(config=config, portfolio_value=100000)
+        assert monitor.config.max_daily_loss_pct == 3.0
+        assert monitor.config.max_position_pct == 15.0
+
+    def test_check_all_risks_no_alerts(self):
+        """Test that no alerts are generated for healthy positions"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=155.0,  # 3.3% profit
+                quantity=50,
+                stop_loss=140.0,  # 10.3% away from stop
+                target=170.0,
+            )
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        # No critical alerts expected
+        critical_alerts = [a for a in alerts if a.severity == AlertSeverity.CRITICAL]
+        assert len(critical_alerts) == 0
+
+    def test_stop_loss_warning(self):
+        """Test stop loss proximity warning"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=146.0,  # Getting close to stop
+                quantity=50,
+                stop_loss=145.0,  # Only 0.7% away
+            )
+        }
+        config = RiskConfig(stop_warning_pct=2.0, stop_critical_pct=1.0)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        stop_alerts = [a for a in alerts if a.category == "STOP_LOSS"]
+        assert len(stop_alerts) > 0
+        assert stop_alerts[0].severity == AlertSeverity.CRITICAL  # Within 1%
+
+    def test_stop_loss_critical(self):
+        """Test stop loss critical alert when very close"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=145.5,  # Very close to stop
+                quantity=50,
+                stop_loss=145.0,  # 0.34% away
+            )
+        }
+        config = RiskConfig(stop_critical_pct=1.0)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        stop_alerts = [a for a in alerts if a.category == "STOP_LOSS"]
+        assert len(stop_alerts) > 0
+        assert stop_alerts[0].severity == AlertSeverity.CRITICAL
+
+    def test_target_proximity_alert(self):
+        """Test target proximity info alert"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=164.0,  # Close to target
+                quantity=50,
+                stop_loss=140.0,
+                target=165.0,  # 0.6% away
+            )
+        }
+        config = RiskConfig(target_warning_pct=2.0)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        target_alerts = [a for a in alerts if a.category == "TARGET"]
+        assert len(target_alerts) > 0
+        assert target_alerts[0].severity == AlertSeverity.INFO
+
+    def test_position_count_warning(self):
+        """Test max positions warning"""
+        positions = {
+            f"STOCK{i}": Position(
+                symbol=f"STOCK{i}",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=10,
+            )
+            for i in range(3)  # 3 positions
+        }
+        config = RiskConfig(max_positions=3)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        count_alerts = [a for a in alerts if a.category == "POSITION_COUNT"]
+        assert len(count_alerts) == 1
+        assert count_alerts[0].severity == AlertSeverity.WARNING
+
+    def test_concentration_warning(self):
+        """Test position concentration warning"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=250,  # $25,000 = 25% of portfolio
+            )
+        }
+        config = RiskConfig(max_position_pct=20.0)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
+        assert len(conc_alerts) == 1
+        assert "AAPL" in conc_alerts[0].message
+
+    def test_daily_loss_circuit_breaker(self):
+        """Test daily loss circuit breaker"""
+        monitor = RiskMonitor(
+            portfolio_value=100000,
+            daily_pnl=-5500  # -5.5% daily loss
+        )
+        alerts = monitor.check_all_risks()
+
+        cb_alerts = [a for a in alerts if a.category == "CIRCUIT_BREAKER"]
+        assert len(cb_alerts) == 1
+        assert cb_alerts[0].severity == AlertSeverity.EMERGENCY
+        assert "CIRCUIT BREAKER" in cb_alerts[0].message
+
+    def test_daily_loss_warning(self):
+        """Test daily loss warning (approaching limit)"""
+        monitor = RiskMonitor(
+            portfolio_value=100000,
+            daily_pnl=-3500  # -3.5% daily loss, within warning range
+        )
+        alerts = monitor.check_all_risks()
+
+        loss_alerts = [a for a in alerts if a.category == "DAILY_LOSS"]
+        assert len(loss_alerts) == 1
+        assert loss_alerts[0].severity == AlertSeverity.CRITICAL
+
+    def test_get_risk_summary_ok_status(self):
+        """Test get_risk_summary returns OK status for healthy portfolio"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=155.0,
+                quantity=50,
+                stop_loss=140.0,
+            )
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        summary = monitor.get_risk_summary()
+
+        assert summary["status"] == "OK"
+        assert summary["action"] == "CONTINUE"
+        assert "portfolio" in summary
+        assert summary["portfolio"]["positions"] == 1
+
+    def test_get_risk_summary_alert_status(self):
+        """Test get_risk_summary returns ALERT status when critical"""
+        monitor = RiskMonitor(
+            portfolio_value=100000,
+            daily_pnl=-5500  # Circuit breaker triggered
+        )
+        summary = monitor.get_risk_summary()
+
+        assert summary["status"] == "ALERT"
+        assert summary["action"] == "STOP_TRADING"
+        assert "critical_alerts" in summary
+
+    def test_get_risk_summary_portfolio_metrics(self):
+        """Test portfolio metrics in risk summary"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=155.0,
+                quantity=100,  # $15,500 position, $500 unrealized
+            )
+        }
+        monitor = RiskMonitor(
+            positions=positions,
+            portfolio_value=100000,
+            daily_pnl=200  # $200 realized
+        )
+        summary = monitor.get_risk_summary()
+
+        assert summary["portfolio"]["unrealized_pnl"] == 500.0
+        assert summary["portfolio"]["daily_pnl"] == 700.0  # 200 realized + 500 unrealized
+        assert summary["portfolio"]["positions"] == 1
+
+    def test_short_position_pnl(self):
+        """Test P&L calculation for short positions"""
+        position = Position(
+            symbol="TSLA",
+            direction="SHORT",
+            entry_price=250.0,
+            current_price=240.0,  # Price dropped, short is winning
+            quantity=20,
+            stop_loss=260.0,
+            target=230.0,
+        )
+
+        # Position should be profitable
+        assert position.pnl == 200.0  # (250-240) * 20
+        assert position.pnl_pct == 4.0  # 4% profit
+
+    def test_alerts_sorted_by_severity(self):
+        """Test that alerts are sorted by severity (most critical first)"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=145.5,  # Critical - close to stop
+                quantity=50,
+                stop_loss=145.0,
+                target=165.0,
+            ),
+            "MSFT": Position(
+                symbol="MSFT",
+                direction="LONG",
+                entry_price=380.0,
+                current_price=379.0,  # Info - close to target
+                quantity=20,
+                stop_loss=370.0,
+                target=380.0,
+            ),
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        # Alerts should be sorted: EMERGENCY > CRITICAL > WARNING > INFO
+        if len(alerts) > 1:
+            severity_order = {
+                AlertSeverity.EMERGENCY: 0,
+                AlertSeverity.CRITICAL: 1,
+                AlertSeverity.WARNING: 2,
+                AlertSeverity.INFO: 3,
+            }
+            for i in range(len(alerts) - 1):
+                assert severity_order[alerts[i].severity] <= severity_order[alerts[i + 1].severity]
+
+    def test_multiple_concentration_alerts(self):
+        """Test multiple concentration alerts for different symbols"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=250,  # 25% of portfolio
+            ),
+            "MSFT": Position(
+                symbol="MSFT",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=220,  # 22% of portfolio
+            ),
+        }
+        config = RiskConfig(max_position_pct=20.0)
+        monitor = RiskMonitor(positions=positions, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
+
+        conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
         assert len(conc_alerts) == 2
 
-    def test_concentration_no_alert(self, risk_monitor):
+    def test_unrealized_loss_warning(self):
+        """Test unrealized P&L warning when portfolio is losing"""
         positions = {
-            "AAPL": 20000,  # 20%
-            "MSFT": 15000   # 15%
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=140.0,  # -6.67% loss
+                quantity=50,  # -$500 unrealized = -0.5% of portfolio
+            ),
+            "MSFT": Position(
+                symbol="MSFT",
+                direction="LONG",
+                entry_price=400.0,
+                current_price=360.0,  # -10% loss
+                quantity=75,  # -$3000 unrealized = -3% of portfolio
+            ),
         }
-        risk_monitor.update(100000, positions)
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
 
-        conc_alerts = [a for a in risk_monitor.alerts if a["type"] == "CONCENTRATION_ALERT"]
-        assert len(conc_alerts) == 0
+        unr_alerts = [a for a in alerts if a.category == "UNREALIZED_PNL"]
+        assert len(unr_alerts) == 1  # Total unrealized is -$3500 = -3.5%
 
-    def test_reset_daily(self, risk_monitor):
-        # Simulate losses then reset
-        risk_monitor.update(94000)  # Triggers halt
-        assert risk_monitor.is_halted is True
+    def test_alert_to_dict(self):
+        """Test RiskAlert to_dict method"""
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=145.5,
+                quantity=50,
+                stop_loss=145.0,
+            )
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
 
-        risk_monitor.reset_daily()
-        assert risk_monitor.is_halted is False
-        assert risk_monitor.daily_start_value == 94000
-        assert risk_monitor.alerts == []
-
-    def test_get_status(self, risk_monitor):
-        risk_monitor.update(105000)
-        status = risk_monitor.get_status()
-
-        assert "current_value" in status
-        assert "daily_pnl_pct" in status
-        assert "drawdown_pct" in status
-        assert "high_water_mark" in status
-        assert "is_halted" in status
-        assert "alerts_count" in status
-        assert "recent_alerts" in status
-
-    def test_get_status_values(self, risk_monitor):
-        risk_monitor.update(105000)
-        status = risk_monitor.get_status()
-
-        assert status["current_value"] == 105000
-        assert status["daily_pnl_pct"] == 5.0
-        assert status["high_water_mark"] == 105000
-        assert status["is_halted"] is False
-
-    def test_get_status_drawdown(self, risk_monitor):
-        risk_monitor.update(110000)
-        risk_monitor.update(100000)
-        status = risk_monitor.get_status()
-
-        # Drawdown from 110k to 100k = 9.09%
-        assert abs(status["drawdown_pct"] - 9.09) < 0.1
-
-    def test_recent_alerts_limit(self, risk_monitor):
-        # Generate many alerts
-        for i in range(10):
-            positions = {f"STOCK{i}": 30000}
-            risk_monitor.update(100000, positions)
-
-        status = risk_monitor.get_status()
-        # Should only return last 5 alerts
-        assert len(status["recent_alerts"]) == 5
-
-    def test_multiple_updates(self, risk_monitor):
-        # Simulate a trading day
-        risk_monitor.update(101000)  # +1%
-        risk_monitor.update(102000)  # +2%
-        risk_monitor.update(100000)  # Back to start
-        risk_monitor.update(97000)   # -3%
-
-        status = risk_monitor.get_status()
-        assert status["current_value"] == 97000
-        assert status["daily_pnl_pct"] == -3.0
-        assert status["high_water_mark"] == 102000
-        assert status["is_halted"] is False
-
-    def test_halt_prevents_further_trading(self, risk_monitor):
-        risk_monitor.update(94000)  # Halt triggered
-        assert risk_monitor.is_halted is True
-
-        # Further updates don't un-halt
-        risk_monitor.update(100000)  # Recover
-        assert risk_monitor.is_halted is True  # Still halted
+        if alerts:
+            alert_dict = alerts[0].to_dict()
+            assert "severity" in alert_dict
+            assert "category" in alert_dict
+            assert "message" in alert_dict
+            assert "details" in alert_dict
 
 
 # ============================================================================
 # Integration Tests
 # ============================================================================
 
-@pytest.mark.skip(reason="RiskMonitor API has changed - tests need to be rewritten for new API")
 class TestRiskIntegration:
-    """Integration tests combining multiple risk components - SKIPPED: API has changed"""
+    """Integration tests combining multiple risk components"""
 
     def test_analyzer_to_sizer_workflow(self, sample_trades):
+        """Test workflow from trade analysis to position sizing"""
         # Analyze trades
         analyzer = RiskAnalyzer()
         metrics = analyzer.analyze_trades(sample_trades)
@@ -991,20 +1199,43 @@ class TestRiskIntegration:
         assert kelly_size >= 0
         assert kelly_size <= sizer.max_position_pct
 
-    def test_monitor_with_real_trades(self, sample_trades):
-        monitor = RiskMonitor(portfolio_value=100000)
+    def test_monitor_with_position_updates(self):
+        """Test monitor with changing position values"""
+        # Start with winning position
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=160.0,  # Winning
+                quantity=100,
+                stop_loss=140.0,
+            )
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        summary = monitor.get_risk_summary()
 
-        # Simulate P&L updates from trades
-        current_value = 100000
-        for trade in sample_trades:
-            current_value += trade.pnl
-            monitor.update(current_value)
+        # Should be OK
+        assert summary["status"] == "OK"
+        assert summary["portfolio"]["unrealized_pnl"] == 1000.0
 
-        status = monitor.get_status()
-        # Net P&L: 1500 - 400 + 900 - 400 + 900 = 2500
-        assert status["current_value"] == 102500
+        # Update position to losing
+        positions["AAPL"] = Position(
+            symbol="AAPL",
+            direction="LONG",
+            entry_price=150.0,
+            current_price=145.0,  # Now losing
+            quantity=100,
+            stop_loss=140.0,
+        )
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        summary = monitor.get_risk_summary()
+
+        # Should still be OK but unrealized negative
+        assert summary["portfolio"]["unrealized_pnl"] == -500.0
 
     def test_full_risk_pipeline(self, sample_trades, sample_daily_returns):
+        """Test full risk analysis pipeline"""
         # Analyze historical performance
         analyzer = RiskAnalyzer()
         trade_metrics = analyzer.analyze_trades(sample_trades)
@@ -1018,19 +1249,28 @@ class TestRiskIntegration:
             avg_loss=trade_metrics.avg_loss
         )
 
-        # Set up monitoring
-        monitor = RiskMonitor(
-            portfolio_value=100000,
-            max_drawdown_alert=abs(trade_metrics.max_drawdown) * 1.5  # 1.5x historical
-        )
+        # Set up monitoring with positions
+        positions = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=150.0,
+                current_price=155.0,
+                quantity=50,
+                stop_loss=140.0,
+            )
+        }
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        summary = monitor.get_risk_summary()
 
         # Verify all components work together
         assert trade_metrics.total_trades == 5
         assert return_metrics.sharpe_ratio != 0
         assert kelly >= 0
-        assert not monitor.is_halted
+        assert summary["status"] == "OK"
 
     def test_risk_metrics_consistency(self, sample_trades):
+        """Test that risk metrics are internally consistent"""
         analyzer = RiskAnalyzer()
         metrics = analyzer.analyze_trades(sample_trades)
 
@@ -1044,6 +1284,55 @@ class TestRiskIntegration:
         if metrics.max_drawdown != 0:
             expected_calmar = metrics.annualized_return / abs(metrics.max_drawdown)
             assert abs(metrics.calmar_ratio - expected_calmar) < 0.01
+
+    def test_sizer_to_monitor_workflow(self):
+        """Test position sizer feeding into monitor"""
+        # Size a position
+        sizer = PositionSizer(portfolio_value=100000)
+        shares, value = sizer.fixed_fractional(
+            entry_price=100.0,
+            stop_loss_price=95.0  # $5 risk per share
+        )
+
+        # Create position with sized quantity
+        positions = {
+            "SPY": Position(
+                symbol="SPY",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=102.0,
+                quantity=shares,
+                stop_loss=95.0,
+                target=110.0,
+            )
+        }
+
+        # Monitor the position
+        monitor = RiskMonitor(positions=positions, portfolio_value=100000)
+        summary = monitor.get_risk_summary()
+
+        # Position should be within limits
+        assert summary["status"] == "OK"
+        # Unrealized P&L should be shares * $2 profit
+        assert summary["portfolio"]["unrealized_pnl"] == shares * 2.0
+
+    def test_circuit_breaker_recovery_scenario(self):
+        """Test monitoring after circuit breaker is triggered"""
+        # First day: Circuit breaker triggered
+        monitor1 = RiskMonitor(
+            portfolio_value=100000,
+            daily_pnl=-5500  # -5.5% loss
+        )
+        summary1 = monitor1.get_risk_summary()
+        assert summary1["action"] == "STOP_TRADING"
+
+        # Next day: Reset with smaller portfolio
+        monitor2 = RiskMonitor(
+            portfolio_value=94500,  # After the loss
+            daily_pnl=0  # Fresh day
+        )
+        summary2 = monitor2.get_risk_summary()
+        assert summary2["action"] == "CONTINUE"
 
 
 # ============================================================================
@@ -1115,20 +1404,40 @@ class TestRiskEdgeCases:
         assert metrics.total_return < 0
         assert abs(metrics.total_return - (-0.5)) < 0.01
 
-    @pytest.mark.skip(reason="RiskMonitor API has changed - needs rewrite")
     def test_monitor_exact_limit_values(self):
-        monitor = RiskMonitor(
-            portfolio_value=100000,
-            daily_loss_limit=0.05,
-            concentration_limit=0.25
-        )
+        """Test boundary conditions for concentration alerts"""
+        # Position exactly at 25% limit - should NOT trigger (limit is > not >=)
+        positions_at_limit = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=250,  # $25,000 = exactly 25%
+            )
+        }
+        config = RiskConfig(max_position_pct=25.0)
+        monitor = RiskMonitor(positions=positions_at_limit, config=config, portfolio_value=100000)
+        alerts = monitor.check_all_risks()
 
-        # Exactly at concentration limit - should not trigger
-        positions = {"AAPL": 25000}
-        monitor.update(100000, positions)
+        conc_alerts = [a for a in alerts if a.category == "CONCENTRATION"]
+        assert len(conc_alerts) == 0  # Exactly at limit, not over
 
-        conc_alerts = [a for a in monitor.alerts if a["type"] == "CONCENTRATION_ALERT"]
-        assert len(conc_alerts) == 0
+        # Position slightly over 25% limit - should trigger
+        positions_over_limit = {
+            "AAPL": Position(
+                symbol="AAPL",
+                direction="LONG",
+                entry_price=100.0,
+                current_price=100.0,
+                quantity=260,  # $26,000 = 26%
+            )
+        }
+        monitor2 = RiskMonitor(positions=positions_over_limit, config=config, portfolio_value=100000)
+        alerts2 = monitor2.check_all_risks()
+
+        conc_alerts2 = [a for a in alerts2 if a.category == "CONCENTRATION"]
+        assert len(conc_alerts2) == 1
 
     def test_very_high_win_rate_kelly(self):
         sizer = PositionSizer(portfolio_value=100000)

@@ -37,6 +37,10 @@ try:
     US_CLOSE = _cfg.market_hours.us_close  # "16:00"
     AVOID_OPENING_MINUTES = _cfg.market_hours.avoid_opening_minutes  # 30
     AVOID_CLOSING_MINUTES = _cfg.market_hours.avoid_closing_minutes  # 30
+    # L11-L15 FIX: Load argparse defaults from config
+    DEFAULT_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000)
+    # Risk per trade: use carver.atr_risk_pct if available, otherwise 2.0% standard
+    DEFAULT_RISK_PCT = _cfg._raw.get('carver', {}).get('atr_risk_pct', 2.0)
 except ImportError:
     # Fallback defaults if config unavailable
     MAX_POSITION_PCT = 20.0
@@ -47,6 +51,8 @@ except ImportError:
     US_CLOSE = "16:00"
     AVOID_OPENING_MINUTES = 30
     AVOID_CLOSING_MINUTES = 30
+    DEFAULT_CAPITAL = 10000
+    DEFAULT_RISK_PCT = 2.0
 
 
 # =============================================================================
@@ -649,8 +655,8 @@ Examples:
     parser.add_argument('--entry', type=float, default=0, help='Entry price')
     parser.add_argument('--stop', type=float, default=0, help='Stop loss')
     parser.add_argument('--target', type=float, default=0, help='Target price')
-    parser.add_argument('--capital', type=float, default=10000, help='Portfolio capital')
-    parser.add_argument('--risk', type=float, default=2.0, help='Risk per trade %%')
+    parser.add_argument('--capital', type=float, default=DEFAULT_CAPITAL, help='Portfolio capital')
+    parser.add_argument('--risk', type=float, default=DEFAULT_RISK_PCT, help='Risk per trade %%')
     parser.add_argument('--partial', type=int, help='Partial close shares')
     parser.add_argument('--all', action='store_true', help='Close all positions')
     parser.add_argument('--execute', '-x', action='store_true', help='Execute trade')

@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.25.4] - 2026-01-30
+
+### Audit Phase 3: Module Consolidation & Documentation
+
+#### Module Cleanup (M29-M32)
+- **M29**: Deleted `src/sizing/sizer.py` + test_position_sizer.py (dead code, ~2,100 lines)
+  - Production uses `src/core/position_sizer.py` (has its own tests)
+  - `src/sizing/__init__.py` now re-exports from `src/core/`
+- **M32**: Archived `src/stops/trailing_manager.py` to `docs/archive/`
+  - Production uses `src/core/exit_engine.py`
+  - `src/stops/__init__.py` now re-exports from `src/core/`
+
+#### Documentation Updates (L24-L26)
+- Updated to reflect **5 portfolios** (CON/HYB/SMART/CVR/MAX):
+  - `CLAUDE.md`: Project overview, architecture table
+  - `docs/TODO.md`: Portfolio count and architecture table
+  - `docs/HOW_TO.md`: Portfolio examples
+  - `docs/analytics.md`: Alpha decay iteration
+
+#### Stats
+- 3,852 tests pass (34 deleted with dead code)
+- Net cleanup: ~2,100 lines of dead code removed
+
+---
+
 ## [3.25.3] - 2026-01-30
 
 ### Audit Phase 2: Config Loading & Module Cleanup

@@ -1,21 +1,21 @@
 """
 Position Sizing Module
 ======================
-Tools for calculating optimal position sizes.
+Re-exports from src/core/position_sizer for backwards compatibility.
+
+The canonical implementation is now in src/core/position_sizer.py.
 """
 
-from .sizer import (
-    PortfolioAllocation,
-    PositionSize,
-    PositionSizer,
-    SizingConstraints,
-    SizingMethod,
+from src.core.position_sizer import (
+    calculate_carver_size,
+    calculate_smart_size,
+    calculate_standard_size,
+    get_transition_multiplier,
 )
 
 __all__ = [
-    'PositionSizer',
-    'SizingMethod',
-    'PositionSize',
-    'PortfolioAllocation',
-    'SizingConstraints'
+    'calculate_standard_size',
+    'calculate_smart_size',
+    'calculate_carver_size',
+    'get_transition_multiplier',
 ]

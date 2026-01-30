@@ -2,8 +2,9 @@
 
 ## Project Overview
 
-Python trading bot for paper trading with 4 portfolio strategies.
-**Paper Trading V3**: 4 portfolio comparison (CON/HYBRID/SMART/CARVER).
+Python trading bot for paper trading with 5 portfolio strategies.
+**Paper Trading V3**: 4 portfolios (CON/HYBRID/SMART/CARVER).
+**Paper Trading V4**: 5 portfolios (adds MAX with CPCV-optimized params).
 **2026-01-22**: AGGRESSIVE and REDDIT eliminated based on performance analysis.
 
 **Documentation**:
@@ -78,7 +79,7 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 
 ---
 
-## Four Portfolio Architecture
+## Five Portfolio Architecture
 
 | Portfolio | Quality | Score | Key Feature |
 |-----------|---------|-------|-------------|
@@ -86,8 +87,9 @@ python backtests/backtest_parametric.py --all  # Run all parametric tests
 | **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER (stocks) + SMART (crypto) |
 | **SMART** | EXCELLENT/GOOD | > 40 | CON filters + A1-A5 enhancements |
 | **CARVER** | EXCELLENT/GOOD | > 40 | ATR sizing + Half-Kelly + Regime |
+| **MAX** | EXCELLENT/GOOD | > 40 | CPCV-optimized, 22 symbols, crypto-focused |
 
-**Note**: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis. Historical data archived in `data/archive/`.
+**Note**: AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22. MAX portfolio added on 2026-01-27 with CPCV optimization.
 
 **Shared features**: $10K capital, same fees, ATR trailing stops, correlation filter (0.70 stocks, 0.90 crypto), smart cooldown (3 losses > $3 = 30min pause), R:R >= 1.1
 
@@ -140,7 +142,7 @@ Based on performance analysis:
 
 | Feature | Description |
 |---------|-------------|
-| **Portfolio Comparison** | Side-by-side metrics for all 4 portfolios |
+| **Portfolio Comparison** | Side-by-side metrics for all 5 portfolios |
 | **Open Positions** | Real-time P&L, stop loss, breakeven status |
 | **Equity Curves** | Interactive time-series charts (Plotly) |
 | **Auto-Refresh** | Updates every 60 seconds automatically |
@@ -238,7 +240,7 @@ start_dashboard.bat
 
 | Command | Description |
 |---------|-------------|
-| `/status` | 4 portfolio comparison |
+| `/status` | 5 portfolio comparison |
 | `/positions` | Open positions with P&L at stop |
 | `/trades` | Trade history |
 | `/signals` | Real-time signals (flags: CHSK) |

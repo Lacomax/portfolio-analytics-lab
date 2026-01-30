@@ -129,8 +129,23 @@ file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(messa
 logging.getLogger().addHandler(file_handler)
 
 # =============================================================================
-# NON-TRADING CONSTANTS (paths, timing, symbol sets)
-# Trading constants come from TradingConfig - NOT duplicated here
+# NON-TRADING INFRASTRUCTURE CONSTANTS (paths, timing, symbol sets, daemon settings)
+# =============================================================================
+# WHY TWO CONFIG SOURCES?
+# -----------------------
+# 1. `_cfg` (get_config()) - Module-level, loaded at import time for:
+#    - File paths (STATE_FILE, HEARTBEAT_FILE, etc.)
+#    - Logging settings (loaded before class instantiation)
+#    - Daemon/infrastructure settings (cleanup intervals, heartbeat, etc.)
+#    - Symbol sets and constants needed before PaperTraderV4.__init__
+#
+# 2. `self.config` (TradingConfig) - Instance-level, type-safe config for:
+#    - All TRADING logic (entry thresholds, exit rules, position limits)
+#    - Used by src/core/* modules (exit_engine, entry_filters, position_sizer)
+#    - Immutable/frozen dataclass for safety
+#
+# RULE: Inside methods, use self.config for trading decisions.
+#       Use _cfg only for infrastructure (daemon, file I/O, logging).
 # =============================================================================
 
 _cfg = get_config()
@@ -580,6 +595,7 @@ class PaperTraderV4:
         self._load_state()
 
         # Circuit breaker manager (unified risk protection)
+        # NOTE: Uses _cfg for infrastructure config (circuit breakers are monitoring, not trading logic)
         cb_config = _cfg.circuit_breakers
         cb_state_file = Path(__file__).parent / "data" / "circuit_breaker_state.json"
         self.circuit_breaker = CircuitBreakerManager(
@@ -1217,20 +1233,16 @@ class PaperTraderV4:
         return self.current_vix
 
     def _get_vix_adjustment(self) -> float:
-        """Get position size multiplier based on VIX level."""
+        """Get position size multiplier based on VIX level.
+
+        Uses self.config.vix (TradingConfig) for trading logic thresholds.
+        """
         vix = self.current_vix
         if vix <= 0:
             return 1.0
 
-        vix_thresholds = _cfg._raw.get('vix_thresholds', {})
-        elevated = vix_thresholds.get('elevated', 25)
-        panic = vix_thresholds.get('panic', 35)
-
-        if vix >= panic:
-            return 0.0  # No entries
-        elif vix >= elevated:
-            return VIX_ELEVATED_POSITION_MULT
-        return 1.0
+        # Use TradingConfig for trading logic (not _cfg)
+        return self.config.get_vix_position_multiplier(vix)
 
     def _is_us_market_open(self) -> bool:
         """Check if US market is currently open."""
@@ -2427,6 +2439,7 @@ class PaperTraderV4:
                         recent_change = (ul_data['close'].iloc[-1] - ul_data['close'].iloc[-5]) / ul_data['close'].iloc[-5]
 
                         position = portfolio.positions[symbol]
+                        # TODO: Move sector_move_threshold to TradingConfig.risk
                         threshold = _cfg._raw.get('risk', {}).get('sector_move_threshold', 0.03)
 
                         # If correlated and underlying moved significantly against us
@@ -2648,6 +2661,7 @@ class PaperTraderV4:
         consecutive_errors = 0
 
         # Config watcher for hot-reload
+        # NOTE: Uses _cfg for infrastructure timing (daemon intervals, not trading logic)
         config_watcher = ConfigWatcher()
         CONFIG_CHECK_INTERVAL = _cfg.timing.config_check_interval_seconds
         last_config_check = time_module.time()
@@ -2716,7 +2730,7 @@ class PaperTraderV4:
                     self._write_heartbeat("running")
                     last_heartbeat = time_module.time()
 
-                # Periodic cleanup
+                # Periodic cleanup (uses _cfg for daemon infrastructure timing)
                 cleanup_interval = _cfg.daemon.cleanup_interval_seconds
                 if time_module.time() - last_cleanup >= cleanup_interval:
                     self._cleanup_old_data()
@@ -2768,6 +2782,7 @@ class PaperTraderV4:
     def _cleanup_old_data(self) -> None:
         """Clean up old data to prevent memory leaks."""
         now = datetime.now()
+        # Uses _cfg for daemon infrastructure timing (not trading logic)
         cleanup_hours = _cfg.daemon.cleanup_threshold_hours
         cleanup_threshold = timedelta(hours=cleanup_hours)
 
@@ -2873,6 +2888,7 @@ def main():
 
     # Create and run trader
     trader = PaperTraderV4(initial_capital=args.capital)
+    # Uses _cfg for default scan interval (daemon timing, not trading logic)
     interval = args.interval or _cfg.timing.scan_interval_seconds
     trader.run(interval=interval)
 

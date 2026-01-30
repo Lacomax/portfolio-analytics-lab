@@ -98,6 +98,35 @@ MIN_BARS_REQUIRED = _ind_cfg.get('min_trend_bars', 50)
 # Weights for combining component scores (must sum to 1.0)
 
 _wt = _scoring_cfg.get('weights_trending', {})
+_mult = _scoring_cfg.get('multipliers', {})
+
+# =============================================================================
+# SCORE MULTIPLIERS - LOADED FROM config.yaml scoring.multipliers section
+# =============================================================================
+# These multipliers adjust scores based on confirmation, trend alignment, and market regime
+
+# OBV confirmation multipliers (score_volume method)
+OBV_CONFIRM_MULT = _mult.get('obv_confirm', 1.2)       # OBV confirms price direction
+OBV_DIVERGE_MULT = _mult.get('obv_diverge', 0.8)       # OBV diverges from price
+
+# Major trend filter multipliers (generate_signal method)
+COUNTER_TREND_PENALTY = _mult.get('counter_trend_penalty', 0.5)    # Penalty for trading against trend
+TREND_ALIGNED_BOOST = _mult.get('trend_aligned_boost', 1.15)       # Boost for trading with trend
+TREND_MOMENTUM_BOOST = _mult.get('trend_momentum_boost', 1.2)      # Boost when trend+momentum agree
+
+# Trendiness/choppiness multipliers (based on ADX + consistency)
+CHOPPY_MARKET_MULT = _mult.get('choppy_market', 0.6)       # trendiness < 30
+MODERATE_CHOP_MULT = _mult.get('moderate_chop', 0.8)       # trendiness < 40
+TRENDING_MARKET_MULT = _mult.get('trending_market', 1.1)   # trendiness > 60
+
+# Volatility-based ATR stop/target multipliers
+_vol_stops = _scoring_cfg.get('volatility_stops', {})
+HIGH_VOL_STOP_MULT = _vol_stops.get('high_vol_stop', 2.5)
+HIGH_VOL_TARGET_MULT = _vol_stops.get('high_vol_target', 3.5)
+NORMAL_VOL_STOP_MULT = _vol_stops.get('normal_vol_stop', 2.0)
+NORMAL_VOL_TARGET_MULT = _vol_stops.get('normal_vol_target', 3.0)
+LOW_VOL_STOP_MULT = _vol_stops.get('low_vol_stop', 1.5)
+LOW_VOL_TARGET_MULT = _vol_stops.get('low_vol_target', 2.5)
 DEFAULT_WEIGHTS_TRENDING = {
     'trend': _wt.get('trend', 0.35),
     'momentum': _wt.get('momentum', 0.30),
@@ -703,12 +732,12 @@ class UnifiedSignalScorer:
         else:
             score = 0
 
-        # OBV confirmation
+        # OBV confirmation (multipliers from config)
         if np.sign(obv_trend) == np.sign(price_change):
-            score *= 1.2
+            score *= OBV_CONFIRM_MULT
             details['obv_confirms'] = True
         else:
-            score *= 0.8
+            score *= OBV_DIVERGE_MULT
             details['obv_confirms'] = False
 
         return np.clip(score, -100, 100), details
@@ -852,27 +881,29 @@ class UnifiedSignalScorer:
 
         # Apply major trend filter - penalize trades against the trend
         # This significantly improves win rate by avoiding counter-trend trades
+        # Multipliers loaded from config.yaml scoring.multipliers section
         if major_trend_strength > 0.1:  # Only apply if trend is meaningful
             if major_trend_up and composite_score < 0:
                 # Trying to go short in an uptrend - reduce score
-                composite_score *= 0.5
+                composite_score *= COUNTER_TREND_PENALTY
             elif not major_trend_up and composite_score > 0:
                 # Trying to go long in a downtrend - reduce score
-                composite_score *= 0.5
+                composite_score *= COUNTER_TREND_PENALTY
 
         # Also boost score when aligned with major trend
         if major_trend_strength > 0.2:
             if major_trend_up and composite_score > 0 or not major_trend_up and composite_score < 0:
-                composite_score *= 1.15
+                composite_score *= TREND_ALIGNED_BOOST
 
         # Reduce signal strength in choppy markets (trendiness < 40)
         # This is a key filter to avoid overtrading in ranging conditions
+        # Multipliers loaded from config.yaml scoring.multipliers section
         if trendiness < 30:
-            composite_score *= 0.6  # Heavily dampen signals in choppy markets
+            composite_score *= CHOPPY_MARKET_MULT  # Heavily dampen signals in choppy markets
         elif trendiness < 40:
-            composite_score *= 0.8  # Moderately dampen signals
+            composite_score *= MODERATE_CHOP_MULT  # Moderately dampen signals
         elif trendiness > 60:
-            composite_score *= 1.1  # Boost signals in trending markets
+            composite_score *= TRENDING_MARKET_MULT  # Boost signals in trending markets
 
         # Final clipping to ensure score stays within [-100, 100] after all multipliers
         composite_score = np.clip(composite_score, -100, 100)
@@ -913,22 +944,23 @@ class UnifiedSignalScorer:
         price = row['close']
 
         # Adjust ATR multiplier based on volatility regime
+        # Multipliers loaded from config.yaml scoring.volatility_stops section
         atr_percentile = volatility_details.get('atr_percentile', 50)
         if atr_percentile > 75:  # High volatility - wider stops
-            stop_multiplier = 2.5
-            target_multiplier = 3.5
+            stop_multiplier = HIGH_VOL_STOP_MULT
+            target_multiplier = HIGH_VOL_TARGET_MULT
         elif atr_percentile > 50:  # Normal volatility
-            stop_multiplier = 2.0
-            target_multiplier = 3.0
+            stop_multiplier = NORMAL_VOL_STOP_MULT
+            target_multiplier = NORMAL_VOL_TARGET_MULT
         else:  # Low volatility - tighter stops, closer targets
-            stop_multiplier = 1.5
-            target_multiplier = 2.5
+            stop_multiplier = LOW_VOL_STOP_MULT
+            target_multiplier = LOW_VOL_TARGET_MULT
 
         # Boost confidence if trend and momentum agree
         if np.sign(trend_score) == np.sign(momentum_score) and abs(trend_score) > 20 and abs(momentum_score) > 20:
             confidence = min(confidence * 1.15, 1.0)
             # Also give more room to run in aligned trends
-            target_multiplier *= 1.2
+            target_multiplier *= TREND_MOMENTUM_BOOST
 
         # DEBUG: Log multipliers for diagnosis (2026-01-21)
         logger.debug(f"{symbol} target_multiplier={target_multiplier:.2f}, stop_multiplier={stop_multiplier:.2f}, atr_pct={atr_percentile:.0f}")

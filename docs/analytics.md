@@ -86,11 +86,11 @@ if sharpe_ratio < sharpe_threshold:  # < 70%
 
 #### check_all_portfolios(state)
 
-Runs alpha decay check for all 6 portfolios:
+Runs alpha decay check for all 5 portfolios:
 
 ```python
 results = {}
-for portfolio in ['aggressive', 'conservative', 'hybrid', 'smart', 'carver', 'reddit']:
+for portfolio in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
     trades = state[portfolio]['closed_trades']
     results[portfolio] = detect_alpha_decay(trades)
 
@@ -102,9 +102,11 @@ return results
 /alpha
 
 # Output:
-# REDDIT: ✅ NO DEGRADATION (88%)
+# CON: ✅ NO DEGRADATION (92%)
+# HYB: ✅ NO DEGRADATION (85%)
 # SMART: ⚠️ WARNING (67%)
-# ...
+# CVR: ✅ NO DEGRADATION (78%)
+# MAX: ✅ NO DEGRADATION (91%)
 ```
 
 ---

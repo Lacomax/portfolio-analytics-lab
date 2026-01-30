@@ -35,12 +35,15 @@ try:
     # Win rate threshold for alerts
     MIN_WIN_RATE = 40  # Standard threshold, not configurable
     MIN_TRADES_FOR_ALERT = 10  # Need enough trades for statistical significance
+    # L11-L15 FIX: Load argparse defaults from config
+    DEFAULT_CAPITAL = _cfg._raw.get('defaults', {}).get('initial_capital', 10000)
 except ImportError:
     # Fallback defaults if config unavailable
     MAX_POSITION_PCT = 20.0
     RISK_PCT = 2.0
     MIN_WIN_RATE = 40
     MIN_TRADES_FOR_ALERT = 10
+    DEFAULT_CAPITAL = 10000
 
 
 # =============================================================================
@@ -436,7 +439,7 @@ Examples:
     parser.add_argument('--monitor', '-m', action='store_true', help='Continuous monitoring')
     parser.add_argument('--threshold', type=float, default=5.0, help='Alert threshold %%')
     parser.add_argument('--interval', type=int, default=60, help='Monitor interval (sec)')
-    parser.add_argument('--portfolio', '-p', type=float, default=10000, help='Portfolio value')
+    parser.add_argument('--portfolio', '-p', type=float, default=DEFAULT_CAPITAL, help='Portfolio value')
     parser.add_argument('--risk', '-r', type=float, default=2.0, help='Risk per trade %%')
     parser.add_argument('--json', '-j', action='store_true', help='JSON output')
 
