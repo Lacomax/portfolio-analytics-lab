@@ -92,10 +92,11 @@ ignore = [
 "tests/*" = ["B", "SIM"]
 "__init__.py" = ["F401"]
 # E402: Allow imports after warnings.filterwarnings in backtest/validation scripts
-"backtests/*" = ["E402", "SIM102"]
-"scripts/*" = ["E402", "SIM102"]
+"backtests/*" = ["E402", "SIM"]
+"scripts/*" = ["E402", "SIM"]
 "validation/*" = ["E402"]
-"docs/archive/*" = ["E402", "F823", "SIM102"]
+"docs/archive/*" = ["E402", "F823", "SIM"]
+"strategies/*" = ["SIM"]
 # E402: Files with try/except conditional imports (pytz, filelock, dotenv)
 "paper_trader_ib_live.py" = ["E402"]
 "telegram_daemon.py" = ["E402"]

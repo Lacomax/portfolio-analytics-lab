@@ -744,15 +744,9 @@ class UnifiedSignalScorer:
 
         # Score based on volume confirming price
         if price_change > 0:  # Price up
-            if vol_ratio > 1.2:  # High volume
-                score = 50 + min(vol_ratio - 1, 1) * 50  # 50 to 100
-            else:
-                score = 25  # Weak confirmation
+            score = (50 + min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else 25
         elif price_change < 0:  # Price down
-            if vol_ratio > 1.2:  # High volume
-                score = -50 - min(vol_ratio - 1, 1) * 50  # -50 to -100
-            else:
-                score = -25  # Weak confirmation
+            score = (-50 - min(vol_ratio - 1, 1) * 50) if vol_ratio > 1.2 else -25
         else:
             score = 0
 
@@ -923,14 +917,13 @@ class UnifiedSignalScorer:
                 composite_score *= COUNTER_TREND_PENALTY
 
         # Also boost score when aligned with major trend
-        if major_trend_strength > 0.2:
-            if (
-                major_trend_up
-                and composite_score > 0
-                or not major_trend_up
-                and composite_score < 0
-            ):
-                composite_score *= TREND_ALIGNED_BOOST
+        if major_trend_strength > 0.2 and (
+            major_trend_up
+            and composite_score > 0
+            or not major_trend_up
+            and composite_score < 0
+        ):
+            composite_score *= TREND_ALIGNED_BOOST
 
         # Reduce signal strength in choppy markets (trendiness < 40)
         # This is a key filter to avoid overtrading in ranging conditions

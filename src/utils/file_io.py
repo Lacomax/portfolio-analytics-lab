@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # Try to import filelock, fall back gracefully if unavailable
 try:
     import filelock
+
     FILE_LOCK_AVAILABLE = True
 except ImportError:
     FILE_LOCK_AVAILABLE = False
@@ -68,7 +69,7 @@ def safe_read_json(
     path: Union[str, Path],
     timeout: float = 10.0,
     default: Optional[Any] = None,
-    encoding: str = 'utf-8'
+    encoding: str = "utf-8",
 ) -> Optional[Any]:
     """
     Read JSON file with optional file locking.
@@ -107,8 +108,8 @@ def safe_write_json(
     data: Any,
     timeout: float = 10.0,
     indent: int = 2,
-    encoding: str = 'utf-8',
-    default: Any = str
+    encoding: str = "utf-8",
+    default: Any = str,
 ) -> bool:
     """
     Write JSON file with file locking and atomic operation.
@@ -131,10 +132,9 @@ def safe_write_json(
     try:
         with safe_file_lock(path, timeout):
             # Write to temp file first
-            temp_file = path.with_suffix('.json.tmp')
+            temp_file = path.with_suffix(".json.tmp")
             temp_file.write_text(
-                json.dumps(data, indent=indent, default=default),
-                encoding=encoding
+                json.dumps(data, indent=indent, default=default), encoding=encoding
             )
             # Atomic rename
             temp_file.replace(path)
@@ -151,8 +151,8 @@ def atomic_write_json(
     path: Union[str, Path],
     data: Any,
     indent: int = 2,
-    encoding: str = 'utf-8',
-    default: Any = str
+    encoding: str = "utf-8",
+    default: Any = str,
 ) -> bool:
     """
     Atomic JSON write without external locking.
@@ -174,10 +174,9 @@ def atomic_write_json(
 
     try:
         # Write to temp file in same directory (for atomic rename)
-        temp_file = path.with_suffix('.json.tmp')
+        temp_file = path.with_suffix(".json.tmp")
         temp_file.write_text(
-            json.dumps(data, indent=indent, default=default),
-            encoding=encoding
+            json.dumps(data, indent=indent, default=default), encoding=encoding
         )
         # Atomic rename
         temp_file.replace(path)
@@ -191,8 +190,8 @@ def append_jsonl(
     path: Union[str, Path],
     record: Dict[str, Any],
     timeout: float = 5.0,
-    encoding: str = 'utf-8',
-    default: Any = str
+    encoding: str = "utf-8",
+    default: Any = str,
 ) -> bool:
     """
     Append a record to a JSONL (JSON Lines) file with optional locking.
@@ -211,8 +210,8 @@ def append_jsonl(
 
     try:
         with safe_file_lock(path, timeout):
-            with open(path, 'a', encoding=encoding) as f:
-                f.write(json.dumps(record, default=default) + '\n')
+            with open(path, "a", encoding=encoding) as f:
+                f.write(json.dumps(record, default=default) + "\n")
             return True
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
@@ -223,9 +222,7 @@ def append_jsonl(
 
 
 def read_jsonl(
-    path: Union[str, Path],
-    timeout: float = 10.0,
-    encoding: str = 'utf-8'
+    path: Union[str, Path], timeout: float = 10.0, encoding: str = "utf-8"
 ) -> list:
     """
     Read all records from a JSONL (JSON Lines) file.
@@ -245,15 +242,16 @@ def read_jsonl(
 
     records = []
     try:
-        with safe_file_lock(path, timeout):
-            with open(path, encoding=encoding) as f:
-                for line_num, line in enumerate(f, 1):
-                    line = line.strip()
-                    if line:
-                        try:
-                            records.append(json.loads(line))
-                        except json.JSONDecodeError as e:
-                            logger.warning(f"Invalid JSON on line {line_num} of {path}: {e}")
+        with safe_file_lock(path, timeout), open(path, encoding=encoding) as f:
+            for line_num, line in enumerate(f, 1):
+                line = line.strip()
+                if line:
+                    try:
+                        records.append(json.loads(line))
+                    except json.JSONDecodeError as e:
+                        logger.warning(
+                            f"Invalid JSON on line {line_num} of {path}: {e}"
+                        )
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
             logger.error(f"Timeout acquiring lock for {path}")

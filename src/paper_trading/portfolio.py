@@ -323,7 +323,7 @@ class PaperPortfolio:
                     lowest_price=row["lowest_price"]
                     if "lowest_price" in row
                     else row["entry_price"],
-                    trailing_stop=row["trailing_stop"] if "trailing_stop" in row else 0,
+                    trailing_stop=row.get("trailing_stop", 0),
                     trailing_active=bool(row["trailing_active"])
                     if "trailing_active" in row
                     else False,

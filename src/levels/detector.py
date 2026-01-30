@@ -571,17 +571,12 @@ class LevelDetector:
                 reasons.append(f"Only {upside_pct:.1f}% to resistance")
 
         # Calculate stop and target
-        if support:
-            stop = support.price - (atr * 0.5)  # Below support
-        else:
-            stop = price - (atr * 2)  # 2 ATR below
-
-        if resistance:
-            target = resistance.price - (
-                resistance.price * 0.002
-            )  # Just below resistance
-        else:
-            target = price + (atr * 3)  # 3 ATR above
+        stop = support.price - (atr * 0.5) if support else price - (atr * 2)
+        target = (
+            (resistance.price - resistance.price * 0.002)
+            if resistance
+            else price + (atr * 3)
+        )
 
         # Risk/reward
         risk = price - stop
@@ -669,15 +664,10 @@ class LevelDetector:
                 reasons.append(f"Only {downside_pct:.1f}% to support")
 
         # Calculate stop and target
-        if resistance:
-            stop = resistance.price + (atr * 0.5)  # Above resistance
-        else:
-            stop = price + (atr * 2)  # 2 ATR above
-
-        if support:
-            target = support.price + (support.price * 0.002)  # Just above support
-        else:
-            target = price - (atr * 3)  # 3 ATR below
+        stop = resistance.price + (atr * 0.5) if resistance else price + (atr * 2)
+        target = (
+            (support.price + support.price * 0.002) if support else price - (atr * 3)
+        )
 
         # Risk/reward
         risk = stop - price

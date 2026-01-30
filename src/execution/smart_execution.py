@@ -381,10 +381,8 @@ class SmartExecution:
         # Size impact
         if avg_volume > 0:
             size_pct = (shares / avg_volume) * 100
-            if size_pct > 1:  # More than 1% of volume
-                size_impact = (size_pct - 1) * 0.05  # 0.05% per % over 1
-            else:
-                size_impact = 0
+            # 0.05% per % over 1% of volume
+            size_impact = (size_pct - 1) * 0.05 if size_pct > 1 else 0
         else:
             size_impact = 0.1
 

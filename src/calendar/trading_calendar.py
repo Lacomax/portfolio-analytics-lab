@@ -367,12 +367,12 @@ class TradingCalendar:
         if not (market_hours.open_time <= t < market_hours.close_time):
             return False
 
-        # Check lunch break (if applicable)
-        if (market_hours.lunch_start and market_hours.lunch_end
-                and market_hours.lunch_start <= t < market_hours.lunch_end):
-            return False
-
-        return True
+        # Check lunch break (if applicable) - return False if in lunch break
+        return not (
+            market_hours.lunch_start
+            and market_hours.lunch_end
+            and market_hours.lunch_start <= t < market_hours.lunch_end
+        )
 
     def is_dangerous_hour(
         self, symbol: str = None, dt: datetime = None
@@ -426,8 +426,11 @@ class TradingCalendar:
             )
 
         # Lunch hour (if market has lunch break)
-        if (market_hours.lunch_start and market_hours.lunch_end
-                and market_hours.lunch_start <= t < market_hours.lunch_end):
+        if (
+            market_hours.lunch_start
+            and market_hours.lunch_end
+            and market_hours.lunch_start <= t < market_hours.lunch_end
+        ):
             return (
                 True,
                 f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})",

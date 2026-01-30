@@ -224,12 +224,11 @@ class Strategy(ABC):
 
     # ==================== Lifecycle Methods ====================
 
-    def initialize(self):
+    def initialize(self):  # noqa: B027
         """
         Called once when strategy starts.
         Override to set up indicators, state, etc.
         """
-        pass
 
     def shutdown(self):
         """Called when strategy stops."""
@@ -361,10 +360,7 @@ class Strategy(ABC):
                 return False
 
         # Check for existing position for exits
-        if signal.is_exit and not self.state.has_position(signal.symbol):
-            return False
-
-        return True
+        return not signal.is_exit or self.state.has_position(signal.symbol)
 
     def _apply_filters(self, signal: Signal) -> bool:
         """Apply strategy filters."""
@@ -402,12 +398,11 @@ class Strategy(ABC):
 
         return signal
 
-    def on_signal(self, signal: Signal):
+    def on_signal(self, signal: Signal):  # noqa: B027
         """
         Hook called when signal is generated.
         Override to add custom logic.
         """
-        pass
 
     # ==================== Trade Execution ====================
 

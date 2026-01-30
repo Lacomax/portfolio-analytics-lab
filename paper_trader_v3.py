@@ -4000,12 +4000,8 @@ class PaperTraderV3:
             )  # Leave 2% buffer for commission
             max_affordable_shares = available_for_shares / entry_price
 
-            if is_crypto:
-                # Crypto: fractional shares OK
-                shares = max_affordable_shares
-            else:
-                # Stocks: must be whole shares
-                shares = int(max_affordable_shares)
+            # Crypto: fractional shares OK; Stocks: must be whole shares
+            shares = max_affordable_shares if is_crypto else int(max_affordable_shares)
 
             if shares < (0.01 if is_crypto else 1):
                 logger.debug(f"Insufficient cash for even 1 share of {symbol}")
@@ -4663,7 +4659,9 @@ class PaperTraderV3:
                 # Filter symbols by market hours BEFORE batch fetch
                 symbols_to_fetch = []
                 for symbol in symbols:
-                    if not self._is_crypto(symbol) and not self.calendar.is_market_open(symbol):
+                    if not self._is_crypto(symbol) and not self.calendar.is_market_open(
+                        symbol
+                    ):
                         continue
                     symbols_to_fetch.append(symbol)
 

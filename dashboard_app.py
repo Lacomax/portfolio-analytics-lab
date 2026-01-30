@@ -476,15 +476,15 @@ with tab_signals:
         signal_df = pd.DataFrame(signal_rows)
 
         if not signal_df.empty:
-            # Color code quality
+            # Color code quality using dict lookup
+            quality_colors = {
+                "EXCELLENT": "background-color: #90EE90",  # Light green
+                "GOOD": "background-color: #FFD700",  # Gold
+                "FAIR": "background-color: #D3D3D3",  # Light gray
+            }
+
             def color_quality(val):
-                if val == "EXCELLENT":
-                    return "background-color: #90EE90"  # Light green
-                elif val == "GOOD":
-                    return "background-color: #FFD700"  # Gold
-                elif val == "FAIR":
-                    return "background-color: #D3D3D3"  # Light gray
-                return ""
+                return quality_colors.get(val, "")
 
             st.dataframe(
                 signal_df,
