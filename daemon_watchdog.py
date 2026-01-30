@@ -6,6 +6,7 @@ Monitors and automatically restarts crashed daemons.
 
 Daemons monitored:
 - paper_trader_v3.py: Paper trading (V3 - 4 portfolios: CON/HYBRID/SMART/CARVER)
+- paper_trader_v4.py: Paper trading (V4 - 5 portfolios: CON/HYB/SMART/CARVER/MAX, uses src/core)
 - telegram_daemon.py: Telegram bot
 - paper_trader_ib_live.py: IBKR Independent Live Trader (HYBRID strategy)
 
@@ -44,6 +45,13 @@ DAEMONS = {
         'script': 'paper_trader_v3.py',
         'description': 'Paper Trader V3 (CON/HYBRID/SMART/CARVER)',
         'required': True,
+        'restart_delay': 10,
+        'max_restarts': 5,
+    },
+    'paper_trader_v4': {
+        'script': 'paper_trader_v4.py',
+        'description': 'Paper Trader V4 (CON/HYB/SMART/CARVER/MAX - uses src/core)',
+        'required': False,  # Optional - alternative to V3 with shared core modules
         'restart_delay': 10,
         'max_restarts': 5,
     },
@@ -90,6 +98,7 @@ CHECK_INTERVAL = _watchdog_cfg['check_interval']
 HEARTBEAT_TIMEOUT = _watchdog_cfg['heartbeat_timeout']  # From config.yaml, default 2 minutes
 HEARTBEAT_FILES = {
     'paper_trader_v3': Path(__file__).parent / 'data' / 'heartbeat_v3.json',
+    'paper_trader_v4': Path(__file__).parent / 'data' / 'heartbeat_v4.json',
     'paper_trader_ib_live': Path(__file__).parent / 'data' / 'heartbeat_ib_live.json',
     'telegram_daemon': Path(__file__).parent / 'data' / 'heartbeat_telegram.json',
 }

@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.25.1] - 2026-01-30
+
+### V4 Integration & Dynamic R:R Fix
+
+#### CRITICAL Fix
+- **C1**: Added `_get_dynamic_rr_threshold()` to `paper_trader_v4.py` (MAX portfolio crypto R:R 3.0→dynamic 1.2-2.0)
+  - Static R:R=3.0 was filtering 100% of crypto signals (market R:R now ~1.2-1.7)
+  - Dynamic R:R adapts to volatility regime: HIGH=2.0, NORMAL=1.5, LOW=1.2
+  - Stocks also use dynamic R:R based on VIX: >25=2.5, 15-25=2.0, <15=1.5
+
+#### Daemon Watchdog
+- Added `paper_trader_v4` to DAEMONS dictionary in `daemon_watchdog.py`
+- Added `data/heartbeat_v4.json` to HEARTBEAT_FILES
+- V4 now appears in `--status` output and can be managed via watchdog
+
+#### Documentation
+- Updated CLAUDE.md Quick Commands with V4 commands
+- Added V4 to Main Executables table
+- Added `data/paper_trading_v4.json` and `logs/paper_trader_v4.log` to Data Files
+
+---
+
 ## [3.25.0] - 2026-01-30
 
 ### Major - Comprehensive Codebase Audit & Cleanup

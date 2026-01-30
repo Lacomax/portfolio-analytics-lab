@@ -239,10 +239,24 @@ FLOAT_EPSILON = 0.0001
 _max_cfg = _cfg._raw.get('max', {})
 MAX_ENABLED = _max_cfg.get('enabled', True)
 _max_entry = _max_cfg.get('entry', {})
-MAX_CRYPTO_MIN_SCORE = _max_entry.get('crypto', {}).get('min_score', 45)
-MAX_CRYPTO_MIN_RR = _max_entry.get('crypto', {}).get('min_rr_ratio', 3.0)
-MAX_STOCK_MIN_SCORE = _max_entry.get('stock', {}).get('min_score', 50)
-MAX_STOCK_MIN_RR = _max_entry.get('stock', {}).get('min_rr_ratio', 2.0)
+
+# Crypto entry settings with dynamic R:R
+_max_crypto_entry = _max_entry.get('crypto', {})
+MAX_CRYPTO_MIN_SCORE = _max_crypto_entry.get('min_score', 45)
+MAX_CRYPTO_DYNAMIC_RR = _max_crypto_entry.get('dynamic_rr', True)
+MAX_CRYPTO_RR_HIGH = _max_crypto_entry.get('rr_high_vol', 2.0)
+MAX_CRYPTO_RR_NORMAL = _max_crypto_entry.get('rr_normal_vol', 1.5)
+MAX_CRYPTO_RR_LOW = _max_crypto_entry.get('rr_low_vol', 1.2)
+MAX_CRYPTO_MIN_RR = _max_crypto_entry.get('min_rr_ratio', 1.2)  # Fallback
+
+# Stock entry settings with dynamic R:R
+_max_stock_entry = _max_entry.get('stock', {})
+MAX_STOCK_MIN_SCORE = _max_stock_entry.get('min_score', 50)
+MAX_STOCK_DYNAMIC_RR = _max_stock_entry.get('dynamic_rr', True)
+MAX_STOCK_RR_HIGH = _max_stock_entry.get('rr_high_vol', 2.5)
+MAX_STOCK_RR_NORMAL = _max_stock_entry.get('rr_normal_vol', 2.0)
+MAX_STOCK_RR_LOW = _max_stock_entry.get('rr_low_vol', 1.5)
+MAX_STOCK_MIN_RR = _max_stock_entry.get('min_rr_ratio', 1.5)  # Fallback
 _max_trailing = _max_cfg.get('trailing', {})
 MAX_ATR_TRAIL_CRYPTO = _max_trailing.get('crypto', 1.5)
 MAX_ATR_TRAIL_STOCK = _max_trailing.get('stock', 2.5)
@@ -1528,13 +1542,54 @@ class PaperTraderV4:
         )
         return decision.can_enter, decision.reason
 
+    def _get_dynamic_rr_threshold(self, signal: dict, is_crypto: bool) -> float:
+        """
+        Calculate dynamic R:R threshold based on volatility regime.
+
+        2026-01-30 FIX: Static R:R=3.0 for crypto was filtering 100% of signals.
+        Market conditions changed - signals now have R:R ~1.2-1.7.
+        Dynamic R:R adapts to current volatility.
+
+        Args:
+            signal: Signal dict with volatility_regime
+            is_crypto: True if crypto asset
+
+        Returns:
+            Dynamic R:R threshold based on volatility
+        """
+        vol_regime = signal.get('volatility_regime', 'NORMAL')
+
+        if is_crypto:
+            if not MAX_CRYPTO_DYNAMIC_RR:
+                return MAX_CRYPTO_MIN_RR
+
+            if vol_regime == 'HIGH':
+                return MAX_CRYPTO_RR_HIGH    # 2.0 - more range available
+            elif vol_regime == 'LOW':
+                return MAX_CRYPTO_RR_LOW     # 1.2 - less range
+            else:
+                return MAX_CRYPTO_RR_NORMAL  # 1.5 - balanced
+        else:
+            if not MAX_STOCK_DYNAMIC_RR:
+                return MAX_STOCK_MIN_RR
+
+            # For stocks, also consider VIX
+            vix = self.vix_store.get_vix() if hasattr(self, 'vix_store') else 20.0
+
+            if vix > 25 or vol_regime == 'HIGH':
+                return MAX_STOCK_RR_HIGH     # 2.5 - elevated volatility
+            elif vix < 15 or vol_regime == 'LOW':
+                return MAX_STOCK_RR_LOW      # 1.5 - complacent market
+            else:
+                return MAX_STOCK_RR_NORMAL   # 2.0 - normal conditions
+
     def _can_enter_max(self, signal: dict, portfolio: Portfolio, df: pd.DataFrame = None) -> Tuple[bool, str]:
         """
         MAX: CPCV-optimized portfolio with differentiated crypto vs stock parameters.
 
         Entry criteria:
-        - Crypto: min_score=45, min_rr=3.0
-        - Stock: min_score=50, min_rr=2.0, sector regime required
+        - Crypto: min_score=45, dynamic R:R based on volatility (1.2-2.0)
+        - Stock: min_score=50, dynamic R:R based on VIX/volatility (1.5-2.5)
 
         Uses CARVER-style ATR sizing with Kelly criterion.
         """
@@ -1556,24 +1611,23 @@ class PaperTraderV4:
             return False, "MAX: NEUTRAL signal (score=0)"
         direction = 'long' if score > 0 else 'short'
 
-        # Differentiated score and R:R thresholds
-        if is_crypto:
-            min_score = MAX_CRYPTO_MIN_SCORE
-            min_rr = MAX_CRYPTO_MIN_RR
-        else:
-            min_score = MAX_STOCK_MIN_SCORE
-            min_rr = MAX_STOCK_MIN_RR
+        # Get dynamic R:R threshold based on volatility regime
+        min_rr = self._get_dynamic_rr_threshold(signal, is_crypto)
+        vol_regime = signal.get('volatility_regime', 'NORMAL')
+
+        # Differentiated score threshold
+        min_score = MAX_CRYPTO_MIN_SCORE if is_crypto else MAX_STOCK_MIN_SCORE
 
         # Score threshold (differentiated)
         if abs(score) < min_score:
             asset_type = "crypto" if is_crypto else "stock"
             return False, f"MAX {asset_type}: Score {abs(score):.0f} < {min_score}"
 
-        # R:R threshold (differentiated)
+        # R:R threshold (dynamic based on volatility)
         signal_rr = signal.get('risk_reward', 0)
         if signal_rr > 0 and signal_rr < min_rr:
             asset_type = "crypto" if is_crypto else "stock"
-            return False, f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr}"
+            return False, f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr:.1f} (vol={vol_regime})"
 
         # STOCK-SPECIFIC FILTERS
         if not is_crypto:

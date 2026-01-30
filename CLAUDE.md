@@ -34,6 +34,12 @@ python paper_trader_v3.py --reset              # Reset all portfolios
 python paper_trader_v3.py --capital 20000      # Custom capital
 python paper_trader_v3.py --interval 60        # Custom scan interval
 
+# V4 PAPER TRADING (5 portfolios: adds MAX with CPCV-optimized params)
+python paper_trader_v4.py                      # Run V4 (uses src/core modules)
+python paper_trader_v4.py --status             # Portfolio status
+python paper_trader_v4.py --reset              # Reset all portfolios
+# Note: V4 uses shared src/core modules for backtest/production parity
+
 # IB LIVE INDEPENDENT TRADER
 python paper_trader_ib_live.py                 # Run IB trader
 python paper_trader_ib_live.py --status        # Show status
@@ -174,6 +180,7 @@ start_dashboard.bat
 | File | Purpose |
 |------|---------|
 | `paper_trader_v3.py` | V3: 4-portfolio paper trader |
+| `paper_trader_v4.py` | V4: 5-portfolio trader (adds MAX, uses src/core for backtest parity) |
 | `paper_trader_ib_live.py` | Independent IB trader (bracket orders) |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
@@ -191,11 +198,13 @@ start_dashboard.bat
 | File | Purpose |
 |------|---------|
 | `data/paper_trading_v3.json` | V3 portfolio state |
+| `data/paper_trading_v4.json` | V4 portfolio state (5 portfolios including MAX) |
 | `data/paper_trading_ib_live.json` | IB Live state |
 | `data/v3_signals.json` | Real-time scanned signals |
 | `data/v3_decisions.jsonl` | V3 decisions log |
 | `data/validated_watchlist.json` | Validated symbols (58 total) |
 | `logs/paper_trader_v3.log` | V3 trading logs |
+| `logs/paper_trader_v4.log` | V4 trading logs |
 
 ### CLI Tools
 | Tool | Purpose |
