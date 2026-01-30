@@ -104,9 +104,8 @@ class OHLCVValidator:
 
         # Validate data types
         for col in required_cols:
-            if col in df.columns:
-                if not np.issubdtype(df[col].dtype, np.number):
-                    result.add_error(f"{symbol}: Column '{col}' is not numeric")
+            if col in df.columns and not np.issubdtype(df[col].dtype, np.number):
+                result.add_error(f"{symbol}: Column '{col}' is not numeric")
 
         if not result.is_valid:
             return result
@@ -421,12 +420,12 @@ class ConfigValidator:
                     )
 
         # Validate logical relationships
-        if "stop_loss_pct" in config and "target_gain_pct" in config:
-            if config["target_gain_pct"] < config["stop_loss_pct"]:
-                result.add_warning(
-                    f"Target gain ({config['target_gain_pct']}%) less than stop loss "
-                    f"({config['stop_loss_pct']}%), R:R < 1"
-                )
+        if ("stop_loss_pct" in config and "target_gain_pct" in config
+                and config["target_gain_pct"] < config["stop_loss_pct"]):
+            result.add_warning(
+                f"Target gain ({config['target_gain_pct']}%) less than stop loss "
+                f"({config['stop_loss_pct']}%), R:R < 1"
+            )
 
         return result
 

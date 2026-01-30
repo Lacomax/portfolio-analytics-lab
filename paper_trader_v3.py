@@ -3019,12 +3019,10 @@ class PaperTraderV3:
 
             # Regime filter for leveraged ETFs
             trend = self.current_regime
-            if symbol in INVERSE_ETFS:
-                if trend == "BULL" and direction == "long":
-                    return False, "HYBRID: Inverse ETF blocked in BULL"
-            elif symbol in BULL_ETFS:
-                if trend != "BULL" and direction == "long":
-                    return False, f"HYBRID: Bull ETF blocked in {trend}"
+            if symbol in INVERSE_ETFS and trend == "BULL" and direction == "long":
+                return False, "HYBRID: Inverse ETF blocked in BULL"
+            elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+                return False, f"HYBRID: Bull ETF blocked in {trend}"
 
             # Sector regime filter
             can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
@@ -3379,12 +3377,10 @@ class PaperTraderV3:
         if not is_crypto:
             # Regime filter for leveraged ETFs
             trend = self.current_regime
-            if symbol in INVERSE_ETFS:
-                if trend == "BULL" and direction == "long":
-                    return False, "MAX: Inverse ETF blocked in BULL"
-            elif symbol in BULL_ETFS:
-                if trend != "BULL" and direction == "long":
-                    return False, f"MAX: Bull ETF blocked in {trend}"
+            if symbol in INVERSE_ETFS and trend == "BULL" and direction == "long":
+                return False, "MAX: Inverse ETF blocked in BULL"
+            elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+                return False, f"MAX: Bull ETF blocked in {trend}"
 
             # Sector regime filter (required for stocks)
             can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
@@ -4667,9 +4663,8 @@ class PaperTraderV3:
                 # Filter symbols by market hours BEFORE batch fetch
                 symbols_to_fetch = []
                 for symbol in symbols:
-                    if not self._is_crypto(symbol):
-                        if not self.calendar.is_market_open(symbol):
-                            continue
+                    if not self._is_crypto(symbol) and not self.calendar.is_market_open(symbol):
+                        continue
                     symbols_to_fetch.append(symbol)
 
                 if not symbols_to_fetch:

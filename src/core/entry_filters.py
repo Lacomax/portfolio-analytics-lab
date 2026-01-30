@@ -146,9 +146,9 @@ def check_position_limits(
         return False, f"Max US stock positions ({limits.max_us_stocks})"
 
     # International limit
-    if is_european(symbol) or is_asian(symbol) or is_emerging(symbol):
-        if snapshot.num_international >= limits.max_international:
-            return False, f"Max international positions ({limits.max_international})"
+    if ((is_european(symbol) or is_asian(symbol) or is_emerging(symbol))
+            and snapshot.num_international >= limits.max_international):
+        return False, f"Max international positions ({limits.max_international})"
 
     # Total stock limit
     if (

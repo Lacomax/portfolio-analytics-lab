@@ -300,13 +300,12 @@ class TradingCalendar:
 
             ticker = yf.Ticker(symbol)
             cal = ticker.calendar
-            if cal is not None and not cal.empty:
-                if "Earnings Date" in cal.columns:
-                    ed = cal["Earnings Date"].iloc[0]
-                    if isinstance(ed, str):
-                        ed = datetime.fromisoformat(ed)
-                    self.earnings_cache[symbol] = (datetime.now(), ed)
-                    return ed
+            if cal is not None and not cal.empty and "Earnings Date" in cal.columns:
+                ed = cal["Earnings Date"].iloc[0]
+                if isinstance(ed, str):
+                    ed = datetime.fromisoformat(ed)
+                self.earnings_cache[symbol] = (datetime.now(), ed)
+                return ed
         except Exception as e:
             logger.debug(f"Could not get earnings for {symbol}: {e}")
 
@@ -369,9 +368,9 @@ class TradingCalendar:
             return False
 
         # Check lunch break (if applicable)
-        if market_hours.lunch_start and market_hours.lunch_end:
-            if market_hours.lunch_start <= t < market_hours.lunch_end:
-                return False
+        if (market_hours.lunch_start and market_hours.lunch_end
+                and market_hours.lunch_start <= t < market_hours.lunch_end):
+            return False
 
         return True
 
@@ -427,12 +426,12 @@ class TradingCalendar:
             )
 
         # Lunch hour (if market has lunch break)
-        if market_hours.lunch_start and market_hours.lunch_end:
-            if market_hours.lunch_start <= t < market_hours.lunch_end:
-                return (
-                    True,
-                    f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})",
-                )
+        if (market_hours.lunch_start and market_hours.lunch_end
+                and market_hours.lunch_start <= t < market_hours.lunch_end):
+            return (
+                True,
+                f"Lunch break ({market_hours.lunch_start.strftime('%H:%M')}-{market_hours.lunch_end.strftime('%H:%M')} {tz_abbr})",
+            )
 
         # Closing volatility (configurable, default 30 min)
         if close_time.minute >= CLOSING_VOLATILITY_MINUTES:

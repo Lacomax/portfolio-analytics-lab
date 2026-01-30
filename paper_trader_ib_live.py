@@ -1108,12 +1108,12 @@ class IBKRLiveTrader:
             # C4 FIX: Handle all terminal states
             if status.status == "Filled":
                 # Check for partial fills
-                if hasattr(status, "filled") and hasattr(status, "remaining"):
-                    if status.remaining > 0:
-                        logger.warning(
-                            f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining"
-                        )
-                        # For partial fills, still return the fill price but log warning
+                if (hasattr(status, "filled") and hasattr(status, "remaining")
+                        and status.remaining > 0):
+                    logger.warning(
+                        f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining"
+                    )
+                    # For partial fills, still return the fill price but log warning
                 return status.avg_fill_price, status.commission or 0.0
 
             elif status.status in ("Cancelled", "Rejected", "Inactive", "ApiCancelled"):

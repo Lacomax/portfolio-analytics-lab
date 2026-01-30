@@ -1332,9 +1332,8 @@ class PaperTraderV4:
             return
 
         # Check if trade is breakeven (exclude from loss count)
-        if cd.exclude_breakeven:
-            if cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high:
-                return
+        if cd.exclude_breakeven and cd.breakeven_range_low <= trade.pnl <= cd.breakeven_range_high:
+            return
 
         if trade.pnl < cd.min_loss_dollars:
             portfolio.consecutive_losses += 1
@@ -1831,12 +1830,10 @@ class PaperTraderV4:
         if not is_crypto:
             # Regime filter for leveraged ETFs
             trend = self.current_regime
-            if symbol in INVERSE_ETFS:
-                if trend == "BULL" and direction == "long":
-                    return False, "MAX: Inverse ETF blocked in BULL"
-            elif symbol in BULL_ETFS:
-                if trend != "BULL" and direction == "long":
-                    return False, f"MAX: Bull ETF blocked in {trend}"
+            if symbol in INVERSE_ETFS and trend == "BULL" and direction == "long":
+                return False, "MAX: Inverse ETF blocked in BULL"
+            elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+                return False, f"MAX: Bull ETF blocked in {trend}"
 
             # Sector regime filter (required for stocks)
             try:
@@ -2717,9 +2714,9 @@ class PaperTraderV4:
 
         for _pname, portfolio in self.portfolios.items():
             for symbol in list(portfolio.positions.keys()):
-                if not self._is_crypto(symbol) and not self._is_leveraged_etf(symbol):
-                    if self._is_us_stock(symbol):
-                        self._exit_position(portfolio, symbol, "EOD_CLOSE")
+                if (not self._is_crypto(symbol) and not self._is_leveraged_etf(symbol)
+                        and self._is_us_stock(symbol)):
+                    self._exit_position(portfolio, symbol, "EOD_CLOSE")
 
     def _check_sector_movements(self) -> None:
         """Check sector movements for early exit signals."""

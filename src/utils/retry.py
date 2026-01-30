@@ -128,13 +128,12 @@ class CircuitBreaker:
     def state(self) -> str:
         """Get current circuit breaker state."""
         with self._lock:
-            if self._state == CircuitBreakerState.OPEN:
+            if self._state == CircuitBreakerState.OPEN and self._last_failure_time:
                 # Check if timeout has passed
-                if self._last_failure_time:
-                    elapsed = (datetime.now() - self._last_failure_time).total_seconds()
-                    if elapsed >= self.config.timeout:
-                        self._state = CircuitBreakerState.HALF_OPEN
-                        self._success_count = 0
+                elapsed = (datetime.now() - self._last_failure_time).total_seconds()
+                if elapsed >= self.config.timeout:
+                    self._state = CircuitBreakerState.HALF_OPEN
+                    self._success_count = 0
             return self._state
 
     def record_success(self) -> None:

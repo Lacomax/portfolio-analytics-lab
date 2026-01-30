@@ -668,14 +668,14 @@ class MarketScanner:
             return SetupType.BREAKDOWN
 
         # Pullback to moving average (long)
-        if current > sma50 and abs(current - sma20) / sma20 < 0.01:
-            if prev > current:  # Coming down
-                return SetupType.PULLBACK_LONG
+        if current > sma50 and abs(current - sma20) / sma20 < 0.01 and prev > current:
+            # Coming down
+            return SetupType.PULLBACK_LONG
 
         # Pullback (short)
-        if current < sma50 and abs(current - sma20) / sma20 < 0.01:
-            if prev < current:  # Coming up
-                return SetupType.PULLBACK_SHORT
+        if current < sma50 and abs(current - sma20) / sma20 < 0.01 and prev < current:
+            # Coming up
+            return SetupType.PULLBACK_SHORT
 
         # Reversal bullish
         if rsi and rsi < 30 and current > prev:

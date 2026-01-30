@@ -92,14 +92,24 @@ ignore = [
 "tests/*" = ["B", "SIM"]
 "__init__.py" = ["F401"]
 # E402: Allow imports after warnings.filterwarnings in backtest/validation scripts
-"backtests/*" = ["E402"]
-"scripts/*" = ["E402"]
+"backtests/*" = ["E402", "SIM102"]
+"scripts/*" = ["E402", "SIM102"]
 "validation/*" = ["E402"]
-"docs/archive/*" = ["E402", "F823"]
+"docs/archive/*" = ["E402", "F823", "SIM102"]
 # E402: Files with try/except conditional imports (pytz, filelock, dotenv)
 "paper_trader_ib_live.py" = ["E402"]
 "telegram_daemon.py" = ["E402"]
 "src/market_data/hybrid_fetcher.py" = ["E402"]
+# SIM102: Allow nested ifs in non-critical modules (can be cleaned up later)
+"src/alerts/*" = ["SIM102"]
+"src/builder/*" = ["SIM102"]
+"src/drawdown/*" = ["SIM102"]
+"src/ensemble/*" = ["SIM102"]
+"src/order_flow/*" = ["SIM102"]
+"src/orders/*" = ["SIM102"]
+"src/patterns/*" = ["SIM102"]
+"src/rebalance/*" = ["SIM102"]
+"src/strategy/*" = ["SIM102"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "strategies", "engine", "ibkr", "notifications", "cli", "backtests", "validation"]

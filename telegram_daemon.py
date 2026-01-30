@@ -61,9 +61,8 @@ except ImportError:
                     key = key.strip()
                     val = val.strip().strip('"').strip("'")
                     # Validate key format (alphanumeric and underscore only)
-                    if key and key.replace("_", "").isalnum():
-                        if key not in os.environ:
-                            os.environ[key] = val
+                    if key and key.replace("_", "").isalnum() and key not in os.environ:
+                        os.environ[key] = val
         except (OSError, UnicodeDecodeError) as e:
             print(f"Warning: Could not read .env file: {e}")
 
@@ -2310,13 +2309,11 @@ Kill switch - para trading"""
 
                     # Categorize: Secured > Protected > Winning > Losing
                     # Check if trailing stop guarantees profit
-                    is_secured = False
-                    if trailing_stop and at_breakeven:
-                        # FIX: Added parentheses for clear operator precedence
-                        if (direction == "LONG" and trailing_stop > entry_price) or (
-                            direction == "SHORT" and trailing_stop < entry_price
-                        ):
-                            is_secured = True
+                    is_secured = (
+                        trailing_stop and at_breakeven and
+                        ((direction == "LONG" and trailing_stop > entry_price) or
+                         (direction == "SHORT" and trailing_stop < entry_price))
+                    )
 
                     if is_secured:
                         secured.append(pos_data)  # Guaranteed profit if stopped
@@ -2687,16 +2684,15 @@ Kill switch - para trading"""
                     # Check lunch break if exists
                     lunch_start = mh.get("lunch_start")
                     lunch_end = mh.get("lunch_end")
-                    if lunch_start and lunch_end:
-                        if lunch_start <= t < lunch_end:
-                            lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
-                            lunch_end_dt = market_tz.localize(lunch_end_dt)
-                            mins = int((lunch_end_dt - local_now).total_seconds() // 60)
-                            return (
-                                "WAIT",
-                                f"resumes in {format_countdown(mins)}",
-                                mins,
-                            )
+                    if lunch_start and lunch_end and lunch_start <= t < lunch_end:
+                        lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
+                        lunch_end_dt = market_tz.localize(lunch_end_dt)
+                        mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+                        return (
+                            "WAIT",
+                            f"resumes in {format_countdown(mins)}",
+                            mins,
+                        )
 
                     # Trading window (start <= t < stop)
                     if start_t <= t < stop_t:
@@ -3470,12 +3466,11 @@ Kill switch - para trading"""
                     return ("WAIT", f"start {format_countdown(mins)}", mins)
 
                 # Check lunch break if exists
-                if mh.lunch_start and mh.lunch_end:
-                    if mh.lunch_start <= t < mh.lunch_end:
-                        lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
-                        lunch_end_dt = market_tz.localize(lunch_end_dt)
-                        mins = int((lunch_end_dt - local_now).total_seconds() // 60)
-                        return ("WAIT", f"lunch {format_countdown(mins)}", mins)
+                if mh.lunch_start and mh.lunch_end and mh.lunch_start <= t < mh.lunch_end:
+                    lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
+                    lunch_end_dt = market_tz.localize(lunch_end_dt)
+                    mins = int((lunch_end_dt - local_now).total_seconds() // 60)
+                    return ("WAIT", f"lunch {format_countdown(mins)}", mins)
 
                 # Trading window (start <= t < stop)
                 if start_t <= t < stop_t:

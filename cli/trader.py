@@ -281,26 +281,26 @@ def run_daemon(args):
             last_crypto_scan = now
 
         # Scan stocks (market hours only)
-        if stock_symbols and is_us_market_open():
-            if (now - last_stock_scan).total_seconds() >= args.stock_interval:
-                print(
-                    f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(stock_symbols)} stocks (5m)..."
-                )
-                try:
-                    results = scan_with_unified_scorer(stock_symbols, interval="5m")
-                    signals_found = 0
-                    for r in results:
-                        if abs(r.score) >= args.min_score:
-                            store.save_signal(r)
-                            signals_found += 1
-                            if abs(r.score) >= args.alert:
-                                notifier.send_signal_alert(r.to_dict())
-                                print(f"  ALERT: {r.symbol} score={r.score:.0f}")
-                    if signals_found > 0:
-                        print(f"  Found {signals_found} signals")
-                except Exception as e:
-                    print(f"  Error: {e}")
-                last_stock_scan = now
+        if (stock_symbols and is_us_market_open()
+                and (now - last_stock_scan).total_seconds() >= args.stock_interval):
+            print(
+                f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(stock_symbols)} stocks (5m)..."
+            )
+            try:
+                results = scan_with_unified_scorer(stock_symbols, interval="5m")
+                signals_found = 0
+                for r in results:
+                    if abs(r.score) >= args.min_score:
+                        store.save_signal(r)
+                        signals_found += 1
+                        if abs(r.score) >= args.alert:
+                            notifier.send_signal_alert(r.to_dict())
+                            print(f"  ALERT: {r.symbol} score={r.score:.0f}")
+                if signals_found > 0:
+                    print(f"  Found {signals_found} signals")
+            except Exception as e:
+                print(f"  Error: {e}")
+            last_stock_scan = now
 
         time.sleep(10)
 

@@ -302,9 +302,8 @@ class LiveMarketFetcher:
         for symbol in symbols:
             try:
                 momentum = self.get_market_momentum(symbol)
-                if "error" not in momentum:
-                    if abs(momentum["momentum_score"]) >= min_momentum:
-                        results.append(momentum)
+                if "error" not in momentum and abs(momentum["momentum_score"]) >= min_momentum:
+                    results.append(momentum)
             except Exception as e:
                 logger.warning(f"Error scanning {symbol}: {e}")
 

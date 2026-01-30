@@ -74,13 +74,13 @@ def evaluate_exit(
 
     # --- 1. Time-based exit for crypto (ALL portfolios) ---
     crypto_max_hold = config.crypto.max_hold_hours
-    if is_crypto(position.symbol) and crypto_max_hold > 0:
-        if _check_time_exit(position, crypto_max_hold, now, current_bar):
-            return ExitDecision(
-                should_exit=True,
-                exit_reason=f"TIME_EXIT (crypto >{crypto_max_hold}h)",
-                exit_price=current_price,
-            )
+    if (is_crypto(position.symbol) and crypto_max_hold > 0
+            and _check_time_exit(position, crypto_max_hold, now, current_bar)):
+        return ExitDecision(
+            should_exit=True,
+            exit_reason=f"TIME_EXIT (crypto >{crypto_max_hold}h)",
+            exit_price=current_price,
+        )
 
     # --- 2. SMART A4: Time-based exit after max hold hours ---
     if portfolio_name.lower() in ('smart', 'hybrid'):
