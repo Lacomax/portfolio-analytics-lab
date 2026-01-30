@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.25.3] - 2026-01-30
+
+### Audit Phase 2: Config Loading & Module Cleanup
+
+#### HIGH Fixes (H6-H13) - All CLI/scripts now load from config.yaml
+- **H6**: `cli/alert_monitor.py` signal threshold (40→45 from config)
+- **H7**: VIX thresholds in alert_monitor, morning_routine, status (hardcoded→config)
+- **H8**: Watchlists in alert_monitor, scan, trader, symbols (→validated_watchlist.json)
+- **H9**: `cli/scan.py` strategy thresholds (→config.yaml)
+- **H10**: Backtest constants in 4 files (→config.yaml)
+- **H11**: `weekly_symbol_validator.py` validation thresholds
+- **H12**: `monitor_signal_anomalies.py` anomaly thresholds
+- **H13**: `validate_all_symbols.py` validation params
+
+#### MEDIUM Fixes (M9-M28)
+- **M9-M18**: CLI hardcoded thresholds (portfolio, trade, whatif, all_tools, trader)
+  - 'aggressive' scenario → 'hybrid' in whatif.py
+  - "triple portfolio" → "4 portfolio" in all_tools.py
+- **M25-M28**: Deleted unused modules (-2,100 lines):
+  - `src/signals/aggregator.py` - Legacy multi-strategy aggregation
+  - `src/signals/confirmation.py` - Never used
+  - `src/signals/generator.py` - Replaced by UnifiedSignalScorer
+
+#### Bug Fixes
+- `EMERGING_SYMBOLS`: Added US-traded ADRs (VALE, NU, GGAL, YPF, FMX, GOLD, etc.)
+- `test_backtest.py`: Fixed inconsistent capital values (100K→10K parity)
+
+#### Stats
+- 30 files changed, +2,241 / -3,772 lines (net -1,531 lines cleanup)
+- 3,884 tests pass, 24 skipped
+
+---
+
 ## [3.25.2] - 2026-01-30
 
 ### Position Sizing & Cash Handling Fix
