@@ -23,12 +23,13 @@ Usage:
 
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
-from typing import Callable, Dict, List, Optional
+from typing import Any, TypeVar
 
 import pandas as pd
 
@@ -53,7 +54,7 @@ class DataSourceInfo:
     name: str
     delay: str
     cost: str
-    intervals: List[str]
+    intervals: list[str]
     realtime: bool
     available: bool
 
@@ -61,14 +62,14 @@ class DataSourceInfo:
 class RateLimiter:
     """Rate limiter with exponential backoff."""
 
-    def __init__(self, max_per_minute: int = 30, backoff_base: float = 1.0):
+    def __init__(self, max_per_minute: int = 30, backoff_base: float = 1.0) -> None:
         self.max_per_minute = max_per_minute
         self.min_interval = 60.0 / max_per_minute
         self.backoff_base = backoff_base
         self.last_call = 0.0
         self.consecutive_errors = 0
 
-    def wait_if_needed(self):
+    def wait_if_needed(self) -> None:
         """Wait if necessary to respect rate limit."""
         now = time.time()
         elapsed = now - self.last_call
@@ -77,7 +78,7 @@ class RateLimiter:
             time.sleep(wait_time)
         self.last_call = time.time()
 
-    def backoff_wait(self):
+    def backoff_wait(self) -> None:
         """Wait with exponential backoff after error."""
         self.consecutive_errors += 1
         wait_time = self.backoff_base * (
@@ -88,17 +89,22 @@ class RateLimiter:
         )
         time.sleep(wait_time)
 
-    def reset_errors(self):
+    def reset_errors(self) -> None:
         """Reset error counter after successful call."""
         self.consecutive_errors = 0
 
 
-def rate_limited(limiter: RateLimiter):
+T = TypeVar("T")
+
+
+def rate_limited(
+    limiter: RateLimiter,
+) -> Callable[[Callable[..., T]], Callable[..., T]]:
     """Decorator to apply rate limiting to a function."""
 
-    def decorator(func: Callable):
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> T:
             limiter.wait_if_needed()
             try:
                 result = func(*args, **kwargs)
@@ -127,9 +133,9 @@ class HybridFetcher:
 
     def __init__(
         self,
-        source: str = None,  # None = use config
+        source: str | None = None,
         use_config: bool = True,
-    ):
+    ) -> None:
         """
         Initialize the hybrid fetcher.
 
@@ -138,9 +144,9 @@ class HybridFetcher:
             use_config: If True, loads settings from config.yaml
         """
         # Load config
-        self.ibkr_config = {}
-        self.fallback_enabled = True
-        self.fallback_log = True
+        self.ibkr_config: dict[str, Any] = {}
+        self.fallback_enabled: bool = True
+        self.fallback_log: bool = True
         # FIX (2026-01-23): Yahoo has hard limit of ~360 requests/hour (~6/minute)
         # Reduce from 30 to 5 to stay safely under limit
         self.yahoo_limiter = RateLimiter(max_per_minute=5, backoff_base=2.0)
@@ -204,14 +210,14 @@ class HybridFetcher:
         self._check_sources()
 
         # Track IBKR connection state
-        self._ibkr_connector = None
-        self._ibkr_connected = False
-        self._ibkr_last_check = 0
-        self._ibkr_check_interval = 60  # Retry IBKR every 60 seconds if failed
+        self._ibkr_connector: Any = None  # IBKRConnector or None
+        self._ibkr_connected: bool = False
+        self._ibkr_last_check: float = 0.0
+        self._ibkr_check_interval: int = 60  # Retry IBKR every 60 seconds if failed
 
-    def _check_sources(self):
+    def _check_sources(self) -> None:
         """Check which data sources are available."""
-        self.sources_available = {}
+        self.sources_available: dict[str, bool] = {}
 
         # Check Yahoo
         try:
@@ -237,7 +243,7 @@ class HybridFetcher:
             f"Data sources: IBKR={self.sources_available.get('ibkr')}, Yahoo={self.sources_available.get('yahoo')}"
         )
 
-    def get_source_info(self) -> Dict[str, DataSourceInfo]:
+    def get_source_info(self) -> dict[str, DataSourceInfo]:
         """Get information about available data sources."""
         return {
             "yahoo": DataSourceInfo(
@@ -287,10 +293,10 @@ class HybridFetcher:
             from ibkr.connector import IBKRConnector
 
             self._ibkr_connector = IBKRConnector(
-                host=self.ibkr_config.get("host", "127.0.0.1"),
-                port=self.ibkr_config.get("port", 7497),
-                client_id=self.ibkr_config.get("client_id", 1),
-                timeout=self.ibkr_config.get("timeout", 10),
+                host=str(self.ibkr_config.get("host", "127.0.0.1")),
+                port=int(self.ibkr_config.get("port", 7497)),
+                client_id=int(self.ibkr_config.get("client_id", 1)),
+                timeout=int(self.ibkr_config.get("timeout", 10)),
                 auto_reconnect=False,  # We manage reconnects
             )
 
@@ -312,9 +318,9 @@ class HybridFetcher:
         symbol: str,
         interval: str = "5m",
         period: str = "1d",
-        source: Optional[str] = None,
-        use_cache: Optional[bool] = None,
-    ) -> Optional[pd.DataFrame]:
+        source: str | None = None,
+        use_cache: bool | None = None,
+    ) -> pd.DataFrame | None:
         """
         Fetch market data with automatic fallback and caching.
 
@@ -427,10 +433,10 @@ class HybridFetcher:
 
     def fetch_batch(
         self,
-        symbols: List[str],
+        symbols: list[str],
         interval: str = "5m",
         period: str = "1d",
-    ) -> Dict[str, Optional[pd.DataFrame]]:
+    ) -> dict[str, pd.DataFrame | None]:
         """
         Fetch market data for multiple symbols in a single batch call.
 
@@ -505,9 +511,9 @@ class HybridFetcher:
                 return dict.fromkeys(symbols)
 
             # Parse results per symbol with timeout protection (2026-01-23)
-            results = {}
-            successful = 0
-            failed = 0
+            results: dict[str, pd.DataFrame | None] = {}
+            successful: int = 0
+            failed: int = 0
 
             for symbol in symbols:
                 try:
@@ -638,7 +644,7 @@ class HybridFetcher:
 
     def _fetch_yahoo(
         self, symbol: str, interval: str, period: str
-    ) -> Optional[pd.DataFrame]:
+    ) -> pd.DataFrame | None:
         """Fetch from Yahoo Finance with rate limiting and timeout."""
         try:
             import yfinance as yf
@@ -695,7 +701,7 @@ class HybridFetcher:
     @retry_with_backoff(RetryConfig(max_retries=5, base_delay=1.0))
     def _fetch_ibkr(
         self, symbol: str, interval: str, period: str
-    ) -> Optional[pd.DataFrame]:
+    ) -> pd.DataFrame | None:
         """
         Fetch from Interactive Brokers with exponential backoff.
 
@@ -917,7 +923,7 @@ class HybridFetcher:
 
         return df
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Disconnect from IBKR if connected."""
         if self._ibkr_connector and self._ibkr_connected:
             try:
@@ -927,18 +933,18 @@ class HybridFetcher:
             self._ibkr_connected = False
             self._ibkr_connector = None
 
-    def get_current_price(self, symbol: str) -> Optional[float]:
+    def get_current_price(self, symbol: str) -> float | None:
         """Get current price for a symbol."""
         df = self.fetch(symbol, interval="1m", period="1d")
         if df is not None and len(df) > 0:
             return float(df["close"].iloc[-1])
         return None
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Cleanup on destruction."""
         self.disconnect()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         ibkr_status = "connected" if self._ibkr_connected else "disconnected"
         return f"HybridFetcher(source={self.source.value}, ibkr={ibkr_status})"
 
@@ -947,7 +953,7 @@ class HybridFetcher:
 # FIX (2026-01-23): Added thread lock to prevent race conditions
 from threading import Lock
 
-_fetcher: Optional[HybridFetcher] = None
+_fetcher: HybridFetcher | None = None
 _fetcher_lock = Lock()
 
 
@@ -962,7 +968,7 @@ def get_hybrid_fetcher() -> HybridFetcher:
     return _fetcher
 
 
-def print_cost_comparison():
+def print_cost_comparison() -> None:
     """Print cost comparison between data sources."""
     print("\n" + "=" * 70)
     print("  DATA SOURCE COST COMPARISON")

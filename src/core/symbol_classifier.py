@@ -9,8 +9,8 @@ No I/O, no config loading at module level. Leveraged ETF set can be
 passed in or loaded lazily from config.
 """
 
+from collections.abc import Set as AbstractSet
 from enum import Enum
-from typing import FrozenSet, Optional, Set
 
 # Re-export canonical sets and functions from existing symbol_utils
 # noqa: F401 - these are intentional re-exports
@@ -30,6 +30,7 @@ from src.utils.symbol_utils import (  # noqa: F401
 
 class AssetType(str, Enum):
     """Structured asset type classification."""
+
     CRYPTO = "crypto"
     LEVERAGED_ETF = "leveraged_etf"
     EUROPEAN = "european"
@@ -39,26 +40,41 @@ class AssetType(str, Enum):
 
 
 # Default leveraged ETFs (fallback if config not passed)
-DEFAULT_LEVERAGED_ETFS: FrozenSet[str] = frozenset({
-    'SOXL', 'SOXS', 'LABD', 'LABU', 'TZA', 'TQQQ', 'SQQQ',
-    'UVXY', 'BOIL', 'JDST', 'DUST',
-})
+DEFAULT_LEVERAGED_ETFS: frozenset[str] = frozenset(
+    {
+        "SOXL",
+        "SOXS",
+        "LABD",
+        "LABU",
+        "TZA",
+        "TQQQ",
+        "SQQQ",
+        "UVXY",
+        "BOIL",
+        "JDST",
+        "DUST",
+    }
+)
 
 
-def is_leveraged_etf(symbol: str, leveraged_set: Optional[Set[str]] = None) -> bool:
+def is_leveraged_etf(
+    symbol: str, leveraged_set: AbstractSet[str] | None = None
+) -> bool:
     """Check if symbol is a leveraged ETF.
 
     Args:
         symbol: Trading symbol (e.g., 'SOXL', 'AAPL')
         leveraged_set: Set of leveraged ETF symbols. If None, uses default set.
                        In production, pass the set from config.yaml.
+                       Accepts both Set and FrozenSet.
 
     Returns:
         True if symbol is a leveraged ETF
     """
-    if leveraged_set is None:
-        leveraged_set = DEFAULT_LEVERAGED_ETFS
-    return symbol.upper() in leveraged_set
+    etf_set: AbstractSet[str] = (
+        leveraged_set if leveraged_set is not None else DEFAULT_LEVERAGED_ETFS
+    )
+    return symbol.upper() in etf_set
 
 
 def is_international(symbol: str) -> bool:
@@ -66,7 +82,9 @@ def is_international(symbol: str) -> bool:
     return is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
 
 
-def classify_asset(symbol: str, leveraged_set: Optional[Set[str]] = None) -> AssetType:
+def classify_asset(
+    symbol: str, leveraged_set: AbstractSet[str] | None = None
+) -> AssetType:
     """Classify a symbol into its asset type.
 
     Priority order matches production scanning order:

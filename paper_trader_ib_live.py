@@ -1958,11 +1958,24 @@ class IBKRLiveTrader:
             )
 
             with lock:
+                # Create timestamped backup of existing state (keep last 5)
                 if IB_LIVE_STATE_FILE.exists():
-                    shutil.copy2(
-                        IB_LIVE_STATE_FILE,
-                        IB_LIVE_STATE_FILE.with_suffix(".json.backup"),
+                    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                    backup_file = (
+                        IB_LIVE_STATE_FILE.parent
+                        / f"paper_trading_ib_live.{timestamp}.backup"
                     )
+                    shutil.copy2(IB_LIVE_STATE_FILE, backup_file)
+
+                    # Clean old backups (keep last 5)
+                    backups = sorted(
+                        IB_LIVE_STATE_FILE.parent.glob("paper_trading_ib_live.*.backup")
+                    )
+                    for old_backup in backups[:-5]:
+                        try:
+                            old_backup.unlink()
+                        except OSError:
+                            pass
 
                 temp_file = IB_LIVE_STATE_FILE.with_suffix(".json.tmp")
                 with open(temp_file, "w", encoding="utf-8") as f:

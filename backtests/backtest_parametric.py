@@ -16,10 +16,12 @@ Usage:
 
 import argparse
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 import pandas as pd
@@ -122,7 +124,7 @@ EUROPE_SYMBOLS = [
 class TestConfig:
     name: str
     description: str
-    symbols: List[str]
+    symbols: list[str]
     interval: str  # '4h', '1h', '5m'
     agg_min_score: int = 35
     con_min_score: int = 40
@@ -291,7 +293,7 @@ class Position:
     atr: float
     highest_price: float = 0.0
     lowest_price: float = float("inf")
-    trailing_stop: Optional[float] = None
+    trailing_stop: float | None = None
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
@@ -324,12 +326,12 @@ class Trade:
 class Portfolio:
     name: str
     cash: float = INITIAL_CAPITAL
-    positions: Dict[str, Position] = field(default_factory=dict)
-    trades: List[Trade] = field(default_factory=list)
+    positions: dict[str, Position] = field(default_factory=dict)
+    trades: list[Trade] = field(default_factory=list)
     total_commissions: float = 0.0
-    equity_curve: List[float] = field(default_factory=list)
+    equity_curve: list[float] = field(default_factory=list)
 
-    def get_equity(self, prices: Dict[str, float]) -> float:
+    def get_equity(self, prices: dict[str, float]) -> float:
         position_value = sum(
             p.shares * prices.get(p.symbol, p.entry_price)
             for p in self.positions.values()
@@ -391,8 +393,8 @@ class ParametricBacktester:
         self.carver = Portfolio(name="CARVER")
 
         # Data
-        self.data: Dict[str, pd.DataFrame] = {}
-        self.current_prices: Dict[str, float] = {}
+        self.data: dict[str, pd.DataFrame] = {}
+        self.current_prices: dict[str, float] = {}
 
     def load_data(self) -> bool:
         """Load historical data."""
@@ -411,8 +413,8 @@ class ParametricBacktester:
                     if isinstance(df.columns, pd.MultiIndex):
                         df.columns = df.columns.get_level_values(0)
                     self.data[symbol] = df
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Error loading data for {symbol}: {e}")
 
         print(f"  Loaded {len(self.data)} symbols")
         return len(self.data) > 0
@@ -440,7 +442,7 @@ class ParametricBacktester:
         leveraged = set(_cfg.leveraged_etfs)
         return symbol in leveraged
 
-    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> dict | None:
         if len(df) < 50:
             return None
         try:
@@ -465,11 +467,12 @@ class ParametricBacktester:
                 "stop_loss": float(signal.stop_loss),
                 "target": float(signal.target),
             }
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error generating signal for {symbol}: {e}")
             return None
 
     def _can_enter(
-        self, portfolio: Portfolio, signal: Dict, df: Optional[pd.DataFrame] = None
+        self, portfolio: Portfolio, signal: dict, df: pd.DataFrame | None = None
     ) -> bool:
         symbol = signal["symbol"]
 
@@ -534,11 +537,11 @@ class ParametricBacktester:
     def _enter_position(
         self,
         portfolio: Portfolio,
-        signal: Dict,
+        signal: dict,
         timestamp: datetime,
         bar_idx: int = 0,
-        df: Optional[pd.DataFrame] = None,
-    ) -> Optional[Position]:
+        df: pd.DataFrame | None = None,
+    ) -> Position | None:
         equity = portfolio.cash + sum(
             p.shares * p.entry_price for p in portfolio.positions.values()
         )
@@ -625,7 +628,7 @@ class ParametricBacktester:
         price: float,
         portfolio_name: str = "",
         bar_idx: int = 0,
-    ) -> Tuple[Optional[str], Optional[float]]:
+    ) -> tuple[str | None, float | None]:
         if price > position.highest_price:
             position.highest_price = price
         if price < position.lowest_price:
@@ -709,7 +712,7 @@ class ParametricBacktester:
 
     def _should_reset_trailing_stop(
         self, position: Position, symbol: str, df: pd.DataFrame, bar_idx: int
-    ) -> Tuple[bool, Optional[float]]:
+    ) -> tuple[bool, float | None]:
         """
         Check if trailing stop should be reset instead of exiting.
 
@@ -754,7 +757,8 @@ class ParametricBacktester:
             # Signal still valid - should reset!
             return True, new_score
 
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error checking trailing stop reset for {symbol}: {e}")
             return False, None
 
     def _reset_trailing_stop(self, position: Position, bar_idx: int) -> None:
@@ -766,7 +770,7 @@ class ParametricBacktester:
 
     def _should_hold_trailing_stop_v2(
         self, position: Position, symbol: str, df: pd.DataFrame, bar_idx: int
-    ) -> Tuple[bool, Optional[float]]:
+    ) -> tuple[bool, float | None]:
         """
         Signal-Aware Trailing V2: Hold if NO opposing signal.
 
@@ -814,8 +818,9 @@ class ParametricBacktester:
                 else:
                     return True, new_score  # Hold - no clear opposing
 
-        except Exception:
+        except Exception as e:
             # On error, default to exiting (safer)
+            logger.debug(f"Error in signal-aware V2 hold check: {e}")
             return False, None
 
     def _hold_trailing_stop_v2(self, position: Position, bar_idx: int) -> None:
@@ -830,7 +835,7 @@ class ParametricBacktester:
         exit_price: float,
         exit_reason: str,
         timestamp: datetime,
-    ) -> Optional[Trade]:
+    ) -> Trade | None:
         if symbol not in portfolio.positions:
             return None
 
@@ -934,7 +939,7 @@ class ParametricBacktester:
 
         portfolio.total_commissions += exit_commission
 
-    def run(self) -> Dict:
+    def run(self) -> dict:
         """Run backtest."""
         if not self.load_data():
             return {}
@@ -1040,7 +1045,7 @@ class ParametricBacktester:
 
         return self._calculate_results()
 
-    def _calculate_results(self) -> Dict:
+    def _calculate_results(self) -> dict:
         """Calculate results."""
         results = {"config": self.config.name, "description": self.config.description}
 
@@ -1092,7 +1097,7 @@ class ParametricBacktester:
         return results
 
 
-def format_results(results: Dict) -> str:
+def format_results(results: dict) -> str:
     """Format results for display."""
     lines = []
     lines.append(f"\n{'='*60}")
@@ -1117,7 +1122,7 @@ def format_results(results: Dict) -> str:
     return "\n".join(lines)
 
 
-def run_test_pair(test_a: TestConfig, test_b: TestConfig) -> Tuple[Dict, Dict]:
+def run_test_pair(test_a: TestConfig, test_b: TestConfig) -> tuple[dict, dict]:
     """Run two tests and return results."""
     print(f"\n{'='*60}")
     print(f"Running: {test_a.name} vs {test_b.name}")
@@ -1134,7 +1139,7 @@ def run_test_pair(test_a: TestConfig, test_b: TestConfig) -> Tuple[Dict, Dict]:
     return results_a, results_b
 
 
-def compare_results(results_a: Dict, results_b: Dict) -> str:
+def compare_results(results_a: dict, results_b: dict) -> str:
     """Compare two result sets."""
     lines = []
     lines.append(f"\n{'='*70}")

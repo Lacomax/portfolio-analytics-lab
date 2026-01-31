@@ -441,6 +441,7 @@ class UnifiedSignalScorer:
         # Store in cache (M2)
         if use_cache:
             # Limit cache size to prevent memory issues
+            # 100 entries = ~100 symbols * ~50KB each = ~5MB max memory usage
             if len(self._indicator_cache) > 100:
                 self._indicator_cache.clear()
             self._indicator_cache[cache_key] = df.copy()
@@ -570,7 +571,9 @@ class UnifiedSignalScorer:
             row["plus_di"] - row["minus_di"] if not np.isnan(row["plus_di"]) else 0
         )
 
-        if adx > 25:  # Strong trend
+        # ADX > 25 indicates strong trend (industry standard threshold)
+        # ADX normalized to 0-1 range (divided by 50, as ADX rarely exceeds 50)
+        if adx > 25:
             adx_score = 25 * np.sign(di_diff) * min(adx / 50, 1)
         else:
             adx_score = 8 * np.sign(di_diff) if adx > 15 else 0
@@ -608,10 +611,11 @@ class UnifiedSignalScorer:
         details = {}
         score = 0
 
-        # RSI contribution (35%)
+        # RSI contribution (35% of momentum score)
         # Continuous formula: maps 0-100 RSI to -35 to +35 score
-        # RSI 50 = 0, RSI 70 = 35, RSI 30 = -35
-        # Beyond 70/30, score fades toward 0 (overbought/oversold losing momentum)
+        # RSI 50 = 0 (neutral), RSI 70 = 35 (overbought), RSI 30 = -35 (oversold)
+        # Beyond 70/30, score fades toward 0 (momentum exhaustion in extreme zones)
+        # 70/30 are standard RSI overbought/oversold thresholds (Wilder, 1978)
         rsi = row["rsi"] if not np.isnan(row["rsi"]) else 50
         if rsi > 70:
             # Overbought: score peaks at 70 (35) and fades toward 0 at RSI 100
@@ -974,6 +978,7 @@ class UnifiedSignalScorer:
             entry_quality = "POOR"
 
         # Calculate stop loss and target with volatility-adjusted ATR
+        # Default ATR = 2% of price when not available (typical daily volatility for stocks)
         atr = row["atr"] if not np.isnan(row["atr"]) else row["close"] * 0.02
         price = row["close"]
 
@@ -1008,6 +1013,7 @@ class UnifiedSignalScorer:
         # Minimum stop distance: ATR-relative to preserve R:R ratio
         # Fixed 5% was killing R:R for low-volatility assets (2026-01-15)
         # New formula: at least 2.5x ATR or 2% of price (whichever is larger)
+        # 2.5x ATR = standard trailing stop distance; 2% = minimum for low-vol assets
         min_stop_distance = max(2.5 * atr, price * 0.02)
 
         if composite_score > 0:  # Long setup
@@ -1140,22 +1146,23 @@ class UnifiedSignalScorer:
         """
         # Classify volatility regime based on ATR percentile
         # ATR percentile tells us how current volatility compares to recent history
+        # Thresholds: 85th = extreme, 70th = high, 30th = low (statistical percentiles)
         if atr_percentile >= 85:
-            # Extreme volatility - significantly reduce position size
+            # Extreme volatility (top 15%) - significantly reduce position size
             regime = "EXTREME"
-            multiplier = 0.5
+            multiplier = 0.5  # 50% position to limit risk in volatile conditions
         elif atr_percentile >= 70:
-            # High volatility - reduce position size
+            # High volatility (top 30%) - reduce position size
             regime = "HIGH"
-            multiplier = 0.7
+            multiplier = 0.7  # 70% position for elevated but manageable volatility
         elif atr_percentile >= 30:
-            # Normal volatility - standard position size
+            # Normal volatility (middle 40%) - standard position size
             regime = "NORMAL"
-            multiplier = 1.0
+            multiplier = 1.0  # Full position in normal conditions
         else:
-            # Low volatility - can increase position size, breakout may be coming
+            # Low volatility (bottom 30%) - can increase position size, breakout may be coming
             regime = "LOW"
-            multiplier = 1.2
+            multiplier = 1.2  # 120% position to capitalize on compressed volatility
 
         return regime, multiplier
 

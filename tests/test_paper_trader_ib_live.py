@@ -867,9 +867,10 @@ class TestStatePersistence:
 
         # Load into a new trader
         trader2 = IBKRLiveTrader(dry_run=True)
-        with patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file), patch(
-            "paper_trader_ib_live.safe_read_json"
-        ) as mock_read:
+        with (
+            patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file),
+            patch("paper_trader_ib_live.safe_read_json") as mock_read,
+        ):
             # Read the actual file for round-trip
             with open(state_file) as f:
                 mock_read.return_value = json.load(f)
@@ -904,8 +905,9 @@ class TestStatePersistence:
         state_file = tmp_path / "corrupt.json"
         state_file.write_text("{invalid json!!!}")
 
-        with patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file), patch(
-            "paper_trader_ib_live.safe_read_json", return_value=None
+        with (
+            patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file),
+            patch("paper_trader_ib_live.safe_read_json", return_value=None),
         ):
             trader._load_state()
 
@@ -934,17 +936,17 @@ class TestStatePersistence:
         state_file.write_text(json.dumps(state_data))
 
         trader = IBKRLiveTrader(dry_run=True)
-        with patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file), patch(
-            "paper_trader_ib_live.safe_read_json", return_value=state_data
+        with (
+            patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file),
+            patch("paper_trader_ib_live.safe_read_json", return_value=state_data),
         ):
             trader._load_state()
 
         assert trader.positions["AAPL"].state == "OPEN"
 
     def test_save_state_creates_backup(self, tmp_path):
-        """Saving state should create a .backup file if state already exists."""
-        state_file = tmp_path / "state.json"
-        backup_file = tmp_path / "state.json.backup"
+        """Saving state should create a timestamped .backup file if state already exists."""
+        state_file = tmp_path / "paper_trading_ib_live.json"
 
         # Create initial state file
         state_file.write_text('{"old": "data"}')
@@ -954,8 +956,10 @@ class TestStatePersistence:
         with patch("paper_trader_ib_live.IB_LIVE_STATE_FILE", state_file):
             trader._save_state()
 
-        assert backup_file.exists()
-        backup_content = backup_file.read_text()
+        # Check for timestamped backup file (pattern: paper_trading_ib_live.{timestamp}.backup)
+        backups = list(tmp_path.glob("paper_trading_ib_live.*.backup"))
+        assert len(backups) == 1
+        backup_content = backups[0].read_text()
         assert '"old"' in backup_content
 
 

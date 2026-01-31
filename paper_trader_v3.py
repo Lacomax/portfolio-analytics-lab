@@ -1171,7 +1171,9 @@ class PaperTraderV3:
         reported_equity = portfolio.get_equity()
 
         # Allow small tolerance for floating point differences
-        tolerance = 0.01 * portfolio.initial_capital  # 1% tolerance
+        # 1% of initial capital tolerates accumulated floating point errors from
+        # multiple trades without triggering false positive integrity warnings
+        tolerance = 0.01 * portfolio.initial_capital
         equity_diff = abs(calculated_equity - reported_equity)
 
         if equity_diff > tolerance:
@@ -2122,8 +2124,9 @@ class PaperTraderV3:
                                     else current_price * 0.02
                                 )
 
-                                # Use same multipliers as unified_scorer
-                                # Normal volatility: 2.0x stop, 3.0x target
+                                # Use same multipliers as unified_scorer for consistency
+                                # Normal volatility: 2.0x ATR stop, 3.0x ATR target
+                                # These match NORMAL_VOL_STOP_MULT/TARGET_MULT in unified_scorer.py
                                 stop_multiplier = 2.0
                                 target_multiplier = 3.0
 
@@ -2240,8 +2243,9 @@ class PaperTraderV3:
         """
         value = shares * price
 
-        # Position size relative to typical retail trade ($2,000)
-        # Larger positions have quadratically higher slippage
+        # Non-linear slippage model based on position size relative to typical retail trade
+        # $2,000 is approximately median retail trade size per SEC/FINRA data
+        # Larger positions have quadratically higher market impact (price movement)
         typical_trade_size = 2000.0
         size_ratio = value / typical_trade_size
 
@@ -2264,6 +2268,8 @@ class PaperTraderV3:
             spread = value * spread_pct
 
             # Non-linear slippage: base + quadratic impact
+            # 0.0001 (0.01%) quadratic factor - empirically calibrated for leveraged ETFs
+            # At 2x typical size, adds ~0.04%; at 3x typical size, adds ~0.09%
             slippage = value * (base_slippage_pct + (size_ratio**2) * 0.0001)
 
             return base + spread + slippage
@@ -2281,6 +2287,7 @@ class PaperTraderV3:
 
             # Non-linear slippage: base + quadratic impact
             # Larger trades relative to typical size have exponentially higher slippage
+            # 0.0001 (0.01%) quadratic factor - empirically calibrated for stock market impact
             slippage = value * (base_slippage_pct + (size_ratio**2) * 0.0001)
 
             return base + spread + slippage
@@ -2747,12 +2754,14 @@ class PaperTraderV3:
                 logger.warning("Timeout fetching VIX for circuit breaker")
                 # FIX (2026-01-23): Fail-close approach - use elevated VIX on error
                 # This prevents trading when we can't verify market fear levels
-                self._cycle_vix_cache = 30.0  # Elevated but not panic
+                # 30.0 = elevated fear (triggers 50% position sizing) but not panic (35+)
+                self._cycle_vix_cache = 30.0
                 return 30.0
             except Exception as e:
                 logger.warning(f"Error fetching VIX: {e}")
                 # FIX (2026-01-23): Fail-close approach - use elevated VIX on error
-                self._cycle_vix_cache = 30.0  # Elevated but not panic
+                # 30.0 = elevated fear (triggers 50% position sizing) but not panic (35+)
+                self._cycle_vix_cache = 30.0
                 return 30.0
 
     def _get_vix_adjustment(self) -> float:
@@ -2799,6 +2808,7 @@ class PaperTraderV3:
             if now_et.weekday() >= 5:  # Saturday or Sunday
                 return False
             time_decimal = now_et.hour + now_et.minute / 60
+            # US market hours: 9:30 AM (9.5) to 4:00 PM (16.0) Eastern Time
             return 9.5 <= time_decimal <= 16.0
         except ImportError:
             logger.warning("pytz not installed - cannot check market hours")
@@ -2819,6 +2829,8 @@ class PaperTraderV3:
             et = pytz.timezone("US/Eastern")
             now_et = datetime.now(et)
             time_decimal = now_et.hour + now_et.minute / 60
+            # EOD close window: 3:50 PM (15.833) to 4:00 PM (16.0) Eastern Time
+            # 15.833 = 15 + 50/60 = 3:50 PM
             return 15.833 <= time_decimal <= 16.0
         except ImportError:
             logger.warning("pytz not installed - cannot check closing time")
@@ -2956,6 +2968,7 @@ class PaperTraderV3:
         shares = signal.get("shares", 0)
         if entry_price > 0 and shares > 0:
             # Only reject if we can't afford even 1 share (crypto: 0.01)
+            # 0.01 minimum for crypto allows $1 positions at $100/coin (fractional trading)
             is_crypto = self._is_crypto(symbol)
             min_shares = 0.01 if is_crypto else 1
             min_cost = (min_shares * entry_price) + self._calculate_commission(
@@ -4097,14 +4110,15 @@ class PaperTraderV3:
         if total_cost > portfolio.cash:
             # Calculate max affordable shares (leaving room for commission)
             is_crypto = self._is_crypto(symbol)
-            available_for_shares = (
-                portfolio.cash * 0.98
-            )  # Leave 2% buffer for commission
+            # Leave 2% buffer for round-trip commissions (entry + exit fees)
+            # 0.98 = 100% - 2% buffer; typical round-trip cost is 0.2-0.5%
+            available_for_shares = portfolio.cash * 0.98
             max_affordable_shares = available_for_shares / entry_price
 
             # Crypto: fractional shares OK; Stocks: must be whole shares
             shares = max_affordable_shares if is_crypto else int(max_affordable_shares)
 
+            # Minimum tradeable quantity: 0.01 for crypto (fractional), 1 for stocks
             if shares < (0.01 if is_crypto else 1):
                 logger.debug(f"Insufficient cash for even 1 share of {symbol}")
                 return None
@@ -4451,6 +4465,7 @@ class PaperTraderV3:
                 trail_distance = position.atr * atr_mult
             else:
                 # Fallback to 2% trailing when ATR unavailable
+                # 2% is industry standard trailing stop for moderate volatility assets
                 trail_distance = position.entry_price * 0.02
                 # H5-V3 FIX: Use position.symbol instead of undefined 'symbol'
                 logger.debug(

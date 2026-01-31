@@ -10,12 +10,14 @@ This is the correct way to test HYBRID.
 """
 
 import argparse
+import logging
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 import pandas as pd
@@ -111,17 +113,17 @@ class Trade:
 @dataclass
 class PortfolioResult:
     name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
     partial_exits: int = 0
     trailing_resets: int = 0
 
     @property
-    def crypto_trades(self) -> List[Trade]:
+    def crypto_trades(self) -> list[Trade]:
         return [t for t in self.trades if t.is_crypto]
 
     @property
-    def stock_trades(self) -> List[Trade]:
+    def stock_trades(self) -> list[Trade]:
         return [t for t in self.trades if not t.is_crypto]
 
     @property
@@ -136,19 +138,19 @@ class PortfolioResult:
     def stock_pnl(self) -> float:
         return sum(t.pnl for t in self.stock_trades)
 
-    def win_rate(self, trades: List[Trade] = None) -> float:
+    def win_rate(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         if not t:
             return 0.0
         return sum(1 for x in t if x.pnl > 0) / len(t) * 100
 
-    def profit_factor(self, trades: List[Trade] = None) -> float:
+    def profit_factor(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         wins = sum(x.pnl for x in t if x.pnl > 0)
         losses = abs(sum(x.pnl for x in t if x.pnl < 0))
         return wins / losses if losses > 0 else float("inf")
 
-    def max_drawdown(self, trades: List[Trade] = None) -> float:
+    def max_drawdown(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         if not t:
             return 0.0
@@ -195,7 +197,7 @@ class ProductionBacktesterV2:
             for name in ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]
         }
 
-        self.positions: Dict[str, Dict[str, Position]] = {
+        self.positions: dict[str, dict[str, Position]] = {
             name: {} for name in self.results
         }
 
@@ -210,7 +212,7 @@ class ProductionBacktesterV2:
         self.cooling_until = dict.fromkeys(self.results.keys(), 0)
         self.consecutive_losses = dict.fromkeys(self.results.keys(), 0)
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.months * 30 + 10)
@@ -218,7 +220,8 @@ class ProductionBacktesterV2:
             if df.empty or len(df) < 60:
                 return None
             return df
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error fetching data for {symbol}: {e}")
             return None
 
     def _get_commission(self, symbol: str) -> float:
@@ -240,7 +243,7 @@ class ProductionBacktesterV2:
         regime: str,
         atr_val: float,
         is_crypto: bool,
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """
         Unified entry check that properly handles HYBRID delegation.
         4 portfolios only (AGGRESSIVE/REDDIT eliminated 2026-01-22).
@@ -261,7 +264,7 @@ class ProductionBacktesterV2:
 
     def _conservative_entry(
         self, signal, symbol: str, regime: str
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         if not signal or symbol in QUANTUM_SYMBOLS:
             return False, None, 1.0
         if signal.entry_quality not in ["EXCELLENT", "GOOD"] or abs(signal.score) <= 40:
@@ -275,7 +278,7 @@ class ProductionBacktesterV2:
 
     def _smart_entry(
         self, signal, df: pd.DataFrame, regime: str
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         if (
             not signal
             or signal.entry_quality not in ["EXCELLENT", "GOOD"]
@@ -319,7 +322,7 @@ class ProductionBacktesterV2:
 
         return True, direction, size_mult
 
-    def _carver_entry(self, signal, regime: str) -> Tuple[bool, str, float]:
+    def _carver_entry(self, signal, regime: str) -> tuple[bool, str, float]:
         if (
             not signal
             or signal.entry_quality not in ["EXCELLENT", "GOOD"]
@@ -366,7 +369,7 @@ class ProductionBacktesterV2:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float, signal=None
-    ) -> Tuple[bool, str, float, float]:
+    ) -> tuple[bool, str, float, float]:
         pnl_pct = pos.unrealized_pct(price)
         trail_mult = self._get_trail_mult(pos.symbol)
         partial_shares = 0.0
@@ -523,14 +526,12 @@ class ProductionBacktesterV2:
             df_slice = df.iloc[: i + 1].copy()
             regime = detect_regime(df_slice["Close"].values)
 
-            # Generate signals
-            unified_signal = None
             # Generate signal (all 4 portfolios use unified scorer)
             unified_signal = None
             try:
                 unified_signal = self.unified.generate_signal(df_slice, symbol)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Error generating signal for {symbol} at bar {i}: {e}")
 
             # Check exits
             for _pf_name, pf_positions in self.positions.items():

@@ -617,6 +617,8 @@ class PaperTraderV4:
         self.crypto_regime = "UNKNOWN"  # BTC regime (independent)
         self.scan_count = 0
         self.cycle_errors = 0
+        # Max consecutive errors before halting - prevents infinite error loops
+        # 5 errors = ~25 minutes of failures at 5-min scan interval before halt
         self.max_consecutive_errors = 5
 
         # Close requests (from Telegram /close command)
@@ -990,7 +992,9 @@ class PaperTraderV4:
         reported_equity = portfolio.get_equity()
 
         # Allow small tolerance for floating point differences
-        tolerance = 0.01 * portfolio.initial_capital  # 1% tolerance
+        # 1% of initial capital tolerates accumulated floating point errors from
+        # multiple trades without triggering false positive integrity warnings
+        tolerance = 0.01 * portfolio.initial_capital
         equity_diff = abs(calculated_equity - reported_equity)
 
         if equity_diff > tolerance:
@@ -1056,7 +1060,7 @@ class PaperTraderV4:
         return False
 
     def _save_state_internal(self) -> None:
-        """Save current state to JSON file (internal implementation)."""
+        """Save current state to JSON file with backup and rotation (internal implementation)."""
         state = {
             "version": "v4",
             "timestamp": datetime.now().isoformat(),
@@ -1074,12 +1078,33 @@ class PaperTraderV4:
         }
 
         # Use file lock if available
-        if FILE_LOCK_AVAILABLE:
-            lock_path = str(self.state_file) + ".lock"
-            lock = filelock.FileLock(lock_path, timeout=FILE_LOCK_TIMEOUT)
-            with lock:
-                atomic_write_json(str(self.state_file), state)
-        else:
+        from contextlib import nullcontext
+
+        lock = (
+            filelock.FileLock(str(self.state_file) + ".lock", timeout=FILE_LOCK_TIMEOUT)
+            if FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
+
+        with lock:
+            # Create timestamped backup of existing state (keep last 5)
+            if self.state_file.exists():
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup_file = (
+                    self.state_file.parent / f"paper_trading_v4.{timestamp}.backup"
+                )
+                shutil.copy2(self.state_file, backup_file)
+
+                # Clean old backups (keep last 5)
+                backups = sorted(
+                    self.state_file.parent.glob("paper_trading_v4.*.backup")
+                )
+                for old_backup in backups[:-5]:
+                    try:
+                        old_backup.unlink()
+                    except OSError:
+                        pass
+
             atomic_write_json(str(self.state_file), state)
 
     def _save_signals(self, signals: list[dict]) -> None:

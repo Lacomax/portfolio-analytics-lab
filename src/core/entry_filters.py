@@ -40,7 +40,9 @@ Composition example:
 """
 
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, List, Set, Tuple
+from typing import Any
+
+import pandas as pd
 
 from src.core.symbol_classifier import (
     is_asian,
@@ -68,9 +70,9 @@ class EntryDecision:
 
 
 def check_quality(
-    signal: Dict,
+    signal: dict[str, Any],
     min_quality: str = "GOOD",
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check signal quality meets minimum threshold.
 
     Quality hierarchy: EXCELLENT > GOOD > FAIR > POOR
@@ -83,9 +85,9 @@ def check_quality(
 
 
 def check_score(
-    signal: Dict,
+    signal: dict[str, Any],
     min_score: int,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check signal score meets minimum threshold."""
     score = abs(signal.get("score", 0))
     if score < min_score:
@@ -93,14 +95,14 @@ def check_score(
     return True, "OK"
 
 
-def check_neutral_guard(signal: Dict) -> Tuple[bool, str]:
+def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
     """Guard against NEUTRAL signals (score=0)."""
     if signal.get("score", 0) == 0:
         return False, "NEUTRAL signal (score=0)"
     return True, "OK"
 
 
-def get_direction(signal: Dict) -> str:
+def get_direction(signal: dict[str, Any]) -> str:
     """Get trade direction from signal score."""
     score = signal.get("score", 0)
     return "long" if score > 0 else "short"
@@ -108,9 +110,9 @@ def get_direction(signal: Dict) -> str:
 
 def check_excluded(
     symbol: str,
-    excluded_symbols: FrozenSet[str],
+    excluded_symbols: frozenset[str],
     label: str = "",
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check if symbol is excluded from trading."""
     if symbol in excluded_symbols:
         prefix = f"{label}: " if label else ""
@@ -122,7 +124,7 @@ def check_position_limits(
     symbol: str,
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check all position limit constraints.
 
     Checks: max total, max crypto, max US stocks, max international,
@@ -146,8 +148,9 @@ def check_position_limits(
         return False, f"Max US stock positions ({limits.max_us_stocks})"
 
     # International limit
-    if ((is_european(symbol) or is_asian(symbol) or is_emerging(symbol))
-            and snapshot.num_international >= limits.max_international):
+    if (
+        is_european(symbol) or is_asian(symbol) or is_emerging(symbol)
+    ) and snapshot.num_international >= limits.max_international:
         return False, f"Max international positions ({limits.max_international})"
 
     # Total stock limit
@@ -163,8 +166,8 @@ def check_position_limits(
 
 def check_existing_position(
     symbol: str,
-    open_symbols: List[str],
-) -> Tuple[bool, str]:
+    open_symbols: list[str],
+) -> tuple[bool, str]:
     """Check if we already have a position in this symbol."""
     if symbol in open_symbols:
         return False, "Already have position"
@@ -172,11 +175,11 @@ def check_existing_position(
 
 
 def check_risk_reward(
-    signal: Dict,
+    signal: dict[str, Any],
     min_rr: float,
     is_crypto_symbol: bool = False,
     crypto_min_rr: float = 1.1,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check Risk:Reward ratio meets minimum.
 
     Uses relaxed threshold for crypto.
@@ -189,11 +192,11 @@ def check_risk_reward(
 
 
 def check_efficiency_ratio(
-    signal: Dict,
+    signal: dict[str, Any],
     min_er: float,
     is_crypto_symbol: bool = False,
     crypto_min_er: float = 0.10,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check Perry Kaufman Efficiency Ratio (skip choppy markets)."""
     er = signal.get("efficiency_ratio", 0.5)
     threshold = crypto_min_er if is_crypto_symbol else min_er
@@ -206,8 +209,8 @@ def check_leveraged_limit(
     symbol: str,
     leveraged_count: int,
     max_leveraged: int,
-    leveraged_set: FrozenSet[str],
-) -> Tuple[bool, str]:
+    leveraged_set: frozenset[str],
+) -> tuple[bool, str]:
     """Check leveraged ETF count limit."""
     if is_leveraged_etf(symbol, leveraged_set) and leveraged_count >= max_leveraged:
         return False, "Max leveraged ETF positions"
@@ -216,10 +219,10 @@ def check_leveraged_limit(
 
 def check_sector_limit(
     symbol: str,
-    sector_map: Dict[str, str],
-    sector_counts: Dict[str, int],
+    sector_map: dict[str, str],
+    sector_counts: dict[str, int],
     max_per_sector: int,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check sector concentration limit."""
     sector = sector_map.get(symbol)
     if sector and sector_counts.get(sector, 0) >= max_per_sector:
@@ -231,9 +234,9 @@ def check_regime_etf(
     symbol: str,
     direction: str,
     current_regime: str,
-    inverse_etfs: Set[str],
-    bull_etfs: Set[str],
-) -> Tuple[bool, str]:
+    inverse_etfs: frozenset[str],
+    bull_etfs: frozenset[str],
+) -> tuple[bool, str]:
     """Check regime filter for leveraged ETFs.
 
     Blocks:
@@ -249,10 +252,10 @@ def check_regime_etf(
 
 
 def check_momentum(
-    df,  # pandas DataFrame
+    df: pd.DataFrame | None,
     direction: str,
     momentum_bars: int,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """A2: Momentum confirmation - N consecutive bars in direction.
 
     Args:
@@ -282,10 +285,10 @@ def check_momentum(
 
 
 def check_volume(
-    df,  # pandas DataFrame
+    df: pd.DataFrame | None,
     volume_multiplier: float,
     volume_avg_bars: int = 21,
-) -> Tuple[bool, float]:
+) -> tuple[bool, float]:
     """A3: Volume filter - current volume > Nx average.
 
     Args:
@@ -314,16 +317,16 @@ def check_volume(
 
 
 def can_enter_conservative(
-    signal: Dict,
+    signal: dict[str, Any],
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
     # I/O-dependent context (passed by production, ignored by backtests)
     current_regime: str = "SIDEWAYS",
-    inverse_etfs: Set[str] = frozenset(),
-    bull_etfs: Set[str] = frozenset(),
-    sector_map: Dict[str, str] = None,
-    sector_counts: Dict[str, int] = None,
+    inverse_etfs: frozenset[str] = frozenset(),
+    bull_etfs: frozenset[str] = frozenset(),
+    sector_map: dict[str, str] | None = None,
+    sector_counts: dict[str, int] | None = None,
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,
@@ -417,16 +420,16 @@ def can_enter_conservative(
 
 
 def can_enter_smart(
-    signal: Dict,
+    signal: dict[str, Any],
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
-    df=None,  # DataFrame for A2/A3
+    df: pd.DataFrame | None = None,
     current_regime: str = "SIDEWAYS",
-    inverse_etfs: Set[str] = frozenset(),
-    bull_etfs: Set[str] = frozenset(),
-    sector_map: Dict[str, str] = None,
-    sector_counts: Dict[str, int] = None,
+    inverse_etfs: frozenset[str] = frozenset(),
+    bull_etfs: frozenset[str] = frozenset(),
+    sector_map: dict[str, str] | None = None,
+    sector_counts: dict[str, int] | None = None,
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,
@@ -535,16 +538,16 @@ def can_enter_smart(
 
 
 def can_enter_hybrid(
-    signal: Dict,
+    signal: dict[str, Any],
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
-    df=None,
+    df: pd.DataFrame | None = None,
     current_regime: str = "SIDEWAYS",
-    inverse_etfs: Set[str] = frozenset(),
-    bull_etfs: Set[str] = frozenset(),
-    sector_map: Dict[str, str] = None,
-    sector_counts: Dict[str, int] = None,
+    inverse_etfs: frozenset[str] = frozenset(),
+    bull_etfs: frozenset[str] = frozenset(),
+    sector_map: dict[str, str] | None = None,
+    sector_counts: dict[str, int] | None = None,
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,
@@ -649,15 +652,15 @@ def can_enter_hybrid(
 
 
 def can_enter_carver(
-    signal: Dict,
+    signal: dict[str, Any],
     snapshot: PortfolioSnapshot,
     config: TradingConfig,
     *,
     current_regime: str = "SIDEWAYS",
-    inverse_etfs: Set[str] = frozenset(),
-    bull_etfs: Set[str] = frozenset(),
-    sector_map: Dict[str, str] = None,
-    sector_counts: Dict[str, int] = None,
+    inverse_etfs: frozenset[str] = frozenset(),
+    bull_etfs: frozenset[str] = frozenset(),
+    sector_map: dict[str, str] | None = None,
+    sector_counts: dict[str, int] | None = None,
     max_per_sector: int = 2,
     max_leveraged: int = 1,
     leveraged_count: int = 0,

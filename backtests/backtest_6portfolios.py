@@ -14,13 +14,15 @@ Usage:
 
 import argparse
 import json
+import logging
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
+
+logger = logging.getLogger(__name__)
 
 import pandas as pd
 import yfinance as yf
@@ -127,7 +129,7 @@ class Trade:
 @dataclass
 class PortfolioResult:
     name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
 
     @property
@@ -171,7 +173,7 @@ class PortfolioResult:
 class FourPortfolioBacktester:
     """Backtest comparing all 4 V3 portfolios: CON, HYBRID, SMART, CARVER."""
 
-    def __init__(self, symbols: List[str], interval: str = "4h", months: int = 3):
+    def __init__(self, symbols: list[str], interval: str = "4h", months: int = 3):
         self.symbols = symbols
         self.interval = interval
         self.months = months
@@ -186,14 +188,14 @@ class FourPortfolioBacktester:
         }
 
         # Positions per portfolio
-        self.positions: Dict[str, Dict[str, Position]] = {
+        self.positions: dict[str, dict[str, Position]] = {
             name: {} for name in self.results
         }
 
         # Equity per portfolio
         self.equity = dict.fromkeys(self.results.keys(), INITIAL_CAPITAL)
 
-    def _fetch_data(self, symbol: str) -> Optional[pd.DataFrame]:
+    def _fetch_data(self, symbol: str) -> pd.DataFrame | None:
         try:
             end = datetime.now()
             start = end - timedelta(days=self.months * 30)
@@ -202,7 +204,8 @@ class FourPortfolioBacktester:
             if df.empty or len(df) < 50:
                 return None
             return df
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error fetching data for {symbol}: {e}")
             return None
 
     def _get_commission(self, symbol: str) -> float:
@@ -210,7 +213,7 @@ class FourPortfolioBacktester:
 
     def _check_exit(
         self, pos: Position, price: float, bar: int, atr_val: float
-    ) -> Tuple[bool, str, float]:
+    ) -> tuple[bool, str, float]:
         """Check if position should exit."""
         pnl_pct = pos.unrealized_pct(price)
 
@@ -322,8 +325,8 @@ class FourPortfolioBacktester:
             unified_result = None
             try:
                 unified_result = self.unified_scorer.generate_signal(df_slice, symbol)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Error generating signal for {symbol} at bar {i}: {e}")
 
             # Try entries for each portfolio
             for pf_name in self.results:
