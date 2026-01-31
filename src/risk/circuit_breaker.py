@@ -20,9 +20,80 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from src.utils.file_io import safe_read_json, safe_write_json
+
+# =============================================================================
+# TypedDicts for Type Safety
+# =============================================================================
+
+
+class PositionDict(TypedDict, total=False):
+    """
+    Position data expected by circuit breaker calculations.
+
+    Used in check_all() and _calculate_portfolio_heat().
+    """
+
+    entry_price: float
+    stop_loss: float
+    shares: float
+
+
+class CheckResult(TypedDict):
+    """Result of an individual circuit breaker check."""
+
+    current: float
+    limit: float
+    ok: bool
+
+
+class ChecksDict(TypedDict):
+    """All circuit breaker check results."""
+
+    daily_loss: CheckResult
+    weekly_loss: CheckResult
+    drawdown: CheckResult
+    vix: CheckResult
+    heat: CheckResult
+
+
+class EquityTrackingDict(TypedDict):
+    """Equity tracking information."""
+
+    day_start: float
+    week_start: float
+    peak: float
+    current: float
+
+
+class BreakerStatusDict(TypedDict):
+    """
+    Comprehensive circuit breaker status returned by get_status().
+
+    This TypedDict documents the exact structure of the status dictionary,
+    making it easier for callers to work with the return value.
+    """
+
+    enabled: bool
+    halted: bool
+    halt_reason: str
+    halted_until: str | None
+    checks: ChecksDict
+    equity_tracking: EquityTrackingDict
+    trip_count: int
+
+
+class TripHistoryItem(TypedDict):
+    """Record of a circuit breaker trip in history."""
+
+    type: str
+    value: float
+    threshold: float
+    timestamp: str
+    resume_time: str | None
+
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +147,7 @@ class CircuitBreakerState:
     halt_breaker: str | None = None
 
     # Trip history (for analytics)
-    trip_history: list[dict] = field(default_factory=list)
+    trip_history: list[TripHistoryItem] = field(default_factory=list)
 
 
 class CircuitBreakerManager:
@@ -154,7 +225,7 @@ class CircuitBreakerManager:
         self,
         equity: float,
         vix: float,
-        positions: dict[str, dict[str, Any]],
+        positions: dict[str, PositionDict],
         current_time: datetime | None = None,
     ) -> tuple[bool, str]:
         """
@@ -163,7 +234,7 @@ class CircuitBreakerManager:
         Args:
             equity: Current portfolio equity
             vix: Current VIX level
-            positions: Dict of positions with entry_price, stop_loss, shares
+            positions: Dict of symbol -> PositionDict with entry_price, stop_loss, shares
             current_time: Optional override for current time (for testing)
 
         Returns:
@@ -266,7 +337,7 @@ class CircuitBreakerManager:
         return True, "OK"
 
     def _calculate_portfolio_heat(
-        self, equity: float, positions: dict[str, dict[str, Any]]
+        self, equity: float, positions: dict[str, PositionDict]
     ) -> float:
         """
         Calculate total portfolio heat.
@@ -317,15 +388,14 @@ class CircuitBreakerManager:
         self.state.halt_breaker = breaker_type.value
 
         # Record in history
-        self.state.trip_history.append(
-            {
-                "type": breaker_type.value,
-                "value": value,
-                "threshold": threshold,
-                "timestamp": datetime.now().isoformat(),
-                "resume_time": resume_time.isoformat() if resume_time else None,
-            }
-        )
+        trip_record: TripHistoryItem = {
+            "type": breaker_type.value,
+            "value": value,
+            "threshold": threshold,
+            "timestamp": datetime.now().isoformat(),
+            "resume_time": resume_time.isoformat() if resume_time else None,
+        }
+        self.state.trip_history.append(trip_record)
 
         # Limit history size
         if len(self.state.trip_history) > 100:
@@ -434,8 +504,8 @@ class CircuitBreakerManager:
             self._save_state()
 
     def get_status(
-        self, equity: float, vix: float, positions: dict[str, dict[str, Any]]
-    ) -> dict[str, Any]:
+        self, equity: float, vix: float, positions: dict[str, PositionDict]
+    ) -> BreakerStatusDict:
         """Get comprehensive circuit breaker status."""
         daily_loss = 0.0
         if self.state.day_start_equity > 0:

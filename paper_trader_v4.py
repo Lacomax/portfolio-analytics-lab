@@ -2864,10 +2864,8 @@ class PaperTraderV4:
                         ) / ul_data["close"].iloc[-5]
 
                         position = portfolio.positions[symbol]
-                        # TODO: Move sector_move_threshold to TradingConfig.risk
-                        threshold = _cfg._raw.get("risk", {}).get(
-                            "sector_move_threshold", 0.03
-                        )
+                        # Use TradingConfig property (defined in src/config.py)
+                        threshold = _cfg.sector_move_threshold
 
                         # If correlated and underlying moved significantly against us
                         if position.direction == "long":

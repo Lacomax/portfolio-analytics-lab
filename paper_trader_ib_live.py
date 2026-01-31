@@ -928,14 +928,17 @@ class IBKRLiveTrader:
                 if hasattr(signal, "atr")
                 else (df["high"] - df["low"]).rolling(14).mean().iloc[-1]
             )
-            # Note: ATR multiplier from config not used - hardcoded 2.0/3.0 below
-            # TODO: Consider using self._get_atr_multiplier(symbol) for dynamic stops
+            # Design Note: Initial stop uses fixed 2.0x ATR (same as paper_trader_v3.py)
+            # while trailing uses _get_atr_multiplier() which varies by asset type.
+            # This ensures consistent R:R ratio (1:1.5) across all trades.
+            # The trailing multiplier (1.5/2.0/2.5 for stock/crypto/leveraged) only
+            # applies after breakeven to protect profits, not for initial risk.
 
             direction = "long" if signal.score > 0 else "short"
 
             if direction == "long":
                 stop = current_price - (2.0 * atr)  # Initial stop at 2x ATR
-                target = current_price + (3.0 * atr)  # Target at 3x ATR
+                target = current_price + (3.0 * atr)  # Target at 3x ATR (R:R = 1.5:1)
             else:
                 stop = current_price + (2.0 * atr)
                 target = current_price - (3.0 * atr)

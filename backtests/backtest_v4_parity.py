@@ -12,6 +12,18 @@ This backtest uses the SAME trading logic as v4 production:
 - src.core.commission.calculate_commission()
 - src.core.trading_config.TradingConfig
 
+TIMEFRAME NOTE (P2-13 Audit 2026-01-31):
+----------------------------------------
+This backtest intentionally uses different timeframes than production:
+  - Production: Crypto=4h, US stocks=5m, European=4h, Asian=1h
+  - Backtest:   Crypto=4h, All stocks=1d
+
+The 1d interval for stocks (vs 5m/4h/1h production) is deliberate because:
+1. yfinance limits intraday history; daily data extends to 2+ years
+2. Long-term backtests (6-24 months) require consistent historical depth
+3. Focus is on validating src/core module parity, not exact timeframe matching
+4. Daily signals still exercise the same entry/exit logic
+
 Run with:
     python backtests/backtest_v4_parity.py                    # Default 6 months
     python backtests/backtest_v4_parity.py --months 12        # 12 months
@@ -30,7 +42,6 @@ from concurrent.futures import as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -142,8 +153,8 @@ class BacktestPortfolio:
     name: str
     initial_capital: float = 10000.0
     cash: float = field(default=0.0)
-    positions: Dict[str, Position] = field(default_factory=dict)
-    trades: List[Trade] = field(default_factory=list)
+    positions: dict[str, Position] = field(default_factory=dict)
+    trades: list[Trade] = field(default_factory=list)
     total_commissions: float = 0.0
     peak_equity: float = field(default=0.0)
 
@@ -165,7 +176,7 @@ class BacktestPortfolio:
             return ((self.peak_equity - equity) / self.peak_equity) * 100
         return 0.0
 
-    def count_by_type(self, config: TradingConfig) -> Dict[str, int]:
+    def count_by_type(self, config: TradingConfig) -> dict[str, int]:
         counts = {
             "crypto": 0,
             "stock": 0,
@@ -210,7 +221,7 @@ class BacktestPortfolio:
 # ============================================================================
 def fetch_data(
     symbol: str, period: str = "2y", interval: str = "1d"
-) -> Optional[pd.DataFrame]:
+) -> pd.DataFrame | None:
     """Fetch historical data using yfinance."""
     try:
         ticker = yf.Ticker(symbol)
@@ -225,7 +236,7 @@ def fetch_data(
         return None
 
 
-def fetch_vix_data(period: str = "2y") -> Optional[pd.DataFrame]:
+def fetch_vix_data(period: str = "2y") -> pd.DataFrame | None:
     """Fetch VIX historical data for regime detection."""
     try:
         ticker = yf.Ticker("^VIX")
@@ -281,7 +292,7 @@ def calculate_regime_series(vix_df: pd.DataFrame, config: TradingConfig) -> pd.S
     return regime_series
 
 
-def fetch_all_data(symbols: List[str], period: str = "2y") -> Dict[str, pd.DataFrame]:
+def fetch_all_data(symbols: list[str], period: str = "2y") -> dict[str, pd.DataFrame]:
     """Fetch data for all symbols in parallel."""
     data = {}
 
@@ -331,7 +342,7 @@ class V4ParityBacktest:
         )
 
         # Data storage for correlation calculation
-        self.data: Dict[str, pd.DataFrame] = {}
+        self.data: dict[str, pd.DataFrame] = {}
 
         # Correlation thresholds (from config)
         self.corr_threshold_stock = 0.70
@@ -362,7 +373,7 @@ class V4ParityBacktest:
 
     def check_correlation(
         self, symbol: str, portfolio: "BacktestPortfolio", bar_date: datetime
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """Check if symbol is too correlated with existing positions.
 
         Uses the same date slicing logic as the main backtest loop.
@@ -426,7 +437,7 @@ class V4ParityBacktest:
 
     def _get_returns_up_to_date(
         self, df: pd.DataFrame, bar_date: datetime, lookback: int
-    ) -> Optional[pd.Series]:
+    ) -> pd.Series | None:
         """Get returns for a symbol up to bar_date, using same logic as main loop."""
         try:
             # Handle 'date' column vs DatetimeIndex (same as main loop)
@@ -474,7 +485,7 @@ class V4ParityBacktest:
 
     def generate_signal(
         self, symbol: str, df: pd.DataFrame, bar_idx: int
-    ) -> Optional[dict]:
+    ) -> dict | None:
         """Generate signal for a specific bar."""
         if bar_idx < 50:
             return None
@@ -540,7 +551,7 @@ class V4ParityBacktest:
         signal: dict,
         portfolio: BacktestPortfolio,
         bar_date: datetime = None,
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """Check entry using src/core/ entry filters with REAL regime detection."""
         snapshot = portfolio.to_snapshot(self.config)
         sector_counts = {SECTOR_MAP.get(s, "other"): 1 for s in portfolio.positions}
@@ -633,7 +644,7 @@ class V4ParityBacktest:
 
     def enter_position(
         self, portfolio: BacktestPortfolio, signal: dict, bar_time: datetime
-    ) -> Optional[Position]:
+    ) -> Position | None:
         """Enter a position using src/core/ sizing and commission."""
         symbol = signal["symbol"]
         price = signal["entry_price"]
@@ -714,7 +725,7 @@ class V4ParityBacktest:
         symbol: str,
         price: float,
         bar_time: datetime,
-    ) -> Optional[str]:
+    ) -> str | None:
         """Update position using src/core/ evaluate_exit."""
         if symbol not in portfolio.positions:
             return None
@@ -840,7 +851,7 @@ class V4ParityBacktest:
         portfolio.total_commissions += commission
         del portfolio.positions[symbol]
 
-    def run(self, data: Dict[str, pd.DataFrame]) -> Dict[str, dict]:
+    def run(self, data: dict[str, pd.DataFrame]) -> dict[str, dict]:
         """Run backtest on all portfolios."""
         # Store data reference for correlation calculation
         self.data = data
@@ -945,7 +956,7 @@ class V4ParityBacktest:
         return results
 
     def _calculate_sharpe(
-        self, trades: List[Trade], risk_free_rate: float = 0.05
+        self, trades: list[Trade], risk_free_rate: float = 0.05
     ) -> float:
         """Calculate Sharpe ratio from trades."""
         if len(trades) < 10:

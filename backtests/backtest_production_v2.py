@@ -7,6 +7,17 @@ Runs crypto AND stocks together so HYBRID properly delegates:
 - Stock symbols → CARVER logic (including Kelly)
 
 This is the correct way to test HYBRID.
+
+TIMEFRAME NOTE (P2-13 Audit 2026-01-31):
+----------------------------------------
+This backtest intentionally uses different timeframes than production:
+  - Production: Crypto=4h, US stocks=5m, European=4h, Asian=1h
+  - Backtest:   Crypto=4h, Stocks=1h
+
+The 1h interval for stocks (vs 5m production) is deliberate because:
+1. yfinance limits 5m history to ~60 days, insufficient for 3+ month backtests
+2. 1h captures same swing trading dynamics with 12x less data
+3. Focus is on validating strategy logic, not micro-execution timing
 """
 
 import argparse
