@@ -534,6 +534,11 @@ telegram:
   analysis_days: 45               # Days of data for /check analysis
   min_bars_analysis: 100          # Minimum bars required for analysis
 
+  # Performance tuning (rarely need to change)
+  state_cache_ttl_seconds: 5      # State cache freshness (seconds)
+  rate_limit_cleanup_seconds: 3600  # Rate limit cache cleanup interval
+  button_callback_timeout_seconds: 30  # Timeout for button callback processing
+
 # =============================================================================
 # DAEMON SETTINGS (merged watchdog + daemon settings)
 # =============================================================================

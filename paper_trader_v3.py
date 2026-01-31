@@ -357,6 +357,10 @@ _risk_cfg = _cfg._raw.get("risk", {})
 MIN_CORRELATION_DATA_POINTS = _risk_cfg.get("min_correlation_data_points", 20)
 MIN_CORRELATION_COMBINED = _risk_cfg.get("min_correlation_combined", 10)
 
+# Schema versioning for state file migrations (P3-6)
+# Increment when state file structure changes
+CURRENT_SCHEMA_VERSION = 2
+
 # B4 & B5: Circuit breaker risk limits
 DAILY_LOSS_LIMIT_PCT = _cfg.risk.daily_loss_limit_pct  # -3.0% default
 EMERGENCY_DRAWDOWN_PCT = _cfg.risk.emergency_drawdown_pct  # 10.0% default
@@ -823,6 +827,15 @@ class PaperTraderV3:
             if not isinstance(data, dict):
                 logger.error("Invalid state file: not a dict")
                 return
+
+            # P3-6: Check schema version for migration compatibility
+            schema_version = data.get("schema_version", 1)
+            if schema_version < CURRENT_SCHEMA_VERSION:
+                logger.warning(
+                    f"Loading old state format v{schema_version}, "
+                    f"current is v{CURRENT_SCHEMA_VERSION}. "
+                    "State will be upgraded on next save."
+                )
 
             # REMOVED (2026-01-22): Aggressive portfolio eliminated
             # Data preserved in data/archive/agg_reddit_backup_*.json
@@ -1399,6 +1412,7 @@ class PaperTraderV3:
         """Save state to JSON file with backup and file locking (internal implementation)."""
         # 5 portfolios (2026-01-29: Added MAX portfolio)
         state = {
+            "schema_version": CURRENT_SCHEMA_VERSION,  # P3-6: Schema versioning for migrations
             "conservative": self.conservative.to_dict(),
             "hybrid": self.hybrid.to_dict(),
             "smart": self.smart.to_dict(),
@@ -1465,14 +1479,14 @@ class PaperTraderV3:
         try:
             # Get all existing positions across all portfolios for correlation check
             all_positions = set()
-            for pf in [
+            for portfolio in [
                 self.conservative,
                 self.hybrid,
                 self.smart,
                 self.carver,
                 self.max,
             ]:
-                all_positions.update(pf.positions.keys())
+                all_positions.update(portfolio.positions.keys())
 
             # Determine which portfolios would accept each signal
             enriched = []

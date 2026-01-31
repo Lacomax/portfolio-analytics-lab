@@ -269,9 +269,17 @@ class CompletedTrade:
     v3_pnl: float | None = None
 
 
+# Schema versioning for state file migrations (P3-6)
+# Increment when state file structure changes
+CURRENT_SCHEMA_VERSION = 2
+
+
 @dataclass
 class IBLiveState:
     """Persistent state for the IB Live trader."""
+
+    # P3-6: Schema version for migration compatibility
+    schema_version: int = CURRENT_SCHEMA_VERSION
 
     account_id: str = ""
     equity: float = 0.0
@@ -1777,6 +1785,15 @@ class IBKRLiveTrader:
                 if data is None:
                     logger.warning("Failed to load state file, starting fresh")
                     return
+
+                # P3-6: Check schema version for migration compatibility
+                schema_version = data.get("schema_version", 1)
+                if schema_version < CURRENT_SCHEMA_VERSION:
+                    logger.warning(
+                        f"Loading old state format v{schema_version}, "
+                        f"current is v{CURRENT_SCHEMA_VERSION}. "
+                        "State will be upgraded on next save."
+                    )
 
                 # Load state
                 known_fields = {

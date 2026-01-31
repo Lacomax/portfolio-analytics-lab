@@ -141,16 +141,16 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
 
     all_trades = []
     portfolio_state = {}
-    for pf_name, short_name in pf_name_map.items():
-        pf = data.get(pf_name, {})
+    for portfolio_name, short_name in pf_name_map.items():
+        portfolio_data = data.get(portfolio_name, {})
         portfolio_state[short_name] = {
-            "total_pnl": float(pf.get("total_pnl", 0)),
-            "equity": float(pf.get("equity", 0)),
-            "total_trades": int(pf.get("total_trades", 0)),
-            "win_rate": float(pf.get("win_rate", 0)),
-            "total_commissions": float(pf.get("total_commissions", 0)),
+            "total_pnl": float(portfolio_data.get("total_pnl", 0)),
+            "equity": float(portfolio_data.get("equity", 0)),
+            "total_trades": int(portfolio_data.get("total_trades", 0)),
+            "win_rate": float(portfolio_data.get("win_rate", 0)),
+            "total_commissions": float(portfolio_data.get("total_commissions", 0)),
         }
-        for trade in pf.get("trades_history", []):
+        for trade in portfolio_data.get("trades_history", []):
             trade["portfolio"] = short_name
             trade["region"] = classify_symbol(trade["symbol"])
             try:
@@ -245,21 +245,21 @@ def print_summary(
     print("-" * 80)
 
     total_pnl_sum = 0
-    for pf in ["CON", "HYB", "SMA", "CAR"]:
-        pf_trades = [t for t in trades if t["portfolio"] == pf]
-        stats = calc_stats(pf_trades)
+    for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
+        portfolio_trades = [t for t in trades if t["portfolio"] == portfolio_key]
+        stats = calc_stats(portfolio_trades)
 
         # Use portfolio state PnL (from equity) when available — it includes
         # trades that may have been truncated from trades_history in the past.
         pnl_display = stats["pnl"]
-        if portfolio_state and pf in portfolio_state:
-            pnl_display = portfolio_state[pf]["total_pnl"]
+        if portfolio_state and portfolio_key in portfolio_state:
+            pnl_display = portfolio_state[portfolio_key]["total_pnl"]
         total_pnl_sum += pnl_display
 
         # Find best/worst region
         regions = {}
         for r in ["US", "EU", "CRYPTO", "ASIA"]:
-            rs = calc_region_stats(pf_trades, r)
+            rs = calc_region_stats(portfolio_trades, r)
             if rs["trades"] > 0:
                 regions[r] = rs["pnl"]
 
@@ -272,7 +272,7 @@ def print_summary(
             best_str = worst_str = "-"
 
         print(
-            f"{pf:<12}{stats['trades']:>8}{pnl_display:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}"
+            f"{portfolio_key:<12}{stats['trades']:>8}{pnl_display:>+12.0f}{stats['wr']:>7.0f}%{best_str:<15}{worst_str:<15}"
         )
 
     # Grand total
@@ -336,9 +336,9 @@ def output_json(trades: list[dict[str, Any]]) -> None:
         "daily": {},
     }
 
-    for pf in ["CON", "HYB", "SMA", "CAR"]:
-        pf_trades = [t for t in trades if t["portfolio"] == pf]
-        result["portfolios"][pf] = calc_stats(pf_trades)
+    for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
+        portfolio_trades = [t for t in trades if t["portfolio"] == portfolio_key]
+        result["portfolios"][portfolio_key] = calc_stats(portfolio_trades)
 
     for region in ["US", "EU", "CRYPTO", "ASIA"]:
         region_trades = [t for t in trades if t["region"] == region]
@@ -383,8 +383,8 @@ def main() -> None:
         return
 
     if args.portfolio:
-        pf = args.portfolio.upper()[:3]
-        print_portfolio_table(trades, pf)
+        portfolio_key = args.portfolio.upper()[:3]
+        print_portfolio_table(trades, portfolio_key)
     elif args.summary:
         print_summary(trades, portfolio_state)
     elif args.region:
@@ -393,8 +393,8 @@ def main() -> None:
         print_daily_breakdown(trades)
     else:
         # Full output
-        for pf in ["CON", "HYB", "SMA", "CAR"]:
-            print_portfolio_table(trades, pf)
+        for portfolio_key in ["CON", "HYB", "SMA", "CAR"]:
+            print_portfolio_table(trades, portfolio_key)
         print_summary(trades, portfolio_state)
         print_region_breakdown(trades)
         print_daily_breakdown(trades)

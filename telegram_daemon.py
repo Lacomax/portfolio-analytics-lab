@@ -118,6 +118,11 @@ TG_NOTIFICATION_INTERVAL = _tg_cfg.get("notification_check_interval_seconds", 30
 TG_NOTIFICATION_FIRST_CHECK = _tg_cfg.get("notification_first_check_seconds", 10)
 TG_ANALYSIS_DAYS = _tg_cfg.get("analysis_days", 45)
 TG_MIN_BARS_ANALYSIS = _tg_cfg.get("min_bars_analysis", 100)
+TG_MAX_POSITIONS_PER_PORTFOLIO = _tg_cfg.get("max_positions_per_portfolio", 5)
+TG_MAX_POSITIONS_SUMMARY = _tg_cfg.get("max_positions_summary", 3)
+TG_STATE_CACHE_TTL = _tg_cfg.get("state_cache_ttl_seconds", 5)
+TG_RATE_LIMIT_CLEANUP = _tg_cfg.get("rate_limit_cleanup_seconds", 3600)
+TG_BUTTON_CALLBACK_TIMEOUT = _tg_cfg.get("button_callback_timeout_seconds", 30)
 
 # Configure logging with file handler
 LOG_DIR = Path(__file__).parent / "logs"
@@ -338,7 +343,7 @@ class TradingTelegramBot:
     signals, regime, and trading control.
     """
 
-    # Telegram message length limit
+    # Telegram API hard limit - not configurable (API constraint)
     MAX_MESSAGE_LENGTH = 4096
 
     # Rate limiting: min seconds between same command from same user (from config)
@@ -350,11 +355,11 @@ class TradingTelegramBot:
     # Standard error message format
     ERROR_PREFIX = "[ERROR]"
 
-    # B1: State cache TTL in seconds
-    STATE_CACHE_TTL = 5
+    # B1: State cache TTL in seconds (from config)
+    STATE_CACHE_TTL = TG_STATE_CACHE_TTL
 
-    # F1: Rate limit cache cleanup interval (clean entries older than this)
-    RATE_LIMIT_CLEANUP_SECONDS = 3600
+    # F1: Rate limit cache cleanup interval (from config)
+    RATE_LIMIT_CLEANUP_SECONDS = TG_RATE_LIMIT_CLEANUP
 
     def __init__(self) -> None:
         self.token = os.environ.get("TELEGRAM_BOT_TOKEN")
@@ -1798,7 +1803,7 @@ Kill switch - para trading"""
         # Show positions if any
         if positions:
             msg += "\n<b>Posiciones:</b>\n<pre>"
-            for pos in positions[:5]:
+            for pos in positions[:TG_MAX_POSITIONS_PER_PORTFOLIO]:
                 symbol = pos["symbol"][:8].ljust(8)
                 current = live_prices.get(
                     pos["symbol"], pos.get("current_price", pos["entry_price"])
@@ -2029,7 +2034,7 @@ Kill switch - para trading"""
 
             total_pnl = 0.0
             msg = ""
-            for pos in positions[:3]:  # Max 3 per portfolio
+            for pos in positions[:TG_MAX_POSITIONS_SUMMARY]:
                 symbol = pos["symbol"]
                 current = live_prices.get(
                     symbol, pos.get("current_price", pos["entry_price"])
@@ -2127,7 +2132,9 @@ Kill switch - para trading"""
 
         # F2 FIX: Wrap callback processing with timeout to prevent hangs
         try:
-            msg = await asyncio.wait_for(self._process_button_action(data), timeout=30)
+            msg = await asyncio.wait_for(
+                self._process_button_action(data), timeout=TG_BUTTON_CALLBACK_TIMEOUT
+            )
             await query.edit_message_text(text=msg, parse_mode="HTML")
         except asyncio.TimeoutError:
             logger.warning(f"Button callback timed out for action: {data}")
@@ -3779,33 +3786,33 @@ Kill switch - para trading"""
             msg += "------ -- ---- ---- ------ ---\n"
 
             all_stats = {}
-            for pf in portfolios:
-                pdata = state.get(pf, {})
+            for portfolio_key in portfolios:
+                pdata = state.get(portfolio_key, {})
                 stats = calc_portfolio_stats(pdata)
-                all_stats[pf] = stats
+                all_stats[portfolio_key] = stats
 
-                name = pf_names[pf].ljust(6)
+                name = pf_names[portfolio_key].ljust(6)
                 trades_str = f"{stats['total']:>2}"
                 wl = f"{stats['wins']}/{stats['losses']}"[:4].rjust(4)
                 wr = f"{stats['win_rate']:.0f}%".rjust(4)
                 pnl = f"${stats['total_pnl']:+,.0f}"[:6].rjust(6)
-                pf_val = (
+                profit_factor_val = (
                     f"{stats['profit_factor']:.1f}"
                     if stats["profit_factor"] > 0
                     else "-"
                 )
-                pf_str = pf_val[:3].rjust(3)
+                profit_factor_str = profit_factor_val[:3].rjust(3)
 
-                msg += f"{name} {trades_str} {wl} {wr} {pnl} {pf_str}\n"
+                msg += f"{name} {trades_str} {wl} {wr} {pnl} {profit_factor_str}\n"
             msg += "</pre>\n"
 
             # Per-portfolio detailed stats
-            for pf in portfolios:
-                stats = all_stats[pf]
+            for portfolio_key in portfolios:
+                stats = all_stats[portfolio_key]
                 if stats["total"] == 0:
                     continue
 
-                msg += f"<b>{pf_names[pf]}</b>\n<pre>"
+                msg += f"<b>{pf_names[portfolio_key]}</b>\n<pre>"
                 # Win/Loss/BE breakdown with averages
                 msg += f"Wins:  {stats['wins']:>2}T  Avg: ${stats['avg_win']:>+5.0f}\n"
                 msg += (

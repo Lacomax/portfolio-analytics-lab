@@ -320,6 +320,10 @@ class TelegramConfig:
     notification_first_check_seconds: int = 10  # First notification check after startup
     analysis_days: int = 45  # Days of data for /check analysis
     min_bars_analysis: int = 100  # Minimum bars required for analysis
+    # 2026-01-31: Added performance tuning fields
+    state_cache_ttl_seconds: int = 5  # State cache freshness
+    rate_limit_cleanup_seconds: int = 3600  # Rate limit cache cleanup interval
+    button_callback_timeout_seconds: int = 30  # Button callback processing timeout
 
     def __post_init__(self):
         if self.drawdown_alert_thresholds is None:

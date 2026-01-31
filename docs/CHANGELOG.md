@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.27.0] - 2026-01-31
+
+### Added
+
+#### P3-6: Schema Versioning for JSON State Files
+- **paper_trader_v3.py**: Added `schema_version` field (currently v2) to saved state
+- **paper_trader_v4.py**: Added `schema_version` field (currently v2) to saved state
+- **paper_trader_ib_live.py**: Added `schema_version` field to `IBLiveState` dataclass
+
+#### Migration Support
+- On load, if `schema_version` is missing, defaults to version 1
+- Logs warning when loading old format: "Loading old state format v1, current is v2"
+- State automatically upgraded to current version on next save
+- No breaking changes to existing state files
+
+#### Usage
+- When making structural changes to state files in the future, increment `CURRENT_SCHEMA_VERSION`
+- Add migration logic in `_load_state()` if backwards compatibility is needed
+
+---
+
 ## [3.26.2] - 2026-01-30
 
 ### Lint Cleanup - Critical Bug Fixes

@@ -196,6 +196,10 @@ _risk_cfg = _cfg._raw.get("risk", {})
 MIN_CORRELATION_DATA_POINTS = _risk_cfg.get("min_correlation_data_points", 20)
 MIN_CORRELATION_COMBINED = _risk_cfg.get("min_correlation_combined", 10)
 
+# Schema versioning for state file migrations (P3-6)
+# Increment when state file structure changes
+CURRENT_SCHEMA_VERSION = 2
+
 # Cooldown minutes (from config)
 REOPEN_COOLDOWN_MINUTES = _cfg.timing.cooldown_minutes
 
@@ -767,6 +771,15 @@ class PaperTraderV4:
             with open(self.state_file) as f:
                 state = json.load(f)
 
+            # P3-6: Check schema version for migration compatibility
+            schema_version = state.get("schema_version", 1)
+            if schema_version < CURRENT_SCHEMA_VERSION:
+                logger.warning(
+                    f"Loading old state format v{schema_version}, "
+                    f"current is v{CURRENT_SCHEMA_VERSION}. "
+                    "State will be upgraded on next save."
+                )
+
             # Load each portfolio
             for key, portfolio in self.portfolios.items():
                 pdata = state.get("portfolios", {}).get(key, {})
@@ -1062,6 +1075,7 @@ class PaperTraderV4:
     def _save_state_internal(self) -> None:
         """Save current state to JSON file with backup and rotation (internal implementation)."""
         state = {
+            "schema_version": CURRENT_SCHEMA_VERSION,  # P3-6: Schema versioning for migrations
             "version": "v4",
             "timestamp": datetime.now().isoformat(),
             "portfolios": {
@@ -3146,8 +3160,8 @@ class PaperTraderV4:
 
                 # Emergency drawdown halt check (any portfolio >= threshold)
                 emergency_triggered = False
-                for pname, pf in self.portfolios.items():
-                    ok, reason = self._check_emergency_halt(pf)
+                for pname, portfolio in self.portfolios.items():
+                    ok, reason = self._check_emergency_halt(portfolio)
                     if not ok:
                         logger.warning(f"Emergency halt: {pname} - {reason}")
                         KILL_SWITCH_FILE.write_text(
