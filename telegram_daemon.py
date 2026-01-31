@@ -1514,45 +1514,49 @@ Kill switch - para trading"""
             """Format win/loss as W/L."""
             return f"{wins:>3}/{losses:<3}"
 
-        # Build message - 5 columns (6 chars each for 5 portfolios)
-        msg = "<b>V3 PORTFOLIO (5)</b>\n\n<pre>"
-        msg += f"{'':8}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'MAX':>6}\n"
-        msg += "=" * 38 + "\n"
+        # Build message - 5 columns (7 chars each for 5 portfolios, better spacing)
+        msg = "<b>📊 PORTFOLIO STATUS</b>\n\n<pre>"
+        msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
+        msg += "═" * 44 + "\n"
 
-        # Helper for formatting (5 portfolios) - NO $ prefix ($ in label)
-        def fmt_eq4(val):
-            return f"{val:>6,.0f}"
+        # Helper for formatting (5 portfolios) with proper spacing
+        def fmt_eq5(val):
+            return f"{val:>7,.0f}"
 
-        def fmt_pnl4(val):
-            return f"{val:>+6,.0f}"
+        def fmt_pnl5(val):
+            return f"{val:>+7,.0f}"
 
         # Main stats - $ in row labels
-        msg += f"{'Eq $':<8}{fmt_eq4(stats['CON']['equity'])}{fmt_eq4(stats['HYB']['equity'])}{fmt_eq4(stats['SMT']['equity'])}{fmt_eq4(stats['CVR']['equity'])}{fmt_eq4(stats['MAX']['equity'])}\n"
-        msg += f"{'Cash $':<8}{fmt_eq4(stats['CON']['cash'])}{fmt_eq4(stats['HYB']['cash'])}{fmt_eq4(stats['SMT']['cash'])}{fmt_eq4(stats['CVR']['cash'])}{fmt_eq4(stats['MAX']['cash'])}\n"
-        msg += "\n"
-        msg += f"{'Real $':<8}{fmt_pnl4(stats['CON']['realized'])}{fmt_pnl4(stats['HYB']['realized'])}{fmt_pnl4(stats['SMT']['realized'])}{fmt_pnl4(stats['CVR']['realized'])}{fmt_pnl4(stats['MAX']['realized'])}\n"
-        msg += f"{'Unrl $':<8}{fmt_pnl4(stats['CON']['unrealized'])}{fmt_pnl4(stats['HYB']['unrealized'])}{fmt_pnl4(stats['SMT']['unrealized'])}{fmt_pnl4(stats['CVR']['unrealized'])}{fmt_pnl4(stats['MAX']['unrealized'])}\n"
+        msg += f"{'Equity':<8}{fmt_eq5(stats['CON']['equity'])} {fmt_eq5(stats['HYB']['equity'])} {fmt_eq5(stats['SMT']['equity'])} {fmt_eq5(stats['CVR']['equity'])} {fmt_eq5(stats['MAX']['equity'])}\n"
+        msg += f"{'Cash':<8}{fmt_eq5(stats['CON']['cash'])} {fmt_eq5(stats['HYB']['cash'])} {fmt_eq5(stats['SMT']['cash'])} {fmt_eq5(stats['CVR']['cash'])} {fmt_eq5(stats['MAX']['cash'])}\n"
+        msg += "─" * 44 + "\n"
+        msg += f"{'Real $':<8}{fmt_pnl5(stats['CON']['realized'])} {fmt_pnl5(stats['HYB']['realized'])} {fmt_pnl5(stats['SMT']['realized'])} {fmt_pnl5(stats['CVR']['realized'])} {fmt_pnl5(stats['MAX']['realized'])}\n"
+        msg += f"{'Unrl $':<8}{fmt_pnl5(stats['CON']['unrealized'])} {fmt_pnl5(stats['HYB']['unrealized'])} {fmt_pnl5(stats['SMT']['unrealized'])} {fmt_pnl5(stats['CVR']['unrealized'])} {fmt_pnl5(stats['MAX']['unrealized'])}\n"
 
         # All broker fees (shown as negative)
         def fmt_fees(val):
-            return f"{-val:>+6,.0f}"  # Show as negative, no $ prefix
+            return f"{-val:>+7,.0f}"  # Show as negative
 
-        msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])}{fmt_fees(stats['HYB']['fees'])}{fmt_fees(stats['SMT']['fees'])}{fmt_fees(stats['CVR']['fees'])}{fmt_fees(stats['MAX']['fees'])}\n"
-        msg += f"{'Tot $':<8}{fmt_pnl4(stats['CON']['total'])}{fmt_pnl4(stats['HYB']['total'])}{fmt_pnl4(stats['SMT']['total'])}{fmt_pnl4(stats['CVR']['total'])}{fmt_pnl4(stats['MAX']['total'])}\n"
-        msg += "\n"
-        msg += f"{'Pos':<8}{stats['CON']['positions']:>6}{stats['HYB']['positions']:>6}{stats['SMT']['positions']:>6}{stats['CVR']['positions']:>6}{stats['MAX']['positions']:>6}\n"
-        msg += f"{'Trades':<8}{stats['CON']['trades']:>6}{stats['HYB']['trades']:>6}{stats['SMT']['trades']:>6}{stats['CVR']['trades']:>6}{stats['MAX']['trades']:>6}\n"
-        msg += f"{'WR':<8}{stats['CON']['win_rate']:>5.0f}%{stats['HYB']['win_rate']:>5.0f}%{stats['SMT']['win_rate']:>5.0f}%{stats['CVR']['win_rate']:>5.0f}%{stats['MAX']['win_rate']:>5.0f}%\n"
+        msg += f"{'Fees $':<8}{fmt_fees(stats['CON']['fees'])} {fmt_fees(stats['HYB']['fees'])} {fmt_fees(stats['SMT']['fees'])} {fmt_fees(stats['CVR']['fees'])} {fmt_fees(stats['MAX']['fees'])}\n"
+        msg += f"{'Tot $':<8}{fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMT']['total'])} {fmt_pnl5(stats['CVR']['total'])} {fmt_pnl5(stats['MAX']['total'])}\n"
+        msg += "─" * 44 + "\n"
+
+        # Combined Pos/WR row for compactness
+        def fmt_pos_wr(pos, wr):
+            return f"{pos}/{wr:.0f}%".rjust(7)
+
+        msg += f"{'Pos/WR':<8}{fmt_pos_wr(stats['CON']['positions'], stats['CON']['win_rate'])} {fmt_pos_wr(stats['HYB']['positions'], stats['HYB']['win_rate'])} {fmt_pos_wr(stats['SMT']['positions'], stats['SMT']['win_rate'])} {fmt_pos_wr(stats['CVR']['positions'], stats['CVR']['win_rate'])} {fmt_pos_wr(stats['MAX']['positions'], stats['MAX']['win_rate'])}\n"
+        msg += f"{'Trades':<8}{stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMT']['trades']:>7} {stats['CVR']['trades']:>7} {stats['MAX']['trades']:>7}\n"
         # Portfolio Heat row (risk if all stops hit)
-        msg += f"{'Heat':<8}{stats['CON']['heat']:>5.1f}%{stats['HYB']['heat']:>5.1f}%{stats['SMT']['heat']:>5.1f}%{stats['CVR']['heat']:>5.1f}%{stats['MAX']['heat']:>5.1f}%\n"
+        msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}% {stats['HYB']['heat']:>6.1f}% {stats['SMT']['heat']:>6.1f}% {stats['CVR']['heat']:>6.1f}% {stats['MAX']['heat']:>6.1f}%\n"
         # Sharpe Ratio row (risk-adjusted returns)
-        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>6.1f}{stats['HYB']['sharpe']:>6.1f}{stats['SMT']['sharpe']:>6.1f}{stats['CVR']['sharpe']:>6.1f}{stats['MAX']['sharpe']:>6.1f}\n"
+        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>7.1f} {stats['HYB']['sharpe']:>7.1f} {stats['SMT']['sharpe']:>7.1f} {stats['CVR']['sharpe']:>7.1f} {stats['MAX']['sharpe']:>7.1f}\n"
 
         # Open positions table (if any)
         if all_positions:
             msg += "\n"
-            msg += f"{'':8}{'CON':>6}{'HYB':>6}{'SMT':>6}{'CVR':>6}{'MAX':>6}\n"
-            msg += "=" * 38 + "\n"
+            msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
+            msg += "═" * 44 + "\n"
 
             # Sort by market: Europe, US, Crypto, Asia
             def market_sort_key(sym):
@@ -1578,27 +1582,40 @@ Kill switch - para trading"""
                         pnl = self._calc_position_pnl(
                             pos, price
                         )  # E1: Use extracted method
-                        row += f"{pnl:>+6.0f}"
+                        row += f"{pnl:>+7.0f} "
                     else:
-                        row += f"{'-':>6}"
-                msg += row + "\n"
+                        row += f"{'·':>7} "  # Use dot for empty positions
+                msg += row.rstrip() + "\n"
 
         msg += "</pre>\n"
 
-        # Leader and regime
+        # Leader and regime with percentage
         totals = [
             (name, stats[name]["total"]) for name in ["CON", "HYB", "SMT", "CVR", "MAX"]
         ]
         totals.sort(key=lambda x: x[1], reverse=True)
         winner = totals[0]
+        initial_capital = 10000  # Base capital for percentage calc
         if winner[1] > totals[1][1]:
-            leader_str = f"🏆 {winner[0]}: ${winner[1]:+,.0f}"
+            pct = (winner[1] / initial_capital) * 100 if initial_capital > 0 else 0
+            leader_str = f"🏆 {winner[0]}: ${winner[1]:+,.0f} ({pct:+.1f}%)"
         else:
             leader_str = "🏆 TIED"
 
+        # Regime with semantic emojis
         spy_regime = shared.get("regime", "N/A")
         crypto_regime = shared.get("crypto_regime", spy_regime)
-        msg += f"{leader_str} | SPY: {spy_regime} | Crypto: {crypto_regime}\n"
+        spy_emoji = (
+            "🐂" if spy_regime == "BULL" else "🐻" if spy_regime == "BEAR" else "➡️"
+        )
+        crypto_emoji = (
+            "🐂"
+            if crypto_regime == "BULL"
+            else "🐻"
+            if crypto_regime == "BEAR"
+            else "➡️"
+        )
+        msg += f"{leader_str}\n{spy_emoji} SPY: {spy_regime} | {crypto_emoji} Crypto: {crypto_regime}\n"
 
         # System status indicators
         stop_file = Path(__file__).parent / "STOP_TRADING"
@@ -2428,19 +2445,19 @@ Kill switch - para trading"""
                 # Calculate realized P&L from closed trades only
                 realized_pnl = sum(t.get("pnl", 0) for t in trades)
 
-                return f"<b>{name}</b>: {total}T | {wins}W/{losses}L | {wr:.0f}% | ${realized_pnl:>+,.0f}\n"
+                return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_pnl:+,.0f} neto\n"
 
             def format_trades(trades: list, max_trades: int = 8) -> str:
                 if not trades:
-                    return "  No trades yet\n"
+                    return "<pre>  Sin trades\n</pre>"
 
                 # Simplify exit reasons
                 def short_exit(reason: str) -> str:
                     reason = reason.upper()
                     if "TRAILING" in reason:
-                        return "TRAIL"
+                        return "Trail"
                     elif "STOP_LOSS" in reason:
-                        return "STOP"
+                        return "Stop"
                     elif "BREAKEVEN" in reason:
                         return "BE"
                     elif (
@@ -2450,14 +2467,17 @@ Kill switch - para trading"""
                     ):
                         return "EOD"
                     elif "TARGET" in reason:
-                        return "TARGET"
+                        return "🎯"
+                    elif "TIME_EXIT" in reason or "TIME" in reason:
+                        return "⏰"
+                    elif "PARTIAL" in reason:
+                        return "50%"
                     else:
-                        return reason[:6]
+                        return reason[:5]
 
                 msg = "<pre>"
                 for trade in trades[-max_trades:]:
                     pnl = trade.get("pnl", 0)
-                    shares = trade.get("shares", 0)
                     direction = "L" if trade["direction"].lower() == "long" else "S"
                     exit_reason = short_exit(trade.get("exit_reason", ""))
 
@@ -2473,15 +2493,17 @@ Kill switch - para trading"""
                         except (ValueError, TypeError):
                             time_str = ""
 
-                    symbol = trade["symbol"][:7].ljust(7)
-                    qty_s = TradingTelegramBot._format_shares(shares).ljust(6)
+                    # Better symbol display (keep exchange suffix)
+                    symbol = trade["symbol"][:10].ljust(10)
                     pnl_str = f"${pnl:+.0f}".rjust(6)
 
-                    msg += f"{symbol} {direction} {qty_s}{pnl_str} {exit_reason:<5} {time_str}\n"
+                    msg += (
+                        f"{time_str}  {symbol} {direction}  {pnl_str}  {exit_reason}\n"
+                    )
                 msg += "</pre>"
                 return msg
 
-            msg = "<b>TRADES</b>\n\n"
+            msg = "<b>📜 TRADES RECIENTES</b>\n\n"
             msg += format_summary(con, "CON", con_trades)
             msg += format_trades(con_trades)
             msg += "\n"
@@ -2809,16 +2831,8 @@ Kill switch - para trading"""
                 # Shows OK only if BOTH global/crypto regime AND sector regime allow the trade
                 reg_str = "OK" if (regime_ok and sector_regime_ok) else "!!"
 
-                # CAL: Calendar/market hours (OK, !!, --) - 2 chars fixed
-                # 2026-01-29: Shows if market is open for stocks, -- for crypto (always open)
-                if is_crypto:
-                    cal_str = "--"  # Crypto markets 24/7
-                else:
-                    try:
-                        market_open = cal.is_market_open(symbol)
-                        cal_str = "OK" if market_open else "!!"
-                    except Exception:
-                        cal_str = "??"
+                # CAL column removed - market state now shown in section header instead
+                # (cal.is_market_open() called in get_market_state for header display)
 
                 # COR: Correlation conflict (OK or !!) - 2 chars fixed
                 # 2026-01-29: Shows !! if correlated with another open position symbol
@@ -2888,8 +2902,9 @@ Kill switch - para trading"""
                     # Uppercase = would enter (from scanned entry criteria)
                     flags = f"{'C' if con_ok else '-'}{'H' if hybrid_ok else '-'}{'S' if smart_ok else '-'}{'K' if carver_ok else '-'}{'M' if max_ok else '-'}"
 
-                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CAL(2) COR(2) MOM(2) VOL(3) FLAGS(5)
-                return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {cal_str} {cor_str} {mom_str} {vol_str} {flags}\n"
+                # Fixed width: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) COR(2) MOM(2) VOL(3) FLAGS(5)
+                # 2026-01-31: Removed CAL column - market state now in section header
+                return f"{sym} {dir_str} {scr} {rr_str} {er_str} {reg_str} {cor_str} {mom_str} {vol_str} {flags}\n"
 
             def format_signal_detail(s: dict) -> str:
                 """Format detailed signal info for expanded view."""
@@ -2973,10 +2988,10 @@ Kill switch - para trading"""
                     "emerging": "EMERGENTES",  # Argentina, South Africa, Chile, Australia
                 }
 
-                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CA(2) CO(2) MO(2) VOL(3) FLAGS(5)
-                # 2026-01-29: Added CA (calendar), CO (correlation). MO/VOL only meaningful for crypto
-                header = "SYMBOL  DR SCR R:R ER   RG CA CO MO VOL CHSKM\n"
-                header += "------- -- --- --- ---- -- -- -- -- --- -----\n"
+                # Column header - aligned with format_signal_row: SYM(7) DIR(2) SCR(3) R:R(3) ER(4) REG(2) CO(2) MO(2) VOL(3) FLAGS(5)
+                # 2026-01-31: Removed CA (calendar) column - now shown in market header instead
+                header = "SYMBOL  DR SCR R:R ER   RG CO MO VOL CHSKM\n"
+                header += "─" * 44 + "\n"
 
                 for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
                     market_signals = markets[market_key]
@@ -2995,27 +3010,34 @@ Kill switch - para trading"""
 
                         # Get market state (open/closed/wait) and next event
                         market_label = market_headers[market_key]
+                        market_state_str = ""
                         if market_signals:
                             # Use first symbol to determine market state
                             sample_symbol = market_signals[0]["symbol"]
                             state, next_event, mins = get_market_state(sample_symbol)
-                            # Add status and next event to label
-                            if next_event != "--":
-                                market_label += f" ({next_event})"
+                            # Format state with emoji and time info
+                            if state == "OPEN":
+                                market_state_str = f" 🟢 {next_event}"
+                            elif state == "WAIT":
+                                market_state_str = f" 🟡 {next_event}"
+                            elif state == "CLOSED":
+                                market_state_str = f" 🔴 {next_event}"
+                            elif market_key == "crypto":
+                                market_state_str = " 🟢 24/7"
 
-                        msg += f"<b>{market_label} ({total_count})</b>\n<pre>"
+                        msg += f"<b>{market_label}{market_state_str} ({total_count})</b>\n<pre>"
                         msg += header
                         for s in display_signals:
                             msg += format_signal_row(s)
                         msg += "</pre>\n"
 
-            # Legend (2026-01-29: updated for 5 portfolios + CA/CO columns)
-            msg += "\n<code>ER=EfficiencyRatio CA=Calendario CO=Correlación</code>\n"
+            # Legend (2026-01-31: removed CA column, market state now in header)
+            msg += "\n<code>ER=EfficiencyRatio CO=Correlación RG=Regime</code>\n"
             msg += "<code>MO/VOL=solo crypto (filtros A2/A3)</code>\n"
             msg += "<code>OK=cumple !!=falla --=N/A</code>\n"
             msg += "<code>FLAGS: C/H/S/K/M = CON/HYB/SMART/CARVER/MAX</code>\n"
             msg += "<code>  MAYUS=entraria, minus=tiene posicion, -=no pasa</code>\n"
-            msg += "<code>NOTA: (CERRADO) = mercado cerrado pero mostrando últimos signals escaneados</code>"
+            msg += "<code>🟢=open 🟡=wait 🔴=closed</code>"
 
             await update.message.reply_text(
                 self._truncate_message(msg), parse_mode="HTML"

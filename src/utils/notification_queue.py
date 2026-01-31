@@ -10,7 +10,6 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
 # File locking for safe concurrent access
 try:
@@ -39,7 +38,7 @@ def _get_lock():
         return nullcontext()
 
 
-def add_notification(notification: Dict) -> bool:
+def add_notification(notification: dict) -> bool:
     """
     Add a notification to the queue.
 
@@ -99,7 +98,7 @@ def add_notification(notification: Dict) -> bool:
         return False
 
 
-def get_pending_notifications() -> List[Dict]:
+def get_pending_notifications() -> list[dict]:
     """
     Get all pending notifications and clear them from the queue.
 
@@ -147,8 +146,15 @@ def add_entry_notification(
     shares: float,
     direction: str,
     stop_loss: float,
+    target: float = 0,
+    score: float = 0,
+    risk_reward: float = 0,
 ) -> bool:
-    """Helper to add an entry notification."""
+    """Helper to add an entry notification with extended info."""
+    # Calculate risk amount in dollars
+    risk_per_share = abs(price - stop_loss)
+    risk_amount = risk_per_share * shares
+
     return add_notification(
         {
             "type": "ENTRY",
@@ -158,6 +164,11 @@ def add_entry_notification(
             "shares": shares,
             "direction": direction,
             "stop_loss": stop_loss,
+            "target": target,
+            "score": score,
+            "risk_reward": risk_reward,
+            "risk_amount": risk_amount,
+            "position_value": price * shares,
         }
     )
 
@@ -171,8 +182,9 @@ def add_exit_notification(
     entry_price: float,
     exit_price: float,
     direction: str = "long",
+    entry_time: str = "",
 ) -> bool:
-    """Helper to add an exit notification."""
+    """Helper to add an exit notification with duration tracking."""
     return add_notification(
         {
             "type": "EXIT",
@@ -184,6 +196,7 @@ def add_exit_notification(
             "entry_price": entry_price,
             "exit_price": exit_price,
             "direction": direction,
+            "entry_time": entry_time,
         }
     )
 
@@ -239,7 +252,7 @@ def add_manual_close_notification(portfolio: str, symbol: str, pnl: float) -> bo
     )
 
 
-def format_notification_message(notif: Dict) -> str:
+def format_notification_message(notif: dict) -> str:
     """
     Format a notification for Telegram display.
 
@@ -253,39 +266,69 @@ def format_notification_message(notif: Dict) -> str:
     portfolio = notif.get("portfolio", "UNKNOWN")
     symbol = notif.get("symbol", "UNKNOWN")
 
+    # Smart price formatting for small prices (crypto like SHIB)
+    def fmt_price(p):
+        if p < 0.01:
+            return f"${p:.8f}"
+        elif p < 1:
+            return f"${p:.4f}"
+        else:
+            return f"${p:.2f}"
+
+    # Smart shares formatting (for crypto can be < 1)
+    def fmt_shares(s):
+        if s >= 1000000:
+            return f"{s/1000000:.1f}M"
+        elif s >= 1000:
+            return f"{s/1000:.1f}K"
+        elif s >= 1:
+            return f"{s:.0f}"
+        elif s >= 0.01:
+            return f"{s:.2f}"
+        else:
+            return f"{s:.6f}"
+
     if notif_type == "ENTRY":
         price = notif.get("price", 0)
         shares = notif.get("shares", 0)
         direction = notif.get("direction", "long").upper()
         stop_loss = notif.get("stop_loss", 0)
+        target = notif.get("target", 0)
+        score = notif.get("score", 0)
+        risk_reward = notif.get("risk_reward", 0)
+        risk_amount = notif.get("risk_amount", 0)
+        position_value = notif.get("position_value", 0)
 
-        # Smart price formatting for small prices (crypto like SHIB)
-        def fmt_price(p):
-            if p < 0.01:
-                return f"${p:.8f}"
-            elif p < 1:
-                return f"${p:.4f}"
-            else:
-                return f"${p:.2f}"
+        # Calculate stop distance percentage
+        stop_pct = ((stop_loss - price) / price * 100) if price else 0
+        if direction == "SHORT":
+            stop_pct = -stop_pct
 
-        # Smart shares formatting (for crypto can be < 1)
-        def fmt_shares(s):
-            if s >= 1000000:
-                return f"{s/1000000:.1f}M"
-            elif s >= 1000:
-                return f"{s/1000:.1f}K"
-            elif s >= 1:
-                return f"{s:.0f}"
-            elif s >= 0.01:
-                return f"{s:.2f}"
-            else:
-                return f"{s:.6f}"
+        # Build message with emoji based on direction
+        emoji = "🟢"
+        msg = f"{emoji} <b>ENTRY {direction}</b> | {portfolio}\n"
+        msg += "━━━━━━━━━━━━━━━━━━\n"
+        msg += f"<b>{symbol}</b> @ {fmt_price(price)}\n"
+        msg += f"📊 {fmt_shares(shares)} shares (${position_value:,.0f})\n"
+        msg += f"🛑 Stop: {fmt_price(stop_loss)} ({stop_pct:+.1f}% | -${risk_amount:.0f})\n"
 
-        return (
-            f"<b>ENTRY {direction}</b> | {portfolio}\n"
-            f"<b>{symbol}</b> a {fmt_price(price)}\n"
-            f"{fmt_shares(shares)} shares | Stop: {fmt_price(stop_loss)}"
-        )
+        if target > 0:
+            target_pct = ((target - price) / price * 100) if price else 0
+            if direction == "SHORT":
+                target_pct = -target_pct
+            target_profit = abs(target - price) * shares
+            msg += f"🎯 Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
+
+        # Score and R:R info
+        info_parts = []
+        if score != 0:
+            info_parts.append(f"Score: {score:.0f}")
+        if risk_reward > 0:
+            info_parts.append(f"R:R {risk_reward:.1f}")
+        if info_parts:
+            msg += f"📈 {' | '.join(info_parts)}"
+
+        return msg
 
     elif notif_type == "EXIT":
         pnl = notif.get("pnl", 0)
@@ -293,74 +336,88 @@ def format_notification_message(notif: Dict) -> str:
         reason = notif.get("reason", "UNKNOWN")
         direction = notif.get("direction", "long").upper()
         timestamp = notif.get("timestamp", "")
+        entry_time_str = notif.get("entry_time", "")
 
         # Parse timestamp and format in Munich time (Europe/Berlin)
         time_str = ""
+        exit_dt = None
         if timestamp:
             try:
-                from datetime import datetime
-
                 import pytz
 
-                dt = datetime.fromisoformat(timestamp)
+                exit_dt = datetime.fromisoformat(timestamp)
                 # Convert to Munich time (Europe/Berlin)
                 munich_tz = pytz.timezone("Europe/Berlin")
-                if dt.tzinfo is None:
-                    dt = pytz.utc.localize(dt)
-                dt_munich = dt.astimezone(munich_tz)
-                time_str = dt_munich.strftime("%H:%M")
+                if exit_dt.tzinfo is None:
+                    exit_dt = pytz.utc.localize(exit_dt)
+                exit_dt = exit_dt.astimezone(munich_tz)
+                time_str = exit_dt.strftime("%H:%M")
             except (ValueError, TypeError, ImportError) as e:
                 logger.debug(f"Could not parse timestamp: {e}")
                 time_str = ""
+
+        # Calculate hold duration
+        duration_str = ""
+        if entry_time_str and exit_dt:
+            try:
+                import pytz
+
+                entry_dt = datetime.fromisoformat(entry_time_str.replace("Z", "+00:00"))
+                if entry_dt.tzinfo is None:
+                    entry_dt = pytz.utc.localize(entry_dt)
+                duration = exit_dt - entry_dt
+                total_mins = int(duration.total_seconds() // 60)
+                if total_mins >= 1440:  # 24 hours
+                    days = total_mins // 1440
+                    hours = (total_mins % 1440) // 60
+                    duration_str = f"{days}d {hours}h"
+                elif total_mins >= 60:
+                    hours = total_mins // 60
+                    mins = total_mins % 60
+                    duration_str = f"{hours}h {mins}m"
+                else:
+                    duration_str = f"{total_mins}m"
+            except (ValueError, TypeError) as e:
+                logger.debug(f"Could not calculate duration: {e}")
 
         # Translate reason to friendly text
         reason_map = {
             "TRAILING_STOP": "Trailing Stop",
             "STOP_LOSS": "Stop Loss",
-            "TARGET": "Target",
+            "TARGET": "Target 🎯",
             "US_MARKET_CLOSE": "Cierre mercado US",
-            "TIME_EXIT": "Time exit",
+            "TIME_EXIT": "Time exit ⏰",
             "PARTIAL_PROFIT": "Parcial",
         }
 
         # Handle composite reasons like "EOD_CLOSE (EOD close (JP closes at 15:00))"
         if reason.startswith("EOD_CLOSE"):
-            # Extract market info from parentheses
             if "(" in reason:
-                # Extract content between first "(" and last ")"
                 inner = reason[reason.find("(") + 1 : reason.rfind(")")]
-                # Remove duplicate "EOD close" if present
                 inner = inner.replace("EOD close", "").strip()
-                # Remove leading parentheses
                 inner = inner.lstrip("(").rstrip(")")
                 friendly_reason = f"Cierre EOD ({inner})"
             else:
                 friendly_reason = "Cierre EOD"
-
-        # Handle composite reasons like "SECTOR_MOVE:GLD"
         elif reason.startswith("SECTOR_MOVE:"):
             sector = reason.split(":")[1] if ":" in reason else "sector"
             friendly_reason = f"Mov. {sector}"
-
         else:
             friendly_reason = reason_map.get(reason, reason)
 
-        # Smart P&L formatting for small amounts
-        def fmt_pnl(p):
-            if abs(p) < 0.01:
-                return f"{p:+.6f}"
-            elif abs(p) < 1:
-                return f"{p:+.4f}"
-            else:
-                return f"{p:+.2f}"
+        # Build message with emoji based on P&L
+        emoji = "🔴" if pnl < 0 else "🟢" if pnl > 0 else "⚪"
+        msg = f"{emoji} <b>EXIT {direction}</b> | {portfolio}\n"
+        msg += "━━━━━━━━━━━━━━━━━━\n"
+        msg += f"<b>{symbol}</b>\n"
+        msg += f"💰 P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)\n"
 
-        # Build message with timestamp if available
-        msg = f"<b>EXIT {direction}</b> | {portfolio}\n"
-        msg += f"<b>{symbol}</b> ${fmt_pnl(pnl)} ({pnl_pct:+.1f}%)\n"
+        if duration_str:
+            msg += f"⏱️ Hold: {duration_str}\n"
+
+        msg += f"📍 {friendly_reason}"
         if time_str:
-            msg += f"{friendly_reason} ({time_str})"
-        else:
-            msg += friendly_reason
+            msg += f" ({time_str})"
 
         return msg
 
@@ -369,8 +426,6 @@ def format_notification_message(notif: Dict) -> str:
         cooling_until = notif.get("cooling_until", "")
         # Parse time and format nicely
         try:
-            from datetime import datetime
-
             dt = datetime.fromisoformat(cooling_until)
             time_str = dt.strftime("%H:%M")
         except (ValueError, TypeError):
@@ -389,9 +444,11 @@ def format_notification_message(notif: Dict) -> str:
         pnl_pct = notif.get("pnl_pct", 0)
         shares_pct = notif.get("shares_closed_pct", 50)
         return (
-            f"<b>PARTIAL EXIT</b> | {portfolio}\n"
+            f"🟡 <b>PARTIAL EXIT</b> | {portfolio}\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
             f"<b>{symbol}</b> +{pnl_pct:.1f}%\n"
-            f"{shares_pct:.0f}% cerrado, stop a breakeven"
+            f"✅ {shares_pct:.0f}% cerrado | 🛡️ Stop → BE\n"
+            f"Runner activo"
         )
 
     elif notif_type == "MANUAL_CLOSE":
@@ -402,7 +459,7 @@ def format_notification_message(notif: Dict) -> str:
         return f"[{notif_type}] {portfolio}: {symbol}"
 
 
-def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
+def get_daily_summary_data(state_file: Path) -> dict | None:
     """
     Get data for daily summary from state file.
 
@@ -418,8 +475,8 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
 
         summary = {}
 
-        # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-        all_portfolios = ["conservative", "hybrid", "smart", "carver"]
+        # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added 2026-01-27)
+        all_portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
 
         for portfolio_key in all_portfolios:
             portfolio_data = state.get(portfolio_key, {})
@@ -472,7 +529,7 @@ def get_daily_summary_data(state_file: Path) -> Optional[Dict]:
         return None
 
 
-def format_daily_summary(summary: Dict) -> str:
+def format_daily_summary(summary: dict) -> str:
     """
     Format daily summary for Telegram in tabular format.
 
@@ -482,18 +539,22 @@ def format_daily_summary(summary: Dict) -> str:
     Returns:
         Formatted HTML message.
     """
-    msg = "<b>RESUMEN DEL DIA</b>\n\n"
+    # Get today's date for header
+    today_str = datetime.now().strftime("%d/%m/%Y")
+    msg = f"<b>📅 RESUMEN {today_str}</b>\n"
+    msg += "━" * 32 + "\n\n"
     msg += "<pre>"
-    msg += "Portfolio    P&L Hoy    W/L\n"
-    msg += "─" * 30 + "\n"
+    msg += "Portfolio   P&L Hoy  Trades  WR\n"
+    msg += "─" * 32 + "\n"
 
-    # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    # 5 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22, MAX added 2026-01-27)
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     short_names = {
         "conservative": "CON",
         "hybrid": "HYBRID",
         "smart": "SMART",
         "carver": "CARVER",
+        "max": "MAX",
     }
 
     leader = None
@@ -505,27 +566,31 @@ def format_daily_summary(summary: Dict) -> str:
             continue  # Skip if portfolio not in summary
 
         today_pnl = pf.get("today_pnl", 0)
-        pf.get("today_pnl_pct", 0)
         wins = pf.get("wins", 0)
         losses = pf.get("losses", 0)
+        total_trades = wins + losses
 
         # Track leader
         if today_pnl > leader_pnl:
             leader_pnl = today_pnl
             leader = short_names[pf_key]
 
-        # Format P&L with sign
-        pnl_str = f"{today_pnl:+.2f}"
+        # Calculate win rate
+        wr = (wins / total_trades * 100) if total_trades > 0 else 0
+
+        # Trend indicator
+        trend = "📈" if today_pnl > 0 else "📉" if today_pnl < 0 else "➡️"
 
         # Tabular row
         name = short_names[pf_key]
-        msg += f"{name:10} ${pnl_str:>8}  {wins}W/{losses}L\n"
+        trades_str = f"{total_trades}/{wins}W"
+        msg += f"{name:9} {today_pnl:>+8.2f}  {trades_str:>6}  {wr:3.0f}% {trend}\n"
 
     msg += "</pre>\n"
 
     # Add leader with medal emoji
     if leader:
         emoji = "🏆" if leader_pnl > 0 else "📊"
-        msg += f"\n{emoji} Lider: <b>{leader}</b> ({leader_pnl:+.2f})"
+        msg += f"\n{emoji} Mejor: <b>{leader}</b> ({leader_pnl:+.2f})"
 
     return msg

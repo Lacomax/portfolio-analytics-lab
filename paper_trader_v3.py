@@ -3848,12 +3848,13 @@ class PaperTraderV3:
 
         # Send Telegram notification
         try:
+            score_str = f"{score:.0f}" if score is not None else "N/A"
             self.telegram.send(
-                f"⏸️ <b>TRAILING HOLD (V2)</b>\n"
-                f"<code>{symbol}</code> [{tag}]\n"
-                f"No opposing signal - keeping position\n"
-                f"Score: {score if score is not None else 'N/A'}\n"
-                f"Holds: {position.trailing_holds}/{SIGNAL_AWARE_V2_MAX_HOLDS}"
+                f"⏸️ <b>TRAIL HOLD</b> | {tag}\n"
+                f"━━━━━━━━━━━━━━━━━━\n"
+                f"<b>{symbol}</b> mantiene posición\n"
+                f"📊 Score: {score_str} (no revierte)\n"
+                f"🔄 Holds: {position.trailing_holds}/{SIGNAL_AWARE_V2_MAX_HOLDS}"
             )
         except Exception as e:
             logger.warning(f"Failed to send V2 hold notification: {e}")
@@ -5074,6 +5075,9 @@ class PaperTraderV3:
                         pos.shares,
                         pos.direction,
                         pos.stop_loss,
+                        target=pos.target,
+                        score=score,
+                        risk_reward=sig.get("risk_reward", 0),
                     )
                     self._log_decision(
                         "ENTER",
@@ -5135,6 +5139,9 @@ class PaperTraderV3:
                         pos.shares,
                         pos.direction,
                         pos.stop_loss,
+                        target=pos.target,
+                        score=score,
+                        risk_reward=sig.get("risk_reward", 0),
                     )
                     self._log_decision(
                         "ENTER",
@@ -5178,6 +5185,9 @@ class PaperTraderV3:
                         pos.shares,
                         pos.direction,
                         pos.stop_loss,
+                        target=pos.target,
+                        score=score,
+                        risk_reward=sig.get("risk_reward", 0),
                     )
                     self._log_decision(
                         "ENTER",
@@ -5224,6 +5234,9 @@ class PaperTraderV3:
                         pos.shares,
                         pos.direction,
                         pos.stop_loss,
+                        target=pos.target,
+                        score=score,
+                        risk_reward=sig.get("risk_reward", 0),
                     )
                     self._log_decision(
                         "ENTER",
@@ -5269,6 +5282,9 @@ class PaperTraderV3:
                         pos.shares,
                         pos.direction,
                         pos.stop_loss,
+                        target=pos.target,
+                        score=score,
+                        risk_reward=sig.get("risk_reward", 0),
                     )
                     self._log_decision(
                         "ENTER",
@@ -5442,6 +5458,9 @@ class PaperTraderV3:
                             trade.entry_price,
                             trade.exit_price,
                             trade.direction,
+                            entry_time=trade.entry_time.isoformat()
+                            if trade.entry_time
+                            else "",
                         )
                         self._log_decision(
                             "EXIT",
@@ -5490,6 +5509,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5543,6 +5565,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5591,6 +5616,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5642,6 +5670,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5690,6 +5721,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5741,6 +5775,9 @@ class PaperTraderV3:
                         trade.entry_price,
                         trade.exit_price,
                         trade.direction,
+                        entry_time=trade.entry_time.isoformat()
+                        if trade.entry_time
+                        else "",
                     )
                     self._log_decision(
                         "EXIT",
@@ -5788,6 +5825,9 @@ class PaperTraderV3:
                             trade.entry_price,
                             trade.exit_price,
                             trade.direction,
+                            entry_time=trade.entry_time.isoformat()
+                            if trade.entry_time
+                            else "",
                         )
                         self._log_decision(
                             "EXIT",
@@ -5890,6 +5930,9 @@ class PaperTraderV3:
                                     trade.entry_price,
                                     trade.exit_price,
                                     trade.direction,
+                                    entry_time=trade.entry_time.isoformat()
+                                    if trade.entry_time
+                                    else "",
                                 )
                                 self._log_decision(
                                     "EXIT",
