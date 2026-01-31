@@ -17,11 +17,11 @@ Design decisions:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Optional
 
 
 class ExitReason(str, Enum):
     """Canonical exit reason strings used across production and backtests."""
+
     STOP_LOSS = "STOP_LOSS"
     TRAILING_STOP = "TRAILING_STOP"
     TARGET = "TARGET"
@@ -30,14 +30,18 @@ class ExitReason(str, Enum):
     EOD_CLOSE = "EOD_CLOSE"
     SIGNAL_EXIT = "SIGNAL_EXIT"
     MANUAL = "MANUAL"
+    # Overnight holding strategy exits (2026-01-31)
+    FRIDAY_CLOSE = "FRIDAY_CLOSE"  # Close stocks on Friday (weekend gap risk)
+    PROTECTIVE_CLOSE = "PROTECTIVE_CLOSE"  # Close losing+volatile or flat positions
 
 
 @dataclass
 class ExitDecision:
     """Result of evaluate_exit(): whether to exit, at what price, and why."""
+
     should_exit: bool
-    exit_reason: Optional[str] = None
-    exit_price: Optional[float] = None
+    exit_reason: str | None = None
+    exit_price: float | None = None
     # For partial exits (SMART A1)
     is_partial: bool = False
     partial_shares: float = 0.0
@@ -57,6 +61,7 @@ class Position:
 
     All other fields are optional with sensible defaults.
     """
+
     # --- Core (required) ---
     symbol: str
     direction: str  # 'long' or 'short'
@@ -66,8 +71,8 @@ class Position:
     target: float
 
     # --- Time indexing (at least one) ---
-    entry_time: Optional[datetime] = None
-    entry_bar: Optional[int] = None
+    entry_time: datetime | None = None
+    entry_bar: int | None = None
 
     # --- Commission ---
     entry_commission: float = 0.0
@@ -81,7 +86,7 @@ class Position:
     lowest_price: float = 0.0
 
     # --- Trailing stop ---
-    trailing_stop: Optional[float] = None
+    trailing_stop: float | None = None
     at_breakeven: bool = False
 
     # --- Signal info ---
@@ -99,15 +104,15 @@ class Position:
     mfe: float = 0.0  # Maximum Favorable Excursion (%)
 
     # --- Signal-aware trailing (HYBRID/SMART/CARVER) ---
-    trailing_resets: int = 0    # V1: reset count
-    trailing_holds: int = 0     # V2: hold count
-    last_reset_time: Optional[datetime] = None  # production
-    last_reset_bar: int = -999                   # backtests
+    trailing_resets: int = 0  # V1: reset count
+    trailing_holds: int = 0  # V2: hold count
+    last_reset_time: datetime | None = None  # production
+    last_reset_bar: int = -999  # backtests
 
     # --- Backtest metadata ---
-    portfolio: str = ""       # portfolio name (used by multi-portfolio backtests)
-    is_crypto: bool = False   # pre-classified asset type
-    region: str = ""          # regional classification
+    portfolio: str = ""  # portfolio name (used by multi-portfolio backtests)
+    is_crypto: bool = False  # pre-classified asset type
+    region: str = ""  # regional classification
 
     def __post_init__(self) -> None:
         """Initialize derived fields after dataclass creation."""
@@ -131,7 +136,7 @@ class Position:
         if self.entry_price <= 0:
             return
 
-        if self.direction == 'long':
+        if self.direction == "long":
             current_pct = (current_price - self.entry_price) / self.entry_price * 100
         else:
             current_pct = (self.entry_price - current_price) / self.entry_price * 100
@@ -141,7 +146,7 @@ class Position:
 
     def get_pnl(self, price: float) -> float:
         """Calculate P&L for given price."""
-        if self.direction == 'long':
+        if self.direction == "long":
             return (price - self.entry_price) * self.shares
         return (self.entry_price - price) * self.shares
 
@@ -149,7 +154,7 @@ class Position:
         """Calculate P&L percentage for given price."""
         if self.entry_price <= 0:
             return 0.0
-        if self.direction == 'long':
+        if self.direction == "long":
             return ((price - self.entry_price) / self.entry_price) * 100
         return ((self.entry_price - price) / self.entry_price) * 100
 
@@ -173,6 +178,7 @@ class Trade:
 
     All other fields are optional.
     """
+
     # --- Core (required) ---
     symbol: str
     direction: str
@@ -184,8 +190,8 @@ class Trade:
     exit_reason: str
 
     # --- Time indexing ---
-    entry_time: Optional[datetime] = None
-    exit_time: Optional[datetime] = None
+    entry_time: datetime | None = None
+    exit_time: datetime | None = None
     bars_held: int = 0  # bar-based duration (backtests)
 
     # --- Commission ---
@@ -214,6 +220,7 @@ class PortfolioSnapshot:
     Instead of passing the full Portfolio object (which has I/O methods),
     entry filters and sizing functions receive this snapshot.
     """
+
     name: str
     equity: float
     cash: float
@@ -230,4 +237,4 @@ class PortfolioSnapshot:
     daily_pnl: float = 0.0
     weekly_pnl: float = 0.0
     consecutive_losses: int = 0
-    last_loss_time: Optional[datetime] = None
+    last_loss_time: datetime | None = None

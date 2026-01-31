@@ -22,7 +22,6 @@ Key checks:
 import logging
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
-from typing import Dict, List, Optional, Tuple
 
 # Load config for volatility windows
 try:
@@ -65,8 +64,8 @@ class TradingWindow:
 
     can_trade: bool
     reason: str
-    next_safe_time: Optional[datetime]
-    warnings: List[str]
+    next_safe_time: datetime | None
+    warnings: list[str]
 
 
 @dataclass
@@ -76,13 +75,13 @@ class MarketHours:
     open_time: time
     close_time: time
     timezone: any  # pytz timezone
-    lunch_start: Optional[time] = None
-    lunch_end: Optional[time] = None
+    lunch_start: time | None = None
+    lunch_end: time | None = None
     name: str = ""
 
 
 # Market hours definitions
-MARKET_HOURS: Dict[str, MarketHours] = {
+MARKET_HOURS: dict[str, MarketHours] = {
     # US Markets
     "US": MarketHours(
         open_time=time(9, 30),
@@ -287,7 +286,7 @@ class TradingCalendar:
         first_fri = first_day + timedelta(days=days_until_fri)
         return date.date() == first_fri.date()
 
-    def get_earnings_date(self, symbol: str) -> Optional[datetime]:
+    def get_earnings_date(self, symbol: str) -> datetime | None:
         """Get next earnings date for symbol."""
         # Check cache
         if symbol in self.earnings_cache:
@@ -314,7 +313,7 @@ class TradingCalendar:
 
     def is_near_earnings(
         self, symbol: str, days_buffer: int = 3
-    ) -> Tuple[bool, Optional[datetime]]:
+    ) -> tuple[bool, datetime | None]:
         """Check if symbol is within days_buffer of earnings."""
         market = get_market_for_symbol(symbol)
         if market == "CRYPTO":  # Crypto has no earnings
@@ -376,7 +375,7 @@ class TradingCalendar:
 
     def is_dangerous_hour(
         self, symbol: str = None, dt: datetime = None
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Check for dangerous trading hours (opening/closing volatility).
 
@@ -463,7 +462,7 @@ class TradingCalendar:
 
     def should_close_for_eod(
         self, symbol: str, minutes_before_close: int = None
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Check if position should be closed due to end-of-day (EOD).
 
@@ -530,7 +529,7 @@ class TradingCalendar:
 
         return False, "Market open"
 
-    def get_market_status(self, symbol: str) -> Dict:
+    def get_market_status(self, symbol: str) -> dict:
         """
         Get detailed market status for a symbol.
 
@@ -711,7 +710,121 @@ class TradingCalendar:
             warnings=warnings,
         )
 
-    def get_upcoming_events(self, days: int = 7) -> List[dict]:
+    def should_hold_overnight(self, symbol: str, config=None) -> tuple[bool, str]:
+        """
+        Determine if position should be held overnight.
+
+        Logic:
+        - Crypto: Always hold (24/7 market, no gaps)
+        - Stocks Mon-Thu: Hold overnight (capture overnight gains)
+        - Stocks Friday: DO NOT hold (weekend gap risk)
+        - Weekend: DO NOT hold (should already be closed)
+
+        Args:
+            symbol: Stock symbol to check
+            config: Optional OvernightHoldingConfig (uses defaults if None)
+
+        Returns:
+            (should_hold: bool, reason: str)
+        """
+        market = get_market_for_symbol(symbol)
+
+        # Crypto: always hold overnight (24/7 market, no gaps)
+        if market == "CRYPTO":
+            return True, "Crypto - 24/7 market, no overnight gap risk"
+
+        # Get current day of week in Eastern Time
+        now = datetime.now(ET) if PYTZ_AVAILABLE and ET else datetime.now()
+
+        weekday = now.weekday()  # 0=Monday, 4=Friday, 5=Saturday, 6=Sunday
+
+        # Weekend: should not hold (market closed, position should already be closed)
+        if weekday >= 5:
+            return False, "Weekend - market closed"
+
+        # Friday: DO NOT hold over weekend (gap risk)
+        if weekday == 4:
+            return False, "Friday - weekend gap risk"
+
+        # Mon-Thu: Hold overnight (capture overnight gains)
+        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+        return True, f"{day_names[weekday]} - overnight holding enabled"
+
+    def is_friday_close_window(
+        self, symbol: str, close_time: str = None, config: dict = None
+    ) -> tuple[bool, str]:
+        """
+        Check if we're in the Friday close window for stocks.
+
+        On Fridays, all stock positions should be closed by the specified time
+        to avoid weekend gap risk. Supports multiple markets with different
+        close times in their respective timezones.
+
+        Args:
+            symbol: Stock symbol to check
+            close_time: Optional override time (HH:MM format, market local time)
+            config: Optional overnight_holding config dict for market-specific times
+
+        Returns:
+            (is_close_window: bool, reason: str)
+        """
+        market = get_market_for_symbol(symbol)
+
+        # Crypto: No Friday close window
+        if market == "CRYPTO":
+            return False, "Crypto - no Friday close, 24/7 market"
+
+        # Get market hours for timezone
+        market_hours = MARKET_HOURS.get(market, MARKET_HOURS["US"])
+        tz = market_hours.timezone
+
+        # Get current time in market's timezone
+        now = datetime.now(tz) if PYTZ_AVAILABLE and tz else datetime.now()
+
+        # Not Friday
+        if now.weekday() != 4:
+            return False, f"Not Friday (day={now.weekday()})"
+
+        # Determine close time for this market
+        if close_time is None:
+            # Try to get from config
+            if config:
+                friday_times = config.get("stocks", {}).get("friday_close_times", {})
+                close_time = friday_times.get(
+                    market, friday_times.get("default", "15:30")
+                )
+            else:
+                # Default close times by market (30 min before close)
+                default_times = {
+                    "US": "15:30",  # NYSE/NASDAQ
+                    "UK": "16:00",  # LSE
+                    "EU": "17:00",  # Euronext
+                    "JP": "14:30",  # TSE
+                    "HK": "15:30",  # HKEX
+                    "SG": "16:30",  # SGX
+                    "IN": "15:00",  # NSE
+                }
+                close_time = default_times.get(market, "15:30")
+
+        # Parse close time
+        try:
+            close_hour, close_min = map(int, close_time.split(":"))
+        except (ValueError, AttributeError):
+            close_hour, close_min = 15, 30  # Default
+
+        # Check if we're past the close time
+        current_minutes = now.hour * 60 + now.minute
+        close_minutes = close_hour * 60 + close_min
+
+        # Get timezone abbreviation for the message
+        tz_abbr = now.strftime("%Z") if hasattr(now, "strftime") else market
+
+        if current_minutes >= close_minutes:
+            return True, f"Friday close window ({market} after {close_time} {tz_abbr})"
+
+        return False, f"Friday before {close_time} {tz_abbr} ({market})"
+
+    def get_upcoming_events(self, days: int = 7) -> list[dict]:
         """Get list of upcoming macro events."""
         events = []
         now = datetime.now()

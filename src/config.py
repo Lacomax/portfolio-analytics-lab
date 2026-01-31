@@ -142,6 +142,89 @@ class CircuitBreakerConfig:
     check_heat: bool = True  # Enabled - portfolio heat per-portfolio
 
 
+# =============================================================================
+# OVERNIGHT HOLDING CONFIG (2026-01-31)
+# =============================================================================
+
+
+@dataclass
+class OvernightStockConfig:
+    """Overnight holding settings for stocks."""
+
+    hold_monday: bool = True
+    hold_tuesday: bool = True
+    hold_wednesday: bool = True
+    hold_thursday: bool = True
+    hold_friday: bool = False  # Never hold over weekend
+    friday_close_time: str = "15:30"  # Close all stocks by 3:30 PM ET
+
+
+@dataclass
+class OvernightCryptoConfig:
+    """Overnight holding settings for crypto."""
+
+    ignore_day_of_week: bool = True  # Crypto is 24/7, no day-based rules
+    keep_existing_24h_max: bool = True  # Preserve existing 24h max hold time
+
+
+@dataclass
+class OvernightLossVolatilityConfig:
+    """Protective close rule: close if losing + high volatility."""
+
+    enabled: bool = True
+    min_loss_pct: float = 0.0  # Position must be in loss (P&L < 0%)
+    vix_threshold: float = 25.0  # VIX > 25 = high volatility
+    atr_percentile: int = 80  # Or ATR > 80th percentile
+
+
+@dataclass
+class OvernightFlatPositionConfig:
+    """Protective close rule: close flat positions."""
+
+    enabled: bool = True
+    max_movement_pct: float = 0.5  # Position moved < ±0.5%
+    min_hold_hours: int = 4  # After holding 4+ hours
+
+
+@dataclass
+class OvernightProtectiveConfig:
+    """Protective close rules for overnight holding."""
+
+    enabled: bool = True
+    loss_volatility: OvernightLossVolatilityConfig = None
+    flat_position: OvernightFlatPositionConfig = None
+
+    def __post_init__(self):
+        if self.loss_volatility is None:
+            self.loss_volatility = OvernightLossVolatilityConfig()
+        if self.flat_position is None:
+            self.flat_position = OvernightFlatPositionConfig()
+
+
+@dataclass
+class OvernightHoldingConfig:
+    """Overnight holding strategy configuration.
+
+    Captures overnight gains while maintaining protective rules:
+    - Stocks: Hold Mon-Thu overnight, close Friday only
+    - Crypto: Hold indefinitely (24/7 market)
+    - Protective rules: Close losing+volatile or flat positions
+    """
+
+    enabled: bool = True
+    stocks: OvernightStockConfig = None
+    crypto: OvernightCryptoConfig = None
+    protective_close: OvernightProtectiveConfig = None
+
+    def __post_init__(self):
+        if self.stocks is None:
+            self.stocks = OvernightStockConfig()
+        if self.crypto is None:
+            self.crypto = OvernightCryptoConfig()
+        if self.protective_close is None:
+            self.protective_close = OvernightProtectiveConfig()
+
+
 @dataclass
 class MarketHoursConfig:
     """Market hours and volatility window settings."""
@@ -961,6 +1044,7 @@ class Config:
             "market_priority",  # 2026-01-22: Market scanning order by performance
             "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
             "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
+            "overnight_holding",  # 2026-01-31: Overnight holding strategy
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
@@ -1388,6 +1472,52 @@ class Config:
                 yahoo_max_per_minute=rate_cfg.get("yahoo_max_per_minute", 30),
                 ibkr_max_per_second=rate_cfg.get("ibkr_max_per_second", 50),
                 backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0),
+            ),
+        )
+
+    @property
+    def overnight_holding(self) -> OvernightHoldingConfig:
+        """Overnight holding strategy configuration.
+
+        Controls whether positions are held overnight:
+        - Stocks: Hold Mon-Thu, close Friday only
+        - Crypto: Hold indefinitely (24/7 market)
+        - Protective rules: Close losing+volatile or flat positions
+        """
+        oh = self._raw.get("overnight_holding", {})
+        stocks_cfg = oh.get("stocks", {})
+        crypto_cfg = oh.get("crypto", {})
+        prot_cfg = oh.get("protective_close", {})
+        loss_vol_cfg = prot_cfg.get("loss_volatility", {})
+        flat_cfg = prot_cfg.get("flat_position", {})
+
+        return OvernightHoldingConfig(
+            enabled=oh.get("enabled", True),
+            stocks=OvernightStockConfig(
+                hold_monday=stocks_cfg.get("hold_monday", True),
+                hold_tuesday=stocks_cfg.get("hold_tuesday", True),
+                hold_wednesday=stocks_cfg.get("hold_wednesday", True),
+                hold_thursday=stocks_cfg.get("hold_thursday", True),
+                hold_friday=stocks_cfg.get("hold_friday", False),
+                friday_close_time=stocks_cfg.get("friday_close_time", "15:30"),
+            ),
+            crypto=OvernightCryptoConfig(
+                ignore_day_of_week=crypto_cfg.get("ignore_day_of_week", True),
+                keep_existing_24h_max=crypto_cfg.get("keep_existing_24h_max", True),
+            ),
+            protective_close=OvernightProtectiveConfig(
+                enabled=prot_cfg.get("enabled", True),
+                loss_volatility=OvernightLossVolatilityConfig(
+                    enabled=loss_vol_cfg.get("enabled", True),
+                    min_loss_pct=loss_vol_cfg.get("min_loss_pct", 0.0),
+                    vix_threshold=loss_vol_cfg.get("vix_threshold", 25.0),
+                    atr_percentile=loss_vol_cfg.get("atr_percentile", 80),
+                ),
+                flat_position=OvernightFlatPositionConfig(
+                    enabled=flat_cfg.get("enabled", True),
+                    max_movement_pct=flat_cfg.get("max_movement_pct", 0.5),
+                    min_hold_hours=flat_cfg.get("min_hold_hours", 4),
+                ),
             ),
         )
 

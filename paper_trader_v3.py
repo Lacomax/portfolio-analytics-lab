@@ -2833,7 +2833,15 @@ class PaperTraderV3:
 
     def _should_close_us_positions(self) -> bool:
         """
-        Check if we're in the closing period (3:50 PM - 4:00 PM ET).
+        Check if we should close stock positions (multi-market aware).
+
+        With overnight holding enabled (2026-01-31):
+        - Mon-Thu: Don't close any market (overnight holding)
+        - Friday: Close each market at its configured time
+        - Weekend: Close any leftover positions
+
+        With overnight holding disabled (legacy):
+        - Close in the 3:50-4:00 PM ET window (US only)
 
         Returns False on error (safe default - don't force close).
         """
@@ -2842,16 +2850,67 @@ class PaperTraderV3:
 
             et = pytz.timezone("US/Eastern")
             now_et = datetime.now(et)
+
+            # Check if overnight holding is enabled
+            oh_cfg = _cfg._raw.get("overnight_holding", {})
+            if oh_cfg.get("enabled", False):
+                # New overnight holding logic (multi-market)
+                weekday = now_et.weekday()  # 0=Mon, 4=Fri, 5=Sat, 6=Sun
+
+                # Mon-Thu: Don't close any market (overnight holding)
+                if weekday < 4:
+                    return False
+
+                # Friday: Use calendar's market-aware is_friday_close_window()
+                # This function will be called per-position in _close_us_positions()
+                # Here we just check if it's Friday anywhere
+                if weekday == 4:
+                    # Check if US market is in close window as a proxy
+                    # Individual position closing is handled by _close_stock_positions()
+                    friday_times = oh_cfg.get("stocks", {}).get(
+                        "friday_close_times", {}
+                    )
+                    us_close_time = friday_times.get("US", "15:30")
+                    try:
+                        close_hour, close_min = map(int, us_close_time.split(":"))
+                    except (ValueError, AttributeError):
+                        close_hour, close_min = 15, 30
+
+                    current_minutes = now_et.hour * 60 + now_et.minute
+                    close_minutes = close_hour * 60 + close_min
+                    return current_minutes >= close_minutes
+
+                # Weekend: close any leftover positions
+                return True
+
+            # Legacy behavior: close in 3:50-4:00 PM ET window
             time_decimal = now_et.hour + now_et.minute / 60
-            # EOD close window: 3:50 PM (15.833) to 4:00 PM (16.0) Eastern Time
-            # 15.833 = 15 + 50/60 = 3:50 PM
             return 15.833 <= time_decimal <= 16.0
+
         except ImportError:
             logger.warning("pytz not installed - cannot check closing time")
             return False
         except Exception as e:
             logger.error(f"Error checking closing time: {e}")
             return False
+
+    def _should_close_position_friday(self, symbol: str) -> tuple[bool, str]:
+        """
+        Check if a specific position should close on Friday (multi-market aware).
+
+        Uses TradingCalendar.is_friday_close_window() which respects each
+        market's timezone and configured close time.
+
+        Returns:
+            (should_close, reason)
+        """
+        oh_cfg = _cfg._raw.get("overnight_holding", {})
+        if not oh_cfg.get("enabled", False):
+            # Legacy: handled by _should_close_us_positions
+            return False, ""
+
+        # Use calendar's market-aware check
+        return self.calendar.is_friday_close_window(symbol, config=oh_cfg)
 
     def _get_max_crypto_positions(self) -> int:
         """
@@ -4390,7 +4449,16 @@ class PaperTraderV3:
         """Update position with new price. Returns (exit_reason, exit_price) if should close."""
         position.current_price = price
 
+        # Protective close check (2026-01-31): Close losing+volatile or flat positions
+        # This runs before EOD checks to protect overnight positions proactively
+        protective_reason, protective_price = self._check_protective_close(
+            position, price
+        )
+        if protective_reason:
+            return (protective_reason, protective_price)
+
         # Check for EOD close (avoid overnight positions for non-crypto) - CONSERVATIVE only
+        # With overnight holding enabled, this only triggers on Fridays
         if use_calendar:
             eod_minutes = _cfg.market_hours.eod_close_minutes
             should_close_eod, eod_reason = self.calendar.should_close_for_eod(
@@ -4583,6 +4651,82 @@ class PaperTraderV3:
                 return "TIME_EXIT"
 
         return None
+
+    def _check_protective_close(
+        self, position: Position, price: float
+    ) -> tuple[str | None, float | None]:
+        """
+        Check protective close rules for overnight holding strategy (2026-01-31).
+
+        Rules:
+        1. Loss + High Volatility: Close if position is losing AND VIX > 25
+           (avoid holding losing positions into volatile overnight session)
+        2. Flat Position: Close if position hasn't moved much after 4+ hours
+           (opportunity cost, position not working as expected)
+
+        Only applies to stocks, not crypto (crypto has 24h max hold).
+
+        Returns:
+            (exit_reason, exit_price) if should close, (None, None) otherwise
+        """
+        # Skip for crypto (handled separately with 24h max hold)
+        if self._is_crypto(position.symbol):
+            return (None, None)
+
+        # Get overnight holding config
+        oh_cfg = _cfg._raw.get("overnight_holding", {})
+
+        # Check if overnight holding is enabled
+        if not oh_cfg.get("enabled", False):
+            return (None, None)
+
+        # Check if protective close is enabled
+        prot_cfg = oh_cfg.get("protective_close", {})
+        if not prot_cfg.get("enabled", True):
+            return (None, None)
+
+        pnl_pct = position.get_pnl_pct(price)
+
+        # Rule 1: Loss + High Volatility
+        loss_vol_cfg = prot_cfg.get("loss_volatility", {})
+        if loss_vol_cfg.get("enabled", True):
+            min_loss_pct = loss_vol_cfg.get("min_loss_pct", 0.0)
+            vix_threshold = loss_vol_cfg.get("vix_threshold", 25.0)
+
+            is_losing = pnl_pct < min_loss_pct
+            is_high_vol = self.current_vix > vix_threshold
+
+            if is_losing and is_high_vol:
+                logger.info(
+                    f"PROTECTIVE_CLOSE: {position.symbol} - Loss ({pnl_pct:.2f}%) + "
+                    f"High VIX ({self.current_vix:.1f}>{vix_threshold})"
+                )
+                return (
+                    f"PROTECTIVE_CLOSE (loss + VIX={self.current_vix:.1f})",
+                    price,
+                )
+
+        # Rule 2: Flat Position (no progress after N hours)
+        flat_cfg = prot_cfg.get("flat_position", {})
+        if flat_cfg.get("enabled", True):
+            min_hold_hours = flat_cfg.get("min_hold_hours", 4)
+            max_movement_pct = flat_cfg.get("max_movement_pct", 0.5)
+
+            hold_hours = (datetime.now() - position.entry_time).total_seconds() / 3600
+
+            if hold_hours >= min_hold_hours:
+                price_movement_pct = abs(pnl_pct)
+                if price_movement_pct < max_movement_pct:
+                    logger.info(
+                        f"PROTECTIVE_CLOSE: {position.symbol} - Flat position "
+                        f"({pnl_pct:.2f}%, held {hold_hours:.1f}h)"
+                    )
+                    return (
+                        f"PROTECTIVE_CLOSE (flat {hold_hours:.1f}h, {pnl_pct:.2f}%)",
+                        price,
+                    )
+
+        return (None, None)
 
     def _check_hybrid_exits(
         self, symbol: str, position: Position, current_price: float
@@ -5794,34 +5938,60 @@ class PaperTraderV3:
                     )
 
     def _close_us_positions(self) -> None:
-        """Close US stock positions before market close - CONSERVATIVE and SMART.
+        """Close stock positions before market close (multi-market aware).
 
         M-DOC FIX (2026-01-24): Updated for 4-portfolio architecture.
-        This function proactively closes positions at 3:50 PM for CON/SMART portfolios.
-        The other portfolios (HYBRID/CARVER) get EOD_CLOSE via _update_position() with use_calendar=True.
+        Update (2026-01-31): Now multi-market aware for overnight holding.
 
-        All 5 portfolios will close US positions before market close, just via different mechanisms:
-        - CON/SMART: Proactive close at 3:50 PM (this function)
-        - HYBRID/CARVER: EOD_CLOSE triggered by _update_position() which calls should_close_for_eod()
+        With overnight holding enabled (2026-01-31):
+        - Friday only: Close stocks when their market's close window is reached
+        - Uses FRIDAY_CLOSE exit reason
+        - Each market has its own close time (US 15:30, UK 16:00, etc.)
+        - Mon-Thu: All stocks held overnight
+
+        With overnight holding disabled (legacy):
+        - Daily: Close US stocks at 3:50 PM ET
+        - Uses US_MARKET_CLOSE exit reason
+
+        The other portfolios (HYBRID/CARVER) get EOD_CLOSE via _update_position().
         """
-        # CONSERVATIVE and SMART use calendar-based proactive exits
+        oh_cfg = _cfg._raw.get("overnight_holding", {})
+        overnight_enabled = oh_cfg.get("enabled", False)
+
+        # CONSERVATIVE, SMART, and MAX use proactive exits
         for portfolio in [self.conservative, self.smart, self.max]:
             for symbol in list(portfolio.positions.keys()):
-                if self._is_us_stock(symbol):
-                    trade = self._exit_position(portfolio, symbol, "US_MARKET_CLOSE")
+                # Skip crypto (handled separately)
+                if self._is_crypto(symbol):
+                    continue
+
+                should_close = False
+                exit_reason = "US_MARKET_CLOSE"  # Default legacy
+
+                if overnight_enabled:
+                    # Multi-market Friday close check
+                    should_close, reason = self._should_close_position_friday(symbol)
+                    if should_close:
+                        exit_reason = "FRIDAY_CLOSE"
+                else:
+                    # Legacy: Only close US stocks
+                    should_close = self._is_us_stock(symbol)
+
+                if should_close:
+                    trade = self._exit_position(portfolio, symbol, exit_reason)
                     if trade:
                         # B2: Update cooling period based on trade result
                         self._update_cooling_period(portfolio, trade)
                         tag = self._get_portfolio_tag(portfolio)
                         logger.info(
-                            f"[{tag}] MARKET CLOSE {symbol} - ${trade.pnl:+.2f}"
+                            f"[{tag}] {exit_reason} {symbol} - ${trade.pnl:+.2f}"
                         )
                         add_exit_notification(
                             portfolio.name.upper(),
                             symbol,
                             trade.pnl,
                             trade.pnl_pct,
-                            "US_MARKET_CLOSE",
+                            exit_reason,
                             trade.entry_price,
                             trade.exit_price,
                             trade.direction,
@@ -5833,7 +6003,7 @@ class PaperTraderV3:
                             "EXIT",
                             tag,
                             symbol,
-                            reason="US_MARKET_CLOSE",
+                            reason=exit_reason,
                             pnl=trade.pnl,
                             pnl_pct=trade.pnl_pct,
                             entry_price=trade.entry_price,

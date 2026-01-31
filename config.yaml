@@ -900,6 +900,58 @@ signal_aware_trailing:
   min_score_for_reset: 20         # Minimum signal score to allow reset (was 15, raised for safety)
 
 # =============================================================================
+# OVERNIGHT HOLDING STRATEGY (2026-01-31)
+# =============================================================================
+# Strategy to capture overnight gains while maintaining protective rules.
+# - Stocks: Hold Mon-Thu overnight, close Friday only (weekend gap risk)
+# - Crypto: Hold indefinitely (24/7 market, no gaps)
+# - Protective rules: Close losing+volatile or flat positions before overnight
+overnight_holding:
+  enabled: true                       # Master switch for overnight holding
+
+  stocks:
+    hold_monday: true                 # Hold Mon night -> Tue open
+    hold_tuesday: true                # Hold Tue night -> Wed open
+    hold_wednesday: true              # Hold Wed night -> Thu open
+    hold_thursday: true               # Hold Thu night -> Fri open
+    hold_friday: false                # NEVER hold over weekend (gap risk)
+
+    # Friday close times by market (minutes before market close)
+    # Each market closes stocks at different times in their local timezone
+    # Using "minutes before close" instead of fixed time for multi-market support
+    friday_close_minutes_before: 30   # Close 30 min before each market's close
+
+    # Per-market Friday close times (local timezone, HH:MM format)
+    # These are used by TradingCalendar.is_friday_close_window()
+    friday_close_times:
+      US: "15:30"                     # 3:30 PM ET (NYSE/NASDAQ close 16:00)
+      UK: "16:00"                     # 4:00 PM GMT (LSE closes 16:30)
+      EU: "17:00"                     # 5:00 PM CET (Euronext closes 17:30)
+      JP: "14:30"                     # 2:30 PM JST (TSE closes 15:00)
+      HK: "15:30"                     # 3:30 PM HKT (HKEX closes 16:00)
+      SG: "16:30"                     # 4:30 PM SGT (SGX closes 17:00)
+      IN: "15:00"                     # 3:00 PM IST (NSE closes 15:30)
+      default: "15:30"                # Fallback for unmapped markets
+
+  crypto:
+    ignore_day_of_week: true          # Crypto doesn't follow day rules (24/7)
+    keep_existing_24h_max: true       # Keep existing 24h max hold time for crypto
+
+  protective_close:
+    enabled: true                     # Enable protective close rules
+
+    loss_volatility:
+      enabled: true                   # Close if losing + high volatility
+      min_loss_pct: 0.0               # Position must be in loss (P&L < 0%)
+      vix_threshold: 25.0             # VIX > 25 = high volatility environment
+      atr_percentile: 80              # Or if ATR > 80th percentile of recent history
+
+    flat_position:
+      enabled: true                   # Close flat positions (no progress)
+      max_movement_pct: 0.5           # Position moved less than ±0.5% from entry
+      min_hold_hours: 4               # After holding for 4+ hours
+
+# =============================================================================
 # SIGNAL-AWARE TRAILING II (Alternative: Exit only if OPPOSING signal exists)
 # =============================================================================
 # Inverse logic: Instead of "reset if signal supports", this mode

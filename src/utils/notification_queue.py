@@ -11,6 +11,8 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+import pytz
+
 # File locking for safe concurrent access
 try:
     import filelock
@@ -343,8 +345,6 @@ def format_notification_message(notif: dict) -> str:
         exit_dt = None
         if timestamp:
             try:
-                import pytz
-
                 exit_dt = datetime.fromisoformat(timestamp)
                 # Convert to Munich time (Europe/Berlin)
                 munich_tz = pytz.timezone("Europe/Berlin")
@@ -352,7 +352,7 @@ def format_notification_message(notif: dict) -> str:
                     exit_dt = pytz.utc.localize(exit_dt)
                 exit_dt = exit_dt.astimezone(munich_tz)
                 time_str = exit_dt.strftime("%H:%M")
-            except (ValueError, TypeError, ImportError) as e:
+            except (ValueError, TypeError) as e:
                 logger.debug(f"Could not parse timestamp: {e}")
                 time_str = ""
 
@@ -360,11 +360,15 @@ def format_notification_message(notif: dict) -> str:
         duration_str = ""
         if entry_time_str and exit_dt:
             try:
-                import pytz
-
-                entry_dt = datetime.fromisoformat(entry_time_str.replace("Z", "+00:00"))
-                if entry_dt.tzinfo is None:
-                    entry_dt = pytz.utc.localize(entry_dt)
+                # Handle both ISO string and Unix timestamp (float)
+                if isinstance(entry_time_str, (int, float)):
+                    entry_dt = datetime.fromtimestamp(entry_time_str, tz=pytz.utc)
+                else:
+                    entry_dt = datetime.fromisoformat(
+                        str(entry_time_str).replace("Z", "+00:00")
+                    )
+                    if entry_dt.tzinfo is None:
+                        entry_dt = pytz.utc.localize(entry_dt)
                 duration = exit_dt - entry_dt
                 total_mins = int(duration.total_seconds() // 60)
                 if total_mins >= 1440:  # 24 hours
@@ -377,7 +381,7 @@ def format_notification_message(notif: dict) -> str:
                     duration_str = f"{hours}h {mins}m"
                 else:
                     duration_str = f"{total_mins}m"
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, AttributeError) as e:
                 logger.debug(f"Could not calculate duration: {e}")
 
         # Translate reason to friendly text
@@ -388,6 +392,8 @@ def format_notification_message(notif: dict) -> str:
             "US_MARKET_CLOSE": "Cierre mercado US",
             "TIME_EXIT": "Time exit ⏰",
             "PARTIAL_PROFIT": "Parcial",
+            "FRIDAY_CLOSE": "Cierre Viernes 📅",
+            "PROTECTIVE_CLOSE": "Cierre Protector 🛡️",
         }
 
         # Handle composite reasons like "EOD_CLOSE (EOD close (JP closes at 15:00))"
