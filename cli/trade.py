@@ -14,9 +14,11 @@ Usage:
 
 import argparse
 import json
+import logging
 import sys
 from datetime import datetime
-from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 # Load config for thresholds
 try:
@@ -65,11 +67,12 @@ def get_portfolio():
         from src.paper_trading.portfolio import PaperPortfolio
 
         return PaperPortfolio()
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Could not load PaperPortfolio: {e}")
         return None
 
 
-def get_positions() -> List[Dict]:
+def get_positions() -> list[dict]:
     """Get open positions."""
     portfolio = get_portfolio()
     if portfolio:
@@ -77,7 +80,7 @@ def get_positions() -> List[Dict]:
     return []
 
 
-def get_current_price(symbol: str) -> Optional[float]:
+def get_current_price(symbol: str) -> float | None:
     """Get current price for symbol."""
     try:
         import yfinance as yf
@@ -86,12 +89,12 @@ def get_current_price(symbol: str) -> Optional[float]:
         data = ticker.history(period="1d")
         if not data.empty:
             return data["Close"].iloc[-1]
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"Failed to get price for {symbol}: {e}")
     return None
 
 
-def get_signal(symbol: str) -> Optional[Dict]:
+def get_signal(symbol: str) -> dict | None:
     """Get trading signal for symbol."""
     try:
         from src.market_data.live_fetcher import LiveMarketFetcher
@@ -104,7 +107,8 @@ def get_signal(symbol: str) -> Optional[Dict]:
 
         scorer = UnifiedSignalScorer()
         return scorer.score(df)
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Failed to get signal for {symbol}: {e}")
         return None
 
 
@@ -122,7 +126,7 @@ def run_check(
     target: float = 0,
     portfolio_value: float = 10000,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Run pre-trade checklist."""
 
     results = {
@@ -306,7 +310,7 @@ def run_enter(
     portfolio_value: float = 10000,
     dry_run: bool = False,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Enter a trade."""
 
     # Get price if not provided
@@ -441,7 +445,7 @@ def run_exit(
     close_all: bool = False,
     dry_run: bool = False,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Exit position(s)."""
 
     positions = get_positions()
@@ -565,7 +569,7 @@ def run_plan(
     capital: float = 10000,
     execute: bool = False,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Plan a trade with position sizing."""
 
     result = {
@@ -756,8 +760,8 @@ Examples:
     if portfolio and args.capital == 10000:
         try:
             args.capital = portfolio.get_equity()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Could not get portfolio equity: {e}")
 
     if args.mode == "check":
         if not args.symbol or not args.direction:

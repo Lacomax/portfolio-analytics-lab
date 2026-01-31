@@ -28,12 +28,16 @@ Discovery uses REAL backtests with:
 
 import argparse
 import json
+import logging
 import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+
+from src.utils.file_io import safe_read_json, safe_write_json
+
+logger = logging.getLogger(__name__)
 
 try:
     import numpy as np
@@ -62,12 +66,9 @@ WATCHLIST_PATH = DATA_DIR / "validated_watchlist.json"
 PARAMS_FILE = DATA_DIR / "symbol_params.json"
 
 # H8 FIX: Load validated watchlist for dynamic crypto_tokens
-try:
-    with open(WATCHLIST_PATH) as _f:
-        _validated_data = json.load(_f)
-    _CRYPTO_FROM_WATCHLIST = _validated_data.get("crypto", [])
-except (FileNotFoundError, json.JSONDecodeError):
-    _CRYPTO_FROM_WATCHLIST = []
+# P1-5 FIX: Use safe_read_json with FileLock to prevent race conditions
+_validated_data = safe_read_json(WATCHLIST_PATH, timeout=10.0, default={})
+_CRYPTO_FROM_WATCHLIST = _validated_data.get("crypto", []) if _validated_data else []
 
 # =============================================================================
 # SECTOR DEFINITIONS
@@ -256,8 +257,8 @@ def load_all_params() -> dict:
         try:
             with open(PARAMS_FILE) as f:
                 return json.load(f)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to load symbol params: {e}")
     return {}
 
 
@@ -300,69 +301,70 @@ def init_database(force_recreate: bool = False):
     This preserves historical data across code changes.
     """
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
+    with sqlite3.connect(DB_PATH) as conn:
+        cursor = conn.cursor()
 
-    # Check if tables already exist with correct schema
-    cursor.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='discovery_runs'"
-    )
-    tables_exist = cursor.fetchone() is not None
-
-    if force_recreate or not tables_exist:
-        if tables_exist:
-            print("WARNING: Dropping existing discovery tables (force_recreate=True)")
-        cursor.execute("DROP TABLE IF EXISTS discovery_results")
-        cursor.execute("DROP TABLE IF EXISTS discovery_runs")
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS discovery_runs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            timestamp TEXT,
-            sectors TEXT,
-            total_symbols INTEGER,
-            perfect INTEGER,
-            excellent INTEGER,
-            good INTEGER,
-            acceptable INTEGER,
-            poor INTEGER
+        # Check if tables already exist with correct schema
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='discovery_runs'"
         )
-    """)
+        tables_exist = cursor.fetchone() is not None
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS discovery_results (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_id INTEGER,
-            symbol TEXT,
-            rating TEXT,
-            win_rate REAL,
-            alpha REAL,
-            profit_factor REAL,
-            trades INTEGER,
-            buy_hold REAL,
-            FOREIGN KEY (run_id) REFERENCES discovery_runs(id)
-        )
-    """)
+        if force_recreate or not tables_exist:
+            if tables_exist:
+                print(
+                    "WARNING: Dropping existing discovery tables (force_recreate=True)"
+                )
+            cursor.execute("DROP TABLE IF EXISTS discovery_results")
+            cursor.execute("DROP TABLE IF EXISTS discovery_runs")
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS validated_symbols (
-            symbol TEXT PRIMARY KEY,
-            first_seen TEXT,
-            last_seen TEXT,
-            avg_win_rate REAL,
-            avg_alpha REAL,
-            times_perfect INTEGER DEFAULT 0,
-            times_excellent INTEGER DEFAULT 0,
-            times_good INTEGER DEFAULT 0,
-            times_poor INTEGER DEFAULT 0
-        )
-    """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS discovery_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                sectors TEXT,
+                total_symbols INTEGER,
+                perfect INTEGER,
+                excellent INTEGER,
+                good INTEGER,
+                acceptable INTEGER,
+                poor INTEGER
+            )
+        """)
 
-    conn.commit()
-    conn.close()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS discovery_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER,
+                symbol TEXT,
+                rating TEXT,
+                win_rate REAL,
+                alpha REAL,
+                profit_factor REAL,
+                trades INTEGER,
+                buy_hold REAL,
+                FOREIGN KEY (run_id) REFERENCES discovery_runs(id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS validated_symbols (
+                symbol TEXT PRIMARY KEY,
+                first_seen TEXT,
+                last_seen TEXT,
+                avg_win_rate REAL,
+                avg_alpha REAL,
+                times_perfect INTEGER DEFAULT 0,
+                times_excellent INTEGER DEFAULT 0,
+                times_good INTEGER DEFAULT 0,
+                times_poor INTEGER DEFAULT 0
+            )
+        """)
+
+        conn.commit()
 
 
-def analyze_symbol_quick(symbol: str, days: int = 90) -> Optional[dict]:
+def analyze_symbol_quick(symbol: str, days: int = 90) -> dict | None:
     """Quick analysis based on volatility/volume (fast but less accurate)."""
     try:
         ticker = yf.Ticker(symbol)
@@ -410,11 +412,12 @@ def analyze_symbol_quick(symbol: str, days: int = 90) -> Optional[dict]:
             "avg_volume": avg_volume,
             "backtest": False,
         }
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Quick analysis failed for {symbol}: {e}")
         return None
 
 
-def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
+def analyze_symbol(symbol: str, days: int = 90) -> dict | None:
     """
     Analyze a symbol using REAL backtesting with transaction costs.
 
@@ -508,14 +511,15 @@ def analyze_symbol(symbol: str, days: int = 90) -> Optional[dict]:
             "backtest": True,
         }
 
-    except Exception:
+    except Exception as e:
         # Fall back to quick analysis if backtest fails
+        logger.debug(f"Backtest failed for {symbol}, falling back to quick: {e}")
         return analyze_symbol_quick(symbol, days)
 
 
 def run_discovery(
-    sectors: List[str], top_n: int = 20, days: int = 90, quick_mode: bool = False
-) -> List[dict]:
+    sectors: list[str], top_n: int = 20, days: int = 90, quick_mode: bool = False
+) -> list[dict]:
     """
     Run symbol discovery across sectors.
 
@@ -572,7 +576,8 @@ def run_discovery(
                     print(rating_symbol, end="", flush=True)
                 else:
                     print("x", end="", flush=True)
-            except Exception:
+            except Exception as e:
+                logger.debug(f"Discovery task error: {e}")
                 print("!", end="", flush=True)
 
     print()
@@ -586,89 +591,94 @@ def run_discovery(
     return results[:top_n]
 
 
-def save_discovery_results(sectors: List[str], results: List[dict]):
+def save_discovery_results(sectors: list[str], results: list[dict]):
     """Save discovery results to database for tracking."""
     try:
-        conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
+        with sqlite3.connect(DB_PATH) as conn:
+            cursor = conn.cursor()
 
-        # Count by rating
-        ratings = {"PERFECT": 0, "EXCELLENT": 0, "GOOD": 0, "ACCEPTABLE": 0, "POOR": 0}
-        for r in results:
-            rating = r.get("rating", "POOR")
-            if rating in ratings:
-                ratings[rating] += 1
+            # Count by rating
+            ratings = {
+                "PERFECT": 0,
+                "EXCELLENT": 0,
+                "GOOD": 0,
+                "ACCEPTABLE": 0,
+                "POOR": 0,
+            }
+            for r in results:
+                rating = r.get("rating", "POOR")
+                if rating in ratings:
+                    ratings[rating] += 1
 
-        # Insert run record
-        cursor.execute(
-            """
-            INSERT INTO discovery_runs
-            (timestamp, sectors, total_symbols, perfect, excellent, good, acceptable, poor)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-            (
-                datetime.now().isoformat(),
-                ",".join(sectors),
-                len(results),
-                ratings["PERFECT"],
-                ratings["EXCELLENT"],
-                ratings["GOOD"],
-                ratings["ACCEPTABLE"],
-                ratings["POOR"],
-            ),
-        )
-        run_id = cursor.lastrowid
-
-        # Insert individual results
-        for r in results:
+            # Insert run record
             cursor.execute(
                 """
-                INSERT INTO discovery_results
-                (run_id, symbol, rating, win_rate, alpha, profit_factor, trades, buy_hold)
+                INSERT INTO discovery_runs
+                (timestamp, sectors, total_symbols, perfect, excellent, good, acceptable, poor)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
                 (
-                    run_id,
-                    r["symbol"],
-                    r["rating"],
-                    r["win_rate"],
-                    r["alpha"],
-                    r["profit_factor"],
-                    r["trades"],
-                    r["buy_hold"],
+                    datetime.now().isoformat(),
+                    ",".join(sectors),
+                    len(results),
+                    ratings["PERFECT"],
+                    ratings["EXCELLENT"],
+                    ratings["GOOD"],
+                    ratings["ACCEPTABLE"],
+                    ratings["POOR"],
                 ),
             )
+            run_id = cursor.lastrowid
 
-            # Update validated_symbols
-            cursor.execute(
-                """
-                INSERT INTO validated_symbols (symbol, first_seen, last_seen, avg_win_rate, avg_alpha,
-                                               times_perfect, times_excellent, times_good, times_poor)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(symbol) DO UPDATE SET
-                    last_seen = excluded.last_seen,
-                    avg_win_rate = (avg_win_rate + excluded.avg_win_rate) / 2,
-                    avg_alpha = (avg_alpha + excluded.avg_alpha) / 2,
-                    times_perfect = times_perfect + excluded.times_perfect,
-                    times_excellent = times_excellent + excluded.times_excellent,
-                    times_good = times_good + excluded.times_good,
-                    times_poor = times_poor + excluded.times_poor
-            """,
-                (
-                    r["symbol"],
-                    datetime.now().isoformat(),
-                    datetime.now().isoformat(),
-                    r["win_rate"],
-                    r["alpha"],
-                    1 if r["rating"] == "PERFECT" else 0,
-                    1 if r["rating"] == "EXCELLENT" else 0,
-                    1 if r["rating"] == "GOOD" else 0,
-                    1 if r["rating"] == "POOR" else 0,
-                ),
-            )
+            # Insert individual results
+            for r in results:
+                cursor.execute(
+                    """
+                    INSERT INTO discovery_results
+                    (run_id, symbol, rating, win_rate, alpha, profit_factor, trades, buy_hold)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                    (
+                        run_id,
+                        r["symbol"],
+                        r["rating"],
+                        r["win_rate"],
+                        r["alpha"],
+                        r["profit_factor"],
+                        r["trades"],
+                        r["buy_hold"],
+                    ),
+                )
 
-        conn.commit()
-        conn.close()
+                # Update validated_symbols
+                cursor.execute(
+                    """
+                    INSERT INTO validated_symbols (symbol, first_seen, last_seen, avg_win_rate, avg_alpha,
+                                                   times_perfect, times_excellent, times_good, times_poor)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(symbol) DO UPDATE SET
+                        last_seen = excluded.last_seen,
+                        avg_win_rate = (avg_win_rate + excluded.avg_win_rate) / 2,
+                        avg_alpha = (avg_alpha + excluded.avg_alpha) / 2,
+                        times_perfect = times_perfect + excluded.times_perfect,
+                        times_excellent = times_excellent + excluded.times_excellent,
+                        times_good = times_good + excluded.times_good,
+                        times_poor = times_poor + excluded.times_poor
+                """,
+                    (
+                        r["symbol"],
+                        datetime.now().isoformat(),
+                        datetime.now().isoformat(),
+                        r["win_rate"],
+                        r["alpha"],
+                        1 if r["rating"] == "PERFECT" else 0,
+                        1 if r["rating"] == "EXCELLENT" else 0,
+                        1 if r["rating"] == "GOOD" else 0,
+                        1 if r["rating"] == "POOR" else 0,
+                    ),
+                )
+
+            conn.commit()
     except Exception as e:
         print(f"\nWarning: Could not save to database: {e}")
 
@@ -772,9 +782,11 @@ def cmd_discover(args):
             "backtest_mode": backtest_mode,
         }
         WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(WATCHLIST_PATH, "w") as f:
-            json.dump(watchlist, f, indent=2)
-        print(f"\nSaved {len(validated)} validated symbols to {WATCHLIST_PATH}")
+        # P1-5 FIX: Use safe_write_json with FileLock to prevent race conditions
+        if safe_write_json(WATCHLIST_PATH, watchlist, timeout=10.0, indent=2):
+            print(f"\nSaved {len(validated)} validated symbols to {WATCHLIST_PATH}")
+        else:
+            print(f"\n[Error] Failed to save validated symbols to {WATCHLIST_PATH}")
 
         # Print trading recommendations
         if validated:
@@ -831,16 +843,15 @@ def cmd_list(args):
         # Show validated symbols from database
         init_database()
         try:
-            conn = sqlite3.connect(DB_PATH)
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT symbol, times_perfect, times_excellent, avg_win_rate, avg_alpha
-                FROM validated_symbols
-                WHERE times_perfect + times_excellent >= 1
-                ORDER BY avg_alpha DESC
-            """)
-            results = cursor.fetchall()
-            conn.close()
+            with sqlite3.connect(DB_PATH) as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    SELECT symbol, times_perfect, times_excellent, avg_win_rate, avg_alpha
+                    FROM validated_symbols
+                    WHERE times_perfect + times_excellent >= 1
+                    ORDER BY avg_alpha DESC
+                """)
+                results = cursor.fetchall()
 
             if results:
                 print(f"\nValidated Symbols ({len(results)}):\n")
@@ -859,9 +870,9 @@ def cmd_list(args):
 
     elif args.watchlist:
         # Show current watchlist
-        if WATCHLIST_PATH.exists():
-            with open(WATCHLIST_PATH) as f:
-                watchlist = json.load(f)
+        # P1-5 FIX: Use safe_read_json with FileLock to prevent race conditions
+        watchlist = safe_read_json(WATCHLIST_PATH, timeout=10.0, default=None)
+        if watchlist:
             print("\nCurrent Watchlist:")
             print(f"Last updated: {watchlist.get('last_updated', 'unknown')}")
             print("-" * 40)

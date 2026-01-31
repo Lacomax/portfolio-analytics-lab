@@ -10,12 +10,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class StoredSignal:
     """A persisted trading signal."""
+
     id: int
     symbol: str
     timestamp: datetime
@@ -28,10 +29,10 @@ class StoredSignal:
     target: float
     risk_reward: float
     recommendation: str
-    components: Dict[str, float]  # Breakdown of score components
+    components: dict[str, float]  # Breakdown of score components
     status: str  # 'new', 'reviewed', 'traded', 'expired', 'skipped'
-    notes: Optional[str] = None
-    trade_result: Optional[float] = None  # P&L if traded
+    notes: str | None = None
+    trade_result: float | None = None  # P&L if traded
 
 
 class SignalStore:
@@ -116,17 +117,34 @@ class SignalStore:
 
             conn.commit()
 
-    def save_signal(self, signal: Any, components: Dict[str, float] = None) -> int:
+    def save_signal(self, signal: Any, components: dict[str, float] = None) -> int:
         """
         Save a signal from UnifiedSignalScorer.
 
         FIX (2026-01-21): Validates R:R and target/stop distances before saving
         to prevent caching of corrupted signals.
+        FIX (2026-01-31): Reject signals with NaN scores to prevent cache corruption.
         """
+        import math
+
+        # FIX (2026-01-31): Validate score is not NaN before saving
+        if hasattr(signal, "score") and (
+            signal.score is None
+            or (isinstance(signal.score, (int, float)) and math.isnan(signal.score))
+        ):
+            import logging
+
+            logger = logging.getLogger(__name__)
+            logger.warning(
+                f"[CACHE_REJECT] {signal.symbol} - Score is NaN/None, refusing to cache"
+            )
+            return -1  # Return invalid ID to indicate rejection
+
         # Validate R:R ratio (2026-01-21 fix)
-        if hasattr(signal, 'risk_reward') and signal.risk_reward is not None:
+        if hasattr(signal, "risk_reward") and signal.risk_reward is not None:
             if signal.risk_reward < 0.5 or signal.risk_reward > 10.0:
                 import logging
+
                 logger = logging.getLogger(__name__)
                 logger.warning(
                     f"⚠️ Suspicious R:R for {signal.symbol}: {signal.risk_reward:.3f} "
@@ -134,7 +152,11 @@ class SignalStore:
                 )
 
             # Validate target/stop distances if we have ATR info
-            if hasattr(signal, 'price') and hasattr(signal, 'stop_loss') and hasattr(signal, 'target'):
+            if (
+                hasattr(signal, "price")
+                and hasattr(signal, "stop_loss")
+                and hasattr(signal, "target")
+            ):
                 risk = abs(signal.price - signal.stop_loss)
                 reward = abs(signal.target - signal.price)
                 calculated_rr = reward / risk if risk > 0 else 0
@@ -142,6 +164,7 @@ class SignalStore:
                 # Check if R:R matches expected calculation
                 if abs(calculated_rr - signal.risk_reward) > 0.1:
                     import logging
+
                     logger = logging.getLogger(__name__)
                     logger.warning(
                         f"⚠️ R:R mismatch for {signal.symbol}: stored={signal.risk_reward:.3f}, "
@@ -149,31 +172,37 @@ class SignalStore:
                     )
 
         with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.execute("""
+            cursor = conn.execute(
+                """
                 INSERT INTO signals (
                     symbol, timestamp, score, direction, confidence,
                     entry_quality, price, stop_loss, target, risk_reward,
                     recommendation, components, status
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new')
-            """, (
-                signal.symbol,
-                signal.timestamp.isoformat() if hasattr(signal.timestamp, 'isoformat') else str(signal.timestamp),
-                signal.score,
-                signal.direction,
-                signal.confidence,
-                signal.entry_quality,
-                signal.price,
-                signal.stop_loss,
-                signal.target,
-                signal.risk_reward,
-                signal.recommendation,
-                json.dumps(components or {})
-            ))
+            """,
+                (
+                    signal.symbol,
+                    signal.timestamp.isoformat()
+                    if hasattr(signal.timestamp, "isoformat")
+                    else str(signal.timestamp),
+                    signal.score,
+                    signal.direction,
+                    signal.confidence,
+                    signal.entry_quality,
+                    signal.price,
+                    signal.stop_loss,
+                    signal.target,
+                    signal.risk_reward,
+                    signal.recommendation,
+                    json.dumps(components or {}),
+                ),
+            )
 
             signal_id = cursor.lastrowid
 
             # Update stats
-            conn.execute("""
+            conn.execute(
+                """
                 INSERT INTO signal_stats (symbol, total_signals, avg_score, last_signal)
                 VALUES (?, 1, ?, ?)
                 ON CONFLICT(symbol) DO UPDATE SET
@@ -181,10 +210,15 @@ class SignalStore:
                     avg_score = (avg_score * total_signals + ?) / (total_signals + 1),
                     last_signal = ?,
                     updated_at = CURRENT_TIMESTAMP
-            """, (
-                signal.symbol, signal.score, datetime.now().isoformat(),
-                signal.score, datetime.now().isoformat()
-            ))
+            """,
+                (
+                    signal.symbol,
+                    signal.score,
+                    datetime.now().isoformat(),
+                    signal.score,
+                    datetime.now().isoformat(),
+                ),
+            )
 
             conn.commit()
             return signal_id
@@ -196,8 +230,8 @@ class SignalStore:
         min_score: float = None,
         direction: str = None,
         hours: int = 24,
-        limit: int = 100
-    ) -> List[Dict[str, Any]]:
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
         """Get signals with optional filters."""
         query = "SELECT * FROM signals WHERE 1=1"
         params = []
@@ -231,7 +265,7 @@ class SignalStore:
             rows = conn.execute(query, params).fetchall()
             return [dict(row) for row in rows]
 
-    def get_latest_signal(self, symbol: str) -> Optional[Dict[str, Any]]:
+    def get_latest_signal(self, symbol: str) -> dict[str, Any] | None:
         """Get the most recent signal for a symbol."""
         signals = self.get_signals(symbol=symbol, limit=1)
         return signals[0] if signals else None
@@ -242,12 +276,11 @@ class SignalStore:
             if notes:
                 conn.execute(
                     "UPDATE signals SET status = ?, notes = ? WHERE id = ?",
-                    (status, notes, signal_id)
+                    (status, notes, signal_id),
                 )
             else:
                 conn.execute(
-                    "UPDATE signals SET status = ? WHERE id = ?",
-                    (status, signal_id)
+                    "UPDATE signals SET status = ? WHERE id = ?", (status, signal_id)
                 )
             conn.commit()
 
@@ -263,26 +296,32 @@ class SignalStore:
                 symbol = row[0]
 
                 # Update signal
-                conn.execute("""
+                conn.execute(
+                    """
                     UPDATE signals
                     SET status = 'traded', trade_result = ?, notes = ?
                     WHERE id = ?
-                """, (pnl, notes, signal_id))
+                """,
+                    (pnl, notes, signal_id),
+                )
 
                 # Update stats
                 is_win = 1 if pnl > 0 else 0
-                conn.execute("""
+                conn.execute(
+                    """
                     UPDATE signal_stats SET
                         traded_count = traded_count + 1,
                         win_count = win_count + ?,
                         total_pnl = total_pnl + ?,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE symbol = ?
-                """, (is_win, pnl, symbol))
+                """,
+                    (is_win, pnl, symbol),
+                )
 
                 conn.commit()
 
-    def get_stats(self, symbol: str = None) -> List[Dict[str, Any]]:
+    def get_stats(self, symbol: str = None) -> list[dict[str, Any]]:
         """Get signal statistics."""
         query = "SELECT * FROM signal_stats"
         params = []
@@ -298,14 +337,15 @@ class SignalStore:
             rows = conn.execute(query, params).fetchall()
             return [dict(row) for row in rows]
 
-    def get_actionable_signals(self, min_score: float = 40) -> List[Dict[str, Any]]:
+    def get_actionable_signals(self, min_score: float = 40) -> list[dict[str, Any]]:
         """Get new signals that are actionable (high score, good quality).
 
         Prioritizes EXCELLENT signals over GOOD, then by absolute score.
         """
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            rows = conn.execute("""
+            rows = conn.execute(
+                """
                 SELECT * FROM signals
                 WHERE status = 'new'
                 AND ABS(score) >= ?
@@ -317,18 +357,23 @@ class SignalStore:
                         WHEN 'GOOD' THEN 1
                     END,
                     ABS(score) DESC
-            """, (min_score, (datetime.now() - timedelta(hours=4)).isoformat())).fetchall()
+            """,
+                (min_score, (datetime.now() - timedelta(hours=4)).isoformat()),
+            ).fetchall()
             return [dict(row) for row in rows]
 
     def expire_old_signals(self, hours: int = 24):
         """Mark old unreviewed signals as expired."""
         cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 UPDATE signals
                 SET status = 'expired'
                 WHERE status = 'new' AND timestamp < ?
-            """, (cutoff,))
+            """,
+                (cutoff,),
+            )
             conn.commit()
 
     def update_daemon_status(
@@ -336,9 +381,9 @@ class SignalStore:
         is_running: bool,
         scan_count: int = None,
         signal_count: int = None,
-        symbols: List[str] = None,
-        config: Dict = None,
-        error: bool = False
+        symbols: list[str] = None,
+        config: dict = None,
+        error: bool = False,
     ):
         """Update daemon status for monitoring."""
         with sqlite3.connect(self.db_path) as conn:
@@ -376,22 +421,21 @@ class SignalStore:
             params.append(1)  # WHERE id = 1
 
             conn.execute(
-                f"UPDATE daemon_status SET {', '.join(updates)} WHERE id = ?",
-                params
+                f"UPDATE daemon_status SET {', '.join(updates)} WHERE id = ?", params
             )
             conn.commit()
 
-    def get_daemon_status(self) -> Optional[Dict[str, Any]]:
+    def get_daemon_status(self) -> dict[str, Any] | None:
         """Get current daemon status."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute("SELECT * FROM daemon_status WHERE id = 1").fetchone()
             if row:
                 result = dict(row)
-                if result.get('symbols'):
-                    result['symbols'] = json.loads(result['symbols'])
-                if result.get('config'):
-                    result['config'] = json.loads(result['config'])
+                if result.get("symbols"):
+                    result["symbols"] = json.loads(result["symbols"])
+                if result.get("config"):
+                    result["config"] = json.loads(result["config"])
                 return result
             return None
 
@@ -399,8 +443,11 @@ class SignalStore:
         """Remove old signals to keep database small."""
         cutoff = (datetime.now() - timedelta(days=days)).isoformat()
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
+            conn.execute(
+                """
                 DELETE FROM signals
                 WHERE timestamp < ? AND status IN ('expired', 'skipped')
-            """, (cutoff,))
+            """,
+                (cutoff,),
+            )
             conn.commit()

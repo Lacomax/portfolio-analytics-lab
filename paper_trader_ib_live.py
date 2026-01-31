@@ -42,8 +42,9 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import pandas as pd
 
@@ -150,7 +151,9 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)-8s | %(message)s",
     handlers=[
         logging.StreamHandler(),
-        logging.FileHandler("logs/paper_trader_ib_live.log"),
+        RotatingFileHandler(
+            "logs/paper_trader_ib_live.log", maxBytes=10 * 1024 * 1024, backupCount=5
+        ),
     ],
 )
 logger = logging.getLogger(__name__)
@@ -196,8 +199,8 @@ class IBPosition:
 
     # IB Order IDs (critical for bracket management)
     parent_order_id: int = 0  # Entry order
-    sl_order_id: Optional[int] = None  # Stop loss child order
-    tp_order_id: Optional[int] = None  # Take profit child order
+    sl_order_id: int | None = None  # Stop loss child order
+    tp_order_id: int | None = None  # Take profit child order
 
     # Position state machine
     state: str = "PENDING"  # PENDING, OPEN, PARTIAL, CLOSED
@@ -225,8 +228,8 @@ class IBPosition:
     price_source: str = ""  # 'IB_REALTIME', 'IB_DELAYED'
 
     # V3 comparison (record V3 prices at entry time)
-    v3_entry_price: Optional[float] = None
-    v3_signal_score: Optional[float] = None
+    v3_entry_price: float | None = None
+    v3_signal_score: float | None = None
 
     # Commission tracking
     entry_commission: float = 0.0
@@ -261,9 +264,9 @@ class CompletedTrade:
     signal_score: float = 0.0
 
     # V3 comparison (optional)
-    v3_entry_price: Optional[float] = None
-    v3_exit_price: Optional[float] = None
-    v3_pnl: Optional[float] = None
+    v3_entry_price: float | None = None
+    v3_exit_price: float | None = None
+    v3_pnl: float | None = None
 
 
 @dataclass
@@ -272,8 +275,8 @@ class IBLiveState:
 
     account_id: str = ""
     equity: float = 0.0
-    positions: Dict[str, dict] = field(default_factory=dict)
-    trades: List[dict] = field(default_factory=list)
+    positions: dict[str, dict] = field(default_factory=dict)
+    trades: list[dict] = field(default_factory=list)
     daily_pnl: float = 0.0
     last_scan_time: str = ""
     last_trailing_update: str = ""
@@ -334,34 +337,34 @@ class IBKRLiveTrader:
         self.dry_run = dry_run
         self.scan_only = scan_only
 
-        self.connector: Optional[IBKRConnector] = None
-        self.order_manager: Optional[OrderManager] = None
+        self.connector: IBKRConnector | None = None
+        self.order_manager: OrderManager | None = None
         self.scorer = UnifiedSignalScorer()
 
         # State
         self.state = IBLiveState()
-        self.positions: Dict[str, IBPosition] = {}
-        self.trades: List[CompletedTrade] = []
+        self.positions: dict[str, IBPosition] = {}
+        self.trades: list[CompletedTrade] = []
 
         # Watchlist
-        self.watchlist: List[str] = []
+        self.watchlist: list[str] = []
         self._watchlist_mtime: float = (
             0  # File modification time for cache invalidation
         )
 
         # Caches for performance
-        self._contract_cache: Dict[str, Any] = {}  # symbol -> qualified contract
-        self._ib_contract_cache: Dict[
+        self._contract_cache: dict[str, Any] = {}  # symbol -> qualified contract
+        self._ib_contract_cache: dict[
             str, dict
         ] = {}  # symbol -> IB contract params (from reconciliation)
-        self._historical_cache: Dict[
-            str, Tuple[datetime, pd.DataFrame]
+        self._historical_cache: dict[
+            str, tuple[datetime, pd.DataFrame]
         ] = {}  # symbol -> (timestamp, df)
         self._historical_cache_ttl: int = 300  # 5 min cache TTL
 
         # Timing
-        self.last_scan_time: Optional[datetime] = None
-        self.last_trailing_time: Optional[datetime] = None
+        self.last_scan_time: datetime | None = None
+        self.last_trailing_time: datetime | None = None
 
         logger.info("IBKRLiveTrader initialized")
         logger.info(f"  Host: {self.host}:{self.port}")
@@ -431,7 +434,7 @@ class IBKRLiveTrader:
     # WATCHLIST LOADING
     # =========================================================================
 
-    def _load_watchlist(self) -> List[str]:
+    def _load_watchlist(self) -> list[str]:
         """
         Load validated watchlist for signal scanning.
 
@@ -483,7 +486,7 @@ class IBKRLiveTrader:
     # V3 COMPARISON (optional - only if compare_with_v3=true)
     # =========================================================================
 
-    def _get_v3_signal(self, symbol: str) -> Optional[dict]:
+    def _get_v3_signal(self, symbol: str) -> dict | None:
         """
         Get V3 signal for comparison purposes.
 
@@ -662,7 +665,7 @@ class IBKRLiveTrader:
     # MARKET DATA (IB only)
     # =========================================================================
 
-    def _get_current_price(self, symbol: str) -> Tuple[Optional[float], str]:
+    def _get_current_price(self, symbol: str) -> tuple[float | None, str]:
         """
         Get current price from IB (real-time or delayed).
 
@@ -748,7 +751,7 @@ class IBKRLiveTrader:
 
     def _get_historical_data(
         self, symbol: str, duration: str = "60 D", bar_size: str = "1 day"
-    ) -> Optional[Any]:
+    ) -> Any | None:
         """
         Get historical data from IB for signal generation.
 
@@ -848,7 +851,7 @@ class IBKRLiveTrader:
     # SIGNAL GENERATION
     # =========================================================================
 
-    def _generate_signal(self, symbol: str) -> Optional[dict]:
+    def _generate_signal(self, symbol: str) -> dict | None:
         """
         Generate trading signal using IB historical data.
 
@@ -970,7 +973,7 @@ class IBKRLiveTrader:
             logger.error(f"Error generating signal for {symbol}: {e}")
             return None
 
-    def _scan_signals(self) -> List[dict]:
+    def _scan_signals(self) -> list[dict]:
         """
         Scan watchlist for trading signals.
 
@@ -1069,7 +1072,7 @@ class IBKRLiveTrader:
 
     def _wait_for_fill(
         self, order_id: int, timeout: int = None
-    ) -> Tuple[Optional[float], float]:
+    ) -> tuple[float | None, float]:
         """
         Wait for an order to be filled.
 
@@ -1108,8 +1111,11 @@ class IBKRLiveTrader:
             # C4 FIX: Handle all terminal states
             if status.status == "Filled":
                 # Check for partial fills
-                if (hasattr(status, "filled") and hasattr(status, "remaining")
-                        and status.remaining > 0):
+                if (
+                    hasattr(status, "filled")
+                    and hasattr(status, "remaining")
+                    and status.remaining > 0
+                ):
                     logger.warning(
                         f"Order {order_id} partially filled: {status.filled} filled, {status.remaining} remaining"
                     )
@@ -1123,7 +1129,7 @@ class IBKRLiveTrader:
         logger.warning(f"Order {order_id} timed out after {timeout}s")
         return None, 0.0
 
-    def _enter_position(self, signal: dict) -> Optional[IBPosition]:
+    def _enter_position(self, signal: dict) -> IBPosition | None:
         """
         Enter position using bracket order (entry + SL + TP).
 
@@ -2032,7 +2038,7 @@ class IBKRLiveTrader:
         "vix_halt_level", 35.0
     )
     # C3 FIX: VIX cache to avoid repeated fetches
-    _vix_cache: Optional[Tuple[float, datetime]] = None
+    _vix_cache: tuple[float, datetime] | None = None
     VIX_CACHE_TTL = 300  # 5 minutes
 
     def _get_vix(self) -> float:

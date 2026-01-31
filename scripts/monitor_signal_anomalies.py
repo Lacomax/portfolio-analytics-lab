@@ -20,12 +20,16 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List
 
 from src.config import get_config
 
 # Load configuration
 _cfg = get_config()
+
+# Pre-compiled regex patterns for performance (used in log parsing loop)
+_RE_RR_VALUE = re.compile(r"DEBUG.*FINAL:.*RR=(\d+\.\d+)")
+_RE_TARGET_MULT = re.compile(r"DEBUG.*FINAL:.*target=\$[\d.]+\s*\((\d+\.\d+)x\)")
+_RE_SYMBOL = re.compile(r"(\w+[.-]\w+)")
 
 
 class SignalAnomalyDetector:
@@ -44,9 +48,9 @@ class SignalAnomalyDetector:
 
     def __init__(self, log_path: str = "logs/paper_trader_v3.log"):
         self.log_path = Path(log_path)
-        self.anomalies: List[Dict] = []
+        self.anomalies: list[dict] = []
 
-    def check_logs(self, tail_lines: int = 500) -> Dict:
+    def check_logs(self, tail_lines: int = 500) -> dict:
         """
         Check log file for anomalies.
 
@@ -73,23 +77,23 @@ class SignalAnomalyDetector:
         low_targets = []
 
         for line in lines:
-            # Extract R:R from FINAL debug logs
-            match = re.search(r"DEBUG.*FINAL:.*RR=(\d+\.\d+)", line)
+            # Extract R:R from FINAL debug logs (using pre-compiled pattern)
+            match = _RE_RR_VALUE.search(line)
             if match:
                 rr = float(match.group(1))
                 rr_values.append(rr)
                 if rr < self.MIN_HEALTHY_RR:
-                    symbol_match = re.search(r"(\w+[.-]\w+)", line)
+                    symbol_match = _RE_SYMBOL.search(line)
                     symbol = symbol_match.group(1) if symbol_match else "UNKNOWN"
                     suspicious_rr.append((symbol, rr))
 
-            # Extract target multipliers
-            match = re.search(r"DEBUG.*FINAL:.*target=\$[\d.]+\s*\((\d+\.\d+)x\)", line)
+            # Extract target multipliers (using pre-compiled pattern)
+            match = _RE_TARGET_MULT.search(line)
             if match:
                 target_mult = float(match.group(1))
                 target_mults.append(target_mult)
                 if target_mult < self.MIN_TARGET_MULT:
-                    symbol_match = re.search(r"(\w+[.-]\w+)", line)
+                    symbol_match = _RE_SYMBOL.search(line)
                     symbol = symbol_match.group(1) if symbol_match else "UNKNOWN"
                     low_targets.append((symbol, target_mult))
 
@@ -139,7 +143,7 @@ class SignalAnomalyDetector:
 
         return report
 
-    def format_report(self, report: Dict) -> str:
+    def format_report(self, report: dict) -> str:
         """Format report as human-readable text."""
         if "error" in report:
             return f"[ERROR] {report['error']}"

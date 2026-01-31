@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional, Set
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(message)s")
 logger = logging.getLogger(__name__)
@@ -117,7 +116,7 @@ class Alert:
     symbol: str
     message: str
     priority: int  # 1=low, 2=medium, 3=high, 4=critical
-    data: Dict = field(default_factory=dict)
+    data: dict = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
     def to_telegram(self) -> str:
@@ -183,7 +182,7 @@ class AlertMonitor:
         self,
         signal_threshold: float = None,  # H6 FIX: Use config default
         check_interval: int = 60,
-        watchlist: Optional[List[str]] = None,
+        watchlist: list[str] | None = None,
     ):
         # H6 FIX: Default to config threshold (45) instead of hardcoded 40
         self.signal_threshold = (
@@ -201,7 +200,7 @@ class AlertMonitor:
         self.alert_db = self.project_dir / "data" / "alerts.db"
 
         self.telegram = TelegramNotifier()
-        self.sent_alerts: Set[str] = set()  # Prevent duplicate alerts
+        self.sent_alerts: set[str] = set()  # Prevent duplicate alerts
 
         self._init_alert_db()
 
@@ -249,8 +248,8 @@ class AlertMonitor:
                 )
                 conn.commit()
             self.sent_alerts.add(key)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to record alert to DB: {e}")
 
     def send_alert(self, alert: Alert) -> bool:
         """Send an alert if not already sent."""
@@ -269,7 +268,7 @@ class AlertMonitor:
 
         return success
 
-    def check_signals(self) -> List[Alert]:
+    def check_signals(self) -> list[Alert]:
         """Check for strong trading signals."""
         alerts = []
 
@@ -326,7 +325,7 @@ class AlertMonitor:
 
         return alerts
 
-    def check_positions(self) -> List[Alert]:
+    def check_positions(self) -> list[Alert]:
         """Check open positions for stop/target hits."""
         alerts = []
 
@@ -355,7 +354,8 @@ class AlertMonitor:
                         if data.empty:
                             continue
                         current = data["Close"].iloc[-1]
-                    except Exception:
+                    except Exception as e:
+                        logger.debug(f"Failed to fetch price for {symbol}: {e}")
                         continue
 
                     # Check stop loss
@@ -426,7 +426,7 @@ class AlertMonitor:
 
         return alerts
 
-    def check_market_conditions(self) -> List[Alert]:
+    def check_market_conditions(self) -> list[Alert]:
         """Check overall market conditions."""
         alerts = []
 
@@ -489,7 +489,7 @@ class AlertMonitor:
 
         return alerts
 
-    def check_volume_surges(self) -> List[Alert]:
+    def check_volume_surges(self) -> list[Alert]:
         """Check for unusual volume in watchlist."""
         alerts = []
 
@@ -525,12 +525,13 @@ class AlertMonitor:
                             )
                         )
 
-            except Exception:
+            except Exception as e:
+                logger.debug(f"Volume check failed for {symbol}: {e}")
                 continue
 
         return alerts
 
-    def run_checks(self) -> List[Alert]:
+    def run_checks(self) -> list[Alert]:
         """Run all monitoring checks."""
         all_alerts = []
 

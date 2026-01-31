@@ -39,7 +39,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +46,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.config import get_config
+from src.utils.file_io import safe_read_json, safe_write_json
 
 # =============================================================================
 # CONFIGURATION (C7 FIX: Load from config.yaml for parity with paper_trader_v3.py)
@@ -133,10 +133,10 @@ class ValidationResult:
     profit_factor: float = 0.0
     trades: int = 0
     max_drawdown: float = 0.0
-    error: Optional[str] = None
+    error: str | None = None
     validation_date: str = field(default_factory=lambda: datetime.now().isoformat())
     # Per-portfolio validation results
-    portfolio_results: Dict[str, "PortfolioValidationResult"] = field(
+    portfolio_results: dict[str, "PortfolioValidationResult"] = field(
         default_factory=dict
     )
 
@@ -151,7 +151,7 @@ class PortfolioValidationResult:
     profit_factor: float = 0.0
     trades: int = 0
     max_drawdown: float = 0.0
-    reason: Optional[str] = None  # Why it failed (if failed)
+    reason: str | None = None  # Why it failed (if failed)
 
 
 @dataclass
@@ -164,11 +164,11 @@ class ValidationReport:
     passed: int
     failed: int
     errors: int
-    new_validated: List[str] = field(default_factory=list)
-    failed_symbols: List[Tuple[str, str]] = field(
+    new_validated: list[str] = field(default_factory=list)
+    failed_symbols: list[tuple[str, str]] = field(
         default_factory=list
     )  # (symbol, reason)
-    status_changes: List[Tuple[str, str, str]] = field(
+    status_changes: list[tuple[str, str, str]] = field(
         default_factory=list
     )  # (symbol, old, new)
 
@@ -178,7 +178,7 @@ class ValidationReport:
 # =============================================================================
 
 
-def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[Dict]:
+def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> list[dict]:
     """
     Extract symbols to validate from a candidate file.
 
@@ -264,8 +264,8 @@ def extract_symbols_from_file(filepath: Path, revalidate: bool = False) -> List[
 
 
 def load_all_candidates(
-    markets: Optional[List[str]] = None, revalidate: bool = False
-) -> Dict[str, List[Dict]]:
+    markets: list[str] | None = None, revalidate: bool = False
+) -> dict[str, list[dict]]:
     """Load candidates from all files, grouped by market."""
     result = {}
 
@@ -286,7 +286,7 @@ def load_all_candidates(
 # =============================================================================
 
 
-def fetch_data(symbol: str, interval: str, months: int = 6) -> Optional[pd.DataFrame]:
+def fetch_data(symbol: str, interval: str, months: int = 6) -> pd.DataFrame | None:
     """Fetch historical data for validation."""
     try:
         ticker = yf.Ticker(symbol)
@@ -333,8 +333,8 @@ def check_portfolio_entry_criteria(
     signal_score: float,
     symbol: str,
     portfolio: str,
-    df: Optional[pd.DataFrame] = None,
-) -> Tuple[bool, str]:
+    df: pd.DataFrame | None = None,
+) -> tuple[bool, str]:
     """
     Check if a signal passes entry criteria for a specific portfolio.
     Replicates the logic from paper_trader_v3.py _can_enter_* functions.
@@ -421,7 +421,7 @@ def check_portfolio_entry_criteria(
 
 def run_simple_backtest(
     df: pd.DataFrame, symbol: str
-) -> Tuple[float, float, int, float]:
+) -> tuple[float, float, int, float]:
     """
     Run a simple backtest using the unified scorer.
     OPTIMIZED: Only checks every Nth bar to speed up validation.
@@ -540,7 +540,7 @@ def simulate_trade_with_stops(
     stop_loss: float,
     target: float,
     max_bars: int = 50,
-) -> Tuple[float, int]:
+) -> tuple[float, int]:
     """
     Simulate a trade with stop loss, target, and trailing stop.
 
@@ -791,7 +791,7 @@ def run_portfolio_backtest(
 
 def validate_for_all_portfolios(
     df: pd.DataFrame, symbol: str
-) -> Dict[str, PortfolioValidationResult]:
+) -> dict[str, PortfolioValidationResult]:
     """
     Validate a symbol for all 5 portfolios.
 
@@ -885,7 +885,7 @@ def validate_symbol(symbol: str, market: str) -> ValidationResult:
     )
 
 
-def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResult]:
+def validate_batch(symbols: list[dict], workers: int = 1) -> list[ValidationResult]:
     """Validate a batch of symbols, optionally in parallel."""
     results = []
 
@@ -934,7 +934,7 @@ def validate_batch(symbols: List[Dict], workers: int = 1) -> List[ValidationResu
 # =============================================================================
 
 
-def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> int:
+def update_candidate_file(filepath: Path, results: list[ValidationResult]) -> int:
     """Update a candidate file with validation results. Returns count of updates."""
     if not filepath.exists():
         return 0
@@ -991,12 +991,11 @@ def update_candidate_file(filepath: Path, results: List[ValidationResult]) -> in
     return updates
 
 
-def update_validated_watchlist(results: List[ValidationResult]) -> None:
+def update_validated_watchlist(results: list[ValidationResult]) -> None:
     """Update the main validated_watchlist.json with new results."""
-    try:
-        with open(VALIDATED_WATCHLIST, encoding="utf-8") as f:
-            watchlist = json.load(f)
-    except Exception:
+    # P1-5 FIX: Use safe_read_json with FileLock to prevent race conditions
+    watchlist = safe_read_json(VALIDATED_WATCHLIST, timeout=10.0, default={})
+    if watchlist is None:
         watchlist = {}
 
     # FIRST: Remove symbols that FAILED revalidation from validated lists
@@ -1151,12 +1150,11 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
 
     watchlist["last_updated"] = datetime.now().isoformat()
 
-    try:
-        with open(VALIDATED_WATCHLIST, "w", encoding="utf-8") as f:
-            json.dump(watchlist, f, indent=2, ensure_ascii=False)
+    # P1-5 FIX: Use safe_write_json with FileLock to prevent race conditions
+    if safe_write_json(VALIDATED_WATCHLIST, watchlist, timeout=10.0, indent=2):
         print(f"\n[Updated] {VALIDATED_WATCHLIST}")
-    except Exception as e:
-        print(f"[Error] Writing watchlist: {e}")
+    else:
+        print("[Error] Writing watchlist: failed to acquire lock or write error")
 
 
 # =============================================================================
@@ -1165,7 +1163,7 @@ def update_validated_watchlist(results: List[ValidationResult]) -> None:
 
 
 def generate_report(
-    results: List[ValidationResult], candidates: Dict[str, List[Dict]]
+    results: list[ValidationResult], candidates: dict[str, list[dict]]
 ) -> ValidationReport:
     """Generate a summary report."""
     total = len(results)
@@ -1285,11 +1283,10 @@ async def send_telegram_notification(report: ValidationReport) -> bool:
 
 def print_portfolio_summary() -> None:
     """Print current per-portfolio validation summary from watchlist."""
-    try:
-        with open(VALIDATED_WATCHLIST, encoding="utf-8") as f:
-            watchlist = json.load(f)
-    except Exception as e:
-        print(f"[Error] Reading watchlist: {e}")
+    # P1-5 FIX: Use safe_read_json with FileLock to prevent race conditions
+    watchlist = safe_read_json(VALIDATED_WATCHLIST, timeout=10.0, default=None)
+    if watchlist is None:
+        print("[Error] Reading watchlist: file not found or read error")
         return
 
     print("\n" + "=" * 70)

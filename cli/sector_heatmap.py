@@ -20,9 +20,11 @@ Usage:
 """
 
 import argparse
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from typing import Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 # Try to import yfinance
 try:
@@ -55,7 +57,7 @@ class SectorHeatmap:
     def __init__(self):
         pass
 
-    def get_sector_data(self, symbol: str, period: str = "1mo") -> Optional[Dict]:
+    def get_sector_data(self, symbol: str, period: str = "1mo") -> dict | None:
         """Get performance data for a sector ETF."""
         try:
             ticker = yf.Ticker(symbol)
@@ -102,14 +104,15 @@ class SectorHeatmap:
                 "volume_ratio": volume_ratio,
             }
 
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Failed to get sector data for {symbol}: {e}")
             return None
 
-    def get_spy_benchmark(self) -> Optional[Dict]:
+    def get_spy_benchmark(self) -> dict | None:
         """Get SPY performance for relative strength calculation."""
         return self.get_sector_data("SPY", period="1mo")
 
-    def scan_sectors(self) -> Dict[str, Dict]:
+    def scan_sectors(self) -> dict[str, dict]:
         """Scan all sectors for performance data."""
         results = {}
         spy = self.get_spy_benchmark()
@@ -166,7 +169,7 @@ class SectorHeatmap:
 
     def print_heatmap(
         self,
-        sectors: Dict[str, Dict],
+        sectors: dict[str, dict],
         timeframe: str = "daily",
         show_detailed: bool = False,
     ):

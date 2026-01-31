@@ -16,7 +16,6 @@ Implements multiple volatility estimators:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -77,7 +76,7 @@ class VolatilityMetrics:
         return float(np.median(valid)) if valid else 0.0
 
     @property
-    def range(self) -> Tuple[float, float]:
+    def range(self) -> tuple[float, float]:
         """Min and max across estimators."""
         values = [
             self.close_to_close,
@@ -91,7 +90,7 @@ class VolatilityMetrics:
             return (0.0, 0.0)
         return (min(valid), max(valid))
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "timestamp": self.timestamp.isoformat(),
@@ -114,16 +113,16 @@ class VolatilityCone:
     """Volatility cone for term structure analysis."""
 
     symbol: str
-    windows: List[int]
-    current: Dict[int, float] = field(default_factory=dict)
-    min_: Dict[int, float] = field(default_factory=dict)
-    max_: Dict[int, float] = field(default_factory=dict)
-    median: Dict[int, float] = field(default_factory=dict)
-    percentile_25: Dict[int, float] = field(default_factory=dict)
-    percentile_75: Dict[int, float] = field(default_factory=dict)
+    windows: list[int]
+    current: dict[int, float] = field(default_factory=dict)
+    min_: dict[int, float] = field(default_factory=dict)
+    max_: dict[int, float] = field(default_factory=dict)
+    median: dict[int, float] = field(default_factory=dict)
+    percentile_25: dict[int, float] = field(default_factory=dict)
+    percentile_75: dict[int, float] = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def get_percentile_rank(self, window: int) -> Optional[float]:
+    def get_percentile_rank(self, window: int) -> float | None:
         """Get current volatility's percentile rank for a window."""
         if window not in self.current:
             return None
@@ -147,7 +146,7 @@ class VolatilityCone:
         rank = self.get_percentile_rank(window)
         return rank is not None and rank < threshold
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "timestamp": self.timestamp.isoformat(),
@@ -185,7 +184,7 @@ class VolatilityForecast:
             return 0.0
         return self.confidence_width / self.forecast
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "horizon": self.horizon,
@@ -419,12 +418,16 @@ class VolatilityEstimator:
 
         Args:
             data: OHLCV DataFrame with OHLC columns
-            window: Lookback period
+            window: Lookback period (must be > 1)
             annualize: Whether to annualize
 
         Returns:
             Volatility estimate
         """
+        # Guard: window <= 1 causes division by zero in k calculation
+        if window <= 1:
+            return 0.0
+
         if len(data) < window + 1:
             return 0.0
 
@@ -471,7 +474,7 @@ class VolatilityEstimator:
     def ewma(
         self,
         data: pd.DataFrame,
-        lambda_: Optional[float] = None,
+        lambda_: float | None = None,
         annualize: bool = True,
     ) -> float:
         """
@@ -532,8 +535,8 @@ class VolatilityEstimator:
         close = data["close"].values
         returns = np.diff(np.log(close))
 
-        # Long-run variance
-        self.garch_omega / (1 - self.garch_alpha - self.garch_beta)
+        # Note: Long-run variance calculation removed (was unused and risked div by zero)
+        # If needed: long_run_var = garch_omega / (1 - alpha - beta) when alpha + beta < 1
 
         # Initialize variance
         variance = np.var(returns[: min(20, len(returns))], ddof=1)
@@ -615,7 +618,7 @@ class VolatilityEstimator:
         self,
         data: pd.DataFrame,
         symbol: str,
-        windows: Optional[List[int]] = None,
+        windows: list[int] | None = None,
         lookback: int = 252,
     ) -> VolatilityCone:
         """
@@ -706,12 +709,17 @@ class VolatilityEstimator:
         else:  # GARCH
             current_vol = self.garch_estimate(data, annualize=False)
             # GARCH mean reversion
-            long_run_var = self.garch_omega / (1 - self.garch_alpha - self.garch_beta)
-            long_run_vol = np.sqrt(long_run_var)
             persistence = self.garch_alpha + self.garch_beta
-            forecast_vol = long_run_vol + (current_vol - long_run_vol) * (
-                persistence**horizon
-            )
+            # Guard: persistence == 1 causes division by zero
+            if persistence >= 1.0:
+                # Non-stationary GARCH, use current vol as forecast
+                forecast_vol = current_vol
+            else:
+                long_run_var = self.garch_omega / (1 - persistence)
+                long_run_vol = np.sqrt(long_run_var)
+                forecast_vol = long_run_vol + (current_vol - long_run_vol) * (
+                    persistence**horizon
+                )
 
         # Annualize
         forecast_vol_ann = forecast_vol * np.sqrt(self.annualization_factor)
@@ -759,7 +767,7 @@ class VolatilityEstimator:
 
     def realized_vs_implied(
         self, data: pd.DataFrame, implied_vol: float, window: int = 20
-    ) -> Dict:
+    ) -> dict:
         """
         Compare realized vs implied volatility.
 
@@ -876,7 +884,7 @@ class VolatilityEstimator:
 
         return float(np.std(vols, ddof=1) * np.sqrt(self.annualization_factor))
 
-    def volatility_clustering(self, data: pd.DataFrame, threshold: float = 1.5) -> Dict:
+    def volatility_clustering(self, data: pd.DataFrame, threshold: float = 1.5) -> dict:
         """
         Analyze volatility clustering (ARCH effects).
 
@@ -934,10 +942,10 @@ class VolatilityEstimator:
 
     def rank_by_volatility(
         self,
-        data_dict: Dict[str, pd.DataFrame],
+        data_dict: dict[str, pd.DataFrame],
         vol_type: VolatilityType = VolatilityType.YANG_ZHANG,
         window: int = 20,
-    ) -> List[Tuple[str, float]]:
+    ) -> list[tuple[str, float]]:
         """
         Rank symbols by volatility.
 
@@ -958,7 +966,7 @@ class VolatilityEstimator:
         return sorted(volatilities, key=lambda x: x[1], reverse=True)
 
     def volatility_surface(
-        self, data: pd.DataFrame, symbol: str, windows: Optional[List[int]] = None
+        self, data: pd.DataFrame, symbol: str, windows: list[int] | None = None
     ) -> pd.DataFrame:
         """
         Calculate volatility across multiple windows.

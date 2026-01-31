@@ -20,12 +20,14 @@ Modes:
 
 import argparse
 import json
+import logging
 import os
 import signal
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
+
+logger = logging.getLogger(__name__)
 
 # Load .env file for Telegram credentials
 env_path = Path(__file__).resolve().parent.parent / ".env"
@@ -133,7 +135,7 @@ class TelegramNotifier:
             print(f"[Telegram] Error: {e}")
             return False
 
-    def send_signal_alert(self, signal: Dict):
+    def send_signal_alert(self, signal: dict):
         """Send formatted signal alert."""
         direction = "BUY" if "LONG" in signal.get("direction", "") else "SELL"
         msg = (
@@ -281,8 +283,11 @@ def run_daemon(args):
             last_crypto_scan = now
 
         # Scan stocks (market hours only)
-        if (stock_symbols and is_us_market_open()
-                and (now - last_stock_scan).total_seconds() >= args.stock_interval):
+        if (
+            stock_symbols
+            and is_us_market_open()
+            and (now - last_stock_scan).total_seconds() >= args.stock_interval
+        ):
             print(
                 f"\n[{now.strftime('%H:%M:%S')}] Scanning {len(stock_symbols)} stocks (5m)..."
             )
@@ -400,8 +405,8 @@ def run_autotrader(args):
                 price = ticker.fast_info.get("lastPrice", 0)
                 if price > 0:
                     portfolio.update_position(pos.symbol, price)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Failed to update position {pos.symbol}: {e}")
 
         interval = 120 if any(s.endswith("-USD") for s in scan_symbols) else 300
         time.sleep(interval)
@@ -479,8 +484,8 @@ def run_ibkr(args):
                     try:
                         # IB data fetch would go here
                         pass
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug(f"IB data fetch failed for {symbol}: {e}")
 
                 if data is None:
                     # Yahoo fallback

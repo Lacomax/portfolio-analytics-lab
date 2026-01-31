@@ -61,8 +61,9 @@ def store(temp_db):
 
 @pytest.fixture
 def sample_ohlcv():
-    """Generate sample OHLCV data."""
-    dates = pd.date_range(start="2026-01-01", periods=100, freq="5min")
+    """Generate sample OHLCV data with recent timestamps (within 7-day retention)."""
+    # Use recent timestamps to avoid falling outside retention period
+    dates = pd.date_range(end=datetime.now(), periods=100, freq="5min")
     return pd.DataFrame(
         {
             "timestamp": dates,
@@ -177,8 +178,11 @@ def test_store_ohlcv_updates_freshness(store, sample_ohlcv):
 
 def test_store_ohlcv_incremental(store):
     """Test incremental updates (adding new bars)."""
-    # First batch: 50 bars
-    dates1 = pd.date_range(start="2026-01-01", periods=50, freq="5min")
+    # Use recent timestamps within 7-day retention period
+    # First batch: 50 bars ending 1 hour ago
+    dates1 = pd.date_range(
+        end=datetime.now() - timedelta(hours=1), periods=50, freq="5min"
+    )
     df1 = pd.DataFrame(
         {
             "timestamp": dates1,
@@ -191,7 +195,7 @@ def test_store_ohlcv_incremental(store):
     )
     store.store_ohlcv("AAPL", "5m", df1)
 
-    # Second batch: 50 new bars
+    # Second batch: 50 new bars starting after the first batch
     dates2 = pd.date_range(
         start=dates1[-1] + pd.Timedelta("5min"), periods=50, freq="5min"
     )
@@ -214,7 +218,8 @@ def test_store_ohlcv_incremental(store):
 
 def test_store_ohlcv_with_index(store):
     """Test storing DataFrame with datetime index."""
-    dates = pd.date_range(start="2026-01-01", periods=10, freq="1h")
+    # Use recent timestamps within 7-day retention period
+    dates = pd.date_range(end=datetime.now(), periods=10, freq="1h")
     df = pd.DataFrame(
         {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 1000000},
         index=dates,
@@ -362,8 +367,8 @@ def test_is_data_fresh_false_no_data(store):
 
 def test_is_data_fresh_daily_vs_intraday_ttl(store):
     """Test daily data has longer TTL than intraday."""
-    # Create sample daily data
-    dates = pd.date_range(start="2026-01-01", periods=10, freq="1d")
+    # Create sample daily data with recent timestamps (within 365-day retention)
+    dates = pd.date_range(end=datetime.now(), periods=10, freq="1d")
     df_daily = pd.DataFrame(
         {
             "timestamp": dates,
@@ -530,9 +535,10 @@ def test_cleanup_old_intraday_data(store):
 
 def test_cleanup_preserves_daily_data(store):
     """Test cleanup preserves daily data (365 day retention)."""
-    # Insert daily data from 100 days ago
+    # Insert daily data from 100 days ago - within 365-day retention
+    # Use end date to ensure all 10 days are within retention
     dates = pd.date_range(
-        start=datetime.now() - timedelta(days=100), periods=10, freq="1d"
+        end=datetime.now() - timedelta(days=90), periods=10, freq="1d"
     )
     df = pd.DataFrame(
         {
@@ -549,7 +555,7 @@ def test_cleanup_preserves_daily_data(store):
     # Run cleanup
     intraday_deleted, daily_deleted = store.cleanup_old_data()
 
-    # Daily data should be preserved
+    # Daily data should be preserved (within 365-day retention)
     assert daily_deleted == 0
     df_result = store.get_ohlcv("AAPL", "1d")
     assert len(df_result) == 10
@@ -716,7 +722,8 @@ def test_concurrent_read_write(store, sample_ohlcv):
 
 def test_benchmark_write_performance(store):
     """Benchmark write performance."""
-    dates = pd.date_range(start="2026-01-01", periods=1000, freq="5min")
+    # Use recent timestamps within 7-day retention period
+    dates = pd.date_range(end=datetime.now(), periods=1000, freq="5min")
     df = pd.DataFrame(
         {
             "timestamp": dates,

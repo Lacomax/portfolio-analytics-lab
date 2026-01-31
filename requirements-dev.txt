@@ -1,0 +1,17 @@
+# Development Dependencies
+# Install with: pip install -r requirements-dev.txt
+# Note: Install production deps first: pip install -r requirements.txt
+
+# Testing
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
+pytest-cov>=4.1.0
+
+# Linting & Formatting
+ruff>=0.3.0
+
+# Type Checking
+mypy>=1.8.0
+
+# Optional: Code formatting (if using black instead of ruff format)
+# black>=24.0.0

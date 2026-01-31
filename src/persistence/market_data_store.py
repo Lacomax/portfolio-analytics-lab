@@ -30,7 +30,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import pandas as pd
 
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class DataFreshness:
     """Tracks freshness of cached data."""
+
     symbol: str
     interval: str
     last_update: datetime
@@ -55,7 +56,7 @@ class DataFreshness:
 class MarketDataStore:
     """SQLite-based market data cache with TTL."""
 
-    def __init__(self, db_path: Optional[str] = None, config: Optional[Dict] = None):
+    def __init__(self, db_path: str | None = None, config: dict | None = None):
         """
         Initialize market data store.
 
@@ -78,18 +79,18 @@ class MarketDataStore:
     def _load_defaults(self):
         """Load default TTL and retention values."""
         defaults = {
-            'ttl_seconds': {
-                'ohlcv_intraday': 300,    # 5 min for 5m/15m/1h data
-                'ohlcv_daily': 3600,       # 1 hour for daily data
-                'vix': 900,                # 15 min
-                'spy': 900,                # 15 min
-                'breadth': 3600,           # 1 hour
+            "ttl_seconds": {
+                "ohlcv_intraday": 300,  # 5 min for 5m/15m/1h data
+                "ohlcv_daily": 3600,  # 1 hour for daily data
+                "vix": 900,  # 15 min
+                "spy": 900,  # 15 min
+                "breadth": 3600,  # 1 hour
             },
-            'retention_days': {
-                'intraday': 7,             # Keep 7 days of intraday
-                'daily': 365,              # Keep 1 year of daily
+            "retention_days": {
+                "intraday": 7,  # Keep 7 days of intraday
+                "daily": 365,  # Keep 1 year of daily
             },
-            'max_db_size_mb': 500
+            "max_db_size_mb": 500,
         }
 
         # Merge with provided config
@@ -184,36 +185,43 @@ class MarketDataStore:
             return 0
 
         # Ensure timestamp column exists
-        if 'timestamp' not in df.columns:
-            if df.index.name in ['Date', 'Datetime', 'timestamp']:
+        if "timestamp" not in df.columns:
+            if df.index.name in ["Date", "Datetime", "timestamp"]:
                 df = df.reset_index()
-                df.rename(columns={df.columns[0]: 'timestamp'}, inplace=True)
+                df.rename(columns={df.columns[0]: "timestamp"}, inplace=True)
             else:
                 logger.error(f"❌ No timestamp column in DataFrame for {symbol}")
                 return 0
 
         # Convert timestamp to Unix epoch (seconds)
-        if pd.api.types.is_datetime64_any_dtype(df['timestamp']):
-            df['timestamp'] = df['timestamp'].astype('int64') // 10**9  # Convert to seconds
+        if pd.api.types.is_datetime64_any_dtype(df["timestamp"]):
+            # Use numpy conversion for reliable datetime64 -> Unix timestamp
+            # Works regardless of pandas datetime64 precision (ns, us, ms, s)
+            df["timestamp"] = (
+                df["timestamp"].values.astype("datetime64[s]").astype("int64")
+            )
 
         rows_inserted = 0
         with sqlite3.connect(self.db_path) as conn:
             for _, row in df.iterrows():
                 try:
-                    conn.execute("""
+                    conn.execute(
+                        """
                         INSERT OR IGNORE INTO ohlcv
                         (symbol, interval, timestamp, open, high, low, close, volume)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (
-                        symbol,
-                        interval,
-                        int(row['timestamp']),
-                        float(row['open']),
-                        float(row['high']),
-                        float(row['low']),
-                        float(row['close']),
-                        float(row['volume'])
-                    ))
+                    """,
+                        (
+                            symbol,
+                            interval,
+                            int(row["timestamp"]),
+                            float(row["open"]),
+                            float(row["high"]),
+                            float(row["low"]),
+                            float(row["close"]),
+                            float(row["volume"]),
+                        ),
+                    )
                     if conn.total_changes > rows_inserted:
                         rows_inserted += 1
                 except Exception as e:
@@ -221,17 +229,25 @@ class MarketDataStore:
 
             # Update freshness tracking
             if rows_inserted > 0:
-                last_bar_ts = int(df['timestamp'].max())
-                conn.execute("""
+                last_bar_ts = int(df["timestamp"].max())
+                conn.execute(
+                    """
                     INSERT OR REPLACE INTO data_freshness
                     (symbol, interval, last_update, last_bar_timestamp, bar_count)
                     VALUES (?, ?, ?, ?,
                         COALESCE((SELECT bar_count FROM data_freshness WHERE symbol=? AND interval=?), 0) + ?
                     )
-                """, (
-                    symbol, interval, int(datetime.now().timestamp()), last_bar_ts,
-                    symbol, interval, rows_inserted
-                ))
+                """,
+                    (
+                        symbol,
+                        interval,
+                        int(datetime.now().timestamp()),
+                        last_bar_ts,
+                        symbol,
+                        interval,
+                        rows_inserted,
+                    ),
+                )
 
             conn.commit()
 
@@ -244,10 +260,10 @@ class MarketDataStore:
         self,
         symbol: str,
         interval: str,
-        period_days: Optional[int] = None,
-        start_timestamp: Optional[int] = None,
-        end_timestamp: Optional[int] = None
-    ) -> Optional[pd.DataFrame]:
+        period_days: int | None = None,
+        start_timestamp: int | None = None,
+        end_timestamp: int | None = None,
+    ) -> pd.DataFrame | None:
         """
         Retrieve OHLCV data from cache.
 
@@ -294,8 +310,8 @@ class MarketDataStore:
             df = pd.DataFrame([dict(row) for row in rows])
 
             # Convert timestamp to datetime
-            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='s')
-            df.set_index('timestamp', inplace=True)
+            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="s")
+            df.set_index("timestamp", inplace=True)
 
             return df
 
@@ -315,10 +331,10 @@ class MarketDataStore:
             return False
 
         # Determine TTL based on interval
-        if interval == '1d':
-            ttl = self.config['ttl_seconds']['ohlcv_daily']
+        if interval == "1d":
+            ttl = self.config["ttl_seconds"]["ohlcv_daily"]
         else:
-            ttl = self.config['ttl_seconds']['ohlcv_intraday']
+            ttl = self.config["ttl_seconds"]["ohlcv_intraday"]
 
         is_fresh = freshness.age_seconds < ttl
         logger.debug(
@@ -328,28 +344,31 @@ class MarketDataStore:
 
         return is_fresh
 
-    def get_freshness(self, symbol: str, interval: str) -> Optional[DataFreshness]:
+    def get_freshness(self, symbol: str, interval: str) -> DataFreshness | None:
         """Get freshness info for a symbol/interval."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            row = conn.execute("""
+            row = conn.execute(
+                """
                 SELECT symbol, interval, last_update, last_bar_timestamp, bar_count
                 FROM data_freshness
                 WHERE symbol = ? AND interval = ?
-            """, (symbol, interval)).fetchone()
+            """,
+                (symbol, interval),
+            ).fetchone()
 
             if not row:
                 return None
 
             return DataFreshness(
-                symbol=row['symbol'],
-                interval=row['interval'],
-                last_update=datetime.fromtimestamp(row['last_update']),
-                last_bar_timestamp=datetime.fromtimestamp(row['last_bar_timestamp']),
-                bar_count=row['bar_count']
+                symbol=row["symbol"],
+                interval=row["interval"],
+                last_update=datetime.fromtimestamp(row["last_update"]),
+                last_bar_timestamp=datetime.fromtimestamp(row["last_bar_timestamp"]),
+                bar_count=row["bar_count"],
             )
 
-    def get_last_bar_timestamp(self, symbol: str, interval: str) -> Optional[datetime]:
+    def get_last_bar_timestamp(self, symbol: str, interval: str) -> datetime | None:
         """Get timestamp of the last cached bar."""
         freshness = self.get_freshness(symbol, interval)
         return freshness.last_bar_timestamp if freshness else None
@@ -357,11 +376,11 @@ class MarketDataStore:
     def store_market_indicators(
         self,
         date: str,
-        vix: Optional[float] = None,
-        spy_close: Optional[float] = None,
-        breadth_pct: Optional[float] = None,
-        btc_volatility: Optional[float] = None,
-        metadata: Optional[Dict] = None
+        vix: float | None = None,
+        spy_close: float | None = None,
+        breadth_pct: float | None = None,
+        btc_volatility: float | None = None,
+        metadata: dict | None = None,
     ) -> bool:
         """
         Store market-wide indicators.
@@ -379,18 +398,21 @@ class MarketDataStore:
         """
         try:
             with sqlite3.connect(self.db_path) as conn:
-                conn.execute("""
+                conn.execute(
+                    """
                     INSERT OR REPLACE INTO market_indicators
                     (date, vix, spy_close, breadth_pct, btc_volatility, metadata)
                     VALUES (?, ?, ?, ?, ?, ?)
-                """, (
-                    date,
-                    vix,
-                    spy_close,
-                    breadth_pct,
-                    btc_volatility,
-                    json.dumps(metadata) if metadata else None
-                ))
+                """,
+                    (
+                        date,
+                        vix,
+                        spy_close,
+                        breadth_pct,
+                        btc_volatility,
+                        json.dumps(metadata) if metadata else None,
+                    ),
+                )
                 conn.commit()
                 logger.debug(f"✅ Stored market indicators for {date}")
                 return True
@@ -399,10 +421,7 @@ class MarketDataStore:
             return False
 
     def get_market_indicators(
-        self,
-        start_date: Optional[str] = None,
-        end_date: Optional[str] = None,
-        days: int = 7
+        self, start_date: str | None = None, end_date: str | None = None, days: int = 7
     ) -> pd.DataFrame:
         """
         Retrieve market indicators.
@@ -423,7 +442,7 @@ class MarketDataStore:
             params.append(start_date)
         else:
             # Default to last N days
-            cutoff = (datetime.now() - timedelta(days=days)).strftime('%Y-%m-%d')
+            cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
             query += " AND date >= ?"
             params.append(cutoff)
 
@@ -436,11 +455,11 @@ class MarketDataStore:
         with sqlite3.connect(self.db_path) as conn:
             df = pd.read_sql_query(query, conn, params=params)
             if not df.empty:
-                df['date'] = pd.to_datetime(df['date'])
-                df.set_index('date', inplace=True)
+                df["date"] = pd.to_datetime(df["date"])
+                df.set_index("date", inplace=True)
             return df
 
-    def cleanup_old_data(self) -> Tuple[int, int]:
+    def cleanup_old_data(self) -> tuple[int, int]:
         """
         Remove old data based on retention policies.
 
@@ -453,26 +472,36 @@ class MarketDataStore:
         with sqlite3.connect(self.db_path) as conn:
             # Delete old intraday data
             intraday_cutoff = int(
-                (datetime.now() - timedelta(days=self.config['retention_days']['intraday']))
-                .timestamp()
+                (
+                    datetime.now()
+                    - timedelta(days=self.config["retention_days"]["intraday"])
+                ).timestamp()
             )
-            result = conn.execute("""
+            result = conn.execute(
+                """
                 DELETE FROM ohlcv
                 WHERE interval IN ('5m', '15m', '1h')
                 AND timestamp < ?
-            """, (intraday_cutoff,))
+            """,
+                (intraday_cutoff,),
+            )
             intraday_deleted = result.rowcount
 
             # Delete old daily data
             daily_cutoff = int(
-                (datetime.now() - timedelta(days=self.config['retention_days']['daily']))
-                .timestamp()
+                (
+                    datetime.now()
+                    - timedelta(days=self.config["retention_days"]["daily"])
+                ).timestamp()
             )
-            result = conn.execute("""
+            result = conn.execute(
+                """
                 DELETE FROM ohlcv
                 WHERE interval IN ('4h', '1d')
                 AND timestamp < ?
-            """, (daily_cutoff,))
+            """,
+                (daily_cutoff,),
+            )
             daily_deleted = result.rowcount
 
             # Clean up freshness tracking for deleted data
@@ -495,7 +524,7 @@ class MarketDataStore:
         """Get database file size in MB."""
         return self.db_path.stat().st_size / (1024 * 1024)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get cache statistics."""
         with sqlite3.connect(self.db_path) as conn:
             # Count bars by interval
@@ -505,7 +534,7 @@ class MarketDataStore:
                 GROUP BY interval
             """).fetchall()
 
-            by_interval = {row[0]: {'bars': row[1], 'symbols': row[2]} for row in rows}
+            by_interval = {row[0]: {"bars": row[1], "symbols": row[2]} for row in rows}
 
             # Total symbols tracked
             total_symbols = conn.execute("""
@@ -527,12 +556,16 @@ class MarketDataStore:
             """).fetchone()[0]
 
         return {
-            'db_size_mb': round(self.get_db_size_mb(), 2),
-            'total_symbols': total_symbols,
-            'by_interval': by_interval,
-            'market_indicators_days': indicator_count,
-            'oldest_bar': datetime.fromtimestamp(oldest).isoformat() if oldest else None,
-            'newest_bar': datetime.fromtimestamp(newest).isoformat() if newest else None,
+            "db_size_mb": round(self.get_db_size_mb(), 2),
+            "total_symbols": total_symbols,
+            "by_interval": by_interval,
+            "market_indicators_days": indicator_count,
+            "oldest_bar": datetime.fromtimestamp(oldest).isoformat()
+            if oldest
+            else None,
+            "newest_bar": datetime.fromtimestamp(newest).isoformat()
+            if newest
+            else None,
         }
 
     def vacuum(self):

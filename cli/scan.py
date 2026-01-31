@@ -16,11 +16,13 @@ Usage:
 
 import argparse
 import json
+import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 # Try imports
 try:
@@ -40,7 +42,6 @@ except ImportError:
 # =============================================================================
 # WATCHLISTS - H8, H9 FIX: Load from config and validated_watchlist.json
 # =============================================================================
-import json as _json
 
 # H9 FIX: Load entry thresholds from config
 try:
@@ -68,7 +69,7 @@ except ImportError:
 _WATCHLIST_FILE = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 try:
     with open(_WATCHLIST_FILE) as f:
-        _watchlist_data = _json.load(f)
+        _watchlist_data = json.load(f)
     # Extract symbols by category
     _us_stocks = _watchlist_data.get("us_stocks", [])
     _crypto = _watchlist_data.get("crypto", [])
@@ -81,7 +82,7 @@ try:
         CORE_WATCHLIST + _european[:5] + _asian[:5]
     )  # Add international
     CRYPTO_WATCHLIST = _crypto if _crypto else ["BTC-USD", "ETH-USD", "SOL-USD"]
-except (FileNotFoundError, _json.JSONDecodeError):
+except (FileNotFoundError, json.JSONDecodeError):
     # Fallback to minimal watchlists
     VALIDATED_WATCHLIST = ["SOXS", "LABD", "TZA", "HOOD", "PLTR"]
     CORE_WATCHLIST = VALIDATED_WATCHLIST + ["SPY", "QQQ"]
@@ -153,12 +154,12 @@ def get_fetcher():
 
 
 def scan_market(
-    symbols: List[str] = None,
+    symbols: list[str] = None,
     strategy: str = "market",
     min_score: float = None,
     interval: str = "5m",
     as_json: bool = False,
-) -> List[Dict]:
+) -> list[dict]:
     """Strategy-based market scan."""
     config = STRATEGIES.get(strategy, STRATEGIES["market"])
 
@@ -200,7 +201,8 @@ def scan_market(
                         "rr": signal.risk_reward,
                     }
                 )
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error scanning {symbol}: {e}")
             continue
 
     results.sort(key=lambda x: abs(x["score"]), reverse=True)
@@ -247,11 +249,11 @@ def scan_market(
 
 
 def scan_simple(
-    symbols: List[str] = None,
+    symbols: list[str] = None,
     min_score: float = 15,
     show_quotes: bool = False,
     as_json: bool = False,
-) -> List[Dict]:
+) -> list[dict]:
     """Simple signal scan."""
     if symbols is None:
         symbols = CORE_WATCHLIST
@@ -294,8 +296,8 @@ def scan_simple(
 
 
 def scan_gaps(
-    symbols: List[str] = None, min_gap: float = 0.3, as_json: bool = False
-) -> List[Dict]:
+    symbols: list[str] = None, min_gap: float = 0.3, as_json: bool = False
+) -> list[dict]:
     """Scan for overnight gaps."""
     if not YFINANCE_AVAILABLE:
         if not as_json:
@@ -309,7 +311,7 @@ def scan_gaps(
     if not as_json:
         print(f"\nScanning {len(symbols)} symbols for gaps...")
 
-    def get_gap(symbol: str) -> Optional[Dict]:
+    def get_gap(symbol: str) -> dict | None:
         try:
             ticker = yf.Ticker(symbol)
             data = ticker.history(period="5d")
@@ -359,7 +361,8 @@ def scan_gaps(
                 "today_open": today_open,
                 "today_close": today_close,
             }
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error getting gap for {symbol}: {e}")
             return None
 
     with ThreadPoolExecutor(max_workers=10) as executor:
@@ -422,11 +425,11 @@ def scan_gaps(
 
 
 def scan_movers(
-    symbols: List[str] = None,
+    symbols: list[str] = None,
     top_n: int = 5,
     crypto: bool = False,
     as_json: bool = False,
-) -> Dict[str, List[Dict]]:
+) -> dict[str, list[dict]]:
     """Scan for top movers."""
     if not YFINANCE_AVAILABLE:
         if not as_json:
@@ -442,7 +445,7 @@ def scan_movers(
     if not as_json:
         print(f"\nScanning {len(symbols)} symbols for movers...")
 
-    def get_change(symbol: str) -> Optional[Dict]:
+    def get_change(symbol: str) -> dict | None:
         try:
             ticker = yf.Ticker(symbol)
             data = ticker.history(period="5d")
@@ -464,7 +467,8 @@ def scan_movers(
                 "change_pct": change_pct,
                 "volume_ratio": volume_ratio,
             }
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error getting change for {symbol}: {e}")
             return None
 
     with ThreadPoolExecutor(max_workers=10) as executor:
@@ -538,12 +542,12 @@ def scan_movers(
 
 
 def scan_scalp(
-    symbols: List[str] = None,
+    symbols: list[str] = None,
     interval: str = "1m",
     min_score: float = 20,
     use_yahoo: bool = True,
     as_json: bool = False,
-) -> List[Dict]:
+) -> list[dict]:
     """Scalping scanner."""
     if symbols is None:
         symbols = ["SPY", "QQQ", "AAPL", "TSLA", "NVDA", "AMD"]
@@ -646,7 +650,8 @@ def scan_scalp(
                         "rr": rr,
                     }
                 )
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Error scalp scanning {symbol}: {e}")
             continue
 
     results.sort(key=lambda x: abs(x["score"]), reverse=True)

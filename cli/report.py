@@ -15,12 +15,14 @@ Usage:
 
 import argparse
 import json
+import logging
 import os
 import sqlite3
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List
+
+logger = logging.getLogger(__name__)
 
 # =============================================================================
 # SHARED UTILITIES
@@ -30,33 +32,33 @@ PAPER_DB = Path("data/paper_trading.db")
 SIGNALS_DB = Path("data/signals.db")
 
 
-def get_trades(days: int = 30) -> List[Dict]:
+def get_trades(days: int = 30) -> list[dict]:
     """Get closed trades."""
     if not PAPER_DB.exists():
         return []
 
     try:
-        conn = sqlite3.connect(PAPER_DB)
-        conn.row_factory = sqlite3.Row
+        with sqlite3.connect(PAPER_DB) as conn:
+            conn.row_factory = sqlite3.Row
 
-        cutoff = (datetime.now() - timedelta(days=days)).isoformat()
-        rows = conn.execute(
-            """
-            SELECT * FROM trades
-            WHERE exit_time IS NOT NULL
-              AND exit_time > ?
-            ORDER BY exit_time DESC
-        """,
-            (cutoff,),
-        ).fetchall()
+            cutoff = (datetime.now() - timedelta(days=days)).isoformat()
+            rows = conn.execute(
+                """
+                SELECT * FROM trades
+                WHERE exit_time IS NOT NULL
+                  AND exit_time > ?
+                ORDER BY exit_time DESC
+            """,
+                (cutoff,),
+            ).fetchall()
 
-        conn.close()
-        return [dict(row) for row in rows]
-    except Exception:
+            return [dict(row) for row in rows]
+    except Exception as e:
+        logger.debug(f"Failed to get trades: {e}")
         return []
 
 
-def get_portfolio_status() -> Dict:
+def get_portfolio_status() -> dict:
     """Get current portfolio status."""
     try:
         from src.paper_trading.portfolio import PaperPortfolio
@@ -70,7 +72,8 @@ def get_portfolio_status() -> Dict:
             "win_rate": stats.win_rate if hasattr(stats, "win_rate") else 0,
             "total_trades": stats.total_trades if hasattr(stats, "total_trades") else 0,
         }
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Failed to get portfolio status: {e}")
         return {}
 
 
@@ -89,7 +92,8 @@ def send_telegram(message: str) -> bool:
             data={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
         )
         return True
-    except Exception:
+    except Exception as e:
+        logger.warning(f"Failed to send Telegram message: {e}")
         return False
 
 
@@ -100,7 +104,7 @@ def send_telegram(message: str) -> bool:
 
 def daily_report(
     date_str: str = None, as_json: bool = False, _internal: bool = False
-) -> Dict:
+) -> dict:
     """Generate daily report."""
     if not date_str:
         date_str = datetime.now().strftime("%Y-%m-%d")
@@ -110,17 +114,16 @@ def daily_report(
     # Get trades for this date
     if PAPER_DB.exists():
         try:
-            conn = sqlite3.connect(PAPER_DB)
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                """
-                SELECT * FROM trades
-                WHERE date(exit_time) = ?
-                ORDER BY exit_time
-            """,
-                (date_str,),
-            ).fetchall()
-            conn.close()
+            with sqlite3.connect(PAPER_DB) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    """
+                    SELECT * FROM trades
+                    WHERE date(exit_time) = ?
+                    ORDER BY exit_time
+                """,
+                    (date_str,),
+                ).fetchall()
 
             for row in rows:
                 trade = dict(row)
@@ -131,8 +134,8 @@ def daily_report(
                     result["wins"] += 1
                 else:
                     result["losses"] += 1
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Error processing trade in daily report: {e}")
 
     result["total_trades"] = result["wins"] + result["losses"]
     result["win_rate"] = (
@@ -173,7 +176,7 @@ def daily_report(
 # =============================================================================
 
 
-def weekly_report(weeks: int = 4, as_json: bool = False) -> Dict:
+def weekly_report(weeks: int = 4, as_json: bool = False) -> dict:
     """Generate weekly breakdown."""
     trades = get_trades(days=weeks * 7)
 
@@ -191,8 +194,8 @@ def weekly_report(weeks: int = 4, as_json: bool = False) -> Dict:
                 by_week[week]["pnl"] += pnl
                 if pnl > 0:
                     by_week[week]["wins"] += 1
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Error processing trade in weekly report: {e}")
 
     result = {
         "weeks": dict(sorted(by_week.items(), reverse=True)),
@@ -225,7 +228,7 @@ def weekly_report(weeks: int = 4, as_json: bool = False) -> Dict:
 # =============================================================================
 
 
-def profit_report(days: int = 30, goal: float = 0, as_json: bool = False) -> Dict:
+def profit_report(days: int = 30, goal: float = 0, as_json: bool = False) -> dict:
     """Profit tracker with daily breakdown."""
     trades = get_trades(days=days)
 
@@ -240,8 +243,8 @@ def profit_report(days: int = 30, goal: float = 0, as_json: bool = False) -> Dic
                 date = dt.strftime("%Y-%m-%d")
                 by_date[date]["trades"] += 1
                 by_date[date]["pnl"] += trade.get("pnl", 0)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Error processing trade in profit report: {e}")
 
     # Calculate cumulative
     cumulative = 0
@@ -303,7 +306,7 @@ def profit_report(days: int = 30, goal: float = 0, as_json: bool = False) -> Dic
 # =============================================================================
 
 
-def streak_report(as_json: bool = False, _internal: bool = False) -> Dict:
+def streak_report(as_json: bool = False, _internal: bool = False) -> dict:
     """Analyze win/loss streaks."""
     trades = get_trades(days=90)
 
@@ -392,7 +395,7 @@ def streak_report(as_json: bool = False, _internal: bool = False) -> Dict:
 # =============================================================================
 
 
-def summary_report(as_json: bool = False) -> Dict:
+def summary_report(as_json: bool = False) -> dict:
     """Quick summary of today's trading."""
     today = datetime.now().strftime("%Y-%m-%d")
 

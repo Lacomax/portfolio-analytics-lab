@@ -19,11 +19,13 @@ Usage:
 """
 
 import argparse
+import logging
 import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 # H7 FIX: Load VIX thresholds from config instead of hardcoding
 try:
@@ -83,14 +85,14 @@ class MorningRoutine:
 
         self.report = []
 
-    def add_section(self, title: str, content: List[str]):
+    def add_section(self, title: str, content: list[str]):
         """Add a section to the report."""
         self.report.append(f"\n{'='*60}")
         self.report.append(f"  {title}")
         self.report.append("=" * 60)
         self.report.extend(content)
 
-    def check_market_conditions(self) -> Dict:
+    def check_market_conditions(self) -> dict:
         """Check overall market conditions."""
         result = {"status": "UNKNOWN", "details": []}
 
@@ -150,7 +152,7 @@ class MorningRoutine:
 
         return result
 
-    def check_open_positions(self) -> Dict:
+    def check_open_positions(self) -> dict:
         """Check status of open positions."""
         result = {"count": 0, "total_pnl": 0, "positions": [], "details": []}
 
@@ -224,7 +226,7 @@ class MorningRoutine:
 
         return result
 
-    def check_gaps(self) -> Dict:
+    def check_gaps(self) -> dict:
         """Check for overnight gaps."""
         result = {"gaps": [], "details": []}
 
@@ -266,7 +268,7 @@ class MorningRoutine:
 
         return result
 
-    def check_top_signals(self) -> Dict:
+    def check_top_signals(self) -> dict:
         """Get top signals from recent scans."""
         result = {"signals": [], "details": []}
 
@@ -310,7 +312,7 @@ class MorningRoutine:
 
         return result
 
-    def check_your_edge(self) -> Dict:
+    def check_your_edge(self) -> dict:
         """Check your historical performance."""
         result = {"win_rate": 0, "details": []}
 
@@ -363,7 +365,7 @@ class MorningRoutine:
 
         return result
 
-    def get_price(self, symbol: str) -> Optional[float]:
+    def get_price(self, symbol: str) -> float | None:
         """Get current price."""
         if not YFINANCE_AVAILABLE:
             return None
@@ -373,8 +375,8 @@ class MorningRoutine:
             data = ticker.history(period="1d")
             if not data.empty:
                 return data["Close"].iloc[-1]
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Failed to get price for {symbol}: {e}")
         return None
 
     def generate_report(self, quick: bool = False) -> str:
@@ -419,8 +421,8 @@ class MorningRoutine:
         return "\n".join(self.report)
 
     def generate_recommendations(
-        self, market: Dict, positions: Dict, gaps: Dict
-    ) -> List[str]:
+        self, market: dict, positions: dict, gaps: dict
+    ) -> list[str]:
         """Generate actionable recommendations."""
         recs = []
 

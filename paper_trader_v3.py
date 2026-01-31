@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -73,9 +73,6 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
-
-# REMOVED (2026-01-22): REDDIT portfolio eliminated
-# from src.strategies.reddit_strategy import RedditSignal, RedditStrategy
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
 from src.utils.notification_queue import (
@@ -506,14 +503,14 @@ class Portfolio:
         self.name = name
         self.initial_capital = initial_capital
         self.cash = initial_capital
-        self.positions: Dict[str, Position] = {}
-        self.trades: List[Trade] = []
+        self.positions: dict[str, Position] = {}
+        self.trades: list[Trade] = []
         self.peak_equity = initial_capital
         self.total_commissions = 0.0
-        self.recently_closed: Dict[str, datetime] = {}
+        self.recently_closed: dict[str, datetime] = {}
         # Cooling period after consecutive losses (B2 risk management)
         self.consecutive_losses: int = 0
-        self.cooling_until: Optional[datetime] = None
+        self.cooling_until: datetime | None = None
         # B4: Daily loss limit tracking
         self.day_start_equity: float = initial_capital
         self.day_start_date: str = datetime.now().strftime("%Y-%m-%d")
@@ -541,7 +538,7 @@ class Portfolio:
             return ((self.peak_equity - equity) / self.peak_equity) * 100
         return 0.0
 
-    def count_by_type(self) -> Dict[str, int]:
+    def count_by_type(self) -> dict[str, int]:
         """Count positions by market type.
 
         Returns dict with:
@@ -578,14 +575,14 @@ class Portfolio:
                 counts["stock"] += 1  # Also count toward total stock limit
         return counts
 
-    def get_sector_counts(self) -> Dict[str, int]:
+    def get_sector_counts(self) -> dict[str, int]:
         counts = {}
         for symbol in self.positions:
             sector = SECTOR_MAP.get(symbol, "other")
             counts[sector] = counts.get(sector, 0) + 1
         return counts
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         equity = self.get_equity()
         total_pnl = equity - self.initial_capital
         wins = sum(1 for t in self.trades if t.pnl >= 0)  # Breakeven counts as win
@@ -748,13 +745,13 @@ class PaperTraderV3:
         # ARCH FIX #3: Thread-safe correlation cache with lock
         import threading
 
-        self._correlation_cache: Dict[str, Tuple[pd.Series, float]] = {}
+        self._correlation_cache: dict[str, tuple[pd.Series, float]] = {}
         self._correlation_cache_lock = threading.Lock()
         self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL  # from config
 
         # PERF FIX #3: Cycle-level VIX cache (cleared at start of each cycle)
         # HIGH-V3-NEW-1 FIX: Thread-safe VIX cache with lock
-        self._cycle_vix_cache: Optional[float] = None
+        self._cycle_vix_cache: float | None = None
         self._vix_cache_lock = threading.Lock()
 
         # Load previous state
@@ -778,7 +775,7 @@ class PaperTraderV3:
             f"Circuit breakers: {'enabled' if cb_config.enabled else 'disabled'}"
         )
 
-    def _load_validated_symbols(self) -> Dict[str, str]:
+    def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes."""
         symbols = {}
         watchlist_path = Path(__file__).parent / "data" / "validated_watchlist.json"
@@ -910,6 +907,16 @@ class PaperTraderV3:
             # REMOVED (2026-01-22): Reddit portfolio eliminated
             # Data preserved in data/archive/agg_reddit_backup_*.json
 
+            # P1-7 FIX (2026-01-31): Validate portfolio integrity after loading
+            for portfolio in [
+                self.conservative,
+                self.hybrid,
+                self.smart,
+                self.carver,
+                self.max,
+            ]:
+                self._validate_portfolio_integrity(portfolio)
+
             logger.info(
                 f"Loaded state: CON {len(self.conservative.positions)} pos, HYB {len(self.hybrid.positions)} pos, SMT {len(self.smart.positions)} pos, CVR {len(self.carver.positions)} pos, MAX {len(self.max.positions)} pos"
             )
@@ -928,7 +935,7 @@ class PaperTraderV3:
                     f"Error loading state: {type(e).__name__}: {e}", exc_info=True
                 )
 
-    def _load_positions(self, portfolio: Portfolio, positions_data: List[Dict]):
+    def _load_positions(self, portfolio: Portfolio, positions_data: list[dict]):
         """Load positions into portfolio with validation."""
         if not isinstance(positions_data, list):
             logger.warning(f"Invalid positions data for {portfolio.name}: not a list")
@@ -1016,7 +1023,7 @@ class PaperTraderV3:
             except (ValueError, TypeError, KeyError) as e:
                 logger.warning(f"Error loading position: {e}")
 
-    def _parse_datetime(self, value: str) -> Optional[datetime]:
+    def _parse_datetime(self, value: str) -> datetime | None:
         """Safely parse ISO datetime string, returning None on failure."""
         if not value:
             return None
@@ -1038,7 +1045,7 @@ class PaperTraderV3:
         except (ValueError, TypeError):
             return 0.0
 
-    def _load_trades(self, portfolio: Portfolio, trades_data: List[Dict]) -> None:
+    def _load_trades(self, portfolio: Portfolio, trades_data: list[dict]) -> None:
         """Load trades into portfolio with validation."""
         if not isinstance(trades_data, list):
             return
@@ -1081,7 +1088,7 @@ class PaperTraderV3:
             except (ValueError, TypeError, KeyError) as e:
                 logger.warning(f"Error loading trade: {e}")
 
-    def _load_cooling_period(self, portfolio: Portfolio, portfolio_data: Dict) -> None:
+    def _load_cooling_period(self, portfolio: Portfolio, portfolio_data: dict) -> None:
         """Load B2 cooling period state from saved data."""
         try:
             portfolio.consecutive_losses = int(
@@ -1098,7 +1105,7 @@ class PaperTraderV3:
             portfolio.cooling_until = None
 
     def _load_daily_loss_state(
-        self, portfolio: Portfolio, portfolio_data: Dict
+        self, portfolio: Portfolio, portfolio_data: dict
     ) -> None:
         """Load B4 daily loss limit state from saved data."""
         try:
@@ -1123,7 +1130,7 @@ class PaperTraderV3:
             portfolio.day_start_equity = portfolio.get_equity()
             portfolio.day_start_date = datetime.now().strftime("%Y-%m-%d")
 
-    def _load_recently_closed(self, portfolio: Portfolio, portfolio_data: Dict) -> None:
+    def _load_recently_closed(self, portfolio: Portfolio, portfolio_data: dict) -> None:
         """BUG FIX: Load recently_closed state from saved data for cooldown tracking."""
         try:
             recently_closed_data = portfolio_data.get("recently_closed", {})
@@ -1135,7 +1142,55 @@ class PaperTraderV3:
         except (ValueError, TypeError) as e:
             logger.warning(f"Error loading recently_closed for {portfolio.name}: {e}")
 
-    def _check_daily_loss_limit(self, portfolio: Portfolio) -> Tuple[bool, str]:
+    def _validate_portfolio_integrity(self, portfolio: Portfolio) -> None:
+        """P1-7 FIX (2026-01-31): Validate portfolio state integrity after loading.
+
+        Checks:
+        1. Cash must be non-negative (negative cash indicates corruption)
+        2. Equity = cash + sum(position values) must be consistent
+
+        If validation fails, logs error and resets cash to initial capital.
+        """
+        # Check 1: Cash must be non-negative
+        if portfolio.cash < 0:
+            logger.error(
+                f"[{portfolio.name}] INTEGRITY ERROR: Negative cash detected: "
+                f"${portfolio.cash:.2f}. Resetting to initial capital "
+                f"${portfolio.initial_capital:.2f}"
+            )
+            portfolio.cash = portfolio.initial_capital
+
+        # Check 2: Validate equity consistency
+        # Calculate expected equity: cash + sum of position values
+        position_value = 0.0
+        for pos in portfolio.positions.values():
+            # Use entry_price * shares as base value (conservative estimate)
+            position_value += pos.entry_price * pos.shares
+
+        calculated_equity = portfolio.cash + position_value
+        reported_equity = portfolio.get_equity()
+
+        # Allow small tolerance for floating point differences
+        tolerance = 0.01 * portfolio.initial_capital  # 1% tolerance
+        equity_diff = abs(calculated_equity - reported_equity)
+
+        if equity_diff > tolerance:
+            logger.warning(
+                f"[{portfolio.name}] INTEGRITY WARNING: Equity mismatch. "
+                f"Calculated: ${calculated_equity:.2f}, "
+                f"Reported: ${reported_equity:.2f}, "
+                f"Diff: ${equity_diff:.2f}"
+            )
+
+        # Check 3: Peak equity should be >= current equity (sanity check)
+        if portfolio.peak_equity < reported_equity:
+            logger.info(
+                f"[{portfolio.name}] Updating peak_equity from "
+                f"${portfolio.peak_equity:.2f} to ${reported_equity:.2f}"
+            )
+            portfolio.peak_equity = reported_equity
+
+    def _check_daily_loss_limit(self, portfolio: Portfolio) -> tuple[bool, str]:
         """B4: Check if portfolio has exceeded daily loss limit.
 
         Returns:
@@ -1249,7 +1304,7 @@ class PaperTraderV3:
             f"Circuit breaker tripped: {trip.breaker_type.name} - {trip.message}"
         )
 
-    def _check_circuit_breakers(self, portfolio: Portfolio) -> Tuple[bool, str]:
+    def _check_circuit_breakers(self, portfolio: Portfolio) -> tuple[bool, str]:
         """
         Check all circuit breakers for a portfolio.
 
@@ -1289,8 +1344,57 @@ class PaperTraderV3:
 
         return can_trade, reason
 
-    def save_state(self) -> bool:
-        """Save state to JSON file with backup and file locking."""
+    def save_state(self, max_retries: int = 3) -> bool:
+        """Save state with retry logic for I/O failures.
+
+        Args:
+            max_retries: Maximum number of retry attempts (default: 3)
+
+        Returns:
+            True if state was saved successfully, False otherwise
+        """
+        for attempt in range(max_retries):
+            try:
+                success = self._save_state_internal()
+                if success:
+                    return True
+                # If _save_state_internal returned False, treat as failure
+                raise OSError("Internal save returned False")
+            except (OSError, PermissionError) as e:
+                if attempt < max_retries - 1:
+                    wait_time = 2**attempt  # 1, 2, 4 seconds
+                    logger.warning(
+                        f"State save failed (attempt {attempt + 1}/{max_retries}), "
+                        f"retrying in {wait_time}s: {e}"
+                    )
+                    time.sleep(wait_time)
+                else:
+                    logger.error(f"State save failed after {max_retries} attempts: {e}")
+                    return False
+            except Exception as e:
+                # Handle filelock.Timeout specifically if available
+                if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
+                    if attempt < max_retries - 1:
+                        wait_time = 2**attempt
+                        logger.warning(
+                            f"File lock timeout (attempt {attempt + 1}/{max_retries}), "
+                            f"retrying in {wait_time}s"
+                        )
+                        time.sleep(wait_time)
+                    else:
+                        logger.error(
+                            f"Could not acquire file lock after {max_retries} attempts"
+                        )
+                        return False
+                else:
+                    logger.error(
+                        f"Unexpected error saving state: {type(e).__name__}: {e}"
+                    )
+                    return False
+        return False
+
+    def _save_state_internal(self) -> bool:
+        """Save state to JSON file with backup and file locking (internal implementation)."""
         # 5 portfolios (2026-01-29: Added MAX portfolio)
         state = {
             "conservative": self.conservative.to_dict(),
@@ -1317,59 +1421,43 @@ class PaperTraderV3:
                 return obj.isoformat()
             return str(obj)
 
-        try:
-            # Use file locking if available
-            lock_file = STATE_FILE.with_suffix(".json.lock")
+        # Use file locking if available
+        lock_file = STATE_FILE.with_suffix(".json.lock")
 
-            # Use contextlib.nullcontext as fallback when filelock unavailable
-            from contextlib import nullcontext
+        # Use contextlib.nullcontext as fallback when filelock unavailable
+        from contextlib import nullcontext
 
-            lock = (
-                filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT)
-                if FILE_LOCK_AVAILABLE
-                else nullcontext()
-            )
+        lock = (
+            filelock.FileLock(lock_file, timeout=FILE_LOCK_TIMEOUT)
+            if FILE_LOCK_AVAILABLE
+            else nullcontext()
+        )
 
-            with lock:
-                # Create timestamped backup of existing state (keep last 3)
-                if STATE_FILE.exists():
-                    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    backup_file = (
-                        STATE_FILE.parent / f"paper_trading_v3.{timestamp}.backup"
-                    )
-                    shutil.copy2(STATE_FILE, backup_file)
+        with lock:
+            # Create timestamped backup of existing state (keep last 3)
+            if STATE_FILE.exists():
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup_file = STATE_FILE.parent / f"paper_trading_v3.{timestamp}.backup"
+                shutil.copy2(STATE_FILE, backup_file)
 
-                    # Clean old backups (keep last 3)
-                    backups = sorted(
-                        STATE_FILE.parent.glob("paper_trading_v3.*.backup")
-                    )
-                    for old_backup in backups[:-3]:
-                        try:
-                            old_backup.unlink()
-                        except OSError:
-                            pass
+                # Clean old backups (keep last 3)
+                backups = sorted(STATE_FILE.parent.glob("paper_trading_v3.*.backup"))
+                for old_backup in backups[:-3]:
+                    try:
+                        old_backup.unlink()
+                    except OSError:
+                        pass
 
-                # Write to temp file first, then rename (atomic on most systems)
-                temp_file = STATE_FILE.with_suffix(".json.tmp")
-                with open(temp_file, "w", encoding="utf-8") as f:
-                    json.dump(state, f, indent=2, default=json_serializer)
+            # Write to temp file first, then rename (atomic on most systems)
+            temp_file = STATE_FILE.with_suffix(".json.tmp")
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump(state, f, indent=2, default=json_serializer)
 
-                # Atomic rename
-                temp_file.replace(STATE_FILE)
-            return True
-        except PermissionError as e:
-            logger.error(f"Permission denied saving state: {e}")
-        except OSError as e:
-            logger.error(f"IO error saving state: {e}")
-        except Exception as e:
-            # Handle filelock.Timeout specifically if available
-            if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
-                logger.error("Could not acquire file lock for state file")
-            else:
-                logger.error(f"Error saving state: {type(e).__name__}: {e}")
-        return False
+            # Atomic rename
+            temp_file.replace(STATE_FILE)
+        return True
 
-    def _save_signals(self, signals: List[Dict]):
+    def _save_signals(self, signals: list[dict]):
         """Save scanned signals for Telegram display."""
         signals_file = Path(__file__).parent / "data" / "v3_signals.json"
         try:
@@ -1429,7 +1517,9 @@ class PaperTraderV3:
                         if avg_volume > 0:
                             volume_mult = current_volume / avg_volume
                 except Exception as e:
-                    logger.debug(f"Error calculating momentum/volume for {symbol}: {e}")
+                    logger.warning(
+                        f"Error calculating momentum/volume for {symbol}: {e}"
+                    )
 
                 # Calculate R:R and ER for display and flag checks
                 entry_price = float(s.get("entry_price", 0))
@@ -1707,13 +1797,13 @@ class PaperTraderV3:
     # PRICE AND DATA FETCHING
     # =========================================================================
 
-    def _get_current_price(self, symbol: str) -> Optional[float]:
+    def _get_current_price(self, symbol: str) -> float | None:
         """Get current price for a symbol using shared thread-safe fetcher."""
         return self._price_fetcher.get_price(symbol)
 
     def _fetch_data(
         self, symbol: str, period: str = "5d", interval: str = "5m"
-    ) -> Optional[pd.DataFrame]:
+    ) -> pd.DataFrame | None:
         """Fetch OHLCV data for a symbol using HybridFetcher (IBKR with Yahoo fallback)."""
         try:
             # Use HybridFetcher for automatic source selection and fallback
@@ -1731,7 +1821,7 @@ class PaperTraderV3:
         except ValueError as e:
             logger.warning(f"Invalid data for {symbol}: {e}")
         except Exception as e:
-            logger.debug(f"Error fetching {symbol}: {type(e).__name__}: {e}")
+            logger.warning(f"Error fetching {symbol}: {type(e).__name__}: {e}")
         return None
 
     def _calculate_atr(self, df: pd.DataFrame, period: int = None) -> float:
@@ -1825,7 +1915,7 @@ class PaperTraderV3:
     # SIGNAL EVALUATION HELPERS (BUG FIX 2026-01-19)
     # =========================================================================
 
-    def _evaluate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+    def _evaluate_signal(self, symbol: str, df: pd.DataFrame) -> dict | None:
         """
         Evaluate signal for a symbol using the UnifiedScorer strategy.
 
@@ -1861,7 +1951,7 @@ class PaperTraderV3:
 
     def _generate_fresh_signal(
         self, symbol: str, save_to_store: bool = True
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """
         Fetch fresh data and generate a signal for a symbol.
 
@@ -1919,7 +2009,7 @@ class PaperTraderV3:
 
     def _get_signal_smart(
         self, symbol: str, interval: str = "5m", df: pd.DataFrame = None
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """
         Get signal with intelligent caching (hybrid approach).
 
@@ -2005,7 +2095,7 @@ class PaperTraderV3:
                     # Check if still fresh
                     if age_minutes < ttl_minutes:
                         if log_hits:
-                            logger.info(
+                            logger.debug(
                                 f"[SIGNAL_CACHE_HIT] {symbol} ({quality}, age={age_minutes:.1f}m, "
                                 f"TTL={ttl_minutes}m) - Saved {interval} recalculation"
                             )
@@ -2062,9 +2152,21 @@ class PaperTraderV3:
                                     f"stop=${stop_loss:.2f}, target=${target:.2f}, RR={risk_reward:.3f}"
                                 )
 
+                                # FIX (2026-01-31): Validate cached score is not NaN before returning
+                                # NaN scores can occur from calculation errors and must not propagate
+                                cached_score = cached.get("score")
+                                if cached_score is None or (
+                                    isinstance(cached_score, (int, float))
+                                    and np.isnan(cached_score)
+                                ):
+                                    logger.warning(
+                                        f"[CACHE_NAN] {symbol} - Cached score is NaN/None, regenerating fresh"
+                                    )
+                                    return self._generate_fresh_signal(symbol)
+
                                 # Return cached signal with recalculated price/stop/target
                                 return {
-                                    "score": cached.get("score"),
+                                    "score": cached_score,
                                     "direction": cached.get("direction"),
                                     "entry_quality": quality,
                                     "confidence": cached.get("confidence"),
@@ -2283,8 +2385,8 @@ class PaperTraderV3:
         )
 
     def _sort_symbols_by_priority(
-        self, symbols: List[str], crypto_priority: List[str]
-    ) -> List[str]:
+        self, symbols: list[str], crypto_priority: list[str]
+    ) -> list[str]:
         """
         Sort symbols for scanning by market performance priority.
 
@@ -2337,7 +2439,7 @@ class PaperTraderV3:
 
     # NOTE: _correlation_cache is now initialized in __init__ as instance variable (BUG FIX #2)
 
-    def _get_cached_price_data(self, symbol: str) -> Optional[pd.Series]:
+    def _get_cached_price_data(self, symbol: str) -> pd.Series | None:
         """
         Get price data from cache or fetch if expired/missing.
         PERF FIX #4: Uses HybridFetcher with rate limiting instead of raw yfinance.
@@ -2388,10 +2490,10 @@ class PaperTraderV3:
         except (ConnectionError, TimeoutError) as e:
             logger.warning(f"Timeout fetching correlation data for {symbol}: {e}")
         except Exception as e:
-            logger.debug(f"Error fetching correlation data for {symbol}: {e}")
+            logger.warning(f"Error fetching correlation data for {symbol}: {e}")
         return None
 
-    def _check_correlation(self, symbol: str, portfolio: Portfolio) -> Tuple[bool, str]:
+    def _check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
         """
         B1: Correlation Filter.
         Check if new symbol has high correlation with any existing position.
@@ -2468,10 +2570,10 @@ class PaperTraderV3:
             return True, "OK"
 
         except Exception as e:
-            logger.debug(f"Error checking correlation for {symbol}: {e}")
+            logger.warning(f"Error checking correlation for {symbol}: {e}")
             return True, "OK"  # On error, allow trade
 
-    def _check_cooling_period(self, portfolio: Portfolio) -> Tuple[bool, str]:
+    def _check_cooling_period(self, portfolio: Portfolio) -> tuple[bool, str]:
         """
         B2: Cooling Period Check.
         Return (True, "OK") if OK to trade (not in cooling period).
@@ -2750,8 +2852,8 @@ class PaperTraderV3:
     # =========================================================================
 
     def _check_base_entry_criteria(
-        self, signal: Dict, portfolio: Portfolio
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio
+    ) -> tuple[bool, str]:
         """
         Common entry checks for ALL portfolios:
         - Circuit breakers (unified risk protection)
@@ -2870,8 +2972,8 @@ class PaperTraderV3:
     # REMOVED (2026-01-22): _can_enter_aggressive method - portfolio eliminated
 
     def _can_enter_conservative(
-        self, signal: Dict, portfolio: Portfolio
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio
+    ) -> tuple[bool, str]:
         """CONSERVATIVE: EXCELLENT/GOOD, score > 40, regime + calendar + sector filters."""
         # Base checks (position limits, cooldown)
         can_enter, reason = self._check_base_entry_criteria(signal, portfolio)
@@ -2935,8 +3037,8 @@ class PaperTraderV3:
         return True, "OK"
 
     def _can_enter_hybrid(
-        self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame | None = None
+    ) -> tuple[bool, str]:
         """
         HYBRID: CARVER rules for stocks, SMART rules for crypto.
 
@@ -3056,8 +3158,8 @@ class PaperTraderV3:
         return True, "OK"
 
     def _can_enter_smart(
-        self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame | None = None
+    ) -> tuple[bool, str]:
         """
         SMART: CONSERVATIVE base + A2 momentum + A3 volume filters.
 
@@ -3177,7 +3279,7 @@ class PaperTraderV3:
 
         return True, "OK"
 
-    def _calculate_smart_position_size(self, signal: Dict, base_size: float) -> float:
+    def _calculate_smart_position_size(self, signal: dict, base_size: float) -> float:
         """
         A5: Dynamic position sizing based on signal score.
         Higher scores get larger positions. Thresholds from config.yaml.
@@ -3200,8 +3302,8 @@ class PaperTraderV3:
         return base_size * multiplier
 
     def _can_enter_carver(
-        self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame | None = None
+    ) -> tuple[bool, str]:
         """
         CARVER: Advanced volatility-targeted sizing with Kelly and transition states.
 
@@ -3276,7 +3378,7 @@ class PaperTraderV3:
     # REMOVED (2026-01-22): _can_enter_reddit method - portfolio eliminated
     # RedditStrategy code preserved in src/strategies/reddit_strategy.py for future reference
 
-    def _get_dynamic_rr_threshold(self, signal: Dict, is_crypto: bool) -> float:
+    def _get_dynamic_rr_threshold(self, signal: dict, is_crypto: bool) -> float:
         """
         Calculate dynamic R:R threshold based on volatility regime.
 
@@ -3319,8 +3421,8 @@ class PaperTraderV3:
                 return MAX_STOCK_RR_NORMAL  # 2.0 - normal conditions
 
     def _can_enter_max(
-        self, signal: Dict, portfolio: Portfolio, df: Optional[pd.DataFrame] = None
-    ) -> Tuple[bool, str]:
+        self, signal: dict, portfolio: Portfolio, df: pd.DataFrame | None = None
+    ) -> tuple[bool, str]:
         """
         MAX: CPCV-optimized portfolio with differentiated crypto vs stock parameters.
 
@@ -3416,7 +3518,7 @@ class PaperTraderV3:
 
     def _check_signal_still_valid(
         self, symbol: str, position: Position, portfolio_name: str
-    ) -> Tuple[bool, str, Optional[float]]:
+    ) -> tuple[bool, str, float | None]:
         """
         Check if the current signal still supports holding the position.
 
@@ -3571,7 +3673,7 @@ class PaperTraderV3:
                 f"Resets: {position.trailing_resets}/{SIGNAL_AWARE_MAX_RESETS}"
             )
         except Exception as e:
-            logger.debug(f"Failed to send trailing reset notification: {e}")
+            logger.warning(f"Failed to send trailing reset notification: {e}")
 
         return True  # Signal to NOT exit
 
@@ -3692,7 +3794,7 @@ class PaperTraderV3:
         symbol: str,
         position: Position,
         now: datetime,
-        score: Optional[float],
+        score: float | None,
         reason: str,
     ):
         """Record a V2 hold event and update position state."""
@@ -3727,14 +3829,14 @@ class PaperTraderV3:
                 f"Holds: {position.trailing_holds}/{SIGNAL_AWARE_V2_MAX_HOLDS}"
             )
         except Exception as e:
-            logger.debug(f"Failed to send V2 hold notification: {e}")
+            logger.warning(f"Failed to send V2 hold notification: {e}")
 
     def _calculate_carver_position_size(
         self,
         portfolio: Portfolio,
         entry_price: float,
         atr: float,
-        df: Optional[pd.DataFrame] = None,
+        df: pd.DataFrame | None = None,
     ) -> float:
         """
         Calculate position size using Carver volatility targeting + Kelly + Transition states.
@@ -3779,7 +3881,7 @@ class PaperTraderV3:
 
         return result
 
-    def _calculate_kelly_fraction(self, trades: List[Trade]) -> float:
+    def _calculate_kelly_fraction(self, trades: list[Trade]) -> float:
         """
         Calculate Half-Kelly fraction from trade history.
 
@@ -3830,7 +3932,7 @@ class PaperTraderV3:
 
         return result
 
-    def _get_regime_transition_state(self, df: Optional[pd.DataFrame] = None) -> str:
+    def _get_regime_transition_state(self, df: pd.DataFrame | None = None) -> str:
         """
         Detect detailed regime transition state.
 
@@ -3910,10 +4012,10 @@ class PaperTraderV3:
                     return "BEAR_ESTABLISHED"
 
         except Exception as e:
-            logger.debug(f"Transition state calc error: {e}")
+            logger.warning(f"Transition state calc error: {e}")
             return f"{base_regime}_ESTABLISHED"
 
-    def _get_transition_multiplier(self, df: Optional[pd.DataFrame] = None) -> float:
+    def _get_transition_multiplier(self, df: pd.DataFrame | None = None) -> float:
         """
         Get position size multiplier based on regime transition state.
         """
@@ -3940,11 +4042,11 @@ class PaperTraderV3:
     def _enter_position(
         self,
         portfolio: Portfolio,
-        signal: Dict,
+        signal: dict,
         use_smart_sizing: bool = False,
         use_carver_sizing: bool = False,
-        df: Optional[pd.DataFrame] = None,
-    ) -> Optional[Position]:
+        df: pd.DataFrame | None = None,
+    ) -> Position | None:
         """Enter a position in a portfolio."""
         symbol = signal["symbol"]
         entry_price = signal.get("entry_price")
@@ -4075,7 +4177,7 @@ class PaperTraderV3:
 
     def _partial_exit_position(
         self, portfolio: Portfolio, symbol: str, shares_to_close: float, reason: str
-    ) -> Optional[Trade]:
+    ) -> Trade | None:
         """
         A1: Execute partial exit for SMART portfolio.
         Closes part of the position and returns a trade record for the closed portion.
@@ -4166,8 +4268,8 @@ class PaperTraderV3:
         portfolio: Portfolio,
         symbol: str,
         reason: str,
-        exit_price_override: Optional[float] = None,
-    ) -> Optional[Trade]:
+        exit_price_override: float | None = None,
+    ) -> Trade | None:
         """Exit a position from a portfolio.
 
         Args:
@@ -4255,7 +4357,7 @@ class PaperTraderV3:
 
     def _update_position(
         self, position: Position, price: float, use_calendar: bool = False
-    ) -> Tuple[Optional[str], Optional[float]]:
+    ) -> tuple[str | None, float | None]:
         """Update position with new price. Returns (exit_reason, exit_price) if should close."""
         position.current_price = price
 
@@ -4392,7 +4494,7 @@ class PaperTraderV3:
 
     def _check_smart_exits(
         self, symbol: str, position: Position, current_price: float
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Check SMART-specific exit conditions (A1, A4).
         Returns exit reason if should close, None otherwise.
@@ -4454,7 +4556,7 @@ class PaperTraderV3:
 
     def _check_hybrid_exits(
         self, symbol: str, position: Position, current_price: float
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Check HYBRID-specific exit conditions for CRYPTO positions.
         Uses SMART exit logic (A1: partial profit, A4: time-based) for crypto.
@@ -4522,7 +4624,7 @@ class PaperTraderV3:
 
     def _check_max_exits(
         self, symbol: str, position: Position, current_price: float
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Check MAX-specific exit conditions with differentiated crypto vs stock parameters.
 
@@ -4857,7 +4959,7 @@ class PaperTraderV3:
             crypto_regime, _ = self.sector_regime.get_sector_regime("BTC-USD")
             self.crypto_regime = crypto_regime.value
         except Exception as e:
-            logger.debug(f"Error getting crypto regime: {e}")
+            logger.warning(f"Error getting crypto regime: {e}")
             self.crypto_regime = "N/A"
 
         # Close US positions before market close
@@ -5773,7 +5875,7 @@ class PaperTraderV3:
                 except (ConnectionError, TimeoutError) as e:
                     logger.warning(f"Network error checking sector {underlying}: {e}")
                 except (ValueError, KeyError, IndexError) as e:
-                    logger.debug(f"Data error checking sector {underlying}: {e}")
+                    logger.warning(f"Data error checking sector {underlying}: {e}")
                 except Exception as e:
                     logger.error(
                         f"Unexpected error checking sector {underlying}: {type(e).__name__}: {e}"

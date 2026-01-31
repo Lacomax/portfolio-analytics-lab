@@ -5,10 +5,6 @@ pandas>=2.0.0
 polars>=1.0.0
 scipy>=1.14.0
 
-# Machine learning
-scikit-learn>=1.5.0
-scikit-optimize>=0.10.0
-
 # Visualization (optional - for analysis scripts)
 matplotlib>=3.9.0
 seaborn>=0.13.0
@@ -27,30 +23,10 @@ ib-async>=2.0.0
 # Telegram notifications (job-queue includes async + APScheduler for scheduled jobs)
 python-telegram-bot[job-queue]>=21.0
 
-# Async & HTTP
-aiohttp>=3.9.0
+# HTTP
 requests>=2.31.0
 
 # File locking (concurrent state access)
 filelock>=3.13.0
 
-# Logging
-loguru>=0.7.2
-
-# AI features (optional - for news analysis)
-sentence-transformers>=3.0.0
-google-generativeai>=0.5.0
-anthropic>=0.40.0
-
-# News sources
-feedparser>=6.0.10
-beautifulsoup4>=4.12.0
-
-# Testing
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
-pytest-cov>=4.1.0
-
-# Development (optional)
-ruff>=0.3.0
-mypy>=1.8.0
+# Note: Development dependencies (pytest, ruff, mypy) are in requirements-dev.txt

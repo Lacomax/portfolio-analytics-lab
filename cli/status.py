@@ -15,11 +15,14 @@ Usage:
 
 import argparse
 import json
+import logging
 import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # H7 FIX: Load VIX thresholds from config instead of hardcoding
 try:
@@ -40,7 +43,7 @@ except ImportError:
 # =============================================================================
 
 
-def get_market_status() -> Dict[str, Any]:
+def get_market_status() -> dict[str, Any]:
     """Get current market status."""
     try:
         from src.utils.market_hours import MarketHours, MarketType
@@ -66,7 +69,7 @@ def get_market_status() -> Dict[str, Any]:
         return {"error": str(e)}
 
 
-def get_database_status() -> Dict[str, Any]:
+def get_database_status() -> dict[str, Any]:
     """Check database files status."""
     result = {}
 
@@ -85,7 +88,7 @@ def get_database_status() -> Dict[str, Any]:
     return result
 
 
-def get_paper_trading_status() -> Dict[str, Any]:
+def get_paper_trading_status() -> dict[str, Any]:
     """Get paper trading portfolio status."""
     try:
         from src.paper_trading.portfolio import PaperPortfolio
@@ -123,7 +126,7 @@ def get_paper_trading_status() -> Dict[str, Any]:
         return {"error": str(e)}
 
 
-def get_signals_status() -> Dict[str, Any]:
+def get_signals_status() -> dict[str, Any]:
     """Get recent signals summary."""
     try:
         from src.persistence.signal_store import SignalStore
@@ -151,7 +154,7 @@ def get_signals_status() -> Dict[str, Any]:
 # =============================================================================
 
 
-def quick_status(as_json: bool = False) -> Dict[str, Any]:
+def quick_status(as_json: bool = False) -> dict[str, Any]:
     """Quick system overview."""
     result = {
         "timestamp": datetime.now().isoformat(),
@@ -224,7 +227,7 @@ def quick_status(as_json: bool = False) -> Dict[str, Any]:
     return result
 
 
-def full_status(as_json: bool = False, refresh: int = 0) -> Dict[str, Any]:
+def full_status(as_json: bool = False, refresh: int = 0) -> dict[str, Any]:
     """Full cockpit view with all details."""
     result = quick_status(as_json=True)
 
@@ -253,7 +256,7 @@ def full_status(as_json: bool = False, refresh: int = 0) -> Dict[str, Any]:
     return result
 
 
-def health_check(as_json: bool = False, fix: bool = False) -> Dict[str, Any]:
+def health_check(as_json: bool = False, fix: bool = False) -> dict[str, Any]:
     """System health check."""
     checks = {"timestamp": datetime.now().isoformat(), "checks": [], "all_ok": True}
 
@@ -326,7 +329,7 @@ def health_check(as_json: bool = False, fix: bool = False) -> Dict[str, Any]:
     return checks
 
 
-def market_conditions(as_json: bool = False) -> Dict[str, Any]:
+def market_conditions(as_json: bool = False) -> dict[str, Any]:
     """Market conditions analysis."""
     result = {"timestamp": datetime.now().isoformat(), "market": get_market_status()}
 
@@ -348,7 +351,8 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
                 if hist["Close"].iloc[-1] < VIX_PANIC
                 else "EXTREME",
             }
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Failed to fetch VIX: {e}")
         result["vix"] = {"error": "Could not fetch VIX"}
 
     # Try to get SPY trend
@@ -372,7 +376,8 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
                 if change < -1
                 else "NEUTRAL",
             }
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Failed to fetch SPY: {e}")
         result["spy"] = {"error": "Could not fetch SPY"}
 
     # Trading recommendation based on VIX level
@@ -419,7 +424,7 @@ def market_conditions(as_json: bool = False) -> Dict[str, Any]:
     return result
 
 
-def live_ready_check(as_json: bool = False) -> Dict[str, Any]:
+def live_ready_check(as_json: bool = False) -> dict[str, Any]:
     """Check if ready for live trading."""
     result = {"timestamp": datetime.now().isoformat(), "ready": False, "checks": []}
 

@@ -16,10 +16,13 @@ Usage:
 
 import argparse
 import json
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Load config for thresholds
 try:
@@ -58,11 +61,12 @@ def get_portfolio():
         from src.paper_trading.portfolio import PaperPortfolio
 
         return PaperPortfolio()
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Could not load PaperPortfolio: {e}")
         return None
 
 
-def get_portfolio_status() -> Dict[str, Any]:
+def get_portfolio_status() -> dict[str, Any]:
     """Get current portfolio status."""
     portfolio = get_portfolio()
     if not portfolio:
@@ -99,7 +103,7 @@ def get_portfolio_status() -> Dict[str, Any]:
 # =============================================================================
 
 
-def show_status(as_json: bool = False) -> Dict:
+def show_status(as_json: bool = False) -> dict:
     """Show portfolio status."""
     status = get_portfolio_status()
 
@@ -144,7 +148,7 @@ def show_status(as_json: bool = False) -> Dict:
 # =============================================================================
 
 
-def check_alerts(threshold: float = 5.0, as_json: bool = False) -> List[Dict]:
+def check_alerts(threshold: float = 5.0, as_json: bool = False) -> list[dict]:
     """Check for portfolio alerts."""
     alerts = []
     status = get_portfolio_status()
@@ -240,8 +244,8 @@ def run_alert_monitor(threshold: float = 5.0, interval: int = 60):
                             f"https://api.telegram.org/bot{token}/sendMessage",
                             data={"chat_id": chat_id, "text": f"ALERT\n{msg}"},
                         )
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning(f"Failed to send Telegram alert: {e}")
 
             time.sleep(interval)
     except KeyboardInterrupt:
@@ -253,7 +257,7 @@ def run_alert_monitor(threshold: float = 5.0, interval: int = 60):
 # =============================================================================
 
 
-def take_snapshot(save: bool = False, as_json: bool = False) -> Dict:
+def take_snapshot(save: bool = False, as_json: bool = False) -> dict:
     """Take portfolio snapshot."""
     status = get_portfolio_status()
     status["timestamp"] = datetime.now().isoformat()
@@ -288,7 +292,7 @@ def take_snapshot(save: bool = False, as_json: bool = False) -> Dict:
     return status
 
 
-def list_snapshots(as_json: bool = False) -> List[Dict]:
+def list_snapshots(as_json: bool = False) -> list[dict]:
     """List saved snapshots."""
     if not SNAPSHOT_DIR.exists():
         return []
@@ -306,8 +310,8 @@ def list_snapshots(as_json: bool = False) -> List[Dict]:
                         "pnl_pct": data.get("pnl_pct", 0),
                     }
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Error loading snapshot {f}: {e}")
 
     if as_json:
         print(json.dumps(snapshots, indent=2))
@@ -337,7 +341,7 @@ def calculate_size(
     risk_pct: float = RISK_PCT,
     max_position: float = MAX_POSITION_PCT,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Calculate position size."""
 
     # Default target if not provided
@@ -505,8 +509,8 @@ Examples:
     if portfolio and args.portfolio == 10000:
         try:
             args.portfolio = portfolio.get_equity()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Could not get portfolio equity: {e}")
 
     if args.mode == "alerts":
         if args.monitor:

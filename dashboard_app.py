@@ -13,6 +13,7 @@ Usage:
 
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -20,7 +21,6 @@ import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 
 from src.dashboard.data_loader import (
-    classify_symbol,
     get_all_positions,
     get_all_trades,
     get_equity_curves,
@@ -299,8 +299,17 @@ with tab_trades:
     if trades_df.empty:
         st.info("No completed trades yet.")
     else:
-        # Add region column
-        trades_df["Region"] = trades_df["Symbol"].apply(classify_symbol)
+        # Add region column (vectorized for performance)
+        symbols = trades_df["Symbol"]
+        eu_suffixes = (".L", ".MC", ".PA", ".MI", ".DE", ".AS", ".SW")
+        asia_suffixes = (".T", ".HK", ".SI", ".NS", ".KS", ".JO")
+        conditions = [
+            symbols.str.endswith("-USD"),
+            symbols.str.endswith(eu_suffixes),
+            symbols.str.endswith(asia_suffixes),
+        ]
+        choices = ["CRYPTO", "EU", "ASIA"]
+        trades_df["Region"] = np.select(conditions, choices, default="US")
 
         # Show last trade info
         if "Exit Time" in trades_df.columns and not trades_df["Exit Time"].empty:

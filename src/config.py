@@ -8,7 +8,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import yaml
 
@@ -66,28 +66,35 @@ class TimingConfig:
     emergency_halt_sleep_seconds: int
     config_check_interval_seconds: int = 300  # How often to check for config changes
     # HIGH FIX: Added missing fields from config.yaml
-    file_lock_timeout: int = 10               # Timeout for file lock operations
-    thread_timeout: int = 10                  # Timeout for thread/future operations
-    correlation_cache_seconds: int = 300      # Cache TTL for correlation calculations
+    file_lock_timeout: int = 10  # Timeout for file lock operations
+    thread_timeout: int = 10  # Timeout for thread/future operations
+    correlation_cache_seconds: int = 300  # Cache TTL for correlation calculations
 
 
 @dataclass
 class ConstantsConfig:
     trading_days_per_year: int
     # HIGH FIX: Added missing fields from config.yaml
-    min_shares: float = 0.01                  # Minimum shares for partial exits
-    tick_size_default: float = 0.01           # Default tick size (US stocks/crypto)
-    tick_size_european: float = 0.001         # Tick size for European stocks
-    batch_timeout_seconds: int = 180          # Timeout for batch operations
+    min_shares: float = 0.01  # Minimum shares for partial exits
+    tick_size_default: float = 0.01  # Default tick size (US stocks/crypto)
+    tick_size_european: float = 0.001  # Tick size for European stocks
+    batch_timeout_seconds: int = 180  # Timeout for batch operations
     health_check_interval_seconds: int = 300  # Interval between health checks
 
 
 @dataclass
 class RiskConfig:
     """B1, B2, B4 & B5: Risk management settings."""
-    daily_loss_limit_pct: float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
-    emergency_drawdown_pct: float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
-    correlation_threshold_stock: float = 0.70  # B1: Max correlation between stock positions
+
+    daily_loss_limit_pct: (
+        float  # B4: Halt trading if daily loss exceeds this (e.g., -3.0)
+    )
+    emergency_drawdown_pct: (
+        float  # B5: Create STOP_TRADING if DD exceeds this (e.g., 10.0)
+    )
+    correlation_threshold_stock: float = (
+        0.70  # B1: Max correlation between stock positions
+    )
     cooling_consecutive_losses: int = 3  # B2: Consecutive losses to trigger cooling
     cooling_period_seconds: int = 7200  # B2: Cooling period duration (2 hours)
 
@@ -95,11 +102,12 @@ class RiskConfig:
 @dataclass
 class VixThresholdsConfig:
     """VIX-based position sizing thresholds."""
-    low: float = 15.0       # Below: Complacent market, normal trading
+
+    low: float = 15.0  # Below: Complacent market, normal trading
     moderate: float = 20.0  # 15-20: Mild volatility, normal trading
     elevated: float = 25.0  # 20-25: Elevated volatility, reduced sizing
-    high: float = 30.0      # Above 30: HIGH FEAR - halt new positions
-    panic: float = 35.0     # Above 35: PANIC - exit mode only
+    high: float = 30.0  # Above 30: HIGH FEAR - halt new positions
+    panic: float = 35.0  # Above 35: PANIC - exit mode only
 
 
 @dataclass
@@ -109,28 +117,30 @@ class CircuitBreakerConfig:
     All values loaded from config.yaml circuit_breakers section.
     Individual toggles allow disabling specific breakers (B4 handles daily per-portfolio).
     """
+
     enabled: bool
     # Thresholds (required - loaded from YAML)
-    daily_loss_pct: float           # -X% daily loss -> halt until next day
-    weekly_loss_pct: float          # -X% weekly loss -> halt until Monday
-    max_drawdown_pct: float         # -X% from peak -> halt indefinitely
-    vix_halt_level: float           # VIX > X -> no new entries
-    portfolio_heat_max_pct: float   # Max total risk % if all stops hit
-    daily_reset_hour_utc: int       # Hour (UTC) to reset daily tracking
-    weekly_reset_day: int           # Day of week to reset weekly (0=Monday)
-    persist_state: bool             # Save/restore state to JSON
+    daily_loss_pct: float  # -X% daily loss -> halt until next day
+    weekly_loss_pct: float  # -X% weekly loss -> halt until Monday
+    max_drawdown_pct: float  # -X% from peak -> halt indefinitely
+    vix_halt_level: float  # VIX > X -> no new entries
+    portfolio_heat_max_pct: float  # Max total risk % if all stops hit
+    daily_reset_hour_utc: int  # Hour (UTC) to reset daily tracking
+    weekly_reset_day: int  # Day of week to reset weekly (0=Monday)
+    persist_state: bool  # Save/restore state to JSON
     # Individual breaker toggles (optional - with defaults)
     # B4 handles daily loss per-portfolio, so we disable here to avoid duplication
-    check_daily_loss: bool = False      # Disabled - B4 handles per-portfolio
-    check_weekly_loss: bool = False     # Disabled - redundant with B4
-    check_max_drawdown: bool = False    # Disabled - B5 handles per-portfolio
-    check_vix: bool = True              # Enabled - global VIX halt useful
-    check_heat: bool = True             # Enabled - portfolio heat per-portfolio
+    check_daily_loss: bool = False  # Disabled - B4 handles per-portfolio
+    check_weekly_loss: bool = False  # Disabled - redundant with B4
+    check_max_drawdown: bool = False  # Disabled - B5 handles per-portfolio
+    check_vix: bool = True  # Enabled - global VIX halt useful
+    check_heat: bool = True  # Enabled - portfolio heat per-portfolio
 
 
 @dataclass
 class MarketHoursConfig:
     """Market hours and volatility window settings."""
+
     us_open: str = "09:30"
     us_close: str = "16:00"
     avoid_opening_minutes: int = 30
@@ -140,10 +150,10 @@ class MarketHoursConfig:
 
 @dataclass
 class CommissionRates:
-    rate_pct: Optional[float] = None
-    per_share: Optional[float] = None
+    rate_pct: float | None = None
+    per_share: float | None = None
     min_usd: float = 1.0
-    max_pct: Optional[float] = None
+    max_pct: float | None = None
     spread_pct: float = 0.0
     slippage_pct: float = 0.0
 
@@ -151,6 +161,7 @@ class CommissionRates:
 @dataclass
 class IBKRConfig:
     """Interactive Brokers connection settings."""
+
     host: str = "127.0.0.1"
     port: int = 4002  # 4002=Gateway Paper (default), 4001=Gateway Live, 7497=TWS Paper, 7496=TWS Live
     client_id: int = 1
@@ -163,6 +174,7 @@ class IBKRConfig:
 @dataclass
 class RateLimitConfig:
     """Rate limiting settings for API calls."""
+
     yahoo_max_per_minute: int = 30
     ibkr_max_per_second: int = 50
     backoff_base_seconds: float = 1.0
@@ -171,6 +183,7 @@ class RateLimitConfig:
 @dataclass
 class DataSourceConfig:
     """Data source configuration with IBKR + Yahoo fallback."""
+
     primary: str  # 'ibkr', 'yahoo', or 'auto'
     ibkr: IBKRConfig
     fallback_enabled: bool = True
@@ -185,6 +198,7 @@ class DataSourceConfig:
 @dataclass
 class IndicatorsConfig:
     """Technical indicator settings."""
+
     # Standard periods
     atr_period: int = 14
     efficiency_ratio_period: int = 10
@@ -222,6 +236,7 @@ class IndicatorsConfig:
 @dataclass
 class ScoringWeightsConfig:
     """Score component weights (must sum to 1.0)."""
+
     trend: float = 0.35
     momentum: float = 0.30
     volatility: float = 0.15
@@ -232,6 +247,7 @@ class ScoringWeightsConfig:
 @dataclass
 class ScoringConfig:
     """Signal scoring configuration."""
+
     weights_trending: ScoringWeightsConfig = None
     weights_ranging: ScoringWeightsConfig = None
     quality_excellent: int = 60
@@ -250,6 +266,7 @@ class ScoringConfig:
 @dataclass
 class RegimeConfig:
     """Market regime detection settings."""
+
     # Cache settings
     global_cache_minutes: int = 5
     sector_cache_minutes: int = 10
@@ -275,10 +292,11 @@ class RegimeConfig:
 @dataclass
 class TelegramConfig:
     """Telegram display settings."""
+
     max_signals_display: int = 10
     trend_indicator_threshold: int = 1
     rate_limit_seconds: int = 2
-    drawdown_alert_thresholds: List[int] = None  # [2, 5, 10]
+    drawdown_alert_thresholds: list[int] = None  # [2, 5, 10]
     drawdown_check_interval_seconds: int = 900  # 15 minutes
     notification_check_interval_seconds: int = 30
     startup_delay_seconds: int = 3
@@ -297,26 +315,28 @@ class TelegramConfig:
 @dataclass
 class LoggingConfig:
     """Logging settings."""
+
     level: str = "INFO"
     file: str = "logs/paper_trader_v3.log"
     format: str = "%(asctime)s [%(levelname)s] %(message)s"
-    max_size_mb: int = 5              # Rotate main log at this size
-    backup_count: int = 3             # Number of backup files to keep
-    decisions_max_size_mb: int = 10   # Rotate decisions.jsonl at this size
-    decisions_backups: int = 3        # Number of decision backups
+    max_size_mb: int = 5  # Rotate main log at this size
+    backup_count: int = 3  # Number of backup files to keep
+    decisions_max_size_mb: int = 10  # Rotate decisions.jsonl at this size
+    decisions_backups: int = 3  # Number of decision backups
 
 
 @dataclass
 class DaemonConfig:
     """Daemon watchdog and paper trader settings."""
+
     check_interval_seconds: int = 30
     heartbeat_timeout_seconds: int = 360  # M-CFG FIX: Align with config.yaml (was 120)
     restart_delay_seconds: int = 5
     # Paper trader daemon settings
-    cleanup_interval_seconds: int = 3600   # Periodic cleanup interval (1 hour)
-    cleanup_threshold_hours: int = 24      # Remove data older than this
-    scan_interval_seconds: int = 300       # Default scan interval (5 minutes)
-    heartbeat_interval_seconds: int = 60   # Heartbeat update interval
+    cleanup_interval_seconds: int = 3600  # Periodic cleanup interval (1 hour)
+    cleanup_threshold_hours: int = 24  # Remove data older than this
+    scan_interval_seconds: int = 300  # Default scan interval (5 minutes)
+    heartbeat_interval_seconds: int = 60  # Heartbeat update interval
 
 
 @dataclass
@@ -333,7 +353,466 @@ class PathsConfig:
 
 class ConfigValidationError(Exception):
     """Raised when configuration validation fails."""
+
     pass
+
+
+def validate_config(config: dict[str, Any]) -> None:
+    """
+    Validate config values have correct types and ranges.
+
+    This function performs fail-fast validation:
+    - Type validation: Ensures numeric values are numbers, not strings
+    - Range validation: Ensures values are within acceptable bounds
+    - Order validation: Ensures ordered thresholds are in correct sequence
+
+    Args:
+        config: Raw config dictionary loaded from YAML
+
+    Raises:
+        ConfigValidationError: If any validation check fails
+
+    Examples of issues caught:
+        - timing.scan_interval_seconds = 0 (would cause infinite loop)
+        - indicators.atr_period = 0 (would cause division by zero)
+        - positions.max_position_pct = 1.5 (should be 0-1)
+        - vix_thresholds not in ascending order
+    """
+    errors: list[str] = []
+
+    # =========================================================================
+    # TIMING VALIDATION (Critical: prevents infinite loops)
+    # =========================================================================
+    timing = config.get("timing", {})
+
+    scan_interval = timing.get("scan_interval_seconds", 60)
+    if not isinstance(scan_interval, (int, float)):
+        errors.append(
+            f"timing.scan_interval_seconds must be a number, got {type(scan_interval).__name__}: {scan_interval}"
+        )
+    elif scan_interval <= 0:
+        errors.append(
+            f"timing.scan_interval_seconds must be > 0 to avoid infinite loop, got {scan_interval}"
+        )
+
+    cooldown_minutes = timing.get("cooldown_minutes", 30)
+    if not isinstance(cooldown_minutes, (int, float)):
+        errors.append(
+            f"timing.cooldown_minutes must be a number, got {type(cooldown_minutes).__name__}: {cooldown_minutes}"
+        )
+    elif cooldown_minutes < 0:
+        errors.append(f"timing.cooldown_minutes must be >= 0, got {cooldown_minutes}")
+
+    price_cache = timing.get("price_cache_seconds", 30)
+    if not isinstance(price_cache, (int, float)):
+        errors.append(
+            f"timing.price_cache_seconds must be a number, got {type(price_cache).__name__}: {price_cache}"
+        )
+    elif price_cache < 0:
+        errors.append(f"timing.price_cache_seconds must be >= 0, got {price_cache}")
+
+    # =========================================================================
+    # INDICATORS VALIDATION (Critical: prevents division by zero)
+    # =========================================================================
+    indicators = config.get("indicators", {})
+
+    atr_period = indicators.get("atr_period", 14)
+    if not isinstance(atr_period, int):
+        errors.append(
+            f"indicators.atr_period must be an int, got {type(atr_period).__name__}: {atr_period}"
+        )
+    elif atr_period <= 0:
+        errors.append(
+            f"indicators.atr_period must be > 0 to avoid division by zero, got {atr_period}"
+        )
+
+    rsi_period = indicators.get("rsi_period", 14)
+    if not isinstance(rsi_period, int):
+        errors.append(
+            f"indicators.rsi_period must be an int, got {type(rsi_period).__name__}: {rsi_period}"
+        )
+    elif rsi_period <= 0:
+        errors.append(f"indicators.rsi_period must be > 0, got {rsi_period}")
+
+    # Other indicator periods that must be positive integers
+    for period_name in [
+        "sma_fast",
+        "sma_medium",
+        "sma_slow",
+        "ema_fast",
+        "ema_medium",
+        "ema_trend",
+        "macd_fast",
+        "macd_slow",
+        "macd_signal",
+        "bollinger_period",
+        "volume_avg_bars",
+        "efficiency_ratio_period",
+    ]:
+        period_value = indicators.get(period_name)
+        if period_value is not None:
+            if not isinstance(period_value, int):
+                errors.append(
+                    f"indicators.{period_name} must be an int, got {type(period_value).__name__}: {period_value}"
+                )
+            elif period_value <= 0:
+                errors.append(
+                    f"indicators.{period_name} must be > 0, got {period_value}"
+                )
+
+    bollinger_std = indicators.get("bollinger_std", 2.0)
+    if not isinstance(bollinger_std, (int, float)):
+        errors.append(
+            f"indicators.bollinger_std must be a number, got {type(bollinger_std).__name__}: {bollinger_std}"
+        )
+    elif bollinger_std <= 0:
+        errors.append(f"indicators.bollinger_std must be > 0, got {bollinger_std}")
+
+    # =========================================================================
+    # PERCENTAGE RANGE VALIDATION (0 to 1)
+    # =========================================================================
+    percentage_fields = [
+        (
+            "positions.max_position_pct",
+            config.get("positions", {}).get("max_position_pct"),
+        ),
+        (
+            "risk.correlation_threshold_stock",
+            config.get("risk", {}).get("correlation_threshold_stock"),
+        ),
+        (
+            "crypto.correlation_threshold",
+            config.get("crypto", {}).get("correlation_threshold"),
+        ),
+        ("carver.atr_risk_pct", config.get("carver", {}).get("atr_risk_pct")),
+        ("carver.max_position_pct", config.get("carver", {}).get("max_position_pct")),
+        (
+            "entry.min_efficiency_ratio",
+            config.get("entry", {}).get("min_efficiency_ratio"),
+        ),
+    ]
+
+    for path, value in percentage_fields:
+        if value is not None:
+            if not isinstance(value, (int, float)):
+                errors.append(
+                    f"{path} must be a number, got {type(value).__name__}: {value}"
+                )
+            elif not 0 <= value <= 1:
+                errors.append(f"{path} must be between 0 and 1, got {value}")
+
+    # =========================================================================
+    # VIX THRESHOLDS ORDER VALIDATION (must be ascending)
+    # =========================================================================
+    vix = config.get("vix_thresholds", {})
+    if vix:
+        vix_low = vix.get("low", 15)
+        vix_moderate = vix.get("moderate", 20)
+        vix_elevated = vix.get("elevated", 25)
+        vix_high = vix.get("high", 30)
+        vix_panic = vix.get("panic", 35)
+
+        # Type validation
+        for name, val in [
+            ("low", vix_low),
+            ("moderate", vix_moderate),
+            ("elevated", vix_elevated),
+            ("high", vix_high),
+            ("panic", vix_panic),
+        ]:
+            if not isinstance(val, (int, float)):
+                errors.append(
+                    f"vix_thresholds.{name} must be a number, got {type(val).__name__}: {val}"
+                )
+
+        # Order validation
+        thresholds = [vix_low, vix_moderate, vix_elevated, vix_high, vix_panic]
+        if all(isinstance(t, int | float) for t in thresholds) and thresholds != sorted(
+            thresholds
+        ):
+            errors.append(
+                f"vix_thresholds must be in ascending order (low < moderate < elevated < high < panic), got: {thresholds}"
+            )
+
+    # =========================================================================
+    # POSITIONS VALIDATION
+    # =========================================================================
+    positions = config.get("positions", {})
+
+    max_total = positions.get("max_total", 10)
+    if not isinstance(max_total, int):
+        errors.append(
+            f"positions.max_total must be an int, got {type(max_total).__name__}: {max_total}"
+        )
+    elif max_total < 1:
+        errors.append(f"positions.max_total must be >= 1, got {max_total}")
+
+    max_stocks = positions.get("max_stocks", 9)
+    if not isinstance(max_stocks, int):
+        errors.append(
+            f"positions.max_stocks must be an int, got {type(max_stocks).__name__}: {max_stocks}"
+        )
+    elif max_stocks < 0:
+        errors.append(f"positions.max_stocks must be >= 0, got {max_stocks}")
+
+    max_crypto = positions.get("max_crypto", 2)
+    if not isinstance(max_crypto, int):
+        errors.append(
+            f"positions.max_crypto must be an int, got {type(max_crypto).__name__}: {max_crypto}"
+        )
+    elif max_crypto < 0:
+        errors.append(f"positions.max_crypto must be >= 0, got {max_crypto}")
+
+    # =========================================================================
+    # EXIT VALIDATION
+    # =========================================================================
+    exit_config = config.get("exit", {})
+
+    breakeven_pct = exit_config.get("breakeven_pct", 0.75)
+    if not isinstance(breakeven_pct, (int, float)):
+        errors.append(
+            f"exit.breakeven_pct must be a number, got {type(breakeven_pct).__name__}: {breakeven_pct}"
+        )
+    elif breakeven_pct < 0:
+        errors.append(f"exit.breakeven_pct must be >= 0, got {breakeven_pct}")
+
+    trailing_stop = exit_config.get("trailing_stop", {})
+    for asset_type in ["stock", "crypto", "leveraged"]:
+        ts_value = trailing_stop.get(asset_type)
+        if ts_value is not None:
+            if not isinstance(ts_value, (int, float)):
+                errors.append(
+                    f"exit.trailing_stop.{asset_type} must be a number, got {type(ts_value).__name__}: {ts_value}"
+                )
+            elif ts_value <= 0:
+                errors.append(
+                    f"exit.trailing_stop.{asset_type} must be > 0, got {ts_value}"
+                )
+
+    # =========================================================================
+    # CIRCUIT BREAKERS VALIDATION
+    # =========================================================================
+    cb = config.get("circuit_breakers", {})
+    if cb:
+        daily_loss = cb.get("daily_loss_pct", 2.0)
+        if not isinstance(daily_loss, (int, float)):
+            errors.append(
+                f"circuit_breakers.daily_loss_pct must be a number, got {type(daily_loss).__name__}: {daily_loss}"
+            )
+        elif daily_loss <= 0:
+            errors.append(
+                f"circuit_breakers.daily_loss_pct must be > 0, got {daily_loss}"
+            )
+
+        weekly_loss = cb.get("weekly_loss_pct", 5.0)
+        if not isinstance(weekly_loss, (int, float)):
+            errors.append(
+                f"circuit_breakers.weekly_loss_pct must be a number, got {type(weekly_loss).__name__}: {weekly_loss}"
+            )
+        elif weekly_loss <= 0:
+            errors.append(
+                f"circuit_breakers.weekly_loss_pct must be > 0, got {weekly_loss}"
+            )
+
+        max_dd = cb.get("max_drawdown_pct", 10.0)
+        if not isinstance(max_dd, (int, float)):
+            errors.append(
+                f"circuit_breakers.max_drawdown_pct must be a number, got {type(max_dd).__name__}: {max_dd}"
+            )
+        elif max_dd <= 0:
+            errors.append(
+                f"circuit_breakers.max_drawdown_pct must be > 0, got {max_dd}"
+            )
+
+        # Circuit breaker thresholds should be in ascending order
+        if all(
+            isinstance(v, int | float) for v in [daily_loss, weekly_loss, max_dd]
+        ) and not (daily_loss <= weekly_loss <= max_dd):
+            errors.append(
+                f"circuit_breakers thresholds should be in ascending order (daily <= weekly <= max_drawdown), got: daily={daily_loss}, weekly={weekly_loss}, max_dd={max_dd}"
+            )
+
+        vix_halt = cb.get("vix_halt_level", 35.0)
+        if not isinstance(vix_halt, (int, float)):
+            errors.append(
+                f"circuit_breakers.vix_halt_level must be a number, got {type(vix_halt).__name__}: {vix_halt}"
+            )
+        elif vix_halt <= 0:
+            errors.append(
+                f"circuit_breakers.vix_halt_level must be > 0, got {vix_halt}"
+            )
+
+        portfolio_heat = cb.get("portfolio_heat_max_pct", 6.0)
+        if not isinstance(portfolio_heat, (int, float)):
+            errors.append(
+                f"circuit_breakers.portfolio_heat_max_pct must be a number, got {type(portfolio_heat).__name__}: {portfolio_heat}"
+            )
+        elif portfolio_heat <= 0 or portfolio_heat > 100:
+            errors.append(
+                f"circuit_breakers.portfolio_heat_max_pct must be between 0 and 100, got {portfolio_heat}"
+            )
+
+    # =========================================================================
+    # RISK VALIDATION
+    # =========================================================================
+    risk = config.get("risk", {})
+
+    daily_loss_limit = risk.get("daily_loss_limit_pct", -3.0)
+    if not isinstance(daily_loss_limit, (int, float)):
+        errors.append(
+            f"risk.daily_loss_limit_pct must be a number, got {type(daily_loss_limit).__name__}: {daily_loss_limit}"
+        )
+    elif daily_loss_limit > 0:
+        errors.append(
+            f"risk.daily_loss_limit_pct should be negative (loss limit), got {daily_loss_limit}"
+        )
+
+    emergency_dd = risk.get("emergency_drawdown_pct", 10.0)
+    if not isinstance(emergency_dd, (int, float)):
+        errors.append(
+            f"risk.emergency_drawdown_pct must be a number, got {type(emergency_dd).__name__}: {emergency_dd}"
+        )
+    elif emergency_dd <= 0 or emergency_dd > 100:
+        errors.append(
+            f"risk.emergency_drawdown_pct must be between 0 and 100, got {emergency_dd}"
+        )
+
+    # =========================================================================
+    # ENTRY VALIDATION
+    # =========================================================================
+    entry = config.get("entry", {})
+
+    min_rr = entry.get("min_risk_reward", 1.1)
+    if not isinstance(min_rr, (int, float)):
+        errors.append(
+            f"entry.min_risk_reward must be a number, got {type(min_rr).__name__}: {min_rr}"
+        )
+    elif min_rr <= 0:
+        errors.append(f"entry.min_risk_reward must be > 0, got {min_rr}")
+
+    # =========================================================================
+    # DAEMON VALIDATION
+    # =========================================================================
+    daemon = config.get("daemon", {})
+
+    heartbeat_timeout = daemon.get("heartbeat_timeout_seconds", 360)
+    if not isinstance(heartbeat_timeout, (int, float)):
+        errors.append(
+            f"daemon.heartbeat_timeout_seconds must be a number, got {type(heartbeat_timeout).__name__}: {heartbeat_timeout}"
+        )
+    elif heartbeat_timeout <= 0:
+        errors.append(
+            f"daemon.heartbeat_timeout_seconds must be > 0, got {heartbeat_timeout}"
+        )
+
+    daemon_scan_interval = daemon.get("scan_interval_seconds", 300)
+    if not isinstance(daemon_scan_interval, (int, float)):
+        errors.append(
+            f"daemon.scan_interval_seconds must be a number, got {type(daemon_scan_interval).__name__}: {daemon_scan_interval}"
+        )
+    elif daemon_scan_interval <= 0:
+        errors.append(
+            f"daemon.scan_interval_seconds must be > 0, got {daemon_scan_interval}"
+        )
+
+    # =========================================================================
+    # SCORING WEIGHTS VALIDATION (must sum to ~1.0)
+    # =========================================================================
+    scoring = config.get("scoring", {})
+
+    for weights_key in ["weights_trending", "weights_ranging"]:
+        weights = scoring.get(weights_key, {})
+        if weights:
+            weight_values = []
+            for component in ["trend", "momentum", "volatility", "volume", "reversion"]:
+                w = weights.get(component, 0)
+                if not isinstance(w, (int, float)):
+                    errors.append(
+                        f"scoring.{weights_key}.{component} must be a number, got {type(w).__name__}: {w}"
+                    )
+                elif w < 0 or w > 1:
+                    errors.append(
+                        f"scoring.{weights_key}.{component} must be between 0 and 1, got {w}"
+                    )
+                else:
+                    weight_values.append(w)
+
+            if len(weight_values) == 5:
+                total = sum(weight_values)
+                if not 0.99 <= total <= 1.01:  # Allow small floating point tolerance
+                    errors.append(
+                        f"scoring.{weights_key} weights must sum to 1.0, got {total:.4f}"
+                    )
+
+    # =========================================================================
+    # CARVER VALIDATION
+    # =========================================================================
+    carver = config.get("carver", {})
+
+    atr_multiplier = carver.get("atr_multiplier", 1.5)
+    if atr_multiplier is not None:
+        if not isinstance(atr_multiplier, (int, float)):
+            errors.append(
+                f"carver.atr_multiplier must be a number, got {type(atr_multiplier).__name__}: {atr_multiplier}"
+            )
+        elif atr_multiplier <= 0:
+            errors.append(f"carver.atr_multiplier must be > 0, got {atr_multiplier}")
+
+    kelly_max = carver.get("kelly_max_fraction", 0.10)
+    if kelly_max is not None:
+        if not isinstance(kelly_max, (int, float)):
+            errors.append(
+                f"carver.kelly_max_fraction must be a number, got {type(kelly_max).__name__}: {kelly_max}"
+            )
+        elif kelly_max <= 0 or kelly_max > 1:
+            errors.append(
+                f"carver.kelly_max_fraction must be between 0 and 1, got {kelly_max}"
+            )
+
+    # =========================================================================
+    # CONSTANTS VALIDATION
+    # =========================================================================
+    constants = config.get("constants", {})
+
+    trading_days = constants.get("trading_days_per_year", 252)
+    if not isinstance(trading_days, int):
+        errors.append(
+            f"constants.trading_days_per_year must be an int, got {type(trading_days).__name__}: {trading_days}"
+        )
+    elif trading_days <= 0:
+        errors.append(
+            f"constants.trading_days_per_year must be > 0, got {trading_days}"
+        )
+
+    # =========================================================================
+    # DATA SOURCE VALIDATION
+    # =========================================================================
+    data_source = config.get("data_source", {})
+
+    primary = data_source.get("primary", "auto")
+    if primary not in ["auto", "ibkr", "yahoo"]:
+        errors.append(
+            f"data_source.primary must be 'auto', 'ibkr', or 'yahoo', got '{primary}'"
+        )
+
+    ibkr = data_source.get("ibkr", {})
+    ibkr_port = ibkr.get("port", 4002)
+    if not isinstance(ibkr_port, int):
+        errors.append(
+            f"data_source.ibkr.port must be an int, got {type(ibkr_port).__name__}: {ibkr_port}"
+        )
+    elif ibkr_port <= 0 or ibkr_port > 65535:
+        errors.append(
+            f"data_source.ibkr.port must be between 1 and 65535, got {ibkr_port}"
+        )
+
+    # =========================================================================
+    # RAISE IF ERRORS
+    # =========================================================================
+    if errors:
+        raise ConfigValidationError(
+            "Config validation failed:\n" + "\n".join(f"  - {e}" for e in errors)
+        )
 
 
 class Config:
@@ -353,7 +832,7 @@ class Config:
         breakeven = config.exit.breakeven_pct
     """
 
-    def __init__(self, config_path: Optional[Path] = None, strict: bool = False):
+    def __init__(self, config_path: Path | None = None, strict: bool = False):
         """
         Initialize configuration.
 
@@ -363,7 +842,7 @@ class Config:
                    If False (default), uses defaults and logs warnings.
         """
         self.config_path = config_path or CONFIG_FILE
-        self._raw: Dict[str, Any] = {}
+        self._raw: dict[str, Any] = {}
         self._strict = strict
         self._loaded = False
         self._load()
@@ -375,7 +854,12 @@ class Config:
                 self._raw = yaml.safe_load(f) or {}
 
             if not isinstance(self._raw, dict):
-                raise ConfigValidationError(f"Config must be a dict, got {type(self._raw)}")
+                raise ConfigValidationError(
+                    f"Config must be a dict, got {type(self._raw)}"
+                )
+
+            # Fail-fast validation: type checking and range validation
+            validate_config(self._raw)
 
             self._validate()
             self._loaded = True
@@ -412,13 +896,32 @@ class Config:
 
         # Expected top-level sections (warn if missing, typo detection)
         expected_sections = {
-            "positions", "exit", "timing", "sector_limits", "constants",
-            "risk", "paths", "leveraged_etfs", "entry", "commissions",
-            "logging", "defaults", "data_source", "smart", "carver", "cooldown",
-            "crypto", "vix_thresholds", "signal_thresholds", "market_hours",
+            "positions",
+            "exit",
+            "timing",
+            "sector_limits",
+            "constants",
+            "risk",
+            "paths",
+            "leveraged_etfs",
+            "entry",
+            "commissions",
+            "logging",
+            "defaults",
+            "data_source",
+            "smart",
+            "carver",
+            "cooldown",
+            "crypto",
+            "vix_thresholds",
+            "signal_thresholds",
+            "market_hours",
             "sector_regime_proxy",  # Sector regime proxy mappings
             "sector_regime",  # Multi-regime detection (auto-mapping for 408 symbols)
-            "indicators", "regime", "telegram", "daemon",  # Core sections
+            "indicators",
+            "regime",
+            "telegram",
+            "daemon",  # Core sections
             "scoring",  # Scoring weights for unified scorer
             "circuit_breakers",  # Unified risk protection system
             "ibkr_live",  # IBKR independent live trader config
@@ -427,19 +930,32 @@ class Config:
             "excluded_symbols",  # Symbols excluded from trading (quantum, poor performers)
             "multi_timeframe",  # Multi-timeframe confirmation settings
             # Advanced modules configuration
-            "analytics", "api", "backtest",
-            "allocator", "alpha_model", "correlation_analyzer",
-            "breadth", "alerts", "signal_caching", "market_data_cache",
-            "market_priority"  # 2026-01-22: Market scanning order by performance
+            "analytics",
+            "api",
+            "backtest",
+            "allocator",
+            "alpha_model",
+            "correlation_analyzer",
+            "breadth",
+            "alerts",
+            "signal_caching",
+            "market_data_cache",
+            "market_priority",  # 2026-01-22: Market scanning order by performance
+            "max",  # 2026-01-27: MAX portfolio with CPCV-optimized params
+            "core_modules",  # 2026-01-27: Feature flag for src/core/ module integration
         }
         actual_sections = set(self._raw.keys())
         missing_sections = expected_sections - actual_sections
         unknown_sections = actual_sections - expected_sections
 
         if missing_sections:
-            warnings.append(f"Missing config sections (using defaults): {missing_sections}")
+            warnings.append(
+                f"Missing config sections (using defaults): {missing_sections}"
+            )
         if unknown_sections:
-            warnings.append(f"Unknown config sections (possible typos): {unknown_sections}")
+            warnings.append(
+                f"Unknown config sections (possible typos): {unknown_sections}"
+            )
 
         # Validate positions (always validate, not just when section exists)
         p = self._raw.get("positions", {})
@@ -463,7 +979,9 @@ class Config:
             logger.warning(w)
 
         if errors:
-            error_msg = "Config validation errors:\n" + "\n".join(f"  - {e}" for e in errors)
+            error_msg = "Config validation errors:\n" + "\n".join(
+                f"  - {e}" for e in errors
+            )
             if self._strict:
                 raise ConfigValidationError(error_msg)
             logger.warning(error_msg)
@@ -484,7 +1002,7 @@ class Config:
             # FIX: Include all 7 fields from config.yaml (was missing 3)
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
-            max_crypto_weekend=p.get("max_crypto_weekend", 2)
+            max_crypto_weekend=p.get("max_crypto_weekend", 2),
         )
 
     @property
@@ -495,12 +1013,12 @@ class Config:
             breakeven_pct=e.get("breakeven_pct", 0.75),
             # M-CFG FIX: Align defaults with config.yaml
             trailing_stop=TrailingStopConfig(
-                stock=ts.get("stock", 2.0),      # Was 1.5
-                crypto=ts.get("crypto", 1.5),    # Was 2.0 (crypto needs tighter stops)
-                leveraged=ts.get("leveraged", 3.0)  # Was 2.5
+                stock=ts.get("stock", 2.0),  # Was 1.5
+                crypto=ts.get("crypto", 1.5),  # Was 2.0 (crypto needs tighter stops)
+                leveraged=ts.get("leveraged", 3.0),  # Was 2.5
             ),
             breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
-            breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0)
+            breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0),
         )
 
     @property
@@ -509,7 +1027,7 @@ class Config:
         return SectorLimitsConfig(
             max_per_sector=s.get("max_per_sector", 2),
             max_quantum=s.get("max_quantum", 2),
-            max_leveraged=s.get("max_leveraged", 1)
+            max_leveraged=s.get("max_leveraged", 1),
         )
 
     @property
@@ -525,7 +1043,7 @@ class Config:
             # HIGH FIX: Include all fields from config.yaml
             file_lock_timeout=t.get("file_lock_timeout", 10),
             thread_timeout=t.get("thread_timeout", 10),
-            correlation_cache_seconds=t.get("correlation_cache_seconds", 300)
+            correlation_cache_seconds=t.get("correlation_cache_seconds", 300),
         )
 
     @property
@@ -538,7 +1056,7 @@ class Config:
             tick_size_default=c.get("tick_size_default", 0.01),
             tick_size_european=c.get("tick_size_european", 0.001),
             batch_timeout_seconds=c.get("batch_timeout_seconds", 180),
-            health_check_interval_seconds=c.get("health_check_interval_seconds", 300)
+            health_check_interval_seconds=c.get("health_check_interval_seconds", 300),
         )
 
     @property
@@ -550,7 +1068,7 @@ class Config:
             emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0),
             correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
             cooling_consecutive_losses=r.get("cooling_consecutive_losses", 3),
-            cooling_period_seconds=r.get("cooling_period_seconds", 7200)
+            cooling_period_seconds=r.get("cooling_period_seconds", 7200),
         )
 
     @property
@@ -562,7 +1080,7 @@ class Config:
             us_close=m.get("us_close", "16:00"),
             avoid_opening_minutes=m.get("avoid_opening_minutes", 30),
             avoid_closing_minutes=m.get("avoid_closing_minutes", 30),
-            eod_close_minutes=m.get("eod_close_minutes", 15)
+            eod_close_minutes=m.get("eod_close_minutes", 15),
         )
 
     @property
@@ -573,18 +1091,33 @@ class Config:
             logs_dir=PROJECT_ROOT / p.get("logs_dir", "logs"),
             state_file=PROJECT_ROOT / p.get("state_file", "data/paper_trading_v3.json"),
             signals_file=PROJECT_ROOT / p.get("signals_file", "data/v3_signals.json"),
-            decisions_file=PROJECT_ROOT / p.get("decisions_file", "data/v3_decisions.jsonl"),
-            heartbeat_file=PROJECT_ROOT / p.get("heartbeat_file", "data/heartbeat_v3.json"),
-            watchlist_file=PROJECT_ROOT / p.get("watchlist_file", "data/validated_watchlist.json"),
-            kill_switch_file=PROJECT_ROOT / p.get("kill_switch_file", "STOP_TRADING")
+            decisions_file=PROJECT_ROOT
+            / p.get("decisions_file", "data/v3_decisions.jsonl"),
+            heartbeat_file=PROJECT_ROOT
+            / p.get("heartbeat_file", "data/heartbeat_v3.json"),
+            watchlist_file=PROJECT_ROOT
+            / p.get("watchlist_file", "data/validated_watchlist.json"),
+            kill_switch_file=PROJECT_ROOT / p.get("kill_switch_file", "STOP_TRADING"),
         )
 
     @property
-    def leveraged_etfs(self) -> List[str]:
-        return self._raw.get("leveraged_etfs", [
-            "SOXL", "SOXS", "LABD", "LABU", "TZA",
-            "TQQQ", "SQQQ", "UVXY", "BOIL", "JDST", "DUST"
-        ])
+    def leveraged_etfs(self) -> list[str]:
+        return self._raw.get(
+            "leveraged_etfs",
+            [
+                "SOXL",
+                "SOXS",
+                "LABD",
+                "LABU",
+                "TZA",
+                "TQQQ",
+                "SQQQ",
+                "UVXY",
+                "BOIL",
+                "JDST",
+                "DUST",
+            ],
+        )
 
     def get_entry_threshold(self, portfolio: str) -> tuple:
         e = self._raw.get("entry", {}).get(portfolio, {})
@@ -620,7 +1153,7 @@ class Config:
         return proxies.get(symbol, proxies.get("default", "SPY"))
 
     @property
-    def sector_regime_proxies(self) -> Dict[str, str]:
+    def sector_regime_proxies(self) -> dict[str, str]:
         """Get the full sector regime proxy mapping."""
         return self._raw.get("sector_regime_proxy", {"default": "SPY"})
 
@@ -632,7 +1165,7 @@ class Config:
             min_usd=c.get("min_usd", 1.0),
             max_pct=c.get("max_pct"),
             spread_pct=c.get("spread_pct", 0.0),
-            slippage_pct=c.get("slippage_pct", 0.0)
+            slippage_pct=c.get("slippage_pct", 0.0),
         )
 
     @property
@@ -660,7 +1193,7 @@ class Config:
             moderate=v.get("moderate", 20.0),
             elevated=v.get("elevated", 25.0),
             high=v.get("high", 30.0),
-            panic=v.get("panic", 35.0)
+            panic=v.get("panic", 35.0),
         )
 
     @property
@@ -679,7 +1212,7 @@ class Config:
             portfolio_heat_max_pct=cb.get("portfolio_heat_max_pct", 6.0),
             daily_reset_hour_utc=cb.get("daily_reset_hour_utc", 14),
             weekly_reset_day=cb.get("weekly_reset_day", 0),
-            persist_state=cb.get("persist_state", True)
+            persist_state=cb.get("persist_state", True),
         )
 
     @property
@@ -718,7 +1251,7 @@ class Config:
             kama_slow=i.get("kama_slow", 30),
             kama_slope_bars=i.get("kama_slope_bars", 5),
             # ADX threshold
-            adx_trend_threshold=i.get("adx_trend_threshold", 30)
+            adx_trend_threshold=i.get("adx_trend_threshold", 30),
         )
 
     @property
@@ -733,18 +1266,18 @@ class Config:
                 momentum=wt.get("momentum", 0.30),
                 volatility=wt.get("volatility", 0.15),
                 volume=wt.get("volume", 0.15),
-                reversion=wt.get("reversion", 0.05)
+                reversion=wt.get("reversion", 0.05),
             ),
             weights_ranging=ScoringWeightsConfig(
                 trend=wr.get("trend", 0.25),
                 momentum=wr.get("momentum", 0.25),
                 volatility=wr.get("volatility", 0.15),
                 volume=wr.get("volume", 0.15),
-                reversion=wr.get("reversion", 0.20)
+                reversion=wr.get("reversion", 0.20),
             ),
             quality_excellent=s.get("quality_excellent", 60),
             quality_good=s.get("quality_good", 40),
-            quality_fair=s.get("quality_fair", 20)
+            quality_fair=s.get("quality_fair", 20),
         )
 
     @property
@@ -765,7 +1298,7 @@ class Config:
             btc_volatility_high=r.get("btc_volatility_high", 4.0),
             btc_volatility_normal=r.get("btc_volatility_normal", 2.0),
             min_btc_data_rows=r.get("min_btc_data_rows", 100),
-            min_stock_data_rows=r.get("min_stock_data_rows", 200)
+            min_stock_data_rows=r.get("min_stock_data_rows", 200),
         )
 
     @property
@@ -775,7 +1308,7 @@ class Config:
         return TelegramConfig(
             max_signals_display=t.get("max_signals_display", 10),
             trend_indicator_threshold=t.get("trend_indicator_threshold", 1),
-            rate_limit_seconds=t.get("rate_limit_seconds", 2)
+            rate_limit_seconds=t.get("rate_limit_seconds", 2),
         )
 
     @property
@@ -784,12 +1317,14 @@ class Config:
         d = self._raw.get("daemon", {})
         return DaemonConfig(
             check_interval_seconds=d.get("check_interval_seconds", 30),
-            heartbeat_timeout_seconds=d.get("heartbeat_timeout_seconds", 360),  # M-CFG FIX
+            heartbeat_timeout_seconds=d.get(
+                "heartbeat_timeout_seconds", 360
+            ),  # M-CFG FIX
             restart_delay_seconds=d.get("restart_delay_seconds", 5),
             cleanup_interval_seconds=d.get("cleanup_interval_seconds", 3600),
             cleanup_threshold_hours=d.get("cleanup_threshold_hours", 24),
             scan_interval_seconds=d.get("scan_interval_seconds", 300),
-            heartbeat_interval_seconds=d.get("heartbeat_interval_seconds", 60)
+            heartbeat_interval_seconds=d.get("heartbeat_interval_seconds", 60),
         )
 
     @property
@@ -803,7 +1338,7 @@ class Config:
             max_size_mb=log.get("max_size_mb", 5),
             backup_count=log.get("backup_count", 3),
             decisions_max_size_mb=log.get("decisions_max_size_mb", 10),
-            decisions_backups=log.get("decisions_backups", 3)
+            decisions_backups=log.get("decisions_backups", 3),
         )
 
     @property
@@ -823,19 +1358,19 @@ class Config:
                 timeout=ibkr_cfg.get("timeout", 30),
                 auto_reconnect=ibkr_cfg.get("auto_reconnect", True),
                 max_reconnect_attempts=ibkr_cfg.get("max_reconnect_attempts", 5),
-                readonly=ibkr_cfg.get("readonly", False)
+                readonly=ibkr_cfg.get("readonly", False),
             ),
             fallback_enabled=fallback_cfg.get("enabled", True),
             fallback_log=fallback_cfg.get("log_fallback", True),
             rate_limit=RateLimitConfig(
                 yahoo_max_per_minute=rate_cfg.get("yahoo_max_per_minute", 30),
                 ibkr_max_per_second=rate_cfg.get("ibkr_max_per_second", 50),
-                backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0)
-            )
+                backoff_base_seconds=rate_cfg.get("backoff_base_seconds", 1.0),
+            ),
         )
 
 
-_config: Optional[Config] = None
+_config: Config | None = None
 _config_lock = threading.Lock()
 
 

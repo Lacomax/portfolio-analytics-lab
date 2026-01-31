@@ -582,7 +582,7 @@ class UnifiedSignalScorer:
         # Price distance from EMA (20% of trend score) - reduced from 30%
         # Guard against division by zero
         ema_trend_val = row["ema_trend"]
-        if ema_trend_val == 0 or np.isnan(ema_trend_val):
+        if abs(ema_trend_val) < 1e-9 or np.isnan(ema_trend_val):
             ema_dist = 0
         else:
             ema_dist = (row["close"] - ema_trend_val) / ema_trend_val * 100
@@ -777,7 +777,7 @@ class UnifiedSignalScorer:
 
         # Distance from 20-period SMA (guard against division by zero)
         bb_middle = row["bb_middle"]
-        if bb_middle == 0 or np.isnan(bb_middle):
+        if abs(bb_middle) < 1e-9 or np.isnan(bb_middle):
             sma_dist = 0
         else:
             sma_dist = (row["close"] - bb_middle) / bb_middle * 100
@@ -862,7 +862,7 @@ class UnifiedSignalScorer:
         ema_trend_prev = df["ema_trend"].iloc[-10] if len(df) >= 10 else ema_trend
         major_trend_up = ema_trend > ema_trend_prev
         # Guard against division by zero in EMA trend slope calculation
-        if ema_trend != 0:
+        if abs(ema_trend) >= 1e-9:
             major_trend_strength = (
                 abs(ema_trend - ema_trend_prev) / ema_trend * 100
             )  # % change

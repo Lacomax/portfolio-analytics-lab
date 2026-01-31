@@ -14,13 +14,15 @@ All thresholds configured in config.yaml under circuit_breakers section.
 
 from __future__ import annotations
 
-import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from src.utils.file_io import safe_read_json, safe_write_json
 
 logger = logging.getLogger(__name__)
 
@@ -366,15 +368,14 @@ class CircuitBreakerManager:
 
         # Weekly reset (on configured day)
         reset_day = self.config.weekly_reset_day
-        if self.state.week_start_timestamp:
-            if (
-                now.weekday() == reset_day
-                and now.date() > self.state.week_start_timestamp.date()
-            ):
-                week_diff = (now.date() - self.state.week_start_timestamp.date()).days
-                if week_diff >= 7:
-                    logger.info(f"Weekly reset triggered at {now}")
-                    # Don't reset week_start_equity here - it should be done with current equity
+        if self.state.week_start_timestamp and (
+            now.weekday() == reset_day
+            and now.date() > self.state.week_start_timestamp.date()
+        ):
+            week_diff = (now.date() - self.state.week_start_timestamp.date()).days
+            if week_diff >= 7:
+                logger.info(f"Weekly reset triggered at {now}")
+                # Don't reset week_start_equity here - it should be done with current equity
 
     def _get_next_daily_reset(self, now: datetime) -> datetime:
         """Calculate next daily reset time."""
@@ -500,13 +501,19 @@ class CircuitBreakerManager:
         }
 
     def _load_state(self) -> None:
-        """Load state from file."""
+        """Load state from file with file locking to prevent race conditions."""
         if not self.state_file or not self.state_file.exists():
             return
 
         try:
-            with open(self.state_file) as f:
-                data = json.load(f)
+            # Use safe_read_json with file locking to prevent race conditions
+            data = safe_read_json(self.state_file, timeout=10.0, default=None)
+
+            if data is None:
+                logger.warning(
+                    f"Could not read circuit breaker state from {self.state_file}"
+                )
+                return
 
             self.state.day_start_equity = data.get(
                 "day_start_equity", self.state.day_start_equity
@@ -537,7 +544,7 @@ class CircuitBreakerManager:
             logger.warning(f"Failed to load circuit breaker state: {e}")
 
     def _save_state(self) -> None:
-        """Save state to file."""
+        """Save state to file with file locking to prevent race conditions."""
         if not self.state_file:
             return
 
@@ -564,8 +571,12 @@ class CircuitBreakerManager:
                 "saved_at": datetime.now().isoformat(),
             }
 
-            with open(self.state_file, "w") as f:
-                json.dump(data, f, indent=2)
+            # Use safe_write_json with file locking to prevent race conditions
+            success = safe_write_json(self.state_file, data, timeout=10.0, indent=2)
+            if not success:
+                logger.error(
+                    f"Failed to save circuit breaker state to {self.state_file}"
+                )
 
         except Exception as e:
             logger.error(f"Failed to save circuit breaker state: {e}")

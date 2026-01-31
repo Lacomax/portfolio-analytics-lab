@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 try:
     import pytz
@@ -192,7 +192,7 @@ except ImportError:
 ALERT_STATE_FILE = Path(__file__).parent / "data" / "telegram_alerts.json"
 
 
-def _load_alert_state() -> Dict:
+def _load_alert_state() -> dict:
     """Load persisted alert state from file with locking (M1)."""
     if ALERT_STATE_FILE.exists():
         data = safe_read_json(ALERT_STATE_FILE)
@@ -202,7 +202,7 @@ def _load_alert_state() -> Dict:
     return {}
 
 
-def _save_alert_state(state: Dict):
+def _save_alert_state(state: dict):
     """Save alert state to file using atomic write (D1).
 
     LOW FIX: Also cleans up entries older than 30 days to prevent memory leak.
@@ -234,7 +234,7 @@ def _save_alert_state(state: Dict):
 PAPER_TRADING_PORTS = [7497, 4002]
 
 
-def check_ib_gateway() -> Dict[str, Any]:
+def check_ib_gateway() -> dict[str, Any]:
     """Check IB Gateway connection status using simple socket test."""
     host = os.environ.get("IB_HOST", _cfg.data_source.ibkr.host)
     port = int(os.environ.get("IB_PORT", str(_cfg.data_source.ibkr.port)))
@@ -258,7 +258,7 @@ def check_ib_gateway() -> Dict[str, Any]:
         return {"status": "error", "reason": str(e)[:30]}
 
 
-async def async_read_json(file_path: Path) -> Optional[Dict]:
+async def async_read_json(file_path: Path) -> dict | None:
     """Read JSON file asynchronously with file locking to prevent race conditions."""
 
     def _read():
@@ -295,7 +295,7 @@ async def async_read_json(file_path: Path) -> Optional[Dict]:
         return None
 
 
-def atomic_write_json(file_path: Path, data: Dict) -> bool:
+def atomic_write_json(file_path: Path, data: dict) -> bool:
     """Write JSON file atomically with file locking (D1).
 
     Uses write-to-temp + rename pattern to prevent corruption if process
@@ -364,18 +364,18 @@ class TradingTelegramBot:
 
         # Rate limiting: track last command time per user
         # HIGH-7 FIX (2026-01-20): Add async lock for thread-safe access
-        self._last_command_time: Dict[int, datetime] = {}
+        self._last_command_time: dict[int, datetime] = {}
         self._rate_limit_lock: asyncio.Lock = asyncio.Lock()
 
         # B1: State cache for performance (with async lock for thread safety)
-        self._state_cache: Optional[Dict[str, Any]] = None
-        self._state_cache_time: Optional[datetime] = None
+        self._state_cache: dict[str, Any] | None = None
+        self._state_cache_time: datetime | None = None
         self._state_cache_lock: asyncio.Lock = asyncio.Lock()
 
         # B3: Singleton instances for expensive objects
-        self._trading_calendar: Optional[TradingCalendar] = None
-        self._regime_detector: Optional[Any] = None
-        self._sector_detector: Optional[Any] = None
+        self._trading_calendar: TradingCalendar | None = None
+        self._regime_detector: Any | None = None
+        self._sector_detector: Any | None = None
 
         # State file path
         self.v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
@@ -385,7 +385,7 @@ class TradingTelegramBot:
     # B1: State Cache Methods
     # =========================================================================
 
-    async def _get_cached_state(self) -> Optional[Dict[str, Any]]:
+    async def _get_cached_state(self) -> dict[str, Any] | None:
         """Get state from cache if fresh, otherwise read from file (thread-safe)."""
         async with self._state_cache_lock:
             now = datetime.now()
@@ -435,8 +435,8 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _fetch_prices_with_timeout(
-        self, symbols: List[str], timeout: float = 15.0
-    ) -> Dict[str, float]:
+        self, symbols: list[str], timeout: float = 15.0
+    ) -> dict[str, float]:
         """Fetch live prices with explicit timeout (D3).
 
         Prevents hangs when external data sources are slow or unresponsive.
@@ -467,7 +467,7 @@ class TradingTelegramBot:
     # E1: Extracted P&L Calculation Methods
     # =========================================================================
 
-    def _calc_position_pnl(self, pos: Dict[str, Any], live_price: float) -> float:
+    def _calc_position_pnl(self, pos: dict[str, Any], live_price: float) -> float:
         """Calculate P&L for a single position (E1).
 
         Args:
@@ -486,8 +486,8 @@ class TradingTelegramBot:
             return (entry - live_price) * shares
 
     def _calc_portfolio_stats(
-        self, pdata: Dict[str, Any], live_prices: Dict[str, float]
-    ) -> Dict[str, Any]:
+        self, pdata: dict[str, Any], live_prices: dict[str, float]
+    ) -> dict[str, Any]:
         """Calculate comprehensive portfolio statistics (E1).
 
         Extracts duplicated P&L calculation logic from multiple methods.
@@ -652,7 +652,7 @@ class TradingTelegramBot:
             return False
         return True
 
-    def _format_error(self, context: str, error: Optional[Exception] = None) -> str:
+    def _format_error(self, context: str, error: Exception | None = None) -> str:
         """Format error message consistently.
 
         Args:
@@ -1110,8 +1110,10 @@ Kill switch - para trading"""
                 elif symbol in wl.get("validated_emerging_1h", []):
                     watchlist_interval = "1h"
                     watchlist_market = "EMERGENTE"
-            except Exception:
-                pass  # Fall back to suffix detection
+            except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError) as e:
+                logger.debug(
+                    f"Watchlist lookup failed for {symbol}, using suffix detection: {e}"
+                )
 
             if watchlist_interval:
                 # Use watchlist-defined timeframe
@@ -1320,7 +1322,7 @@ Kill switch - para trading"""
             logger.exception(f"Error in cmd_status: {e}")
             await update.message.reply_text(self._format_error("obtener status"))
 
-    async def _format_status_summary(self, state: Dict) -> str:
+    async def _format_status_summary(self, state: dict) -> str:
         """Format a quick status summary for the main status command."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get("conservative", {})
@@ -1454,7 +1456,7 @@ Kill switch - para trading"""
 
         return msg
 
-    async def _format_full_status(self, state: Dict) -> str:
+    async def _format_full_status(self, state: dict) -> str:
         """Format full status with all stats and open positions table."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get("conservative", {})
@@ -2310,9 +2312,12 @@ Kill switch - para trading"""
                     # Categorize: Secured > Protected > Winning > Losing
                     # Check if trailing stop guarantees profit
                     is_secured = (
-                        trailing_stop and at_breakeven and
-                        ((direction == "LONG" and trailing_stop > entry_price) or
-                         (direction == "SHORT" and trailing_stop < entry_price))
+                        trailing_stop
+                        and at_breakeven
+                        and (
+                            (direction == "LONG" and trailing_stop > entry_price)
+                            or (direction == "SHORT" and trailing_stop < entry_price)
+                        )
                     )
 
                     if is_secured:
@@ -2721,7 +2726,7 @@ Kill switch - para trading"""
                     logger.warning(f"Error calculating market state for {symbol}: {e}")
                     return ("??", "--", 999999)
 
-            def _get_market_hours(market: str) -> Optional[dict]:
+            def _get_market_hours(market: str) -> dict | None:
                 """Get market hours dict for a market code."""
                 from src.calendar.trading_calendar import MARKET_HOURS
 
@@ -3073,7 +3078,8 @@ Kill switch - para trading"""
                 try:
                     crypto_regime, _ = sector_detector.get_sector_regime("BTC-USD")
                     crypto_value = crypto_regime.value
-                except Exception:
+                except (ValueError, KeyError, AttributeError) as e:
+                    logger.warning(f"Failed to get crypto regime: {e}")
                     crypto_value = "N/A"
 
                 # Sector regimes
@@ -3082,7 +3088,8 @@ Kill switch - para trading"""
                     try:
                         regime, _ = sector_detector.get_sector_regime(proxy)
                         sector_results.append((name, regime.value))
-                    except Exception:
+                    except (ValueError, KeyError, AttributeError) as e:
+                        logger.debug(f"Failed to get regime for {proxy}: {e}")
                         sector_results.append((name, "N/A"))
 
                 return global_regime, vix_level, crypto_value, sector_results
@@ -3171,8 +3178,8 @@ Kill switch - para trading"""
                     trend = "↑" if score > 1 else ("↓" if score < -1 else "→")
                     msg += f"{i}. {sector:<14}{score:>+5.1f}%{trend}\n"
                 msg += "</pre>\n"
-            except Exception:
-                pass  # Skip momentum if unavailable
+            except (ImportError, ValueError, KeyError, AttributeError) as e:
+                logger.debug(f"Sector momentum unavailable: {e}")
 
             msg += "<code>CON/HYB/SMART/CARVER: sector filter</code>"
 
@@ -3212,7 +3219,8 @@ Kill switch - para trading"""
                         sector_proxy
                     )
                     sector_regime = sector_regime_obj.value
-                except Exception:
+                except (ValueError, KeyError, AttributeError) as e:
+                    logger.debug(f"Failed to get sector regime for {sector_proxy}: {e}")
                     sector_regime = "N/A"
 
                 # Get global proxy regime (if different from sector)
@@ -3222,7 +3230,10 @@ Kill switch - para trading"""
                             global_proxy
                         )
                         global_proxy_regime = global_proxy_regime_obj.value
-                    except Exception:
+                    except (ValueError, KeyError, AttributeError) as e:
+                        logger.debug(
+                            f"Failed to get global proxy regime for {global_proxy}: {e}"
+                        )
                         global_proxy_regime = "N/A"
                 else:
                     global_proxy_regime = sector_regime
@@ -3466,7 +3477,11 @@ Kill switch - para trading"""
                     return ("WAIT", f"start {format_countdown(mins)}", mins)
 
                 # Check lunch break if exists
-                if mh.lunch_start and mh.lunch_end and mh.lunch_start <= t < mh.lunch_end:
+                if (
+                    mh.lunch_start
+                    and mh.lunch_end
+                    and mh.lunch_start <= t < mh.lunch_end
+                ):
                     lunch_end_dt = datetime.combine(local_now.date(), mh.lunch_end)
                     lunch_end_dt = market_tz.localize(lunch_end_dt)
                     mins = int((lunch_end_dt - local_now).total_seconds() // 60)
@@ -4030,7 +4045,7 @@ Kill switch - para trading"""
             msg += "<i>Compara rendimiento 30d vs 6m</i>\n"
             msg += "<i>Alerta si Sharpe cae >30%</i>\n\n"
 
-            for pf_name in ["conservative", "hybrid", "smart", "carver"]:
+            for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
                 metrics = results.get(pf_name)
                 if metrics:
                     msg += format_decay_alert(pf_name, metrics)
@@ -4230,7 +4245,7 @@ Kill switch - para trading"""
                 return
 
             closed = []
-            portfolios_to_check = ["conservative", "hybrid", "smart", "carver"]
+            portfolios_to_check = ["conservative", "hybrid", "smart", "carver", "max"]
 
             if portfolio_filter:
                 target_portfolio = portfolio_map.get(portfolio_filter)

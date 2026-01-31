@@ -3,7 +3,7 @@ name = "tradebot"
 version = "2.56.0"
 description = "Python trading bot with autonomous capabilities via Claude Code + MCP servers"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Tradebot Team"}
@@ -16,9 +16,6 @@ dependencies = [
     "pandas>=2.0.0",
     "polars>=1.0.0",
     "scipy>=1.14.0",
-    # Machine learning
-    "scikit-learn>=1.5.0",
-    "scikit-optimize>=0.10.0",
     # Visualization
     "matplotlib>=3.9.0",
     "seaborn>=0.13.0",
@@ -32,20 +29,10 @@ dependencies = [
     "ib-async>=2.0.0",
     # Telegram (job-queue includes async + APScheduler)
     "python-telegram-bot[job-queue]>=21.0",
-    # Async & HTTP
-    "aiohttp>=3.9.0",
+    # HTTP
     "requests>=2.31.0",
     # File locking (concurrent state access)
     "filelock>=3.13.0",
-    # Logging
-    "loguru>=0.7.2",
-    # AI features
-    "sentence-transformers>=3.0.0",
-    "google-generativeai>=0.5.0",
-    "anthropic>=0.40.0",
-    # News sources
-    "feedparser>=6.0.10",
-    "beautifulsoup4>=4.12.0",
 ]
 
 [project.optional-dependencies]
@@ -68,7 +55,7 @@ include = ["src*", "strategies*", "engine*", "ibkr*", "notifications*", "optimiz
 # Ruff configuration (replaces black, isort, flake8)
 [tool.ruff]
 line-length = 88
-target-version = "py38"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = [
@@ -86,6 +73,7 @@ ignore = [
     "B008",   # do not perform function calls in argument defaults
     "C901",   # too complex
     "SIM105", # use contextlib.suppress
+    "UP038",  # isinstance(x, (A, B)) vs isinstance(x, A | B) - both valid in 3.10+
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -127,7 +115,7 @@ line-ending = "auto"
 
 # MyPy configuration
 [tool.mypy]
-python_version = "3.8"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_ignores = true
 disallow_untyped_defs = false
@@ -141,16 +129,12 @@ pretty = true
 module = [
     "pandas.*",
     "numpy.*",
-    "sklearn.*",
     "scipy.*",
     "matplotlib.*",
     "seaborn.*",
     "yfinance.*",
     "ib_insync.*",
     "telegram.*",
-    "feedparser.*",
-    "bs4.*",
-    "sentence_transformers.*",
 ]
 ignore_missing_imports = true
 

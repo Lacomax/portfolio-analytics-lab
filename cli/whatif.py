@@ -18,11 +18,13 @@ Usage:
 """
 
 import argparse
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -114,7 +116,7 @@ class WhatIfSimulator:
         self.signals_db_path = Path(signals_db_path)
         self.paper_db_path = Path(paper_db_path)
 
-    def get_all_signals(self, days: int = 60) -> List[Dict]:
+    def get_all_signals(self, days: int = 60) -> list[dict]:
         """Get all signals from the database."""
         if not self.signals_db_path.exists():
             return []
@@ -134,10 +136,11 @@ class WhatIfSimulator:
                 ).fetchall()
 
                 return [dict(row) for row in rows]
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Failed to get signals: {e}")
             return []
 
-    def get_actual_trades(self) -> List[Dict]:
+    def get_actual_trades(self) -> list[dict]:
         """Get actual paper trades."""
         if not self.paper_db_path.exists():
             return []
@@ -150,10 +153,11 @@ class WhatIfSimulator:
                     WHERE status != 'open'
                 """).fetchall()
                 return [dict(row) for row in rows]
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Failed to get actual trades: {e}")
             return []
 
-    def estimate_win_probability(self, signal: Dict) -> float:
+    def estimate_win_probability(self, signal: dict) -> float:
         """Estimate win probability based on signal quality."""
         score = abs(signal.get("score", 0))
         quality = signal.get("entry_quality", "FAIR")
@@ -173,7 +177,7 @@ class WhatIfSimulator:
         return max(0.35, min(0.80, prob))
 
     def run_scenario(
-        self, signals: List[Dict], scenario: Dict, actual_pnl: float = 0
+        self, signals: list[dict], scenario: dict, actual_pnl: float = 0
     ) -> ScenarioResult:
         """Run a what-if scenario."""
         min_score = scenario.get("min_score", 45)
@@ -254,7 +258,7 @@ class WhatIfSimulator:
             recommendation=recommendation,
         )
 
-    def run_all_scenarios(self, days: int = 60) -> List[ScenarioResult]:
+    def run_all_scenarios(self, days: int = 60) -> list[ScenarioResult]:
         """Run all pre-defined scenarios."""
         signals = self.get_all_signals(days)
         trades = self.get_actual_trades()
@@ -270,7 +274,7 @@ class WhatIfSimulator:
         results.sort(key=lambda x: x.estimated_pnl, reverse=True)
         return results
 
-    def print_comparison(self, results: List[ScenarioResult], actual_pnl: float):
+    def print_comparison(self, results: list[ScenarioResult], actual_pnl: float):
         """Print scenario comparison."""
         print("\n" + "=" * 80)
         print("WHAT-IF SCENARIO COMPARISON")

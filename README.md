@@ -27,7 +27,13 @@ Paper trading bot with **4-portfolio comparison system** and IBKR + Yahoo hybrid
 ```bash
 git clone https://github.com/Lacomax/tradebot.git
 cd tradebot
+
+# Production only (running the bot)
 pip install -r requirements.txt
+
+# Development (includes testing and linting tools)
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 ### 2. Configure Environment
@@ -142,8 +148,8 @@ data_source:
 └──────────────────────────┬──────────────────────────────────┘
                            │
 ┌──────────────────────────▼──────────────────────────────────┐
-│                  EXECUTION (5 Portfolios)                    │
-│  AGGRESSIVE │ CONSERVATIVE │ HYBRID │ SMART │ CARVER        │
+│                  EXECUTION (4 Portfolios)                    │
+│  CONSERVATIVE │ HYBRID │ SMART │ CARVER                      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -155,7 +161,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed documentation.
 
 | Command | Purpose |
 |---------|---------|
-| `python paper_trader_v3.py` | V3 paper trading (5 portfolios) |
+| `python paper_trader_v3.py` | V3 paper trading (4 portfolios) |
 | `python paper_trader_v3.py --status` | Portfolio status |
 | `python paper_trader_v3.py --reset` | Reset all portfolios |
 | `python telegram_daemon.py` | Telegram bot |
@@ -212,11 +218,20 @@ TELEGRAM_CHAT_ID=000000000
 ## Testing
 
 ```bash
+# Install dev dependencies first
+pip install -r requirements-dev.txt
+
 # Run all tests (28 tests)
 pytest tests/test_paper_trader_v3.py -v
 
 # With coverage
 pytest tests/ --cov=src --cov-report=html
+
+# Linting
+ruff check .
+
+# Type checking
+mypy src/
 ```
 
 ---
@@ -251,7 +266,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 5-portfolio system
+- **v3.0.0** (2026-01-13): V3 architecture, IBKR HybridFetcher, 4-portfolio system
 - **v2.59.0** (2026-01-08): FASES 1-6 implementation
 - **v2.57.0** (2026-01-07): Major cleanup - removed deprecated files
 

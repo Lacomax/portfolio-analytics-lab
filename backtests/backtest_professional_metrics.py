@@ -20,7 +20,6 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -29,8 +28,6 @@ import pandas as pd
 import yfinance as yf
 from tqdm import tqdm
 
-# NOTE: RedditStrategy removed 2026-01-22 (REDDIT portfolio eliminated)
-# from src.strategies.reddit_strategy import RedditStrategy
 # =============================================================================
 # CONFIGURATION (loaded from config.yaml via shared_config)
 # =============================================================================
@@ -172,8 +169,8 @@ class PortfolioState:
 
     name: str
     capital: float = INITIAL_CAPITAL
-    positions: List[Position] = field(default_factory=list)
-    trades: List[Trade] = field(default_factory=list)
+    positions: list[Position] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
 
     @property
     def equity(self) -> float:
@@ -193,7 +190,7 @@ class ProfessionalMetrics:
     """Calculate 6 professional trading metrics."""
 
     @staticmethod
-    def calculate_expectancy(trades: List[Trade]) -> float:
+    def calculate_expectancy(trades: list[Trade]) -> float:
         """
         1. EXPECTANCY: Average $ per trade
         Formula: (Win Rate × Avg Win) + (Loss Rate × Avg Loss)
@@ -215,7 +212,7 @@ class ProfessionalMetrics:
         return expectancy
 
     @staticmethod
-    def calculate_r_multiples(trades: List[Trade]) -> Tuple[float, List[float]]:
+    def calculate_r_multiples(trades: list[Trade]) -> tuple[float, list[float]]:
         """
         2. R-MULTIPLES: P&L / Initial Risk
         Uses MAE as proxy for initial risk.
@@ -234,7 +231,7 @@ class ProfessionalMetrics:
         return avg_r, r_mults
 
     @staticmethod
-    def calculate_mae_mfe(trades: List[Trade]) -> Dict[str, float]:
+    def calculate_mae_mfe(trades: list[Trade]) -> dict[str, float]:
         """
         3. MAE/MFE: Max Adverse/Favorable Excursion
         """
@@ -259,7 +256,7 @@ class ProfessionalMetrics:
         }
 
     @staticmethod
-    def calculate_consecutive_losses(trades: List[Trade]) -> int:
+    def calculate_consecutive_losses(trades: list[Trade]) -> int:
         """
         4. CONSECUTIVE LOSSES: Max losing streak
         """
@@ -276,7 +273,7 @@ class ProfessionalMetrics:
         return max_streak
 
     @staticmethod
-    def calculate_exit_reasons(trades: List[Trade]) -> Dict[str, int]:
+    def calculate_exit_reasons(trades: list[Trade]) -> dict[str, int]:
         """
         5. EXIT REASON BREAKDOWN
         """
@@ -288,7 +285,7 @@ class ProfessionalMetrics:
         return dict(reasons)
 
     @staticmethod
-    def calculate_kelly(trades: List[Trade], avg_r: float) -> float:
+    def calculate_kelly(trades: list[Trade], avg_r: float) -> float:
         """
         6. KELLY CRITERION: Optimal position size
         Formula: ((Win Rate × Avg R) - Loss Rate) / Avg R
@@ -312,7 +309,7 @@ class ProfessionalMetrics:
         return kelly_pct
 
     @classmethod
-    def generate_report(cls, portfolio_name: str, trades: List[Trade]) -> Dict:
+    def generate_report(cls, portfolio_name: str, trades: list[Trade]) -> dict:
         """Generate full metrics report for a portfolio."""
         if not trades:
             return {
@@ -365,7 +362,7 @@ class ProfessionalMetrics:
 # =============================================================================
 
 
-def load_symbols() -> List[str]:
+def load_symbols() -> list[str]:
     """Load all validated symbols."""
     watchlist_file = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
 
@@ -393,7 +390,7 @@ def load_symbols() -> List[str]:
     ]
 
 
-def fetch_data(symbol: str, start_date: str, end_date: str) -> Optional[pd.DataFrame]:
+def fetch_data(symbol: str, start_date: str, end_date: str) -> pd.DataFrame | None:
     """Fetch historical data for symbol."""
     try:
         ticker = yf.Ticker(symbol)
@@ -437,7 +434,7 @@ def should_enter(
 
 def check_exit(
     pos: Position, current_price: float, bar: int, atr: float
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Check if position should exit. Returns (should_exit, exit_reason)."""
 
     # Update MAE/MFE
@@ -489,7 +486,7 @@ def check_exit(
 
 def run_backtest_symbol(
     symbol: str,
-    portfolios: Dict[str, PortfolioState],
+    portfolios: dict[str, PortfolioState],
     start_date: str,
     end_date: str,
     scorer: UnifiedSignalScorer,
@@ -619,7 +616,7 @@ def run_backtest_symbol(
             )  # Entry commission
 
 
-def print_metrics_report(metrics: Dict, show_detail: bool = False):
+def print_metrics_report(metrics: dict, show_detail: bool = False):
     """Print formatted metrics report."""
     pf = metrics["portfolio"]
 
