@@ -10,17 +10,18 @@ Features:
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
 
 class TradeStatus(Enum):
     """Trade status."""
+
     PENDING = "pending"
     OPEN = "open"
     CLOSED = "closed"
@@ -29,6 +30,7 @@ class TradeStatus(Enum):
 
 class TradeSide(Enum):
     """Trade direction."""
+
     LONG = "long"
     SHORT = "short"
 
@@ -36,12 +38,13 @@ class TradeSide(Enum):
 @dataclass
 class JournalEntry:
     """A journal entry for trade notes and reasoning."""
+
     timestamp: datetime
     content: str
     entry_type: str = "note"  # note, entry_reason, exit_reason, lesson
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "timestamp": self.timestamp.isoformat(),
@@ -54,6 +57,7 @@ class JournalEntry:
 @dataclass
 class Trade:
     """Represents a complete trade."""
+
     trade_id: str
     symbol: str
     side: TradeSide
@@ -62,19 +66,19 @@ class Trade:
     # Entry
     entry_price: float = 0.0
     entry_quantity: float = 0.0
-    entry_time: Optional[datetime] = None
+    entry_time: datetime | None = None
     entry_reason: str = ""
 
     # Exit
     exit_price: float = 0.0
     exit_quantity: float = 0.0
-    exit_time: Optional[datetime] = None
+    exit_time: datetime | None = None
     exit_reason: str = ""
 
     # Stop/Target
-    stop_loss: Optional[float] = None
-    take_profit: Optional[float] = None
-    trailing_stop: Optional[float] = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    trailing_stop: float | None = None
 
     # Results
     pnl: float = 0.0
@@ -84,9 +88,9 @@ class Trade:
 
     # Metadata
     strategy: str = ""
-    tags: List[str] = field(default_factory=list)
-    journal_entries: List[JournalEntry] = field(default_factory=list)
-    metadata: Dict = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+    journal_entries: list[JournalEntry] = field(default_factory=list)
+    metadata: dict = field(default_factory=dict)
 
     # Timestamps
     created_at: datetime = field(default_factory=datetime.now)
@@ -96,7 +100,7 @@ class Trade:
         self,
         content: str,
         entry_type: str = "note",
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
     ):
         """Add a journal entry to this trade."""
         entry = JournalEntry(
@@ -123,13 +127,17 @@ class Trade:
 
         if self.entry_price > 0:
             if self.side == TradeSide.LONG:
-                self.pnl_percent = (self.exit_price - self.entry_price) / self.entry_price * 100
+                self.pnl_percent = (
+                    (self.exit_price - self.entry_price) / self.entry_price * 100
+                )
             else:
-                self.pnl_percent = (self.entry_price - self.exit_price) / self.entry_price * 100
+                self.pnl_percent = (
+                    (self.entry_price - self.exit_price) / self.entry_price * 100
+                )
 
         return self.pnl
 
-    def duration(self) -> Optional[timedelta]:
+    def duration(self) -> timedelta | None:
         """Get trade duration."""
         if self.entry_time and self.exit_time:
             return self.exit_time - self.entry_time
@@ -139,7 +147,7 @@ class Trade:
         """Check if trade was profitable."""
         return self.pnl > 0
 
-    def risk_reward_achieved(self) -> Optional[float]:
+    def risk_reward_achieved(self) -> float | None:
         """Calculate achieved risk/reward ratio."""
         if self.stop_loss is None or self.entry_price == 0:
             return None
@@ -155,7 +163,7 @@ class Trade:
 
         return reward / risk
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "trade_id": self.trade_id,
@@ -187,6 +195,7 @@ class Trade:
 @dataclass
 class TradeStats:
     """Trading statistics."""
+
     total_trades: int = 0
     winning_trades: int = 0
     losing_trades: int = 0
@@ -207,9 +216,9 @@ class TradeStats:
     max_consecutive_wins: int = 0
     max_consecutive_losses: int = 0
 
-    avg_duration: Optional[timedelta] = None
-    avg_winner_duration: Optional[timedelta] = None
-    avg_loser_duration: Optional[timedelta] = None
+    avg_duration: timedelta | None = None
+    avg_winner_duration: timedelta | None = None
+    avg_loser_duration: timedelta | None = None
 
     sharpe_ratio: float = 0.0
     sortino_ratio: float = 0.0
@@ -219,7 +228,7 @@ class TradeStats:
     expectancy: float = 0.0  # Expected value per trade
     payoff_ratio: float = 0.0  # Avg win / avg loss
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "total_trades": self.total_trades,
@@ -270,15 +279,17 @@ class TradeJournal:
         self._current_capital = initial_capital
         self._risk_free_rate = risk_free_rate
 
-        self._trades: Dict[str, Trade] = {}
-        self._trade_sequence: List[str] = []  # Order of trades
+        self._trades: dict[str, Trade] = {}
+        self._trade_sequence: list[str] = []  # Order of trades
         self._next_id = 1
 
-        self._daily_pnl: Dict[date, float] = {}
-        self._equity_curve: List[Tuple[datetime, float]] = [(datetime.now(), initial_capital)]
+        self._daily_pnl: dict[date, float] = {}
+        self._equity_curve: list[tuple[datetime, float]] = [
+            (datetime.now(), initial_capital)
+        ]
 
         self._lock = Lock()
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
 
     @property
     def initial_capital(self) -> float:
@@ -319,12 +330,12 @@ class TradeJournal:
         side: TradeSide,
         entry_price: float = 0.0,
         entry_quantity: float = 0.0,
-        stop_loss: Optional[float] = None,
-        take_profit: Optional[float] = None,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
         strategy: str = "",
         entry_reason: str = "",
-        tags: Optional[List[str]] = None,
-        trade_id: Optional[str] = None,
+        tags: list[str] | None = None,
+        trade_id: str | None = None,
     ) -> Trade:
         """
         Create a new trade.
@@ -372,9 +383,9 @@ class TradeJournal:
     def open_trade(
         self,
         trade_id: str,
-        entry_price: Optional[float] = None,
-        entry_quantity: Optional[float] = None,
-        entry_time: Optional[datetime] = None,
+        entry_price: float | None = None,
+        entry_quantity: float | None = None,
+        entry_time: datetime | None = None,
     ) -> Trade:
         """
         Open a pending trade.
@@ -412,8 +423,8 @@ class TradeJournal:
         self,
         trade_id: str,
         exit_price: float,
-        exit_quantity: Optional[float] = None,
-        exit_time: Optional[datetime] = None,
+        exit_quantity: float | None = None,
+        exit_time: datetime | None = None,
         exit_reason: str = "",
         commission: float = 0.0,
         slippage: float = 0.0,
@@ -442,7 +453,9 @@ class TradeJournal:
                 raise ValueError(f"Trade {trade_id} is not open")
 
             trade.exit_price = exit_price
-            trade.exit_quantity = exit_quantity if exit_quantity is not None else trade.entry_quantity
+            trade.exit_quantity = (
+                exit_quantity if exit_quantity is not None else trade.entry_quantity
+            )
             trade.exit_time = exit_time or datetime.now()
             trade.exit_reason = exit_reason
             trade.commission = commission
@@ -497,7 +510,7 @@ class TradeJournal:
         trade_id: str,
         content: str,
         entry_type: str = "note",
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
     ):
         """Add a journal entry to a trade."""
         trade = self._trades.get(trade_id)
@@ -509,10 +522,10 @@ class TradeJournal:
     def update_trade(
         self,
         trade_id: str,
-        stop_loss: Optional[float] = None,
-        take_profit: Optional[float] = None,
-        tags: Optional[List[str]] = None,
-        metadata: Optional[Dict] = None,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
+        tags: list[str] | None = None,
+        metadata: dict | None = None,
     ) -> Trade:
         """
         Update trade parameters.
@@ -544,21 +557,21 @@ class TradeJournal:
             trade.updated_at = datetime.now()
             return trade
 
-    def get_trade(self, trade_id: str) -> Optional[Trade]:
+    def get_trade(self, trade_id: str) -> Trade | None:
         """Get a trade by ID."""
         return self._trades.get(trade_id)
 
     def get_trades(
         self,
-        status: Optional[TradeStatus] = None,
-        symbol: Optional[str] = None,
-        strategy: Optional[str] = None,
-        side: Optional[TradeSide] = None,
-        tags: Optional[List[str]] = None,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
+        status: TradeStatus | None = None,
+        symbol: str | None = None,
+        strategy: str | None = None,
+        side: TradeSide | None = None,
+        tags: list[str] | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
         limit: int = 100,
-    ) -> List[Trade]:
+    ) -> list[Trade]:
         """
         Get trades with optional filtering.
 
@@ -606,17 +619,17 @@ class TradeJournal:
 
         return trades
 
-    def get_open_trades(self) -> List[Trade]:
+    def get_open_trades(self) -> list[Trade]:
         """Get all open trades."""
         return self.get_trades(status=TradeStatus.OPEN, limit=1000)
 
-    def get_closed_trades(self, limit: int = 100) -> List[Trade]:
+    def get_closed_trades(self, limit: int = 100) -> list[Trade]:
         """Get closed trades."""
         return self.get_trades(status=TradeStatus.CLOSED, limit=limit)
 
     def calculate_stats(
         self,
-        trades: Optional[List[Trade]] = None,
+        trades: list[Trade] | None = None,
     ) -> TradeStats:
         """
         Calculate trading statistics.
@@ -692,7 +705,9 @@ class TradeJournal:
         stats.gross_profit = sum(wins) if wins else 0.0
         stats.gross_loss = sum(losses) if losses else 0.0
 
-        stats.win_rate = stats.winning_trades / stats.total_trades if stats.total_trades > 0 else 0.0
+        stats.win_rate = (
+            stats.winning_trades / stats.total_trades if stats.total_trades > 0 else 0.0
+        )
 
         if stats.gross_loss != 0:
             stats.profit_factor = abs(stats.gross_profit / stats.gross_loss)
@@ -727,7 +742,9 @@ class TradeJournal:
         if stats.avg_loss != 0:
             stats.payoff_ratio = abs(stats.avg_win / stats.avg_loss)
 
-        stats.expectancy = (stats.win_rate * stats.avg_win) + ((1 - stats.win_rate) * stats.avg_loss)
+        stats.expectancy = (stats.win_rate * stats.avg_win) + (
+            (1 - stats.win_rate) * stats.avg_loss
+        )
 
         return stats
 
@@ -766,7 +783,7 @@ class TradeJournal:
 
         return (annualized_return - self._risk_free_rate) / annualized_downside_std
 
-    def _calculate_max_drawdown(self, pnls: List[float]) -> float:
+    def _calculate_max_drawdown(self, pnls: list[float]) -> float:
         """Calculate maximum drawdown."""
         if not pnls:
             return 0.0
@@ -784,15 +801,15 @@ class TradeJournal:
 
         return max_dd
 
-    def get_equity_curve(self) -> List[Tuple[datetime, float]]:
+    def get_equity_curve(self) -> list[tuple[datetime, float]]:
         """Get equity curve data."""
         return self._equity_curve.copy()
 
     def get_daily_pnl(
         self,
-        start_date: Optional[date] = None,
-        end_date: Optional[date] = None,
-    ) -> Dict[date, float]:
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[date, float]:
         """Get daily P&L."""
         result = {}
         for d, pnl in self._daily_pnl.items():
@@ -803,9 +820,9 @@ class TradeJournal:
             result[d] = pnl
         return result
 
-    def get_performance_by_symbol(self) -> Dict[str, TradeStats]:
+    def get_performance_by_symbol(self) -> dict[str, TradeStats]:
         """Get performance statistics by symbol."""
-        symbol_trades: Dict[str, List[Trade]] = {}
+        symbol_trades: dict[str, list[Trade]] = {}
 
         for trade in self.get_closed_trades(limit=10000):
             if trade.symbol not in symbol_trades:
@@ -817,9 +834,9 @@ class TradeJournal:
             for symbol, trades in symbol_trades.items()
         }
 
-    def get_performance_by_strategy(self) -> Dict[str, TradeStats]:
+    def get_performance_by_strategy(self) -> dict[str, TradeStats]:
         """Get performance statistics by strategy."""
-        strategy_trades: Dict[str, List[Trade]] = {}
+        strategy_trades: dict[str, list[Trade]] = {}
 
         for trade in self.get_closed_trades(limit=10000):
             strategy = trade.strategy or "Unknown"
@@ -832,10 +849,18 @@ class TradeJournal:
             for strategy, trades in strategy_trades.items()
         }
 
-    def get_performance_by_day_of_week(self) -> Dict[str, TradeStats]:
+    def get_performance_by_day_of_week(self) -> dict[str, TradeStats]:
         """Get performance by day of week."""
-        day_trades: Dict[str, List[Trade]] = {}
-        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        day_trades: dict[str, list[Trade]] = {}
+        day_names = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ]
 
         for trade in self.get_closed_trades(limit=10000):
             if trade.entry_time:
@@ -844,14 +869,11 @@ class TradeJournal:
                     day_trades[day] = []
                 day_trades[day].append(trade)
 
-        return {
-            day: self.calculate_stats(trades)
-            for day, trades in day_trades.items()
-        }
+        return {day: self.calculate_stats(trades) for day, trades in day_trades.items()}
 
-    def get_performance_by_hour(self) -> Dict[int, TradeStats]:
+    def get_performance_by_hour(self) -> dict[int, TradeStats]:
         """Get performance by hour of day."""
-        hour_trades: Dict[int, List[Trade]] = {}
+        hour_trades: dict[int, list[Trade]] = {}
 
         for trade in self.get_closed_trades(limit=10000):
             if trade.entry_time:
@@ -861,13 +883,12 @@ class TradeJournal:
                 hour_trades[hour].append(trade)
 
         return {
-            hour: self.calculate_stats(trades)
-            for hour, trades in hour_trades.items()
+            hour: self.calculate_stats(trades) for hour, trades in hour_trades.items()
         }
 
-    def get_performance_by_tag(self) -> Dict[str, TradeStats]:
+    def get_performance_by_tag(self) -> dict[str, TradeStats]:
         """Get performance by tag."""
-        tag_trades: Dict[str, List[Trade]] = {}
+        tag_trades: dict[str, list[Trade]] = {}
 
         for trade in self.get_closed_trades(limit=10000):
             for tag in trade.tags:
@@ -875,15 +896,12 @@ class TradeJournal:
                     tag_trades[tag] = []
                 tag_trades[tag].append(trade)
 
-        return {
-            tag: self.calculate_stats(trades)
-            for tag, trades in tag_trades.items()
-        }
+        return {tag: self.calculate_stats(trades) for tag, trades in tag_trades.items()}
 
     def export_trades(
         self,
         format: str = "json",
-        trades: Optional[List[Trade]] = None,
+        trades: list[Trade] | None = None,
     ) -> str:
         """
         Export trades to various formats.
@@ -906,11 +924,23 @@ class TradeJournal:
                 return ""
 
             headers = [
-                "trade_id", "symbol", "side", "status",
-                "entry_price", "entry_quantity", "entry_time",
-                "exit_price", "exit_quantity", "exit_time",
-                "pnl", "pnl_percent", "commission",
-                "strategy", "tags", "entry_reason", "exit_reason"
+                "trade_id",
+                "symbol",
+                "side",
+                "status",
+                "entry_price",
+                "entry_quantity",
+                "entry_time",
+                "exit_price",
+                "exit_quantity",
+                "exit_time",
+                "pnl",
+                "pnl_percent",
+                "commission",
+                "strategy",
+                "tags",
+                "entry_reason",
+                "exit_reason",
             ]
 
             lines = [",".join(headers)]
@@ -941,7 +971,7 @@ class TradeJournal:
         else:
             raise ValueError(f"Unknown format: {format}")
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert journal state to dictionary."""
         stats = self.calculate_stats()
         return {

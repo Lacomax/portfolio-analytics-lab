@@ -9,17 +9,18 @@ Features:
 - Alert generation
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
 
 class FilterType(Enum):
     """Types of scan filters."""
+
     PRICE_ABOVE = "price_above"
     PRICE_BELOW = "price_below"
     PRICE_RANGE = "price_range"
@@ -44,6 +45,7 @@ class FilterType(Enum):
 
 class SetupType(Enum):
     """Types of trading setups."""
+
     BREAKOUT = "breakout"
     BREAKDOWN = "breakdown"
     PULLBACK_LONG = "pullback_long"
@@ -62,15 +64,16 @@ class SetupType(Enum):
 @dataclass
 class ScanFilter:
     """A filter for scanning."""
+
     filter_type: FilterType
     value: float = 0.0
-    value2: Optional[float] = None  # For range filters
+    value2: float | None = None  # For range filters
     period: int = 20  # Lookback period
     enabled: bool = True
     weight: float = 1.0  # Weight for scoring
-    custom_func: Optional[Callable] = None
+    custom_func: Callable | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "filter_type": self.filter_type.value,
@@ -85,17 +88,18 @@ class ScanFilter:
 @dataclass
 class ScanResult:
     """Result of a scan for a symbol."""
+
     symbol: str
     score: float  # 0-100 score
-    matched_filters: List[FilterType]
-    setup_type: Optional[SetupType] = None
+    matched_filters: list[FilterType]
+    setup_type: SetupType | None = None
     current_price: float = 0.0
     volume: float = 0.0
     change_percent: float = 0.0
-    details: Dict = field(default_factory=dict)
+    details: dict = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -113,6 +117,7 @@ class ScanResult:
 @dataclass
 class ScannerConfig:
     """Scanner configuration."""
+
     # Price data
     min_price: float = 1.0
     max_price: float = 10000.0
@@ -147,7 +152,7 @@ class MarketScanner:
 
     def __init__(
         self,
-        config: Optional[ScannerConfig] = None,
+        config: ScannerConfig | None = None,
     ):
         """
         Initialize the scanner.
@@ -158,25 +163,25 @@ class MarketScanner:
         self._config = config or ScannerConfig()
 
         # Price data per symbol
-        self._prices: Dict[str, List[float]] = {}
-        self._highs: Dict[str, List[float]] = {}
-        self._lows: Dict[str, List[float]] = {}
-        self._opens: Dict[str, List[float]] = {}
-        self._volumes: Dict[str, List[float]] = {}
-        self._timestamps: Dict[str, List[datetime]] = {}
+        self._prices: dict[str, list[float]] = {}
+        self._highs: dict[str, list[float]] = {}
+        self._lows: dict[str, list[float]] = {}
+        self._opens: dict[str, list[float]] = {}
+        self._volumes: dict[str, list[float]] = {}
+        self._timestamps: dict[str, list[datetime]] = {}
 
         # Filters
-        self._filters: List[ScanFilter] = []
+        self._filters: list[ScanFilter] = []
 
         # Results
-        self._last_scan: Dict[str, ScanResult] = {}
-        self._scan_history: List[Tuple[datetime, List[ScanResult]]] = []
+        self._last_scan: dict[str, ScanResult] = {}
+        self._scan_history: list[tuple[datetime, list[ScanResult]]] = []
 
         # Watchlist
-        self._watchlist: Set[str] = set()
+        self._watchlist: set[str] = set()
 
         # Callbacks
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
         self._lock = Lock()
 
     def add_callback(self, callback: Callable):
@@ -188,7 +193,7 @@ class MarketScanner:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, results: List[ScanResult]):
+    def _notify_callbacks(self, results: list[ScanResult]):
         """Notify callbacks of scan results."""
         for callback in self._callbacks:
             try:
@@ -208,7 +213,7 @@ class MarketScanner:
         """Clear all filters."""
         self._filters = []
 
-    def get_filters(self) -> List[ScanFilter]:
+    def get_filters(self) -> list[ScanFilter]:
         """Get current filters."""
         return self._filters.copy()
 
@@ -220,7 +225,7 @@ class MarketScanner:
         """Remove symbol from watchlist."""
         self._watchlist.discard(symbol)
 
-    def get_watchlist(self) -> List[str]:
+    def get_watchlist(self) -> list[str]:
         """Get watchlist symbols."""
         return list(self._watchlist)
 
@@ -228,11 +233,11 @@ class MarketScanner:
         self,
         symbol: str,
         price: float,
-        high: Optional[float] = None,
-        low: Optional[float] = None,
-        open_price: Optional[float] = None,
-        volume: Optional[float] = None,
-        timestamp: Optional[datetime] = None,
+        high: float | None = None,
+        low: float | None = None,
+        open_price: float | None = None,
+        volume: float | None = None,
+        timestamp: datetime | None = None,
     ):
         """
         Update price data for a symbol.
@@ -282,9 +287,9 @@ class MarketScanner:
 
     def scan(
         self,
-        symbols: Optional[List[str]] = None,
-        filters: Optional[List[ScanFilter]] = None,
-    ) -> List[ScanResult]:
+        symbols: list[str] | None = None,
+        filters: list[ScanFilter] | None = None,
+    ) -> list[ScanResult]:
         """
         Scan symbols against filters.
 
@@ -313,7 +318,7 @@ class MarketScanner:
         results.sort(key=lambda r: r.score, reverse=True)
 
         # Limit results
-        results = results[:self._config.max_results]
+        results = results[: self._config.max_results]
 
         # Store results
         self._last_scan = {r.symbol: r for r in results}
@@ -327,7 +332,7 @@ class MarketScanner:
 
         return results
 
-    def _get_default_filters(self) -> List[ScanFilter]:
+    def _get_default_filters(self) -> list[ScanFilter]:
         """Get default scan filters."""
         return [
             ScanFilter(FilterType.PRICE_ABOVE, self._config.min_price),
@@ -338,8 +343,8 @@ class MarketScanner:
     def _scan_symbol(
         self,
         symbol: str,
-        filters: List[ScanFilter],
-    ) -> Optional[ScanResult]:
+        filters: list[ScanFilter],
+    ) -> ScanResult | None:
         """Scan a single symbol against filters."""
         prices = self._prices.get(symbol, [])
         if len(prices) < 2:
@@ -367,9 +372,7 @@ class MarketScanner:
             if not f.enabled:
                 continue
 
-            passed, score = self._apply_filter(
-                f, prices, highs, lows, opens, volumes
-            )
+            passed, score = self._apply_filter(f, prices, highs, lows, opens, volumes)
 
             if passed:
                 matched_filters.append(f.filter_type)
@@ -401,12 +404,12 @@ class MarketScanner:
     def _apply_filter(
         self,
         f: ScanFilter,
-        prices: List[float],
-        highs: List[float],
-        lows: List[float],
-        opens: List[float],
-        volumes: List[float],
-    ) -> Tuple[bool, float]:
+        prices: list[float],
+        highs: list[float],
+        lows: list[float],
+        opens: list[float],
+        volumes: list[float],
+    ) -> tuple[bool, float]:
         """
         Apply a filter to price data.
 
@@ -491,8 +494,8 @@ class MarketScanner:
                 return False, 0.0
             fast_ma = np.mean(prices[-fast:])
             slow_ma = np.mean(prices[-slow:])
-            prev_fast = np.mean(prices[-fast-1:-1])
-            prev_slow = np.mean(prices[-slow-1:-1])
+            prev_fast = np.mean(prices[-fast - 1 : -1])
+            prev_slow = np.mean(prices[-slow - 1 : -1])
             passed = prev_fast <= prev_slow and fast_ma > slow_ma
             score = 1.0 if passed else 0.0
             return passed, score
@@ -504,8 +507,8 @@ class MarketScanner:
                 return False, 0.0
             fast_ma = np.mean(prices[-fast:])
             slow_ma = np.mean(prices[-slow:])
-            prev_fast = np.mean(prices[-fast-1:-1])
-            prev_slow = np.mean(prices[-slow-1:-1])
+            prev_fast = np.mean(prices[-fast - 1 : -1])
+            prev_slow = np.mean(prices[-slow - 1 : -1])
             passed = prev_fast >= prev_slow and fast_ma < slow_ma
             score = 1.0 if passed else 0.0
             return passed, score
@@ -514,9 +517,15 @@ class MarketScanner:
             period = int(f.value) or 20
             if len(highs) < period:
                 return False, 0.0
-            period_high = max(highs[-period:-1]) if len(highs) > period else max(highs[:-1])
+            period_high = (
+                max(highs[-period:-1]) if len(highs) > period else max(highs[:-1])
+            )
             passed = current_price > period_high
-            score = min(1.0, (current_price - period_high) / period_high * 20) if passed else 0.0
+            score = (
+                min(1.0, (current_price - period_high) / period_high * 20)
+                if passed
+                else 0.0
+            )
             return passed, score
 
         elif f.filter_type == FilterType.NEW_LOW:
@@ -525,27 +534,37 @@ class MarketScanner:
                 return False, 0.0
             period_low = min(lows[-period:-1]) if len(lows) > period else min(lows[:-1])
             passed = current_price < period_low
-            score = min(1.0, (period_low - current_price) / period_low * 20) if passed else 0.0
+            score = (
+                min(1.0, (period_low - current_price) / period_low * 20)
+                if passed
+                else 0.0
+            )
             return passed, score
 
         elif f.filter_type == FilterType.BREAKOUT:
             period = int(f.value) or 20
             if len(highs) < period + 1:
                 return False, 0.0
-            resistance = max(highs[-period-1:-1])
+            resistance = max(highs[-period - 1 : -1])
             threshold = resistance * (1 + self._config.breakout_threshold)
             passed = current_price > threshold
-            score = min(1.0, (current_price - resistance) / resistance * 10) if passed else 0.0
+            score = (
+                min(1.0, (current_price - resistance) / resistance * 10)
+                if passed
+                else 0.0
+            )
             return passed, score
 
         elif f.filter_type == FilterType.BREAKDOWN:
             period = int(f.value) or 20
             if len(lows) < period + 1:
                 return False, 0.0
-            support = min(lows[-period-1:-1])
+            support = min(lows[-period - 1 : -1])
             threshold = support * (1 - self._config.breakout_threshold)
             passed = current_price < threshold
-            score = min(1.0, (support - current_price) / support * 10) if passed else 0.0
+            score = (
+                min(1.0, (support - current_price) / support * 10) if passed else 0.0
+            )
             return passed, score
 
         elif f.filter_type == FilterType.GAP_UP:
@@ -595,12 +614,12 @@ class MarketScanner:
 
         return False, 0.0
 
-    def _calculate_rsi(self, prices: List[float], period: int) -> Optional[float]:
+    def _calculate_rsi(self, prices: list[float], period: int) -> float | None:
         """Calculate RSI."""
         if len(prices) < period + 1:
             return None
 
-        deltas = np.diff(prices[-(period + 1):])
+        deltas = np.diff(prices[-(period + 1) :])
         gains = np.where(deltas > 0, deltas, 0)
         losses = np.where(deltas < 0, -deltas, 0)
 
@@ -615,11 +634,11 @@ class MarketScanner:
 
     def _calculate_atr(
         self,
-        prices: List[float],
-        highs: List[float],
-        lows: List[float],
+        prices: list[float],
+        highs: list[float],
+        lows: list[float],
         period: int,
-    ) -> Optional[float]:
+    ) -> float | None:
         """Calculate ATR."""
         if len(prices) < period + 1:
             return None
@@ -636,11 +655,11 @@ class MarketScanner:
 
     def _detect_setup(
         self,
-        prices: List[float],
-        highs: List[float],
-        lows: List[float],
-        volumes: List[float],
-    ) -> Optional[SetupType]:
+        prices: list[float],
+        highs: list[float],
+        lows: list[float],
+        volumes: list[float],
+    ) -> SetupType | None:
         """Detect trading setup type."""
         if len(prices) < 21:
             return None
@@ -697,11 +716,11 @@ class MarketScanner:
 
     def _calculate_details(
         self,
-        prices: List[float],
-        highs: List[float],
-        lows: List[float],
-        volumes: List[float],
-    ) -> Dict:
+        prices: list[float],
+        highs: list[float],
+        lows: list[float],
+        volumes: list[float],
+    ) -> dict:
         """Calculate additional details for scan result."""
         details = {}
 
@@ -723,16 +742,22 @@ class MarketScanner:
             details["atr_pct"] = float(atr / prices[-1] * 100)
 
         if volumes:
-            details["avg_volume"] = float(np.mean(volumes[-20:]) if len(volumes) >= 20 else np.mean(volumes))
-            details["volume_ratio"] = float(volumes[-1] / details["avg_volume"]) if details["avg_volume"] > 0 else 0
+            details["avg_volume"] = float(
+                np.mean(volumes[-20:]) if len(volumes) >= 20 else np.mean(volumes)
+            )
+            details["volume_ratio"] = (
+                float(volumes[-1] / details["avg_volume"])
+                if details["avg_volume"] > 0
+                else 0
+            )
 
         return details
 
     def scan_for_setup(
         self,
         setup_type: SetupType,
-        symbols: Optional[List[str]] = None,
-    ) -> List[ScanResult]:
+        symbols: list[str] | None = None,
+    ) -> list[ScanResult]:
         """
         Scan for a specific setup type.
 
@@ -758,32 +783,38 @@ class MarketScanner:
             detected = self._detect_setup(prices, highs, lows, volumes)
             if detected == setup_type:
                 details = self._calculate_details(prices, highs, lows, volumes)
-                results.append(ScanResult(
-                    symbol=symbol,
-                    score=75.0,  # Fixed score for setup match
-                    matched_filters=[],
-                    setup_type=setup_type,
-                    current_price=prices[-1],
-                    volume=volumes[-1] if volumes else 0,
-                    change_percent=(prices[-1] - prices[-2]) / prices[-2] * 100 if len(prices) >= 2 else 0,
-                    details=details,
-                ))
+                results.append(
+                    ScanResult(
+                        symbol=symbol,
+                        score=75.0,  # Fixed score for setup match
+                        matched_filters=[],
+                        setup_type=setup_type,
+                        current_price=prices[-1],
+                        volume=volumes[-1] if volumes else 0,
+                        change_percent=(prices[-1] - prices[-2]) / prices[-2] * 100
+                        if len(prices) >= 2
+                        else 0,
+                        details=details,
+                    )
+                )
 
         return results
 
-    def get_last_results(self) -> Dict[str, ScanResult]:
+    def get_last_results(self) -> dict[str, ScanResult]:
         """Get last scan results."""
         return self._last_scan.copy()
 
-    def get_result(self, symbol: str) -> Optional[ScanResult]:
+    def get_result(self, symbol: str) -> ScanResult | None:
         """Get last result for a specific symbol."""
         return self._last_scan.get(symbol)
 
-    def get_scan_history(self, limit: int = 10) -> List[Tuple[datetime, List[ScanResult]]]:
+    def get_scan_history(
+        self, limit: int = 10
+    ) -> list[tuple[datetime, list[ScanResult]]]:
         """Get scan history."""
         return self._scan_history[-limit:]
 
-    def get_symbols(self) -> List[str]:
+    def get_symbols(self) -> list[str]:
         """Get all tracked symbols."""
         return list(self._prices.keys())
 
@@ -798,7 +829,7 @@ class MarketScanner:
             self._timestamps.pop(symbol, None)
             self._last_scan.pop(symbol, None)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert scanner state to dictionary."""
         return {
             "symbols": len(self.get_symbols()),

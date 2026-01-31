@@ -15,7 +15,6 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -47,24 +46,24 @@ class TradeRecord:
     entry_time: datetime
 
     # Exit details (filled when closed)
-    exit_price: Optional[float] = None
-    exit_time: Optional[datetime] = None
-    exit_reason: Optional[str] = None
+    exit_price: float | None = None
+    exit_time: datetime | None = None
+    exit_reason: str | None = None
 
     # Stop/target levels
-    stop_loss: Optional[float] = None
-    take_profit: Optional[float] = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
 
     # Trade context
     strategy: str = "unknown"
     setup_type: str = ""
     thesis: str = ""
     notes: str = ""
-    tags: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
     # Market context at entry
     market_regime: str = ""
-    volatility: Optional[float] = None
+    volatility: float | None = None
 
     # Execution details
     commission: float = 0.0
@@ -106,7 +105,7 @@ class TradeRecord:
         return (self.pnl / entry_value) * 100
 
     @property
-    def r_multiple(self) -> Optional[float]:
+    def r_multiple(self) -> float | None:
         """R-multiple (profit/initial risk)"""
         if self.stop_loss is None or self.exit_price is None:
             return None
@@ -130,20 +129,20 @@ class TradeRecord:
         return self.pnl < 0
 
     @property
-    def duration_minutes(self) -> Optional[int]:
+    def duration_minutes(self) -> int | None:
         """Trade duration in minutes"""
         if self.exit_time is None:
             return None
         return int((self.exit_time - self.entry_time).total_seconds() / 60)
 
     @property
-    def mfe(self) -> Optional[float]:
+    def mfe(self) -> float | None:
         """Maximum Favorable Excursion (placeholder)"""
         # Would need price history to calculate
         return None
 
     @property
-    def mae(self) -> Optional[float]:
+    def mae(self) -> float | None:
         """Maximum Adverse Excursion (placeholder)"""
         # Would need price history to calculate
         return None
@@ -151,7 +150,7 @@ class TradeRecord:
     def close(
         self,
         exit_price: float,
-        exit_time: Optional[datetime] = None,
+        exit_time: datetime | None = None,
         exit_reason: str = "manual",
         commission: float = 0.0,
         slippage: float = 0.0,
@@ -164,7 +163,7 @@ class TradeRecord:
         self.slippage += slippage
         self.status = TradeStatus.CLOSED
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary"""
         return {
             "trade_id": self.trade_id,
@@ -196,7 +195,7 @@ class TradeRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict) -> "TradeRecord":
+    def from_dict(cls, data: dict) -> "TradeRecord":
         """Create from dictionary"""
         return cls(
             trade_id=data["trade_id"],
@@ -255,7 +254,7 @@ class TradeStats:
     max_consecutive_losses: int = 0
     current_streak: int = 0  # positive = wins, negative = losses
 
-    avg_r_multiple: Optional[float] = None
+    avg_r_multiple: float | None = None
 
     # Equity metrics
     max_drawdown: float = 0.0
@@ -267,7 +266,7 @@ class TradeStats:
     best_day_pnl: float = 0.0
     worst_day_pnl: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "total_trades": self.total_trades,
             "winning_trades": self.winning_trades,
@@ -302,20 +301,20 @@ class TradeStats:
 class TradeFilter:
     """Filter criteria for querying trades"""
 
-    symbols: Optional[List[str]] = None
-    sides: Optional[List[TradeSide]] = None
-    strategies: Optional[List[str]] = None
-    statuses: Optional[List[TradeStatus]] = None
-    tags: Optional[List[str]] = None
-    exit_reasons: Optional[List[str]] = None
-    min_pnl: Optional[float] = None
-    max_pnl: Optional[float] = None
+    symbols: list[str] | None = None
+    sides: list[TradeSide] | None = None
+    strategies: list[str] | None = None
+    statuses: list[TradeStatus] | None = None
+    tags: list[str] | None = None
+    exit_reasons: list[str] | None = None
+    min_pnl: float | None = None
+    max_pnl: float | None = None
     winners_only: bool = False
     losers_only: bool = False
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
-    min_duration: Optional[int] = None  # minutes
-    max_duration: Optional[int] = None
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+    min_duration: int | None = None  # minutes
+    max_duration: int | None = None
 
     def matches(self, trade: TradeRecord) -> bool:
         """Check if trade matches filter"""
@@ -379,8 +378,8 @@ class TradeJournal:
 
     def __init__(self, initial_capital: float = 100000.0):
         self.initial_capital = initial_capital
-        self.trades: Dict[str, TradeRecord] = {}
-        self.equity_curve: List[Tuple[datetime, float]] = []
+        self.trades: dict[str, TradeRecord] = {}
+        self.equity_curve: list[tuple[datetime, float]] = []
         self._next_id = 1
 
     def generate_id(self) -> str:
@@ -395,18 +394,18 @@ class TradeJournal:
         side: str,
         entry_price: float,
         quantity: int,
-        entry_time: Optional[datetime] = None,
-        stop_loss: Optional[float] = None,
-        take_profit: Optional[float] = None,
+        entry_time: datetime | None = None,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
         strategy: str = "unknown",
         setup_type: str = "",
         thesis: str = "",
         notes: str = "",
-        tags: Optional[List[str]] = None,
+        tags: list[str] | None = None,
         market_regime: str = "",
-        volatility: Optional[float] = None,
+        volatility: float | None = None,
         commission: float = 0.0,
-        trade_id: Optional[str] = None,
+        trade_id: str | None = None,
     ) -> TradeRecord:
         """
         Open a new trade.
@@ -460,12 +459,12 @@ class TradeJournal:
         self,
         trade_id: str,
         exit_price: float,
-        exit_time: Optional[datetime] = None,
+        exit_time: datetime | None = None,
         exit_reason: str = "manual",
         commission: float = 0.0,
         slippage: float = 0.0,
         notes: str = "",
-    ) -> Optional[TradeRecord]:
+    ) -> TradeRecord | None:
         """
         Close an existing trade.
 
@@ -504,18 +503,18 @@ class TradeJournal:
 
         return trade
 
-    def cancel_trade(self, trade_id: str) -> Optional[TradeRecord]:
+    def cancel_trade(self, trade_id: str) -> TradeRecord | None:
         """Cancel an open trade"""
         trade = self.trades.get(trade_id)
         if trade and trade.status == TradeStatus.OPEN:
             trade.status = TradeStatus.CANCELLED
         return trade
 
-    def get_trade(self, trade_id: str) -> Optional[TradeRecord]:
+    def get_trade(self, trade_id: str) -> TradeRecord | None:
         """Get trade by ID"""
         return self.trades.get(trade_id)
 
-    def update_trade(self, trade_id: str, **kwargs) -> Optional[TradeRecord]:
+    def update_trade(self, trade_id: str, **kwargs) -> TradeRecord | None:
         """Update trade fields"""
         trade = self.trades.get(trade_id)
         if trade is None:
@@ -527,7 +526,7 @@ class TradeJournal:
 
         return trade
 
-    def query(self, filter: Optional[TradeFilter] = None) -> List[TradeRecord]:
+    def query(self, filter: TradeFilter | None = None) -> list[TradeRecord]:
         """Query trades with optional filter"""
         trades = list(self.trades.values())
 
@@ -536,15 +535,15 @@ class TradeJournal:
 
         return sorted(trades, key=lambda t: t.entry_time, reverse=True)
 
-    def get_open_trades(self) -> List[TradeRecord]:
+    def get_open_trades(self) -> list[TradeRecord]:
         """Get all open trades"""
         return self.query(TradeFilter(statuses=[TradeStatus.OPEN]))
 
-    def get_closed_trades(self) -> List[TradeRecord]:
+    def get_closed_trades(self) -> list[TradeRecord]:
         """Get all closed trades"""
         return self.query(TradeFilter(statuses=[TradeStatus.CLOSED]))
 
-    def calculate_stats(self, filter: Optional[TradeFilter] = None) -> TradeStats:
+    def calculate_stats(self, filter: TradeFilter | None = None) -> TradeStats:
         """Calculate performance statistics"""
         trades = self.get_closed_trades()
         if filter:
@@ -623,7 +622,7 @@ class TradeJournal:
 
         return stats
 
-    def _calculate_streaks(self, trades: List[TradeRecord]) -> Tuple[int, int, int]:
+    def _calculate_streaks(self, trades: list[TradeRecord]) -> tuple[int, int, int]:
         """Calculate win/loss streaks"""
         if not trades:
             return 0, 0, 0
@@ -650,7 +649,7 @@ class TradeJournal:
 
         return max_wins, max_losses, current
 
-    def _calculate_max_drawdown(self, trades: List[TradeRecord]) -> Tuple[float, float]:
+    def _calculate_max_drawdown(self, trades: list[TradeRecord]) -> tuple[float, float]:
         """Calculate maximum drawdown"""
         if not trades:
             return 0.0, 0.0
@@ -683,7 +682,7 @@ class TradeJournal:
             equity = self.initial_capital + sum(t.net_pnl for t in closed)
             self.equity_curve.append((trade.exit_time, equity))
 
-    def get_equity_curve(self) -> List[Dict]:
+    def get_equity_curve(self) -> list[dict]:
         """Get equity curve data"""
         # Sort and return
         sorted_curve = sorted(self.equity_curve, key=lambda x: x[0])
@@ -692,7 +691,7 @@ class TradeJournal:
             for ts, eq in sorted_curve
         ]
 
-    def get_daily_pnl(self) -> Dict[str, float]:
+    def get_daily_pnl(self) -> dict[str, float]:
         """Get P&L by day"""
         closed = self.get_closed_trades()
         daily = {}
@@ -704,7 +703,7 @@ class TradeJournal:
 
         return {k: round(v, 2) for k, v in sorted(daily.items())}
 
-    def get_by_symbol(self) -> Dict[str, TradeStats]:
+    def get_by_symbol(self) -> dict[str, TradeStats]:
         """Get stats grouped by symbol"""
         symbols = {t.symbol for t in self.trades.values()}
         return {
@@ -712,7 +711,7 @@ class TradeJournal:
             for symbol in symbols
         }
 
-    def get_by_strategy(self) -> Dict[str, TradeStats]:
+    def get_by_strategy(self) -> dict[str, TradeStats]:
         """Get stats grouped by strategy"""
         strategies = {t.strategy for t in self.trades.values()}
         return {
@@ -720,7 +719,7 @@ class TradeJournal:
             for strategy in strategies
         }
 
-    def get_by_exit_reason(self) -> Dict[str, TradeStats]:
+    def get_by_exit_reason(self) -> dict[str, TradeStats]:
         """Get stats grouped by exit reason"""
         reasons = {
             t.exit_reason for t in self.trades.values() if t.exit_reason is not None
@@ -798,7 +797,7 @@ class TradeJournal:
         self.equity_curve.clear()
         self._next_id = 1
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get journal summary"""
         stats = self.calculate_stats()
         open_trades = self.get_open_trades()

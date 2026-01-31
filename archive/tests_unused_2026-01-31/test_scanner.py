@@ -258,7 +258,7 @@ class TestVolumeFilters:
     @pytest.fixture
     def scanner(self):
         scanner = MarketScanner(config=ScannerConfig(min_score=0))
-        for i in range(30):
+        for _i in range(30):
             scanner.update("HIGH_VOL", 100.0, volume=5000000)
             scanner.update("LOW_VOL", 100.0, volume=50000)
         return scanner
@@ -279,7 +279,7 @@ class TestVolumeFilters:
     def test_volume_surge_filter(self, scanner):
         """Test volume surge filter."""
         # Add normal volume then surge
-        for i in range(20):
+        for _i in range(20):
             scanner.update("SURGE", 100.0, volume=1000000)
         scanner.update("SURGE", 100.0, volume=5000000)  # Surge
 
@@ -354,7 +354,7 @@ class TestBreakoutFilters:
     def scanner(self):
         scanner = MarketScanner(config=ScannerConfig(min_score=0))
         # Create range then breakout
-        for i in range(25):
+        for _i in range(25):
             scanner.update("BREAKOUT", 100.0, high=102.0, low=98.0, volume=1000000)
         scanner.update("BREAKOUT", 107.0, high=107.5, low=105.0, volume=2000000)
         return scanner
@@ -410,13 +410,13 @@ class TestVolatilityFilters:
     def scanner(self):
         scanner = MarketScanner(config=ScannerConfig(min_score=0))
         # Low volatility
-        for i in range(20):
+        for _i in range(20):
             price = 100 + np.random.normal(0, 0.1)
             scanner.update(
                 "LOW_VOL", price, high=price + 0.1, low=price - 0.1, volume=1000000
             )
         # High volatility
-        for i in range(20):
+        for _i in range(20):
             price = 100 + np.random.normal(0, 5)
             scanner.update(
                 "HIGH_VOL", price, high=price + 3, low=price - 3, volume=1000000
@@ -448,7 +448,7 @@ class TestSetupDetection:
     def test_breakout_setup_detection(self, scanner):
         """Test breakout setup detection."""
         # Range then breakout
-        for i in range(25):
+        for _i in range(25):
             scanner.update("AAPL", 100.0, high=102.0, low=98.0, volume=1000000)
         scanner.update("AAPL", 110.0, high=111.0, low=108.0, volume=2000000)
 
@@ -747,7 +747,7 @@ class TestIntegration:
         scanner = MarketScanner()
 
         # Create breakout scenario
-        for i in range(30):
+        for _ in range(30):
             scanner.update("AAPL", 100.0, high=102.0, low=98.0, volume=1000000)
         scanner.update("AAPL", 110.0, high=111.0, low=108.0, volume=2000000)
 

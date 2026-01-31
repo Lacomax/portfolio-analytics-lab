@@ -647,7 +647,7 @@ class TestExport:
     @pytest.fixture
     def journal(self):
         journal = TradeJournal()
-        for i in range(3):
+        for _i in range(3):
             trade = journal.create_trade(
                 symbol="AAPL",
                 side=TradeSide.LONG,
@@ -749,7 +749,7 @@ class TestThreadSafety:
 
         def create_trades(n):
             try:
-                for i in range(50):
+                for _i in range(50):
                     journal.create_trade(symbol="AAPL", side=TradeSide.LONG)
             except Exception as e:
                 errors.append(e)
@@ -776,7 +776,7 @@ class TestEdgeCases:
     def test_all_winners(self):
         """Test stats with all winning trades."""
         journal = TradeJournal()
-        for i in range(5):
+        for _i in range(5):
             trade = journal.create_trade(
                 symbol="AAPL",
                 side=TradeSide.LONG,
@@ -793,7 +793,7 @@ class TestEdgeCases:
     def test_all_losers(self):
         """Test stats with all losing trades."""
         journal = TradeJournal()
-        for i in range(5):
+        for _i in range(5):
             trade = journal.create_trade(
                 symbol="AAPL",
                 side=TradeSide.LONG,

@@ -11,10 +11,10 @@ Features:
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -52,11 +52,11 @@ class ScanResult:
     symbol: str
     signal: SignalStrength
     score: float  # -100 to 100
-    indicators: Dict[str, float]
-    conditions_met: List[str]
-    conditions_failed: List[str]
+    indicators: dict[str, float]
+    conditions_met: list[str]
+    conditions_failed: list[str]
     timestamp: datetime = field(default_factory=datetime.now)
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
     @property
     def is_bullish(self) -> bool:
@@ -66,7 +66,7 @@ class ScanResult:
     def is_bearish(self) -> bool:
         return self.signal.value < 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "signal": self.signal.name,
@@ -88,7 +88,7 @@ class ScanFilter:
     """Filter criteria for scanning"""
 
     name: str
-    condition: Callable[[Dict], bool]
+    condition: Callable[[dict], bool]
     weight: float = 1.0
     description: str = ""
 
@@ -105,7 +105,7 @@ class MarketScanner:
 
     def __init__(self):
         """Initialize market scanner"""
-        self.filters: List[ScanFilter] = []
+        self.filters: list[ScanFilter] = []
         self._setup_default_filters()
 
     def _setup_default_filters(self):
@@ -201,7 +201,7 @@ class MarketScanner:
     def add_filter(
         self,
         name: str,
-        condition: Callable[[Dict], bool],
+        condition: Callable[[dict], bool],
         weight: float = 1.0,
         description: str = "",
     ):
@@ -220,7 +220,7 @@ class MarketScanner:
         """Remove all filters"""
         self.filters = []
 
-    def calculate_indicators(self, df: pd.DataFrame) -> Dict[str, float]:
+    def calculate_indicators(self, df: pd.DataFrame) -> dict[str, float]:
         """
         Calculate all indicators for a symbol.
 
@@ -385,10 +385,10 @@ class MarketScanner:
 
     def scan(
         self,
-        market_data: Dict[str, pd.DataFrame],
-        min_score: Optional[float] = None,
-        signal_filter: Optional[List[SignalStrength]] = None,
-    ) -> List[ScanResult]:
+        market_data: dict[str, pd.DataFrame],
+        min_score: float | None = None,
+        signal_filter: list[SignalStrength] | None = None,
+    ) -> list[ScanResult]:
         """
         Scan multiple symbols.
 
@@ -424,8 +424,8 @@ class MarketScanner:
         return results
 
     def scan_for_setups(
-        self, market_data: Dict[str, pd.DataFrame], setup_type: str = "oversold_bounce"
-    ) -> List[ScanResult]:
+        self, market_data: dict[str, pd.DataFrame], setup_type: str = "oversold_bounce"
+    ) -> list[ScanResult]:
         """
         Scan for specific setup types.
 
@@ -525,8 +525,8 @@ class MarketScanner:
         return sorted(results, key=lambda r: len(r.conditions_met), reverse=True)
 
     def get_top_movers(
-        self, market_data: Dict[str, pd.DataFrame], n: int = 10, direction: str = "both"
-    ) -> List[ScanResult]:
+        self, market_data: dict[str, pd.DataFrame], n: int = 10, direction: str = "both"
+    ) -> list[ScanResult]:
         """
         Get top price movers.
 
@@ -569,7 +569,7 @@ class MarketScanner:
         results.sort(key=lambda r: abs(r.score), reverse=True)
         return results[:n]
 
-    def summary(self, results: List[ScanResult]) -> Dict:
+    def summary(self, results: list[ScanResult]) -> dict:
         """Generate summary of scan results"""
         if not results:
             return {"count": 0, "bullish": 0, "bearish": 0, "neutral": 0}

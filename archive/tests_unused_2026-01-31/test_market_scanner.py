@@ -22,7 +22,7 @@ def generate_ohlcv(
     start_price: float = 100.0,
     trend: float = 0.0,
     volatility: float = 0.02,
-    seed: int = None
+    seed: int = None,
 ) -> pd.DataFrame:
     """Generate synthetic OHLCV data"""
     if seed is not None:
@@ -35,14 +35,19 @@ def generate_ohlcv(
 
     prices = np.array(prices)
 
-    return pd.DataFrame({
-        "time": [datetime.now() - timedelta(minutes=5*(n_bars-i)) for i in range(n_bars)],
-        "open": prices,
-        "high": prices * (1 + np.abs(np.random.normal(0, 0.005, n_bars))),
-        "low": prices * (1 - np.abs(np.random.normal(0, 0.005, n_bars))),
-        "close": prices + np.random.normal(0, 0.002, n_bars) * prices,
-        "volume": np.random.randint(1000, 10000, n_bars)
-    })
+    return pd.DataFrame(
+        {
+            "time": [
+                datetime.now() - timedelta(minutes=5 * (n_bars - i))
+                for i in range(n_bars)
+            ],
+            "open": prices,
+            "high": prices * (1 + np.abs(np.random.normal(0, 0.005, n_bars))),
+            "low": prices * (1 - np.abs(np.random.normal(0, 0.005, n_bars))),
+            "close": prices + np.random.normal(0, 0.002, n_bars) * prices,
+            "volume": np.random.randint(1000, 10000, n_bars),
+        }
+    )
 
 
 @pytest.fixture
@@ -79,7 +84,7 @@ class TestScanResult:
             score=30,
             indicators={"rsi": 35},
             conditions_met=["RSI Oversold"],
-            conditions_failed=[]
+            conditions_failed=[],
         )
         assert result.is_bullish is True
         assert result.is_bearish is False
@@ -92,7 +97,7 @@ class TestScanResult:
             score=-30,
             indicators={"rsi": 75},
             conditions_met=["RSI Overbought"],
-            conditions_failed=[]
+            conditions_failed=[],
         )
         assert result.is_bullish is False
         assert result.is_bearish is True
@@ -105,7 +110,7 @@ class TestScanResult:
             score=50,
             indicators={"rsi": 25, "bb_position": 0.1},
             conditions_met=["RSI Oversold", "BB Lower Touch"],
-            conditions_failed=["MACD Bullish"]
+            conditions_failed=["MACD Bullish"],
         )
         d = result.to_dict()
 
@@ -143,9 +148,7 @@ class TestMarketScannerFilters:
         initial_count = len(scanner.filters)
 
         scanner.add_filter(
-            "Custom Filter",
-            lambda d: d.get("price", 0) > 100,
-            weight=2.0
+            "Custom Filter", lambda d: d.get("price", 0) > 100, weight=2.0
         )
 
         assert len(scanner.filters) == initial_count + 1
@@ -231,7 +234,7 @@ class TestMultiSymbolScanning:
         assert len(results) == len(multi_symbol_data)
 
         symbols = [r.symbol for r in results]
-        for symbol in multi_symbol_data.keys():
+        for symbol in multi_symbol_data:
             assert symbol in symbols
 
     def test_results_sorted_by_score(self, scanner, multi_symbol_data):
@@ -252,7 +255,7 @@ class TestMultiSymbolScanning:
         """Filter by signal type"""
         results = scanner.scan(
             multi_symbol_data,
-            signal_filter=[SignalStrength.BUY, SignalStrength.STRONG_BUY]
+            signal_filter=[SignalStrength.BUY, SignalStrength.STRONG_BUY],
         )
 
         for result in results:
@@ -354,14 +357,16 @@ class TestEdgeCases:
 
     def test_constant_price(self, scanner):
         """Handle constant price data"""
-        df = pd.DataFrame({
-            "time": [datetime.now() - timedelta(minutes=5*i) for i in range(50)],
-            "open": [100.0] * 50,
-            "high": [100.0] * 50,
-            "low": [100.0] * 50,
-            "close": [100.0] * 50,
-            "volume": [1000] * 50
-        })
+        df = pd.DataFrame(
+            {
+                "time": [datetime.now() - timedelta(minutes=5 * i) for i in range(50)],
+                "open": [100.0] * 50,
+                "high": [100.0] * 50,
+                "low": [100.0] * 50,
+                "close": [100.0] * 50,
+                "volume": [1000] * 50,
+            }
+        )
 
         result = scanner.scan_symbol("FLAT", df)
         assert isinstance(result, ScanResult)
@@ -375,11 +380,7 @@ class TestCustomFilters:
         scanner = MarketScanner()
         scanner.clear_filters()
 
-        scanner.add_filter(
-            "Always Bullish",
-            lambda d: True,
-            weight=10.0
-        )
+        scanner.add_filter("Always Bullish", lambda d: True, weight=10.0)
 
         data = generate_ohlcv(100, seed=42)
         result = scanner.scan_symbol("TEST", data)
@@ -392,11 +393,7 @@ class TestCustomFilters:
         scanner = MarketScanner()
         scanner.clear_filters()
 
-        scanner.add_filter(
-            "Always Bearish",
-            lambda d: True,
-            weight=-10.0
-        )
+        scanner.add_filter("Always Bearish", lambda d: True, weight=-10.0)
 
         data = generate_ohlcv(100, seed=42)
         result = scanner.scan_symbol("TEST", data)
@@ -428,9 +425,7 @@ class TestIntegration:
 
         # Add custom filter
         scanner.add_filter(
-            "High Volume Day",
-            lambda d: d.get("volume_ratio", 1) > 1.2,
-            weight=0.5
+            "High Volume Day", lambda d: d.get("volume_ratio", 1) > 1.2, weight=0.5
         )
 
         # Generate market data

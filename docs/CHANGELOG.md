@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.27.5] - 2026-01-31
+
+### Changed
+
+#### P2-8: Archive Unused Journal/Scanner Modules
+- **src/journal/**: Archived to `archive/src_unused_2026-01-31/journal/`
+  - `journal.py`, `trade_journal.py`, `__init__.py`
+- **src/scanner/**: Archived to `archive/src_unused_2026-01-31/scanner/`
+  - `scanner.py`, `market_scanner.py`, `__init__.py`
+- **Related tests**: Archived to `archive/tests_unused_2026-01-31/`
+  - `test_journal.py`, `test_trade_journal.py`, `test_scanner.py`, `test_market_scanner.py`
+
+#### Reason for Archival
+- These modules were **not imported by any production code** (paper_trader_v3.py, paper_trader_v4.py, telegram_daemon.py)
+- Only referenced by their own tests
+- Production uses integrated scanning/journaling built into the main trader classes
+- Tests reduced from 3,910 to 3,695 (removed 215 tests from archived modules)
+
+---
+
 ## [3.27.0] - 2026-01-31
 
 ### Added
