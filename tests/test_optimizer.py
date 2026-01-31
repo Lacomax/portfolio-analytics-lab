@@ -2,7 +2,7 @@
 Tests for Strategy Optimizer module.
 """
 
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 import pytest
@@ -54,7 +54,7 @@ def optimizer_with_params(optimizer):
     return optimizer
 
 
-def simple_objective(params: Dict[str, Any], data=None) -> Dict[str, float]:
+def simple_objective(params: dict[str, Any], data=None) -> dict[str, float]:
     """Simple objective function for testing."""
     lookback = params.get("lookback", 10)
     threshold = params.get("threshold", 0.05)
@@ -73,7 +73,7 @@ def simple_objective(params: Dict[str, Any], data=None) -> Dict[str, float]:
     }
 
 
-def deterministic_objective(params: Dict[str, Any], data=None) -> Dict[str, float]:
+def deterministic_objective(params: dict[str, Any], data=None) -> dict[str, float]:
     """Deterministic objective for predictable tests."""
     lookback = params.get("lookback", 10)
     threshold = params.get("threshold", 0.05)
@@ -88,7 +88,7 @@ def deterministic_objective(params: Dict[str, Any], data=None) -> Dict[str, floa
     }
 
 
-def data_based_objective(params: Dict[str, Any], data: list) -> Dict[str, float]:
+def data_based_objective(params: dict[str, Any], data: list) -> dict[str, float]:
     """Objective that uses provided data."""
     lookback = params.get("lookback", 10)
     data_mean = np.mean(data) if data else 0
@@ -1294,12 +1294,19 @@ class TestEdgeCases:
         def always_fail(params):
             raise RuntimeError("Always fails")
 
-        # May return empty or raise - implementation dependent
+        # May return empty or raise - both are acceptable
+        exception_raised = False
+        result = None
         try:
-            optimizer.optimize(always_fail)
-            # If returns, should handle gracefully
+            result = optimizer.optimize(always_fail)
         except Exception:
-            pass  # Also acceptable
+            exception_raised = True
+        # Either an exception was raised, or result is empty/None
+        assert (
+            exception_raised
+            or result is None
+            or (hasattr(result, "__len__") and len(result) == 0)
+        )
 
     def test_very_small_parameter_range(self, optimizer):
         """Test with very small parameter range."""

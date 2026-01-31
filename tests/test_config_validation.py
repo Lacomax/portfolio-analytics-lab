@@ -119,8 +119,11 @@ class TestValidateVixThresholdsOrder:
                 "panic": 30,
             }
         }
-        # Should not raise
-        validate_config(config)
+        # Should not raise - validation passes
+        result = validate_config(config)
+        assert (
+            result is None or result is True
+        )  # validate_config returns None on success
 
     def test_vix_reversed_order_raises(self):
         """Reversed VIX thresholds should raise."""
@@ -150,7 +153,9 @@ class TestValidateVixThresholdsOrder:
         }
         # This passes because we check sorted() equality, and sorted([15,20,20,25,30]) == [15,20,20,25,30]
         # If we wanted to enforce strictly ascending, we'd need to check differently
-        validate_config(bad_config)
+        result = validate_config(bad_config)
+        # Current implementation accepts duplicates (not strictly ascending enforcement)
+        assert result is None or result is True
 
 
 class TestValidateCircuitBreakerOrder:
@@ -167,7 +172,9 @@ class TestValidateCircuitBreakerOrder:
                 "portfolio_heat_max_pct": 6.0,
             }
         }
-        validate_config(config)
+        result = validate_config(config)
+        # Validation should pass (returns None on success)
+        assert result is None or result is True
 
     def test_cb_wrong_order_raises(self):
         """Wrong order (daily > weekly) should raise."""
@@ -199,7 +206,9 @@ class TestValidateScoringWeights:
                 }
             }
         }
-        validate_config(config)
+        result = validate_config(config)
+        # Validation should pass (returns None on success)
+        assert result is None or result is True
 
     def test_weights_sum_too_high_raises(self):
         """Weights summing to > 1.0 should raise."""
@@ -262,7 +271,9 @@ class TestValidateDataSource:
         """Valid primary sources should pass."""
         for primary in ["auto", "ibkr", "yahoo"]:
             config = {"data_source": {"primary": primary}}
-            validate_config(config)
+            result = validate_config(config)
+            # Validation should pass for all valid sources
+            assert result is None or result is True, f"Failed for primary={primary}"
 
     def test_invalid_primary_raises(self):
         """Invalid primary source should raise."""

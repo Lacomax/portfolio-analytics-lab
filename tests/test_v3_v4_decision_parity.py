@@ -201,7 +201,7 @@ class TestExitParity:
             atr=1000.0,
         )
 
-        evaluate_exit(
+        result = evaluate_exit(
             position=position,
             current_price=44500.0,
             config=config,
@@ -210,7 +210,9 @@ class TestExitParity:
             portfolio_name="smart",
         )
 
-        # Time exit depends on config settings - test just verifies no crash
+        # Time exit depends on config settings - verify valid result returned
+        assert result is not None
+        assert hasattr(result, "should_exit")
 
 
 # =============================================================================

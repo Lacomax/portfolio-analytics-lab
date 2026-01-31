@@ -968,9 +968,10 @@ class TestAutoRebalance:
 
     def test_auto_rebalance_not_needed(self, allocator):
         """Test auto rebalance skips when not needed."""
-        allocator.auto_rebalance()
-        # May or may not rebalance depending on drift
-        # Just verify it doesn't crash
+        # Smoke test: verify method completes without error and returns valid type
+        result = allocator.auto_rebalance()
+        # Result should be None or a valid RebalanceEvent
+        assert result is None or hasattr(result, "executed")
 
     def test_force_rebalance(self, allocator):
         """Test force rebalance works."""
@@ -1005,8 +1006,9 @@ class TestCorrelationMatrix:
     def test_correlation_insufficient_data(self, allocator):
         """Test correlation with insufficient data."""
         allocator.record_return("a", 0.01)
-        allocator.get_correlation_matrix()
-        # May return empty or partial
+        corr = allocator.get_correlation_matrix()
+        # With insufficient data, correlation matrix should be empty or have NaN values
+        assert isinstance(corr, dict)
 
 
 class TestPortfolioMetrics:
@@ -1190,10 +1192,15 @@ class TestThreadSafety:
         allocator.register_strategy(name="A", strategy_id="a")
         allocator.register_strategy(name="B", strategy_id="b")
 
+        errors = []
+
         def rebalance():
-            for _ in range(10):
-                result = allocator.calculate_allocations()
-                allocator.apply_allocations(result)
+            try:
+                for _ in range(10):
+                    result = allocator.calculate_allocations()
+                    allocator.apply_allocations(result)
+            except Exception as e:
+                errors.append(e)
 
         threads = [threading.Thread(target=rebalance) for _ in range(5)]
         for t in threads:
@@ -1201,7 +1208,8 @@ class TestThreadSafety:
         for t in threads:
             t.join()
 
-        # Should complete without errors
+        # Verify no concurrent access errors occurred
+        assert len(errors) == 0, f"Concurrent rebalance failed: {errors}"
 
 
 class TestEdgeCases:

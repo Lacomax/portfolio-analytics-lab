@@ -528,9 +528,10 @@ class TestRiskAdjusted:
         good_returns = pd.Series([0.001] * 252)
         benchmark = pd.Series([0.0005] * 252)
 
-        analyzer.risk_adjusted_attribution(good_returns, benchmark)
-        # Positive returns should give positive Sharpe
-        # (Sharpe = (mean - rf) / std, but std is 0 here which makes it undefined)
+        result = analyzer.risk_adjusted_attribution(good_returns, benchmark)
+        # Sharpe = (mean - rf) / std, with zero std it may be NaN/inf
+        # Verify method returns valid structure
+        assert "sharpe_ratio" in result
 
     def test_beta_calculation(
         self, analyzer, sample_return_series, sample_benchmark_series

@@ -20,6 +20,7 @@ from src.montecarlo import (
 
 # ==================== Enum Tests ====================
 
+
 class TestSimulationMethod:
     """Test SimulationMethod enum."""
 
@@ -32,6 +33,7 @@ class TestSimulationMethod:
 
 
 # ==================== Config Tests ====================
+
 
 class TestSimulationConfig:
     """Test SimulationConfig dataclass."""
@@ -51,7 +53,7 @@ class TestSimulationConfig:
             num_simulations=5000,
             time_horizon=30,
             confidence_level=0.99,
-            method=SimulationMethod.HISTORICAL
+            method=SimulationMethod.HISTORICAL,
         )
 
         assert config.num_simulations == 5000
@@ -69,6 +71,7 @@ class TestSimulationConfig:
 
 
 # ==================== RiskMetrics Tests ====================
+
 
 class TestRiskMetrics:
     """Test RiskMetrics dataclass."""
@@ -90,7 +93,7 @@ class TestRiskMetrics:
             median_return=0.08,
             skewness=-0.2,
             kurtosis=3.5,
-            confidence_level=0.95
+            confidence_level=0.95,
         )
 
         assert metrics.var == 0.05
@@ -113,7 +116,7 @@ class TestRiskMetrics:
             median_return=0.08,
             skewness=-0.2,
             kurtosis=3.5,
-            confidence_level=0.95
+            confidence_level=0.95,
         )
 
         data = metrics.to_dict()
@@ -123,6 +126,7 @@ class TestRiskMetrics:
 
 
 # ==================== SimulationPath Tests ====================
+
 
 class TestSimulationPath:
     """Test SimulationPath dataclass."""
@@ -139,7 +143,7 @@ class TestSimulationPath:
             total_return=0.10,
             max_drawdown=0.03,
             volatility=0.20,
-            sharpe=0.5
+            sharpe=0.5,
         )
 
         assert path.final_value == 110
@@ -154,7 +158,7 @@ class TestSimulationPath:
             total_return=0.10,
             max_drawdown=0.0,
             volatility=0.15,
-            sharpe=0.67
+            sharpe=0.67,
         )
 
         data = path.to_dict()
@@ -165,15 +169,14 @@ class TestSimulationPath:
 
 # ==================== StressScenario Tests ====================
 
+
 class TestStressScenario:
     """Test StressScenario dataclass."""
 
     def test_scenario_creation(self):
         """Test scenario creation."""
         scenario = StressScenario(
-            name="Market Crash",
-            return_shock=-0.20,
-            volatility_multiplier=3.0
+            name="Market Crash", return_shock=-0.20, volatility_multiplier=3.0
         )
 
         assert scenario.name == "Market Crash"
@@ -185,7 +188,7 @@ class TestStressScenario:
             name="Flash Crash",
             return_shock=-0.10,
             volatility_multiplier=5.0,
-            duration_days=1
+            duration_days=1,
         )
 
         data = scenario.to_dict()
@@ -195,6 +198,7 @@ class TestStressScenario:
 
 
 # ==================== MonteCarloSimulator Tests ====================
+
 
 class TestSimulatorInit:
     """Test simulator initialization."""
@@ -224,8 +228,11 @@ class TestSimulatorInit:
         sim1.fit(returns)
         sim2.fit(returns)
 
-        # Results should be reproducible
-        # (Note: need to reset seed before each simulate call for full reproducibility)
+        # Verify both simulators are fitted and have same parameters
+        assert sim1._mean is not None
+        assert sim2._mean is not None
+        # Note: seed affects simulate(), not fit(). Fitted params should match.
+        assert sim1._mean == pytest.approx(sim2._mean, rel=1e-6)
 
 
 class TestSimulatorFitting:
@@ -273,9 +280,7 @@ class TestSimulatorSimulation:
     def test_parametric_simulation(self):
         """Test parametric simulation."""
         config = SimulationConfig(
-            method=SimulationMethod.PARAMETRIC,
-            num_simulations=1000,
-            time_horizon=30
+            method=SimulationMethod.PARAMETRIC, num_simulations=1000, time_horizon=30
         )
         sim = MonteCarloSimulator(config=config)
 
@@ -291,9 +296,7 @@ class TestSimulatorSimulation:
     def test_historical_simulation(self):
         """Test historical bootstrap simulation."""
         config = SimulationConfig(
-            method=SimulationMethod.HISTORICAL,
-            num_simulations=1000,
-            time_horizon=30
+            method=SimulationMethod.HISTORICAL, num_simulations=1000, time_horizon=30
         )
         sim = MonteCarloSimulator(config=config)
 
@@ -307,9 +310,7 @@ class TestSimulatorSimulation:
     def test_gbm_simulation(self):
         """Test GBM simulation."""
         config = SimulationConfig(
-            method=SimulationMethod.GEOMETRIC_BM,
-            num_simulations=1000,
-            time_horizon=30
+            method=SimulationMethod.GEOMETRIC_BM, num_simulations=1000, time_horizon=30
         )
         sim = MonteCarloSimulator(config=config)
 
@@ -323,9 +324,7 @@ class TestSimulatorSimulation:
     def test_jump_diffusion_simulation(self):
         """Test jump diffusion simulation."""
         config = SimulationConfig(
-            method=SimulationMethod.JUMP_DIFFUSION,
-            num_simulations=500,
-            time_horizon=30
+            method=SimulationMethod.JUMP_DIFFUSION, num_simulations=500, time_horizon=30
         )
         sim = MonteCarloSimulator(config=config)
 
@@ -389,9 +388,7 @@ class TestVaRCalculation:
         sim.fit(returns)
 
         var_result = sim.calculate_var(
-            portfolio_value=100000,
-            confidence_level=0.95,
-            horizon_days=10
+            portfolio_value=100000, confidence_level=0.95, horizon_days=10
         )
 
         assert "var_pct" in var_result
@@ -407,9 +404,7 @@ class TestVaRCalculation:
         sim.fit(returns)
 
         var_result = sim.calculate_parametric_var(
-            portfolio_value=100000,
-            confidence_level=0.95,
-            horizon_days=1
+            portfolio_value=100000, confidence_level=0.95, horizon_days=1
         )
 
         assert var_result["method"] == "parametric_normal"
@@ -453,9 +448,7 @@ class TestStressTesting:
         returns = np.random.normal(0.001, 0.02, 252)
         sim.fit(returns)
 
-        scenarios = [
-            StressScenario("Custom Crash", -0.25, 2.0)
-        ]
+        scenarios = [StressScenario("Custom Crash", -0.25, 2.0)]
 
         results = sim.stress_test(100000, scenarios)
 
@@ -475,10 +468,7 @@ class TestProbabilityAnalysis:
         returns = np.random.normal(0.001, 0.02, 252)
         sim.fit(returns)
 
-        result = sim.probability_of_target(
-            initial_value=100000,
-            target_return=0.10
-        )
+        result = sim.probability_of_target(initial_value=100000, target_return=0.10)
 
         assert 0 <= result["probability_achieve"] <= 100
         assert "confidence_interval_95" in result
@@ -491,10 +481,7 @@ class TestProbabilityAnalysis:
         returns = np.random.normal(0.001, 0.02, 100)
         sim.fit(returns)
 
-        result = sim.probability_of_loss(
-            initial_value=100000,
-            loss_threshold=-0.10
-        )
+        result = sim.probability_of_loss(initial_value=100000, loss_threshold=-0.10)
 
         assert 0 <= result["probability_of_loss"] <= 100
 
@@ -515,9 +502,7 @@ class TestPortfolioSimulation:
         weights = np.array([0.5, 0.3, 0.2])
 
         result = sim.simulate_portfolio(
-            weights=weights,
-            returns_matrix=returns_matrix,
-            initial_value=100000
+            weights=weights, returns_matrix=returns_matrix, initial_value=100000
         )
 
         assert result is not None
@@ -556,6 +541,7 @@ class TestUtilityMethods:
 
 
 # ==================== Quick Function Tests ====================
+
 
 class TestQuickVar:
     """Test quick_var function."""
@@ -600,10 +586,12 @@ class TestQuickCvar:
         """Test that CVaR captures tail risk."""
         # Create returns with fat tails
         np.random.seed(42)
-        returns = np.concatenate([
-            np.random.normal(0.001, 0.02, 900),
-            np.random.normal(-0.10, 0.05, 100)  # Fat tail losses
-        ])
+        returns = np.concatenate(
+            [
+                np.random.normal(0.001, 0.02, 900),
+                np.random.normal(-0.10, 0.05, 100),  # Fat tail losses
+            ]
+        )
 
         var = quick_var(returns, 0.95)
         cvar = quick_cvar(returns, 0.95)
@@ -613,6 +601,7 @@ class TestQuickCvar:
 
 
 # ==================== SimulationResult Tests ====================
+
 
 class TestSimulationResult:
     """Test SimulationResult dataclass."""
@@ -636,6 +625,7 @@ class TestSimulationResult:
 
 # ==================== Integration Tests ====================
 
+
 class TestIntegration:
     """Integration tests."""
 
@@ -646,7 +636,7 @@ class TestIntegration:
             num_simulations=1000,
             time_horizon=252,
             confidence_level=0.95,
-            method=SimulationMethod.PARAMETRIC
+            method=SimulationMethod.PARAMETRIC,
         )
         sim = MonteCarloSimulator(config=config)
 
@@ -662,7 +652,10 @@ class TestIntegration:
         assert result.risk_metrics.var > 0
         assert result.risk_metrics.cvar >= result.risk_metrics.var
         assert 0 <= result.risk_metrics.probability_of_loss <= 1
-        assert result.risk_metrics.expected_return != 0 or result.risk_metrics.volatility > 0
+        assert (
+            result.risk_metrics.expected_return != 0
+            or result.risk_metrics.volatility > 0
+        )
 
         # Calculate VaR
         var_result = sim.calculate_var(100000, 0.95, 10)
@@ -684,16 +677,14 @@ class TestIntegration:
         methods = [
             SimulationMethod.HISTORICAL,
             SimulationMethod.PARAMETRIC,
-            SimulationMethod.GEOMETRIC_BM
+            SimulationMethod.GEOMETRIC_BM,
         ]
 
         vars_by_method = {}
 
         for method in methods:
             config = SimulationConfig(
-                method=method,
-                num_simulations=1000,
-                time_horizon=30
+                method=method, num_simulations=1000, time_horizon=30
             )
             sim = MonteCarloSimulator(config=config)
             sim.fit(returns)
@@ -709,11 +700,7 @@ class TestIntegration:
         """Test that results are reproducible with seed."""
         returns = np.random.normal(0.001, 0.02, 100)
 
-        config = SimulationConfig(
-            num_simulations=500,
-            time_horizon=30,
-            random_seed=42
-        )
+        config = SimulationConfig(num_simulations=500, time_horizon=30, random_seed=42)
 
         # First run
         np.random.seed(42)
@@ -728,7 +715,9 @@ class TestIntegration:
         result2 = sim2.simulate(100000)
 
         # Results should be identical
-        assert result1.risk_metrics.var == pytest.approx(result2.risk_metrics.var, rel=0.01)
+        assert result1.risk_metrics.var == pytest.approx(
+            result2.risk_metrics.var, rel=0.01
+        )
 
     def test_extreme_market_conditions(self):
         """Test simulation under extreme conditions."""

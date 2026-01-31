@@ -24,6 +24,7 @@ from src.drawdown import (
 
 # ==================== Enum Tests ====================
 
+
 class TestEnums:
     """Test enumerations."""
 
@@ -43,15 +44,13 @@ class TestEnums:
 
 # ==================== DrawdownEvent Tests ====================
 
+
 class TestDrawdownEvent:
     """Test DrawdownEvent dataclass."""
 
     def test_event_creation(self):
         """Test basic event creation."""
-        event = DrawdownEvent(
-            start_date=datetime.now(),
-            start_value=100000
-        )
+        event = DrawdownEvent(start_date=datetime.now(), start_value=100000)
 
         assert event.start_value == 100000
         assert event.is_active is True
@@ -59,9 +58,7 @@ class TestDrawdownEvent:
     def test_current_drawdown(self):
         """Test current drawdown calculation."""
         event = DrawdownEvent(
-            start_date=datetime.now(),
-            start_value=100000,
-            trough_value=90000
+            start_date=datetime.now(), start_value=100000, trough_value=90000
         )
 
         assert event.current_drawdown == 10000
@@ -69,19 +66,14 @@ class TestDrawdownEvent:
     def test_current_drawdown_pct(self):
         """Test drawdown percentage calculation."""
         event = DrawdownEvent(
-            start_date=datetime.now(),
-            start_value=100000,
-            trough_value=90000
+            start_date=datetime.now(), start_value=100000, trough_value=90000
         )
 
         assert event.current_drawdown_pct == 10.0
 
     def test_current_drawdown_pct_zero_start(self):
         """Test drawdown pct with zero start value."""
-        event = DrawdownEvent(
-            start_date=datetime.now(),
-            start_value=0
-        )
+        event = DrawdownEvent(start_date=datetime.now(), start_value=0)
 
         assert event.current_drawdown_pct == 0.0
 
@@ -90,11 +82,7 @@ class TestDrawdownEvent:
         start = datetime.now() - timedelta(days=10)
         end = datetime.now()
 
-        event = DrawdownEvent(
-            start_date=start,
-            start_value=100000,
-            end_date=end
-        )
+        event = DrawdownEvent(start_date=start, start_value=100000, end_date=end)
 
         assert event.total_duration_days == 10
 
@@ -105,7 +93,7 @@ class TestDrawdownEvent:
             start_value=100000,
             trough_value=90000,
             max_drawdown=10000,
-            max_drawdown_pct=10.0
+            max_drawdown_pct=10.0,
         )
 
         data = event.to_dict()
@@ -116,6 +104,7 @@ class TestDrawdownEvent:
 
 
 # ==================== DrawdownMetrics Tests ====================
+
 
 class TestDrawdownMetrics:
     """Test DrawdownMetrics dataclass."""
@@ -137,7 +126,7 @@ class TestDrawdownMetrics:
             current_value=95000,
             severity=DrawdownSeverity.WARNING,
             calmar_ratio=1.5,
-            ulcer_index=3.2
+            ulcer_index=3.2,
         )
 
         assert metrics.current_drawdown_pct == 5.0
@@ -158,7 +147,7 @@ class TestDrawdownMetrics:
             current_underwater_days=5,
             peak_value=100000,
             current_value=95000,
-            severity=DrawdownSeverity.WARNING
+            severity=DrawdownSeverity.WARNING,
         )
 
         data = metrics.to_dict()
@@ -169,15 +158,14 @@ class TestDrawdownMetrics:
 
 # ==================== PositionDrawdown Tests ====================
 
+
 class TestPositionDrawdown:
     """Test PositionDrawdown dataclass."""
 
     def test_position_creation(self):
         """Test position creation."""
         position = PositionDrawdown(
-            symbol="AAPL",
-            entry_price=150.0,
-            entry_date=datetime.now()
+            symbol="AAPL", entry_price=150.0, entry_date=datetime.now()
         )
 
         assert position.symbol == "AAPL"
@@ -187,9 +175,7 @@ class TestPositionDrawdown:
     def test_position_update_new_high(self):
         """Test position update with new high."""
         position = PositionDrawdown(
-            symbol="AAPL",
-            entry_price=150.0,
-            entry_date=datetime.now()
+            symbol="AAPL", entry_price=150.0, entry_date=datetime.now()
         )
 
         position.update(160.0)
@@ -200,9 +186,7 @@ class TestPositionDrawdown:
     def test_position_update_drawdown(self):
         """Test position update with drawdown."""
         position = PositionDrawdown(
-            symbol="AAPL",
-            entry_price=150.0,
-            entry_date=datetime.now()
+            symbol="AAPL", entry_price=150.0, entry_date=datetime.now()
         )
 
         position.update(160.0)  # New high
@@ -215,9 +199,7 @@ class TestPositionDrawdown:
     def test_position_unrealized_pnl(self):
         """Test unrealized P&L calculation."""
         position = PositionDrawdown(
-            symbol="AAPL",
-            entry_price=100.0,
-            entry_date=datetime.now()
+            symbol="AAPL", entry_price=100.0, entry_date=datetime.now()
         )
 
         position.update(110.0)
@@ -227,9 +209,7 @@ class TestPositionDrawdown:
     def test_position_to_dict(self):
         """Test position serialization."""
         position = PositionDrawdown(
-            symbol="AAPL",
-            entry_price=150.0,
-            entry_date=datetime.now()
+            symbol="AAPL", entry_price=150.0, entry_date=datetime.now()
         )
 
         position.update(145.0)
@@ -243,6 +223,7 @@ class TestPositionDrawdown:
 
 # ==================== RiskAlert Tests ====================
 
+
 class TestRiskAlert:
     """Test RiskAlert dataclass."""
 
@@ -253,7 +234,7 @@ class TestRiskAlert:
             alert_type="warning",
             message="Drawdown warning",
             drawdown_pct=5.5,
-            threshold_pct=5.0
+            threshold_pct=5.0,
         )
 
         assert alert.alert_type == "warning"
@@ -267,7 +248,7 @@ class TestRiskAlert:
             message="Critical drawdown",
             drawdown_pct=12.0,
             threshold_pct=10.0,
-            symbol="AAPL"
+            symbol="AAPL",
         )
 
         data = alert.to_dict()
@@ -277,6 +258,7 @@ class TestRiskAlert:
 
 
 # ==================== DrawdownManager Tests ====================
+
 
 class TestDrawdownManagerBasic:
     """Test basic manager functionality."""
@@ -294,7 +276,7 @@ class TestDrawdownManagerBasic:
         manager = DrawdownManager(
             warning_threshold=3.0,
             critical_threshold=7.0,
-            circuit_breaker_threshold=12.0
+            circuit_breaker_threshold=12.0,
         )
 
         # Test thresholds by updating value
@@ -352,7 +334,9 @@ class TestDrawdownManagerUpdates:
         manager.update_value(95000)  # Drawdown
         manager.update_value(100000)  # Recovery
 
-        assert manager._current_drawdown is None or not manager._current_drawdown.is_active
+        assert (
+            manager._current_drawdown is None or not manager._current_drawdown.is_active
+        )
 
 
 class TestDrawdownManagerSeverity:
@@ -381,7 +365,7 @@ class TestDrawdownManagerSeverity:
         manager = DrawdownManager(
             warning_threshold=5.0,
             critical_threshold=10.0,
-            circuit_breaker_threshold=15.0
+            circuit_breaker_threshold=15.0,
         )
 
         manager.update_value(100000)
@@ -394,7 +378,7 @@ class TestDrawdownManagerSeverity:
         manager = DrawdownManager(
             warning_threshold=5.0,
             critical_threshold=10.0,
-            circuit_breaker_threshold=15.0
+            circuit_breaker_threshold=15.0,
         )
 
         manager.update_value(100000)
@@ -420,10 +404,7 @@ class TestDrawdownManagerAlerts:
 
     def test_critical_alert(self):
         """Test critical alert generation."""
-        manager = DrawdownManager(
-            warning_threshold=5.0,
-            critical_threshold=10.0
-        )
+        manager = DrawdownManager(warning_threshold=5.0, critical_threshold=10.0)
 
         manager.update_value(100000)
         manager.update_value(88000)  # 12% drawdown
@@ -505,9 +486,9 @@ class TestDrawdownManagerPositions:
         manager.add_position("GOOGL", 2800.0)
         manager.add_position("MSFT", 380.0)
 
-        manager.update_position("AAPL", 135.0)   # 10% down
+        manager.update_position("AAPL", 135.0)  # 10% down
         manager.update_position("GOOGL", 2660.0)  # 5% down
-        manager.update_position("MSFT", 361.0)    # 5% down
+        manager.update_position("MSFT", 361.0)  # 5% down
 
         worst = manager.get_worst_positions(2)
 
@@ -547,14 +528,14 @@ class TestDrawdownManagerMetrics:
         manager = DrawdownManager(min_drawdown_threshold=0.1)
 
         manager.update_value(100000)
-        manager.update_value(90000)   # 10% drawdown
+        manager.update_value(90000)  # 10% drawdown
 
         # Check mid-drawdown
         metrics = manager.get_metrics()
         assert metrics.current_drawdown_pct == pytest.approx(10.0)
         assert metrics.max_drawdown_pct == pytest.approx(10.0)
 
-        manager.update_value(95000)   # Partial recovery
+        manager.update_value(95000)  # Partial recovery
         manager.update_value(100000)  # Full recovery
 
         # After recovery, max should still be recorded
@@ -608,7 +589,18 @@ class TestDrawdownManagerMetrics:
         manager = DrawdownManager()
 
         # Add values with some drawdowns
-        values = [100000, 98000, 95000, 97000, 100000, 96000, 98000, 100000, 95000, 100000]
+        values = [
+            100000,
+            98000,
+            95000,
+            97000,
+            100000,
+            96000,
+            98000,
+            100000,
+            95000,
+            100000,
+        ]
         for v in values:
             manager.update_value(v)
 
@@ -694,10 +686,7 @@ class TestDrawdownManagerRiskActions:
 
     def test_risk_reduction_warning(self):
         """Test mild reduction in warning."""
-        manager = DrawdownManager(
-            warning_threshold=5.0,
-            critical_threshold=10.0
-        )
+        manager = DrawdownManager(warning_threshold=5.0, critical_threshold=10.0)
 
         manager.update_value(100000)
         manager.update_value(93000)  # 7% - warning
@@ -710,7 +699,7 @@ class TestDrawdownManagerRiskActions:
         manager = DrawdownManager(
             warning_threshold=5.0,
             critical_threshold=10.0,
-            circuit_breaker_threshold=15.0
+            circuit_breaker_threshold=15.0,
         )
 
         manager.update_value(100000)
@@ -825,9 +814,11 @@ class TestDrawdownManagerCallbacks:
 
         manager.register_callback("on_warning", bad_callback)
 
-        # Should not raise
+        # Should not raise - manager catches callback exceptions
         manager.update_value(100000)
         manager.update_value(93000)
+        # Verify manager state is still valid after bad callback
+        assert manager._current_value == 93000
 
 
 class TestDrawdownManagerUtility:
@@ -863,6 +854,7 @@ class TestDrawdownManagerUtility:
 
 
 # ==================== Helper Function Tests ====================
+
 
 class TestCalculateMaxDrawdown:
     """Test calculate_max_drawdown function."""
@@ -931,6 +923,7 @@ class TestCalculateDrawdownSeries:
 
 # ==================== Integration Tests ====================
 
+
 class TestIntegration:
     """Integration tests."""
 
@@ -940,7 +933,7 @@ class TestIntegration:
             warning_threshold=5.0,
             critical_threshold=10.0,
             circuit_breaker_threshold=15.0,
-            min_drawdown_threshold=1.0
+            min_drawdown_threshold=1.0,
         )
 
         # Initial value
@@ -984,9 +977,9 @@ class TestIntegration:
         manager.add_position("MSFT", 380.0)
 
         # Update with different performance
-        manager.update_position("AAPL", 140.0)   # Down
+        manager.update_position("AAPL", 140.0)  # Down
         manager.update_position("GOOGL", 2900.0)  # Up
-        manager.update_position("MSFT", 360.0)    # Down
+        manager.update_position("MSFT", 360.0)  # Down
 
         # Check worst positions
         worst = manager.get_worst_positions(3)
@@ -997,18 +990,18 @@ class TestIntegration:
     def test_realistic_portfolio_scenario(self):
         """Test realistic portfolio scenario."""
         manager = DrawdownManager(
-            warning_threshold=5.0,
-            critical_threshold=10.0,
-            min_drawdown_threshold=0.5
+            warning_threshold=5.0, critical_threshold=10.0, min_drawdown_threshold=0.5
         )
 
         # Simulate a month of trading with volatility
         np.random.seed(42)
         value = 100000
-        daily_returns = np.random.normal(0.0005, 0.015, 30)  # ~0.05% daily return, 1.5% vol
+        daily_returns = np.random.normal(
+            0.0005, 0.015, 30
+        )  # ~0.05% daily return, 1.5% vol
 
         for ret in daily_returns:
-            value *= (1 + ret)
+            value *= 1 + ret
             manager.update_value(value)
 
         metrics = manager.get_metrics()
@@ -1022,10 +1015,7 @@ class TestIntegration:
 
     def test_callback_integration(self):
         """Test callbacks in realistic scenario."""
-        manager = DrawdownManager(
-            warning_threshold=5.0,
-            critical_threshold=10.0
-        )
+        manager = DrawdownManager(warning_threshold=5.0, critical_threshold=10.0)
 
         warnings_received = []
         criticals_received = []

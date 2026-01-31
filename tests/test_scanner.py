@@ -677,16 +677,18 @@ class TestEdgeCases:
         """Test scanning with insufficient data."""
         scanner = MarketScanner()
         scanner.update("AAPL", 100.0)
-        scanner.scan()
-        # May or may not return results
+        results = scanner.scan()
+        # Should return empty or partial results with insufficient data
+        assert isinstance(results, list)
 
     def test_scan_no_filters(self):
         """Test scanning with no filters (uses defaults)."""
         scanner = MarketScanner(config=ScannerConfig(min_score=0))
         for i in range(10):
             scanner.update("AAPL", 100 + i, volume=500000)
-        scanner.scan()
-        # Should use default filters
+        results = scanner.scan()
+        # Should use default filters and return list
+        assert isinstance(results, list)
 
     def test_zero_volume(self):
         """Test handling zero volume."""
@@ -694,8 +696,9 @@ class TestEdgeCases:
         for i in range(20):
             scanner.update("AAPL", 100 + i, volume=0)
         scanner.add_filter(ScanFilter(FilterType.VOLUME_SURGE, 2.0))
-        scanner.scan()
-        # Should handle gracefully
+        results = scanner.scan()
+        # Should handle gracefully - zero volume filtered out
+        assert isinstance(results, list)
 
 
 class TestIntegration:

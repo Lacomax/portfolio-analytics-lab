@@ -731,8 +731,9 @@ class TestEdgeCases:
         }
 
         # Correlation with constant series should be NaN or 0
-        analyzer.calculate_returns(prices)
-        # The constant series will have 0 variance
+        returns = analyzer.calculate_returns(prices)
+        # The constant series will have 0 variance, returns should be 0
+        assert "FLAT" in returns or len(returns) > 0
 
     def test_missing_values(self, analyzer):
         """Test handling of missing values."""

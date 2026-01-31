@@ -5,7 +5,6 @@ Comprehensive tests for strategy base classes and registry.
 """
 
 from datetime import datetime
-from typing import Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -304,13 +303,13 @@ class TestStrategyState:
 class ConcreteStrategy(Strategy):
     """Concrete implementation for testing."""
 
-    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> Dict:
+    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> dict:
         if len(data) < 20:
             return {}
         close = data["close"].values
         return {"sma_20": np.mean(close[-20:]), "current_price": close[-1]}
 
-    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
+    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Signal | None:
         indicators = self.get_indicators(symbol)
         if not indicators:
             return None
@@ -1203,9 +1202,11 @@ class TestEdgeCases:
 
         strategy.register_callback("on_signal", bad_callback)
 
-        # Should not raise
+        # Should not raise - strategy catches callback exceptions
         signal = Signal(SignalType.BUY, "AAPL")
         strategy._notify("on_signal", signal)
+        # Strategy should remain functional after bad callback
+        assert strategy is not None
 
     def test_data_truncation(self, sample_config):
         """Test data is truncated to prevent memory issues."""

@@ -97,6 +97,11 @@ class RiskConfig:
     )
     cooling_consecutive_losses: int = 3  # B2: Consecutive losses to trigger cooling
     cooling_period_seconds: int = 7200  # B2: Cooling period duration (2 hours)
+    # 2026-01-31: Added missing fields from config.yaml
+    min_correlation_data_points: int = (
+        20  # Minimum data points for correlation calculation
+    )
+    min_correlation_combined: int = 10  # Minimum combined data length for correlation
 
 
 @dataclass
@@ -304,8 +309,17 @@ class TelegramConfig:
     max_positions_per_portfolio: int = 5
     max_positions_summary: int = 3
     max_trades_display: int = 8
-    max_signals_per_market: int = 5
+    # 2026-01-31: Fixed default to match config.yaml (was 5, now 6)
+    max_signals_per_market: int = 6
     send_timeout_seconds: int = 10
+    # 2026-01-31: Added missing fields from config.yaml
+    max_signals_nav: int = 10  # Max signals in nav callback
+    max_sectors_display: int = 10  # Max sectors in /sectors command
+    file_timeout_seconds: int = 10  # Timeout for file read operations
+    drawdown_first_check_seconds: int = 60  # First drawdown check after startup
+    notification_first_check_seconds: int = 10  # First notification check after startup
+    analysis_days: int = 45  # Days of data for /check analysis
+    min_bars_analysis: int = 100  # Minimum bars required for analysis
 
     def __post_init__(self):
         if self.drawdown_alert_thresholds is None:
@@ -995,11 +1009,11 @@ class Config:
     def positions(self) -> PositionConfig:
         p = self._raw.get("positions", {})
         return PositionConfig(
-            max_total=p.get("max_total", 5),
-            max_stocks=p.get("max_stocks", 3),
-            max_crypto=p.get("max_crypto", 3),
+            # 2026-01-31: Fixed defaults to match config.yaml
+            max_total=p.get("max_total", 10),  # Was 5, config.yaml says 10
+            max_stocks=p.get("max_stocks", 9),  # Was 3, config.yaml says 9
+            max_crypto=p.get("max_crypto", 2),  # Was 3, config.yaml says 2
             max_position_pct=p.get("max_position_pct", 0.20),
-            # FIX: Include all 7 fields from config.yaml (was missing 3)
             max_us_stocks=p.get("max_us_stocks", 2),
             max_international=p.get("max_international", 7),
             max_crypto_weekend=p.get("max_crypto_weekend", 2),
@@ -1026,7 +1040,8 @@ class Config:
         s = self._raw.get("sector_limits", {})
         return SectorLimitsConfig(
             max_per_sector=s.get("max_per_sector", 2),
-            max_quantum=s.get("max_quantum", 2),
+            # 2026-01-31: Fixed default to match config.yaml (quantum disabled per backtest)
+            max_quantum=s.get("max_quantum", 0),  # Was 2, config.yaml says 0 (DISABLED)
             max_leveraged=s.get("max_leveraged", 1),
         )
 
@@ -1069,6 +1084,9 @@ class Config:
             correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
             cooling_consecutive_losses=r.get("cooling_consecutive_losses", 3),
             cooling_period_seconds=r.get("cooling_period_seconds", 7200),
+            # 2026-01-31: Added missing fields from config.yaml
+            min_correlation_data_points=r.get("min_correlation_data_points", 20),
+            min_correlation_combined=r.get("min_correlation_combined", 10),
         )
 
     @property
@@ -1125,19 +1143,19 @@ class Config:
 
     @property
     def min_risk_reward(self) -> float:
-        """Minimum Risk:Reward ratio for trade entry (>= 1.1)."""
-        # M-CFG FIX: Align default with config.yaml (was 1.5)
-        return self._raw.get("entry", {}).get("min_risk_reward", 1.1)
+        """Minimum Risk:Reward ratio for trade entry (>= 1.2)."""
+        # 2026-01-31: Fixed default to match config.yaml (was 1.1, now 1.2)
+        return self._raw.get("entry", {}).get("min_risk_reward", 1.2)
 
     @property
     def min_efficiency_ratio(self) -> float:
         """Minimum Efficiency Ratio for trade entry (Perry Kaufman).
 
-        ER < 0.12 = choppy market, skip entry
+        ER < 0.2 = choppy market, skip entry
         ER > 0.30 = strong trend, full size
         """
-        # M-CFG FIX: Align default with config.yaml (was 0.15)
-        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.12)
+        # 2026-01-31: Fixed default to match config.yaml (was 0.12, now 0.2)
+        return self._raw.get("entry", {}).get("min_efficiency_ratio", 0.2)
 
     def get_sector_proxy(self, symbol: str) -> str:
         """Get the sector regime proxy for a symbol.

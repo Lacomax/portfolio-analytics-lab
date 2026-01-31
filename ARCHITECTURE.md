@@ -1,371 +1,324 @@
 # Trading Bot Architecture
 
-## Overview
-
-Python paper trading bot with **4-portfolio comparison system**.
-**Paper Trading V3**: Portfolio comparison (CONSERVATIVE vs HYBRID vs SMART vs CARVER).
-
-**Note:** AGGRESSIVE and REDDIT portfolios were eliminated on 2026-01-22 based on performance analysis.
-
-**Version:** 3.14.2
-**Python:** 3.8+
-**License:** MIT
-**Tests:** 3,472 (100% pass rate)
-
----
-
-## V3 Four Portfolio Architecture
-
-V3 runs **four portfolios** simultaneously with different entry criteria:
-
-| Portfolio | Quality | Score | Key Features |
-|-----------|---------|-------|--------------|
-| **CONSERVATIVE** | EXCELLENT/GOOD | > 40 | Regime + Calendar + Sector limits + No Quantum |
-| **HYBRID** | EXCELLENT/GOOD | >= 40 | CARVER for stocks, SMART for crypto |
-| **SMART** | EXCELLENT/GOOD | > 40 | All CON filters + A1-A5 enhancements |
-| **CARVER** | EXCELLENT/GOOD | > 40 | ATR volatility targeting + Half-Kelly + Regime transitions |
-
-All portfolios share:
-- Same $10,000 initial capital
-- Same fee calculations (commission + spread + slippage)
-- Same ATR-based trailing stops
-- B1 Correlation filter (0.70 stocks, 0.90 crypto)
-- B2 Cooling period (3 losses > $3 = 30min pause)
-- Circuit breakers (daily loss, VIX halt, portfolio heat)
-
----
-
-## System Architecture
+## System Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         USER INTERFACES                              │
-├──────────────┬──────────────┬──────────────┬──────────────┬─────────┤
-│   CLI Tools  │ Paper Trader │   Telegram   │   IB Live    │ Watchdog│
-│  (cli/*.py)  │    V3        │   (daemon)   │   Trader     │ (auto)  │
-└──────┬───────┴──────┬───────┴──────┬───────┴──────┬───────┴────┬────┘
-       │              │              │              │            │
-       ▼              ▼              ▼              ▼            ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                   │
-├─────────────────────────────────────────────────────────────────────┤
-│                      HybridFetcher                                   │
-│  ┌─────────────────────┐    ┌─────────────────────┐                 │
-│  │   IBKR (Primary)    │ -> │  Yahoo (Fallback)   │                 │
-│  │   - Real-time       │    │  - 15min delay      │                 │
-│  │   - Port 4002       │    │  - Free             │                 │
-│  │   - PAXOS/ZEROHASH  │    │  - All symbols      │                 │
-│  └─────────────────────┘    └─────────────────────┘                 │
-│                                                                      │
-│  Rate Limiting: 30/min Yahoo, 50/sec IBKR, exponential backoff      │
-└──────────────────────────────────────────────────────────────────────┘
-                                   │
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                      SIGNAL GENERATION LAYER                         │
-├─────────────────────────────────────────────────────────────────────┤
-│  UnifiedSignalScorer  │  Strategy Ensemble (7)  │  Efficiency Ratio │
-│  - Trend (30%)        │  - SuperTrend           │  - Perry Kaufman  │
-│  - Momentum (25%)     │  - MACD Triple          │  - ER > 0.15      │
-│  - Volatility (15%)   │  - Ichimoku             │  - Skip choppy    │
-│  - Volume (15%)       │  - ADX Trend            │                   │
-│  - Mean Reversion(15%)│  - RSI Bollinger        │                   │
-│                       │  - Linda Raschke        │                   │
-│                       │  - Gap Trading          │                   │
-└──────────────────────────────────────────────────────────────────────┘
-                                   │
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                      REGIME & SECTOR ANALYSIS                        │
-├─────────────────────────────────────────────────────────────────────┤
-│  Global Regime        │  Sector Regime Proxy    │  Calendar Filter  │
-│  - SPY for stocks     │  - IONQ → SOXX          │  - FOMC days      │
-│  - BTC for crypto     │  - MSTR → BTC-USD       │  - CPI/NFP times  │
-│  - BULL/BEAR/SIDEWAYS │  - LABU → XBI           │  - Earnings       │
-│                       │  - Default → SPY        │                   │
-└──────────────────────────────────────────────────────────────────────┘
-                                   │
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                      RISK MANAGEMENT LAYER                           │
-├─────────────────────────────────────────────────────────────────────┤
-│  Position Limits      │  Correlation Filter     │  Circuit Breakers │
-│  - Max 10 total       │  - 0.70 stocks          │  - Daily loss -2% │
-│  - Max 9 stocks       │  - 0.90 crypto          │  - DD > 10% halt  │
-│  - Max 2 crypto       │  - Skip if > threshold  │  - 3 loss cooling │
-│  - Max 20% per pos    │                         │                   │
-├─────────────────────────────────────────────────────────────────────┤
-│  Position Sizing      │  Trailing Stops         │  R:R Filter       │
-│  - Kelly Criterion    │  - ATR-based            │  - Min 1.5 R:R    │
-│  - ATR volatility     │  - Breakeven dynamic    │  - Per Carver     │
-│  - Regime multipliers │  - Chandelier Exit      │                   │
-└─────────────────────────────────────────────────────────────────────┘
-                                   │
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                      EXECUTION LAYER                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│  4 Paper Portfolios   │  Execution Simulator    │  State Manager    │
-│  - CONSERVATIVE       │  - Commission models    │  - JSON persist   │
-│  - HYBRID             │  - Slippage models      │  - File locking   │
-│  - SMART              │  - Spread models        │  - Backup         │
-│  - CARVER             │  - Market impact        │  - Decisions log  │
-└─────────────────────────────────────────────────────────────────────┘
+                                    +------------------+
+                                    |   config.yaml    |
+                                    |  (Single Source) |
+                                    +--------+---------+
+                                             |
+              +------------------------------+------------------------------+
+              |                              |                              |
+              v                              v                              v
+    +------------------+          +------------------+          +------------------+
+    | paper_trader_v3  |          | telegram_daemon  |          |  dashboard_app   |
+    |   (4 portfolios) |          |   (monitoring)   |          |   (Streamlit)    |
+    +--------+---------+          +--------+---------+          +--------+---------+
+             |                             |                             |
+             +-----------------------------+-----------------------------+
+                                           |
+                         +-----------------+-----------------+
+                         |                                   |
+                         v                                   v
+              +------------------+                +------------------+
+              |    src/core/     |                | src/market_data/ |
+              | (Pure Logic)     |                | (HybridFetcher)  |
+              | - types.py       |                | - Yahoo + IBKR   |
+              | - entry_filters  |                +------------------+
+              | - exit_engine    |
+              | - position_sizer |
+              +------------------+
+                         |
+         +---------------+---------------+
+         |               |               |
+         v               v               v
++-------------+  +-------------+  +-------------+
+| src/signals |  | src/regime  |  |  src/risk   |
+|   Scoring   |  |   Market    |  |   Circuit   |
+| -100 to +100|  |   Regime    |  |   Breaker   |
++-------------+  +-------------+  +-------------+
 ```
 
 ---
 
-## Data Sources
+## Component Descriptions
 
-### HybridFetcher (`src/market_data/hybrid_fetcher.py`)
+### Daemons (Root Directory)
 
-Automatic data source selection with fallback:
+| Daemon | Purpose | Portfolios | State File |
+|--------|---------|------------|------------|
+| `paper_trader_v3.py` | Main paper trader | CON, HYBRID, SMART, CARVER | `data/paper_trading_v3.json` |
+| `paper_trader_v4.py` | Extended trader | + MAX (CPCV-optimized) | `data/paper_trading_v4.json` |
+| `paper_trader_ib_live.py` | IB bracket orders | Independent | `data/paper_trading_ib_live.json` |
+| `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
+| `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
 
-| Source | Priority | Delay | Cost | Symbols |
-|--------|----------|-------|------|---------|
-| **IBKR** | Primary | Real-time | ~$10/mo | US, EU, Asia, Crypto |
-| **Yahoo** | Fallback | 15min stocks | Free | All |
+### Core Modules (src/core/)
 
-### IBKR Symbol Mapping
+**Design Principle**: Pure functions with NO I/O (no network, filesystem, or logging).
 
-The HybridFetcher automatically converts Yahoo symbols to IBKR format:
+| Module | Purpose |
+|--------|---------|
+| `types.py` | Canonical dataclasses: Position, Trade, PortfolioSnapshot, ExitDecision |
+| `trading_config.py` | Frozen TradingConfig with factory methods |
+| `entry_filters.py` | Entry decision logic per portfolio strategy |
+| `exit_engine.py` | Exit logic: stops, trailing, breakeven, targets, time exits |
+| `position_sizer.py` | Standard, SMART A5, and CARVER ATR+Kelly sizing |
+| `kelly.py` | Half-Kelly fraction calculation |
+| `commission.py` | Commission + spread + non-linear slippage model |
+| `symbol_classifier.py` | Asset type classification (crypto, leveraged, regional) |
 
-| Category | Yahoo → IBKR | Exchange | Notes |
-|----------|--------------|----------|-------|
-| US Stocks | `AAPL` → `AAPL` | SMART | |
-| LSE (period) | `BP.L` → `BP.` | SMART | Needs trailing period |
-| LSE (normal) | `HSBA.L` → `HSBA` | SMART | |
-| Germany | `RWE.DE` → `RWE` | SMART | XETRA stocks |
-| Amsterdam | `INGA.AS` → `INGA` | SMART | Euronext stocks |
-| Madrid | `TEF.MC` → `TEF` | SMART | |
-| Tokyo | `9984.T` → `9984` | TSEJ | |
-| Hong Kong | `1810.HK` → `1810` | SEHK | |
-| Crypto PAXOS | `BTC-USD` → `BTC` | PAXOS | |
-| Crypto ZEROHASH | `DOGE-USD` → `DOGE` | ZEROHASH | |
+### Supporting Modules (src/)
 
-**Note:** All European stocks (LSE, XETRA, Euronext) now route via SMART to avoid Error 10311 direct routing restrictions.
+| Module | Purpose | Used By |
+|--------|---------|---------|
+| `src/signals/` | UnifiedSignalScorer (-100 to +100) | All traders |
+| `src/market_data/` | HybridFetcher (Yahoo primary, IBKR fallback) | All traders |
+| `src/regime/` | Market regime detection (VIX, breadth) | Entry filters |
+| `src/risk/` | CircuitBreaker (daily/weekly loss limits) | All traders |
+| `src/calendar/` | Trading hours, market holidays | All traders |
+| `src/config/` | Config loader + dataclass definitions | All modules |
+| `src/utils/` | File I/O, notifications, retry logic | All modules |
+| `src/dashboard/` | Streamlit data loaders | dashboard_app.py |
 
-### IBKR Configuration
+---
 
-```yaml
-# config.yaml
-data_source:
-  primary: "auto"           # auto, ibkr, or yahoo
-  ibkr:
-    host: "127.0.0.1"
-    port: 4002              # IB Gateway Paper
-    client_id: 1
-    timeout: 30
-  rate_limit:
-    yahoo_max_per_minute: 30
-    ibkr_max_per_second: 50
-    backoff_base_seconds: 1
+## Data Flow
+
+### Signal to Entry
+
+```
+Watchlist (58 symbols)
+        |
+        v
++------------------+
+| HybridFetcher    |  Fetch OHLCV data
+| (Yahoo/IBKR)     |
++--------+---------+
+         |
+         v
++------------------+
+| UnifiedScorer    |  Calculate signal score
+| (-100 to +100)   |
++--------+---------+
+         |
+         v
++------------------+
+| Entry Filters    |  Check: quality, R:R, regime, correlation
+| (per portfolio)  |
++--------+---------+
+         |
+         v
++------------------+
+| Position Sizer   |  Calculate shares based on equity, ATR, Kelly
++--------+---------+
+         |
+         v
++------------------+
+| Execute Entry    |  Log to decisions, update state
++------------------+
+```
+
+### Position Management to Exit
+
+```
+Open Position
+        |
+        v
++------------------+
+| Exit Engine      |  Check: stop loss, trailing, target, time exit
+| (evaluate_exit)  |
++--------+---------+
+         |
+    +----+----+
+    |         |
+    v         v
+ HOLD       EXIT
+    |         |
+    v         v
+Update     Close Position
+Stop       Calculate P&L
+Levels     Log Trade
 ```
 
 ---
 
-## Directory Structure
+## Key Architectural Decisions
 
-```
-tradebot/
-├── paper_trader_v3.py      # Main V3 paper trader (4 portfolios)
-├── paper_trader_ib_live.py # IBKR Independent Live Trader (HYBRID strategy)
-├── telegram_daemon.py      # Telegram bot interface
-├── daemon_watchdog.py      # Auto-restart daemons
-├── config.yaml             # All configuration
-│
-├── cli/                    # Command-line tools
-│   ├── scan.py            # Signal scanning
-│   ├── trade.py           # Trade operations
-│   ├── status.py          # System status
-│   └── symbols.py         # Symbol management
-│
-├── src/
-│   ├── config.py          # Configuration loader
-│   ├── market_data/
-│   │   └── hybrid_fetcher.py  # IBKR + Yahoo fetcher
-│   ├── regime/
-│   │   └── sector_mapping.py  # Sector → Proxy mapping
-│   ├── signals/           # Signal generation
-│   ├── ensemble/          # 7-strategy ensemble
-│   └── risk/              # Risk management
-│
-├── tests/
-│   └── test_paper_trader_v3.py  # 28 unit tests
-│
-├── data/
-│   ├── paper_trading_v3.json    # V3 state
-│   ├── v3_signals.json          # Current signals
-│   ├── v3_decisions.jsonl       # Decisions log
-│   └── validated_watchlist.json # Validated symbols
-│
-├── logs/
-│   └── paper_trader_v3.log
-│
-└── docs/
-    ├── CLAUDE.md               # Full guidelines
-    ├── TODO_EXHAUSTIVO_STATUS.md # Implementation status
-    └── CHANGELOG.md
-```
+### 1. Single Source of Truth for Types
+
+**Decision**: All Position/Trade/PortfolioSnapshot types MUST come from `src/core/types.py`.
+
+**Rationale**: Before this, there were 40+ divergent Position definitions causing backtest/production mismatches. Changes now propagate everywhere automatically.
+
+### 2. Pure Core, Impure Shell
+
+**Decision**: `src/core/` contains pure functions with no I/O. Daemons handle all I/O.
+
+**Rationale**: Enables deterministic testing of core logic. Backtests and production share identical decision code.
+
+### 3. Config-Driven Constants
+
+**Decision**: All constants live in `config.yaml`, never hardcoded.
+
+**Rationale**: Enables parameter tuning without code changes. Supports different environments (dev/paper/live).
+
+### 4. Portfolio Strategy Pattern
+
+**Decision**: Each portfolio (CON, HYBRID, SMART, CARVER, MAX) has its own entry filter and sizing logic.
+
+**Rationale**: Different strategies can be tested in parallel with same market conditions. Easy A/B comparison.
+
+### 5. Hybrid Data Fetching
+
+**Decision**: Yahoo Finance primary (free), IBKR fallback (real-time, requires subscription).
+
+**Rationale**: Sufficient for swing trading (4H signals). Real-time data only needed for live execution.
 
 ---
 
-## Core Modules
+## Module Dependency Diagram
 
-### 1. Signal Generation (`src/signals/`)
+```
+                         +------------------+
+                         |   config.yaml    |
+                         +--------+---------+
+                                  |
+                         +--------v---------+
+                         |   src/config/    |
+                         | TradingConfig    |
+                         +--------+---------+
+                                  |
+          +-----------------------+-----------------------+
+          |                       |                       |
+          v                       v                       v
++------------------+    +------------------+    +------------------+
+|   src/core/      |    | src/market_data/ |    |   src/regime/    |
+| types, filters,  |    | HybridFetcher    |    | MarketRegime     |
+| exit, sizing     |    +------------------+    +------------------+
++--------+---------+              |                       |
+         |                        |                       |
+         +------------------------+-----------------------+
+                                  |
+                         +--------v---------+
+                         |   src/signals/   |
+                         | UnifiedScorer    |
+                         +--------+---------+
+                                  |
+          +-----------------------+-----------------------+
+          |                       |                       |
+          v                       v                       v
++------------------+    +------------------+    +------------------+
+| paper_trader_v3  |    | telegram_daemon  |    | dashboard_app    |
++------------------+    +------------------+    +------------------+
+          |
+          v
++------------------+
+|   src/risk/      |
+| CircuitBreaker   |
++------------------+
+```
 
-**UnifiedSignalScorer** - Combines 5 technical components:
-
-| Component | Weight | Indicators |
-|-----------|--------|------------|
-| Trend | 30% | EMA alignment, ADX, price position |
-| Momentum | 25% | RSI, MACD histogram, ROC |
-| Volatility | 15% | ATR percentile, Bollinger position |
-| Volume | 15% | Volume ratio, OBV trend |
-| Mean Reversion | 15% | Distance from MA, Bollinger bands |
-
-**Score Range:** -100 to +100
-- `+40 to +100`: STRONG_LONG
-- `+15 to +39`: LONG
-- `-14 to +14`: NEUTRAL
-- `-39 to -15`: SHORT
-- `-100 to -40`: STRONG_SHORT
-
-### 2. Efficiency Ratio Filter (Perry Kaufman)
+### Import Rules
 
 ```python
-ER = |Price Change| / Sum(|Daily Changes|)
-```
+# CORRECT - Package imports after pip install -e .
+from src.core import Position, Trade, PortfolioSnapshot
+from src.signals.unified_scorer import UnifiedSignalScorer
 
-- **ER > 0.30**: Strong trend → full size
-- **ER 0.15-0.30**: Moderate trend → normal size
-- **ER < 0.15**: Choppy market → **SKIP ENTRY**
-
-### 3. Risk Management (`src/risk/`)
-
-| Feature | Description |
-|---------|-------------|
-| Correlation Filter | No entry if corr > 0.70 (0.90 crypto) with existing |
-| Cooling Period | 3 consecutive losses > $3 = 30min pause |
-| Daily Loss Limit | -2% daily → halt trading |
-| Emergency Drawdown | 10% DD → create STOP_TRADING |
-| R:R Filter | Min 1.5 Risk:Reward ratio |
-
-### 4. Position Sizing
-
-**CARVER Portfolio (Volatility Targeting)**:
-```python
-position_size = (equity * risk_pct) / (ATR * atr_multiplier)
-```
-
-**Half-Kelly Criterion**:
-```python
-kelly = (win_rate * avg_win - (1-win_rate) * avg_loss) / avg_win
-size = kelly * 0.5  # Half-Kelly for safety
-```
-
-### 5. Trailing Stops
-
-| Asset Type | ATR Multiplier |
-|------------|----------------|
-| Stocks | 1.5x |
-| Crypto | 2.0x |
-| Leveraged ETFs | 2.5x |
-
-**Dynamic Breakeven**: Moves stop to entry when profit covers round-trip costs (~0.34% crypto, ~0.20% stocks).
-
----
-
-## Configuration Files
-
-### config.yaml
-
-All trading parameters in one place:
-
-```yaml
-positions:
-  max_total: 10
-  max_stocks: 9
-  max_us_stocks: 2
-  max_crypto: 2
-  max_position_pct: 0.20
-
-entry:
-  min_risk_reward: 1.1
-  min_efficiency_ratio: 0.15
-
-exit:
-  breakeven_pct: 0.75
-  trailing_stop:
-    stock: 1.5
-    crypto: 2.0
-    leveraged: 2.5
-
-risk:
-  daily_loss_limit_pct: -2.0
-  emergency_drawdown_pct: 10.0
-
-sector_regime_proxy:
-  IONQ: SOXX
-  MSTR: BTC-USD
-  LABU: XBI
-  default: SPY
+# WRONG - Never use sys.path manipulation
+import sys
+sys.path.insert(0, ...)  # PROHIBITED
 ```
 
 ---
 
-## Deployment
+## Data Files
 
-### Start Paper Trading
+### State Files (data/)
 
-```bash
-# Start V3 paper trader (4 portfolios)
-python paper_trader_v3.py
+| File | Purpose | Persistence |
+|------|---------|-------------|
+| `paper_trading_v3.json` | V3 portfolio state (positions, equity, trades) | FileLock protected |
+| `paper_trading_v4.json` | V4 portfolio state (5 portfolios) | FileLock protected |
+| `paper_trading_ib_live.json` | IB Live state | FileLock protected |
+| `v3_signals.json` | Cached signal scan results | Refreshed every 5 min |
+| `v3_decisions.jsonl` | Decision audit log (ENTER/SKIP/EXIT) | Append-only, rotated |
+| `validated_watchlist.json` | 58 validated tradeable symbols | Weekly refresh |
+| `heartbeat_v3.json` | Daemon health check | Updated every cycle |
+| `circuit_breaker_state.json` | Risk limits state | Per circuit breaker |
 
-# Start Telegram bot
-python telegram_daemon.py
+### Databases
 
-# Or use watchdog for auto-restart
-python daemon_watchdog.py
-```
+| File | Purpose | Engine |
+|------|---------|--------|
+| `data/market_data.db` | OHLCV cache | SQLite + WAL |
 
-### Telegram Commands
+### Logs (logs/)
 
-| Command | Description |
-|---------|-------------|
-| `/status` | 4-portfolio comparison |
-| `/positions` | Open positions |
-| `/trades` | Trade history |
-| `/signals` | Current signals |
-| `/regime` | Market regime |
-| `/analytics` | Performance stats |
-
----
-
-## Testing
-
-```bash
-# Run all V3 tests
-pytest tests/test_paper_trader_v3.py -v
-
-# With coverage
-pytest tests/ --cov=src --cov-report=html
-```
-
-**Current:** 3,472+ tests, 100% passing
+| File | Purpose | Rotation |
+|------|---------|----------|
+| `paper_trader_v3.log` | V3 trading activity | Configured |
+| `paper_trader_v4.log` | V4 trading activity | Configured |
+| `telegram_daemon.log` | Bot interactions | Configured |
+| `paper_trader_ib_live.log` | IB execution logs | Needs rotation |
 
 ---
 
-## Version History
+## Portfolio Strategies
 
-**Current:** v3.13.0 (2026-01-24)
+| Portfolio | Entry Filter | Sizing | Key Feature |
+|-----------|--------------|--------|-------------|
+| **CONSERVATIVE** | Score > 40, quality GOOD+ | Standard (20% max) | All defensive filters |
+| **HYBRID** | CARVER (stocks) + SMART (crypto) | Per asset type | Best of both |
+| **SMART** | Score > 40 + A1-A5 enhancements | A5 volume-weighted | Partial exits at +1.5% |
+| **CARVER** | Score > 40 + regime check | ATR + Half-Kelly | Volatility targeting |
+| **MAX** | CPCV-optimized params | CPCV sizing | 22 symbols, crypto-focused |
 
-### Recent Changes
-- **2026-01-23**: Audit fixes - atomic writes, safe_divide, bare except cleanup
-- **2026-01-22**: Portfolio reduction (6→4), smart cooldown, dynamic crypto limits
-- **2026-01-20**: 10-agent exhaustive audit, 162 tests created, config migration
-- **2026-01-19**: Reddit research, alpha decay detection, IBKR retry logic
-- **2026-01-13**: IBKR full integration with HybridFetcher
-- **2026-01-13**: ZEROHASH crypto support (DOGE, SOL, ADA, XRP, AVAX, LINK)
+---
 
-See `docs/CHANGELOG.md` for complete history.
+## Circuit Breakers
+
+| Trigger | Threshold | Action |
+|---------|-----------|--------|
+| Daily Loss | -2% | Halt new entries |
+| Weekly Loss | -5% | Halt new entries |
+| Max Drawdown | -10% | Halt indefinitely |
+| VIX Panic | > 35 | No new entries |
+| Portfolio Heat | > 6% | No new entries |
+
+---
+
+## External Dependencies
+
+### Required for Production
+
+- `numpy`, `pandas` - Data processing
+- `yfinance` - Yahoo Finance data
+- `python-telegram-bot` - Telegram interface
+- `filelock` - Safe state persistence
+- `pyyaml` - Config parsing
+
+### Required for Dashboard
+
+- `streamlit` - Web UI
+- `plotly` - Interactive charts
+
+### Required for IBKR (optional)
+
+- `ib_insync` - Interactive Brokers API
+
+---
+
+## Key Principles
+
+1. **Reliability**: FileLocks for state, circuit breakers for risk
+2. **Maintainability**: Single types, config-driven, pure core
+3. **Observability**: Decision logs, heartbeats, Telegram monitoring
+4. **Testability**: 3,882 tests, 99.74% pass rate
+
+---
+
+*Last Updated: 2026-01-31*
+*Architecture Score: 6.6/10 (see findings/ARCHITECTURE_REVIEW_20260130.md)*

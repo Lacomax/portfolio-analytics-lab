@@ -594,9 +594,9 @@ class TestSignalMetrics:
 
         model.update_signal_metrics("test")
 
-        model.get_signal_metrics("test")
-        # May or may not have enough data
-        # Just check it doesn't crash
+        metrics = model.get_signal_metrics("test")
+        # Verify metrics is valid (None or SignalMetrics object)
+        assert metrics is None or hasattr(metrics, "source")
 
     def test_get_all_signal_metrics(self, model):
         """Test getting all metrics."""

@@ -561,8 +561,9 @@ class TestEdgeCases:
         dates = pd.date_range(start="2023-01-01", periods=100, freq="B")
         prices = pd.Series([100] * 100, index=dates)
 
-        analyzer.calculate_returns(prices)
+        returns = analyzer.calculate_returns(prices)
         # Returns should be all zeros (or NaN for log)
+        assert len(returns) > 0
 
     def test_empty_holidays(self, analyzer):
         """Test holiday analysis with empty holiday dict."""

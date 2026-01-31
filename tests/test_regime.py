@@ -151,7 +151,9 @@ class TestDataUpdate:
 
     @pytest.fixture
     def detector(self):
-        return RegimeDetector(fast_ma_period=5, slow_ma_period=10, volatility_lookback=20)
+        return RegimeDetector(
+            fast_ma_period=5, slow_ma_period=10, volatility_lookback=20
+        )
 
     def test_update_single_price(self, detector):
         """Test updating with single price."""
@@ -326,11 +328,17 @@ class TestMarketPhaseDetection:
         for i in range(50):
             price = base + np.sin(i / 3) * 1  # Small oscillation
             vol = 1000000
-            detector.update("AAPL", price, high=price + 0.5, low=price - 0.5, volume=vol)
+            detector.update(
+                "AAPL", price, high=price + 0.5, low=price - 0.5, volume=vol
+            )
 
         phase = detector.get_market_phase("AAPL")
         # Should be accumulation or distribution (range-bound)
-        assert phase in [MarketPhase.ACCUMULATION, MarketPhase.DISTRIBUTION, MarketPhase.UNKNOWN]
+        assert phase in [
+            MarketPhase.ACCUMULATION,
+            MarketPhase.DISTRIBUTION,
+            MarketPhase.UNKNOWN,
+        ]
 
 
 class TestRegimeHistory:
@@ -414,7 +422,9 @@ class TestHelperMethods:
             detector.update("AAPL", 100 + i * 0.5, high=101 + i * 0.5, low=99 + i * 0.5)
         # Add bearish data for another symbol
         for i in range(50):
-            detector.update("MSFT", 200 - i * 0.5, high=201 - i * 0.5, low=199 - i * 0.5)
+            detector.update(
+                "MSFT", 200 - i * 0.5, high=201 - i * 0.5, low=199 - i * 0.5
+            )
         return detector
 
     def test_is_trending(self, detector):
@@ -524,14 +534,17 @@ class TestCallbacks:
 
     def test_callback_exception_handled(self, detector):
         """Test callback exception doesn't break detector."""
+
         def bad_callback(s, c):
             raise Exception("Callback error")
 
         detector.add_callback(bad_callback)
 
-        # Should not raise
+        # Should not raise - detector catches callback exceptions
         for i in range(30):
             detector.update("AAPL", 100 + i * 0.5)
+        # Verify detector state is still valid after bad callback
+        assert "AAPL" in detector.get_symbols()
 
 
 class TestClearSymbol:
@@ -553,7 +566,9 @@ class TestClearSymbol:
 
     def test_clear_nonexistent(self, detector):
         """Test clearing nonexistent symbol."""
-        detector.clear_symbol("NONEXISTENT")  # Should not raise
+        # Should not raise - clearing nonexistent symbol is a no-op
+        detector.clear_symbol("NONEXISTENT")
+        assert "NONEXISTENT" not in detector.get_symbols()
 
 
 class TestToDict:
@@ -735,42 +750,50 @@ class TestEdgeCases:
     def test_zero_prices(self):
         """Test handling zero prices."""
         detector = RegimeDetector()
-        # Should not crash
+        # Should not crash - gracefully handle edge case
         detector.update("AAPL", 0.0)
         detector.update("AAPL", 0.0)
+        assert "AAPL" in detector.get_symbols()
 
     def test_negative_prices(self):
         """Test handling negative prices (shouldn't happen but handle gracefully)."""
         detector = RegimeDetector()
         detector.update("AAPL", -10.0)
-        # Should not crash
+        # Should not crash - gracefully handle edge case
+        assert "AAPL" in detector.get_symbols()
 
     def test_very_large_prices(self):
         """Test handling very large prices."""
         detector = RegimeDetector()
         for i in range(30):
             detector.update("BRK.A", 500000 + i * 1000)
-        # Should work normally
+        # Should work normally with large values
+        assert "BRK.A" in detector.get_symbols()
 
     def test_very_small_prices(self):
         """Test handling penny stock prices."""
         detector = RegimeDetector()
         for i in range(30):
             detector.update("PENNY", 0.05 + i * 0.001)
-        # Should work normally
+        # Should work normally with small values
+        assert "PENNY" in detector.get_symbols()
 
     def test_nan_handling(self):
         """Test handling NaN values."""
         detector = RegimeDetector()
         detector.update("AAPL", 100.0)
         # NaN shouldn't be passed but handle gracefully
-        detector.update("AAPL", float('nan'))
+        detector.update("AAPL", float("nan"))
+        # Detector should still function after NaN input
+        assert "AAPL" in detector.get_symbols()
 
     def test_inf_handling(self):
         """Test handling infinity values."""
         detector = RegimeDetector()
         detector.update("AAPL", 100.0)
-        detector.update("AAPL", float('inf'))
+        detector.update("AAPL", float("inf"))
+        # Detector should still function after inf input
+        assert "AAPL" in detector.get_symbols()
 
     def test_empty_symbol_name(self):
         """Test empty symbol name."""
@@ -815,7 +838,10 @@ class TestRegimeTransitions:
 
         # Should have some volatility reading
         vol = detector.get_volatility_regime("AAPL")
-        assert vol is not None or len(detector._price_data["AAPL"]) < detector._volatility_lookback
+        assert (
+            vol is not None
+            or len(detector._price_data["AAPL"]) < detector._volatility_lookback
+        )
 
 
 class TestIntegration:
@@ -844,7 +870,9 @@ class TestIntegration:
         # Markup phase
         for i in range(30):
             price = 102 + i * 0.3
-            detector.update("SPY", price, high=price + 0.5, low=price - 0.3, volume=1200000)
+            detector.update(
+                "SPY", price, high=price + 0.5, low=price - 0.3, volume=1200000
+            )
 
         # Distribution phase
         for i in range(20):
