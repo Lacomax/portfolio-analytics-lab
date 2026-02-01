@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.1] - 2026-02-02
+
+### Fixed
+
+**Telegram /metrics Command**:
+- **Kelly Criterion Formula Bug** - Was using R-multiples instead of payoff ratio
+  - Old formula: `((win_rate * avg_r) - loss_rate) / avg_r` ← Wrong!
+  - Correct formula: `((win_rate * payoff_ratio) - loss_rate) / payoff_ratio`
+  - Payoff ratio = avg_win / |avg_loss| (e.g., $44/$15 = 2.96)
+  - CARVER: Was showing 0% Kelly despite being profitable, now shows correct ~18% half-Kelly
+
+**V3 Partial Exit Price Bug** (HYB/SMART/MAX):
+- **Partial exits recorded wrong price** - Trade used stale `position.current_price`
+  - When partial exit triggered (e.g., at +1.5%), the check used fresh `current_price`
+  - But `_partial_exit_position()` used `position.current_price` which wasn't updated yet
+  - Result: Partial exits could show negative PnL even though triggered on profit
+  - Fix: Now updates `position.current_price = current_price` BEFORE calling partial exit
+  - Affected functions: `_check_smart_exits()`, `_check_hybrid_exits()`, `_check_max_exits()`
+
+---
+
 ## [3.28.0] - 2026-02-01
 
 ### Fixed

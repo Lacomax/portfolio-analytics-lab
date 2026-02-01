@@ -4036,10 +4036,15 @@ Kill switch - para trading"""
                     exit_reasons[main_reason] = exit_reasons.get(main_reason, 0) + 1
 
                 # === 6. KELLY CRITERION ===
-                # Kelly% = (Win Rate × Avg R) - Loss Rate / Avg R
-                if avg_r > 0:
+                # Correct Kelly formula: f* = (p * b - q) / b
+                # where p = win rate, q = loss rate, b = payoff ratio (avg_win / |avg_loss|)
+                # FIX (2026-02-02): Was using R-multiples instead of payoff ratio
+                payoff_ratio = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
+                if payoff_ratio > 0:
                     loss_rate = 1 - win_rate
-                    kelly_pct = ((win_rate * avg_r) - loss_rate) / avg_r * 100
+                    kelly_pct = (
+                        ((win_rate * payoff_ratio) - loss_rate) / payoff_ratio * 100
+                    )
                     kelly_pct = max(0, min(kelly_pct, 100))  # Clamp to 0-100%
                 else:
                     kelly_pct = 0

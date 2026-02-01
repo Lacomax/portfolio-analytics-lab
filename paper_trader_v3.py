@@ -4598,6 +4598,10 @@ class PaperTraderV3:
         Returns exit reason if should close, None otherwise.
         Handles partial exits internally.
         """
+        # FIX (2026-02-02): Update position.current_price BEFORE partial exit
+        # to ensure trade record uses fresh price, not stale price from previous scan
+        position.current_price = current_price
+
         # Get config values for SMART thresholds
         smart_cfg = _cfg._raw.get("smart", {})
         min_partial_shares = smart_cfg.get("min_partial_exit_shares", 0.01)
@@ -4744,6 +4748,10 @@ class PaperTraderV3:
         if not is_crypto:
             return None  # Stocks use standard CARVER trailing stops
 
+        # FIX (2026-02-02): Update position.current_price BEFORE partial exit
+        # to ensure trade record uses fresh price, not stale price from previous scan
+        position.current_price = current_price
+
         # Get config values for SMART thresholds (reused for HYBRID crypto)
         smart_cfg = _cfg._raw.get("smart", {})
         min_partial_shares = smart_cfg.get("min_partial_exit_shares", 0.01)
@@ -4816,6 +4824,10 @@ class PaperTraderV3:
         Handles partial exits internally.
         """
         is_crypto = symbol.endswith("-USD")
+
+        # FIX (2026-02-02): Update position.current_price BEFORE partial exit
+        # to ensure trade record uses fresh price, not stale price from previous scan
+        position.current_price = current_price
 
         # Get differentiated parameters
         if is_crypto:
