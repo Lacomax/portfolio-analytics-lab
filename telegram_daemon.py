@@ -599,18 +599,20 @@ class TradingTelegramBot:
 
         Scheduled job handler - must be async with context parameter.
         """
-        now = datetime.now()
-        cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
-        # Create list of keys to remove (can't modify dict while iterating)
-        old_users = [
-            uid
-            for uid, last_time in self._last_command_time.items()
-            if last_time < cutoff
-        ]
-        for uid in old_users:
-            del self._last_command_time[uid]
-        if old_users:
-            logger.debug(f"Cleaned up {len(old_users)} old rate limit entries")
+        # FIX (2026-02-01): Use lock to prevent race condition with _is_rate_limited
+        async with self._rate_limit_lock:
+            now = datetime.now()
+            cutoff = now - timedelta(seconds=self.RATE_LIMIT_CLEANUP_SECONDS)
+            # Create list of keys to remove (can't modify dict while iterating)
+            old_users = [
+                uid
+                for uid, last_time in self._last_command_time.items()
+                if last_time < cutoff
+            ]
+            for uid in old_users:
+                del self._last_command_time[uid]
+            if old_users:
+                logger.debug(f"Cleaned up {len(old_users)} old rate limit entries")
 
     # =========================================================================
     # Message Formatting Helpers
@@ -1321,6 +1323,8 @@ Kill switch - para trading"""
 
             # Generate full status
             msg = await self._format_full_status(state)
+            # FIX (2026-02-01): Truncate to 4096 chars to prevent BadRequest
+            msg = self._truncate_message(msg)
 
             await update.message.reply_text(msg, parse_mode="HTML")
         except Exception as e:
@@ -4470,6 +4474,8 @@ Kill switch - para trading"""
             else:
                 msg = "Bot restarted.\n\n"
                 msg += await self._format_full_status(state)
+                # FIX (2026-02-01): Truncate to 4096 chars to prevent BadRequest
+                msg = self._truncate_message(msg)
 
             await context.bot.send_message(
                 chat_id=self.chat_id, text=msg, parse_mode="HTML"
@@ -4681,6 +4687,8 @@ Kill switch - para trading"""
                 return
 
             msg = format_daily_summary(summary)
+            # FIX (2026-02-01): Truncate to 4096 chars to prevent BadRequest
+            msg = self._truncate_message(msg)
             await context.bot.send_message(
                 chat_id=self.chat_id, text=msg, parse_mode="HTML"
             )

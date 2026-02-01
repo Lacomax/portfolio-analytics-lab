@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.0] - 2026-02-01
+
+### Fixed
+
+#### Comprehensive 12-Agent Audit Fixes
+
+**V4 Stability Fixes** (Critical - explains why V4 crashed while V3 worked):
+- **C2: ThreadPoolExecutor Memory Leak** - V4 was creating/destroying 8 threads every scan cycle
+  - Moved import to top of file
+  - Created persistent executor in `__init__` with 4 workers
+  - Added proper shutdown in finally block
+  - Reduces memory pressure and thread churn significantly
+
+- **C3: Silent Exception Handlers** - V4 had 34 silent `except Exception:` blocks
+  - Added logging to 2 critical locations (scan_for_signals, entry checks)
+  - Errors now logged at DEBUG level instead of being silently swallowed
+
+**Telegram Bot Fixes**:
+- **C5: Message Truncation** - Messages >4096 chars caused BadRequest and bot hangs
+  - `cmd_status()` now truncates before sending
+  - `send_startup_status()` now truncates before sending
+  - `send_daily_summary()` now truncates before sending
+
+- **M5: Rate Limit Cleanup Race Condition**
+  - `_cleanup_rate_limit_cache()` now uses `_rate_limit_lock` for thread safety
+
+### Added
+
+- **findings/** directory with audit reports:
+  - `ARCHITECTURE_REVIEW_2026-02-01.md` - Complete audit findings
+  - `CORRECTIONS_APPLIED_2026-02-01.md` - Applied fixes documentation
+
+### Documentation
+
+- Documented dual config system (`_cfg` vs `self.config`) purpose and usage
+- Added architecture review notes on V3 vs V4 differences
+
+---
+
 ## [3.27.5] - 2026-01-31
 
 ### Changed

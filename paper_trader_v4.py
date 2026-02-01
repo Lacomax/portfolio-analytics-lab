@@ -26,6 +26,7 @@ import shutil
 import signal
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from enum import Enum
 from logging.handlers import RotatingFileHandler
@@ -660,6 +661,12 @@ class PaperTraderV4:
             str, tuple[float, float]
         ] = {}  # symbol -> (price, timestamp)
         self._signal_cache: dict[str, dict] = {}  # cache_key -> signal_dict
+
+        # FIX (2026-02-01): Persistent ThreadPoolExecutor to avoid thread churn
+        # Creating/destroying threads each scan cycle caused memory pressure
+        self._scan_executor = ThreadPoolExecutor(
+            max_workers=4, thread_name_prefix="scan"
+        )
 
         # Load previous state
         self._load_state()
@@ -2645,8 +2652,7 @@ class PaperTraderV4:
 
     def scan_for_signals(self) -> list[dict]:
         """Scan all symbols for trading signals."""
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
+        # FIX (2026-02-01): Use persistent executor instead of creating new one each cycle
         # Use pre-loaded validated symbols (from _load_validated_symbols in __init__)
         symbols = list(self.validated_symbols.keys())
 
@@ -2729,15 +2735,18 @@ class PaperTraderV4:
                 logger.debug(f"Scan error for {symbol}: {e}")
                 return None
 
-        with ThreadPoolExecutor(max_workers=8) as executor:
-            futures = {executor.submit(scan_symbol, s): s for s in symbols}
-            for future in as_completed(futures, timeout=BATCH_TIMEOUT):
-                try:
-                    result = future.result(timeout=THREAD_TIMEOUT)
-                    if result:
-                        signals.append(result)
-                except Exception:
-                    errors += 1
+        # FIX (2026-02-01): Use persistent executor (created in __init__)
+        # Avoids creating/destroying threads each cycle (memory pressure fix)
+        futures = {self._scan_executor.submit(scan_symbol, s): s for s in symbols}
+        for future in as_completed(futures, timeout=BATCH_TIMEOUT):
+            try:
+                result = future.result(timeout=THREAD_TIMEOUT)
+                if result:
+                    signals.append(result)
+            except Exception as e:
+                # FIX (2026-02-01): Log errors instead of silent swallow
+                logger.debug(f"Scan future error: {type(e).__name__}: {e}")
+                errors += 1
 
         # Sort by absolute score (highest first)
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
@@ -2771,7 +2780,9 @@ class PaperTraderV4:
                             flags.append(pname[0].upper())  # UPPERCASE = would enter
                         else:
                             flags.append("-")
-                    except Exception:
+                    except Exception as e:
+                        # FIX (2026-02-01): Log instead of silent pass
+                        logger.debug(f"Entry check error for {sym}/{pname}: {e}")
                         flags.append("-")
 
             sig["portfolio_flags"] = "".join(flags)
@@ -3241,6 +3252,10 @@ class PaperTraderV4:
             logger.info("Performing graceful shutdown...")
             self._cleanup_done = True
             self.save_state()
+            # FIX (2026-02-01): Shutdown persistent executor
+            if hasattr(self, "_scan_executor"):
+                self._scan_executor.shutdown(wait=False)
+                logger.debug("Scan executor shutdown")
             self._write_heartbeat("stopped")
             self.telegram.send("<b>TRADEBOT V4 STOPPED</b>")
             logger.info("Shutdown complete")
