@@ -14,13 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **V4 Stability Fixes** (Critical - explains why V4 crashed while V3 worked):
 - **C2: ThreadPoolExecutor Memory Leak** - V4 was creating/destroying 8 threads every scan cycle
   - Moved import to top of file
-  - Created persistent executor in `__init__` with 4 workers
+  - Created persistent executor in `__init__` with 8 workers (increased from initial 4)
   - Added proper shutdown in finally block
   - Reduces memory pressure and thread churn significantly
 
 - **C3: Silent Exception Handlers** - V4 had 34 silent `except Exception:` blocks
   - Added logging to 2 critical locations (scan_for_signals, entry checks)
   - Errors now logged at DEBUG level instead of being silently swallowed
+
+- **Scan Timeout Handling** - V4 was crashing when some symbols didn't respond in time
+  - Added try-except around `as_completed()` to catch `TimeoutError`
+  - Now logs warning and continues with partial results instead of crashing
+  - Cancels incomplete futures to free resources
 
 **Telegram Bot Fixes**:
 - **C5: Message Truncation** - Messages >4096 chars caused BadRequest and bot hangs
@@ -30,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **M5: Rate Limit Cleanup Race Condition**
   - `_cleanup_rate_limit_cache()` now uses `_rate_limit_lock` for thread safety
+
+**Dashboard Fixes**:
+- **H3: Dashboard Reads Without File Locking**
+  - `load_portfolio_state()` now uses `safe_read_json()` with file locking
+  - `load_signals()` now uses `safe_read_json()` with file locking
+  - `load_decisions()` now uses `safe_file_lock()` context manager
+  - Prevents reading partial/corrupted data during concurrent writes
 
 ### Added
 

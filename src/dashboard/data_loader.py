@@ -1,14 +1,19 @@
 """
 Data loading utilities for the dashboard.
 Handles reading portfolio state, signals, and trade history.
+
+FIX (2026-02-01): Added file locking to prevent reading partial/corrupted data
+during concurrent writes from paper_trader_v3.py
 """
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+from src.utils.file_io import safe_file_lock, safe_read_json
 
 # =============================================================================
 # FILE PATHS
@@ -27,47 +32,50 @@ DECISIONS_FILE = DATA_DIR / "v3_decisions.jsonl"
 
 
 @st.cache_data(ttl=60)  # Cache for 60 seconds
-def load_portfolio_state() -> Dict[str, Any]:
+def load_portfolio_state() -> dict[str, Any]:
     """
     Load portfolio state from JSON file.
+
+    FIX (2026-02-01): Uses safe_read_json with file locking to prevent
+    reading partial data during concurrent writes.
 
     Returns:
         Dict with portfolio data (conservative, hybrid, smart, carver)
     """
-    if not STATE_FILE.exists():
-        return {}
-
     try:
-        with open(STATE_FILE) as f:
-            return json.load(f)
+        # FIX (2026-02-01): Use safe_read_json with file locking
+        data = safe_read_json(STATE_FILE, timeout=5.0, default={})
+        return data if data else {}
     except Exception as e:
         st.error(f"Error loading portfolio state: {e}")
         return {}
 
 
 @st.cache_data(ttl=60)
-def load_signals() -> Dict[str, Any]:
+def load_signals() -> dict[str, Any]:
     """
     Load real-time signals from JSON file.
+
+    FIX (2026-02-01): Uses safe_read_json with file locking.
 
     Returns:
         Dict with signal data
     """
-    if not SIGNALS_FILE.exists():
-        return {}
-
     try:
-        with open(SIGNALS_FILE) as f:
-            return json.load(f)
+        # FIX (2026-02-01): Use safe_read_json with file locking
+        data = safe_read_json(SIGNALS_FILE, timeout=5.0, default={})
+        return data if data else {}
     except Exception as e:
         st.error(f"Error loading signals: {e}")
         return {}
 
 
 @st.cache_data(ttl=300)  # Cache for 5 minutes (decisions don't change as fast)
-def load_decisions(limit: int = 1000) -> List[Dict[str, Any]]:
+def load_decisions(limit: int = 1000) -> list[dict[str, Any]]:
     """
     Load decision log from JSONL file.
+
+    FIX (2026-02-01): Uses file locking to prevent reading during writes.
 
     Args:
         limit: Maximum number of recent decisions to load
@@ -80,7 +88,11 @@ def load_decisions(limit: int = 1000) -> List[Dict[str, Any]]:
 
     try:
         decisions = []
-        with open(DECISIONS_FILE) as f:
+        # FIX (2026-02-01): Use file locking for JSONL read
+        with (
+            safe_file_lock(DECISIONS_FILE, timeout=5.0),
+            open(DECISIONS_FILE, encoding="utf-8") as f,
+        ):
             for line in f:
                 if line.strip():
                     decisions.append(json.loads(line))
@@ -97,7 +109,7 @@ def load_decisions(limit: int = 1000) -> List[Dict[str, Any]]:
 # =============================================================================
 
 
-def get_portfolio_summary(state: Dict[str, Any]) -> pd.DataFrame:
+def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
     """
     Extract summary metrics for all portfolios.
 
@@ -173,7 +185,7 @@ def get_portfolio_summary(state: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def get_all_positions(state: Dict[str, Any]) -> pd.DataFrame:
+def get_all_positions(state: dict[str, Any]) -> pd.DataFrame:
     """
     Extract all open positions across portfolios.
 
@@ -214,7 +226,7 @@ def get_all_positions(state: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def get_all_trades(state: Dict[str, Any]) -> pd.DataFrame:
+def get_all_trades(state: dict[str, Any]) -> pd.DataFrame:
     """
     Extract all completed trades across portfolios.
 
@@ -254,7 +266,7 @@ def get_all_trades(state: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def get_equity_curves(state: Dict[str, Any]) -> pd.DataFrame:
+def get_equity_curves(state: dict[str, Any]) -> pd.DataFrame:
     """
     Build equity curves over time for all portfolios.
 
@@ -367,7 +379,7 @@ def get_equity_curves(state: Dict[str, Any]) -> pd.DataFrame:
 
 
 def calculate_sharpe(
-    trades: List[Dict[str, Any]], risk_free_rate: float = 0.0
+    trades: list[dict[str, Any]], risk_free_rate: float = 0.0
 ) -> float:
     """
     Calculate Sharpe ratio from trade history.
@@ -428,7 +440,7 @@ def classify_symbol(symbol: str) -> str:
 # =============================================================================
 
 
-def get_win_rate_by_portfolio_region(state: Dict[str, Any]) -> pd.DataFrame:
+def get_win_rate_by_portfolio_region(state: dict[str, Any]) -> pd.DataFrame:
     """
     Calculate win rate for each portfolio × region combination.
 
@@ -475,7 +487,7 @@ def get_win_rate_by_portfolio_region(state: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def get_pnl_by_region(state: Dict[str, Any]) -> pd.DataFrame:
+def get_pnl_by_region(state: dict[str, Any]) -> pd.DataFrame:
     """
     Calculate total P&L by region across all portfolios.
 
@@ -523,7 +535,7 @@ def get_pnl_by_region(state: Dict[str, Any]) -> pd.DataFrame:
 
 
 def get_pnl_by_symbol(
-    state: Dict[str, Any], top_n: int = 10
+    state: dict[str, Any], top_n: int = 10
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Get top winning and losing symbols across all portfolios.

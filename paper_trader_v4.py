@@ -664,8 +664,9 @@ class PaperTraderV4:
 
         # FIX (2026-02-01): Persistent ThreadPoolExecutor to avoid thread churn
         # Creating/destroying threads each scan cycle caused memory pressure
+        # FIX (2026-02-01 v2): Increased from 4 to 8 workers - 4 was too slow for 78 symbols
         self._scan_executor = ThreadPoolExecutor(
-            max_workers=4, thread_name_prefix="scan"
+            max_workers=8, thread_name_prefix="scan"
         )
 
         # Load previous state
@@ -2738,15 +2739,29 @@ class PaperTraderV4:
         # FIX (2026-02-01): Use persistent executor (created in __init__)
         # Avoids creating/destroying threads each cycle (memory pressure fix)
         futures = {self._scan_executor.submit(scan_symbol, s): s for s in symbols}
-        for future in as_completed(futures, timeout=BATCH_TIMEOUT):
-            try:
-                result = future.result(timeout=THREAD_TIMEOUT)
-                if result:
-                    signals.append(result)
-            except Exception as e:
-                # FIX (2026-02-01): Log errors instead of silent swallow
-                logger.debug(f"Scan future error: {type(e).__name__}: {e}")
-                errors += 1
+
+        # FIX (2026-02-01 v2): Handle TimeoutError gracefully - don't crash on slow scans
+        try:
+            for future in as_completed(futures, timeout=BATCH_TIMEOUT):
+                try:
+                    result = future.result(timeout=THREAD_TIMEOUT)
+                    if result:
+                        signals.append(result)
+                except Exception as e:
+                    # FIX (2026-02-01): Log errors instead of silent swallow
+                    logger.debug(f"Scan future error: {type(e).__name__}: {e}")
+                    errors += 1
+        except TimeoutError:
+            # Some futures didn't complete in time - cancel remaining and continue
+            incomplete = sum(1 for f in futures if not f.done())
+            logger.warning(
+                f"Scan timeout: {incomplete} symbols didn't complete in {BATCH_TIMEOUT}s, "
+                f"continuing with {len(signals)} signals"
+            )
+            # Cancel incomplete futures to free resources
+            for future in futures:
+                if not future.done():
+                    future.cancel()
 
         # Sort by absolute score (highest first)
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
