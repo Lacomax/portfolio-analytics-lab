@@ -1644,6 +1644,42 @@ Kill switch - para trading"""
                 # M3 FIX (2026-01-20): Log IB heartbeat parse error instead of silent pass
                 logger.debug(f"Could not parse IB heartbeat: {e}")
 
+        # Check V4 sync status (2026-02-01)
+        v4_sync_status = "off"  # off, sync, desync
+        v4_heartbeat = Path(__file__).parent / "data" / "heartbeat_v4.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v4_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
+        try:
+            if v4_heartbeat.exists():
+                hb_data = json.loads(v4_heartbeat.read_text(encoding="utf-8"))
+                last_hb = datetime.fromisoformat(hb_data.get("timestamp", ""))
+                age_secs = (datetime.now() - last_hb).total_seconds()
+                # V4 cycles can take 4+ minutes, so use 300s threshold
+                if age_secs < 300:  # V4 is running
+                    # Compare positions between V3 and V4
+                    v3_data = json.loads(v3_state_file.read_text(encoding="utf-8"))
+                    v4_data = json.loads(v4_state_file.read_text(encoding="utf-8"))
+                    all_synced = True
+                    for pname in ["conservative", "hybrid", "smart", "carver", "max"]:
+                        v3_syms = {
+                            p["symbol"]
+                            for p in v3_data.get("portfolios", v3_data)
+                            .get(pname, {})
+                            .get("position_details", [])
+                        }
+                        v4_syms = {
+                            p["symbol"]
+                            for p in v4_data.get("portfolios", {})
+                            .get(pname, {})
+                            .get("position_details", [])
+                        }
+                        if v3_syms != v4_syms:
+                            all_synced = False
+                            break
+                    v4_sync_status = "sync" if all_synced else "desync"
+        except Exception as e:
+            logger.debug(f"Could not check V4 sync status: {e}")
+
         status_line = ""
         if is_paused:
             status_line += "⏸️ V3 PAUSED"
@@ -1656,6 +1692,15 @@ Kill switch - para trading"""
             status_line += "🟢 IB live"
         else:
             status_line += "⚫ IB off"
+
+        # Add V4 sync status
+        status_line += " | "
+        if v4_sync_status == "sync":
+            status_line += "🔄 V4 sync"
+        elif v4_sync_status == "desync":
+            status_line += "⚠️ V4 DESYNC!"
+        else:
+            status_line += "⚫ V4 off"
 
         msg += f"\n{status_line}"
 

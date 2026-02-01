@@ -6514,6 +6514,27 @@ class PaperTraderV3:
         if total_cleaned > 0:
             logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
 
+        # FIX (2026-02-01): H1 - Trim trades_history to prevent unbounded growth
+        # Keep last 500 trades per portfolio (configurable via max_trades_history if added)
+        MAX_TRADES_HISTORY = 500
+        trades_trimmed = 0
+        for portfolio in [
+            self.conservative,
+            self.hybrid,
+            self.smart,
+            self.carver,
+            self.max,
+        ]:
+            if len(portfolio.trades) > MAX_TRADES_HISTORY:
+                excess = len(portfolio.trades) - MAX_TRADES_HISTORY
+                portfolio.trades = portfolio.trades[-MAX_TRADES_HISTORY:]
+                trades_trimmed += excess
+
+        if trades_trimmed > 0:
+            logger.info(
+                f"Trimmed {trades_trimmed} old trades from history (keeping last {MAX_TRADES_HISTORY} per portfolio)"
+            )
+
 
 # =============================================================================
 # HELPERS

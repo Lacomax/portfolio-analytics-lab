@@ -30,6 +30,7 @@ Architecture:
         - can_enter_hybrid()       - CARVER for stocks, SMART for crypto
         - can_enter_smart()        - CON base + A2 + A3
         - can_enter_carver()       - same as CON
+        - can_enter_max()          - CPCV-optimized with dynamic R:R
 
 Each filter returns (bool, str) where str is the rejection reason.
 Composition example:
@@ -51,7 +52,7 @@ from src.core.symbol_classifier import (
     is_european,
     is_leveraged_etf,
 )
-from src.core.trading_config import TradingConfig
+from src.core.trading_config import MaxEntryConfig, TradingConfig
 from src.core.types import PortfolioSnapshot
 
 
@@ -742,5 +743,191 @@ def can_enter_carver(
     )
     if not ok:
         return EntryDecision(False, reason)
+
+    return EntryDecision(True, "OK", direction)
+
+
+# -----------------------------------------------------------------------------
+# MAX Portfolio Entry Filter (CPCV-Optimized)
+# -----------------------------------------------------------------------------
+
+
+def _get_dynamic_rr(
+    entry_config: "MaxEntryConfig",
+    vix_level: float,
+) -> float:
+    """
+    Calculate dynamic R:R threshold based on VIX level.
+
+    VIX Regimes:
+        - HIGH (>25): Require higher R:R due to volatility
+        - NORMAL (15-25): Standard R:R requirement
+        - LOW (<15): Can accept lower R:R in calm markets
+
+    Args:
+        entry_config: MaxEntryConfig with rr_high_vol, rr_normal_vol, rr_low_vol
+        vix_level: Current VIX level
+
+    Returns:
+        Dynamic R:R threshold based on volatility regime
+    """
+    if not entry_config.dynamic_rr:
+        return entry_config.rr_normal_vol
+
+    if vix_level > 25:
+        return entry_config.rr_high_vol
+    elif vix_level < 15:
+        return entry_config.rr_low_vol
+    else:
+        return entry_config.rr_normal_vol
+
+
+def can_enter_max(
+    signal: dict[str, Any],
+    snapshot: PortfolioSnapshot,
+    config: TradingConfig,
+    *,
+    df: pd.DataFrame | None = None,
+    current_regime: str = "SIDEWAYS",
+    inverse_etfs: frozenset[str] = frozenset(),
+    bull_etfs: frozenset[str] = frozenset(),
+    sector_map: dict[str, str] | None = None,
+    sector_counts: dict[str, int] | None = None,
+    max_per_sector: int = 2,
+    max_leveraged: int = 1,
+    leveraged_count: int = 0,
+    vix_level: float = 20.0,
+    volume_avg_bars: int = 21,
+) -> EntryDecision:
+    """MAX portfolio entry: CPCV-optimized with dynamic R:R.
+
+    Features:
+        - Asset-class-specific thresholds (crypto: 45, stocks: 50)
+        - Dynamic R:R based on VIX (higher R:R in volatile markets)
+        - SMART-style A2 (momentum) and A3 (volume) filters
+        - All CONSERVATIVE defensive filters
+
+    Args:
+        signal: Signal dict with symbol, quality, score, direction, risk_reward
+        snapshot: PortfolioSnapshot with open positions and equity
+        config: TradingConfig with max_portfolio settings
+        df: OHLCV DataFrame for momentum/volume checks
+        current_regime: Market regime (BULLISH, BEARISH, SIDEWAYS, etc.)
+        inverse_etfs: Set of inverse ETF symbols
+        bull_etfs: Set of bullish ETF symbols
+        sector_map: Symbol -> sector mapping
+        sector_counts: Current positions per sector
+        max_per_sector: Max positions per sector
+        max_leveraged: Max leveraged ETF positions
+        leveraged_count: Current leveraged ETF positions
+        vix_level: Current VIX level for dynamic R:R
+        volume_avg_bars: Bars for volume average calculation
+
+    Returns:
+        EntryDecision with allowed status, reason, and direction
+    """
+    symbol = signal.get("symbol", "")
+    is_c = is_crypto(symbol)
+
+    # Get asset-class-specific config
+    if is_c:
+        entry_cfg = config.max_portfolio.entry_crypto
+    else:
+        entry_cfg = config.max_portfolio.entry_stock
+
+    # Quality
+    ok, reason = check_quality(signal, entry_cfg.min_quality)
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # Asset-class-specific score threshold
+    ok, reason = check_score(signal, entry_cfg.min_score)
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # Neutral guard
+    ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    direction = get_direction(signal)
+
+    # Existing position
+    ok, reason = check_existing_position(symbol, snapshot.open_symbols)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Position limits
+    ok, reason = check_position_limits(symbol, snapshot, config)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Excluded symbols
+    ok, reason = check_excluded(symbol, config.excluded_symbols, "MAX")
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # Dynamic R:R based on VIX
+    min_rr = _get_dynamic_rr(entry_cfg, vix_level)
+    rr = signal.get("risk_reward", 0)
+    if rr > 0 and rr < min_rr:
+        return EntryDecision(
+            False,
+            f"MAX: R:R {rr:.2f} < {min_rr:.2f} (VIX={vix_level:.1f})",
+        )
+
+    # Efficiency ratio
+    ok, reason = check_efficiency_ratio(
+        signal,
+        config.risk.min_efficiency_ratio,
+        is_c,
+        config.crypto.min_efficiency_ratio,
+    )
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # Regime filter for leveraged ETFs
+    ok, reason = check_regime_etf(
+        symbol, direction, current_regime, inverse_etfs, bull_etfs
+    )
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # Sector concentration
+    if sector_map and sector_counts:
+        ok, reason = check_sector_limit(
+            symbol, sector_map, sector_counts, max_per_sector
+        )
+        if not ok:
+            return EntryDecision(False, f"MAX: {reason}")
+
+    # Leveraged limit
+    ok, reason = check_leveraged_limit(
+        symbol, leveraged_count, max_leveraged, config.leveraged_etfs
+    )
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # ===== MAX ADDITIONS (SMART-style A2, A3) =====
+    # Use crypto-specific relaxed parameters
+    momentum_bars = config.crypto.momentum_bars if is_c else config.smart.momentum_bars
+    volume_mult = (
+        config.crypto.volume_multiplier if is_c else config.smart.volume_multiplier
+    )
+
+    # A2: Momentum confirmation
+    ok, reason = check_momentum(df, direction, momentum_bars)
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # A3: Volume filter
+    vol_ok, volume_ratio = check_volume(df, volume_mult, volume_avg_bars)
+    if not vol_ok:
+        return EntryDecision(
+            False, f"MAX: Low volume ({volume_ratio:.1f}x < {volume_mult}x)"
+        )
+
+    # Store volume ratio in signal
+    signal["volume_ratio"] = volume_ratio
 
     return EntryDecision(True, "OK", direction)

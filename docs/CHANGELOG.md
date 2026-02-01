@@ -19,13 +19,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Reduces memory pressure and thread churn significantly
 
 - **C3: Silent Exception Handlers** - V4 had 34 silent `except Exception:` blocks
-  - Added logging to 2 critical locations (scan_for_signals, entry checks)
-  - Errors now logged at DEBUG level instead of being silently swallowed
+  - **Phase 1**: Added logging to 2 critical locations (scan_for_signals, entry checks)
+  - **Phase 2**: Fixed ALL remaining 27 silent handlers across V4:
+    - ATR/efficiency ratio calculations
+    - Price data fetch, correlation checks
+    - Entry/exit notifications, VIX fetch
+    - Market hours, EOD close checks
+    - Sector regime, calendar filters
+    - Manual close, heartbeat standalone
+  - All errors now logged at DEBUG level for diagnostics
 
 - **Scan Timeout Handling** - V4 was crashing when some symbols didn't respond in time
   - Added try-except around `as_completed()` to catch `TimeoutError`
   - Now logs warning and continues with partial results instead of crashing
   - Cancels incomplete futures to free resources
+
+- **Critical: Correlation Cache Not Working** - V4 cycles took 270+ seconds instead of ~15s
+  - `_get_cached_price_data()` had cache infrastructure but NEVER USED IT
+  - Every correlation check made a fresh network request (105+ fetches/cycle)
+  - Fixed to properly use `_correlation_cache` with thread-safe locking
+  - Increased cache TTL from 300s to 600s (cycle+sleep exceeded 300s)
+  - Result: **95% cycle time reduction** (270s → 12-14s)
+
+- **MAX Portfolio Missing Crypto Limit** - MAX accumulated 7 crypto positions (limit is 2)
+  - `_can_enter_max()` had STOCK-SPECIFIC filters but NO CRYPTO-SPECIFIC filters
+  - Added crypto count check: `if crypto_count >= max_crypto: return False`
+  - Now MAX respects the same `max_crypto: 2` limit as other portfolios
+
+- **False Emergency Halt (39.7% drawdown)** - V4 triggered false emergency halts
+  - Root cause: Multiple V4 processes running simultaneously, one had corrupted state
+  - When positions not loaded, `get_equity()` = cash only ($6,349) vs peak ($10,580) = 39.7%
+  - Added safeguard in `_check_emergency_halt()`: skip if positions=0 but cash << peak
+  - Warns and continues instead of halting all trading on a false positive
 
 **Telegram Bot Fixes**:
 - **C5: Message Truncation** - Messages >4096 chars caused BadRequest and bot hangs
@@ -35,6 +60,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **M5: Rate Limit Cleanup Race Condition**
   - `_cleanup_rate_limit_cache()` now uses `_rate_limit_lock` for thread safety
+
+- **V4 Sync Status in /status** - Added V4 synchronization indicator
+  - Shows `🔄 V4 sync` when V4 running and positions match V3
+  - Shows `⚠️ V4 DESYNC!` when V4 running but positions differ from V3
+  - Shows `⚫ V4 off` when V4 heartbeat is stale (>300s)
+  - Increased V4 heartbeat threshold from 120s to 300s (cycles can take 4+ minutes)
+
+**Memory Leak Fixes**:
+- **H1: Trades History Unbounded Growth** - trades_history lists grew indefinitely
+  - V3 `_cleanup_old_data()` now trims to last 500 trades per portfolio
+  - V4 `_cleanup_old_data()` now trims to last 500 trades per portfolio
+  - Prevents memory growth on long-running sessions
 
 **Dashboard Fixes**:
 - **H3: Dashboard Reads Without File Locking**

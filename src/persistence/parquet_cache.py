@@ -1,0 +1,574 @@
+"""
+Parquet-based Historical Data Cache.
+
+Efficient caching of OHLCV data with incremental updates and lock-free reads.
+Replaces SQLite cache which had WAL corruption issues (52GB WAL, 2026-01-23).
+
+Advantages over SQLite:
+    - ~10x smaller with snappy compression
+    - Lock-free reads (columnar format)
+    - Simple incremental updates (append + dedupe)
+    - No WAL file bloat issues
+
+Directory Structure:
+    data/cache/
+        ohlcv/
+            BTC-USD_4h.parquet
+            ETH-USD_4h.parquet
+            AAPL_1d.parquet
+        metadata/
+            freshness.json    # Last update timestamps
+
+Usage:
+    cache = ParquetCache()
+
+    # Check if data needs refresh
+    if cache.needs_update("BTC-USD", "4h"):
+        df = fetcher.fetch("BTC-USD", interval="4h")
+        cache.store_ohlcv("BTC-USD", "4h", df)
+
+    # Get cached data
+    df = cache.get_ohlcv("BTC-USD", "4h", start="2024-01-01")
+
+Created: 2026-02-01
+"""
+
+import json
+import logging
+import os
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+
+class ParquetCache:
+    """Parquet-based OHLCV data cache with incremental updates.
+
+    Features:
+        - Columnar storage with snappy compression (~10x smaller)
+        - Lock-free concurrent reads
+        - Incremental updates (fetch only new bars)
+        - Staleness tracking via freshness.json
+
+    Thread Safety:
+        - Reads are lock-free (Parquet files are immutable during read)
+        - Writes use atomic rename for safety
+        - Metadata updates use file-level locking
+    """
+
+    # Default configuration
+    DEFAULT_CACHE_DIR = "data/cache"
+    DEFAULT_STALENESS_INTRADAY = 300  # 5 minutes
+    DEFAULT_STALENESS_DAILY = 3600  # 1 hour
+    DEFAULT_RETENTION_INTRADAY = 60  # 60 days
+    DEFAULT_RETENTION_DAILY = 730  # 2 years
+    DEFAULT_COMPRESSION = "snappy"
+
+    def __init__(
+        self,
+        cache_dir: str | Path | None = None,
+        staleness_intraday: int | None = None,
+        staleness_daily: int | None = None,
+        retention_intraday: int | None = None,
+        retention_daily: int | None = None,
+        compression: str | None = None,
+    ):
+        """Initialize the Parquet cache.
+
+        Args:
+            cache_dir: Root cache directory (default: data/cache)
+            staleness_intraday: Max age in seconds for intraday data (default: 300)
+            staleness_daily: Max age in seconds for daily data (default: 3600)
+            retention_intraday: Days to retain intraday data (default: 60)
+            retention_daily: Days to retain daily data (default: 730)
+            compression: Parquet compression algorithm (default: snappy)
+        """
+        # Resolve cache directory relative to project root
+        if cache_dir is None:
+            project_root = Path(__file__).resolve().parent.parent.parent
+            self.cache_dir = project_root / self.DEFAULT_CACHE_DIR
+        else:
+            self.cache_dir = Path(cache_dir)
+
+        self.ohlcv_dir = self.cache_dir / "ohlcv"
+        self.metadata_dir = self.cache_dir / "metadata"
+
+        # Configuration
+        self.staleness_intraday = staleness_intraday or self.DEFAULT_STALENESS_INTRADAY
+        self.staleness_daily = staleness_daily or self.DEFAULT_STALENESS_DAILY
+        self.retention_intraday = retention_intraday or self.DEFAULT_RETENTION_INTRADAY
+        self.retention_daily = retention_daily or self.DEFAULT_RETENTION_DAILY
+        self.compression = compression or self.DEFAULT_COMPRESSION
+
+        # Ensure directories exist
+        self._ensure_directories()
+
+        # Load freshness metadata
+        self._freshness: dict[str, dict] = self._load_freshness()
+
+    def _ensure_directories(self) -> None:
+        """Create cache directories if they don't exist."""
+        self.ohlcv_dir.mkdir(parents=True, exist_ok=True)
+        self.metadata_dir.mkdir(parents=True, exist_ok=True)
+
+    def _get_freshness_path(self) -> Path:
+        """Get path to freshness metadata file."""
+        return self.metadata_dir / "freshness.json"
+
+    def _load_freshness(self) -> dict[str, dict]:
+        """Load freshness metadata from disk."""
+        path = self._get_freshness_path()
+        if path.exists():
+            try:
+                with open(path) as f:
+                    return json.load(f)
+            except (OSError, json.JSONDecodeError) as e:
+                logger.warning(f"Failed to load freshness metadata: {e}")
+        return {}
+
+    def _save_freshness(self) -> None:
+        """Save freshness metadata to disk atomically."""
+        path = self._get_freshness_path()
+        temp_path = path.with_suffix(".tmp")
+
+        try:
+            with open(temp_path, "w") as f:
+                json.dump(self._freshness, f, indent=2, default=str)
+            # Atomic rename (works on Windows with os.replace)
+            os.replace(temp_path, path)
+        except OSError as e:
+            logger.error(f"Failed to save freshness metadata: {e}")
+            if temp_path.exists():
+                temp_path.unlink()
+
+    def _get_cache_key(self, symbol: str, interval: str) -> str:
+        """Generate cache key for symbol/interval combination."""
+        # Sanitize symbol for filename (replace special chars)
+        safe_symbol = symbol.replace("-", "_").replace(".", "_").replace("^", "")
+        return f"{safe_symbol}_{interval}"
+
+    def _get_parquet_path(self, symbol: str, interval: str) -> Path:
+        """Get path to Parquet file for symbol/interval."""
+        key = self._get_cache_key(symbol, interval)
+        return self.ohlcv_dir / f"{key}.parquet"
+
+    def _is_intraday(self, interval: str) -> bool:
+        """Check if interval is intraday (not daily/weekly)."""
+        return interval.lower() not in ("1d", "d", "1w", "w", "1mo", "mo")
+
+    def get_staleness_threshold(self, interval: str) -> int:
+        """Get max staleness in seconds for given interval."""
+        return (
+            self.staleness_intraday
+            if self._is_intraday(interval)
+            else self.staleness_daily
+        )
+
+    def get_retention_days(self, interval: str) -> int:
+        """Get retention period in days for given interval."""
+        return (
+            self.retention_intraday
+            if self._is_intraday(interval)
+            else self.retention_daily
+        )
+
+    # =========================================================================
+    # PUBLIC API
+    # =========================================================================
+
+    def get_ohlcv(
+        self,
+        symbol: str,
+        interval: str,
+        start: datetime | str | None = None,
+        end: datetime | str | None = None,
+    ) -> pd.DataFrame | None:
+        """Get OHLCV data from cache.
+
+        Args:
+            symbol: Trading symbol (e.g., "BTC-USD", "AAPL")
+            interval: Time interval (e.g., "4h", "1d")
+            start: Filter data from this datetime (optional)
+            end: Filter data to this datetime (optional)
+
+        Returns:
+            DataFrame with OHLCV columns or None if not cached
+        """
+        path = self._get_parquet_path(symbol, interval)
+
+        if not path.exists():
+            logger.debug(f"Cache miss: {symbol}/{interval} (file not found)")
+            return None
+
+        try:
+            df = pd.read_parquet(path)
+
+            # Ensure datetime index
+            if "date" in df.columns:
+                df["date"] = pd.to_datetime(df["date"])
+                # Make timezone-naive for consistency
+                if df["date"].dt.tz is not None:
+                    df["date"] = df["date"].dt.tz_localize(None)
+                df = df.set_index("date")
+            elif not isinstance(df.index, pd.DatetimeIndex):
+                logger.warning(f"Cache data has unexpected format: {symbol}/{interval}")
+                return None
+
+            # Apply date filters
+            if start is not None:
+                start_dt = pd.to_datetime(start)
+                if start_dt.tzinfo is not None:
+                    start_dt = start_dt.tz_localize(None)
+                df = df[df.index >= start_dt]
+
+            if end is not None:
+                end_dt = pd.to_datetime(end)
+                if end_dt.tzinfo is not None:
+                    end_dt = end_dt.tz_localize(None)
+                df = df[df.index <= end_dt]
+
+            logger.debug(f"Cache hit: {symbol}/{interval} ({len(df)} bars)")
+            return df
+
+        except Exception as e:
+            logger.error(f"Failed to read cache for {symbol}/{interval}: {e}")
+            return None
+
+    def store_ohlcv(
+        self,
+        symbol: str,
+        interval: str,
+        df: pd.DataFrame,
+        merge: bool = True,
+    ) -> int:
+        """Store OHLCV data to cache.
+
+        Args:
+            symbol: Trading symbol
+            interval: Time interval
+            df: DataFrame with OHLCV data (must have date column or DatetimeIndex)
+            merge: If True, merge with existing data; if False, replace
+
+        Returns:
+            Number of bars stored
+        """
+        if df is None or df.empty:
+            logger.warning(f"Empty data for {symbol}/{interval}, not storing")
+            return 0
+
+        # Normalize DataFrame format
+        df = df.copy()
+
+        # Ensure we have a date column or DatetimeIndex
+        if "date" not in df.columns:
+            if isinstance(df.index, pd.DatetimeIndex):
+                df = df.reset_index()
+                df.columns = [c.lower() for c in df.columns]
+                # Rename index column to 'date' if needed
+                if "index" in df.columns:
+                    df = df.rename(columns={"index": "date"})
+                elif df.columns[0] != "date":
+                    df = df.rename(columns={df.columns[0]: "date"})
+            else:
+                logger.error(
+                    f"DataFrame has no date column or DatetimeIndex: {symbol}/{interval}"
+                )
+                return 0
+
+        # Ensure lowercase column names
+        df.columns = [c.lower() for c in df.columns]
+
+        # Ensure date is datetime
+        df["date"] = pd.to_datetime(df["date"])
+
+        # Make timezone-naive for consistent storage
+        if df["date"].dt.tz is not None:
+            df["date"] = df["date"].dt.tz_localize(None)
+
+        # Merge with existing data if requested
+        path = self._get_parquet_path(symbol, interval)
+
+        if merge and path.exists():
+            try:
+                existing = pd.read_parquet(path)
+                if "date" in existing.columns:
+                    existing["date"] = pd.to_datetime(existing["date"])
+                    if existing["date"].dt.tz is not None:
+                        existing["date"] = existing["date"].dt.tz_localize(None)
+                else:
+                    existing = existing.reset_index()
+                    existing.columns = [c.lower() for c in existing.columns]
+                    if "index" in existing.columns:
+                        existing = existing.rename(columns={"index": "date"})
+
+                # Merge and deduplicate
+                df = pd.concat([existing, df], ignore_index=True)
+                df = df.drop_duplicates(subset=["date"], keep="last")
+                df = df.sort_values("date")
+
+            except Exception as e:
+                logger.warning(f"Failed to merge with existing cache: {e}")
+
+        # Apply retention policy
+        retention = self.get_retention_days(interval)
+        cutoff = datetime.now() - timedelta(days=retention)
+        df = df[df["date"] >= cutoff]
+
+        # Write atomically
+        temp_path = path.with_suffix(".tmp")
+
+        try:
+            df.to_parquet(
+                temp_path,
+                engine="pyarrow",
+                compression=self.compression,
+                index=False,
+            )
+            os.replace(temp_path, path)
+
+            # Update freshness metadata
+            key = self._get_cache_key(symbol, interval)
+            last_bar = df["date"].max()
+            self._freshness[key] = {
+                "last_bar_timestamp": last_bar.isoformat(),
+                "last_update": datetime.now().isoformat(),
+                "bar_count": len(df),
+            }
+            self._save_freshness()
+
+            logger.info(f"Cached {len(df)} bars for {symbol}/{interval}")
+            return len(df)
+
+        except Exception as e:
+            logger.error(f"Failed to write cache for {symbol}/{interval}: {e}")
+            if temp_path.exists():
+                temp_path.unlink()
+            return 0
+
+    def get_last_bar_timestamp(
+        self,
+        symbol: str,
+        interval: str,
+    ) -> datetime | None:
+        """Get timestamp of last cached bar.
+
+        Args:
+            symbol: Trading symbol
+            interval: Time interval
+
+        Returns:
+            Datetime of last bar, or None if not cached
+        """
+        key = self._get_cache_key(symbol, interval)
+        meta = self._freshness.get(key)
+
+        if meta and "last_bar_timestamp" in meta:
+            try:
+                return datetime.fromisoformat(meta["last_bar_timestamp"])
+            except (ValueError, TypeError):
+                pass
+
+        return None
+
+    def needs_update(
+        self,
+        symbol: str,
+        interval: str,
+        max_staleness: int | None = None,
+    ) -> bool:
+        """Check if cached data is stale and needs update.
+
+        Args:
+            symbol: Trading symbol
+            interval: Time interval
+            max_staleness: Max age in seconds (uses default if None)
+
+        Returns:
+            True if cache is stale or missing, False if fresh
+        """
+        key = self._get_cache_key(symbol, interval)
+        meta = self._freshness.get(key)
+
+        # No cache exists
+        if not meta:
+            return True
+
+        # Check last update time
+        last_update_str = meta.get("last_update")
+        if not last_update_str:
+            return True
+
+        try:
+            last_update = datetime.fromisoformat(last_update_str)
+        except (ValueError, TypeError):
+            return True
+
+        # Compare against staleness threshold
+        threshold = max_staleness or self.get_staleness_threshold(interval)
+        age = (datetime.now() - last_update).total_seconds()
+
+        return age > threshold
+
+    def fetch_incremental(
+        self,
+        symbol: str,
+        interval: str,
+        fetcher: Callable[[str, str, datetime | None], pd.DataFrame],
+        force_full: bool = False,
+    ) -> pd.DataFrame | None:
+        """Fetch new data incrementally and merge with cache.
+
+        This is the main entry point for updating cached data. It:
+        1. Checks if cache needs update
+        2. If no cache or force_full, fetches full history
+        3. Otherwise, fetches only since last bar
+        4. Stores merged data back to cache
+
+        Args:
+            symbol: Trading symbol
+            interval: Time interval
+            fetcher: Callable(symbol, interval, start) -> DataFrame
+            force_full: If True, refetch all data ignoring cache
+
+        Returns:
+            Updated DataFrame or None on failure
+        """
+        last_bar = None if force_full else self.get_last_bar_timestamp(symbol, interval)
+
+        if last_bar:
+            # Fetch only new data (start from last bar + 1 interval)
+            logger.info(f"Incremental fetch for {symbol}/{interval} from {last_bar}")
+            # Add small buffer to avoid missing the last bar due to timezone issues
+            fetch_start = last_bar - timedelta(hours=1)
+        else:
+            # Full fetch
+            logger.info(f"Full fetch for {symbol}/{interval}")
+            fetch_start = None
+
+        try:
+            new_df = fetcher(symbol, interval, fetch_start)
+
+            if new_df is None or new_df.empty:
+                logger.warning(f"Fetcher returned empty data for {symbol}/{interval}")
+                # Return existing cache if available
+                return self.get_ohlcv(symbol, interval)
+
+            # Store with merge
+            self.store_ohlcv(symbol, interval, new_df, merge=True)
+
+            # Return complete cached data
+            return self.get_ohlcv(symbol, interval)
+
+        except Exception as e:
+            logger.error(f"Failed to fetch {symbol}/{interval}: {e}")
+            # Return existing cache on error
+            return self.get_ohlcv(symbol, interval)
+
+    def get_cache_stats(self) -> dict:
+        """Get cache statistics.
+
+        Returns:
+            Dict with cache stats (total files, size, symbols, etc.)
+        """
+        stats = {
+            "total_files": 0,
+            "total_size_mb": 0.0,
+            "symbols": [],
+            "intervals": set(),
+            "oldest_bar": None,
+            "newest_bar": None,
+        }
+
+        if not self.ohlcv_dir.exists():
+            return stats
+
+        for path in self.ohlcv_dir.glob("*.parquet"):
+            stats["total_files"] += 1
+            stats["total_size_mb"] += path.stat().st_size / (1024 * 1024)
+
+            # Parse filename
+            name = path.stem
+            parts = name.rsplit("_", 1)
+            if len(parts) == 2:
+                symbol, interval = parts
+                # Convert back to original format
+                symbol = symbol.replace("_", "-")
+                stats["symbols"].append(symbol)
+                stats["intervals"].add(interval)
+
+        stats["intervals"] = list(stats["intervals"])
+        stats["total_size_mb"] = round(stats["total_size_mb"], 2)
+
+        # Get date range from freshness metadata
+        oldest = None
+        newest = None
+        for meta in self._freshness.values():
+            try:
+                bar_dt = datetime.fromisoformat(meta.get("last_bar_timestamp", ""))
+                if oldest is None or bar_dt < oldest:
+                    oldest = bar_dt
+                if newest is None or bar_dt > newest:
+                    newest = bar_dt
+            except (ValueError, TypeError):
+                pass
+
+        stats["oldest_bar"] = oldest.isoformat() if oldest else None
+        stats["newest_bar"] = newest.isoformat() if newest else None
+
+        return stats
+
+    def clear_symbol(self, symbol: str, interval: str | None = None) -> int:
+        """Clear cached data for a symbol.
+
+        Args:
+            symbol: Trading symbol to clear
+            interval: Specific interval to clear, or None for all
+
+        Returns:
+            Number of files deleted
+        """
+        deleted = 0
+        safe_symbol = symbol.replace("-", "_").replace(".", "_").replace("^", "")
+
+        for path in self.ohlcv_dir.glob("*.parquet"):
+            name = path.stem
+            if interval:
+                key = f"{safe_symbol}_{interval}"
+                if name == key:
+                    path.unlink()
+                    deleted += 1
+                    if key in self._freshness:
+                        del self._freshness[key]
+            else:
+                if name.startswith(f"{safe_symbol}_"):
+                    path.unlink()
+                    deleted += 1
+                    key = name
+                    if key in self._freshness:
+                        del self._freshness[key]
+
+        if deleted > 0:
+            self._save_freshness()
+
+        return deleted
+
+    def clear_all(self) -> int:
+        """Clear all cached data.
+
+        Returns:
+            Number of files deleted
+        """
+        deleted = 0
+
+        for path in self.ohlcv_dir.glob("*.parquet"):
+            path.unlink()
+            deleted += 1
+
+        self._freshness = {}
+        self._save_freshness()
+
+        return deleted

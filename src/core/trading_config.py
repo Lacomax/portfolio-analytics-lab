@@ -15,7 +15,6 @@ Design:
 """
 
 from dataclasses import dataclass, field
-from typing import FrozenSet, Optional
 
 from src.core.commission import CommissionSchedule
 
@@ -23,6 +22,7 @@ from src.core.commission import CommissionSchedule
 @dataclass(frozen=True)
 class PositionLimits:
     """Position limits per portfolio."""
+
     max_total: int = 10
     max_stocks: int = 9
     max_us_stocks: int = 2
@@ -35,6 +35,7 @@ class PositionLimits:
 @dataclass(frozen=True)
 class EntryThresholds:
     """Entry score/quality thresholds for a single portfolio."""
+
     min_quality: str = "GOOD"
     min_score: int = 40
 
@@ -42,6 +43,7 @@ class EntryThresholds:
 @dataclass(frozen=True)
 class ExitConfig:
     """ATR trailing stop multipliers and breakeven settings."""
+
     # ATR trailing multipliers
     atr_trail_stock: float = 2.0
     atr_trail_crypto: float = 1.5
@@ -61,10 +63,11 @@ class ExitConfig:
 @dataclass(frozen=True)
 class SmartConfig:
     """SMART portfolio specific settings (A1-A5)."""
-    partial_exit_pct: float = 2.5      # A1: Take 50% at +2.5%
-    momentum_bars: int = 0             # A2: DISABLED
-    volume_multiplier: float = 1.3     # A3: Volume filter
-    max_hold_hours: int = 48           # A4: Time exit
+
+    partial_exit_pct: float = 2.5  # A1: Take 50% at +2.5%
+    momentum_bars: int = 0  # A2: DISABLED
+    volume_multiplier: float = 1.3  # A3: Volume filter
+    max_hold_hours: int = 48  # A4: Time exit
     min_partial_exit_shares: float = 0.01
     time_exit_min_profit_pct: float = 1.0
     # A5: Dynamic sizing
@@ -77,9 +80,10 @@ class SmartConfig:
 @dataclass(frozen=True)
 class CarverConfig:
     """CARVER portfolio specific settings (volatility targeting + Kelly)."""
-    atr_risk_pct: float = 1.0          # Risk 1% per trade
-    atr_multiplier: float = 1.5        # Stop at 1.5x ATR
-    max_position_pct: float = 20.0     # Max 20% per position
+
+    atr_risk_pct: float = 1.0  # Risk 1% per trade
+    atr_multiplier: float = 1.5  # Stop at 1.5x ATR
+    max_position_pct: float = 20.0  # Max 20% per position
     # Kelly
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
@@ -103,6 +107,7 @@ class CarverConfig:
 @dataclass(frozen=True)
 class CryptoConfig:
     """Crypto-specific filter overrides."""
+
     max_hold_hours: int = 24
     correlation_threshold: float = 0.90
     min_score: int = 55
@@ -116,6 +121,7 @@ class CryptoConfig:
 @dataclass(frozen=True)
 class CooldownConfig:
     """Smart cooldown system."""
+
     enabled: bool = True
     consecutive_losses_threshold: int = 3
     min_loss_dollars: float = -3.0
@@ -126,8 +132,85 @@ class CooldownConfig:
 
 
 @dataclass(frozen=True)
+class MaxEntryConfig:
+    """MAX portfolio entry thresholds per asset class."""
+
+    min_quality: str = "GOOD"
+    min_score: int = 45
+    # Dynamic R:R based on volatility
+    dynamic_rr: bool = True
+    rr_high_vol: float = 2.0  # R:R when volatility HIGH
+    rr_normal_vol: float = 1.5  # R:R when volatility NORMAL
+    rr_low_vol: float = 1.2  # R:R when volatility LOW
+    min_rr_ratio: float = 1.2  # Absolute minimum (fallback)
+
+
+@dataclass(frozen=True)
+class MaxConfig:
+    """MAX portfolio specific settings (CPCV-optimized parameters).
+
+    MAX uses differentiated parameters for crypto vs stocks based on
+    CPCV optimization with 22 symbols and 10,368 parameter combinations.
+    See: docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md
+    """
+
+    enabled: bool = True
+
+    # Entry thresholds per asset class
+    entry_crypto: MaxEntryConfig = None
+    entry_stock: MaxEntryConfig = None
+
+    # Trailing stops (ATR multipliers)
+    trailing_crypto: float = 1.5
+    trailing_stock: float = 2.5
+    trailing_leveraged: float = 3.0
+
+    # Breakeven thresholds
+    breakeven_crypto_pct: float = 1.25
+    breakeven_stock_pct: float = 1.25
+
+    # Partial exit settings
+    partial_exit_crypto_pct: float = 2.0
+    partial_exit_stock_pct: float = 1.5
+    partial_exit_fraction: float = 0.5
+
+    # Time exits
+    crypto_max_hold_hours: int = 24
+    stock_max_hold_hours: int = 48
+
+    # Sizing (same as CARVER)
+    use_carver_sizing: bool = True
+
+    def __post_init__(self):
+        # Initialize defaults for mutable fields after frozen init
+        object.__setattr__(
+            self,
+            "entry_crypto",
+            self.entry_crypto
+            or MaxEntryConfig(
+                min_score=45,
+                rr_high_vol=2.0,
+                rr_normal_vol=1.5,
+                rr_low_vol=1.2,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "entry_stock",
+            self.entry_stock
+            or MaxEntryConfig(
+                min_score=50,  # Higher for stocks
+                rr_high_vol=2.5,
+                rr_normal_vol=2.0,
+                rr_low_vol=1.5,
+            ),
+        )
+
+
+@dataclass(frozen=True)
 class SignalAwareConfig:
     """Signal-aware trailing stop settings (V1 and V2)."""
+
     # V1: Reset trailing if signal supports
     v1_enabled: bool = False
     v1_max_resets: int = 2
@@ -139,12 +222,13 @@ class SignalAwareConfig:
     v2_cooldown_minutes: int = 30
     v2_min_opposing_score: int = 25
     # Portfolios that use signal-aware trailing
-    portfolios: FrozenSet[str] = frozenset({'hybrid', 'smart', 'carver'})
+    portfolios: frozenset[str] = frozenset({"hybrid", "smart", "carver"})
 
 
 @dataclass(frozen=True)
 class RiskConfig:
     """Risk management settings."""
+
     min_risk_reward: float = 1.2
     min_efficiency_ratio: float = 0.2
     correlation_threshold_stock: float = 0.70
@@ -155,23 +239,25 @@ class RiskConfig:
 @dataclass(frozen=True)
 class SectorLimitsConfig:
     """Sector and asset-type position limits (CONSERVATIVE portfolio)."""
-    max_per_sector: int = 2     # Max positions per sector
-    max_quantum: int = 0        # Max quantum stocks (DISABLED)
-    max_leveraged: int = 1      # Max leveraged ETFs
+
+    max_per_sector: int = 2  # Max positions per sector
+    max_quantum: int = 0  # Max quantum stocks (DISABLED)
+    max_leveraged: int = 1  # Max leveraged ETFs
 
 
 @dataclass(frozen=True)
 class VixThresholdsConfig:
     """VIX-based trading thresholds and position multipliers."""
+
     # VIX level thresholds
-    low: float = 15.0           # Below: Complacent market
-    moderate: float = 20.0      # 15-20: Mild volatility
-    elevated: float = 25.0      # 20-25: Elevated volatility
-    high: float = 30.0          # Above 30: HIGH FEAR
-    panic: float = 35.0         # Above 35: PANIC - exit only
+    low: float = 15.0  # Below: Complacent market
+    moderate: float = 20.0  # 15-20: Mild volatility
+    elevated: float = 25.0  # 20-25: Elevated volatility
+    high: float = 30.0  # Above 30: HIGH FEAR
+    panic: float = 35.0  # Above 35: PANIC - exit only
     # Position size multipliers when VIX is elevated/high
     elevated_position_mult: float = 0.50  # 50% size when VIX > elevated
-    high_position_mult: float = 0.25      # 25% size when VIX > high
+    high_position_mult: float = 0.25  # 25% size when VIX > high
 
 
 @dataclass(frozen=True)
@@ -197,34 +283,70 @@ class TradingConfig:
                 exit=ExitConfig(atr_trail_stock=trail)
             )
     """
+
     # Sub-configs
     positions: PositionLimits = field(default_factory=PositionLimits)
     exit: ExitConfig = field(default_factory=ExitConfig)
     smart: SmartConfig = field(default_factory=SmartConfig)
     carver: CarverConfig = field(default_factory=CarverConfig)
+    max_portfolio: MaxConfig = field(
+        default_factory=MaxConfig
+    )  # MAX portfolio settings
     crypto: CryptoConfig = field(default_factory=CryptoConfig)
     cooldown: CooldownConfig = field(default_factory=CooldownConfig)
     signal_aware: SignalAwareConfig = field(default_factory=SignalAwareConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
     sector_limits: SectorLimitsConfig = field(default_factory=SectorLimitsConfig)
     vix: VixThresholdsConfig = field(default_factory=VixThresholdsConfig)
-    commissions: CommissionSchedule = field(default_factory=CommissionSchedule.from_production)
+    commissions: CommissionSchedule = field(
+        default_factory=CommissionSchedule.from_production
+    )
 
     # Entry thresholds per portfolio
-    entry_conservative: EntryThresholds = field(default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45))
-    entry_hybrid: EntryThresholds = field(default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=40))
-    entry_smart: EntryThresholds = field(default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45))
-    entry_carver: EntryThresholds = field(default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45))
+    entry_conservative: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+    )
+    entry_hybrid: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=40)
+    )
+    entry_smart: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+    )
+    entry_carver: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+    )
+    entry_max: EntryThresholds = field(
+        default_factory=lambda: EntryThresholds(min_quality="GOOD", min_score=45)
+    )
 
     # Symbol sets
-    leveraged_etfs: FrozenSet[str] = frozenset({
-        'SOXL', 'SOXS', 'LABD', 'LABU', 'TZA', 'TQQQ', 'SQQQ',
-        'UVXY', 'BOIL', 'JDST', 'DUST',
-    })
-    excluded_symbols: FrozenSet[str] = frozenset({
-        'IONQ', 'RGTI', 'QBTS', 'ARQQ', 'QUBT',  # Quantum
-        'DOGE-USD', 'GALA-USD', 'ETC-USD',  # Poor crypto
-    })
+    leveraged_etfs: frozenset[str] = frozenset(
+        {
+            "SOXL",
+            "SOXS",
+            "LABD",
+            "LABU",
+            "TZA",
+            "TQQQ",
+            "SQQQ",
+            "UVXY",
+            "BOIL",
+            "JDST",
+            "DUST",
+        }
+    )
+    excluded_symbols: frozenset[str] = frozenset(
+        {
+            "IONQ",
+            "RGTI",
+            "QBTS",
+            "ARQQ",
+            "QUBT",  # Quantum
+            "DOGE-USD",
+            "GALA-USD",
+            "ETC-USD",  # Poor crypto
+        }
+    )
 
     # Timing
     cooldown_minutes: int = 30  # Reopen cooldown after closing
@@ -236,10 +358,11 @@ class TradingConfig:
     def get_entry_thresholds(self, portfolio: str) -> EntryThresholds:
         """Get entry thresholds for a specific portfolio."""
         mapping = {
-            'conservative': self.entry_conservative,
-            'hybrid': self.entry_hybrid,
-            'smart': self.entry_smart,
-            'carver': self.entry_carver,
+            "conservative": self.entry_conservative,
+            "hybrid": self.entry_hybrid,
+            "smart": self.entry_smart,
+            "carver": self.entry_carver,
+            "max": self.entry_max,
         }
         return mapping.get(portfolio.lower(), self.entry_conservative)
 
@@ -254,6 +377,7 @@ class TradingConfig:
         BUG FIX: Several backtests had stock=1.5 and crypto=2.0 (INVERTED).
         """
         from src.core.symbol_classifier import is_crypto, is_leveraged_etf
+
         if is_leveraged_etf(symbol, self.leveraged_etfs):
             return self.exit.atr_trail_leveraged
         if is_crypto(symbol):
@@ -280,7 +404,7 @@ class TradingConfig:
         return 1.0
 
     @classmethod
-    def from_config_yaml(cls, config_path: Optional[str] = None) -> 'TradingConfig':
+    def from_config_yaml(cls, config_path: str | None = None) -> "TradingConfig":
         """Load TradingConfig from config.yaml via src.config.
 
         This is the production factory method. It reads the existing
@@ -290,175 +414,194 @@ class TradingConfig:
             config_path: Optional path to config.yaml. Uses default if None.
         """
         from src.config import get_config
+
         cfg = get_config()
         raw = cfg._raw
 
         # Position limits
-        pos_raw = raw.get('positions', {})
+        pos_raw = raw.get("positions", {})
         positions = PositionLimits(
-            max_total=pos_raw.get('max_total', 10),
-            max_stocks=pos_raw.get('max_stocks', 9),
-            max_us_stocks=pos_raw.get('max_us_stocks', 2),
-            max_international=pos_raw.get('max_international', 7),
-            max_crypto=pos_raw.get('max_crypto', 2),
-            max_crypto_weekend=pos_raw.get('max_crypto_weekend', 2),
-            max_position_pct=pos_raw.get('max_position_pct', 0.20) * 100,
+            max_total=pos_raw.get("max_total", 10),
+            max_stocks=pos_raw.get("max_stocks", 9),
+            max_us_stocks=pos_raw.get("max_us_stocks", 2),
+            max_international=pos_raw.get("max_international", 7),
+            max_crypto=pos_raw.get("max_crypto", 2),
+            max_crypto_weekend=pos_raw.get("max_crypto_weekend", 2),
+            max_position_pct=pos_raw.get("max_position_pct", 0.20) * 100,
         )
 
         # Exit config
-        exit_raw = raw.get('exit', {})
-        ts_raw = exit_raw.get('trailing_stop', {})
-        tiered_raw = ts_raw.get('tiered', {})
+        exit_raw = raw.get("exit", {})
+        ts_raw = exit_raw.get("trailing_stop", {})
+        tiered_raw = ts_raw.get("tiered", {})
         exit_cfg = ExitConfig(
-            atr_trail_stock=ts_raw.get('stock', 2.0),
-            atr_trail_crypto=ts_raw.get('crypto', 1.5),
-            atr_trail_leveraged=ts_raw.get('leveraged', 3.0),
-            breakeven_pct=exit_raw.get('breakeven_pct', 0.75),
-            breakeven_buffer_multiplier=exit_raw.get('breakeven_buffer_multiplier', 1.2),
-            breakeven_ceiling_pct=exit_raw.get('breakeven_ceiling_pct', 2.0),
-            tiered_enabled=tiered_raw.get('enabled', True),
-            tier1_profit_pct=tiered_raw.get('tier1_profit_pct', 1.5),
-            tier1_multiplier=tiered_raw.get('tier1_multiplier', 1.0),
-            tier2_profit_pct=tiered_raw.get('tier2_profit_pct', 3.0),
-            tier2_multiplier=tiered_raw.get('tier2_multiplier', 0.75),
+            atr_trail_stock=ts_raw.get("stock", 2.0),
+            atr_trail_crypto=ts_raw.get("crypto", 1.5),
+            atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
+            breakeven_pct=exit_raw.get("breakeven_pct", 0.75),
+            breakeven_buffer_multiplier=exit_raw.get(
+                "breakeven_buffer_multiplier", 1.2
+            ),
+            breakeven_ceiling_pct=exit_raw.get("breakeven_ceiling_pct", 2.0),
+            tiered_enabled=tiered_raw.get("enabled", True),
+            tier1_profit_pct=tiered_raw.get("tier1_profit_pct", 1.5),
+            tier1_multiplier=tiered_raw.get("tier1_multiplier", 1.0),
+            tier2_profit_pct=tiered_raw.get("tier2_profit_pct", 3.0),
+            tier2_multiplier=tiered_raw.get("tier2_multiplier", 0.75),
         )
 
         # SMART
-        smart_raw = raw.get('smart', {})
+        smart_raw = raw.get("smart", {})
         smart_cfg = SmartConfig(
-            partial_exit_pct=smart_raw.get('partial_exit_pct', 2.5),
-            momentum_bars=smart_raw.get('momentum_bars', 0),
-            volume_multiplier=smart_raw.get('volume_multiplier', 1.3),
-            max_hold_hours=smart_raw.get('max_hold_hours', 48),
-            min_partial_exit_shares=smart_raw.get('min_partial_exit_shares', 0.01),
-            time_exit_min_profit_pct=smart_raw.get('time_exit_min_profit_pct', 1.0),
-            dynamic_sizing_enabled=smart_raw.get('dynamic_sizing_enabled', False),
-            score_size_excellent=smart_raw.get('score_size_excellent', 80),
-            score_size_good=smart_raw.get('score_size_good', 60),
-            score_size_fair=smart_raw.get('score_size_fair', 40),
+            partial_exit_pct=smart_raw.get("partial_exit_pct", 2.5),
+            momentum_bars=smart_raw.get("momentum_bars", 0),
+            volume_multiplier=smart_raw.get("volume_multiplier", 1.3),
+            max_hold_hours=smart_raw.get("max_hold_hours", 48),
+            min_partial_exit_shares=smart_raw.get("min_partial_exit_shares", 0.01),
+            time_exit_min_profit_pct=smart_raw.get("time_exit_min_profit_pct", 1.0),
+            dynamic_sizing_enabled=smart_raw.get("dynamic_sizing_enabled", False),
+            score_size_excellent=smart_raw.get("score_size_excellent", 80),
+            score_size_good=smart_raw.get("score_size_good", 60),
+            score_size_fair=smart_raw.get("score_size_fair", 40),
         )
 
         # CARVER
-        carver_raw = raw.get('carver', {})
+        carver_raw = raw.get("carver", {})
         carver_cfg = CarverConfig(
-            atr_risk_pct=carver_raw.get('atr_risk_pct', 1.0),
-            atr_multiplier=carver_raw.get('atr_multiplier', 1.5),
-            max_position_pct=carver_raw.get('max_position_pct', 0.20) * 100,
-            kelly_min_trades=carver_raw.get('kelly_min_trades', 20),
-            kelly_default_fraction=carver_raw.get('kelly_default_fraction', 0.02),
-            kelly_max_fraction=carver_raw.get('kelly_max_fraction', 0.10),
-            bull_early_mult=carver_raw.get('bull_early_multiplier', 1.0),
-            bull_established_mult=carver_raw.get('bull_established_multiplier', 1.0),
-            bull_late_mult=carver_raw.get('bull_late_multiplier', 0.5),
-            bear_early_mult=carver_raw.get('bear_early_multiplier', 1.0),
-            bear_established_mult=carver_raw.get('bear_established_multiplier', 1.0),
-            bear_late_mult=carver_raw.get('bear_late_multiplier', 0.5),
-            sideways_mult=carver_raw.get('sideways_multiplier', 0.7),
-            early_transition_days=carver_raw.get('early_transition_days', 5),
-            late_bull_rsi=carver_raw.get('late_bull_rsi', 70.0),
-            late_bear_rsi=carver_raw.get('late_bear_rsi', 30.0),
-            late_bull_sma_extension=carver_raw.get('late_bull_sma_extension', 1.05),
-            late_bear_sma_extension=carver_raw.get('late_bear_sma_extension', 0.95),
+            atr_risk_pct=carver_raw.get("atr_risk_pct", 1.0),
+            atr_multiplier=carver_raw.get("atr_multiplier", 1.5),
+            max_position_pct=carver_raw.get("max_position_pct", 0.20) * 100,
+            kelly_min_trades=carver_raw.get("kelly_min_trades", 20),
+            kelly_default_fraction=carver_raw.get("kelly_default_fraction", 0.02),
+            kelly_max_fraction=carver_raw.get("kelly_max_fraction", 0.10),
+            bull_early_mult=carver_raw.get("bull_early_multiplier", 1.0),
+            bull_established_mult=carver_raw.get("bull_established_multiplier", 1.0),
+            bull_late_mult=carver_raw.get("bull_late_multiplier", 0.5),
+            bear_early_mult=carver_raw.get("bear_early_multiplier", 1.0),
+            bear_established_mult=carver_raw.get("bear_established_multiplier", 1.0),
+            bear_late_mult=carver_raw.get("bear_late_multiplier", 0.5),
+            sideways_mult=carver_raw.get("sideways_multiplier", 0.7),
+            early_transition_days=carver_raw.get("early_transition_days", 5),
+            late_bull_rsi=carver_raw.get("late_bull_rsi", 70.0),
+            late_bear_rsi=carver_raw.get("late_bear_rsi", 30.0),
+            late_bull_sma_extension=carver_raw.get("late_bull_sma_extension", 1.05),
+            late_bear_sma_extension=carver_raw.get("late_bear_sma_extension", 0.95),
         )
 
         # Crypto
-        crypto_raw = raw.get('crypto', {})
-        crypto_filters = crypto_raw.get('filters', {})
+        crypto_raw = raw.get("crypto", {})
+        crypto_filters = crypto_raw.get("filters", {})
         crypto_cfg = CryptoConfig(
-            max_hold_hours=crypto_raw.get('max_hold_hours', 24),
-            correlation_threshold=crypto_raw.get('correlation_threshold', 0.90),
-            min_score=crypto_filters.get('min_score', 55),
-            min_rr_ratio=crypto_filters.get('min_rr_ratio', 1.1),
-            momentum_bars=crypto_filters.get('momentum_bars', 1),
-            volume_multiplier=crypto_filters.get('volume_multiplier', 1.3),
-            use_regime_filter=crypto_filters.get('use_regime_filter', False),
-            min_efficiency_ratio=crypto_filters.get('min_efficiency_ratio', 0.10),
+            max_hold_hours=crypto_raw.get("max_hold_hours", 24),
+            correlation_threshold=crypto_raw.get("correlation_threshold", 0.90),
+            min_score=crypto_filters.get("min_score", 55),
+            min_rr_ratio=crypto_filters.get("min_rr_ratio", 1.1),
+            momentum_bars=crypto_filters.get("momentum_bars", 1),
+            volume_multiplier=crypto_filters.get("volume_multiplier", 1.3),
+            use_regime_filter=crypto_filters.get("use_regime_filter", False),
+            min_efficiency_ratio=crypto_filters.get("min_efficiency_ratio", 0.10),
         )
 
         # Cooldown
-        cd_raw = raw.get('cooldown', {})
-        br = cd_raw.get('breakeven_range', [-0.50, 0.50])
+        cd_raw = raw.get("cooldown", {})
+        br = cd_raw.get("breakeven_range", [-0.50, 0.50])
         cooldown_cfg = CooldownConfig(
-            enabled=cd_raw.get('enabled', True),
-            consecutive_losses_threshold=cd_raw.get('consecutive_losses_threshold', 3),
-            min_loss_dollars=cd_raw.get('min_loss_dollars', -3.0),
-            cooldown_duration_minutes=cd_raw.get('cooldown_duration_minutes', 30),
-            exclude_breakeven=cd_raw.get('exclude_breakeven', True),
+            enabled=cd_raw.get("enabled", True),
+            consecutive_losses_threshold=cd_raw.get("consecutive_losses_threshold", 3),
+            min_loss_dollars=cd_raw.get("min_loss_dollars", -3.0),
+            cooldown_duration_minutes=cd_raw.get("cooldown_duration_minutes", 30),
+            exclude_breakeven=cd_raw.get("exclude_breakeven", True),
             breakeven_range_low=br[0] if len(br) >= 2 else -0.50,
             breakeven_range_high=br[1] if len(br) >= 2 else 0.50,
         )
 
         # Signal-aware trailing
-        sa1 = raw.get('signal_aware_trailing', {})
-        sa2 = raw.get('signal_aware_trailing_v2', {})
+        sa1 = raw.get("signal_aware_trailing", {})
+        sa2 = raw.get("signal_aware_trailing_v2", {})
         signal_aware_cfg = SignalAwareConfig(
-            v1_enabled=sa1.get('enabled', False),
-            v1_max_resets=sa1.get('max_resets_per_position', 2),
-            v1_cooldown_minutes=sa1.get('cooldown_minutes', 30),
-            v1_min_score=sa1.get('min_score_for_reset', 20),
-            v2_enabled=sa2.get('enabled', True),
-            v2_max_holds=sa2.get('max_holds_per_position', 3),
-            v2_cooldown_minutes=sa2.get('cooldown_minutes', 30),
-            v2_min_opposing_score=sa2.get('min_opposing_score', 25),
-            portfolios=frozenset(sa1.get('portfolios', ['hybrid', 'smart', 'carver'])),
+            v1_enabled=sa1.get("enabled", False),
+            v1_max_resets=sa1.get("max_resets_per_position", 2),
+            v1_cooldown_minutes=sa1.get("cooldown_minutes", 30),
+            v1_min_score=sa1.get("min_score_for_reset", 20),
+            v2_enabled=sa2.get("enabled", True),
+            v2_max_holds=sa2.get("max_holds_per_position", 3),
+            v2_cooldown_minutes=sa2.get("cooldown_minutes", 30),
+            v2_min_opposing_score=sa2.get("min_opposing_score", 25),
+            portfolios=frozenset(sa1.get("portfolios", ["hybrid", "smart", "carver"])),
         )
 
         # Risk
-        risk_raw = raw.get('risk', {})
-        entry_raw = raw.get('entry', {})
+        risk_raw = raw.get("risk", {})
+        entry_raw = raw.get("entry", {})
         risk_cfg = RiskConfig(
-            min_risk_reward=entry_raw.get('min_risk_reward', 1.2),
-            min_efficiency_ratio=entry_raw.get('min_efficiency_ratio', 0.2),
-            correlation_threshold_stock=risk_raw.get('correlation_threshold_stock', 0.70),
-            daily_loss_limit_pct=risk_raw.get('daily_loss_limit_pct', -3.0),
-            emergency_drawdown_pct=risk_raw.get('emergency_drawdown_pct', 10.0),
+            min_risk_reward=entry_raw.get("min_risk_reward", 1.2),
+            min_efficiency_ratio=entry_raw.get("min_efficiency_ratio", 0.2),
+            correlation_threshold_stock=risk_raw.get(
+                "correlation_threshold_stock", 0.70
+            ),
+            daily_loss_limit_pct=risk_raw.get("daily_loss_limit_pct", -3.0),
+            emergency_drawdown_pct=risk_raw.get("emergency_drawdown_pct", 10.0),
         )
 
         # Sector limits
-        sector_raw = raw.get('sector_limits', {})
+        sector_raw = raw.get("sector_limits", {})
         sector_cfg = SectorLimitsConfig(
-            max_per_sector=sector_raw.get('max_per_sector', 2),
-            max_quantum=sector_raw.get('max_quantum', 0),
-            max_leveraged=sector_raw.get('max_leveraged', 1),
+            max_per_sector=sector_raw.get("max_per_sector", 2),
+            max_quantum=sector_raw.get("max_quantum", 0),
+            max_leveraged=sector_raw.get("max_leveraged", 1),
         )
 
         # VIX thresholds
-        vix_raw = raw.get('vix_thresholds', {})
+        vix_raw = raw.get("vix_thresholds", {})
         vix_cfg = VixThresholdsConfig(
-            low=vix_raw.get('low', 15.0),
-            moderate=vix_raw.get('moderate', 20.0),
-            elevated=vix_raw.get('elevated', 25.0),
-            high=vix_raw.get('high', 30.0),
-            panic=vix_raw.get('panic', 35.0),
-            elevated_position_mult=vix_raw.get('elevated_position_mult', 0.50),
-            high_position_mult=vix_raw.get('high_position_mult', 0.25),
+            low=vix_raw.get("low", 15.0),
+            moderate=vix_raw.get("moderate", 20.0),
+            elevated=vix_raw.get("elevated", 25.0),
+            high=vix_raw.get("high", 30.0),
+            panic=vix_raw.get("panic", 35.0),
+            elevated_position_mult=vix_raw.get("elevated_position_mult", 0.50),
+            high_position_mult=vix_raw.get("high_position_mult", 0.25),
         )
 
         # Entry thresholds
         def _et(section: str) -> EntryThresholds:
             d = entry_raw.get(section, {})
             return EntryThresholds(
-                min_quality=d.get('min_quality', 'GOOD'),
-                min_score=d.get('min_score', 40),
+                min_quality=d.get("min_quality", "GOOD"),
+                min_score=d.get("min_score", 40),
             )
 
         # Commissions
-        comm_raw = raw.get('commissions', {})
+        comm_raw = raw.get("commissions", {})
         commissions = CommissionSchedule.from_config_dict(comm_raw)
 
         # Symbol sets
-        leveraged = frozenset(raw.get('leveraged_etfs', [
-            'SOXL', 'SOXS', 'LABD', 'LABU', 'TZA', 'TQQQ', 'SQQQ',
-            'UVXY', 'BOIL', 'JDST', 'DUST',
-        ]))
-        excluded_raw = raw.get('excluded_symbols', {})
+        leveraged = frozenset(
+            raw.get(
+                "leveraged_etfs",
+                [
+                    "SOXL",
+                    "SOXS",
+                    "LABD",
+                    "LABU",
+                    "TZA",
+                    "TQQQ",
+                    "SQQQ",
+                    "UVXY",
+                    "BOIL",
+                    "JDST",
+                    "DUST",
+                ],
+            )
+        )
+        excluded_raw = raw.get("excluded_symbols", {})
         excluded = frozenset(
-            excluded_raw.get('quantum', []) + excluded_raw.get('crypto', [])
+            excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
         )
 
         # Timing
-        timing_raw = raw.get('timing', {})
-        defaults_raw = raw.get('defaults', {})
+        timing_raw = raw.get("timing", {})
+        defaults_raw = raw.get("defaults", {})
 
         return cls(
             positions=positions,
@@ -472,18 +615,18 @@ class TradingConfig:
             sector_limits=sector_cfg,
             vix=vix_cfg,
             commissions=commissions,
-            entry_conservative=_et('conservative'),
-            entry_hybrid=_et('hybrid'),
-            entry_smart=_et('smart'),
-            entry_carver=_et('carver'),
+            entry_conservative=_et("conservative"),
+            entry_hybrid=_et("hybrid"),
+            entry_smart=_et("smart"),
+            entry_carver=_et("carver"),
             leveraged_etfs=leveraged,
             excluded_symbols=excluded,
-            cooldown_minutes=timing_raw.get('cooldown_minutes', 30),
-            initial_capital=defaults_raw.get('initial_capital', 10000),
+            cooldown_minutes=timing_raw.get("cooldown_minutes", 30),
+            initial_capital=defaults_raw.get("initial_capital", 10000),
         )
 
     @classmethod
-    def from_overrides(cls, **kwargs) -> 'TradingConfig':
+    def from_overrides(cls, **kwargs) -> "TradingConfig":
         """Create TradingConfig with default values, overriding specific fields.
 
         Convenient for backtests and optimizer parameter sweeps.

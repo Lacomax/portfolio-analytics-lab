@@ -26,7 +26,7 @@ import shutil
 import signal
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from enum import Enum
 from logging.handlers import RotatingFileHandler
@@ -648,7 +648,8 @@ class PaperTraderV4:
             self.signal_store = None
 
         # Thread-safe correlation cache with lock
-        self._correlation_cache: dict[str, tuple[pd.Series, float]] = {}
+        # FIX (2026-02-01): Changed from pd.Series to pd.DataFrame for full OHLCV caching
+        self._correlation_cache: dict[str, tuple[pd.DataFrame, float]] = {}
         self._correlation_cache_lock = threading.Lock()
         self._CORRELATION_CACHE_TTL = CORRELATION_CACHE_TTL
 
@@ -1277,7 +1278,8 @@ class PaperTraderV4:
                 atr = (atr * (period - 1) + tr[i]) / period
 
             return float(atr)
-        except Exception:
+        except Exception as e:
+            logger.debug(f"ATR calculation error: {e}")
             return 0.0
 
     def _calculate_efficiency_ratio(self, df: pd.DataFrame, period: int = 10) -> float:
@@ -1297,7 +1299,8 @@ class PaperTraderV4:
                 return 0.5
 
             return direction / volatility
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Efficiency ratio calculation error: {e}")
             return 0.5
 
     def _get_signal_smart(self, symbol: str) -> dict | None:
@@ -1386,10 +1389,32 @@ class PaperTraderV4:
     def _get_cached_price_data(
         self, symbol: str, period: str = "30d", interval: str = "1d"
     ) -> pd.DataFrame | None:
-        """Fetch price data with correlation cache TTL."""
+        """Fetch price data with correlation cache TTL.
+
+        FIX (2026-02-01): Actually use _correlation_cache to avoid 105+ fetches/cycle.
+        Previously this just passed through to _fetch_data() ignoring the cache entirely!
+        Cache key includes period+interval for safety.
+        """
+        cache_key = f"{symbol}_{period}_{interval}"
+        now = time.time()
+
+        # Check cache with lock (thread-safe)
+        with self._correlation_cache_lock:
+            if cache_key in self._correlation_cache:
+                cached_df, cached_time = self._correlation_cache[cache_key]
+                if now - cached_time < self._CORRELATION_CACHE_TTL:
+                    return cached_df.copy()  # Return copy to avoid mutation
+
+        # Cache miss - fetch from network
         try:
-            return self._fetch_data(symbol, period=period, interval=interval)
-        except Exception:
+            df = self._fetch_data(symbol, period=period, interval=interval)
+            if df is not None and not df.empty:
+                with self._correlation_cache_lock:
+                    self._correlation_cache[cache_key] = (df, now)
+                    logger.debug(f"CORR_CACHE STORED: {cache_key} ({len(df)} rows)")
+            return df
+        except Exception as e:
+            logger.debug(f"Price data fetch error for {symbol}: {e}")
             return None
 
     def _check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
@@ -1434,7 +1459,10 @@ class PaperTraderV4:
                             f"High correlation with {existing_symbol} ({corr:.2f})",
                         )
 
-                except Exception:
+                except Exception as e:
+                    logger.debug(
+                        f"Correlation pair error ({symbol} vs {existing_symbol}): {e}"
+                    )
                     continue
 
             return True, "OK"
@@ -1459,8 +1487,8 @@ class PaperTraderV4:
                 )
                 try:
                     add_cooling_expired_notification(portfolio.name)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"Cooling expired notification error: {e}")
         return True, "OK"
 
     def _update_cooling_period(self, portfolio: Portfolio, trade: Trade) -> None:
@@ -1493,8 +1521,8 @@ class PaperTraderV4:
                         portfolio.consecutive_losses,
                         cd.cooldown_duration_minutes,
                     )
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"Cooling notification error: {e}")
         else:
             # Reset on non-loss
             portfolio.consecutive_losses = 0
@@ -1506,8 +1534,8 @@ class PaperTraderV4:
             if not vix_data.empty:
                 self.current_vix = float(vix_data["Close"].iloc[-1])
                 return self.current_vix
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"VIX fetch error: {e}")
         return self.current_vix
 
     def _get_vix_adjustment(self) -> float:
@@ -1526,7 +1554,8 @@ class PaperTraderV4:
         """Check if US market is currently open."""
         try:
             return self.calendar.is_market_open("US")
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Market open check error: {e}")
             # Fallback: check hours
             now = datetime.now()
             # US market: 9:30-16:00 ET (approximate)
@@ -1539,7 +1568,8 @@ class PaperTraderV4:
         """Check if US positions should be closed (end of day)."""
         try:
             return self.calendar.should_close_positions("US")
-        except Exception:
+        except Exception as e:
+            logger.debug(f"US close check error: {e}")
             return False
 
     def _get_max_crypto_positions(self) -> int:
@@ -1568,6 +1598,19 @@ class PaperTraderV4:
 
     def _check_emergency_halt(self, portfolio: Portfolio) -> tuple[bool, str]:
         """Check B5: Emergency drawdown halt."""
+        # FIX (2026-02-01): Skip emergency check if positions not loaded
+        # This prevents false 39.7% drawdown when equity = cash only
+        num_positions = len(portfolio.positions)
+
+        # Sanity check: if cash is much less than peak but no positions loaded,
+        # something is wrong - skip the emergency check
+        if num_positions == 0 and portfolio.cash < portfolio.peak_equity * 0.7:
+            logger.warning(
+                f"[{portfolio.name}] Skipping emergency check: positions=0 but "
+                f"cash=${portfolio.cash:.2f} << peak=${portfolio.peak_equity:.2f}"
+            )
+            return True, "Skipped (positions not loaded)"
+
         drawdown = portfolio.get_drawdown()
         if drawdown >= self.config.risk.emergency_drawdown_pct:
             return (
@@ -1622,8 +1665,8 @@ class PaperTraderV4:
             try:
                 if self._should_close_us_positions():
                     return False, "EOD: Market closing soon"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"EOD entry check error: {e}")
 
         # Cooldown after recent close
         if symbol in portfolio.recently_closed:
@@ -1679,8 +1722,8 @@ class PaperTraderV4:
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1688,8 +1731,8 @@ class PaperTraderV4:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -1733,8 +1776,8 @@ class PaperTraderV4:
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1742,8 +1785,8 @@ class PaperTraderV4:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -1789,8 +1832,8 @@ class PaperTraderV4:
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1798,8 +1841,8 @@ class PaperTraderV4:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -1843,8 +1886,8 @@ class PaperTraderV4:
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Sector regime check error for {symbol}: {e}")
 
         # Calendar (I/O)
         if not self._is_crypto(symbol):
@@ -1852,8 +1895,8 @@ class PaperTraderV4:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"Calendar check error for {symbol}: {e}")
 
         # Stage 2: Pure filter (core)
         snapshot = portfolio.to_snapshot(self.config)
@@ -1968,6 +2011,15 @@ class PaperTraderV4:
                 f"MAX {asset_type}: R:R {signal_rr:.1f} < {min_rr:.1f} (vol={vol_regime})",
             )
 
+        # CRYPTO-SPECIFIC FILTERS
+        if is_crypto:
+            # FIX (2026-02-01): MAX was missing crypto limit check!
+            # Count current crypto positions
+            crypto_count = sum(1 for s in portfolio.positions if self._is_crypto(s))
+            max_crypto = self.config.positions.max_crypto
+            if crypto_count >= max_crypto:
+                return False, f"MAX: Max crypto positions ({crypto_count}/{max_crypto})"
+
         # STOCK-SPECIFIC FILTERS
         if not is_crypto:
             # Regime filter for leveraged ETFs
@@ -1986,16 +2038,16 @@ class PaperTraderV4:
                 )
                 if not can_trade:
                     return False, f"MAX Sector: {sector_reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"MAX sector regime check error for {symbol}: {e}")
 
             # Calendar filter (stocks only)
             try:
                 window = self.calendar.is_safe_to_trade(symbol)
                 if hasattr(window, "can_trade") and not window.can_trade:
                     return False, f"MAX Calendar: {window.reason}"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"MAX calendar check error for {symbol}: {e}")
 
             # Sector concentration limits
             sector = SECTOR_MAP.get(symbol)
@@ -2202,8 +2254,8 @@ class PaperTraderV4:
                 score,
                 signal.get("entry_quality", ""),
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Entry notification error: {e}")
 
         self.save_state()
         return True
@@ -2305,8 +2357,8 @@ class PaperTraderV4:
                 pnl,
                 reason,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Partial exit notification error: {e}")
 
         self.save_state()
         return True
@@ -2420,8 +2472,8 @@ class PaperTraderV4:
                 reason,
                 commission,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f"Exit notification error: {e}")
 
         self.save_state()
         return True
@@ -2443,13 +2495,14 @@ class PaperTraderV4:
             try:
                 if self._should_close_us_positions():
                     return "EOD_CLOSE", price
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"EOD check error for {symbol}: {e}")
 
         # Get adaptive ATR multiplier (I/O: automation module)
         try:
             atr_mult = get_adaptive_atr_multiplier()
-        except Exception:
+        except Exception as e:
+            logger.debug(f"ATR multiplier fetch error: {e}")
             atr_mult = 1.0
 
         # DELEGATE to core evaluate_exit
@@ -2515,9 +2568,14 @@ class PaperTraderV4:
     def _check_signal_still_valid(
         self, symbol: str, direction: str
     ) -> tuple[bool, float]:
-        """Check if current signal still supports position direction."""
+        """Check if current signal still supports position direction.
+
+        FIX (2026-02-01): Use cached signal from scan instead of fresh fetch.
+        This avoids ~14 extra API calls per cycle (one per open position).
+        """
         try:
-            signal = self._generate_fresh_signal(symbol)
+            # Use cached signal (populated during scan) instead of fresh fetch
+            signal = self._get_signal_smart(symbol)
             if signal is None:
                 return True, 0  # No signal = don't exit (conservative)
 
@@ -2527,7 +2585,8 @@ class PaperTraderV4:
             else:
                 return score < 0, score
 
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Signal re-evaluation error: {e}")
             return True, 0
 
     def _try_signal_aware_reset(
@@ -2652,116 +2711,139 @@ class PaperTraderV4:
     # =========================================================================
 
     def scan_for_signals(self) -> list[dict]:
-        """Scan all symbols for trading signals."""
-        # FIX (2026-02-01): Use persistent executor instead of creating new one each cycle
-        # Use pre-loaded validated symbols (from _load_validated_symbols in __init__)
+        """Scan all symbols for trading signals using batch fetching (like V3).
+
+        FIX (2026-02-01): Ported batch fetching from V3 for 10-20x faster scans.
+        Instead of 78 individual API calls, we now do ~4 batch calls (one per timeframe).
+        """
         symbols = list(self.validated_symbols.keys())
 
         if not symbols:
             logger.warning("No symbols in validated_symbols")
             return []
 
-        # Sort by priority
-        symbols = self._sort_symbols_by_priority(symbols)
-
-        # Scan in parallel
         signals = []
         errors = 0
 
-        def scan_symbol(symbol):
-            try:
-                timeframe = self._get_timeframe(symbol)
-                df = self._fetch_data(symbol, period="60d", interval=timeframe)
-                if df is None or len(df) < MIN_TREND_BARS:
-                    return None
+        # Group symbols by timeframe (like V3)
+        by_timeframe: dict[str, list[str]] = {}
+        for symbol in symbols:
+            tf = self._get_timeframe(symbol)
+            by_timeframe.setdefault(tf, []).append(symbol)
 
-                # FIX (2026-01-29): Use generate_signal() not score() - score() doesn't exist!
-                signal_obj = self.strategy.generate_signal(df, symbol)
-                if signal_obj is None or signal_obj.score == 0:
-                    return None
+        # BATCH FETCH: Launch all timeframe fetches in parallel (ported from V3)
+        fetch_tasks = {}  # timeframe -> (future, symbols, period)
 
-                # Convert TradingSignal object to dict format (same as V3)
-                signal = {
-                    "symbol": symbol,
-                    "score": signal_obj.score,
-                    "direction": signal_obj.direction,
-                    "entry_quality": signal_obj.entry_quality,
-                    "entry_price": signal_obj.price,
-                    "stop_loss": signal_obj.stop_loss,
-                    "target": signal_obj.target,
-                    "risk_reward": signal_obj.risk_reward,
-                }
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            # Submit all timeframe fetches in parallel
+            for timeframe, tf_symbols in by_timeframe.items():
+                # Sort symbols by priority
+                tf_symbols = self._sort_symbols_by_priority(tf_symbols)
 
-                er = self._calculate_efficiency_ratio(df)
-                signal["efficiency_ratio"] = er
-                atr = self._calculate_atr(df)
-                signal["atr"] = atr
+                # Filter symbols by market hours (skip closed markets)
+                symbols_to_fetch = []
+                for symbol in tf_symbols:
+                    if not self._is_crypto(symbol) and not self.calendar.is_market_open(
+                        symbol
+                    ):
+                        continue
+                    symbols_to_fetch.append(symbol)
 
-                price = self._get_current_price(symbol)
-                if price:
-                    signal["price"] = price
+                if not symbols_to_fetch:
+                    continue
 
-                # FIX (2026-01-29): Calculate shares (required for _enter_position)
-                # Use minimum equity across portfolios for conservative sizing
-                equity = min(
-                    self.portfolios["conservative"].get_equity(),
-                    self.portfolios["hybrid"].get_equity(),
-                    self.portfolios["smart"].get_equity(),
-                    self.portfolios["carver"].get_equity(),
+                # Set period based on timeframe
+                period = "60d" if timeframe in ["4h", "1h"] else "5d"
+
+                # Submit batch fetch (PARALLEL!)
+                logger.info(
+                    f"Batch fetching {len(symbols_to_fetch)} symbols ({timeframe})"
                 )
-                max_position_pct = (
-                    self.config.positions.max_position_pct / 100
-                )  # Convert from % to decimal
-                vix_adjustment = self._get_vix_adjustment()
-                max_position = equity * max_position_pct * vix_adjustment
-                signal_price = price if price else signal_obj.price
-                if signal_price > 0:
-                    shares = max_position / signal_price
-                    # FIX (2026-01-30): Round down to whole shares for stocks
-                    # Crypto can have fractional shares
-                    is_crypto = self._is_crypto(symbol)
-                    if not is_crypto:
-                        shares = int(shares)
-                    signal["shares"] = (
-                        shares if shares >= (0.01 if is_crypto else 1) else 0
-                    )
-                else:
-                    signal["shares"] = 0
+                future = executor.submit(
+                    self._data_fetcher.fetch_batch,
+                    symbols_to_fetch,
+                    interval=timeframe,
+                    period=period,
+                )
+                fetch_tasks[timeframe] = (future, symbols_to_fetch, period)
 
-                # Store df reference for momentum/volume checks
-                signal["_df"] = df
-
-                return signal
-            except Exception as e:
-                logger.debug(f"Scan error for {symbol}: {e}")
-                return None
-
-        # FIX (2026-02-01): Use persistent executor (created in __init__)
-        # Avoids creating/destroying threads each cycle (memory pressure fix)
-        futures = {self._scan_executor.submit(scan_symbol, s): s for s in symbols}
-
-        # FIX (2026-02-01 v2): Handle TimeoutError gracefully - don't crash on slow scans
-        try:
-            for future in as_completed(futures, timeout=BATCH_TIMEOUT):
+            # Process results as they complete
+            for timeframe, (future, symbols_to_fetch, _period) in fetch_tasks.items():
                 try:
-                    result = future.result(timeout=THREAD_TIMEOUT)
-                    if result:
-                        signals.append(result)
+                    batch_data = future.result(timeout=BATCH_TIMEOUT)
+                    successful = sum(1 for v in batch_data.values() if v is not None)
+                    logger.info(
+                        f"Batch complete ({timeframe}): {successful}/{len(symbols_to_fetch)} OK"
+                    )
                 except Exception as e:
-                    # FIX (2026-02-01): Log errors instead of silent swallow
-                    logger.debug(f"Scan future error: {type(e).__name__}: {e}")
-                    errors += 1
-        except TimeoutError:
-            # Some futures didn't complete in time - cancel remaining and continue
-            incomplete = sum(1 for f in futures if not f.done())
-            logger.warning(
-                f"Scan timeout: {incomplete} symbols didn't complete in {BATCH_TIMEOUT}s, "
-                f"continuing with {len(signals)} signals"
-            )
-            # Cancel incomplete futures to free resources
-            for future in futures:
-                if not future.done():
-                    future.cancel()
+                    logger.error(f"Batch fetch FAILED for {timeframe}: {e}")
+                    batch_data = dict.fromkeys(symbols_to_fetch)
+
+                # Process signals from this timeframe's batch
+                for symbol in symbols_to_fetch:
+                    try:
+                        df = batch_data.get(symbol)
+                        if df is None or len(df) < MIN_TREND_BARS:
+                            continue
+
+                        signal_obj = self.strategy.generate_signal(df, symbol)
+                        if signal_obj is None or signal_obj.score == 0:
+                            continue
+
+                        # Convert TradingSignal to dict (same as V3)
+                        signal = {
+                            "symbol": symbol,
+                            "score": signal_obj.score,
+                            "direction": signal_obj.direction,
+                            "entry_quality": signal_obj.entry_quality,
+                            "entry_price": signal_obj.price,
+                            "stop_loss": signal_obj.stop_loss,
+                            "target": signal_obj.target,
+                            "risk_reward": signal_obj.risk_reward,
+                        }
+
+                        er = self._calculate_efficiency_ratio(df)
+                        signal["efficiency_ratio"] = er
+                        atr = self._calculate_atr(df)
+                        signal["atr"] = atr
+
+                        # FIX (2026-02-01): Cache signal for signal-aware trailing stop
+                        signal["_cache_time"] = time.time()
+                        self._signal_cache[symbol] = signal
+
+                        price = self._get_current_price(symbol)
+                        if price:
+                            signal["price"] = price
+
+                        # Calculate shares (required for _enter_position)
+                        equity = min(
+                            self.portfolios["conservative"].get_equity(),
+                            self.portfolios["hybrid"].get_equity(),
+                            self.portfolios["smart"].get_equity(),
+                            self.portfolios["carver"].get_equity(),
+                        )
+                        max_position_pct = self.config.positions.max_position_pct / 100
+                        vix_adjustment = self._get_vix_adjustment()
+                        max_position = equity * max_position_pct * vix_adjustment
+                        signal_price = price if price else signal_obj.price
+                        if signal_price > 0:
+                            shares = max_position / signal_price
+                            is_crypto = self._is_crypto(symbol)
+                            if not is_crypto:
+                                shares = int(shares)
+                            signal["shares"] = (
+                                shares if shares >= (0.01 if is_crypto else 1) else 0
+                            )
+                        else:
+                            signal["shares"] = 0
+
+                        # Store df reference for momentum/volume checks
+                        signal["_df"] = df
+
+                        signals.append(signal)
+                    except Exception as e:
+                        logger.debug(f"Scan error for {symbol}: {e}")
+                        errors += 1
 
         # Sort by absolute score (highest first)
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
@@ -2847,16 +2929,22 @@ class PaperTraderV4:
                     if exit_reason:
                         # Signal-aware trailing check (V1 and V2)
                         if "TRAILING_STOP" in str(exit_reason):
-                            # Try V1 reset first
-                            if self._try_signal_aware_reset(
-                                pname, symbol, position, price
-                            ):
-                                continue
-                            # Try V2 hold
-                            if self._try_signal_aware_hold_v2(
-                                pname, symbol, position, price
-                            ):
-                                continue
+                            # FIX (2026-02-01): Skip signal-aware for closed markets
+                            # Avoids individual data fetches for stocks during weekends
+                            market_open = self._is_crypto(
+                                symbol
+                            ) or self.calendar.is_market_open(symbol)
+                            if market_open:
+                                # Try V1 reset first
+                                if self._try_signal_aware_reset(
+                                    pname, symbol, position, price
+                                ):
+                                    continue
+                                # Try V2 hold
+                                if self._try_signal_aware_hold_v2(
+                                    pname, symbol, position, price
+                                ):
+                                    continue
 
                         symbols_to_exit.append((symbol, exit_reason, exit_price))
 
@@ -2948,8 +3036,8 @@ class PaperTraderV4:
                 logger.info(f"Manual close: {symbol} (requested by {requester})")
                 try:
                     add_manual_close_notification(symbol, requester)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"Manual close notification error: {e}")
             else:
                 logger.warning(
                     f"Manual close failed: {symbol} not found in any portfolio"
@@ -3185,21 +3273,24 @@ class PaperTraderV4:
                     continue
 
                 # Emergency drawdown halt check (any portfolio >= threshold)
-                emergency_triggered = False
-                for pname, portfolio in self.portfolios.items():
-                    ok, reason = self._check_emergency_halt(portfolio)
-                    if not ok:
-                        logger.warning(f"Emergency halt: {pname} - {reason}")
-                        KILL_SWITCH_FILE.write_text(
-                            f"EMERGENCY HALT: {pname} - {reason}"
-                        )
-                        self.telegram.send(f"🚨 EMERGENCY HALT: {pname}\n{reason}")
-                        emergency_triggered = True
-                        break
-                if emergency_triggered:
-                    self._write_heartbeat("emergency_halt")
-                    time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
-                    continue
+                # FIX (2026-02-01): Skip emergency check on first cycle after sync
+                # The positions may not have updated prices yet, causing false drawdown
+                if self.scan_count > 0:  # Only check after first cycle
+                    emergency_triggered = False
+                    for pname, portfolio in self.portfolios.items():
+                        ok, reason = self._check_emergency_halt(portfolio)
+                        if not ok:
+                            logger.warning(f"Emergency halt: {pname} - {reason}")
+                            KILL_SWITCH_FILE.write_text(
+                                f"EMERGENCY HALT: {pname} - {reason}"
+                            )
+                            self.telegram.send(f"🚨 EMERGENCY HALT: {pname}\n{reason}")
+                            emergency_triggered = True
+                            break
+                    if emergency_triggered:
+                        self._write_heartbeat("emergency_halt")
+                        time.sleep(EMERGENCY_HALT_SLEEP_SECONDS)
+                        continue
 
                 # Config hot-reload (SIMPLIFIED vs v3: 2 lines vs 90!)
                 if time_module.time() - last_config_check >= CONFIG_CHECK_INTERVAL:
@@ -3313,6 +3404,52 @@ class PaperTraderV4:
         if total_cleaned > 0:
             logger.info(f"Cleaned up {total_cleaned} old recently_closed entries")
 
+        # FIX (2026-02-01): H1 - Trim trades_history to prevent unbounded growth
+        MAX_TRADES_HISTORY = 500
+        trades_trimmed = 0
+        for portfolio in self.portfolios.values():
+            if len(portfolio.trades) > MAX_TRADES_HISTORY:
+                excess = len(portfolio.trades) - MAX_TRADES_HISTORY
+                portfolio.trades = portfolio.trades[-MAX_TRADES_HISTORY:]
+                trades_trimmed += excess
+
+        if trades_trimmed > 0:
+            logger.info(
+                f"Trimmed {trades_trimmed} old trades from history "
+                f"(keeping last {MAX_TRADES_HISTORY} per portfolio)"
+            )
+
+        # FIX (2026-02-01): Clean up stale correlation cache entries
+        cache_cleaned = 0
+        current_time = time.time()
+        with self._correlation_cache_lock:
+            stale_keys = [
+                key
+                for key, (_, cached_time) in self._correlation_cache.items()
+                if current_time - cached_time > self._CORRELATION_CACHE_TTL * 2
+            ]
+            for key in stale_keys:
+                del self._correlation_cache[key]
+                cache_cleaned += 1
+
+        if cache_cleaned > 0:
+            logger.info(f"Cleaned up {cache_cleaned} stale correlation cache entries")
+
+        # Also clean signal cache (stale signals after 10 minutes)
+        SIGNAL_CACHE_MAX_AGE = 600  # 10 minutes
+        signal_cleaned = 0
+        stale_signals = [
+            key
+            for key, sig in self._signal_cache.items()
+            if current_time - sig.get("_cache_time", 0) > SIGNAL_CACHE_MAX_AGE
+        ]
+        for key in stale_signals:
+            del self._signal_cache[key]
+            signal_cleaned += 1
+
+        if signal_cleaned > 0:
+            logger.info(f"Cleaned up {signal_cleaned} stale signal cache entries")
+
 
 # =============================================================================
 # HELPERS (Section 15)
@@ -3344,7 +3481,8 @@ class TelegramNotifier:
                 timeout=10,
             )
             return resp.ok
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Telegram send error: {e}")
             return False
 
 
@@ -3362,8 +3500,8 @@ def write_heartbeat_standalone() -> None:
             "status": "running",
         }
         safe_write_json(str(HEARTBEAT_FILE), data)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug(f"Heartbeat standalone write error: {e}")
 
 
 # =============================================================================
