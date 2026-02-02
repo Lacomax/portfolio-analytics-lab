@@ -186,6 +186,28 @@ LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
 INVERSE_ETFS = {"SOXS", "LABD", "TZA", "SQQQ", "JDST", "DUST"}
 BULL_ETFS = {"SOXL", "LABU", "TQQQ", "BOIL"}
 
+# IB-supported cryptos (only these can be executed via IB Gateway)
+# PAXOS: BTC, ETH, LTC, BCH, ATOM, DOT, UNI
+# ZEROHASH: SOL, AVAX, LINK, DOGE, ADA, XRP, SUI
+IB_SUPPORTED_CRYPTOS = {
+    # PAXOS exchange
+    "BTC-USD",
+    "ETH-USD",
+    "LTC-USD",
+    "BCH-USD",
+    "ATOM-USD",
+    "DOT-USD",
+    "UNI-USD",
+    # ZEROHASH exchange
+    "SOL-USD",
+    "AVAX-USD",
+    "LINK-USD",
+    "DOGE-USD",
+    "ADA-USD",
+    "XRP-USD",
+    "SUI-USD",
+}
+
 # Quantum symbols (excluded from CARVER)
 QUANTUM_SYMBOLS = set(_cfg._raw.get("excluded_symbols", {}).get("quantum", []))
 
@@ -589,16 +611,37 @@ class IBKRLiveTrader:
                     seen.add(s)
                     unique_symbols.append(s)
 
+            # Filter out unsupported cryptos (IB only supports ~15 cryptos)
+            filtered_symbols = []
+            unsupported_cryptos = []
+            for s in unique_symbols:
+                if s.endswith("-USD"):
+                    # It's a crypto - check if IB supports it
+                    if s in IB_SUPPORTED_CRYPTOS:
+                        filtered_symbols.append(s)
+                    else:
+                        unsupported_cryptos.append(s)
+                else:
+                    # Not crypto - keep it
+                    filtered_symbols.append(s)
+
+            if unsupported_cryptos:
+                logger.warning(
+                    f"Filtered {len(unsupported_cryptos)} unsupported cryptos: "
+                    f"{', '.join(unsupported_cryptos[:5])}{'...' if len(unsupported_cryptos) > 5 else ''}"
+                )
+
             # Update cache
             self._watchlist_mtime = current_mtime
-            self.watchlist = unique_symbols
+            self.watchlist = filtered_symbols
 
-            logger.info(f"Loaded {len(unique_symbols)} validated symbols for CARVER")
+            # Count by type
+            crypto_count = sum(1 for s in filtered_symbols if s.endswith("-USD"))
+            stock_count = len(filtered_symbols) - crypto_count
+
+            logger.info(f"Loaded {len(filtered_symbols)} validated symbols for CARVER")
             logger.info(
-                f"  US: {len(data.get('validated', []))}, "
-                f"Crypto: {len(data.get('validated_4h', []))}, "
-                f"Europe: {len(data.get('validated_europe_4h', []))}, "
-                f"Asia: {len(data.get('validated_asia_1h', []))}"
+                f"  Stocks: {stock_count}, Crypto: {crypto_count} (IB-supported only)"
             )
 
             return unique_symbols
@@ -1472,6 +1515,11 @@ class IBKRLiveTrader:
             # Create market order with bracket (SL + TP)
             # Tick size rounding is applied in orders.py to avoid Error 110
             action = "BUY" if direction == "long" else "SELL"
+
+            # FIX: Use GTC for crypto (DAY is invalid on crypto exchanges)
+            is_crypto = symbol.endswith("-USD")
+            order_tif = TimeInForce.GTC if is_crypto else TimeInForce.DAY
+
             order_request = OrderRequest(
                 contract=contract,
                 action=action,
@@ -1479,6 +1527,7 @@ class IBKRLiveTrader:
                 order_type=OrderType.MARKET,
                 stop_loss=signal["stop_loss"],
                 take_profit=signal["target"],
+                time_in_force=order_tif,
             )
 
             # Execute order with retry logic (H5-IB FIX: Use IBKR_ORDER_MAX_RETRIES)

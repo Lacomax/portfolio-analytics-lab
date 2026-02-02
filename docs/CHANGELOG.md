@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.1] - 2026-02-02
+
+### Fixed
+
+**IB Live Crypto Order Fixes**:
+
+- **Filter unsupported cryptos**: Added `IB_SUPPORTED_CRYPTOS` constant (14 cryptos: BTC, ETH, SOL, etc.)
+  - `_load_watchlist()` now filters out cryptos not available on IB (GT, FET, NEAR, etc.)
+  - Prevents Error 200 "No security definition found" for unsupported cryptos
+  - Yahoo watchlist has ~21 cryptos, but IB only supports ~14 via PAXOS/ZEROHASH
+
+- **Fix TIF for crypto bracket orders**: Error 10052 "Gültigkeitsdauer ungültig" (Invalid TIF)
+  - Crypto SL/TP orders now use `tif='GTC'` instead of `tif='DAY'`
+  - `OrderRequest` now passes `time_in_force` to bracket orders in `ibkr/orders.py`
+  - `_enter_position()` auto-detects crypto and uses GTC
+
+---
+
 ## [3.29.0] - 2026-02-02
 
 ### Changed
