@@ -746,7 +746,7 @@ market_data_cache:
 # Execution: IB Gateway (bracket orders: market + SL + TP)
 ibkr_live:
   enabled: true                   # Enable IB live trading
-  client_id: 12                   # Unique client ID for IB live
+  # client_id: 12                 # Optional: Fixed client ID (comment out for auto-random 100-999)
 
   # V2: Portfolio strategy (CARVER only, not HYBRID)
   portfolio: "carver"             # Clone of V3 CARVER portfolio
