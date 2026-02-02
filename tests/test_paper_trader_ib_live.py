@@ -16,6 +16,7 @@ import json
 from dataclasses import asdict
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 # Ensure project root on path
@@ -410,38 +411,57 @@ class TestContractCache:
         assert call_args is not None
         assert call_args[0][3] == "EUR"  # currency parameter
 
-    def test_get_historical_data_uses_cache_before_parse(self, trader):
-        """_get_historical_data should check _ib_contract_cache before _parse_symbol."""
-        trader._ib_contract_cache["RWE"] = {
-            "symbol": "RWE",
-            "sec_type": "STK",
-            "exchange": "SMART",
-            "currency": "EUR",
-        }
+    def test_get_historical_data_uses_yahoo_via_fetch_market_data(self, trader):
+        """V2: _get_historical_data delegates to _fetch_market_data (Yahoo Finance)."""
+        # Mock the HybridFetcher to return test data
+        mock_fetcher = MagicMock()
+        mock_df = pd.DataFrame(
+            {
+                "open": [100.0, 101.0],
+                "high": [102.0, 103.0],
+                "low": [99.0, 100.0],
+                "close": [101.0, 102.0],
+                "volume": [1000, 1100],
+            }
+        )
+        mock_fetcher.fetch.return_value = mock_df
+        trader.fetcher = mock_fetcher
 
-        mock_connector = MagicMock()
-        mock_connector.get_historical_data.return_value = None
-        trader.connector = mock_connector
+        result = trader._get_historical_data("AAPL", "60 D", "1 day")
 
-        trader._get_historical_data("RWE")
+        # Verify fetch was called with converted parameters
+        mock_fetcher.fetch.assert_called_once()
+        call_args = mock_fetcher.fetch.call_args
+        assert call_args[0][0] == "AAPL"
+        assert call_args[1]["interval"] == "1d"
+        assert call_args[1]["period"] == "60d"
 
-        # Verify get_historical_data was called with cached EUR currency
-        call_args = mock_connector.get_historical_data.call_args
-        assert call_args is not None
-        assert call_args[1]["currency"] == "EUR"
+        # Verify result is the DataFrame
+        assert result is not None
+        assert len(result) == 2
 
-    def test_parse_symbol_used_when_no_cache(self, trader):
-        """Without cache entry, _parse_symbol is used (US stock -> USD)."""
-        mock_connector = MagicMock()
-        mock_connector.get_historical_data.return_value = None
-        trader.connector = mock_connector
+    def test_fetch_market_data_uses_yahoo_fetcher(self, trader):
+        """V2: _fetch_market_data uses HybridFetcher (Yahoo Finance)."""
+        mock_fetcher = MagicMock()
+        mock_df = pd.DataFrame(
+            {
+                "open": [100.0],
+                "high": [102.0],
+                "low": [99.0],
+                "close": [101.0],
+                "volume": [1000],
+            }
+        )
+        mock_fetcher.fetch.return_value = mock_df
+        trader.fetcher = mock_fetcher
 
-        # No cache for RWE, so _parse_symbol('RWE') -> STK/SMART/USD
-        trader._get_historical_data("RWE")
+        result = trader._fetch_market_data("BTC-USD", interval="4h", period="30d")
 
-        call_args = mock_connector.get_historical_data.call_args
-        assert call_args is not None
-        assert call_args[1]["currency"] == "USD"
+        # Verify fetch was called correctly
+        mock_fetcher.fetch.assert_called_once_with(
+            "BTC-USD", interval="4h", period="30d"
+        )
+        assert result is not None
 
 
 # ===========================================================================

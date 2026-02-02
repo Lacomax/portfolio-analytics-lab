@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.0] - 2026-02-02
+
+### Changed
+
+**IB Live Trader V2 - CARVER Clone with Real IB Execution**:
+
+Major refactor of `paper_trader_ib_live.py` to be a **clone of V3 CARVER** with real IB execution:
+
+**Architecture Changes**:
+- **Data source**: IB historical data → Yahoo Finance via HybridFetcher (free, no subscriptions needed)
+- **Portfolio**: HYBRID → CARVER only (single portfolio, no multi-portfolio conflicts)
+- **Entry logic**: Simplified filters → Full CARVER filters from V3
+- **Exit logic**: Basic trailing → Full CARVER (protective close, signal-aware V2, tiered trailing)
+
+**New Features**:
+- `_fetch_market_data()` - Yahoo Finance data fetching via HybridFetcher
+- `_check_carver_entry_filters()` - Full CARVER entry filters (quality, score, regime, sector, calendar)
+- `_calculate_kelly_fraction()` - Half-Kelly criterion from trade history
+- `_get_transition_multiplier()` - Market transition state multipliers
+- `_check_protective_close()` - Overnight protection rules (loss+volatility, flat positions)
+- `_check_signal_aware_hold()` - Signal-aware V2 (hold unless strong opposing signal)
+- `_get_tiered_atr_multiplier()` - Tiered trailing stops that tighten as profit grows
+- `_update_regime()` - Market regime detection for entry filters
+
+**Configuration Updates** (`config.yaml`):
+- `ibkr_live.portfolio: "carver"` - Explicit CARVER portfolio
+- `ibkr_live.use_yahoo: true` - Yahoo Finance for signals
+- `ibkr_live.use_ib_for_execution: true` - IB for orders only
+- `ibkr_live.initial_equity: 10000` - $10K virtual equity for sizing comparison
+- `ibkr_live.watchlist_source` - References validated_watchlist.json
+
+**Why This Change**:
+- **Cost reduction**: No IB market data subscriptions needed (~$12/month saved)
+- **Simplicity**: Single CARVER portfolio eliminates multi-portfolio conflicts
+- **Parity**: Identical entry/exit logic to V3 CARVER for fair comparison
+- **Reliability**: Yahoo Finance is sufficient for swing trading (4H crypto, 1D stocks)
+
+---
+
 ## [3.28.5] - 2026-02-02
 
 ### Documentation

@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
 """
-IBKR Independent Live Trader
-============================
-Independent trading system using IBKR Gateway for HYBRID portfolio strategy.
-NOT a mirror - generates its own signals using IB historical data.
+IBKR Independent Live Trader V2 - CARVER Clone
+================================================
+Clone of V3 CARVER portfolio with real IB execution.
+Generates signals using Yahoo Finance (free), executes via IB Gateway.
 
 Architecture:
     ┌─────────────────────────────────────────────────────────────┐
-    │                  paper_trader_ib_live.py                     │
+    │                  IBKR LIVE TRADER V2 (CARVER)                │
     ├─────────────────────────────────────────────────────────────┤
-    │  1. Signal Generation (IB historical data + UnifiedScorer)  │
-    │  2. Entry: Bracket Order (MARKET + SL + TP)                  │
-    │  3. Trailing: Modify SL order cada 60s                       │
-    │  4. Partial Exit A1: Close 50% crypto at +1.5%               │
-    │  5. State Machine: PENDING → OPEN → PARTIAL → CLOSED         │
+    │                                                              │
+    │  Yahoo Finance ──▶ UnifiedScorer ──▶ CARVER Entry ──▶ IB   │
+    │  (HybridFetcher)   (signals)         Filters       Order   │
+    │                                                              │
+    │  IB Portfolio ◀── Position Sync ◀── CARVER Exit ◀── Trail  │
+    │  (real $$$)        (reconcile)       Engine        Stop    │
+    │                                                              │
     └─────────────────────────────────────────────────────────────┘
 
 Features:
-- HYBRID portfolio strategy (CARVER for stocks, SMART for crypto)
-- IB market data only (no Yahoo fallback during trading)
-- Bracket orders with SL + TP managed in IB Gateway
-- ATR-based trailing stops (modified via modify_order)
-- Partial exits for crypto (A1: 50% at +1.5%)
-- Comparison tracking: records V3 prices for post-analysis
+- CARVER portfolio only (simplicity, no multi-portfolio conflicts)
+- Yahoo Finance for signals (free, no IB subscriptions needed)
+- IB Gateway for order execution (bracket orders: market + SL + TP)
+- ATR trailing stops (modified via IB modify_order)
+- Signal-aware trailing V2 (hold on reversal check)
+- Protective close rules (loss + volatility, flat positions)
+- Virtual equity tracking ($10K for comparison with V3)
+
+Changes from V1:
+- Data source: IB historical → Yahoo Finance (HybridFetcher)
+- Portfolio: HYBRID → CARVER only
+- Entry logic: Simplified → Full CARVER filters from V3
+- Exit logic: Basic trailing → Full CARVER (protective close, signal-aware)
 
 Usage:
     python paper_trader_ib_live.py              # Run live daemon
@@ -78,7 +87,10 @@ if env_path.exists():
 
 from ibkr.connector import IB_ASYNC_AVAILABLE, IBKRConnector
 from ibkr.orders import OrderManager, OrderRequest, OrderType, TimeInForce
+from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
+from src.market_data.hybrid_fetcher import HybridFetcher
+from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.signals.unified_scorer import UnifiedSignalScorer
 
 # Load configuration from config.yaml
@@ -134,13 +146,81 @@ CRYPTO_MIN_SCORE = _crypto_filters.get("min_score", 55)
 CRYPTO_MIN_RR = _crypto_filters.get("min_rr_ratio", 1.1)
 CRYPTO_MIN_ER = _crypto_filters.get("min_efficiency_ratio", 0.30)
 
-# HYBRID portfolio score threshold (for stocks in HYBRID strategy)
-_hybrid_entry = _cfg._raw.get("entry", {}).get("hybrid", {})
-HYBRID_MIN_SCORE = _hybrid_entry.get("min_score", 40)
+# CARVER portfolio configuration (V2: CARVER-only strategy)
+_carver_cfg = _cfg._raw.get("carver", {})
+CARVER_ATR_RISK_PCT = _carver_cfg.get("atr_risk_pct", 1.0)
+CARVER_ATR_MULTIPLIER = _carver_cfg.get("atr_multiplier", 1.5)
+CARVER_MAX_POSITION_PCT = _carver_cfg.get("max_position_pct", 0.20)
+CARVER_KELLY_MIN_TRADES = _carver_cfg.get("kelly_min_trades", 20)
+CARVER_KELLY_DEFAULT = _carver_cfg.get("kelly_default_fraction", 0.02)
+CARVER_KELLY_MAX = _carver_cfg.get("kelly_max_fraction", 0.10)
+
+# CARVER score threshold
+_carver_entry = _cfg._raw.get("entry", {}).get("carver", {})
+CARVER_MIN_SCORE = _carver_entry.get("min_score", 45)
+
+# Sector limits (CARVER uses same as CONSERVATIVE)
+_sector_cfg = _cfg._raw.get("sector_limits", {})
+MAX_PER_SECTOR = _sector_cfg.get("max_per_sector", 2)
+MAX_LEVERAGED_ETFS = _sector_cfg.get("max_leveraged", 1)
+MAX_QUANTUM = _sector_cfg.get("max_quantum", 0)
 
 # Minimum bars for signal generation (from indicators config)
 _indicators_cfg = _cfg._raw.get("indicators", {})
 MIN_BARS_REQUIRED = _indicators_cfg.get("min_trend_bars", 50)
+MIN_TREND_BARS = MIN_BARS_REQUIRED
+
+# Signal-aware trailing V2 settings
+_sa_v2_cfg = _cfg._raw.get("signal_aware_trailing_v2", {})
+SIGNAL_AWARE_V2_ENABLED = _sa_v2_cfg.get("enabled", True)
+SIGNAL_AWARE_V2_MAX_HOLDS = _sa_v2_cfg.get("max_holds_per_position", 3)
+SIGNAL_AWARE_V2_COOLDOWN = _sa_v2_cfg.get("cooldown_minutes", 30)
+SIGNAL_AWARE_V2_MIN_OPPOSING = _sa_v2_cfg.get("min_opposing_score", 25)
+
+# Overnight holding / protective close settings
+_oh_cfg = _cfg._raw.get("overnight_holding", {})
+PROTECTIVE_CLOSE_ENABLED = _oh_cfg.get("protective_close", {}).get("enabled", True)
+
+# Leveraged ETFs and inverse ETFs (for regime filters)
+LEVERAGED_ETFS = set(_cfg.leveraged_etfs)
+INVERSE_ETFS = {"SOXS", "LABD", "TZA", "SQQQ", "JDST", "DUST"}
+BULL_ETFS = {"SOXL", "LABU", "TQQQ", "BOIL"}
+
+# Quantum symbols (excluded from CARVER)
+QUANTUM_SYMBOLS = set(_cfg._raw.get("excluded_symbols", {}).get("quantum", []))
+
+# Sector mapping for concentration limits
+SECTOR_MAP = {
+    "IONQ": "quantum",
+    "RGTI": "quantum",
+    "QBTS": "quantum",
+    "ARQQ": "quantum",
+    "QUBT": "quantum",
+    "JDST": "gold_miners",
+    "DUST": "gold_miners",
+    "LABD": "biotech",
+    "LABU": "biotech",
+    "SOXS": "semiconductors",
+    "SOXL": "semiconductors",
+}
+
+# European symbols (high win rate, prioritized)
+EUROPEAN_SYMBOLS = {
+    "HSBA.L",
+    "BA.L",
+    "RIO.L",
+    "BARC.L",
+    "RR.L",
+    "LLOY.L",  # UK
+    "RWE.DE",  # Germany
+    "SAN.MC",
+    "TEF.MC",
+    "BBVA.MC",
+    "IBE.MC",  # Spain
+    "BNP.PA",  # France
+    "ENEL.MI",
+    "UCG.MI",  # Italy
+}
 
 # Ensure logs directory exists before setting up FileHandler
 Path("logs").mkdir(exist_ok=True)
@@ -300,13 +380,15 @@ class IBLiveState:
 
 class IBKRLiveTrader:
     """
-    Independent IBKR trader using HYBRID portfolio strategy.
+    IBKR Live Trader V2 - Clone of V3 CARVER with real IB execution.
 
-    Key differences from IBKRHybridMirror:
-    - Generates own signals (no V3 state reading)
-    - Uses bracket orders (entry + SL + TP)
-    - Manages trailing stops via modify_order
-    - Implements partial exits (A1)
+    Key features:
+    - CARVER portfolio only (single portfolio, no conflicts)
+    - Yahoo Finance for signals via HybridFetcher (free, no subscriptions)
+    - IB Gateway for order execution (bracket orders: market + SL + TP)
+    - Full CARVER entry logic: quality, score, regime, sector, calendar filters
+    - Full CARVER exit logic: ATR trailing, signal-aware V2, protective close
+    - Virtual equity tracking ($10K for fair comparison with V3)
     """
 
     def __init__(
@@ -320,12 +402,12 @@ class IBKRLiveTrader:
         scan_only: bool = False,
     ):
         """
-        Initialize the IB Live trader.
+        Initialize the IB Live trader V2.
 
         Args:
             host: IBKR Gateway host
             port: IBKR Gateway port
-            client_id: IB client ID (default 11, different from mirror)
+            client_id: IB client ID (default 12)
             scan_interval: Seconds between signal scans (default 300)
             trailing_interval: Seconds between trailing updates (default 60)
             dry_run: Log actions without executing orders
@@ -345,9 +427,19 @@ class IBKRLiveTrader:
         self.dry_run = dry_run
         self.scan_only = scan_only
 
+        # IB connection
         self.connector: IBKRConnector | None = None
         self.order_manager: OrderManager | None = None
+
+        # Signal generation (V2: Yahoo Finance via HybridFetcher)
         self.scorer = UnifiedSignalScorer()
+        self.fetcher = HybridFetcher(source="yahoo")  # V2: Yahoo only, no IB data
+
+        # Regime detection (V2: Same as V3 CARVER)
+        self.regime_detector = MarketRegimeDetector()
+        self.sector_regime = SectorRegimeDetector()
+        self.calendar = TradingCalendar()
+        self.current_regime = "SIDEWAYS"  # Updated each scan cycle
 
         # State
         self.state = IBLiveState()
@@ -356,31 +448,34 @@ class IBKRLiveTrader:
 
         # Watchlist
         self.watchlist: list[str] = []
-        self._watchlist_mtime: float = (
-            0  # File modification time for cache invalidation
-        )
+        self._watchlist_mtime: float = 0
 
         # Caches for performance
-        self._contract_cache: dict[str, Any] = {}  # symbol -> qualified contract
-        self._ib_contract_cache: dict[
-            str, dict
-        ] = {}  # symbol -> IB contract params (from reconciliation)
-        self._historical_cache: dict[
-            str, tuple[datetime, pd.DataFrame]
-        ] = {}  # symbol -> (timestamp, df)
+        self._contract_cache: dict[str, Any] = {}
+        self._ib_contract_cache: dict[str, dict] = {}
+        self._historical_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
         self._historical_cache_ttl: int = 300  # 5 min cache TTL
 
         # Timing
         self.last_scan_time: datetime | None = None
         self.last_trailing_time: datetime | None = None
 
-        logger.info("IBKRLiveTrader initialized")
+        # Signal-aware trailing V2 state (tracks holds per position)
+        self._signal_aware_holds: dict[str, int] = {}  # symbol -> hold count
+        self._signal_aware_cooldowns: dict[str, datetime] = {}  # symbol -> cooldown end
+
+        logger.info("=" * 60)
+        logger.info("IBKR LIVE TRADER V2 (CARVER Clone)")
+        logger.info("=" * 60)
         logger.info(f"  Host: {self.host}:{self.port}")
         logger.info(f"  Client ID: {self.client_id}")
+        logger.info("  Data source: Yahoo Finance (via HybridFetcher)")
+        logger.info("  Portfolio: CARVER")
         logger.info(f"  Scan interval: {self.scan_interval}s")
         logger.info(f"  Trailing interval: {self.trailing_interval}s")
         logger.info(f"  Dry run: {self.dry_run}")
         logger.info(f"  Scan only: {self.scan_only}")
+        logger.info("=" * 60)
 
     # =========================================================================
     # CONNECTION MANAGEMENT
@@ -446,6 +541,13 @@ class IBKRLiveTrader:
         """
         Load validated watchlist for signal scanning.
 
+        V2: Loads all validated symbols across regions:
+        - validated (US stocks)
+        - validated_4h (crypto)
+        - validated_europe_4h (European stocks)
+        - validated_asia_1h (Asian stocks)
+        - validated_emerging_1h (Emerging markets)
+
         Uses file modification time to avoid re-reading unchanged files.
         """
         try:
@@ -461,33 +563,51 @@ class IBKRLiveTrader:
             with open(WATCHLIST_FILE) as f:
                 data = json.load(f)
 
-            # Get validated symbols suitable for HYBRID
+            # V2: Collect all validated symbols from different regions
             symbols = []
-            for sym_data in data.get("symbols", []):
-                symbol = sym_data.get("symbol", "")
-                # Check per_portfolio for HYBRID (supports both bool and dict formats)
-                per_portfolio = sym_data.get("per_portfolio", {})
-                hybrid_flag = per_portfolio.get("HYBRID", False)
-                # Support boolean format: {"HYBRID": true}
-                # And dict format: {"HYBRID": {"valid": true}}
-                if isinstance(hybrid_flag, bool):
-                    is_hybrid_valid = hybrid_flag
-                elif isinstance(hybrid_flag, dict):
-                    is_hybrid_valid = hybrid_flag.get("valid", False)
-                else:
-                    is_hybrid_valid = False
-                if is_hybrid_valid:
-                    symbols.append(symbol)
+
+            # US stocks (daily timeframe)
+            symbols.extend(data.get("validated", []))
+
+            # Crypto (4h timeframe)
+            symbols.extend(data.get("validated_4h", []))
+
+            # European stocks (4h timeframe)
+            symbols.extend(data.get("validated_europe_4h", []))
+
+            # Asian stocks (1h timeframe)
+            symbols.extend(data.get("validated_asia_1h", []))
+
+            # Emerging markets (1h timeframe)
+            symbols.extend(data.get("validated_emerging_1h", []))
+
+            # Remove duplicates while preserving order
+            seen = set()
+            unique_symbols = []
+            for s in symbols:
+                if s not in seen:
+                    seen.add(s)
+                    unique_symbols.append(s)
 
             # Update cache
             self._watchlist_mtime = current_mtime
-            self.watchlist = symbols
+            self.watchlist = unique_symbols
 
-            logger.info(f"Loaded {len(symbols)} HYBRID-validated symbols")
-            return symbols
+            logger.info(f"Loaded {len(unique_symbols)} validated symbols for CARVER")
+            logger.info(
+                f"  US: {len(data.get('validated', []))}, "
+                f"Crypto: {len(data.get('validated_4h', []))}, "
+                f"Europe: {len(data.get('validated_europe_4h', []))}, "
+                f"Asia: {len(data.get('validated_asia_1h', []))}"
+            )
+
+            return unique_symbols
 
         except Exception as e:
             logger.error(f"Error loading watchlist: {e}")
+            import traceback
+
+            logger.error(traceback.format_exc())
             return []
 
     # =========================================================================
@@ -757,80 +877,55 @@ class IBKRLiveTrader:
                     )
             return None, "ERROR"
 
-    def _get_historical_data(
-        self, symbol: str, duration: str = "60 D", bar_size: str = "1 day"
-    ) -> Any | None:
+    def _fetch_market_data(
+        self, symbol: str, interval: str = "1d", period: str = "60d"
+    ) -> pd.DataFrame | None:
         """
-        Get historical data from IB for signal generation.
+        Fetch market data from Yahoo Finance via HybridFetcher.
 
-        Uses TTL-based caching to avoid redundant API calls within same scan cycle.
+        V2: Replaces IB historical data with free Yahoo Finance data.
+        This enables signal generation without IB market data subscriptions.
 
         Args:
-            symbol: Yahoo-style symbol
-            duration: IB duration string (e.g., '60 D', '1 Y')
-            bar_size: IB bar size (e.g., '1 day', '1 hour', '5 mins')
+            symbol: Yahoo-style symbol (e.g., 'AAPL', 'BTC-USD', 'SAN.MC')
+            interval: Data interval ('1h', '4h', '1d')
+            period: Lookback period ('30d', '60d', '90d')
 
         Returns:
-            DataFrame with OHLCV data (columns: Open, High, Low, Close, Volume, DatetimeIndex)
+            DataFrame with OHLCV data (columns: open, high, low, close, volume)
             Returns None on error
         """
-        if not self.connector:
-            return None
-
         # Check cache first
-        cache_key = f"{symbol}_{duration}_{bar_size}"
+        cache_key = f"{symbol}_{interval}_{period}"
         if cache_key in self._historical_cache:
             cached_time, cached_df = self._historical_cache[cache_key]
             age_seconds = (datetime.now() - cached_time).total_seconds()
             if age_seconds < self._historical_cache_ttl:
                 logger.debug(
-                    f"Using cached historical data for {symbol} ({age_seconds:.0f}s old)"
+                    f"Using cached Yahoo data for {symbol} ({age_seconds:.0f}s old)"
                 )
                 return cached_df
 
-        parsed = self._ib_contract_cache.get(symbol) or self._parse_symbol(symbol)
-
-        # Crypto needs use_rth=False for 24/7 trading
-        use_rth = not self._is_crypto(symbol)
-
         try:
-            # Call connector with correct parameter names
-            bars = self.connector.get_historical_data(
-                symbol=parsed["symbol"],
-                duration=duration,
-                bar_size=bar_size,
-                security_type=parsed["sec_type"],
-                exchange=parsed["exchange"],
-                currency=parsed["currency"],
-                use_rth=use_rth,
-            )
+            # Fetch via HybridFetcher (Yahoo Finance)
+            df = self.fetcher.fetch(symbol, interval=interval, period=period)
 
-            if not bars:
-                # Silent skip if no IBKR data (likely no subscription)
-                # This is expected for symbols without market data subscriptions
-                logger.info(
-                    f"{symbol}: No IBKR data available (skipping - check subscriptions if needed)"
-                )
+            if df is None or df.empty:
+                logger.debug(f"{symbol}: No Yahoo data available")
                 return None
-
-            # Convert List[Dict] to DataFrame for UnifiedScorer
-            # NOTE: UnifiedScorer expects lowercase columns (open, high, low, close, volume)
-            df = pd.DataFrame(bars)
-
-            # Convert time column to DatetimeIndex
-            df["time"] = pd.to_datetime(df["time"])
-            df = df.set_index("time")
-            df.index.name = None
 
             # Ensure required columns exist (lowercase for UnifiedScorer)
             required_cols = ["open", "high", "low", "close", "volume"]
             if not all(col in df.columns for col in required_cols):
-                logger.error(
-                    f"Missing required columns for {symbol}: {df.columns.tolist()}"
-                )
-                return None
+                # Try lowercase conversion
+                df.columns = df.columns.str.lower()
+                if not all(col in df.columns for col in required_cols):
+                    logger.error(
+                        f"Missing required columns for {symbol}: {df.columns.tolist()}"
+                    )
+                    return None
 
-            logger.debug(f"Historical data for {symbol}: {len(df)} bars")
+            logger.debug(f"Yahoo data for {symbol}: {len(df)} bars ({interval})")
 
             # Update cache
             self._historical_cache[cache_key] = (datetime.now(), df)
@@ -838,22 +933,51 @@ class IBKRLiveTrader:
             return df
 
         except Exception as e:
-            # Differentiate between subscription errors (info) vs real errors (error)
-            error_str = str(e).lower()
-            if (
-                "no market data" in error_str
-                or "no security definition" in error_str
-                or "162" in error_str
-                or "200" in error_str
-            ):
-                # Subscription error - expected without market data subscriptions
-                logger.info(
-                    f"{symbol}: IBKR data not available (no subscription) - skipping"
-                )
-            else:
-                # Real error - unexpected
-                logger.error(f"Error getting historical data for {symbol}: {e}")
+            logger.error(f"Error fetching Yahoo data for {symbol}: {e}")
             return None
+
+    def _get_historical_data(
+        self, symbol: str, duration: str = "60 D", bar_size: str = "1 day"
+    ) -> pd.DataFrame | None:
+        """
+        Legacy method for compatibility - delegates to _fetch_market_data.
+
+        Converts IB-style duration/bar_size to Yahoo-style interval/period.
+        """
+        # Convert IB duration to Yahoo period
+        duration_lower = duration.lower()
+        if "d" in duration_lower:
+            days = int(duration_lower.replace("d", "").strip())
+            period = f"{days}d"
+        elif "m" in duration_lower:
+            # Months - approximate
+            months = int(duration_lower.replace("m", "").strip())
+            period = f"{months}mo"
+        elif "y" in duration_lower:
+            years = int(duration_lower.replace("y", "").strip())
+            period = f"{years}y"
+        else:
+            period = "60d"  # Default
+
+        # Convert IB bar_size to Yahoo interval
+        bar_lower = bar_size.lower()
+        if "day" in bar_lower:
+            interval = "1d"
+        elif "hour" in bar_lower:
+            interval = "4h" if "4" in bar_lower else "1h"
+        elif "min" in bar_lower:
+            if "5" in bar_lower:
+                interval = "5m"
+            elif "15" in bar_lower:
+                interval = "15m"
+            elif "30" in bar_lower:
+                interval = "30m"
+            else:
+                interval = "5m"
+        else:
+            interval = "1d"  # Default
+
+        return self._fetch_market_data(symbol, interval=interval, period=period)
 
     # =========================================================================
     # SIGNAL GENERATION
@@ -861,17 +985,19 @@ class IBKRLiveTrader:
 
     def _generate_signal(self, symbol: str) -> dict | None:
         """
-        Generate trading signal using IB historical data.
+        Generate trading signal using Yahoo Finance data (via HybridFetcher).
+
+        V2: Uses full CARVER entry filters from V3 for consistent logic.
 
         Returns signal dict with: score, quality, direction, atr, entry_price
-        Returns None if no valid signal
+        Returns None if no valid signal or if CARVER filters reject it
         """
         try:
-            # Get historical data (use 4H for crypto, daily for stocks)
+            # V2: Get Yahoo data (use 4H for crypto, daily for stocks)
             if self._is_crypto(symbol):
-                df = self._get_historical_data(symbol, "30 D", "4 hours")
+                df = self._fetch_market_data(symbol, interval="4h", period="30d")
             else:
-                df = self._get_historical_data(symbol, "60 D", "1 day")
+                df = self._fetch_market_data(symbol, interval="1d", period="60d")
 
             if df is None or len(df) < MIN_BARS_REQUIRED:
                 logger.debug(
@@ -885,47 +1011,20 @@ class IBKRLiveTrader:
             if not signal:
                 return None
 
-            # Apply HYBRID filters based on asset type (C6 FIX: use config thresholds)
-            if self._is_crypto(symbol):
-                # SMART rules for crypto (use crypto-specific threshold from config)
-                if abs(signal.score) < CRYPTO_MIN_SCORE:
-                    logger.debug(
-                        f"{symbol}: score {signal.score} < {CRYPTO_MIN_SCORE} (crypto threshold)"
-                    )
-                    return None
-                if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
-                    return None
-            else:
-                # CARVER rules for stocks (use HYBRID threshold from config)
-                if abs(signal.score) < HYBRID_MIN_SCORE:
-                    logger.debug(
-                        f"{symbol}: score {signal.score} < {HYBRID_MIN_SCORE} (stock threshold)"
-                    )
-                    return None
-                if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
-                    return None
+            # V2: Apply CARVER entry filters (same as V3)
+            can_enter, reason = self._check_carver_entry_filters(symbol, signal, df)
+            if not can_enter:
+                logger.debug(f"{symbol}: CARVER filter blocked - {reason}")
+                return None
 
-            # Check efficiency ratio (C6 FIX: use crypto-specific ER from config)
-            if hasattr(signal, "efficiency_ratio"):
-                min_er = (
-                    CRYPTO_MIN_ER if self._is_crypto(symbol) else MIN_EFFICIENCY_RATIO
-                )
-                if signal.efficiency_ratio < min_er:
-                    logger.debug(
-                        f"{symbol}: ER {signal.efficiency_ratio:.2f} < {min_er}"
-                    )
-                    return None
-
-            # Get current price (with historical fallback)
+            # Get current price (prefer Yahoo close, fallback to IB)
             current_price, price_source = self._get_current_price(symbol)
             if current_price is None:
                 # Fallback: use last close from historical data
                 if df is not None and len(df) > 0 and "close" in df.columns:
                     current_price = float(df["close"].iloc[-1])
-                    price_source = "HIST_CLOSE"
-                    logger.info(
-                        f"{symbol}: Using historical close {current_price:.2f} (no real-time data)"
-                    )
+                    price_source = "YAHOO_CLOSE"
+                    logger.info(f"{symbol}: Using Yahoo close {current_price:.2f}")
                 else:
                     logger.warning(f"No price available for {symbol}")
                     return None
@@ -936,19 +1035,19 @@ class IBKRLiveTrader:
                 if hasattr(signal, "atr")
                 else (df["high"] - df["low"]).rolling(14).mean().iloc[-1]
             )
-            # Design Note: Initial stop uses fixed 2.0x ATR (same as paper_trader_v3.py)
-            # while trailing uses _get_atr_multiplier() which varies by asset type.
-            # This ensures consistent R:R ratio (1:1.5) across all trades.
-            # The trailing multiplier (1.5/2.0/2.5 for stock/crypto/leveraged) only
-            # applies after breakeven to protect profits, not for initial risk.
 
-            direction = "long" if signal.score > 0 else "short"
+            # Guard: NEUTRAL signals (score=0) should not trade
+            score = signal.score
+            if score == 0:
+                return None
+            direction = "long" if score > 0 else "short"
 
+            # V2: Use CARVER ATR multiplier for stop distance (1.5x)
             if direction == "long":
-                stop = current_price - (2.0 * atr)  # Initial stop at 2x ATR
-                target = current_price + (3.0 * atr)  # Target at 3x ATR (R:R = 1.5:1)
+                stop = current_price - (CARVER_ATR_MULTIPLIER * atr)
+                target = current_price + (3.0 * atr)  # Target at 3x ATR
             else:
-                stop = current_price + (2.0 * atr)
+                stop = current_price + (CARVER_ATR_MULTIPLIER * atr)
                 target = current_price - (3.0 * atr)
 
             # Round prices to minimum tick (0.01 for US stocks)
@@ -960,10 +1059,8 @@ class IBKRLiveTrader:
             reward = abs(target - current_price)
             rr = reward / risk if risk > 0 else 0
 
-            # C6 FIX: Use crypto-specific R:R threshold from config
-            min_rr = CRYPTO_MIN_RR if self._is_crypto(symbol) else MIN_RISK_REWARD
-            if rr < min_rr:
-                logger.debug(f"{symbol}: R:R {rr:.2f} < {min_rr}")
+            if rr < MIN_RISK_REWARD:
+                logger.debug(f"{symbol}: R:R {rr:.2f} < {MIN_RISK_REWARD}")
                 return None
 
             return {
@@ -978,25 +1075,127 @@ class IBKRLiveTrader:
                 "rr_ratio": rr,
                 "price_source": price_source,
                 "timestamp": datetime.now().isoformat(),
+                "df": df,  # V2: Keep df for regime transition analysis
             }
 
         except Exception as e:
             logger.error(f"Error generating signal for {symbol}: {e}")
             return None
 
+    def _check_carver_entry_filters(
+        self, symbol: str, signal: Any, df: pd.DataFrame
+    ) -> tuple[bool, str]:
+        """
+        CARVER entry filters from V3.
+
+        Entry criteria:
+        - Quality: EXCELLENT or GOOD
+        - Score threshold: >= CARVER_MIN_SCORE
+        - Regime filter for leveraged ETFs
+        - Sector regime filter
+        - Calendar filter (stocks only)
+        - Sector concentration limits
+        - Quantum stocks excluded
+        - Leveraged ETF limit
+        """
+        # Quality: EXCELLENT or GOOD
+        if signal.entry_quality not in ["EXCELLENT", "GOOD"]:
+            return False, "Not EXCELLENT/GOOD quality"
+
+        # Score threshold
+        if abs(signal.score) < CARVER_MIN_SCORE:
+            return False, f"Score {abs(signal.score):.0f} < {CARVER_MIN_SCORE}"
+
+        # Guard: NEUTRAL signals (score=0) should not trade
+        score = signal.score
+        if score == 0:
+            return False, "NEUTRAL signal (score=0)"
+        direction = "long" if score > 0 else "short"
+
+        # ===== CARVER/CONSERVATIVE FILTERS =====
+
+        # Regime filter for leveraged ETFs
+        trend = self.current_regime
+        if symbol in INVERSE_ETFS:
+            if trend == "BULL" and direction == "long":
+                return False, "Inverse ETF blocked in BULL"
+        elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
+            return False, f"Bull ETF blocked in {trend}"
+
+        # Sector regime filter
+        can_trade, _, sector_reason = self.sector_regime.should_trade_with_sector(
+            symbol, direction
+        )
+        if not can_trade:
+            return False, f"Sector: {sector_reason}"
+
+        # Calendar filter (stocks only)
+        if not self._is_crypto(symbol):
+            window = self.calendar.is_safe_to_trade(symbol)
+            if not window.can_trade:
+                return False, f"Calendar: {window.reason}"
+
+        # Sector concentration limits
+        sector = SECTOR_MAP.get(symbol)
+        if sector:
+            sector_counts = self._get_sector_counts()
+            if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
+                return False, f"Max {sector} positions"
+
+        # Quantum stocks excluded
+        if symbol in QUANTUM_SYMBOLS:
+            return False, "Quantum excluded from CARVER"
+
+        # Leveraged ETF limit
+        if symbol in LEVERAGED_ETFS:
+            lev_count = sum(1 for s in self.positions if s in LEVERAGED_ETFS)
+            if lev_count >= MAX_LEVERAGED_ETFS:
+                return False, "Max leveraged ETF positions"
+
+        # Position limit check
+        if len(self.positions) >= IBKR_MAX_POSITIONS:
+            return False, f"Max positions ({IBKR_MAX_POSITIONS})"
+
+        return True, "OK"
+
+    def _get_sector_counts(self) -> dict[str, int]:
+        """Count current positions by sector."""
+        counts: dict[str, int] = {}
+        for symbol in self.positions:
+            sector = SECTOR_MAP.get(symbol)
+            if sector:
+                counts[sector] = counts.get(sector, 0) + 1
+        return counts
+
+    def _update_regime(self):
+        """Update market regime for entry filters."""
+        try:
+            trend_regime, _ = self.regime_detector.get_trend_regime()
+            # Convert TrendRegime enum to string
+            self.current_regime = (
+                trend_regime.value.upper()
+                if hasattr(trend_regime, "value")
+                else str(trend_regime)
+            )
+            logger.debug(f"Market regime: {self.current_regime}")
+        except Exception as e:
+            logger.warning(f"Regime detection failed, using SIDEWAYS: {e}")
+            self.current_regime = "SIDEWAYS"
+
     def _scan_signals(self) -> list[dict]:
         """
         Scan watchlist for trading signals.
 
-        Returns list of valid signals sorted by score.
-        Only trades symbols with IBKR data available (no Yahoo fallback).
+        V2: Uses Yahoo Finance data via HybridFetcher.
+        Returns list of valid CARVER signals sorted by score.
         """
         logger.info("=" * 60)
-        logger.info("SCANNING FOR SIGNALS (IBKR data only)")
+        logger.info("SCANNING FOR SIGNALS (Yahoo Finance via HybridFetcher)")
+        logger.info(f"  Regime: {self.current_regime}")
         logger.info("=" * 60)
 
         signals = []
-        symbols_with_data = 0
+        symbols_with_signal = 0
         symbols_skipped = 0
         symbols_in_position = 0
 
@@ -1009,26 +1208,27 @@ class IBKRLiveTrader:
             signal = self._generate_signal(symbol)
             if signal:
                 signals.append(signal)
-                symbols_with_data += 1
+                symbols_with_signal += 1
                 logger.info(
                     f"  ✅ {symbol}: {signal['direction'].upper()} "
-                    f"score={signal['score']:.1f} Q={signal['quality']}"
+                    f"score={signal['score']:.1f} Q={signal['quality']} "
+                    f"R:R={signal['rr_ratio']:.2f}"
                 )
             else:
+                # Distinguish between no data and filtered by CARVER rules
                 symbols_skipped += 1
-                # No data or no signal - already logged in _generate_signal
 
-        # Sort by absolute score
+        # Sort by absolute score (best signals first)
         signals.sort(key=lambda x: abs(x["score"]), reverse=True)
 
         # Summary
         logger.info("=" * 60)
-        logger.info("SCAN SUMMARY:")
+        logger.info("SCAN SUMMARY (CARVER):")
         logger.info(f"  Total watchlist: {len(self.watchlist)} symbols")
         logger.info(f"  Already in position: {symbols_in_position}")
-        logger.info(f"  IBKR data available: {symbols_with_data}")
-        logger.info(f"  No data/skipped: {symbols_skipped}")
-        logger.info(f"  Valid signals: {len(signals)}")
+        logger.info(f"  Valid CARVER signals: {symbols_with_signal}")
+        logger.info(f"  Skipped/filtered: {symbols_skipped}")
+        logger.info(f"  Open slots: {IBKR_MAX_POSITIONS - len(self.positions)}")
         logger.info("=" * 60)
 
         return signals
@@ -1039,43 +1239,130 @@ class IBKRLiveTrader:
 
     def _calculate_position_size(self, signal: dict) -> int:
         """
-        Calculate position size based on VIRTUAL equity ($10,000 like V3).
+        Calculate position size using CARVER volatility targeting + Kelly.
 
-        Uses CARVER volatility targeting for stocks, SMART sizing for crypto.
-        Position sizes match V3 HYBRID for fair comparison.
+        V2: Uses full CARVER sizing from V3:
+        - ATR-based volatility targeting (Carver)
+        - Half-Kelly criterion based on trade history
+        - Transition state multipliers (reduce size in BULL_LATE, etc.)
+
+        Formula: shares = (risk_amount * kelly_fraction * transition_mult) / (ATR * atr_multiplier)
         """
         # Use virtual equity (matches V3's $10,000)
-        # This ensures we don't use the full IB paper account ($1M)
         equity = IBKR_INITIAL_EQUITY
 
         entry_price = signal["entry_price"]
         atr = signal["atr"]
         symbol = signal["symbol"]
+        df = signal.get("df")  # V2: Use df for transition analysis
 
-        # CARVER: Risk 1% of equity per trade
-        # Position size = (equity * risk_pct) / (ATR * multiplier)
-        risk_pct = 0.01  # 1% risk
-        atr_mult = self._get_atr_multiplier(symbol)
+        # Step 1: Calculate Kelly fraction from trade history
+        kelly_fraction = self._calculate_kelly_fraction()
 
-        # Calculate position value
-        risk_per_share = atr * atr_mult
-        if risk_per_share <= 0:
+        # Step 2: Get transition state multiplier
+        transition_mult = self._get_transition_multiplier(df)
+
+        # Step 3: ATR-based position sizing
+        risk_amount = equity * (CARVER_ATR_RISK_PCT / 100)  # 1% risk per trade
+        stop_distance = atr * CARVER_ATR_MULTIPLIER  # 1.5x ATR stop
+
+        if stop_distance <= 0:
+            logger.warning(f"Invalid stop distance for {symbol}: {stop_distance}")
             return 0
 
-        position_value = (equity * risk_pct) / risk_per_share * entry_price
+        # Base shares from ATR risk
+        base_shares = risk_amount / stop_distance
 
-        # Cap at 20% of equity (like V3)
-        max_position_value = equity * 0.20
-        position_value = min(position_value, max_position_value)
+        # Apply Kelly fraction
+        adjusted_shares = base_shares * (kelly_fraction / CARVER_KELLY_DEFAULT)
 
-        shares = int(position_value / entry_price)
+        # Apply transition multiplier
+        final_shares = adjusted_shares * transition_mult
 
+        # Cap at max position size (CARVER_MAX_POSITION_PCT = 20%)
+        max_value = equity * CARVER_MAX_POSITION_PCT
+        max_shares = max_value / entry_price if entry_price > 0 else 0
+
+        result_shares = min(final_shares, max_shares)
+        result_value = result_shares * entry_price
+
+        logger.debug(
+            f"CARVER sizing: base={base_shares:.2f}, kelly={kelly_fraction:.3f}, "
+            f"trans_mult={transition_mult:.2f}, final={result_shares:.2f}"
+        )
         logger.info(
-            f"Position size for {symbol}: {shares} shares "
-            f"(${position_value:.0f}, {position_value/equity*100:.1f}% of ${equity:,.0f} virtual equity)"
+            f"Position size for {symbol}: {int(result_shares)} shares "
+            f"(${result_value:.0f}, {result_value/equity*100:.1f}% of ${equity:,.0f} virtual equity)"
         )
 
-        return max(1, shares)
+        return max(1, int(result_shares))
+
+    def _calculate_kelly_fraction(self) -> float:
+        """
+        Calculate Half-Kelly fraction from trade history.
+
+        Kelly formula: f* = (p*b - q) / b
+        where p=win_rate, q=1-p, b=avg_win/avg_loss
+
+        Returns Half-Kelly for safety.
+        """
+        if len(self.trades) < CARVER_KELLY_MIN_TRADES:
+            return CARVER_KELLY_DEFAULT  # Default 2% if not enough data
+
+        wins = [t for t in self.trades if t.net_pnl > 0]
+        losses = [t for t in self.trades if t.net_pnl <= 0]
+
+        if not wins or not losses:
+            return CARVER_KELLY_DEFAULT
+
+        win_rate = len(wins) / len(self.trades)
+        avg_win = sum(t.net_pnl for t in wins) / len(wins)
+        avg_loss = abs(sum(t.net_pnl for t in losses) / len(losses))
+
+        if avg_loss <= 0:
+            return CARVER_KELLY_DEFAULT
+
+        # Kelly formula: f* = (p*b - q) / b
+        b = avg_win / avg_loss
+
+        # Guard against division by zero when avg_win == 0
+        if b <= 0:
+            return CARVER_KELLY_DEFAULT
+
+        # Clamp b to prevent extreme Kelly values from small losses
+        b = min(b, 20.0)
+
+        q = 1 - win_rate
+        kelly = (win_rate * b - q) / b
+
+        # Use HALF-Kelly for safety
+        half_kelly = kelly / 2
+
+        # Clamp to min/max
+        result = max(CARVER_KELLY_DEFAULT, min(CARVER_KELLY_MAX, half_kelly))
+
+        logger.debug(
+            f"Kelly calc: WR={win_rate:.2f}, b={b:.2f}, full={kelly:.3f}, half={half_kelly:.3f}, used={result:.3f}"
+        )
+
+        return result
+
+    def _get_transition_multiplier(self, df: pd.DataFrame | None = None) -> float:
+        """
+        Get position size multiplier based on market transition state.
+
+        V2: Simplified version - uses current_regime.
+        States: BULL, BEAR, SIDEWAYS
+        """
+        # Get CARVER transition multipliers from config
+        _carver_cfg = _cfg._raw.get("carver", {})
+
+        if self.current_regime == "BULL":
+            return _carver_cfg.get("bull_established_multiplier", 1.0)
+        elif self.current_regime == "BEAR":
+            return _carver_cfg.get("bear_established_multiplier", 1.0)
+        else:  # SIDEWAYS
+            return _carver_cfg.get("sideways_multiplier", 0.7)
 
     # =========================================================================
     # ORDER EXECUTION
@@ -1423,6 +1710,11 @@ class IBKRLiveTrader:
         """
         Update trailing stops for all open positions.
 
+        V2: Full CARVER exit logic including:
+        - Protective close (loss + volatility, flat positions)
+        - Signal-aware trailing V2 (hold on reversal check)
+        - Tiered trailing (tightens as profit grows)
+
         Called every trailing_interval seconds.
         """
         if not self.positions:
@@ -1431,14 +1723,43 @@ class IBKRLiveTrader:
         logger.debug(f"Updating trailing stops for {len(self.positions)} positions...")
 
         for symbol, position in list(self.positions.items()):
-            if position.state != PositionState.OPEN.value:
+            if position.state not in [
+                PositionState.OPEN.value,
+                PositionState.PARTIAL.value,
+            ]:
                 continue
 
             current_price, _ = self._get_current_price(symbol)
             if current_price is None:
                 continue
 
-            atr_mult = self._get_atr_multiplier(symbol)
+            # V2: Check protective close rules first
+            if PROTECTIVE_CLOSE_ENABLED:
+                exit_reason = self._check_protective_close(position, current_price)
+                if exit_reason:
+                    logger.info(f"{symbol}: {exit_reason}")
+                    self._exit_position(symbol, exit_reason)
+                    continue
+
+            # V2: Check if trailing stop is hit
+            trailing_hit = self._check_trailing_stop_hit(position, current_price)
+            if trailing_hit:
+                # V2: Signal-aware V2 check before exiting
+                if SIGNAL_AWARE_V2_ENABLED:
+                    should_hold, hold_reason = self._check_signal_aware_hold(
+                        symbol, position
+                    )
+                    if should_hold:
+                        logger.info(f"{symbol}: Signal-aware V2 HOLD - {hold_reason}")
+                        # Don't exit, just continue to next position
+                        continue
+
+                # Exit on trailing stop
+                self._exit_position(symbol, "TRAILING_STOP")
+                continue
+
+            # Calculate new trailing stop
+            atr_mult = self._get_tiered_atr_multiplier(position, current_price)
             new_stop = None
 
             if position.direction == "long":
@@ -1474,7 +1795,7 @@ class IBKRLiveTrader:
                 if current_price < position.lowest_price:
                     position.lowest_price = current_price
 
-                # C2 FIX: Guard against division by zero (already checked above for long)
+                # C2 FIX: Guard against division by zero
                 if position.entry_price <= 0:
                     logger.error(
                         f"{symbol}: Invalid entry_price {position.entry_price}, skipping trailing update"
@@ -1506,6 +1827,211 @@ class IBKRLiveTrader:
 
         self.last_trailing_time = datetime.now()
         self._save_state()
+
+    def _check_trailing_stop_hit(
+        self, position: IBPosition, current_price: float
+    ) -> bool:
+        """Check if current price has hit the trailing stop."""
+        if position.direction == "long":
+            return current_price <= position.current_stop
+        else:  # short
+            return current_price >= position.current_stop
+
+    def _check_protective_close(
+        self, position: IBPosition, current_price: float
+    ) -> str | None:
+        """
+        Check protective close rules for overnight holding strategy.
+
+        V2: Adapted from V3 CARVER exit logic.
+
+        Rules:
+        1. Loss + High Volatility: Close if position is losing AND VIX > 25
+        2. Flat Position: Close if position hasn't moved much after 4+ hours
+
+        Returns:
+            Exit reason string if should close, None otherwise
+        """
+        # Skip for crypto (handled separately with 24h max hold)
+        if self._is_crypto(position.symbol):
+            return None
+
+        # Get overnight holding config
+        oh_cfg = _cfg._raw.get("overnight_holding", {})
+
+        # Check if overnight holding is enabled
+        if not oh_cfg.get("enabled", False):
+            return None
+
+        # Check if protective close is enabled
+        prot_cfg = oh_cfg.get("protective_close", {})
+        if not prot_cfg.get("enabled", True):
+            return None
+
+        # Calculate P&L percentage
+        if position.entry_price <= 0:
+            return None
+
+        if position.direction == "long":
+            pnl_pct = (
+                (current_price - position.entry_price) / position.entry_price
+            ) * 100
+        else:
+            pnl_pct = (
+                (position.entry_price - current_price) / position.entry_price
+            ) * 100
+
+        # Rule 1: Loss + High Volatility
+        loss_vol_cfg = prot_cfg.get("loss_volatility", {})
+        if loss_vol_cfg.get("enabled", True):
+            min_loss_pct = loss_vol_cfg.get("min_loss_pct", 0.0)
+            vix_threshold = loss_vol_cfg.get("vix_threshold", 25.0)
+
+            is_losing = pnl_pct < min_loss_pct
+            current_vix = self._get_vix()
+            is_high_vol = current_vix > vix_threshold
+
+            if is_losing and is_high_vol:
+                return f"PROTECTIVE_CLOSE (loss + VIX={current_vix:.1f})"
+
+        # Rule 2: Flat Position (no progress after N hours)
+        flat_cfg = prot_cfg.get("flat_position", {})
+        if flat_cfg.get("enabled", True):
+            min_hold_hours = flat_cfg.get("min_hold_hours", 4)
+            max_movement_pct = flat_cfg.get("max_movement_pct", 0.5)
+
+            # Calculate hold time
+            try:
+                entry_time = datetime.fromisoformat(position.entry_time)
+                hold_hours = (datetime.now() - entry_time).total_seconds() / 3600
+            except (ValueError, TypeError):
+                hold_hours = 0
+
+            if hold_hours >= min_hold_hours:
+                price_movement_pct = abs(pnl_pct)
+                if price_movement_pct < max_movement_pct:
+                    return f"PROTECTIVE_CLOSE (flat {hold_hours:.1f}h, {pnl_pct:.2f}%)"
+
+        return None
+
+    def _check_signal_aware_hold(
+        self, symbol: str, position: IBPosition
+    ) -> tuple[bool, str]:
+        """
+        Signal-aware trailing V2: Hold position unless there's an OPPOSING signal.
+
+        V2: Instead of exiting on trailing stop, check if there's a valid opposing signal.
+        Only exit if the opposing signal is strong enough.
+
+        Returns:
+            (should_hold, reason) - True if should hold, False if should exit
+        """
+        # Check if we've exceeded max holds for this position
+        current_holds = self._signal_aware_holds.get(symbol, 0)
+        if current_holds >= SIGNAL_AWARE_V2_MAX_HOLDS:
+            return False, f"Max holds ({SIGNAL_AWARE_V2_MAX_HOLDS}) exceeded"
+
+        # Check cooldown
+        cooldown_end = self._signal_aware_cooldowns.get(symbol)
+        if cooldown_end and datetime.now() < cooldown_end:
+            return False, "In cooldown period"
+
+        # Generate fresh signal to check for opposing direction
+        try:
+            if self._is_crypto(symbol):
+                df = self._fetch_market_data(symbol, interval="4h", period="30d")
+            else:
+                df = self._fetch_market_data(symbol, interval="1d", period="60d")
+
+            if df is None or len(df) < MIN_BARS_REQUIRED:
+                return False, "Insufficient data for signal check"
+
+            signal = self.scorer.generate_signal(df, symbol)
+
+            if not signal:
+                # No signal = no opposing signal = hold
+                self._signal_aware_holds[symbol] = current_holds + 1
+                self._signal_aware_cooldowns[symbol] = datetime.now() + timedelta(
+                    minutes=SIGNAL_AWARE_V2_COOLDOWN
+                )
+                return True, "No signal generated"
+
+            # Check if signal is in opposing direction
+            signal_direction = "long" if signal.score > 0 else "short"
+
+            if signal_direction == position.direction:
+                # Signal still supports our position = hold
+                self._signal_aware_holds[symbol] = current_holds + 1
+                self._signal_aware_cooldowns[symbol] = datetime.now() + timedelta(
+                    minutes=SIGNAL_AWARE_V2_COOLDOWN
+                )
+                return (
+                    True,
+                    f"Signal still supports {position.direction} (score={signal.score:.0f})",
+                )
+
+            # Signal is opposing - check if it's strong enough
+            if abs(signal.score) < SIGNAL_AWARE_V2_MIN_OPPOSING:
+                # Opposing signal too weak = hold
+                self._signal_aware_holds[symbol] = current_holds + 1
+                self._signal_aware_cooldowns[symbol] = datetime.now() + timedelta(
+                    minutes=SIGNAL_AWARE_V2_COOLDOWN
+                )
+                return (
+                    True,
+                    f"Opposing signal too weak ({abs(signal.score):.0f} < {SIGNAL_AWARE_V2_MIN_OPPOSING})",
+                )
+
+            # Strong opposing signal = exit
+            return False, f"Strong opposing signal (score={signal.score:.0f})"
+
+        except Exception as e:
+            logger.warning(f"Signal-aware check failed for {symbol}: {e}")
+            return False, f"Error: {e}"
+
+    def _get_tiered_atr_multiplier(
+        self, position: IBPosition, current_price: float
+    ) -> float:
+        """
+        Get ATR multiplier for trailing stop, with tiered tightening.
+
+        V2: As profit grows, trailing stop tightens to protect gains.
+        """
+        symbol = position.symbol
+        base_mult = self._get_atr_multiplier(symbol)
+
+        # Calculate profit percentage
+        if position.entry_price <= 0:
+            return base_mult
+
+        if position.direction == "long":
+            profit_pct = (
+                (current_price - position.entry_price) / position.entry_price
+            ) * 100
+        else:
+            profit_pct = (
+                (position.entry_price - current_price) / position.entry_price
+            ) * 100
+
+        # Get tiered config
+        _tiered_cfg = (
+            _cfg._raw.get("exit", {}).get("trailing_stop", {}).get("tiered", {})
+        )
+        if not _tiered_cfg.get("enabled", False):
+            return base_mult
+
+        tier1_pct = _tiered_cfg.get("tier1_profit_pct", 1.5)
+        tier1_mult = _tiered_cfg.get("tier1_multiplier", 1.0)
+        tier2_pct = _tiered_cfg.get("tier2_profit_pct", 3.0)
+        tier2_mult = _tiered_cfg.get("tier2_multiplier", 0.75)
+
+        # Apply tiered multipliers
+        if profit_pct >= tier2_pct:
+            return tier2_mult
+        elif profit_pct >= tier1_pct:
+            return tier1_mult
+        else:
+            return base_mult
 
     def _modify_stop_order(self, position: IBPosition, new_stop: float) -> bool:
         """
@@ -2174,18 +2700,20 @@ class IBKRLiveTrader:
     # =========================================================================
 
     def run(self):
-        """Main daemon loop."""
+        """Main daemon loop - V2 CARVER clone with Yahoo data + IB execution."""
         logger.info("=" * 60)
-        logger.info("IBKR LIVE TRADER - Starting")
+        logger.info("IBKR LIVE TRADER V2 (CARVER Clone) - Starting")
         logger.info("=" * 60)
-        logger.info("Data source: IBKR ONLY (no Yahoo fallback)")
-        logger.info(f"Scan interval: {self.scan_interval}s")
-        logger.info(f"Trailing interval: {self.trailing_interval}s")
-        logger.info(f"Max positions: {IBKR_MAX_POSITIONS}")
-        logger.info(f"Dry run: {self.dry_run}")
-        logger.info(f"Scan only: {self.scan_only}")
-        logger.info("Note: Symbols without IBKR data subscriptions will be skipped")
-        logger.info("Press Ctrl+C to stop")
+        logger.info("  Data source: Yahoo Finance (via HybridFetcher)")
+        logger.info("  Execution: IB Gateway (bracket orders)")
+        logger.info("  Portfolio: CARVER")
+        logger.info(f"  Scan interval: {self.scan_interval}s")
+        logger.info(f"  Trailing interval: {self.trailing_interval}s")
+        logger.info(f"  Max positions: {IBKR_MAX_POSITIONS}")
+        logger.info(f"  Signal-aware V2: {SIGNAL_AWARE_V2_ENABLED}")
+        logger.info(f"  Dry run: {self.dry_run}")
+        logger.info(f"  Scan only: {self.scan_only}")
+        logger.info("  Press Ctrl+C to stop")
         logger.info("=" * 60)
 
         # Connect to IB (H2-IB FIX: Add max retry limit to prevent infinite loop)
@@ -2304,6 +2832,9 @@ class IBKRLiveTrader:
                     not self.last_scan_time
                     or (now - self.last_scan_time).total_seconds() >= self.scan_interval
                 ):
+                    # V2: Update market regime before scanning
+                    self._update_regime()
+
                     signals = self._scan_signals()
                     self.last_scan_time = now
                     self.state.last_scan_time = now.isoformat()
