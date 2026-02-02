@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.9] - 2026-02-02
+
+### Fixed
+
+**Telegram Metrics Consistency**:
+
+- **Win Rate**: Standardized to `> $1` threshold across all commands
+  - Excludes breakevens (±$1 scratch trades) from win rate calculation
+  - Win Rate = wins / (wins + losses), ignoring breakevens
+  - Now consistent between `/status`, `/analytics`, `/metrics`, `/alpha`
+  - Previously `/status` used `>= 0` while others used `> 1`
+
+- **Sharpe Ratio in `/status`**: Now uses percentage returns instead of absolute dollars
+  - Formula: `(mean_return% - risk_free) / std_return% × √250`
+  - Previously used raw $ P&L which made Sharpe position-size dependent
+  - Now comparable across portfolios with different capital
+
+**Files Changed**:
+- `telegram_daemon.py`: `_calc_portfolio_stats()` - Win rate + Sharpe fixes
+- `src/analytics/alpha_decay.py`: `calculate_win_rate()`, `calculate_profit_factor()`
+
+---
+
 ## [3.28.8] - 2026-02-02
 
 ### Fixed

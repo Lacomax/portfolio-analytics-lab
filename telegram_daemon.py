@@ -537,13 +537,18 @@ class TradingTelegramBot:
         # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
         total_pnl = realized_gross + unrealized_gross - total_fees
 
-        # Win/Loss stats
-        wins = sum(1 for t in trades if t.get("pnl", 0) >= 0)
-        losses = len(trades) - wins
-        win_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) >= 0]
-        loss_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < 0]
+        # Win/Loss stats - FIX (2026-02-02): Use > 1 threshold to exclude breakevens
+        # Consistent with /analytics and /metrics commands
+        # Breakevens: -$1 to +$1 (scratch trades due to commissions/slippage)
+        wins = sum(1 for t in trades if t.get("pnl", 0) > 1)
+        losses = sum(1 for t in trades if t.get("pnl", 0) < -1)
+        breakevens = len(trades) - wins - losses
+        win_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) > 1]
+        loss_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < -1]
         avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
         avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
+        # Win rate only counts decisive trades (wins + losses), excludes breakevens
+        decisive_trades = wins + losses
 
         # Read initial_capital from state
         initial_cap = pdata.get("initial_capital", 10000)
@@ -559,16 +564,20 @@ class TradingTelegramBot:
             total_risk += risk_per_share * shares
         heat_pct = (total_risk / equity * 100) if equity > 0 else 0
 
-        # Sharpe Ratio = (mean_return / std_return) * sqrt(N)
-        # Per-trade Sharpe annualized by sqrt of trade count
+        # Sharpe Ratio - FIX (2026-02-02): Use pnl_pct (%) not absolute dollars
+        # Formula: (mean_return - risk_free) / std_return * sqrt(250)
+        # This makes Sharpe comparable across different position sizes
         sharpe = 0.0
         if len(trades) >= 2:
-            pnls = [t.get("pnl", 0) for t in trades]
-            mean_pnl = sum(pnls) / len(pnls)
-            variance = sum((p - mean_pnl) ** 2 for p in pnls) / len(pnls)
-            std_pnl = variance**0.5
-            if std_pnl > 0.001:
-                sharpe = (mean_pnl / std_pnl) * (len(pnls) ** 0.5)
+            # Use percentage returns, not absolute dollars
+            returns = [t.get("pnl_pct", 0) / 100 for t in trades]
+            mean_return = sum(returns) / len(returns)
+            variance = sum((r - mean_return) ** 2 for r in returns) / (len(returns) - 1)
+            std_return = variance**0.5
+            if std_return > 0.0001:
+                # Annualize: assume ~250 trading days, subtract risk-free rate (5% annual)
+                risk_free_daily = 0.05 / 250
+                sharpe = (mean_return - risk_free_daily) / std_return * (250**0.5)
 
         return {
             "equity": equity,
@@ -581,7 +590,9 @@ class TradingTelegramBot:
             "trades": len(trades),
             "wins": wins,
             "losses": losses,
-            "win_rate": (wins / len(trades) * 100) if trades else 0,
+            "breakevens": breakevens,
+            # Win rate = wins / decisive_trades (excludes breakevens)
+            "win_rate": (wins / decisive_trades * 100) if decisive_trades > 0 else 0,
             "avg_win": avg_win,
             "avg_loss": avg_loss,
             "heat": heat_pct,

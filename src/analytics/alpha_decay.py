@@ -21,7 +21,6 @@ Early detection allows rebalancing before major losses.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Dict, List
 
 import numpy as np
 
@@ -29,6 +28,7 @@ import numpy as np
 @dataclass
 class AlphaDecayMetrics:
     """Alpha decay detection metrics."""
+
     sharpe_30d: float
     sharpe_6m: float
     sharpe_ratio: float  # 30d / 6m (should be >= 0.7)
@@ -45,7 +45,7 @@ class AlphaDecayMetrics:
     message: str
 
 
-def calculate_sharpe(trades: List[Dict], risk_free_rate: float = 0.05) -> float:
+def calculate_sharpe(trades: list[dict], risk_free_rate: float = 0.05) -> float:
     """
     Calculate Sharpe ratio from trade list.
 
@@ -59,7 +59,7 @@ def calculate_sharpe(trades: List[Dict], risk_free_rate: float = 0.05) -> float:
     if not trades:
         return 0.0
 
-    returns = [t.get('pnl_pct', 0) / 100 for t in trades]
+    returns = [t.get("pnl_pct", 0) / 100 for t in trades]
 
     if len(returns) < 2:
         return 0.0
@@ -78,30 +78,42 @@ def calculate_sharpe(trades: List[Dict], risk_free_rate: float = 0.05) -> float:
     return float(sharpe_annualized)
 
 
-def calculate_win_rate(trades: List[Dict]) -> float:
-    """Calculate win rate from trades."""
+def calculate_win_rate(trades: list[dict]) -> float:
+    """Calculate win rate from trades.
+
+    FIX (2026-02-02): Use > 1 threshold to exclude breakevens (±$1).
+    Win rate = wins / (wins + losses), excludes breakeven trades.
+    """
     if not trades:
         return 0.0
 
-    wins = sum(1 for t in trades if t.get('pnl', 0) > 0)
-    return (wins / len(trades)) * 100
+    # Breakevens: -$1 to +$1 (scratch trades)
+    wins = sum(1 for t in trades if t.get("pnl", 0) > 1)
+    losses = sum(1 for t in trades if t.get("pnl", 0) < -1)
+    decisive_trades = wins + losses
+
+    return (wins / decisive_trades * 100) if decisive_trades > 0 else 0.0
 
 
-def calculate_profit_factor(trades: List[Dict]) -> float:
-    """Calculate profit factor from trades."""
+def calculate_profit_factor(trades: list[dict]) -> float:
+    """Calculate profit factor from trades.
+
+    FIX (2026-02-02): Use > 1 threshold to exclude breakevens.
+    """
     if not trades:
         return 0.0
 
-    gross_profit = sum(t.get('pnl', 0) for t in trades if t.get('pnl', 0) > 0)
-    gross_loss = abs(sum(t.get('pnl', 0) for t in trades if t.get('pnl', 0) < 0))
+    # Only count real wins/losses (exclude breakevens ±$1)
+    gross_profit = sum(t.get("pnl", 0) for t in trades if t.get("pnl", 0) > 1)
+    gross_loss = abs(sum(t.get("pnl", 0) for t in trades if t.get("pnl", 0) < -1))
 
     if gross_loss == 0:
-        return float('inf') if gross_profit > 0 else 0.0
+        return float("inf") if gross_profit > 0 else 0.0
 
     return gross_profit / gross_loss
 
 
-def filter_trades_by_days(trades: List[Dict], days: int) -> List[Dict]:
+def filter_trades_by_days(trades: list[dict], days: int) -> list[dict]:
     """Filter trades to last N days."""
     if not trades:
         return []
@@ -110,16 +122,16 @@ def filter_trades_by_days(trades: List[Dict], days: int) -> List[Dict]:
 
     filtered = []
     for t in trades:
-        exit_time = t.get('exit_time')
+        exit_time = t.get("exit_time")
         if exit_time:
             try:
                 if isinstance(exit_time, str):
-                    exit_dt = datetime.fromisoformat(exit_time.replace('Z', '+00:00'))
+                    exit_dt = datetime.fromisoformat(exit_time.replace("Z", "+00:00"))
                 else:
                     exit_dt = exit_time
 
                 # Remove timezone for comparison
-                if hasattr(exit_dt, 'tzinfo') and exit_dt.tzinfo:
+                if hasattr(exit_dt, "tzinfo") and exit_dt.tzinfo:
                     exit_dt = exit_dt.replace(tzinfo=None)
 
                 if exit_dt >= cutoff:
@@ -131,11 +143,11 @@ def filter_trades_by_days(trades: List[Dict], days: int) -> List[Dict]:
 
 
 def detect_alpha_decay(
-    trades: List[Dict],
+    trades: list[dict],
     min_trades_30d: int = 10,
     min_trades_6m: int = 30,
     sharpe_threshold: float = 0.7,
-    wr_drop_threshold: float = 15.0
+    wr_drop_threshold: float = 15.0,
 ) -> AlphaDecayMetrics:
     """
     Detect if strategy alpha is degrading.
@@ -155,7 +167,9 @@ def detect_alpha_decay(
     trades_6m = filter_trades_by_days(trades, 180)
 
     # Calculate 30-day metrics
-    sharpe_30d = calculate_sharpe(trades_30d) if len(trades_30d) >= min_trades_30d else 0.0
+    sharpe_30d = (
+        calculate_sharpe(trades_30d) if len(trades_30d) >= min_trades_30d else 0.0
+    )
     wr_30d = calculate_win_rate(trades_30d) if trades_30d else 0.0
     pf_30d = calculate_profit_factor(trades_30d) if trades_30d else 0.0
 
@@ -166,49 +180,63 @@ def detect_alpha_decay(
 
     # Check degradation
     is_degrading = False
-    alert_level = 'OK'
+    alert_level = "OK"
     messages = []
 
     # Insufficient data check
     if len(trades_30d) < min_trades_30d:
         return AlphaDecayMetrics(
-            sharpe_30d=sharpe_30d, sharpe_6m=sharpe_6m, sharpe_ratio=0.0,
-            win_rate_30d=wr_30d, win_rate_6m=wr_6m, wr_delta=0.0,
-            profit_factor_30d=pf_30d, profit_factor_6m=pf_6m,
+            sharpe_30d=sharpe_30d,
+            sharpe_6m=sharpe_6m,
+            sharpe_ratio=0.0,
+            win_rate_30d=wr_30d,
+            win_rate_6m=wr_6m,
+            wr_delta=0.0,
+            profit_factor_30d=pf_30d,
+            profit_factor_6m=pf_6m,
             is_degrading=False,
-            alert_level='INSUFFICIENT_DATA',
-            message=f"Only {len(trades_30d)} trades in last 30d (need {min_trades_30d})"
+            alert_level="INSUFFICIENT_DATA",
+            message=f"Only {len(trades_30d)} trades in last 30d (need {min_trades_30d})",
         )
 
     if len(trades_6m) < min_trades_6m:
         return AlphaDecayMetrics(
-            sharpe_30d=sharpe_30d, sharpe_6m=sharpe_6m, sharpe_ratio=0.0,
-            win_rate_30d=wr_30d, win_rate_6m=wr_6m, wr_delta=0.0,
-            profit_factor_30d=pf_30d, profit_factor_6m=pf_6m,
+            sharpe_30d=sharpe_30d,
+            sharpe_6m=sharpe_6m,
+            sharpe_ratio=0.0,
+            win_rate_30d=wr_30d,
+            win_rate_6m=wr_6m,
+            wr_delta=0.0,
+            profit_factor_30d=pf_30d,
+            profit_factor_6m=pf_6m,
             is_degrading=False,
-            alert_level='INSUFFICIENT_DATA',
-            message=f"Only {len(trades_6m)} trades in last 6m (need {min_trades_6m})"
+            alert_level="INSUFFICIENT_DATA",
+            message=f"Only {len(trades_6m)} trades in last 6m (need {min_trades_6m})",
         )
 
     # Sharpe ratio comparison
     sharpe_ratio = sharpe_30d / sharpe_6m if sharpe_6m != 0 else 1.0
     if sharpe_ratio < sharpe_threshold and sharpe_6m > 0:
         is_degrading = True
-        alert_level = 'CRITICAL' if sharpe_ratio < 0.5 else 'WARNING'
-        messages.append(f"Sharpe degraded {(1-sharpe_ratio)*100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})")
+        alert_level = "CRITICAL" if sharpe_ratio < 0.5 else "WARNING"
+        messages.append(
+            f"Sharpe degraded {(1-sharpe_ratio)*100:.1f}% (30d={sharpe_30d:.2f} vs 6m={sharpe_6m:.2f})"
+        )
 
     # Win rate comparison
     wr_delta = wr_30d - wr_6m
     if wr_delta < -wr_drop_threshold:
         is_degrading = True
-        if alert_level == 'OK':
-            alert_level = 'WARNING'
-        messages.append(f"Win rate dropped {abs(wr_delta):.1f}% (30d={wr_30d:.1f}% vs 6m={wr_6m:.1f}%)")
+        if alert_level == "OK":
+            alert_level = "WARNING"
+        messages.append(
+            f"Win rate dropped {abs(wr_delta):.1f}% (30d={wr_30d:.1f}% vs 6m={wr_6m:.1f}%)"
+        )
 
     # Profit factor check
     if pf_30d < 1.0 and pf_6m >= 1.0:
         is_degrading = True
-        alert_level = 'CRITICAL'
+        alert_level = "CRITICAL"
         messages.append(f"Profit factor < 1.0 (30d={pf_30d:.2f} vs 6m={pf_6m:.2f})")
 
     message = " | ".join(messages) if messages else "Strategy performing normally"
@@ -224,11 +252,11 @@ def detect_alpha_decay(
         profit_factor_6m=pf_6m,
         is_degrading=is_degrading,
         alert_level=alert_level,
-        message=message
+        message=message,
     )
 
 
-def check_all_portfolios(state: Dict) -> Dict[str, AlphaDecayMetrics]:
+def check_all_portfolios(state: dict) -> dict[str, AlphaDecayMetrics]:
     """
     Check alpha decay for all portfolios.
 
@@ -241,11 +269,11 @@ def check_all_portfolios(state: Dict) -> Dict[str, AlphaDecayMetrics]:
     results = {}
 
     # 4 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-    portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+    portfolios = ["conservative", "hybrid", "smart", "carver"]
 
     for pf_name in portfolios:
         pf_data = state.get(pf_name, {})
-        trades = pf_data.get('trades_history', [])
+        trades = pf_data.get("trades_history", [])
 
         metrics = detect_alpha_decay(trades)
         results[pf_name] = metrics
@@ -255,21 +283,18 @@ def check_all_portfolios(state: Dict) -> Dict[str, AlphaDecayMetrics]:
 
 def format_decay_alert(portfolio: str, metrics: AlphaDecayMetrics) -> str:
     """Format alpha decay alert for Telegram."""
-    emoji = {
-        'OK': '✅',
-        'WARNING': '⚠️',
-        'CRITICAL': '🚨',
-        'INSUFFICIENT_DATA': 'ℹ️'
-    }
+    emoji = {"OK": "✅", "WARNING": "⚠️", "CRITICAL": "🚨", "INSUFFICIENT_DATA": "ℹ️"}
 
     msg = f"{emoji.get(metrics.alert_level, '?')} <b>{portfolio.upper()}</b>\n"
 
-    if metrics.alert_level == 'INSUFFICIENT_DATA':
+    if metrics.alert_level == "INSUFFICIENT_DATA":
         msg += f"<code>{metrics.message}</code>"
         return msg
 
     msg += "<pre>"
-    msg += f"Sharpe:  {metrics.sharpe_30d:>5.2f} (30d) vs {metrics.sharpe_6m:>5.2f} (6m)\n"
+    msg += (
+        f"Sharpe:  {metrics.sharpe_30d:>5.2f} (30d) vs {metrics.sharpe_6m:>5.2f} (6m)\n"
+    )
     msg += f"Win Rate: {metrics.win_rate_30d:>4.1f}% (30d) vs {metrics.win_rate_6m:>4.1f}% (6m)\n"
     msg += f"PF:      {metrics.profit_factor_30d:>5.2f} (30d) vs {metrics.profit_factor_6m:>5.2f} (6m)\n"
     msg += "</pre>"
