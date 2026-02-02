@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.8] - 2026-02-02
+
+### Fixed
+
+**OneDrive File Locking Conflicts**:
+
+- **Bug**: `safe_write_json()` and `atomic_write_json()` failed with PermissionError
+  - OneDrive locks files during sync, causing `temp_file.replace(path)` to fail
+  - Circuit breaker state failed to save, causing "Zugriff verweigert" errors
+
+- **Fix**: Added retry logic with exponential backoff for atomic rename
+  - 3 retries with 0.1s → 0.2s → 0.4s delays
+  - Falls back to direct write if all retries fail
+  - Cleans up temp file on fallback
+
+---
+
 ## [3.28.7] - 2026-02-02
 
 ### Fixed

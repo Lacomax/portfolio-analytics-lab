@@ -18,9 +18,10 @@ Usage:
 
 import json
 import logging
+import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ except ImportError:
 
 
 @contextmanager
-def safe_file_lock(path: Union[str, Path], timeout: float = 10.0):
+def safe_file_lock(path: str | Path, timeout: float = 10.0):
     """
     Context manager for safe file locking with timeout.
 
@@ -66,11 +67,11 @@ def safe_file_lock(path: Union[str, Path], timeout: float = 10.0):
 
 
 def safe_read_json(
-    path: Union[str, Path],
+    path: str | Path,
     timeout: float = 10.0,
-    default: Optional[Any] = None,
+    default: Any | None = None,
     encoding: str = "utf-8",
-) -> Optional[Any]:
+) -> Any | None:
     """
     Read JSON file with optional file locking.
 
@@ -104,17 +105,19 @@ def safe_read_json(
 
 
 def safe_write_json(
-    path: Union[str, Path],
+    path: str | Path,
     data: Any,
     timeout: float = 10.0,
     indent: int = 2,
     encoding: str = "utf-8",
     default: Any = str,
+    max_retries: int = 3,
 ) -> bool:
     """
     Write JSON file with file locking and atomic operation.
 
     Uses temp file + atomic rename pattern for data safety.
+    Includes retry logic for cloud sync conflicts (OneDrive/Dropbox).
 
     Args:
         path: Path to the JSON file
@@ -123,6 +126,7 @@ def safe_write_json(
         indent: JSON indentation
         encoding: File encoding
         default: JSON serializer default function
+        max_retries: Max retry attempts for PermissionError (cloud sync conflicts)
 
     Returns:
         True if write succeeded, False otherwise
@@ -136,9 +140,39 @@ def safe_write_json(
             temp_file.write_text(
                 json.dumps(data, indent=indent, default=default), encoding=encoding
             )
-            # Atomic rename
-            temp_file.replace(path)
-            return True
+
+            # Atomic rename with retry for cloud sync conflicts (OneDrive/Dropbox)
+            # FIX (2026-02-02): OneDrive locks files during sync, causing PermissionError
+            last_error = None
+            for attempt in range(max_retries):
+                try:
+                    temp_file.replace(path)
+                    return True
+                except PermissionError as e:
+                    last_error = e
+                    if attempt < max_retries - 1:
+                        # Exponential backoff: 0.1s, 0.2s, 0.4s
+                        wait_time = 0.1 * (2**attempt)
+                        logger.debug(
+                            f"Retry {attempt + 1}/{max_retries} for {path} "
+                            f"(PermissionError, waiting {wait_time}s)"
+                        )
+                        time.sleep(wait_time)
+
+            # All retries failed, try direct write as fallback
+            logger.warning(f"Atomic rename failed for {path}, using direct write")
+            try:
+                path.write_text(
+                    json.dumps(data, indent=indent, default=default), encoding=encoding
+                )
+                # Clean up temp file
+                if temp_file.exists():
+                    temp_file.unlink()
+                return True
+            except Exception as fallback_error:
+                logger.error(f"Fallback write also failed: {fallback_error}")
+                raise last_error from fallback_error
+
     except Exception as e:
         if FILE_LOCK_AVAILABLE and isinstance(e, filelock.Timeout):
             logger.error(f"Timeout acquiring lock for {path}")
@@ -148,17 +182,19 @@ def safe_write_json(
 
 
 def atomic_write_json(
-    path: Union[str, Path],
+    path: str | Path,
     data: Any,
     indent: int = 2,
     encoding: str = "utf-8",
     default: Any = str,
+    max_retries: int = 3,
 ) -> bool:
     """
     Atomic JSON write without external locking.
 
     Writes to temp file and atomically renames to target.
     Does NOT use file locking - use safe_write_json if locking needed.
+    Includes retry logic for cloud sync conflicts (OneDrive/Dropbox).
 
     Args:
         path: Path to the JSON file
@@ -166,6 +202,7 @@ def atomic_write_json(
         indent: JSON indentation
         encoding: File encoding
         default: JSON serializer default function
+        max_retries: Max retry attempts for PermissionError (cloud sync conflicts)
 
     Returns:
         True if write succeeded, False otherwise
@@ -178,17 +215,35 @@ def atomic_write_json(
         temp_file.write_text(
             json.dumps(data, indent=indent, default=default), encoding=encoding
         )
-        # Atomic rename
-        temp_file.replace(path)
+
+        # Atomic rename with retry for cloud sync conflicts
+        # FIX (2026-02-02): OneDrive locks files during sync
+        for attempt in range(max_retries):
+            try:
+                temp_file.replace(path)
+                return True
+            except PermissionError:
+                if attempt < max_retries - 1:
+                    wait_time = 0.1 * (2**attempt)
+                    time.sleep(wait_time)
+
+        # Fallback to direct write
+        logger.warning(f"Atomic rename failed for {path}, using direct write")
+        path.write_text(
+            json.dumps(data, indent=indent, default=default), encoding=encoding
+        )
+        if temp_file.exists():
+            temp_file.unlink()
         return True
+
     except Exception as e:
         logger.error(f"Error atomically writing {path}: {type(e).__name__}: {e}")
         return False
 
 
 def append_jsonl(
-    path: Union[str, Path],
-    record: Dict[str, Any],
+    path: str | Path,
+    record: dict[str, Any],
     timeout: float = 5.0,
     encoding: str = "utf-8",
     default: Any = str,
@@ -222,7 +277,7 @@ def append_jsonl(
 
 
 def read_jsonl(
-    path: Union[str, Path], timeout: float = 10.0, encoding: str = "utf-8"
+    path: str | Path, timeout: float = 10.0, encoding: str = "utf-8"
 ) -> list:
     """
     Read all records from a JSONL (JSON Lines) file.
