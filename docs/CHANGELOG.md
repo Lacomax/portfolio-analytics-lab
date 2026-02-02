@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.6] - 2026-02-02
+
+### Fixed
+
+**V4 EOD Close for European/Asian Stocks**:
+
+- **CRITICAL**: V4 only checked US market close, ignoring European/Asian markets
+  - European stocks (LLOY.L, UCG.MI, IBE.MC, etc.) were not closing at EOD
+  - Caused V4 desync from V3 - V4 held positions overnight when V3 closed them
+
+- **Root cause**: `_update_position()` used `_should_close_us_positions()` (US-only check)
+  - V3 correctly uses `calendar.should_close_for_eod(symbol)` which checks per-symbol market
+
+- **Fix**: Both entry check and exit logic now use symbol-specific EOD check
+  - `should_close_for_eod(symbol, minutes_before_close=eod_minutes)`
+  - Checks the correct market (LSE, Euronext, Xetra, etc.) for each symbol
+
+- **Note**: Existing European positions from before the fix will close at next market open (Monday)
+
+---
+
 ## [3.29.2] - 2026-02-02
 
 ### Fixed

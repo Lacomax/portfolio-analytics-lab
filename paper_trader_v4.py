@@ -1674,10 +1674,15 @@ class PaperTraderV4:
             return False, reason
 
         # EOD check (I/O: calendar)
+        # FIX (2026-02-02): Use symbol-specific EOD check like V3, not just US
         if not self._is_crypto(symbol):
             try:
-                if self._should_close_us_positions():
-                    return False, "EOD: Market closing soon"
+                eod_minutes = _cfg.market_hours.eod_close_minutes
+                should_close, eod_reason = self.calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    return False, f"EOD: {eod_reason}"
             except Exception as e:
                 logger.debug(f"EOD entry check error: {e}")
 
@@ -2522,10 +2527,16 @@ class PaperTraderV4:
             return None, None
 
         # EOD check (I/O: calendar) - stays in v4
+        # FIX (2026-02-02): Use symbol-specific EOD check like V3, not just US
+        # This ensures European/Asian stocks close at their market's EOD
         if not self._is_crypto(symbol):
             try:
-                if self._should_close_us_positions():
-                    return "EOD_CLOSE", price
+                eod_minutes = _cfg.market_hours.eod_close_minutes
+                should_close, eod_reason = self.calendar.should_close_for_eod(
+                    symbol, minutes_before_close=eod_minutes
+                )
+                if should_close:
+                    return f"EOD_CLOSE ({eod_reason})", price
             except Exception as e:
                 logger.debug(f"EOD check error for {symbol}: {e}")
 
