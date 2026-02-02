@@ -2902,10 +2902,8 @@ Kill switch - para trading"""
                     mom_str = "!!"
 
                 # VOL: Volume multiplier (1.3 format) - 3 chars fixed, no x prefix
-                # 2026-01-29: Only relevant for crypto (SMART/HYBRID use A3 volume filter)
-                if not is_crypto:
-                    vol_str = "-- "  # Not applicable for stocks (3 chars)
-                elif volume_mult is None:
+                # FIX (2026-02-02): Show volume for ALL symbols (SMART uses A3 filter for all)
+                if volume_mult is None:
                     vol_str = "-- "
                 else:
                     vol_str = f"{volume_mult:.1f}"[:3].ljust(

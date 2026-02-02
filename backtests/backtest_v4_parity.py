@@ -116,33 +116,77 @@ INVERSE_ETFS = {"TZA", "SOXS", "LABD"}
 BULL_ETFS = {"TQQQ", "SOXL", "LABU"}
 LEVERAGED_ETFS = INVERSE_ETFS | BULL_ETFS
 
-# Symbol lists
-CRYPTO_SYMBOLS = [
-    "BTC-USD",
-    "ETH-USD",
-    "SOL-USD",
-    "AVAX-USD",
-    "LINK-USD",
-    "ATOM-USD",
-    "DOT-USD",
-]
-US_STOCK_SYMBOLS = [
-    "NVDA",
-    "AMD",
-    "AAPL",
-    "MSFT",
-    "GOOGL",
-    "AMZN",
-    "META",
-    "TSLA",
-    "COIN",
-    "PLTR",
-    "HOOD",
-]
-EURO_SYMBOLS = ["SAP.DE", "BA.L", "TEF.MC", "SAN.MC", "BNP.PA"]
+
+# Symbol lists - loaded from validated_watchlist.json (same as production)
+def _load_validated_symbols() -> dict[str, list[str]]:
+    """Load symbols from validated_watchlist.json to match production."""
+    import json
+
+    watchlist_path = Path(__file__).parent.parent / "data" / "validated_watchlist.json"
+    symbols = {
+        "crypto": [],
+        "us_stocks": [],
+        "european": [],
+        "asian": [],
+        "emerging": [],
+        "leveraged": [],
+    }
+
+    try:
+        with open(watchlist_path, encoding="utf-8") as f:
+            data = json.load(f)
+
+        # Map watchlist categories to backtest categories
+        symbols["us_stocks"] = data.get("validated", [])  # US 5m stocks
+        symbols["crypto"] = data.get("validated_4h", [])  # Crypto 4h
+        symbols["european"] = data.get("validated_europe_4h", [])  # European 4h
+        symbols["asian"] = data.get("validated_asia_1h", [])  # Asian 1h
+        symbols["emerging"] = data.get("validated_emerging_1h", [])  # Emerging 1h
+
+        # Add excellent/good symbols
+        for quality in ["excellent", "good"]:
+            symbols["us_stocks"].extend(data.get(quality, []))
+            symbols["crypto"].extend(data.get(f"{quality}_4h", []))
+            symbols["european"].extend(data.get(f"{quality}_europe_4h", []))
+            symbols["asian"].extend(data.get(f"{quality}_asia_1h", []))
+            symbols["emerging"].extend(data.get(f"{quality}_emerging_1h", []))
+
+        # Deduplicate
+        for k in symbols:
+            symbols[k] = list(set(symbols[k]))
+
+        log.info(
+            f"Loaded validated symbols: {sum(len(v) for v in symbols.values())} total"
+        )
+        for k, v in symbols.items():
+            if v:
+                log.info(f"  {k}: {len(v)} symbols")
+
+    except Exception as e:
+        log.warning(f"Could not load validated_watchlist.json: {e}")
+        # Fallback to minimal symbols for testing
+        symbols["crypto"] = ["BTC-USD", "ETH-USD", "SOL-USD"]
+        symbols["us_stocks"] = ["NVDA", "AMD", "TSLA"]
+
+    return symbols
+
+
+_VALIDATED = _load_validated_symbols()
+CRYPTO_SYMBOLS = _VALIDATED["crypto"]
+US_STOCK_SYMBOLS = _VALIDATED["us_stocks"]
+EURO_SYMBOLS = _VALIDATED["european"]
+ASIAN_SYMBOLS = _VALIDATED["asian"]
+EMERGING_SYMBOLS = _VALIDATED["emerging"]
 LEVERAGED_SYMBOLS = ["SOXL", "SOXS", "LABU", "LABD", "TZA"]
 
-ALL_SYMBOLS = CRYPTO_SYMBOLS + US_STOCK_SYMBOLS + EURO_SYMBOLS + LEVERAGED_SYMBOLS
+ALL_SYMBOLS = (
+    CRYPTO_SYMBOLS
+    + US_STOCK_SYMBOLS
+    + EURO_SYMBOLS
+    + ASIAN_SYMBOLS
+    + EMERGING_SYMBOLS
+    + LEVERAGED_SYMBOLS
+)
 
 
 # ============================================================================

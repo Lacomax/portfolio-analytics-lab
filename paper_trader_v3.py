@@ -4698,15 +4698,17 @@ class PaperTraderV3:
             vix_threshold = loss_vol_cfg.get("vix_threshold", 25.0)
 
             is_losing = pnl_pct < min_loss_pct
-            is_high_vol = self.current_vix > vix_threshold
+            # FIX (2026-02-02): Use _get_vix_level() instead of non-existent self.current_vix
+            current_vix = self._get_vix_level()
+            is_high_vol = current_vix > vix_threshold
 
             if is_losing and is_high_vol:
                 logger.info(
                     f"PROTECTIVE_CLOSE: {position.symbol} - Loss ({pnl_pct:.2f}%) + "
-                    f"High VIX ({self.current_vix:.1f}>{vix_threshold})"
+                    f"High VIX ({current_vix:.1f}>{vix_threshold})"
                 )
                 return (
-                    f"PROTECTIVE_CLOSE (loss + VIX={self.current_vix:.1f})",
+                    f"PROTECTIVE_CLOSE (loss + VIX={current_vix:.1f})",
                     price,
                 )
 

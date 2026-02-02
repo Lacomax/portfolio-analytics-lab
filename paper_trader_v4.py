@@ -1528,15 +1528,28 @@ class PaperTraderV4:
             portfolio.consecutive_losses = 0
 
     def _get_vix_level(self) -> float:
-        """Get current VIX level."""
+        """Get current VIX level.
+
+        FIX (2026-02-02): Fail-close approach - use elevated VIX on error.
+        Returns 30.0 on error to prevent trading when we can't verify market fear.
+        30.0 = elevated fear (triggers 50% position sizing) but not panic (35+).
+        """
         try:
             vix_data = yf.Ticker("^VIX").history(period="1d")
-            if not vix_data.empty:
-                self.current_vix = float(vix_data["Close"].iloc[-1])
-                return self.current_vix
+            if not vix_data.empty and len(vix_data) >= 1:
+                vix = float(vix_data["Close"].iloc[-1])
+                if not pd.isna(vix) and vix > 0:
+                    self.current_vix = vix
+                    return self.current_vix
+            # Empty data - use default neutral value
+            logger.debug("VIX data empty, using default 20.0")
+            self.current_vix = 20.0
+            return 20.0
         except Exception as e:
-            logger.debug(f"VIX fetch error: {e}")
-        return self.current_vix
+            logger.warning(f"VIX fetch error (using fail-close 30.0): {e}")
+            # Fail-close: use elevated VIX when fetch fails
+            self.current_vix = 30.0
+            return 30.0
 
     def _get_vix_adjustment(self) -> float:
         """Get position size multiplier based on VIX level.
@@ -2280,7 +2293,7 @@ class PaperTraderV4:
             return self._exit_position(portfolio, symbol, reason)
 
         # Commission using core
-        commission = calculate_commission(
+        exit_commission = calculate_commission(
             shares_to_close,
             price,
             symbol,
@@ -2288,11 +2301,26 @@ class PaperTraderV4:
             self.config.leveraged_etfs,
         )
 
-        # P&L for partial
+        # P&L for partial - FIX (2026-02-02): Calculate NET P&L including commissions
         if position.direction == "long":
-            pnl = (price - position.entry_price) * shares_to_close
+            gross_pnl = (price - position.entry_price) * shares_to_close
         else:
-            pnl = (position.entry_price - price) * shares_to_close
+            gross_pnl = (position.entry_price - price) * shares_to_close
+
+        # Pro-rate entry commission based on shares closed (matches V3 logic)
+        original = (
+            position.original_shares
+            if position.original_shares > 0
+            else position.shares
+        )
+        entry_commission_portion = (
+            position.entry_commission * (shares_to_close / original)
+            if original > 0
+            else 0
+        )
+
+        # Net P&L = gross - entry_commission_portion - exit_commission
+        pnl = gross_pnl - entry_commission_portion - exit_commission
 
         pnl_pct = position.get_pnl_pct(price)
 
@@ -2308,11 +2336,8 @@ class PaperTraderV4:
             exit_reason=reason,
             entry_time=position.entry_time,
             exit_time=datetime.now(),
-            entry_commission=position.entry_commission
-            * (shares_to_close / position.shares)
-            if position.shares > 0
-            else 0,
-            exit_commission=commission,
+            entry_commission=entry_commission_portion,
+            exit_commission=exit_commission,
             signal_quality=position.signal_quality,
             signal_score=position.signal_score,
             mae=position.mae,
@@ -2323,12 +2348,12 @@ class PaperTraderV4:
 
         # Update cash
         if position.direction == "long":
-            portfolio.cash += shares_to_close * price - commission
+            portfolio.cash += shares_to_close * price - exit_commission
         else:
             portfolio.cash += (
-                shares_to_close * (2 * position.entry_price - price) - commission
+                shares_to_close * (2 * position.entry_price - price) - exit_commission
             )
-        portfolio.total_commissions += commission
+        portfolio.total_commissions += exit_commission
 
         # Reduce position
         position.shares -= shares_to_close
@@ -2566,6 +2591,172 @@ class PaperTraderV4:
         """Check HYBRID-specific exits (A1 for crypto only)."""
         if self._is_crypto(symbol):
             self._check_smart_exits(portfolio, symbol, position, current_price)
+
+    def _check_max_exits(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        position: Position,
+        current_price: float,
+    ) -> str | None:
+        """
+        Check MAX-specific exit conditions with differentiated crypto vs stock parameters.
+
+        CRYPTO:
+        - Partial profit at +2.0% (vs SMART's +2.5%)
+        - Time exit after 24h (if profit < 1%)
+        - Tiered trailing at +2.0% (tier1) and +4.0% (tier2)
+
+        STOCKS:
+        - Partial profit at +1.5% (lower than crypto)
+        - Time exit after 48h (if profit < 1%)
+        - Tiered trailing at +1.5% (tier1) and +3.0% (tier2)
+
+        Returns exit reason if should close, None otherwise.
+        Handles partial exits internally.
+        """
+        is_crypto = self._is_crypto(symbol)
+
+        # FIX (2026-02-02): Update position.current_price BEFORE partial exit
+        # to ensure trade record uses fresh price, not stale price from previous scan
+        position.current_price = current_price
+
+        # Get differentiated parameters
+        if is_crypto:
+            partial_pct = MAX_PARTIAL_CRYPTO
+            max_hold_hours = MAX_CRYPTO_HOLD_HOURS
+        else:
+            partial_pct = MAX_PARTIAL_STOCK
+            max_hold_hours = MAX_STOCK_HOLD_HOURS
+
+        # Get config values
+        min_partial_shares = 0.01 if is_crypto else 1
+        time_exit_min_profit = 1.0  # Minimum 1% profit to hold past max_hold_hours
+
+        # Partial Profit Taking (differentiated threshold)
+        if not position.partial_exit_done:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct >= (partial_pct * 100):  # Convert from decimal to percentage
+                # Close 50% of position
+                shares_to_close = position.shares * MAX_PARTIAL_FRACTION
+                if shares_to_close > min_partial_shares and self._partial_exit_position(
+                    portfolio, symbol, shares_to_close, "PARTIAL_PROFIT"
+                ):
+                    position.partial_exit_done = True
+                    # Calculate true breakeven including commissions
+                    original_shares = (
+                        position.original_shares
+                        if position.original_shares > 0
+                        else position.shares / MAX_PARTIAL_FRACTION
+                    )
+                    commission_per_share = (
+                        position.entry_commission / original_shares
+                    ) * 2  # Round-trip
+                    if position.direction == "long":
+                        true_breakeven = position.entry_price + commission_per_share
+                    else:
+                        true_breakeven = position.entry_price - commission_per_share
+                    position.stop_loss = true_breakeven
+                    position.trailing_stop = true_breakeven
+                    position.at_breakeven = True
+                    asset_type = "crypto" if is_crypto else "stock"
+                    self._log_decision(
+                        "PARTIAL_EXIT",
+                        "MAX",
+                        symbol,
+                        pnl_pct=pnl_pct,
+                        shares_closed=shares_to_close,
+                        shares_remaining=position.shares,
+                        asset_type=asset_type,
+                    )
+
+        # Time-Based Exit (differentiated hold hours)
+        hold_time = datetime.now() - position.entry_time
+        hold_hours = hold_time.total_seconds() / 3600
+        if hold_hours > max_hold_hours:
+            pnl_pct = position.get_pnl_pct(current_price)
+            if pnl_pct < time_exit_min_profit:  # Not profitable enough to hold longer
+                return "TIME_EXIT"
+
+        return None
+
+    def _check_protective_close(
+        self, position: Position, price: float
+    ) -> tuple[str | None, float | None]:
+        """
+        Check protective close rules for overnight holding strategy (2026-01-31).
+
+        Rules:
+        1. Loss + High Volatility: Close if position is losing AND VIX > 25
+           (avoid holding losing positions into volatile overnight session)
+        2. Flat Position: Close if position hasn't moved much after 4+ hours
+           (opportunity cost, position not working as expected)
+
+        Only applies to stocks, not crypto (crypto has 24h max hold).
+
+        Returns:
+            (exit_reason, exit_price) if should close, (None, None) otherwise
+        """
+        # Skip for crypto (handled separately with 24h max hold)
+        if self._is_crypto(position.symbol):
+            return (None, None)
+
+        # Get overnight holding config
+        oh_cfg = self.config._raw.get("overnight_holding", {})
+
+        # Check if overnight holding is enabled
+        if not oh_cfg.get("enabled", False):
+            return (None, None)
+
+        # Check if protective close is enabled
+        prot_cfg = oh_cfg.get("protective_close", {})
+        if not prot_cfg.get("enabled", True):
+            return (None, None)
+
+        pnl_pct = position.get_pnl_pct(price)
+
+        # Rule 1: Loss + High Volatility
+        loss_vol_cfg = prot_cfg.get("loss_volatility", {})
+        if loss_vol_cfg.get("enabled", True):
+            min_loss_pct = loss_vol_cfg.get("min_loss_pct", 0.0)
+            vix_threshold = loss_vol_cfg.get("vix_threshold", 25.0)
+
+            is_losing = pnl_pct < min_loss_pct
+            # Use _get_vix_level() to get current VIX (fail-close at 30.0)
+            current_vix = self._get_vix_level()
+            is_high_vol = current_vix > vix_threshold
+
+            if is_losing and is_high_vol:
+                logger.info(
+                    f"PROTECTIVE_CLOSE: {position.symbol} - Loss ({pnl_pct:.2f}%) + "
+                    f"High VIX ({current_vix:.1f}>{vix_threshold})"
+                )
+                return (
+                    f"PROTECTIVE_CLOSE (loss + VIX={current_vix:.1f})",
+                    price,
+                )
+
+        # Rule 2: Flat Position (no progress after N hours)
+        flat_cfg = prot_cfg.get("flat_position", {})
+        if flat_cfg.get("enabled", True):
+            min_hold_hours = flat_cfg.get("min_hold_hours", 4)
+            max_movement_pct = flat_cfg.get("max_movement_pct", 0.5)
+
+            hold_hours = (datetime.now() - position.entry_time).total_seconds() / 3600
+
+            if hold_hours >= min_hold_hours:
+                price_movement_pct = abs(pnl_pct)
+                if price_movement_pct < max_movement_pct:
+                    logger.info(
+                        f"PROTECTIVE_CLOSE: {position.symbol} - Flat position "
+                        f"({pnl_pct:.2f}%, held {hold_hours:.1f}h)"
+                    )
+                    return (
+                        f"PROTECTIVE_CLOSE (flat {hold_hours:.1f}h, {pnl_pct:.2f}%)",
+                        price,
+                    )
+
+        return (None, None)
 
     # =========================================================================
     # SIGNAL-AWARE TRAILING (Section 12)
@@ -2917,7 +3108,18 @@ class PaperTraderV4:
                     # Update price tracking (core handles this in evaluate_exit)
                     position.current_price = price
 
-                    # Check SMART/HYBRID specific exits first
+                    # Protective close check (2026-01-31): Close losing+volatile or flat positions
+                    # This runs before other exit checks to protect overnight positions proactively
+                    protective_reason, protective_price = self._check_protective_close(
+                        position, price
+                    )
+                    if protective_reason:
+                        symbols_to_exit.append(
+                            (symbol, protective_reason, protective_price)
+                        )
+                        continue
+
+                    # Check SMART/HYBRID/MAX specific exits first
                     if pname == "smart":
                         self._check_smart_exits(portfolio, symbol, position, price)
                         if symbol not in portfolio.positions:
@@ -2925,6 +3127,17 @@ class PaperTraderV4:
                     elif pname == "hybrid":
                         self._check_hybrid_exits(portfolio, symbol, position, price)
                         if symbol not in portfolio.positions:
+                            continue
+                    elif pname == "max":
+                        # FIX (2026-02-02): Add missing MAX exit checks
+                        exit_reason = self._check_max_exits(
+                            portfolio, symbol, position, price
+                        )
+                        if symbol not in portfolio.positions:
+                            continue  # Partial exit might have removed it
+                        if exit_reason:
+                            # Time exit from MAX-specific logic
+                            symbols_to_exit.append((symbol, exit_reason, price))
                             continue
 
                     # Main exit check via core
@@ -3087,6 +3300,17 @@ class PaperTraderV4:
             # Scan for new signals
             signals = self.scan_for_signals()
             self.last_scan_time = datetime.now()
+
+            # FIX (2026-02-02): Sort signals by absolute score (highest first)
+            # This ensures strongest signals get priority for position allocation
+            # Matches V3 behavior at line 5185
+            signals = sorted(
+                signals,
+                key=lambda x: (-abs(x.get("score", 0)), x.get("_sector_rank", 999)),
+            )
+            logger.debug(
+                f"Signals prioritized by score: {[(s['symbol'], s.get('score', 0)) for s in signals[:5]]}"
+            )
 
             # Try to enter positions
             for signal in signals:

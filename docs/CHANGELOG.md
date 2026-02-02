@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.4] - 2026-02-02
+
+### Fixed
+
+**CRITICAL: V3 `_check_protective_close()` Crash Bug**:
+- V3 called non-existent `self.current_vix` attribute
+- Fix: Changed to `self._get_vix_level()` method which handles VIX fetch with fail-close at 30.0
+- Would have crashed if overnight holding was enabled with high VIX
+
+**V4 Missing Protective Close Exit Logic**:
+- V4 was completely missing `_check_protective_close()` method from V3
+- This exit rule protects overnight positions by closing:
+  1. Losing positions during high volatility (VIX > 25)
+  2. Flat positions (< 0.5% movement) after 4+ hours
+- Added complete method (lines 2682-2757) and integrated call in update loop
+
+**Backtest Using Wrong Symbol Universe**:
+- `backtest_v4_parity.py` was using 29 hardcoded symbols instead of production's 79
+- Fix: Now loads all symbols from `data/validated_watchlist.json`
+- Crypto: 21, US Stocks: 16, European: 22, Asian: 14, Emerging: 6
+
+---
+
 ## [3.28.3] - 2026-02-02
 
 ### Fixed
