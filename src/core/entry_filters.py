@@ -374,11 +374,6 @@ def can_enter_conservative(
     if not ok:
         return EntryDecision(False, reason)
 
-    # LONG-only check (CON is LONG-only)
-    ok, reason = check_long_only(signal)
-    if not ok:
-        return EntryDecision(False, reason)
-
     direction = get_direction(signal)
 
     # Existing position
@@ -472,11 +467,6 @@ def can_enter_smart(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
-    if not ok:
-        return EntryDecision(False, reason)
-
-    # LONG-only check (SMART is LONG-only)
-    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, reason)
 
@@ -595,11 +585,6 @@ def can_enter_hybrid(
     if not ok:
         return EntryDecision(False, f"HYBRID: {reason}")
 
-    # LONG-only check (HYBRID is LONG-only)
-    ok, reason = check_long_only(signal)
-    if not ok:
-        return EntryDecision(False, f"HYBRID: {reason}")
-
     direction = get_direction(signal)
 
     # Existing position
@@ -713,11 +698,6 @@ def can_enter_carver(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
-    if not ok:
-        return EntryDecision(False, f"CARVER: {reason}")
-
-    # LONG-only check (CARVER is LONG-only)
-    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, f"CARVER: {reason}")
 
@@ -879,11 +859,6 @@ def can_enter_max(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
-    if not ok:
-        return EntryDecision(False, f"MAX: {reason}")
-
-    # LONG-only check (MAX is LONG-only)
-    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, f"MAX: {reason}")
 

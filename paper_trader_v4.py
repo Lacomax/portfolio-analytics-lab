@@ -1712,13 +1712,15 @@ class PaperTraderV4:
         if not ok:
             return False, reason
 
-        # Sector regime (I/O)
+        # Determine direction from signal score (needed for sector regime)
+        score = signal.get("score", 0)
+        direction = "long" if score > 0 else "short"
+
+        # Sector regime (I/O) - FIX: pass direction correctly
         if not self._is_crypto(symbol):
             try:
                 can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(
-                        symbol, SECTOR_MAP, SECTOR_CORRELATIONS
-                    )
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
@@ -1766,13 +1768,15 @@ class PaperTraderV4:
         if not ok:
             return False, reason
 
-        # Sector regime (I/O) - stocks only
+        # Determine direction from signal score
+        score = signal.get("score", 0)
+        direction = "long" if score > 0 else "short"
+
+        # Sector regime (I/O) - stocks only - FIX: pass direction correctly
         if not self._is_crypto(symbol):
             try:
                 can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(
-                        symbol, SECTOR_MAP, SECTOR_CORRELATIONS
-                    )
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
@@ -1822,13 +1826,15 @@ class PaperTraderV4:
         if not ok:
             return False, reason
 
-        # Sector regime (I/O)
+        # Determine direction from signal score
+        score = signal.get("score", 0)
+        direction = "long" if score > 0 else "short"
+
+        # Sector regime (I/O) - FIX: pass direction correctly
         if not self._is_crypto(symbol):
             try:
                 can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(
-                        symbol, SECTOR_MAP, SECTOR_CORRELATIONS
-                    )
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
@@ -1876,13 +1882,15 @@ class PaperTraderV4:
         if not ok:
             return False, reason
 
-        # Sector regime (I/O)
+        # Determine direction from signal score
+        score = signal.get("score", 0)
+        direction = "long" if score > 0 else "short"
+
+        # Sector regime (I/O) - FIX: pass direction correctly
         if not self._is_crypto(symbol):
             try:
                 can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(
-                        symbol, SECTOR_MAP, SECTOR_CORRELATIONS
-                    )
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
                     return False, f"Sector: {sector_reason}"
@@ -2029,12 +2037,10 @@ class PaperTraderV4:
             elif symbol in BULL_ETFS and trend != "BULL" and direction == "long":
                 return False, f"MAX: Bull ETF blocked in {trend}"
 
-            # Sector regime filter (required for stocks)
+            # Sector regime filter (required for stocks) - FIX: pass direction
             try:
                 can_trade, _, sector_reason = (
-                    self.sector_regime.should_trade_with_sector(
-                        symbol, SECTOR_MAP, SECTOR_CORRELATIONS
-                    )
+                    self.sector_regime.should_trade_with_sector(symbol, direction)
                 )
                 if not can_trade:
                     return False, f"MAX Sector: {sector_reason}"

@@ -5,17 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.3] - 2026-02-02
+
+### Fixed
+
+**CRITICAL: V4 Sector Regime Filter Not Passing Direction**:
+- **Root cause**: V4 called `should_trade_with_sector(symbol, SECTOR_MAP, SECTOR_CORRELATIONS)` instead of `(symbol, direction)`
+- V4 was passing dictionaries instead of direction string ("long"/"short")
+- The call was silently failing (caught in try/except) allowing all trades through
+- V3 correctly passes `should_trade_with_sector(symbol, direction)` which is why it blocked SHORT in BULL
+- **Fix**: V4 now determines direction from score and passes it to sector regime filter
+- All 5 portfolio entry functions fixed: CON, HYB, SMART, CARVER, MAX
+
+**Reverted: check_long_only() Was Wrong**:
+- The bot SHOULD support both LONG and SHORT based on regime
+- Removed `check_long_only()` calls from all entry functions
+- Sector regime filter is the correct gatekeeper (blocks SHORT in BULL, LONG in BEAR)
+- Bot can now enter SHORT positions when regime allows (BEAR or SIDEWAYS)
+
+---
+
 ## [3.28.2] - 2026-02-02
 
 ### Fixed
 
-**CRITICAL: V4 Entering SHORT Signals as LONG Positions**:
-- **Root cause**: `check_score()` in `src/core/entry_filters.py` used `abs(score)` which made -100 pass as +100
-- V4 entered HK/AX stocks with scores of -100, -76, -82 (STRONG_SHORT) as LONG positions
-- V3 was protected by sector regime filter ("SHORT blocked: [ASIA] Global=BULL") but V4 bypassed it
-- **Fix**: Added `check_long_only()` function that rejects `score < 0` for all LONG-only portfolios
-- Applied to all 5 portfolio entry functions: CON, HYB, SMART, CARVER, MAX
-- Now all portfolios correctly reject SHORT signals before any other checks
+**CRITICAL: V4 Entering SHORT Signals as LONG Positions** (PARTIAL FIX - see 3.28.3):
+- Added `check_long_only()` - but this was incorrect, bot should support SHORT trading
+- Reverted in 3.28.3
 
 ---
 
