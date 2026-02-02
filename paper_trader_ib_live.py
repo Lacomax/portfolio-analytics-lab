@@ -98,7 +98,15 @@ _cfg = get_config()
 _ibkr_cfg = _cfg._raw.get("ibkr_live", {})
 
 # IBKR Live settings from config (ibkr_live section)
-IBKR_CLIENT_ID = _ibkr_cfg.get("client_id", 11)  # Unique client ID for IB live
+# V2 FIX: Use random client ID (100-999) to avoid conflicts with zombie connections
+# When daemon crashes, IB Gateway keeps old connection alive for ~2 minutes
+# Random ID prevents "client ID already in use" errors on restart
+import random as _random
+
+_configured_client_id = _ibkr_cfg.get("client_id", None)
+IBKR_CLIENT_ID = (
+    _configured_client_id if _configured_client_id else _random.randint(100, 999)
+)
 IBKR_SCAN_INTERVAL = _ibkr_cfg.get("scan_interval", 300)  # 5 min between scans
 IBKR_TRAILING_INTERVAL = _ibkr_cfg.get(
     "trailing_update_interval", 60
