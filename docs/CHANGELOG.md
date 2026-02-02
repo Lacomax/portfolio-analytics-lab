@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.7] - 2026-02-02
+
+### Fixed
+
+**V4 Exit Notification Arguments**:
+
+- **CRITICAL**: `add_exit_notification()` called with wrong argument order
+  - Passed `position.shares` (float) where `reason` (str) was expected
+  - Caused `'float' object has no attribute 'startswith'` error in Telegram daemon
+  - Fix: Correct argument order matching V3 signature
+
+**Telegram MarketHours Access**:
+
+- **Bug**: Code used `mh.get("timezone")` on MarketHours dataclass
+  - MarketHours is a dataclass, not a dict - doesn't have `.get()` method
+  - Caused `'MarketHours' object has no attribute 'get'` for NUAI, LC, QBTS, HUT
+  - Fix: Use attribute access (`mh.timezone`, `mh.open_time`, etc.)
+
+---
+
 ## [3.28.6] - 2026-02-02
 
 ### Fixed

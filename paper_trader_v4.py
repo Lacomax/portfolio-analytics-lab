@@ -2497,16 +2497,20 @@ class PaperTraderV4:
         )
 
         try:
+            # FIX (2026-02-02): Correct argument order for add_exit_notification
+            # Signature: (portfolio, symbol, pnl, pnl_pct, reason, entry_price, exit_price, direction, entry_time)
             add_exit_notification(
                 portfolio.name,
                 symbol,
-                position.direction,
-                price,
-                position.shares,
                 pnl,
                 pnl_pct,
                 reason,
-                commission,
+                position.entry_price,
+                price,
+                position.direction,
+                entry_time=position.entry_time.isoformat()
+                if position.entry_time
+                else "",
             )
         except Exception as e:
             logger.debug(f"Exit notification error: {e}")

@@ -2711,7 +2711,8 @@ Kill switch - para trading"""
                     if not mh:
                         return ("??", "--", 999999)
 
-                    market_tz = mh.get("timezone")
+                    # FIX (2026-02-02): MarketHours is a dataclass, use attribute access not .get()
+                    market_tz = mh.timezone
                     if not market_tz or not PYTZ_AVAILABLE:
                         return ("??", "--", 999999)
 
@@ -2726,14 +2727,14 @@ Kill switch - para trading"""
                             days_until_monday = 7
                         next_open = datetime.combine(
                             local_now.date() + timedelta(days=days_until_monday),
-                            mh["open_time"],
+                            mh.open_time,
                         )
                         next_open = market_tz.localize(next_open)
                         mins = int((next_open - local_now).total_seconds() // 60)
                         return ("CLOSED", f"opens in {format_countdown(mins)}", mins)
 
-                    open_t = mh["open_time"]
-                    close_t = mh["close_time"]
+                    open_t = mh.open_time
+                    close_t = mh.close_time
 
                     # Calculate trading window boundaries
                     start_min = open_t.minute + 30
@@ -2765,8 +2766,8 @@ Kill switch - para trading"""
                         )
 
                     # Check lunch break if exists
-                    lunch_start = mh.get("lunch_start")
-                    lunch_end = mh.get("lunch_end")
+                    lunch_start = mh.lunch_start
+                    lunch_end = mh.lunch_end
                     if lunch_start and lunch_end and lunch_start <= t < lunch_end:
                         lunch_end_dt = datetime.combine(local_now.date(), lunch_end)
                         lunch_end_dt = market_tz.localize(lunch_end_dt)
@@ -2804,8 +2805,8 @@ Kill switch - para trading"""
                     logger.warning(f"Error calculating market state for {symbol}: {e}")
                     return ("??", "--", 999999)
 
-            def _get_market_hours(market: str) -> dict | None:
-                """Get market hours dict for a market code."""
+            def _get_market_hours(market: str):
+                """Get MarketHours object for a market code."""
                 from src.calendar.trading_calendar import MARKET_HOURS
 
                 return MARKET_HOURS.get(market.upper())
