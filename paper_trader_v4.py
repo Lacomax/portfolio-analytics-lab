@@ -2702,7 +2702,7 @@ class PaperTraderV4:
             return (None, None)
 
         # Get overnight holding config
-        oh_cfg = self.config._raw.get("overnight_holding", {})
+        oh_cfg = _cfg._raw.get("overnight_holding", {})
 
         # Check if overnight holding is enabled
         if not oh_cfg.get("enabled", False):
