@@ -245,8 +245,7 @@ start_dashboard.bat
 | `/trades` | Trade history |
 | `/signals` | Real-time signals (flags: CHSK) |
 | `/regime` | Market regime + VIX + Sector momentum |
-| `/analytics` | Per-portfolio stats |
-| `/alpha` | Alpha decay monitor (30d vs 6m) |
+| `/metrics` | Unified metrics table (stats + alpha decay) |
 | `/analyze SYM` | Full symbol analysis |
 | `/calendar` | Market hours & events |
 | `/close SYM` | Close position |
@@ -532,7 +531,7 @@ python daemon_watchdog.py --restart-all
 
 ### Monitoring
 1. **Daily**: Check `/status`, review logs for errors
-2. **Weekly**: Run `/alpha` (decay check), symbol validation
+2. **Weekly**: Run `/metrics` (includes alpha decay), symbol validation
 3. **Monthly**: Full backtest, parameter optimization
 4. **Quarterly**: Code audit, strategy refresh
 

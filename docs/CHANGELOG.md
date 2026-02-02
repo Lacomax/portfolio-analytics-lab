@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.10] - 2026-02-03
+
+### Changed
+
+**Unified Metrics Command**:
+
+- **Consolidated `/analytics`, `/alpha` into `/metrics`**
+  - Single table format with portfolios as columns, metrics as rows
+  - Basic stats: Trades, W/L, WR%, P&L, Profit Factor
+  - Advanced: Expectancy, Kelly%, Avg R-multiple, Max consecutive losses
+  - Alpha decay: Sharpe 30d vs 6m, WR 30d vs 6m
+  - Shows alert if any portfolio has alpha degradation
+
+- **Removed**: `/analytics` and `/alpha` commands (handlers deprecated)
+- **Updated**: Help text and CLAUDE.md documentation
+- **Label fix**: "Sharpe" → "Sharpe%" in `/status` for clarity
+
+**Files Changed**:
+- `telegram_daemon.py`: Rewrote `cmd_metrics()`, deprecated `cmd_analytics()` and `cmd_alpha()`
+- `CLAUDE.md`: Updated Telegram Commands table
+
+---
+
 ## [3.28.9] - 2026-02-02
 
 ### Fixed

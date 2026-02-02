@@ -798,9 +798,8 @@ class TradingTelegramBot:
         )  # includes sector momentum
         app.add_handler(CommandHandler("calendar", self.cmd_calendar))
         app.add_handler(CommandHandler("analyze", self.cmd_analyze))
-        app.add_handler(CommandHandler("analytics", self.cmd_analytics))
+        # 2026-02-03: Unified /analytics + /alpha into /metrics
         app.add_handler(CommandHandler("metrics", self.cmd_metrics))
-        app.add_handler(CommandHandler("alpha", self.cmd_alpha))
 
         # Trading control commands
         # Use Regex handler for /close because symbols with dots (ENEL.MI) break CommandHandler
@@ -955,9 +954,7 @@ class TradingTelegramBot:
             "/calendar - Horarios y eventos\n\n"
             "<b>Analisis:</b>\n"
             "/analyze SYM - Analizar simbolo\n"
-            "/analytics - Stats por portfolio\n"
-            "/metrics [PORT] - Metricas avanzadas\n"
-            "/alpha - Alpha decay monitor\n\n"
+            "/metrics - Metricas unificadas\n\n"
             "<b>Control:</b>\n"
             "/close SYM [PORT] - Cerrar pos\n"
             "/close ALL PORT - Cerrar portfolio\n"
@@ -1019,23 +1016,15 @@ Analisis completo de un simbolo:
 • Filtros entry (ER, Vol, R:R)
 • Posiciones abiertas en portfolios
 
-<b>/analytics</b>
-Stats detallados por portfolio:
-• Summary table: T, W/L, WR%, P&L, PF
-• Per portfolio: Long/Short P&L, Avg Win/Loss
-• Breakevens (-$1 to +$1)
-• Top symbols traded
-• Best/Worst trade per portfolio
-
-<b>/metrics [PORTFOLIO]</b>
-Metricas profesionales avanzadas:
+<b>/metrics</b>
+Tabla unificada de metricas (columnas=portfolios):
+• Trades, W/L, WR%, P&L, Profit Factor
 • Expectancy: $ promedio por trade
-• R-multiples: P&L / Risk inicial
-• MAE/MFE: Max adverse/favorable excursion
-• Consecutive losses: Racha maxima
-• Exit reasons: Breakdown de salidas
 • Kelly%: Optimal position sizing
-Uso: /metrics (todos) o /metrics CON (uno)
+• Avg R: Risk-adjusted return
+• MaxLoss: Racha maxima de perdidas
+• Alpha Decay: Sharpe/WR 30d vs 6m
+Muestra alerta si hay degradacion
 
 <b>/close SYMBOL [PORT]</b>
 <b>/close ALL PORT</b>
@@ -1564,8 +1553,8 @@ Kill switch - para trading"""
         msg += f"{'Trades':<8}{stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMT']['trades']:>7} {stats['CVR']['trades']:>7} {stats['MAX']['trades']:>7}\n"
         # Portfolio Heat row (risk if all stops hit)
         msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}% {stats['HYB']['heat']:>6.1f}% {stats['SMT']['heat']:>6.1f}% {stats['CVR']['heat']:>6.1f}% {stats['MAX']['heat']:>6.1f}%\n"
-        # Sharpe Ratio row (risk-adjusted returns)
-        msg += f"{'Sharpe':<8}{stats['CON']['sharpe']:>7.1f} {stats['HYB']['sharpe']:>7.1f} {stats['SMT']['sharpe']:>7.1f} {stats['CVR']['sharpe']:>7.1f} {stats['MAX']['sharpe']:>7.1f}\n"
+        # Sharpe Ratio row (risk-adjusted returns, using % returns)
+        msg += f"{'Sharpe%':<8}{stats['CON']['sharpe']:>7.1f} {stats['HYB']['sharpe']:>7.1f} {stats['SMT']['sharpe']:>7.1f} {stats['CVR']['sharpe']:>7.1f} {stats['MAX']['sharpe']:>7.1f}\n"
 
         # Open positions table (if any)
         if all_positions:
@@ -3714,7 +3703,16 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("obtener calendario"))
 
     async def cmd_analytics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show trade analytics with per-portfolio breakdown: /analytics (E1)"""
+        """DEPRECATED: Use /metrics instead. Redirects to unified metrics command."""
+        # 2026-02-03: Merged into /metrics
+        await self.cmd_metrics(update, context)
+
+    async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Show unified trading metrics table: combines analytics + alpha decay.
+
+        2026-02-03: Unified /analytics, /alpha into single /metrics command.
+        Format: Table with portfolios as columns, metrics as rows.
+        """
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -3722,388 +3720,223 @@ Kill switch - para trading"""
         if not await self._check_rate_limit(update):
             return
         try:
-            # Load V3 state directly for per-portfolio analytics
+            from src.analytics.alpha_decay import detect_alpha_decay
+
             state = await self._get_cached_state()
             if state is None:
                 await update.message.reply_text("V3 no ha iniciado aun")
                 return
 
             portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
-            pf_names = {
-                "conservative": "CON",
-                "hybrid": "HYB",
-                "smart": "SMT",
-                "carver": "CVR",
-                "max": "MAX",
-            }
+            pf_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
-            def calc_portfolio_stats(pdata: dict) -> dict:
-                """Calculate detailed stats for a portfolio."""
-                trades = pdata.get("trades_history", [])
-                positions = pdata.get("position_details", [])
-
-                if not trades:
-                    return {
-                        "total": 0,
-                        "wins": 0,
-                        "losses": 0,
-                        "win_rate": 0,
-                        "total_pnl": 0,
-                        "avg_win": 0,
-                        "avg_loss": 0,
-                        "best": 0,
-                        "worst": 0,
-                        "profit_factor": 0,
-                        "avg_hold_hrs": 0,
-                        "open_pos": len(positions),
-                        "longs": 0,
-                        "shorts": 0,
-                        "long_pnl": 0,
-                        "short_pnl": 0,
-                        "symbols": {},
-                        "best_trade": None,
-                        "worst_trade": None,
-                        "breakevens": 0,
-                    }
-
-                # FIX (2026-01-21): Separate wins/losses/breakevens properly
-                # Breakevens: -$1 to +$1 (scratch trades, don't affect win rate)
-                # Wins: > +$1 (real gains)
-                # Losses: < -$1 (real losses)
-                breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]
-                wins = [t for t in trades if t.get("pnl", 0) > 1]
-                losses = [t for t in trades if t.get("pnl", 0) < -1]
-                total_pnl = sum(t.get("pnl", 0) for t in trades)
-
-                gross_wins = sum(t.get("pnl", 0) for t in wins)
-                gross_losses = sum(
-                    t.get("pnl", 0) for t in losses
-                )  # Keep negative (it's a loss!)
-
-                # Long/Short breakdown
-                long_trades = [
-                    t for t in trades if t.get("direction", "").lower() == "long"
-                ]
-                short_trades = [
-                    t for t in trades if t.get("direction", "").lower() == "short"
-                ]
-                long_pnl = sum(t.get("pnl", 0) for t in long_trades)
-                short_pnl = sum(t.get("pnl", 0) for t in short_trades)
-
-                # Symbol breakdown
-                symbols = {}
-                for t in trades:
-                    sym = t.get("symbol", "UNK")
-                    if sym not in symbols:
-                        symbols[sym] = {"count": 0, "pnl": 0}
-                    symbols[sym]["count"] += 1
-                    symbols[sym]["pnl"] += t.get("pnl", 0)
-
-                # Best/Worst trades
-                best_trade = max(trades, key=lambda x: x.get("pnl", 0))
-                worst_trade = min(trades, key=lambda x: x.get("pnl", 0))
-
-                # Calculate average hold time
-                hold_times = []
-                for t in trades:
-                    entry_time = t.get("entry_time")
-                    exit_time = t.get("exit_time")
-                    if entry_time and exit_time:
-                        try:
-                            entry = datetime.fromisoformat(
-                                entry_time.replace("Z", "+00:00")
-                            )
-                            exit = datetime.fromisoformat(
-                                exit_time.replace("Z", "+00:00")
-                            )
-                            hours = (exit - entry).total_seconds() / 3600
-                            hold_times.append(hours)
-                        except (ValueError, TypeError):
-                            pass
-
-                # Win rate excludes breakevens (only wins vs losses)
-                decisive_trades = len(wins) + len(losses)
-                win_rate = (
-                    (len(wins) / decisive_trades * 100) if decisive_trades > 0 else 0
-                )
-
-                # Profit factor: gross_wins / abs(gross_losses)
-                profit_factor = (
-                    (gross_wins / abs(gross_losses)) if gross_losses < 0 else 0
-                )
-
-                return {
-                    "total": len(trades),
-                    "wins": len(wins),
-                    "losses": len(losses),
-                    "breakevens": len(breakevens),
-                    "win_rate": win_rate,
-                    "total_pnl": total_pnl,
-                    "avg_win": (gross_wins / len(wins)) if wins else 0,
-                    "avg_loss": (gross_losses / len(losses))
-                    if losses
-                    else 0,  # Negative (it's a loss!)
-                    "best": max((t.get("pnl", 0) for t in trades), default=0),
-                    "worst": min((t.get("pnl", 0) for t in trades), default=0),
-                    "profit_factor": profit_factor,
-                    "avg_hold_hrs": (sum(hold_times) / len(hold_times))
-                    if hold_times
-                    else 0,
-                    "open_pos": len(positions),
-                    "longs": len(long_trades),
-                    "shorts": len(short_trades),
-                    "long_pnl": long_pnl,
-                    "short_pnl": short_pnl,
-                    "symbols": symbols,
-                    "best_trade": best_trade,
-                    "worst_trade": worst_trade,
-                }
-
-            msg = "<b>ANALYTICS</b>\n\n"
-
-            # Summary table
-            msg += "<pre>"
-            msg += "Port   T  W/L  WR%   P&L   PF\n"
-            msg += "------ -- ---- ---- ------ ---\n"
-
-            all_stats = {}
-            for portfolio_key in portfolios:
-                pdata = state.get(portfolio_key, {})
-                stats = calc_portfolio_stats(pdata)
-                all_stats[portfolio_key] = stats
-
-                name = pf_names[portfolio_key].ljust(6)
-                trades_str = f"{stats['total']:>2}"
-                wl = f"{stats['wins']}/{stats['losses']}"[:4].rjust(4)
-                wr = f"{stats['win_rate']:.0f}%".rjust(4)
-                pnl = f"${stats['total_pnl']:+,.0f}"[:6].rjust(6)
-                profit_factor_val = (
-                    f"{stats['profit_factor']:.1f}"
-                    if stats["profit_factor"] > 0
-                    else "-"
-                )
-                profit_factor_str = profit_factor_val[:3].rjust(3)
-
-                msg += f"{name} {trades_str} {wl} {wr} {pnl} {profit_factor_str}\n"
-            msg += "</pre>\n"
-
-            # Per-portfolio detailed stats
-            for portfolio_key in portfolios:
-                stats = all_stats[portfolio_key]
-                if stats["total"] == 0:
-                    continue
-
-                msg += f"<b>{pf_names[portfolio_key]}</b>\n<pre>"
-                # Win/Loss/BE breakdown with averages
-                msg += f"Wins:  {stats['wins']:>2}T  Avg: ${stats['avg_win']:>+5.0f}\n"
-                msg += (
-                    f"Loss:  {stats['losses']:>2}T  Avg: ${stats['avg_loss']:>+5.0f}\n"
-                )
-                if stats["breakevens"] > 0:
-                    msg += f"B/E:   {stats['breakevens']:>2}T  (-$1 to +$1)\n"
-
-                # Direction breakdown
-                msg += f"Long:  {stats['longs']:>2}T ${stats['long_pnl']:>+6,.0f}\n"
-                msg += f"Short: {stats['shorts']:>2}T ${stats['short_pnl']:>+6,.0f}\n"
-
-                # Top symbols (by count)
-                top_syms = sorted(
-                    stats["symbols"].items(), key=lambda x: x[1]["count"], reverse=True
-                )[:3]
-                if top_syms:
-                    sym_str = " ".join(
-                        [f"{s[0][:5]}({s[1]['count']})" for s in top_syms]
-                    )
-                    msg += f"Top:   {sym_str}\n"
-
-                # Best/Worst trade
-                if stats["best_trade"]:
-                    bt = stats["best_trade"]
-                    msg += f"Best:  {bt['symbol'][:6]} ${bt.get('pnl', 0):+.0f}\n"
-                if stats["worst_trade"] and stats["worst_trade"].get("pnl", 0) < 0:
-                    wt = stats["worst_trade"]
-                    msg += f"Worst: {wt['symbol'][:6]} ${wt.get('pnl', 0):+.0f}\n"
-                msg += "</pre>\n"
-
-            await update.message.reply_text(msg, parse_mode="HTML")
-        except Exception as e:
-            logger.exception(f"Error in cmd_analytics: {e}")
-            await update.message.reply_text(self._format_error("obtener analytics"))
-
-    async def cmd_metrics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show advanced trading metrics: Expectancy, R-multiples, MAE/MFE, Exit Analysis, etc."""
-        if not self._has_message(update):
-            return
-        if not self._is_authorized(update):
-            return
-        if not await self._check_rate_limit(update):
-            return
-        try:
-            # Get portfolio argument or default to all
-            # 2026-01-29: Updated to 5 portfolios (added MAX)
-            portfolio_arg = context.args[0].upper() if context.args else None
-            valid_portfolios = {
-                "CON": "conservative",
-                "HYB": "hybrid",
-                "SMT": "smart",
-                "CVR": "carver",
-                "MAX": "max",
-            }
-
-            if portfolio_arg and portfolio_arg not in valid_portfolios:
-                await update.message.reply_text(
-                    "Portfolio invalido. Usa: CON, HYB, SMT, CVR, MAX\n"
-                    "O sin argumento para ver todos."
-                )
-                return
-
-            state = await self._get_cached_state()
-            if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun")
-                return
-
-            # Select portfolios to analyze
-            if portfolio_arg:
-                portfolios_to_analyze = {portfolio_arg: valid_portfolios[portfolio_arg]}
-            else:
-                portfolios_to_analyze = valid_portfolios
-
-            msg = "<b>ADVANCED METRICS</b>\n\n"
-
-            for pf_short, pf_key in portfolios_to_analyze.items():
+            # Calculate all metrics for each portfolio
+            all_metrics = {}
+            for pf_key, pf_short in zip(portfolios, pf_names, strict=False):
                 pdata = state.get(pf_key, {})
                 trades = pdata.get("trades_history", [])
 
-                if not trades:
-                    continue
-
-                # Separate wins/losses
+                # Separate wins/losses/breakevens (using > $1 threshold)
                 wins = [t for t in trades if t.get("pnl", 0) > 1]
                 losses = [t for t in trades if t.get("pnl", 0) < -1]
+                decisive = len(wins) + len(losses)
 
-                if not wins and not losses:
-                    continue
-
-                # === 1. EXPECTANCY ===
-                win_rate = (
-                    len(wins) / (len(wins) + len(losses)) if (wins or losses) else 0
+                # Basic stats
+                total_pnl = sum(t.get("pnl", 0) for t in trades)
+                win_rate = (len(wins) / decisive * 100) if decisive > 0 else 0
+                gross_wins = sum(t.get("pnl", 0) for t in wins)
+                gross_losses = sum(t.get("pnl", 0) for t in losses)
+                profit_factor = (
+                    gross_wins / abs(gross_losses) if gross_losses < -0.01 else 0
                 )
-                avg_win = sum(t["pnl"] for t in wins) / len(wins) if wins else 0
-                avg_loss = sum(t["pnl"] for t in losses) / len(losses) if losses else 0
-                expectancy = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
 
-                # === 2. R-MULTIPLES ===
-                # Calculate initial risk from entry_price and stop_loss (if available)
-                r_multiples = []
-                for t in trades:
-                    # Estimate initial risk from MAE or use conservative default
-                    mae = abs(t.get("mae", 0))  # Max adverse excursion (%)
+                # Averages
+                avg_win = gross_wins / len(wins) if wins else 0
+                avg_loss = gross_losses / len(losses) if losses else 0
 
-                    # Estimate initial risk as max of: MAE or 2% (conservative default)
-                    initial_risk_pct = max(mae, 2.0) if mae > 0 else 2.0
+                # Expectancy: (WR × avg_win) + ((1-WR) × avg_loss)
+                wr_decimal = win_rate / 100
+                expectancy = (wr_decimal * avg_win) + ((1 - wr_decimal) * avg_loss)
 
-                    # R-multiple = pnl% / initial_risk%
-                    pnl_pct = t.get("pnl_pct", 0)
-                    if initial_risk_pct > 0:
-                        r_mult = pnl_pct / initial_risk_pct
-                        r_multiples.append(r_mult)
-
-                avg_r = sum(r_multiples) / len(r_multiples) if r_multiples else 0
-
-                # === 3. MAE/MFE ===
-                mae_values = [abs(t.get("mae", 0)) for t in trades if "mae" in t]
-                mfe_values = [abs(t.get("mfe", 0)) for t in trades if "mfe" in t]
-                avg_mae = sum(mae_values) / len(mae_values) if mae_values else 0
-                avg_mfe = sum(mfe_values) / len(mfe_values) if mfe_values else 0
-
-                # Calculate "money left on table" - MFE vs actual exit
-                money_left = []
-                for t in trades:
-                    mfe_pct = abs(t.get("mfe", 0))
-                    exit_pct = abs(t.get("pnl_pct", 0))
-                    if mfe_pct > exit_pct:
-                        money_left.append(mfe_pct - exit_pct)
-                avg_money_left = sum(money_left) / len(money_left) if money_left else 0
-
-                # === 4. CONSECUTIVE LOSSES ===
-                max_consecutive_losses = 0
-                current_streak = 0
-                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
-                    if t.get("pnl", 0) < -1:
-                        current_streak += 1
-                        max_consecutive_losses = max(
-                            max_consecutive_losses, current_streak
-                        )
-                    else:
-                        current_streak = 0
-
-                # === 5. EXIT REASON BREAKDOWN ===
-                exit_reasons = {}
-                for t in trades:
-                    reason = t.get("exit_reason", "UNKNOWN")
-                    # Extract main reason (before parenthesis)
-                    main_reason = reason.split("(")[0].strip()
-                    exit_reasons[main_reason] = exit_reasons.get(main_reason, 0) + 1
-
-                # === 6. KELLY CRITERION ===
-                # Correct Kelly formula: f* = (p * b - q) / b
-                # where p = win rate, q = loss rate, b = payoff ratio (avg_win / |avg_loss|)
-                # FIX (2026-02-02): Was using R-multiples instead of payoff ratio
+                # Kelly: (p × b - q) / b where b = payoff ratio
                 payoff_ratio = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
                 if payoff_ratio > 0:
-                    loss_rate = 1 - win_rate
                     kelly_pct = (
-                        ((win_rate * payoff_ratio) - loss_rate) / payoff_ratio * 100
+                        ((wr_decimal * payoff_ratio) - (1 - wr_decimal))
+                        / payoff_ratio
+                        * 100
                     )
-                    kelly_pct = max(0, min(kelly_pct, 100))  # Clamp to 0-100%
+                    kelly_pct = max(0, min(kelly_pct, 100))
                 else:
                     kelly_pct = 0
 
-                # === Display Portfolio Metrics ===
-                msg += f"<b>{pf_short}</b> ({len(trades)}T)\n<pre>"
+                # R-Multiples
+                r_multiples = []
+                for t in trades:
+                    mae = abs(t.get("mae", 0))
+                    initial_risk_pct = max(mae, 2.0) if mae > 0 else 2.0
+                    pnl_pct = t.get("pnl_pct", 0)
+                    if initial_risk_pct > 0:
+                        r_multiples.append(pnl_pct / initial_risk_pct)
+                avg_r = sum(r_multiples) / len(r_multiples) if r_multiples else 0
 
-                # 1. Expectancy
-                exp_symbol = "✅" if expectancy > 0 else "❌"
-                msg += f"Expectancy:  ${expectancy:+.2f} {exp_symbol}\n"
+                # Max consecutive losses
+                max_consec = 0
+                current = 0
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    if t.get("pnl", 0) < -1:
+                        current += 1
+                        max_consec = max(max_consec, current)
+                    else:
+                        current = 0
 
-                # 2. R-Multiples
-                msg += f"Avg R-mult:  {avg_r:+.2f}R\n"
+                # Alpha decay (30d vs 6m)
+                alpha_metrics = detect_alpha_decay(trades)
 
-                # 3. MAE/MFE
-                msg += f"Avg MAE:     {avg_mae:.2f}%  (max adverse)\n"
-                msg += f"Avg MFE:     {avg_mfe:.2f}%  (max favorable)\n"
-                if avg_money_left > 0:
-                    msg += f"Left $:      {avg_money_left:.2f}%  (on table)\n"
+                all_metrics[pf_short] = {
+                    "trades": len(trades),
+                    "wins": len(wins),
+                    "losses": len(losses),
+                    "win_rate": win_rate,
+                    "total_pnl": total_pnl,
+                    "profit_factor": profit_factor,
+                    "expectancy": expectancy,
+                    "kelly": kelly_pct,
+                    "avg_r": avg_r,
+                    "max_consec": max_consec,
+                    "sharpe_30d": alpha_metrics.sharpe_30d,
+                    "sharpe_6m": alpha_metrics.sharpe_6m,
+                    "wr_30d": alpha_metrics.win_rate_30d,
+                    "wr_6m": alpha_metrics.win_rate_6m,
+                    "pf_30d": alpha_metrics.profit_factor_30d,
+                    "pf_6m": alpha_metrics.profit_factor_6m,
+                    "is_degrading": alpha_metrics.is_degrading,
+                    "alert": alpha_metrics.alert_level,
+                }
 
-                # 4. Consecutive Losses
-                streak_symbol = "⚠️" if max_consecutive_losses >= 5 else "✅"
-                msg += f"Max Streak:  {max_consecutive_losses}L {streak_symbol}\n"
+            # Format unified table
+            msg = "<b>METRICS</b>\n\n<pre>"
+            msg += f"{'':8}{'CON':>7} {'HYB':>7} {'SMT':>7} {'CVR':>7} {'MAX':>7}\n"
+            msg += "═" * 44 + "\n"
 
-                # 5. Exit Reasons (top 3)
-                msg += "\nExits:\n"
-                sorted_exits = sorted(
-                    exit_reasons.items(), key=lambda x: x[1], reverse=True
-                )[:3]
-                for reason, count in sorted_exits:
-                    pct = count / len(trades) * 100
-                    reason_short = reason[:12].ljust(12)
-                    msg += f"  {reason_short} {count:>2}T {pct:>4.0f}%\n"
+            # === BASIC STATS ===
+            def fmt_int(v):
+                return f"{v:>7}" if v else "      -"
 
-                # 6. Kelly Criterion
-                msg += f"\nKelly%:      {kelly_pct:.1f}%"
-                if kelly_pct > 25:
-                    msg += " ⚠️ high"
-                elif kelly_pct < 10:
-                    msg += " (low edge)"
+            def fmt_pct(v):
+                return f"{v:>6.0f}%" if v else "      -"
 
-                msg += "</pre>\n\n"
+            def fmt_pnl(v):
+                return f"{v:>+7,.0f}" if v else "      -"
+
+            def fmt_pf(v):
+                return f"{v:>7.2f}" if v and v > 0 else "      -"
+
+            def fmt_exp(v):
+                return f"{v:>+7.1f}" if v else "      -"
+
+            def fmt_r(v):
+                return f"{v:>+6.2f}R" if v else "      -"
+
+            def fmt_sharpe(v):
+                return f"{v:>7.2f}" if v else "      -"
+
+            # Row: Trades
+            msg += f"{'Trades':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_int(all_metrics[pf]['trades'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: W/L
+            msg += f"{'W/L':<8}"
+            for pf in pf_names:
+                wins_n, loss_n = all_metrics[pf]["wins"], all_metrics[pf]["losses"]
+                msg += f"{wins_n}/{loss_n}".rjust(7) + " "
+            msg = msg.rstrip() + "\n"
+
+            # Row: WR%
+            msg += f"{'WR%':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pct(all_metrics[pf]['win_rate'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: P&L
+            msg += f"{'P&L $':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pnl(all_metrics[pf]['total_pnl'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Profit Factor
+            msg += f"{'PF':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pf(all_metrics[pf]['profit_factor'])} "
+            msg = msg.rstrip() + "\n"
+
+            msg += "─" * 44 + "\n"
+
+            # === ADVANCED METRICS ===
+            # Row: Expectancy
+            msg += f"{'Expect$':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_exp(all_metrics[pf]['expectancy'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Kelly%
+            msg += f"{'Kelly%':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pct(all_metrics[pf]['kelly'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Avg R-multiple
+            msg += f"{'Avg R':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_r(all_metrics[pf]['avg_r'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Max Consecutive Losses
+            msg += f"{'MaxLoss':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["max_consec"]
+                s = f"{v}L" if v else "-"
+                msg += f"{s:>7} "
+            msg = msg.rstrip() + "\n"
+
+            msg += "─" * 44 + "\n"
+
+            # === ALPHA DECAY (30d vs 6m) ===
+            msg += f"{'Shrp30d':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_sharpe(all_metrics[pf]['sharpe_30d'])} "
+            msg = msg.rstrip() + "\n"
+
+            msg += f"{'Shrp6m':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_sharpe(all_metrics[pf]['sharpe_6m'])} "
+            msg = msg.rstrip() + "\n"
+
+            msg += f"{'WR30d%':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pct(all_metrics[pf]['wr_30d'])} "
+            msg = msg.rstrip() + "\n"
+
+            msg += f"{'WR6m%':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_pct(all_metrics[pf]['wr_6m'])} "
+            msg = msg.rstrip() + "\n"
+
+            msg += "</pre>\n"
+
+            # Alpha decay alerts
+            degrading = [pf for pf in pf_names if all_metrics[pf]["is_degrading"]]
+            if degrading:
+                msg += f"\n⚠️ <b>Alpha Decay:</b> {', '.join(degrading)}\n"
+            else:
+                msg += "\n✅ No alpha decay detected\n"
 
             # Legend
-            msg += "<code>Expectancy: Avg $ per trade (must be >0)</code>\n"
-            msg += "<code>R-mult: P&L / Initial Risk (>1 = good)</code>\n"
-            msg += "<code>MAE: Max drawdown during trade</code>\n"
-            msg += "<code>MFE: Max profit during trade</code>\n"
-            msg += "<code>Kelly%: Optimal position size</code>"
+            msg += "\n<code>PF=Profit Factor | Expect$=Avg $/trade</code>\n"
+            msg += "<code>Kelly%=Optimal size | R=Risk-adjusted</code>\n"
+            msg += "<code>30d/6m=Last 30 days vs 6 months</code>"
 
             await update.message.reply_text(
                 self._truncate_message(msg), parse_mode="HTML"
@@ -4113,44 +3946,9 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("calcular metrics"))
 
     async def cmd_alpha(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show alpha decay monitoring for all portfolios."""
-        if not self._has_message(update):
-            return
-        if not self._is_authorized(update):
-            return
-        if not await self._check_rate_limit(update):
-            return
-        try:
-            from src.analytics.alpha_decay import (
-                check_all_portfolios,
-                format_decay_alert,
-            )
-
-            state = await self._get_cached_state()
-            if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun")
-                return
-
-            # Check alpha decay for all portfolios
-            results = check_all_portfolios(state)
-
-            msg = "<b>ALPHA DECAY MONITORING</b>\n\n"
-            msg += "<i>Compara rendimiento 30d vs 6m</i>\n"
-            msg += "<i>Alerta si Sharpe cae >30%</i>\n\n"
-
-            for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
-                metrics = results.get(pf_name)
-                if metrics:
-                    msg += format_decay_alert(pf_name, metrics)
-                    msg += "\n"
-
-            msg += "\n<code>30d: últimos 30 días | 6m: últimos 6 meses</code>\n"
-            msg += "<code>Sharpe: ratio riesgo/retorno (>1.0 = bueno)</code>"
-
-            await update.message.reply_text(msg, parse_mode="HTML")
-        except Exception as e:
-            logger.exception(f"Error in cmd_alpha: {e}")
-            await update.message.reply_text(self._format_error("obtener alpha decay"))
+        """DEPRECATED: Use /metrics instead. Redirects to unified metrics command."""
+        # 2026-02-03: Merged into /metrics
+        await self.cmd_metrics(update, context)
 
     async def cmd_close(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Manual close position: /close SYMBOL [PORTFOLIO] or /close ALL PORTFOLIO
