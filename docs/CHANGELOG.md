@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.5] - 2026-02-02
+
+### Documentation
+
+**IB Live Stop Order Management - Lessons Learned**:
+- Stop orders can become "orphaned" - referenced in state file but no longer exist in IB
+- The daemon logs `SL order X not found` warnings when this happens
+- Root cause: Orders may be cancelled by IB (expiry, corporate actions) or filled without proper state update
+- Solution: Manual placement of replacement stops using `ib_async` library
+
+**Manual Stop Order Placement via ib_async**:
+```python
+from ib_async import IB, Stock, Order
+
+ib = IB()
+ib.connect('127.0.0.1', 4002, clientId=99)  # Use different clientId than daemon (12)
+
+# Fixed stop order
+order = Order(action='SELL', totalQuantity=6, orderType='STP', auxPrice=340.0, tif='GTC')
+
+# Trailing stop order
+order = Order(action='SELL', totalQuantity=6, orderType='TRAIL', auxPrice=1.50, tif='GTC')
+
+contract = Stock('GOOGL', 'SMART', 'USD')
+contract.primaryExchange = 'NASDAQ'
+ib.qualifyContracts(contract)
+trade = ib.placeOrder(contract, order)
+```
+
+**Key Learnings**:
+1. **ib_async vs ib_insync**: Project uses `ib_async` (installed as `ib-async`), NOT `ib_insync`
+2. **Client ID management**: Daemon uses clientId=12; use 99+ for manual scripts to avoid conflicts
+3. **Market data not required for orders**: Orders can be placed even without market data subscriptions
+4. **Trailing stops**: Use `orderType='TRAIL'` with `auxPrice` = trailing amount in currency units
+5. **GTC orders**: Remain active until filled or manually cancelled
+
+**IB Live Troubleshooting Added to CLAUDE.md**
+
+---
+
 ## [3.28.4] - 2026-02-02
 
 ### Fixed

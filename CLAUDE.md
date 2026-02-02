@@ -350,6 +350,36 @@ tail -50 logs/paper_trader_v3.log
 # - "CRITICAL: consecutive cycle errors" → Bot halted, needs restart
 ```
 
+### IB Live stop orders missing?
+```bash
+# Check logs for "Order X not found" warnings
+tail -100 logs/paper_trader_ib_live.log | grep "not found"
+
+# Stop orders can become orphaned (exist in state but not in IB)
+# Causes: Order expiry, corporate actions, manual cancellation in TWS
+
+# To manually place replacement stops, use ib_async (NOT ib_insync):
+python -c "
+from ib_async import IB, Stock, Order
+ib = IB()
+ib.connect('127.0.0.1', 4002, clientId=99)  # Use clientId != 12 (daemon's ID)
+
+# Example: Trailing stop for LONG position
+contract = Stock('GOOGL', 'SMART', 'USD')
+contract.primaryExchange = 'NASDAQ'
+ib.qualifyContracts(contract)
+order = Order(action='SELL', totalQuantity=6, orderType='TRAIL', auxPrice=1.50, tif='GTC')
+trade = ib.placeOrder(contract, order)
+print(f'Order {trade.order.orderId}: {trade.orderStatus.status}')
+ib.disconnect()
+"
+
+# Order types:
+# - orderType='STP' + auxPrice=340.0 → Fixed stop at $340
+# - orderType='TRAIL' + auxPrice=1.50 → Trailing stop, $1.50 from price
+# - action='SELL' for LONG positions, 'BUY' for SHORT positions
+```
+
 ---
 
 ## Configuration Quick Reference
