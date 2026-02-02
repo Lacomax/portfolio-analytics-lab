@@ -103,6 +103,18 @@ def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
     return True, "OK"
 
 
+def check_long_only(signal: dict[str, Any]) -> tuple[bool, str]:
+    """Ensure signal is LONG (positive score).
+
+    FIX (2026-02-02): CON/SMART/CARVER/MAX are LONG-only portfolios.
+    Previously, abs(score) in check_score() allowed SHORT signals to pass.
+    """
+    score = signal.get("score", 0)
+    if score < 0:
+        return False, "SHORT signal blocked (LONG-only portfolio)"
+    return True, "OK"
+
+
 def get_direction(signal: dict[str, Any]) -> str:
     """Get trade direction from signal score."""
     score = signal.get("score", 0)
@@ -362,6 +374,11 @@ def can_enter_conservative(
     if not ok:
         return EntryDecision(False, reason)
 
+    # LONG-only check (CON is LONG-only)
+    ok, reason = check_long_only(signal)
+    if not ok:
+        return EntryDecision(False, reason)
+
     direction = get_direction(signal)
 
     # Existing position
@@ -455,6 +472,11 @@ def can_enter_smart(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, reason)
+
+    # LONG-only check (SMART is LONG-only)
+    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, reason)
 
@@ -573,6 +595,11 @@ def can_enter_hybrid(
     if not ok:
         return EntryDecision(False, f"HYBRID: {reason}")
 
+    # LONG-only check (HYBRID is LONG-only)
+    ok, reason = check_long_only(signal)
+    if not ok:
+        return EntryDecision(False, f"HYBRID: {reason}")
+
     direction = get_direction(signal)
 
     # Existing position
@@ -686,6 +713,11 @@ def can_enter_carver(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, f"CARVER: {reason}")
+
+    # LONG-only check (CARVER is LONG-only)
+    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, f"CARVER: {reason}")
 
@@ -847,6 +879,11 @@ def can_enter_max(
 
     # Neutral guard
     ok, reason = check_neutral_guard(signal)
+    if not ok:
+        return EntryDecision(False, f"MAX: {reason}")
+
+    # LONG-only check (MAX is LONG-only)
+    ok, reason = check_long_only(signal)
     if not ok:
         return EntryDecision(False, f"MAX: {reason}")
 
