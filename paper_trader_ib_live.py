@@ -843,7 +843,15 @@ class IBKRLiveTrader:
         Returns:
             Tuple of (price, source) where source is 'IB_REALTIME' or 'IB_DELAYED'
             Returns (None, 'ERROR') if no price available
+
+        V2 FIX: Skip IB lookup for cryptos - use Yahoo fallback instead.
+        IB crypto subscriptions are expensive and generate many errors.
         """
+        # V2 FIX: Skip IB price lookup for cryptos (use Yahoo fallback)
+        # This avoids many Error 354/10090 "market data not subscribed" messages
+        if symbol.endswith("-USD"):
+            return None, "SKIP_CRYPTO"
+
         if not self.connector or not self.connector.ib:
             return None, "ERROR"
 
@@ -2831,71 +2839,114 @@ class IBKRLiveTrader:
             logger.warning("Empty watchlist, using defaults")
             self.watchlist = ["AAPL", "MSFT", "GOOGL", "BTC-USD", "ETH-USD"]
 
+        # Robust error handling: track consecutive errors to detect persistent issues
+        consecutive_errors = 0
+        MAX_CONSECUTIVE_ERRORS = 10  # Pause after this many errors in a row
+
         try:
             while True:
-                self._write_heartbeat()
+                try:
+                    self._write_heartbeat()
 
-                # Check circuit breakers
-                if not self._check_circuit_breakers():
-                    time.sleep(IBKR_ERROR_SLEEP)
-                    continue
-
-                # Ensure connected (with retry if needed)
-                if not self.dry_run and not self.is_connected():
-                    logger.warning("Disconnected during execution, reconnecting...")
-                    reconnect_attempts = 0
-                    while not self.connect() and reconnect_attempts < 10:
-                        reconnect_attempts += 1
-                        # Write heartbeat during reconnect attempts
-                        self._write_heartbeat()
-                        wait = min(30, reconnect_attempts * 5)
-                        logger.warning(
-                            f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s..."
-                        )
-                        time.sleep(wait)
-
-                    if not self.is_connected():
-                        logger.error(
-                            "Failed to reconnect after 10 attempts, skipping this cycle"
-                        )
-                        # Still write heartbeat to show we're alive even if not connected
-                        self._write_heartbeat()
+                    # Check circuit breakers
+                    if not self._check_circuit_breakers():
                         time.sleep(IBKR_ERROR_SLEEP)
                         continue
 
-                    logger.info("✅ Reconnected successfully")
+                    # Ensure connected (with retry if needed)
+                    if not self.dry_run and not self.is_connected():
+                        logger.warning("Disconnected during execution, reconnecting...")
+                        reconnect_attempts = 0
+                        while not self.connect() and reconnect_attempts < 10:
+                            reconnect_attempts += 1
+                            # Write heartbeat during reconnect attempts
+                            self._write_heartbeat()
+                            wait = min(30, reconnect_attempts * 5)
+                            logger.warning(
+                                f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s..."
+                            )
+                            time.sleep(wait)
 
-                now = datetime.now()
+                        if not self.is_connected():
+                            logger.error(
+                                "Failed to reconnect after 10 attempts, skipping this cycle"
+                            )
+                            # Still write heartbeat to show we're alive even if not connected
+                            self._write_heartbeat()
+                            consecutive_errors += 1
+                            time.sleep(IBKR_ERROR_SLEEP)
+                            continue
 
-                # Update trailing stops (every trailing_interval)
-                if (
-                    not self.last_trailing_time
-                    or (now - self.last_trailing_time).total_seconds()
-                    >= self.trailing_interval
-                ):
-                    self._update_trailing_stops()
-                    self._check_partial_exits()
+                        logger.info("Reconnected successfully")
 
-                # Scan for signals (every scan_interval)
-                if (
-                    not self.last_scan_time
-                    or (now - self.last_scan_time).total_seconds() >= self.scan_interval
-                ):
-                    # V2: Update market regime before scanning
-                    self._update_regime()
+                    now = datetime.now()
 
-                    signals = self._scan_signals()
-                    self.last_scan_time = now
-                    self.state.last_scan_time = now.isoformat()
+                    # Update trailing stops (every trailing_interval)
+                    if (
+                        not self.last_trailing_time
+                        or (now - self.last_trailing_time).total_seconds()
+                        >= self.trailing_interval
+                    ):
+                        self._update_trailing_stops()
+                        self._check_partial_exits()
 
-                    # Enter new positions if capacity
-                    if not self.scan_only:
-                        available_slots = IBKR_MAX_POSITIONS - len(self.positions)
-                        for signal in signals[:available_slots]:
-                            self._enter_position(signal)
+                    # Scan for signals (every scan_interval)
+                    if (
+                        not self.last_scan_time
+                        or (now - self.last_scan_time).total_seconds()
+                        >= self.scan_interval
+                    ):
+                        # V2: Update market regime before scanning
+                        self._update_regime()
 
-                # Sleep for trailing interval (smaller loop)
-                time.sleep(self.trailing_interval)
+                        signals = self._scan_signals()
+                        self.last_scan_time = now
+                        self.state.last_scan_time = now.isoformat()
+
+                        # Enter new positions if capacity
+                        if not self.scan_only:
+                            available_slots = IBKR_MAX_POSITIONS - len(self.positions)
+                            for signal in signals[:available_slots]:
+                                self._enter_position(signal)
+
+                    # Reset consecutive errors on successful cycle
+                    consecutive_errors = 0
+
+                    # Sleep for trailing interval (smaller loop)
+                    time.sleep(self.trailing_interval)
+
+                except KeyboardInterrupt:
+                    raise  # Re-raise to exit cleanly
+
+                except Exception as e:
+                    # Catch ALL other exceptions to prevent daemon crash
+                    consecutive_errors += 1
+                    logger.error(f"Error in main loop (#{consecutive_errors}): {e}")
+
+                    # Log traceback for debugging
+                    import traceback
+
+                    logger.error(traceback.format_exc())
+
+                    # Write heartbeat to show we're still alive
+                    self._write_heartbeat()
+
+                    # Check if too many consecutive errors
+                    if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                        logger.critical(
+                            f"CRITICAL: {MAX_CONSECUTIVE_ERRORS} consecutive errors! "
+                            f"Pausing for 5 minutes to prevent resource exhaustion."
+                        )
+                        # Long pause to allow IB Gateway to stabilize
+                        time.sleep(300)
+                        consecutive_errors = 0  # Reset after pause
+                        # Try to reconnect fresh
+                        if not self.dry_run:
+                            self.disconnect()
+                            time.sleep(5)
+                    else:
+                        # Short pause before retry
+                        time.sleep(IBKR_ERROR_SLEEP)
 
         except KeyboardInterrupt:
             logger.info("\nShutting down...")

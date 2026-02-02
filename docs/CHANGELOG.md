@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.2] - 2026-02-02
+
+### Fixed
+
+**IB Live Connection Stability**:
+
+- **Robust exception handling**: Main loop now catches ALL exceptions (not just KeyboardInterrupt)
+  - Logs error + traceback but keeps daemon running
+  - Tracks consecutive errors, pauses 5 min after 10 in a row
+  - Auto-reconnects after pause
+
+- **Skip IB price lookup for cryptos**: `_get_current_price()` returns immediately for `-USD` symbols
+  - Eliminates Error 354/10090 spam ("market data not subscribed")
+  - Uses Yahoo fallback directly (faster, no errors)
+
+- **Fixes daemon crashing**: Previously any exception in scan loop would exit the daemon
+
+---
+
 ## [3.29.1] - 2026-02-02
 
 ### Fixed
