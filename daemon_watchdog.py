@@ -44,15 +44,15 @@ logger = logging.getLogger(__name__)
 DAEMONS = {
     "paper_trader_v3": {
         "script": "paper_trader_v3.py",
-        "description": "Paper Trader V3 (CON/HYBRID/SMART/CARVER)",
-        "required": True,
+        "description": "Paper Trader V3 (DEPRECATED - use V4)",
+        "required": False,  # DISABLED 2026-02-03: V4 is now the primary system
         "restart_delay": 10,
         "max_restarts": 5,
     },
     "paper_trader_v4": {
         "script": "paper_trader_v4.py",
         "description": "Paper Trader V4 (CON/HYB/SMART/CARVER/MAX - uses src/core)",
-        "required": False,  # Optional - alternative to V3 with shared core modules
+        "required": True,  # PRIMARY 2026-02-03: V4 uses src/core for backtest parity
         "restart_delay": 10,
         "max_restarts": 5,
     },

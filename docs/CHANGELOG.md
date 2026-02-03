@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.13] - 2026-02-03
+
+### Changed
+
+**Migrated from V3 to V4 as Primary System**:
+
+- **telegram_daemon**: Now reads data from V4 files (`paper_trading_v4.json`, `v4_signals.json`)
+- **daemon_watchdog**: V4 is now `required: True`, V3 is `required: False` (deprecated)
+- **UI messages**: All "V3" labels changed to "V4"
+
+**Rationale**:
+- V4 uses `src/core/` modules for backtest/production parity
+- V3 and V4 have identical trading logic (verified by line-by-line audit)
+- Single codebase to maintain instead of two
+- CPCV optimizer can now use `src/core/` for valid parameter optimization
+
+**Files Changed**:
+- `telegram_daemon.py`: All data file paths and messages migrated to V4
+- `daemon_watchdog.py`: V4 now primary, V3 deprecated
+
+**Migration Notes**:
+- Restart daemons: `python daemon_watchdog.py --restart-all`
+- V3 will NOT auto-start anymore
+- V4 positions/trades continue from current state
+
+---
+
 ## [3.28.12] - 2026-02-03
 
 ### Fixed

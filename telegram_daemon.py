@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Telegram Bot Daemon - V3 Portfolio Commands (CON, HYB, SMT, CVR, MAX)
-Updated 2026-01-29: Expanded to 5 portfolios (added MAX after CARVER)
+Telegram Bot Daemon - V4 Portfolio Commands (CON, HYB, SMT, CVR, MAX)
+Updated 2026-02-03: Migrated from V3 to V4 (V4 uses src/core modules)
 """
 
 import asyncio
@@ -270,7 +270,7 @@ async def async_read_json(file_path: Path) -> dict | None:
         if not file_path.exists():
             return None
 
-        # Use same lock file as paper_trader_v3.py
+        # Use same lock file as paper_trader_v4.py
         lock_file = file_path.with_suffix(".json.lock")
 
         try:
@@ -337,7 +337,7 @@ def atomic_write_json(file_path: Path, data: dict) -> bool:
 
 class TradingTelegramBot:
     """
-    Telegram bot for V3 Portfolio trading system (5 portfolios).
+    Telegram bot for V4 Portfolio trading system (5 portfolios).
 
     Provides commands for monitoring portfolio status, positions, trades,
     signals, regime, and trading control.
@@ -382,9 +382,9 @@ class TradingTelegramBot:
         self._regime_detector: Any | None = None
         self._sector_detector: Any | None = None
 
-        # State file path
-        self.v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
-        self.signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+        # State file path (V4 - uses src/core modules)
+        self.v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
+        self.signals_file = Path(__file__).parent / "data" / "v4_signals.json"
 
     # =========================================================================
     # B1: State Cache Methods
@@ -788,7 +788,7 @@ class TradingTelegramBot:
         app.add_handler(CommandHandler("start", self.cmd_start))
         app.add_handler(CommandHandler("help", self.cmd_help))
 
-        # V3 portfolio commands
+        # V4 portfolio commands
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(CommandHandler("positions", self.cmd_positions))
         app.add_handler(CommandHandler("trades", self.cmd_trades))
@@ -944,7 +944,7 @@ class TradingTelegramBot:
         if not self._is_authorized(update):
             return
         msg = (
-            "<b>Trading Bot V3</b>\n\n"
+            "<b>Trading Bot V4</b>\n\n"
             "<b>Status:</b>\n"
             "/status - 5 portfolios comparados\n"
             "/positions - Posiciones abiertas\n"
@@ -1304,7 +1304,7 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("analizar simbolo"))
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 portfolio status with full stats (5 portfolios)."""
+        """Show V4 portfolio status with full stats (5 portfolios)."""
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -1317,7 +1317,7 @@ Kill switch - para trading"""
 
             if state is None:
                 await update.message.reply_text(
-                    "V3 no ha iniciado aun. Ejecuta: python paper_trader_v3.py"
+                    "V4 no ha iniciado aun. Ejecuta: python paper_trader_v4.py"
                 )
                 return
 
@@ -1431,7 +1431,7 @@ Kill switch - para trading"""
             return f"${val:>+5,.0f}"
 
         # Format comparison (5 portfolios)
-        msg = "<b>V3 PORTFOLIO (5)</b>\n\n"
+        msg = "<b>V4 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
         msg += f"{'='*41}\n"
@@ -1647,7 +1647,7 @@ Kill switch - para trading"""
         # Check V4 sync status (2026-02-01)
         v4_sync_status = "off"  # off, sync, desync
         v4_heartbeat = Path(__file__).parent / "data" / "heartbeat_v4.json"
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         v4_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         try:
             if v4_heartbeat.exists():
@@ -1682,9 +1682,9 @@ Kill switch - para trading"""
 
         status_line = ""
         if is_paused:
-            status_line += "⏸️ V3 PAUSED"
+            status_line += "⏸️ V4 PAUSED"
         else:
-            status_line += "▶️ V3 running"
+            status_line += "▶️ V4 running"
 
         status_line += " | "
 
@@ -1721,11 +1721,11 @@ Kill switch - para trading"""
 
     async def _format_signals_nav(self) -> str:
         """Format signals for navigation callback (reuses cmd_signals logic)."""
-        signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+        signals_file = Path(__file__).parent / "data" / "v4_signals.json"
         data = await async_read_json(signals_file)
 
         if data is None:
-            return "V3 no ha escaneado aun. Espera al proximo ciclo."
+            return "V4 no ha escaneado aun. Espera al proximo ciclo."
 
         signals = data.get("signals", [])
         regime = data.get("regime", "N/A")
@@ -1798,7 +1798,7 @@ Kill switch - para trading"""
             # H3 FIX: Use to_thread for blocking TradeAnalytics
             def _get_analytics():
                 analytics = TradeAnalytics(
-                    state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+                    state_file=Path(__file__).parent / "data" / "paper_trading_v4.json"
                 )
                 return analytics.format_analytics_report()
 
@@ -1808,11 +1808,11 @@ Kill switch - para trading"""
 
     async def _format_portfolio_detail(self, portfolio_name: str) -> str:
         """Format detailed view of a single portfolio."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         state = await async_read_json(v3_state_file)
 
         if state is None:
-            return "V3 no ha iniciado aun"
+            return "V4 no ha iniciado aun"
 
         portfolio = state.get(portfolio_name.lower(), {})
         if not portfolio:
@@ -1888,11 +1888,11 @@ Kill switch - para trading"""
 
     async def _format_all_portfolios(self) -> str:
         """Format the full comparison view (original status format)."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         state = await async_read_json(v3_state_file)
 
         if state is None:
-            return "V3 no ha iniciado aun"
+            return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get("conservative", {})
@@ -2017,7 +2017,7 @@ Kill switch - para trading"""
             return f"${val:>+5,.0f}"
 
         # Format comparison (5 portfolios)
-        msg = "<b>V3 PORTFOLIO (5)</b>\n\n"
+        msg = "<b>V4 PORTFOLIO (5)</b>\n\n"
         msg += "<pre>"
         msg += f"{'':6}{'CON':>7}{'HYB':>7}{'SMT':>7}{'CVR':>7}{'MAX':>7}\n"
         msg += f"{'='*41}\n"
@@ -2055,11 +2055,11 @@ Kill switch - para trading"""
 
     async def _format_positions_summary(self) -> str:
         """Format positions summary for callback."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         state = await async_read_json(v3_state_file)
 
         if state is None:
-            return "V3 no ha iniciado aun"
+            return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get("conservative", {})
@@ -2127,11 +2127,11 @@ Kill switch - para trading"""
 
     async def _format_trades_summary(self) -> str:
         """Format trades summary for callback."""
-        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+        v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
         state = await async_read_json(v3_state_file)
 
         if state is None:
-            return "V3 no ha iniciado aun"
+            return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
         con = state.get("conservative", {})
@@ -2254,7 +2254,7 @@ Kill switch - para trading"""
             return "Accion desconocida"
 
     async def cmd_positions(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 positions for all portfolios."""
+        """Show V4 positions for all portfolios."""
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -2262,11 +2262,11 @@ Kill switch - para trading"""
         if not await self._check_rate_limit(update):
             return
         try:
-            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
             state = await async_read_json(v3_state_file)
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun")
+                await update.message.reply_text("V4 no ha iniciado aun")
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
@@ -2455,7 +2455,7 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("obtener posiciones"))
 
     async def cmd_trades(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 trade history for all portfolios."""
+        """Show V4 trade history for all portfolios."""
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -2463,11 +2463,11 @@ Kill switch - para trading"""
         if not await self._check_rate_limit(update):
             return
         try:
-            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
             state = await async_read_json(v3_state_file)
 
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun")
+                await update.message.reply_text("V4 no ha iniciado aun")
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
@@ -2583,7 +2583,7 @@ Kill switch - para trading"""
             await update.message.reply_text(self._format_error("obtener trades"))
 
     async def cmd_signals(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Show V3 real-time scanned signals grouped by market (filters closed markets)."""
+        """Show V4 real-time scanned signals grouped by market (filters closed markets)."""
         if not self._has_message(update):
             return
         if not self._is_authorized(update):
@@ -2591,12 +2591,12 @@ Kill switch - para trading"""
         if not await self._check_rate_limit(update):
             return
         try:
-            signals_file = Path(__file__).parent / "data" / "v3_signals.json"
+            signals_file = Path(__file__).parent / "data" / "v4_signals.json"
             data = await async_read_json(signals_file)
 
             if data is None:
                 await update.message.reply_text(
-                    "V3 no ha escaneado aun. Espera al proximo ciclo."
+                    "V4 no ha escaneado aun. Espera al proximo ciclo."
                 )
                 return
 
@@ -2654,7 +2654,7 @@ Kill switch - para trading"""
             # Show flags and direction based on REAL positions, not scan predictions
             # 2026-01-29: Updated to 5 portfolios (added MAX)
             try:
-                state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+                state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
                 state_data = await async_read_json(state_file)
                 actual_positions = {}  # {symbol: set(['CON', 'HYB', ...])}
                 actual_directions = {}  # {symbol: 'long' or 'short'}
@@ -3017,7 +3017,7 @@ Kill switch - para trading"""
             # not just those from open markets. More educational & useful for debugging.
             # Use original signals array (before market filtering) for comprehensive view
             if not data.get("signals", []):
-                msg += "<i>V3 no ha escaneado aun</i>"
+                msg += "<i>V4 no ha escaneado aun</i>"
             else:
                 # Group ALL scanned signals by market (including closed markets)
                 all_signals = data.get("signals", [])
@@ -3731,7 +3731,7 @@ Kill switch - para trading"""
 
             state = await self._get_cached_state()
             if state is None:
-                await update.message.reply_text("V3 no ha iniciado aun")
+                await update.message.reply_text("V4 no ha iniciado aun")
                 return
 
             portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
@@ -4029,7 +4029,7 @@ Kill switch - para trading"""
 
                 # Load state and get all positions from that portfolio
                 # FIX (2026-01-23): Use async_read_json for proper file locking
-                state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+                state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
                 state = await async_read_json(state_file)
                 if state is None:
                     await update.message.reply_text("No state file found.")
@@ -4136,7 +4136,7 @@ Kill switch - para trading"""
 
             # Load state (async-safe with file locking)
             # FIX (2026-01-23): Use async_read_json for proper file locking
-            state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
             state = await async_read_json(state_file)
             if state is None:
                 await update.message.reply_text("No state file found or read error.")
@@ -4331,7 +4331,7 @@ Kill switch - para trading"""
     async def send_startup_status(self, context: ContextTypes.DEFAULT_TYPE):
         """Send full status message on bot startup (same as /status)."""
         try:
-            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            v3_state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
             state = await async_read_json(v3_state_file)
 
             if not state:
@@ -4362,7 +4362,7 @@ Kill switch - para trading"""
             # H3 FIX: Use to_thread for blocking TradeAnalytics
             def _get_drawdown():
                 analytics = TradeAnalytics(
-                    state_file=Path(__file__).parent / "data" / "paper_trading_v3.json"
+                    state_file=Path(__file__).parent / "data" / "paper_trading_v4.json"
                 )
                 return analytics.get_drawdown_status()
 
@@ -4543,7 +4543,7 @@ Kill switch - para trading"""
         Shows today's P&L, wins/losses for each portfolio.
         """
         try:
-            state_file = Path(__file__).parent / "data" / "paper_trading_v3.json"
+            state_file = Path(__file__).parent / "data" / "paper_trading_v4.json"
             # H9 FIX: Use to_thread for blocking file I/O
             summary = await asyncio.to_thread(get_daily_summary_data, state_file)
 
