@@ -2524,10 +2524,16 @@ Kill switch - para trading"""
                 wins = portfolio_data.get("wins", 0)
                 losses = portfolio_data.get("losses", 0)
                 wr = portfolio_data.get("win_rate", 0)
-                # Calculate realized P&L from closed trades only
-                realized_pnl = sum(t.get("pnl", 0) for t in trades)
+                # Calculate GROSS realized P&L (consistent with /status "Real $")
+                # 2026-02-03: Changed from NET to GROSS for consistency
+                realized_gross = sum(
+                    t.get("pnl", 0)
+                    + t.get("entry_commission", 0)
+                    + t.get("exit_commission", 0)
+                    for t in trades
+                )
 
-                return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_pnl:+,.0f} neto\n"
+                return f"<b>{name}</b>: {total} trades | {wins}W/{losses}L ({wr:.0f}%) | ${realized_gross:+,.0f} gross\n"
 
             def format_trades(trades: list, max_trades: int = 8) -> str:
                 if not trades:
