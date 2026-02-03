@@ -16,7 +16,6 @@ Usage:
 import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -98,7 +97,7 @@ class Position:
     atr: float
     highest_price: float = 0.0
     lowest_price: float = float("inf")
-    trailing_stop: Optional[float] = None
+    trailing_stop: float | None = None
     at_breakeven: bool = False
     signal_quality: str = ""
     signal_score: float = 0.0
@@ -124,12 +123,12 @@ class Trade:
 class Portfolio:
     name: str
     cash: float = INITIAL_CAPITAL
-    positions: Dict[str, Position] = field(default_factory=dict)
-    trades: List[Trade] = field(default_factory=list)
+    positions: dict[str, Position] = field(default_factory=dict)
+    trades: list[Trade] = field(default_factory=list)
     total_commissions: float = 0.0
-    equity_curve: List[float] = field(default_factory=list)
+    equity_curve: list[float] = field(default_factory=list)
 
-    def get_equity(self, prices: Dict[str, float]) -> float:
+    def get_equity(self, prices: dict[str, float]) -> float:
         position_value = sum(
             p.shares * prices.get(p.symbol, p.entry_price)
             for p in self.positions.values()
@@ -143,22 +142,21 @@ class Portfolio:
 
 
 class V3Backtester:
-    def __init__(self, symbols: List[str], start_date: datetime, end_date: datetime):
+    def __init__(self, symbols: list[str], start_date: datetime, end_date: datetime):
         self.symbols = symbols
         self.start_date = start_date
         self.end_date = end_date
         self.scorer = UnifiedSignalScorer()
 
-        # Five portfolios
-        self.aggressive = Portfolio(name="AGGRESSIVE")
+        # Four portfolios (AGGRESSIVE eliminated 2026-01-22)
         self.conservative = Portfolio(name="CONSERVATIVE")
         self.hybrid = Portfolio(name="HYBRID")
         self.smart = Portfolio(name="SMART")
         self.carver = Portfolio(name="CARVER")
 
         # Data storage
-        self.data: Dict[str, pd.DataFrame] = {}
-        self.current_prices: Dict[str, float] = {}
+        self.data: dict[str, pd.DataFrame] = {}
+        self.current_prices: dict[str, float] = {}
 
     def load_data(self) -> bool:
         """Load historical data for all symbols."""
@@ -203,7 +201,7 @@ class V3Backtester:
         atr = np.mean(tr[-period:])
         return float(atr)
 
-    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> Optional[Dict]:
+    def _generate_signal(self, symbol: str, df: pd.DataFrame) -> dict | None:
         """Generate signal for a symbol using last N bars."""
         if len(df) < 50:
             return None
@@ -243,7 +241,7 @@ class V3Backtester:
         except Exception:
             return None
 
-    def _can_enter(self, portfolio: Portfolio, signal: Dict) -> bool:
+    def _can_enter(self, portfolio: Portfolio, signal: dict) -> bool:
         """Check if portfolio can enter this position."""
         # Already have position?
         if signal["symbol"] in portfolio.positions:
@@ -267,8 +265,8 @@ class V3Backtester:
         return not abs(signal["score"]) < thresholds["min_score"]
 
     def _enter_position(
-        self, portfolio: Portfolio, signal: Dict, timestamp: datetime
-    ) -> Optional[Position]:
+        self, portfolio: Portfolio, signal: dict, timestamp: datetime
+    ) -> Position | None:
         """Enter a new position."""
         # Calculate position size
         equity = portfolio.cash + sum(
@@ -342,7 +340,7 @@ class V3Backtester:
 
     def _update_position(
         self, position: Position, price: float
-    ) -> Tuple[Optional[str], Optional[float]]:
+    ) -> tuple[str | None, float | None]:
         """Update position and check for exit. Returns (exit_reason, exit_price) or (None, None)."""
         # Track high/low
         if price > position.highest_price:
@@ -424,7 +422,7 @@ class V3Backtester:
         position: Position,
         price: float,
         timestamp: datetime,
-    ) -> Tuple[Optional[str], Optional[float], bool]:
+    ) -> tuple[str | None, float | None, bool]:
         """
         Check SMART-specific exit conditions.
         Returns (exit_reason, exit_price, partial_exit_occurred).
@@ -469,7 +467,7 @@ class V3Backtester:
 
     def _partial_exit_position(
         self, portfolio: Portfolio, symbol: str, exit_price: float, timestamp: datetime
-    ) -> Optional[Trade]:
+    ) -> Trade | None:
         """Execute a 50% partial exit for SMART portfolio."""
         if symbol not in portfolio.positions:
             return None
@@ -540,7 +538,7 @@ class V3Backtester:
         exit_price: float,
         exit_reason: str,
         timestamp: datetime,
-    ) -> Optional[Trade]:
+    ) -> Trade | None:
         """Exit a position."""
         if symbol not in portfolio.positions:
             return None
@@ -597,7 +595,7 @@ class V3Backtester:
 
         return trade
 
-    def run(self) -> Dict:
+    def run(self) -> dict:
         """Run the backtest."""
         if not self.load_data():
             return {}
@@ -620,9 +618,8 @@ class V3Backtester:
                 if timestamp in df.index:
                     self.current_prices[symbol] = float(df.loc[timestamp, "Close"])
 
-            # Process each portfolio
+            # Process each portfolio (AGGRESSIVE eliminated 2026-01-22)
             for portfolio in [
-                self.aggressive,
                 self.conservative,
                 self.hybrid,
                 self.smart,
@@ -687,9 +684,8 @@ class V3Backtester:
             if bar_count % 500 == 0:
                 print(f"  Processed {bar_count}/{len(timestamps)} bars...")
 
-        # Close remaining positions at end
+        # Close remaining positions at end (AGGRESSIVE eliminated 2026-01-22)
         for portfolio in [
-            self.aggressive,
             self.conservative,
             self.hybrid,
             self.smart,
@@ -707,12 +703,11 @@ class V3Backtester:
 
         return self._calculate_results()
 
-    def _calculate_results(self) -> Dict:
+    def _calculate_results(self) -> dict:
         """Calculate final results."""
         results = {}
 
         for portfolio in [
-            self.aggressive,
             self.conservative,
             self.hybrid,
             self.smart,
@@ -779,17 +774,17 @@ class V3Backtester:
 
         return results
 
-    def print_results(self, results: Dict):
+    def print_results(self, results: dict):
         """Print formatted results."""
         print("\n" + "=" * 70)
-        print("V3 FIVE PORTFOLIO BACKTEST RESULTS")
+        print("V3 FOUR PORTFOLIO BACKTEST RESULTS")
         print("=" * 70)
         print(f"Period: {self.start_date.date()} to {self.end_date.date()}")
         print(f"Symbols: {len(self.data)} crypto")
         print(f"Initial Capital: ${INITIAL_CAPITAL:,.2f} per portfolio")
         print("=" * 70)
 
-        for name in ["AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
+        for name in ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
             r = results.get(name, {})
             print(f"\n[{name}]")
             print(f"  Final Equity:  ${r.get('equity', 0):,.2f}")
@@ -816,7 +811,7 @@ class V3Backtester:
         )
         print("-" * 80)
 
-        for name in ["AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
+        for name in ["CONSERVATIVE", "HYBRID", "SMART", "CARVER"]:
             r = results.get(name, {})
             pnl = f"${r.get('pnl', 0):+,.0f}"
             wr = f"{r.get('win_rate', 0):.1f}%"
@@ -838,7 +833,7 @@ class V3Backtester:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="V3 Five Portfolio Backtest")
+    parser = argparse.ArgumentParser(description="V3 Four Portfolio Backtest")
     parser.add_argument(
         "--months", type=int, default=6, help="Months of history (default: 6)"
     )

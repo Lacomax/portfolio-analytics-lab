@@ -13,16 +13,11 @@ Usage:
     pct = safe_pct_change(new_value, old_value)
 """
 
-from typing import Union
+# Type alias for numeric values (int or float)
+Number = int | float
 
-Number = Union[int, float]
 
-
-def safe_divide(
-    numerator: Number,
-    denominator: Number,
-    default: Number = 0
-) -> float:
+def safe_divide(numerator: Number, denominator: Number, default: Number = 0) -> float:
     """
     Safe division avoiding ZeroDivisionError.
 
@@ -49,11 +44,7 @@ def safe_divide(
     return float(numerator) / float(denominator)
 
 
-def safe_pct_change(
-    new_value: Number,
-    old_value: Number,
-    default: Number = 0
-) -> float:
+def safe_pct_change(new_value: Number, old_value: Number, default: Number = 0) -> float:
     """
     Calculate percentage change safely.
 
@@ -79,10 +70,7 @@ def safe_pct_change(
 
 
 def safe_ratio(
-    part: Number,
-    whole: Number,
-    default: Number = 0,
-    as_percentage: bool = False
+    part: Number, whole: Number, default: Number = 0, as_percentage: bool = False
 ) -> float:
     """
     Calculate ratio of part to whole safely.
@@ -104,8 +92,12 @@ def safe_ratio(
         >>> safe_ratio(10, 0)
         0
     """
-    result = safe_divide(part, whole, default)
-    if as_percentage and result != default:
+    # Check for division failure explicitly (not by comparing result to default)
+    if whole is None or whole == 0:
+        return float(default)
+
+    result = float(part) / float(whole)
+    if as_percentage:
         return result * 100
     return result
 

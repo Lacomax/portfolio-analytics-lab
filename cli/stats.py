@@ -130,7 +130,11 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
         print(f"Error: {data_file} not found")
         sys.exit(1)
 
-    data = json.loads(data_file.read_text())
+    try:
+        data = json.loads(data_file.read_text())
+    except json.JSONDecodeError as e:
+        print(f"Error: Failed to parse {data_file}: {e}")
+        sys.exit(1)
 
     pf_name_map = {
         "conservative": "CON",

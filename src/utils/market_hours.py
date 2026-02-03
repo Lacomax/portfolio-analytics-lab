@@ -9,13 +9,13 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from enum import Enum
-from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 
 class MarketSession(Enum):
     """Trading session types."""
+
     PRE_MARKET = "pre_market"  # 4:00 - 9:30 AM ET
     MARKET_OPEN = "market_open"  # 9:30 - 9:45 AM ET (avoid)
     REGULAR = "regular"  # 9:45 AM - 3:45 PM ET
@@ -26,6 +26,7 @@ class MarketSession(Enum):
 
 class MarketType(Enum):
     """Types of markets."""
+
     US_EQUITY = "us_equity"
     CRYPTO = "crypto"
     FOREX = "forex"
@@ -36,6 +37,7 @@ class MarketType(Enum):
 @dataclass
 class TradingSession:
     """Represents a trading session."""
+
     session_type: MarketSession
     start: time
     end: time
@@ -47,13 +49,14 @@ class TradingSession:
 @dataclass
 class MarketStatus:
     """Current market status."""
+
     market_type: MarketType
     is_open: bool
     current_session: MarketSession
-    next_open: Optional[datetime]
-    next_close: Optional[datetime]
+    next_open: datetime | None
+    next_close: datetime | None
     is_holiday: bool
-    holiday_name: Optional[str]
+    holiday_name: str | None
     trading_allowed: bool
     reason: str
     liquidity: str
@@ -65,7 +68,7 @@ class MarketHours:
     Manages market hours and trading windows.
     """
 
-    # US Market holidays (2024-2025)
+    # US Market holidays (2024-2026)
     US_HOLIDAYS = {
         # 2024
         datetime(2024, 1, 1): "New Year's Day",
@@ -89,6 +92,17 @@ class MarketHours:
         datetime(2025, 9, 1): "Labor Day",
         datetime(2025, 11, 27): "Thanksgiving",
         datetime(2025, 12, 25): "Christmas",
+        # 2026
+        datetime(2026, 1, 1): "New Year's Day",
+        datetime(2026, 1, 19): "MLK Day",
+        datetime(2026, 2, 16): "Presidents Day",
+        datetime(2026, 4, 3): "Good Friday",
+        datetime(2026, 5, 25): "Memorial Day",
+        datetime(2026, 6, 19): "Juneteenth",
+        datetime(2026, 7, 3): "Independence Day (observed)",  # July 4 is Saturday
+        datetime(2026, 9, 7): "Labor Day",
+        datetime(2026, 11, 26): "Thanksgiving",
+        datetime(2026, 12, 25): "Christmas",
     }
 
     # Early close days (1:00 PM ET close)
@@ -99,15 +113,28 @@ class MarketHours:
         datetime(2025, 7, 3): "Day before Independence Day",
         datetime(2025, 11, 28): "Day after Thanksgiving",
         datetime(2025, 12, 24): "Christmas Eve",
+        # 2026: July 4 is Saturday, so July 3 is a full holiday (see above)
+        datetime(2026, 11, 27): "Day after Thanksgiving",
+        datetime(2026, 12, 24): "Christmas Eve",
     }
 
     # US Equity sessions
     US_SESSIONS = [
-        TradingSession(MarketSession.PRE_MARKET, time(4, 0), time(9, 30), True, "low", 2.0),
-        TradingSession(MarketSession.MARKET_OPEN, time(9, 30), time(9, 45), False, "high", 1.5),
-        TradingSession(MarketSession.REGULAR, time(9, 45), time(15, 45), True, "high", 1.0),
-        TradingSession(MarketSession.MARKET_CLOSE, time(15, 45), time(16, 0), False, "high", 1.5),
-        TradingSession(MarketSession.AFTER_HOURS, time(16, 0), time(20, 0), True, "low", 2.0),
+        TradingSession(
+            MarketSession.PRE_MARKET, time(4, 0), time(9, 30), True, "low", 2.0
+        ),
+        TradingSession(
+            MarketSession.MARKET_OPEN, time(9, 30), time(9, 45), False, "high", 1.5
+        ),
+        TradingSession(
+            MarketSession.REGULAR, time(9, 45), time(15, 45), True, "high", 1.0
+        ),
+        TradingSession(
+            MarketSession.MARKET_CLOSE, time(15, 45), time(16, 0), False, "high", 1.5
+        ),
+        TradingSession(
+            MarketSession.AFTER_HOURS, time(16, 0), time(20, 0), True, "low", 2.0
+        ),
     ]
 
     def __init__(self, timezone_offset: int = -5):
@@ -124,14 +151,14 @@ class MarketHours:
         # In production, use proper timezone handling with pytz
         return dt + timedelta(hours=self.timezone_offset)
 
-    def is_us_holiday(self, date: datetime) -> Tuple[bool, Optional[str]]:
+    def is_us_holiday(self, date: datetime) -> tuple[bool, str | None]:
         """Check if date is a US market holiday."""
         date_only = datetime(date.year, date.month, date.day)
         if date_only in self.US_HOLIDAYS:
             return True, self.US_HOLIDAYS[date_only]
         return False, None
 
-    def is_early_close(self, date: datetime) -> Tuple[bool, Optional[str]]:
+    def is_early_close(self, date: datetime) -> tuple[bool, str | None]:
         """Check if date is an early close day."""
         date_only = datetime(date.year, date.month, date.day)
         if date_only in self.US_EARLY_CLOSE:
@@ -141,7 +168,7 @@ class MarketHours:
     def get_current_session(
         self,
         market_type: MarketType = MarketType.US_EQUITY,
-        now: Optional[datetime] = None
+        now: datetime | None = None,
     ) -> TradingSession:
         """
         Get the current trading session.
@@ -170,7 +197,7 @@ class MarketHours:
     def get_market_status(
         self,
         market_type: MarketType = MarketType.US_EQUITY,
-        now: Optional[datetime] = None
+        now: datetime | None = None,
     ) -> MarketStatus:
         """
         Get comprehensive market status.
@@ -198,7 +225,7 @@ class MarketHours:
                 trading_allowed=True,
                 reason="Crypto markets are 24/7",
                 liquidity="high",
-                spread_multiplier=1.0
+                spread_multiplier=1.0,
             )
 
         # Check for weekend
@@ -206,10 +233,7 @@ class MarketHours:
             # Calculate next Monday
             days_until_monday = 7 - now.weekday()
             next_monday = now + timedelta(days=days_until_monday)
-            next_open = datetime.combine(
-                next_monday.date(),
-                time(9, 30)
-            )
+            next_open = datetime.combine(next_monday.date(), time(9, 30))
             return MarketStatus(
                 market_type=market_type,
                 is_open=False,
@@ -221,7 +245,7 @@ class MarketHours:
                 trading_allowed=False,
                 reason="Weekend - markets closed",
                 liquidity="none",
-                spread_multiplier=0
+                spread_multiplier=0,
             )
 
         # Check for holiday
@@ -244,7 +268,7 @@ class MarketHours:
                 trading_allowed=False,
                 reason=f"Holiday: {holiday_name}",
                 liquidity="none",
-                spread_multiplier=0
+                spread_multiplier=0,
             )
 
         # Get current session
@@ -294,14 +318,12 @@ class MarketHours:
             trading_allowed=trading_allowed,
             reason=reason,
             liquidity=session.liquidity,
-            spread_multiplier=session.spread_multiplier
+            spread_multiplier=session.spread_multiplier,
         )
 
     def should_trade(
-        self,
-        symbol: str,
-        now: Optional[datetime] = None
-    ) -> Tuple[bool, str]:
+        self, symbol: str, now: datetime | None = None
+    ) -> tuple[bool, str]:
         """
         Quick check if trading is allowed for a symbol.
 
@@ -313,9 +335,13 @@ class MarketHours:
             Tuple of (is_allowed, reason)
         """
         # Determine market type from symbol
-        if symbol.endswith('-USD') or symbol in ['BTC', 'ETH', 'SOL']:
+        if symbol.endswith("-USD") or symbol in ["BTC", "ETH", "SOL"]:
             market_type = MarketType.CRYPTO
-        elif symbol.startswith('EUR') or symbol.startswith('USD') or symbol.endswith('JPY'):
+        elif (
+            symbol.startswith("EUR")
+            or symbol.startswith("USD")
+            or symbol.endswith("JPY")
+        ):
             market_type = MarketType.FOREX
         else:
             market_type = MarketType.US_EQUITY
@@ -326,8 +352,8 @@ class MarketHours:
     def get_next_trading_window(
         self,
         market_type: MarketType = MarketType.US_EQUITY,
-        now: Optional[datetime] = None
-    ) -> Tuple[datetime, datetime]:
+        now: datetime | None = None,
+    ) -> tuple[datetime, datetime]:
         """
         Get the next regular trading window.
 
@@ -383,8 +409,8 @@ class MarketHours:
     def time_until_open(
         self,
         market_type: MarketType = MarketType.US_EQUITY,
-        now: Optional[datetime] = None
-    ) -> Optional[timedelta]:
+        now: datetime | None = None,
+    ) -> timedelta | None:
         """
         Get time until market opens.
 
@@ -404,7 +430,7 @@ def get_market_status(symbol: str = "SPY") -> MarketStatus:
     """Quick function to get market status."""
     hours = MarketHours()
 
-    if symbol.endswith('-USD') or symbol in ['BTC', 'ETH', 'SOL', 'DOGE']:
+    if symbol.endswith("-USD") or symbol in ["BTC", "ETH", "SOL", "DOGE"]:
         market_type = MarketType.CRYPTO
     else:
         market_type = MarketType.US_EQUITY
@@ -417,7 +443,7 @@ def is_market_open(symbol: str = "SPY") -> bool:
     return get_market_status(symbol).is_open
 
 
-def can_trade_now(symbol: str = "SPY") -> Tuple[bool, str]:
+def can_trade_now(symbol: str = "SPY") -> tuple[bool, str]:
     """Quick check if trading is allowed."""
     hours = MarketHours()
     return hours.should_trade(symbol)
@@ -456,6 +482,6 @@ if __name__ == "__main__":
 
     # Test should_trade
     print("\nShould Trade Tests:")
-    for symbol in ['SPY', 'BTC-USD', 'AAPL']:
+    for symbol in ["SPY", "BTC-USD", "AAPL"]:
         can_trade, reason = hours.should_trade(symbol)
         print(f"  {symbol}: {can_trade} - {reason}")

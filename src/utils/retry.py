@@ -7,11 +7,12 @@ Provides robust retry logic with exponential backoff and circuit breaker pattern
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import wraps
 from threading import Lock
-from typing import Any, Callable, Optional, Tuple, Type
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,12 +26,12 @@ class RetryConfig:
     max_delay: float = 60.0  # seconds
     exponential_base: float = 2.0
     jitter: bool = True
-    retry_exceptions: Tuple[Type[Exception], ...] = (Exception,)
+    retry_exceptions: tuple[type[Exception], ...] = (Exception,)
 
 
 def retry_with_backoff(
-    config: Optional[RetryConfig] = None,
-    on_retry: Optional[Callable[[int, Exception], None]] = None,
+    config: RetryConfig | None = None,
+    on_retry: Callable[[int, Exception], None] | None = None,
 ) -> Callable:
     """
     Decorator for retrying functions with exponential backoff.
@@ -121,7 +122,7 @@ class CircuitBreaker:
     _state: str = field(default=CircuitBreakerState.CLOSED, init=False)
     _failure_count: int = field(default=0, init=False)
     _success_count: int = field(default=0, init=False)
-    _last_failure_time: Optional[datetime] = field(default=None, init=False)
+    _last_failure_time: datetime | None = field(default=None, init=False)
     _lock: Lock = field(default_factory=Lock, init=False)
 
     @property
@@ -263,8 +264,8 @@ class APIClient:
 
     def __init__(
         self,
-        retry_config: Optional[RetryConfig] = None,
-        circuit_config: Optional[CircuitBreakerConfig] = None,
+        retry_config: RetryConfig | None = None,
+        circuit_config: CircuitBreakerConfig | None = None,
         rate_limit: float = 10.0,
         rate_burst: int = 20,
     ):

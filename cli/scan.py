@@ -545,7 +545,6 @@ def scan_scalp(
     symbols: list[str] = None,
     interval: str = "1m",
     min_score: float = 20,
-    use_yahoo: bool = True,
     as_json: bool = False,
 ) -> list[dict]:
     """Scalping scanner."""

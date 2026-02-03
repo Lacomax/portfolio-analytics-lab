@@ -217,7 +217,8 @@ class MarketRegimeDetector:
                                 if not pd.isna(sma50) and close.iloc[-1] > sma50:
                                     above_sma50 += 1
                                 total += 1
-                    except Exception:
+                    except Exception as e:
+                        logger.debug(f"Breadth calc error for {symbol}: {e}")
                         continue
 
                 return (above_sma50 / total) * 100 if total > 0 else 50.0
@@ -240,7 +241,8 @@ class MarketRegimeDetector:
                             if not pd.isna(sma50) and df["Close"].iloc[-1] > sma50:
                                 above_sma50 += 1
                             total += 1
-                    except Exception:
+                    except Exception as e:
+                        logger.debug(f"Breadth calc error for {symbol}: {e}")
                         continue
                 return (above_sma50 / total) * 100 if total > 0 else 50.0
         except Exception as e:

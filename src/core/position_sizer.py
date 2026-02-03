@@ -12,8 +12,6 @@ Three sizing methods:
 Pure functions: no I/O, no logging. All parameters passed in.
 """
 
-from typing import List
-
 from src.core.kelly import calculate_kelly_fraction
 from src.core.trading_config import TradingConfig
 
@@ -83,7 +81,7 @@ def calculate_carver_size(
     equity: float,
     entry_price: float,
     atr: float,
-    trades_pnl: List[float],
+    trades_pnl: list[float],
     config: TradingConfig,
     transition_multiplier: float = 1.0,
 ) -> float:
@@ -126,7 +124,11 @@ def calculate_carver_size(
     base_shares = risk_amount / stop_distance
 
     # Apply Kelly fraction (relative to default)
-    adjusted_shares = base_shares * (kelly_fraction / carver.kelly_default_fraction)
+    # Guard against division by zero if kelly_default_fraction is misconfigured
+    if carver.kelly_default_fraction <= 0:
+        adjusted_shares = base_shares
+    else:
+        adjusted_shares = base_shares * (kelly_fraction / carver.kelly_default_fraction)
 
     # Apply transition multiplier
     final_shares = adjusted_shares * transition_multiplier
@@ -156,12 +158,12 @@ def get_transition_multiplier(
     """
     carver = config.carver
     multipliers = {
-        'BULL_EARLY': carver.bull_early_mult,
-        'BULL_ESTABLISHED': carver.bull_established_mult,
-        'BULL_LATE': carver.bull_late_mult,
-        'BEAR_EARLY': carver.bear_early_mult,
-        'BEAR_ESTABLISHED': carver.bear_established_mult,
-        'BEAR_LATE': carver.bear_late_mult,
-        'SIDEWAYS': carver.sideways_mult,
+        "BULL_EARLY": carver.bull_early_mult,
+        "BULL_ESTABLISHED": carver.bull_established_mult,
+        "BULL_LATE": carver.bull_late_mult,
+        "BEAR_EARLY": carver.bear_early_mult,
+        "BEAR_ESTABLISHED": carver.bear_established_mult,
+        "BEAR_LATE": carver.bear_late_mult,
+        "SIDEWAYS": carver.sideways_mult,
     }
     return multipliers.get(transition_state, 1.0)

@@ -2192,9 +2192,16 @@ Kill switch - para trading"""
     async def button_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Handle inline keyboard button clicks (C6)."""
         query = update.callback_query
+        # FIX (2026-02-03): Check for None before accessing query attributes
+        if query is None:
+            logger.warning("button_callback received update with no callback_query")
+            return
         await query.answer()
 
         data = query.data
+        if data is None:
+            logger.warning("button_callback received callback_query with no data")
+            return
 
         # F2 FIX: Wrap callback processing with timeout to prevent hangs
         try:

@@ -644,9 +644,10 @@ class TradingCalendar:
                     next_safe = now_local.replace(
                         hour=open_end_hour, minute=open_end_min, second=0
                     )
-                # During lunch
+                # During lunch (check both lunch_start AND lunch_end are set)
                 elif (
                     market_hours.lunch_start
+                    and market_hours.lunch_end
                     and market_hours.lunch_start <= t < market_hours.lunch_end
                 ):
                     next_safe = now_local.replace(

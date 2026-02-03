@@ -18,7 +18,6 @@ Usage:
 """
 
 import logging
-from typing import Set
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +26,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 
 # Base crypto symbols (without -USD suffix)
-CRYPTO_BASE_SYMBOLS: Set[str] = {
+CRYPTO_BASE_SYMBOLS: set[str] = {
     "BTC",
     "ETH",
     "SOL",
@@ -139,7 +138,7 @@ def is_leveraged_etf(symbol: str) -> bool:
 # =============================================================================
 
 # European symbols (London, Madrid, Paris, Milan, Frankfurt)
-EUROPEAN_SYMBOLS: Set[str] = {
+EUROPEAN_SYMBOLS: set[str] = {
     # UK (London Stock Exchange)
     "BA.L",
     "RIO.L",
@@ -172,7 +171,7 @@ EUROPEAN_SYMBOLS: Set[str] = {
 }
 
 # Asian symbols (Tokyo, Singapore, Hong Kong, India)
-ASIAN_SYMBOLS: Set[str] = {
+ASIAN_SYMBOLS: set[str] = {
     # Japan (Tokyo)
     "9432.T",
     "9984.T",
@@ -199,7 +198,7 @@ ASIAN_SYMBOLS: Set[str] = {
 # Emerging market symbols (Brazil, Mexico, South Africa, Argentina)
 # Note: India (.NS) is classified as Asian, not Emerging
 # Includes both local tickers and US-traded ADRs
-EMERGING_SYMBOLS: Set[str] = {
+EMERGING_SYMBOLS: set[str] = {
     # Brazil - Local tickers (São Paulo - B3)
     "VALE3.SA",
     "PETR4.SA",

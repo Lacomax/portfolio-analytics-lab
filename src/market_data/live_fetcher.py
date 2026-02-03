@@ -15,7 +15,6 @@ Features:
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -27,6 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class MarketQuote:
     """Current market quote for a symbol"""
+
     symbol: str
     price: float
     change: float
@@ -51,7 +51,19 @@ class LiveMarketFetcher:
     """
 
     # Intervals supported by yfinance
-    VALID_INTERVALS = ['1m', '2m', '5m', '15m', '30m', '60m', '1h', '1d', '5d', '1wk', '1mo']
+    VALID_INTERVALS = [
+        "1m",
+        "2m",
+        "5m",
+        "15m",
+        "30m",
+        "60m",
+        "1h",
+        "1d",
+        "5d",
+        "1wk",
+        "1mo",
+    ]
 
     def __init__(self, cache_seconds: int = 60):
         """
@@ -61,14 +73,11 @@ class LiveMarketFetcher:
             cache_seconds: How long to cache quotes (default 60 seconds)
         """
         self.cache_seconds = cache_seconds
-        self._quote_cache: Dict[str, Tuple[datetime, MarketQuote]] = {}
-        self._data_cache: Dict[str, Tuple[datetime, pd.DataFrame]] = {}
+        self._quote_cache: dict[str, tuple[datetime, MarketQuote]] = {}
+        self._data_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
 
     def get_intraday_data(
-        self,
-        symbol: str,
-        interval: str = '5m',
-        days: int = 5
+        self, symbol: str, interval: str = "5m", days: int = 5
     ) -> pd.DataFrame:
         """
         Get intraday OHLCV data for a symbol.
@@ -93,9 +102,9 @@ class LiveMarketFetcher:
             ticker = yf.Ticker(symbol)
 
             # Determine period based on interval
-            if interval in ['1m', '2m']:
+            if interval in ["1m", "2m"]:
                 period = f"{min(days, 7)}d"  # Max 7 days for 1m/2m
-            elif interval in ['5m', '15m', '30m']:
+            elif interval in ["5m", "15m", "30m"]:
                 period = f"{min(days, 60)}d"  # Max 60 days for 5m-30m
             else:
                 period = f"{days}d"
@@ -107,16 +116,18 @@ class LiveMarketFetcher:
                 return pd.DataFrame()
 
             # Normalize column names
-            df = df.rename(columns={
-                'Open': 'open',
-                'High': 'high',
-                'Low': 'low',
-                'Close': 'close',
-                'Volume': 'volume'
-            })
+            df = df.rename(
+                columns={
+                    "Open": "open",
+                    "High": "high",
+                    "Low": "low",
+                    "Close": "close",
+                    "Volume": "volume",
+                }
+            )
 
             # Keep only OHLCV columns
-            df = df[['open', 'high', 'low', 'close', 'volume']].copy()
+            df = df[["open", "high", "low", "close", "volume"]].copy()
 
             # Reset index to integer for strategy compatibility
             df = df.reset_index(drop=True)
@@ -131,11 +142,7 @@ class LiveMarketFetcher:
             logger.error(f"Error fetching data for {symbol}: {e}")
             return pd.DataFrame()
 
-    def get_daily_data(
-        self,
-        symbol: str,
-        days: int = 252
-    ) -> pd.DataFrame:
+    def get_daily_data(self, symbol: str, days: int = 252) -> pd.DataFrame:
         """
         Get daily OHLCV data for a symbol.
 
@@ -146,9 +153,9 @@ class LiveMarketFetcher:
         Returns:
             DataFrame with OHLCV data
         """
-        return self.get_intraday_data(symbol, interval='1d', days=days)
+        return self.get_intraday_data(symbol, interval="1d", days=days)
 
-    def get_quote(self, symbol: str) -> Optional[MarketQuote]:
+    def get_quote(self, symbol: str) -> MarketQuote | None:
         """
         Get current market quote for a symbol.
 
@@ -169,28 +176,42 @@ class LiveMarketFetcher:
             info = ticker.fast_info
 
             # Get intraday data for more details
-            hist = ticker.history(period='2d', interval='1d')
+            hist = ticker.history(period="2d", interval="1d")
 
             if hist.empty:
                 return None
 
-            current_price = info.last_price if hasattr(info, 'last_price') else hist['Close'].iloc[-1]
-            prev_close = hist['Close'].iloc[-2] if len(hist) > 1 else hist['Close'].iloc[-1]
+            current_price = (
+                info.last_price
+                if hasattr(info, "last_price")
+                else hist["Close"].iloc[-1]
+            )
+            prev_close = (
+                hist["Close"].iloc[-2] if len(hist) > 1 else hist["Close"].iloc[-1]
+            )
 
             quote = MarketQuote(
                 symbol=symbol,
                 price=float(current_price),
                 change=float(current_price - prev_close),
-                change_pct=float((current_price - prev_close) / prev_close * 100) if prev_close else 0,
-                volume=int(hist['Volume'].iloc[-1]),
-                avg_volume=int(info.average_volume) if hasattr(info, 'average_volume') else 0,
-                high=float(hist['High'].iloc[-1]),
-                low=float(hist['Low'].iloc[-1]),
-                open=float(hist['Open'].iloc[-1]),
+                change_pct=float((current_price - prev_close) / prev_close * 100)
+                if prev_close
+                else 0,
+                volume=int(hist["Volume"].iloc[-1]),
+                avg_volume=int(info.average_volume)
+                if hasattr(info, "average_volume")
+                else 0,
+                high=float(hist["High"].iloc[-1]),
+                low=float(hist["Low"].iloc[-1]),
+                open=float(hist["Open"].iloc[-1]),
                 prev_close=float(prev_close),
                 timestamp=datetime.now(),
-                bid=float(info.bid) if hasattr(info, 'bid') and info.bid else current_price,
-                ask=float(info.ask) if hasattr(info, 'ask') and info.ask else current_price,
+                bid=float(info.bid)
+                if hasattr(info, "bid") and info.bid
+                else current_price,
+                ask=float(info.ask)
+                if hasattr(info, "ask") and info.ask
+                else current_price,
             )
 
             # Calculate spread
@@ -206,7 +227,7 @@ class LiveMarketFetcher:
             logger.error(f"Error getting quote for {symbol}: {e}")
             return None
 
-    def get_batch_quotes(self, symbols: List[str]) -> Dict[str, MarketQuote]:
+    def get_batch_quotes(self, symbols: list[str]) -> dict[str, MarketQuote]:
         """
         Get quotes for multiple symbols efficiently.
 
@@ -223,7 +244,7 @@ class LiveMarketFetcher:
                 results[symbol] = quote
         return results
 
-    def get_market_momentum(self, symbol: str, lookback: int = 20) -> Dict:
+    def get_market_momentum(self, symbol: str, lookback: int = 20) -> dict:
         """
         Calculate quick market momentum metrics.
 
@@ -234,12 +255,12 @@ class LiveMarketFetcher:
         Returns:
             Dict with momentum metrics
         """
-        df = self.get_intraday_data(symbol, interval='5m', days=5)
+        df = self.get_intraday_data(symbol, interval="5m", days=5)
 
         if df.empty or len(df) < lookback:
             return {"error": "Insufficient data"}
 
-        close = df['close'].values
+        close = df["close"].values
 
         # Calculate metrics
         returns = np.diff(close) / close[:-1]
@@ -261,10 +282,16 @@ class LiveMarketFetcher:
         losses = np.where(recent_returns < 0, -recent_returns, 0)
         avg_gain = np.mean(gains)
         avg_loss = np.mean(losses)
-        rsi = 100 - (100 / (1 + avg_gain / avg_loss)) if avg_loss > 0 else 50
+        # RSI = 100 when avg_loss=0 (all gains = overbought), 50 when avg_gain=0
+        if avg_loss > 0:
+            rsi = 100 - (100 / (1 + avg_gain / avg_loss))
+        elif avg_gain > 0:
+            rsi = 100  # All gains, no losses = overbought
+        else:
+            rsi = 50  # No movement
 
         # Volume trend
-        volume = df['volume'].values[-lookback:]
+        volume = df["volume"].values[-lookback:]
         volume_avg = np.mean(volume)
         volume_latest = volume[-1]
         volume_ratio = volume_latest / volume_avg if volume_avg > 0 else 1.0
@@ -278,15 +305,17 @@ class LiveMarketFetcher:
             "volume_ratio": round(volume_ratio, 2),
             "price": close[-1],
             "change_pct": round((close[-1] / close[-lookback] - 1) * 100, 2),
-            "direction": "BULLISH" if momentum_score > 10 else ("BEARISH" if momentum_score < -10 else "NEUTRAL"),
-            "strength": "STRONG" if abs(momentum_score) > 30 else ("MODERATE" if abs(momentum_score) > 10 else "WEAK")
+            "direction": "BULLISH"
+            if momentum_score > 10
+            else ("BEARISH" if momentum_score < -10 else "NEUTRAL"),
+            "strength": "STRONG"
+            if abs(momentum_score) > 30
+            else ("MODERATE" if abs(momentum_score) > 10 else "WEAK"),
         }
 
     def scan_momentum(
-        self,
-        symbols: List[str],
-        min_momentum: float = 10.0
-    ) -> List[Dict]:
+        self, symbols: list[str], min_momentum: float = 10.0
+    ) -> list[dict]:
         """
         Scan multiple symbols for momentum signals.
 
@@ -302,7 +331,10 @@ class LiveMarketFetcher:
         for symbol in symbols:
             try:
                 momentum = self.get_market_momentum(symbol)
-                if "error" not in momentum and abs(momentum["momentum_score"]) >= min_momentum:
+                if (
+                    "error" not in momentum
+                    and abs(momentum["momentum_score"]) >= min_momentum
+                ):
                     results.append(momentum)
             except Exception as e:
                 logger.warning(f"Error scanning {symbol}: {e}")
@@ -313,7 +345,7 @@ class LiveMarketFetcher:
         return results
 
 
-def scan_live_market(symbols: Optional[List[str]] = None, min_momentum: float = 5.0):
+def scan_live_market(symbols: list[str] | None = None, min_momentum: float = 5.0):
     """
     Quick utility to scan the market for momentum.
 
@@ -323,9 +355,20 @@ def scan_live_market(symbols: Optional[List[str]] = None, min_momentum: float = 
     """
     if symbols is None:
         symbols = [
-            'SPY', 'QQQ', 'IWM', 'DIA',
-            'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META', 'NVDA',
-            'TSLA', 'AMD', 'NFLX', 'COIN'
+            "SPY",
+            "QQQ",
+            "IWM",
+            "DIA",
+            "AAPL",
+            "MSFT",
+            "GOOGL",
+            "AMZN",
+            "META",
+            "NVDA",
+            "TSLA",
+            "AMD",
+            "NFLX",
+            "COIN",
         ]
 
     fetcher = LiveMarketFetcher()
@@ -343,19 +386,27 @@ def scan_live_market(symbols: Optional[List[str]] = None, min_momentum: float = 
 
     print(f"\nFound {len(results)} symbols with momentum >= {min_momentum}:")
     print("-" * 70)
-    print(f"{'Symbol':<8} {'Price':>10} {'Change%':>8} {'Momentum':>10} {'Direction':<10} {'RSI':>6}")
+    print(
+        f"{'Symbol':<8} {'Price':>10} {'Change%':>8} {'Momentum':>10} {'Direction':<10} {'RSI':>6}"
+    )
     print("-" * 70)
 
     for r in results:
-        direction = r['direction']
-        print(f"{r['symbol']:<8} ${r['price']:>9.2f} {r['change_pct']:>7.2f}% "
-              f"{r['momentum_score']:>9.1f}  {direction:<10} {r['rsi']:>5.1f}")
+        direction = r["direction"]
+        print(
+            f"{r['symbol']:<8} ${r['price']:>9.2f} {r['change_pct']:>7.2f}% "
+            f"{r['momentum_score']:>9.1f}  {direction:<10} {r['rsi']:>5.1f}"
+        )
 
     print("-" * 70)
 
     # Top opportunities
-    bullish = [r for r in results if r['direction'] == 'BULLISH' and r['strength'] == 'STRONG']
-    bearish = [r for r in results if r['direction'] == 'BEARISH' and r['strength'] == 'STRONG']
+    bullish = [
+        r for r in results if r["direction"] == "BULLISH" and r["strength"] == "STRONG"
+    ]
+    bearish = [
+        r for r in results if r["direction"] == "BEARISH" and r["strength"] == "STRONG"
+    ]
 
     if bullish:
         print(f"\nSTRONG BULLISH: {', '.join([r['symbol'] for r in bullish[:3]])}")

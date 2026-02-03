@@ -230,9 +230,11 @@ class PortfolioSnapshot:
     num_us_stocks: int = 0
     num_international: int = 0
     num_leveraged: int = 0
-    open_symbols: list = field(default_factory=list)
-    recent_trades: list = field(default_factory=list)  # List[Trade] for Kelly calc
-    recently_closed_symbols: dict = field(default_factory=dict)  # symbol -> close_time
+    open_symbols: list[str] = field(default_factory=list)
+    recent_trades: list["Trade"] = field(default_factory=list)  # For Kelly calc
+    recently_closed_symbols: dict[str, datetime] = field(
+        default_factory=dict
+    )  # symbol -> close_time
     peak_equity: float = 0.0
     daily_pnl: float = 0.0
     weekly_pnl: float = 0.0

@@ -14,11 +14,9 @@ We use HALF-Kelly for safety (reduces variance significantly while
 only reducing geometric growth rate slightly).
 """
 
-from typing import List
-
 
 def calculate_kelly_fraction(
-    trades_pnl: List[float],
+    trades_pnl: list[float],
     min_trades: int = 20,
     default_fraction: float = 0.02,
     max_fraction: float = 0.10,
@@ -94,10 +92,10 @@ def calculate_kelly_from_trades(
     """
     pnl_list = []
     for t in trades:
-        if hasattr(t, 'pnl'):
+        if hasattr(t, "pnl"):
             pnl_list.append(t.pnl)
-        elif isinstance(t, dict) and 'pnl' in t:
-            pnl_list.append(t['pnl'])
+        elif isinstance(t, dict) and "pnl" in t:
+            pnl_list.append(t["pnl"])
 
     return calculate_kelly_fraction(
         pnl_list,

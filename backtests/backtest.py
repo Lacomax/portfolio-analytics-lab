@@ -17,7 +17,6 @@ Usage:
 import argparse
 import json
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Optional
 
 # Check dependencies
 try:
@@ -71,7 +70,7 @@ class BacktestResult:
 
 def run_signal_backtest(
     symbol: str, days: int = 60, score_threshold: int = 25, as_json: bool = False
-) -> Optional[BacktestResult]:
+) -> BacktestResult | None:
     """Run signal-based backtest using unified scorer."""
     if not DEPS_AVAILABLE:
         print("Error: pandas, numpy, yfinance required")
@@ -104,7 +103,7 @@ def run_signal_backtest(
         signal = scorer.score(window)
 
         score = signal.get("score", 0)
-        signal.get("direction", "NEUTRAL")
+        # direction extracted from score sign below
 
         # Entry logic
         if position is None and abs(score) >= score_threshold:
@@ -162,10 +161,10 @@ def run_signal_backtest(
     last_price = df.iloc[-1]["close"]
     buy_hold = (last_price - first_price) / first_price * 100
 
-    # Profit factor
+    # Profit factor (infinity when no losses)
     gross_profit = sum(t["pnl_pct"] for t in trades if t["pnl_pct"] > 0)
     gross_loss = abs(sum(t["pnl_pct"] for t in trades if t["pnl_pct"] < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     # Max drawdown from cumulative equity curve
     returns = [t["pnl_pct"] / 100 for t in trades]  # Convert to decimal
@@ -245,8 +244,8 @@ def calculate_adx(df, period: int = 14) -> float:
 
 
 def run_regime_backtest(
-    symbols: List[str] = None, days: int = 60, as_json: bool = False
-) -> List[BacktestResult]:
+    symbols: list[str] = None, days: int = 60, as_json: bool = False
+) -> list[BacktestResult]:
     """Run regime-filtered backtest."""
     if not DEPS_AVAILABLE:
         print("Error: pandas, numpy, yfinance required")
@@ -300,11 +299,11 @@ def run_regime_backtest(
 
 
 def run_portfolio_backtest(
-    symbols: List[str] = None,
+    symbols: list[str] = None,
     days: int = 60,
     position_size: float = 0.2,
     as_json: bool = False,
-) -> Dict:
+) -> dict:
     """Run portfolio-level backtest."""
     if not DEPS_AVAILABLE:
         print("Error: pandas, numpy, yfinance required")
@@ -362,7 +361,7 @@ def run_portfolio_backtest(
 
 def run_quick_backtest(
     symbol: str = "SPY", days: int = 30, as_json: bool = False
-) -> Optional[BacktestResult]:
+) -> BacktestResult | None:
     """Run quick simple backtest (SMA crossover)."""
     if not DEPS_AVAILABLE:
         print("Error: pandas, numpy, yfinance required")
@@ -447,10 +446,10 @@ def run_quick_backtest(
     else:
         sharpe = 0.0
 
-    # Profit factor
+    # Profit factor (infinity when no losses)
     gross_profit = sum(t["pnl"] for t in trades if t["pnl"] > 0)
     gross_loss = abs(sum(t["pnl"] for t in trades if t["pnl"] < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
 
     result = BacktestResult(
         symbol=symbol,

@@ -9,167 +9,179 @@ Solution: Map each symbol to its sector proxy and check BOTH global (SPY)
 and sector regime before entering trades.
 """
 
-from typing import Dict, Optional
-
 # Sector definitions with proxy ETFs/indices
 SECTOR_CONFIG = {
     # US STOCKS
     "quantum": {
         "proxy": "SOXX",  # Semiconductor ETF (quantum tracks semis)
         "symbols": ["IONQ", "RGTI", "QBTS", "ARQQ", "QUBT"],
-        "description": "Quantum computing (follows semiconductors)"
+        "description": "Quantum computing (follows semiconductors)",
     },
     "semiconductors": {
         "proxy": "SOXX",
         "symbols": ["SOXL", "SOXS", "NVDA", "AMD", "SMCI"],
-        "description": "Semiconductor stocks and leveraged ETFs"
+        "description": "Semiconductor stocks and leveraged ETFs",
     },
     "gold_miners": {
         "proxy": "GDX",  # Gold Miners ETF
         "symbols": ["JDST", "DUST", "GLD"],
-        "description": "Gold miners (inverse relationship with USD)"
+        "description": "Gold miners (inverse relationship with USD)",
     },
     "biotech": {
         "proxy": "XBI",  # Biotech ETF
         "symbols": ["LABD", "LABU"],
-        "description": "Biotech leveraged ETFs"
+        "description": "Biotech leveraged ETFs",
     },
     "small_cap": {
         "proxy": "IWM",  # Russell 2000 ETF
         "symbols": ["TZA"],
-        "description": "Small cap (more volatile than SPY)"
+        "description": "Small cap (more volatile than SPY)",
     },
     "natural_gas": {
         "proxy": "UNG",  # Natural Gas ETF
         "symbols": ["BOIL"],
-        "description": "Natural gas leveraged"
+        "description": "Natural gas leveraged",
     },
     "fintech": {
         "proxy": "XLF",  # Financial Select ETF
         "symbols": ["HOOD", "UPST", "SOFI", "AFRM"],
-        "description": "Fintech (loosely follows financials)"
+        "description": "Fintech (loosely follows financials)",
     },
     "space": {
         "proxy": "IWM",  # Small cap proxy (no specific space ETF)
         "symbols": ["SPCE"],
-        "description": "Space (speculative, follows risk-on)"
+        "description": "Space (speculative, follows risk-on)",
     },
     "crypto_stocks": {
         "proxy": "BTC-USD",  # Bitcoin as proxy
         "symbols": ["MSTR", "COIN", "MARA", "RIOT", "CLSK"],
-        "description": "Crypto-related stocks (follow BTC)"
+        "description": "Crypto-related stocks (follow BTC)",
     },
-
     # CRYPTO (all follow BTC to some degree)
     "crypto_layer1": {
         "proxy": "BTC-USD",
-        "symbols": ["BTC-USD", "ETH-USD", "SOL-USD", "ADA-USD", "AVAX-USD",
-                   "DOT-USD", "ATOM-USD", "NEAR-USD", "BNB-USD", "XRP-USD",
-                   "BCH-USD", "MATIC-USD"],
-        "description": "Layer 1 blockchains"
+        "symbols": [
+            "BTC-USD",
+            "ETH-USD",
+            "SOL-USD",
+            "ADA-USD",
+            "AVAX-USD",
+            "DOT-USD",
+            "ATOM-USD",
+            "NEAR-USD",
+            "BNB-USD",
+            "XRP-USD",
+            "BCH-USD",
+            "MATIC-USD",
+        ],
+        "description": "Layer 1 blockchains",
     },
     "crypto_gaming": {
         "proxy": "BTC-USD",
         "symbols": ["AXS-USD", "SAND-USD", "MANA-USD", "RENDER-USD"],
-        "description": "Gaming/metaverse tokens"
+        "description": "Gaming/metaverse tokens",
     },
     "crypto_defi": {
         "proxy": "BTC-USD",
         "symbols": ["AAVE-USD", "LINK-USD", "FET-USD", "UNI-USD"],
-        "description": "DeFi/AI tokens"
+        "description": "DeFi/AI tokens",
     },
     "crypto_meme": {
         "proxy": "BTC-USD",
         "symbols": ["DOGE-USD", "SHIB-USD"],
-        "description": "Meme coins (high correlation with BTC sentiment)"
+        "description": "Meme coins (high correlation with BTC sentiment)",
     },
     "crypto_legacy": {
         "proxy": "BTC-USD",
         "symbols": ["LTC-USD", "ETC-USD"],
-        "description": "Legacy altcoins"
+        "description": "Legacy altcoins",
     },
-
     # EUROPEAN STOCKS
     "eu_banking": {
         "proxy": "EUFN",  # iShares MSCI Europe Financials
-        "symbols": ["HSBA.L", "BARC.L", "LLOY.L", "SAN.MC", "BBVA.MC",
-                   "BNP.PA", "UCG.MI"],
-        "description": "European banks"
+        "symbols": [
+            "HSBA.L",
+            "BARC.L",
+            "LLOY.L",
+            "SAN.MC",
+            "BBVA.MC",
+            "BNP.PA",
+            "UCG.MI",
+        ],
+        "description": "European banks",
     },
     "eu_defense_aerospace": {
         "proxy": "ITA",  # iShares US Aerospace & Defense (proxy)
         "symbols": ["BA.L", "RR.L"],
-        "description": "European defense/aerospace"
+        "description": "European defense/aerospace",
     },
     "eu_mining": {
         "proxy": "XME",  # Metals & Mining ETF
         "symbols": ["RIO.L"],
-        "description": "European mining"
+        "description": "European mining",
     },
     "eu_telecom": {
         "proxy": "IXP",  # Global Telecom ETF
         "symbols": ["TEF.MC"],
-        "description": "European telecom"
+        "description": "European telecom",
     },
     "eu_energy": {
         "proxy": "XLE",  # Energy Select ETF (proxy)
         "symbols": ["RWE.DE", "IBE.MC", "ENEL.MI"],
-        "description": "European utilities/energy"
+        "description": "European utilities/energy",
     },
-
     # ASIAN STOCKS
     "asia_banking": {
         "proxy": "EWS",  # Singapore ETF (proxy for Asian banks)
         "symbols": ["D05.SI", "U11.SI", "O39.SI", "8306.T"],
-        "description": "Asian banks"
+        "description": "Asian banks",
     },
     "asia_tech": {
         "proxy": "KWEB",  # China Internet ETF
         "symbols": ["TCS.NS", "1810.HK"],
-        "description": "Asian tech"
+        "description": "Asian tech",
     },
     "asia_conglomerate": {
         "proxy": "EWJ",  # Japan ETF
         "symbols": ["9984.T"],
-        "description": "Japanese conglomerates"
+        "description": "Japanese conglomerates",
     },
     "asia_telecom": {
         "proxy": "EWJ",
         "symbols": ["9432.T"],
-        "description": "Japanese telecom"
+        "description": "Japanese telecom",
     },
     "asia_auto_ev": {
         "proxy": "CARZ",  # Global Auto ETF
         "symbols": ["1211.HK"],
-        "description": "Asian auto/EV"
+        "description": "Asian auto/EV",
     },
     "asia_industrial": {
         "proxy": "EWJ",
         "symbols": ["6861.T"],
-        "description": "Japanese industrials"
+        "description": "Japanese industrials",
     },
     "asia_delivery": {
         "proxy": "KWEB",
         "symbols": ["3690.HK"],
-        "description": "Asian delivery/tech"
+        "description": "Asian delivery/tech",
     },
-
     # EMERGING
     "emerging_mining": {
         "proxy": "EEM",  # Emerging Markets ETF
         "symbols": ["VALE"],
-        "description": "Emerging market mining"
-    }
+        "description": "Emerging market mining",
+    },
 }
 
 # Build reverse lookup: symbol -> sector
-_SYMBOL_TO_SECTOR: Dict[str, str] = {}
+_SYMBOL_TO_SECTOR: dict[str, str] = {}
 for sector, config in SECTOR_CONFIG.items():
     for symbol in config["symbols"]:
         _SYMBOL_TO_SECTOR[symbol] = sector
 
 
-def get_sector(symbol: str) -> Optional[str]:
+def get_sector(symbol: str) -> str | None:
     """Get the sector name for a symbol."""
     return _SYMBOL_TO_SECTOR.get(symbol)
 
@@ -206,21 +218,25 @@ def get_sector_proxy(symbol: str) -> str:
     # Tier 1: config.yaml override (manual special cases)
     try:
         from src.config import get_config
+
         cfg = get_config()
 
         # Check if sector_regime is enabled
-        sector_regime_cfg = cfg._raw.get('sector_regime', {})
-        if not sector_regime_cfg.get('enabled', True):
+        sector_regime_cfg = cfg._raw.get("sector_regime", {})
+        if not sector_regime_cfg.get("enabled", True):
             # Sector regime disabled, skip to regional fallback
             region = get_region(symbol)
             return get_global_proxy_for_region(region)
 
         # Check manual overrides
-        overrides = sector_regime_cfg.get('overrides', {})
+        overrides = sector_regime_cfg.get("overrides", {})
         if symbol in overrides:
             return overrides[symbol]
 
-    except Exception:
+    except Exception as e:
+        import logging
+
+        logging.getLogger(__name__).debug(f"Config unavailable for sector_proxy: {e}")
         pass  # Config not available, continue with other tiers
 
     # Tier 2: Built-in SECTOR_CONFIG mapping (87 symbols)
@@ -231,18 +247,21 @@ def get_sector_proxy(symbol: str) -> str:
     # Tier 3: Auto-map via yfinance (NEW - for unmapped symbols)
     try:
         from src.config import get_config
+
         cfg = get_config()
-        sector_regime_cfg = cfg._raw.get('sector_regime', {})
+        sector_regime_cfg = cfg._raw.get("sector_regime", {})
 
         # Check if auto-mapping is enabled
-        if sector_regime_cfg.get('auto_mapping_enabled', True):
+        if sector_regime_cfg.get("auto_mapping_enabled", True):
             from src.regime.auto_sector_mapper import auto_map_sector
+
             auto_proxy = auto_map_sector(symbol)
             if auto_proxy:
                 return auto_proxy
 
     except Exception as e:
         import logging
+
         logger = logging.getLogger(__name__)
         logger.debug(f"Auto-mapping unavailable for {symbol}: {e}")
 
@@ -251,7 +270,7 @@ def get_sector_proxy(symbol: str) -> str:
     return get_global_proxy_for_region(region)
 
 
-def get_sector_info(symbol: str) -> Dict:
+def get_sector_info(symbol: str) -> dict:
     """Get full sector info for a symbol."""
     sector = get_sector(symbol)
     if sector and sector in SECTOR_CONFIG:
@@ -260,13 +279,13 @@ def get_sector_info(symbol: str) -> Dict:
             "sector": sector,
             "proxy": config["proxy"],
             "description": config["description"],
-            "peer_symbols": [s for s in config["symbols"] if s != symbol]
+            "peer_symbols": [s for s in config["symbols"] if s != symbol],
         }
     return {
         "sector": "general",
         "proxy": "SPY",
         "description": "General market",
-        "peer_symbols": []
+        "peer_symbols": [],
     }
 
 
@@ -315,10 +334,10 @@ def get_region(symbol: str) -> str:
 
 # Regional global indices for regime detection
 REGIONAL_GLOBAL_PROXIES = {
-    "US": "SPY",           # S&P 500 ETF
-    "EU": "^STOXX50E",     # Euro Stoxx 50
-    "ASIA": "^N225",       # Nikkei 225 (most liquid Asian index)
-    "CRYPTO": "BTC-USD",   # Bitcoin as crypto global
+    "US": "SPY",  # S&P 500 ETF
+    "EU": "^STOXX50E",  # Euro Stoxx 50
+    "ASIA": "^N225",  # Nikkei 225 (most liquid Asian index)
+    "CRYPTO": "BTC-USD",  # Bitcoin as crypto global
 }
 
 
@@ -327,7 +346,7 @@ def get_global_proxy_for_region(region: str) -> str:
     return REGIONAL_GLOBAL_PROXIES.get(region, "SPY")
 
 
-def get_all_proxies() -> Dict[str, str]:
+def get_all_proxies() -> dict[str, str]:
     """Get all unique sector proxies for batch fetching."""
     proxies = {}
     for sector, config in SECTOR_CONFIG.items():
@@ -359,10 +378,21 @@ if __name__ == "__main__":
     print_sector_mapping()
 
     # Test lookups
-    test_symbols = ["IONQ", "BTC-USD", "BA.L", "VALE", "9984.T", "D05.SI", "1810.HK", "UNKNOWN"]
+    test_symbols = [
+        "IONQ",
+        "BTC-USD",
+        "BA.L",
+        "VALE",
+        "9984.T",
+        "D05.SI",
+        "1810.HK",
+        "UNKNOWN",
+    ]
     print("\nTest lookups:")
     for symbol in test_symbols:
         info = get_sector_info(symbol)
         region = get_region(symbol)
         global_proxy = get_global_proxy_for_region(region)
-        print(f"  {symbol}: region={region}, global={global_proxy}, sector_proxy={info['proxy']}, sector={info['sector']}")
+        print(
+            f"  {symbol}: region={region}, global={global_proxy}, sector_proxy={info['proxy']}, sector={info['sector']}"
+        )

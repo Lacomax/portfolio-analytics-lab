@@ -1597,9 +1597,13 @@ class PaperTraderV4:
             portfolio.day_start_date = today
 
         equity = portfolio.get_equity()
-        daily_pnl_pct = (
-            (equity - portfolio.day_start_equity) / portfolio.day_start_equity
-        ) * 100
+        # Guard against division by zero (corrupt state or initial load)
+        if portfolio.day_start_equity > 0:
+            daily_pnl_pct = (
+                (equity - portfolio.day_start_equity) / portfolio.day_start_equity
+            ) * 100
+        else:
+            daily_pnl_pct = 0.0
 
         if daily_pnl_pct <= self.config.risk.daily_loss_limit_pct:
             return (

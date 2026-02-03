@@ -528,9 +528,14 @@ Examples:
         if len(args.args) < 2:
             print("Usage: python cli/portfolio.py size ENTRY STOP [TARGET]")
             return
-        entry = float(args.args[0])
-        stop = float(args.args[1])
-        target = float(args.args[2]) if len(args.args) > 2 else 0
+        try:
+            entry = float(args.args[0])
+            stop = float(args.args[1])
+            target = float(args.args[2]) if len(args.args) > 2 else 0
+        except ValueError as e:
+            print(f"Error: Invalid numeric value - {e}")
+            print("Usage: python cli/portfolio.py size ENTRY STOP [TARGET]")
+            return
         calculate_size(
             entry, stop, target, args.portfolio, args.risk, as_json=args.json
         )

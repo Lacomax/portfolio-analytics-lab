@@ -599,7 +599,7 @@ class TradingConfig:
             excluded_raw.get("quantum", []) + excluded_raw.get("crypto", [])
         )
 
-        # Timing
+        # Timing and defaults
         timing_raw = raw.get("timing", {})
         defaults_raw = raw.get("defaults", {})
 

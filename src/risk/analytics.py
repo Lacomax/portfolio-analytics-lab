@@ -16,7 +16,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Tuple
 
 import numpy as np
 
@@ -89,7 +88,7 @@ class RiskMetrics:
     calmar_ratio: float  # Annual return / Max drawdown
     risk_reward_ratio: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "returns": {
                 "total_return_pct": round(self.total_return * 100, 2),
@@ -156,7 +155,7 @@ class RiskAnalyzer:
         self.risk_free_rate = risk_free_rate
         self.daily_rf = (1 + risk_free_rate) ** (1 / 252) - 1
 
-    def analyze_trades(self, trades: List[TradeRecord]) -> RiskMetrics:
+    def analyze_trades(self, trades: list[TradeRecord]) -> RiskMetrics:
         """
         Analyze a list of completed trades.
 
@@ -171,7 +170,7 @@ class RiskAnalyzer:
 
         # Extract returns
         returns = np.array([t.return_pct / 100 for t in trades])
-        np.array([t.pnl for t in trades])
+        # NOTE: pnls array removed (was unused dead code)
 
         # Basic stats
         total_trades = len(trades)
@@ -354,7 +353,7 @@ class RiskAnalyzer:
             risk_reward_ratio=0,
         )
 
-    def _calculate_max_drawdown(self, returns: np.ndarray) -> Tuple[float, int]:
+    def _calculate_max_drawdown(self, returns: np.ndarray) -> tuple[float, int]:
         """Calculate maximum drawdown and its duration"""
         if len(returns) == 0:
             return 0, 0
@@ -362,6 +361,10 @@ class RiskAnalyzer:
         # Calculate cumulative returns
         cumulative = np.cumprod(1 + returns)
         running_max = np.maximum.accumulate(cumulative)
+
+        # FIX (2026-02-03): Guard against zero values in running_max before division
+        if np.any(running_max == 0):
+            return 0, 0
 
         # Drawdown series
         drawdowns = (cumulative - running_max) / running_max
@@ -460,7 +463,7 @@ class PositionSizer:
 
     def fixed_fractional(
         self, entry_price: float, stop_loss_price: float
-    ) -> Tuple[int, float]:
+    ) -> tuple[int, float]:
         """
         Calculate position size using fixed fractional method.
 
@@ -529,7 +532,7 @@ class PositionSizer:
 
     def volatility_based(
         self, entry_price: float, atr: float, atr_multiplier: float = 2.0
-    ) -> Tuple[int, float]:
+    ) -> tuple[int, float]:
         """
         Calculate position size based on volatility (ATR).
 
@@ -598,10 +601,10 @@ class RiskMonitor:
         self.max_drawdown_alert = max_drawdown_alert
         self.concentration_limit = concentration_limit
 
-        self.alerts: List[Dict] = []
+        self.alerts: list[dict] = []
         self.is_halted = False
 
-    def update(self, current_value: float, positions: Dict[str, float] = None):
+    def update(self, current_value: float, positions: dict[str, float] = None):
         """
         Update monitor with current portfolio state.
 
@@ -657,7 +660,7 @@ class RiskMonitor:
                 }
             )
 
-    def _check_concentration(self, positions: Dict[str, float]):
+    def _check_concentration(self, positions: dict[str, float]):
         """Check position concentration"""
         if self.current_value <= 0:
             return
@@ -679,7 +682,7 @@ class RiskMonitor:
         self.is_halted = False
         self.alerts = []
 
-    def get_status(self) -> Dict:
+    def get_status(self) -> dict:
         """Get current risk status"""
         daily_pnl = (
             (self.current_value - self.daily_start_value) / self.daily_start_value

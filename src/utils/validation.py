@@ -8,7 +8,7 @@ Validates market data, signals, and trading parameters to ensure data quality.
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -29,9 +29,9 @@ class ValidationResult:
     """Result of a validation check."""
 
     is_valid: bool
-    errors: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
-    info: Dict[str, Any] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    info: dict[str, Any] = field(default_factory=dict)
 
     def add_error(self, msg: str) -> None:
         self.errors.append(msg)
@@ -186,13 +186,13 @@ class SignalValidator:
         self,
         min_score: float = -100,
         max_score: float = 100,
-        required_fields: Optional[List[str]] = None,
+        required_fields: list[str] | None = None,
     ):
         self.min_score = min_score
         self.max_score = max_score
         self.required_fields = required_fields or ["symbol", "score", "direction"]
 
-    def validate(self, signal: Dict[str, Any]) -> ValidationResult:
+    def validate(self, signal: dict[str, Any]) -> ValidationResult:
         """
         Validate a trading signal.
 
@@ -272,8 +272,8 @@ class PositionValidator:
         shares: int,
         price: float,
         portfolio_value: float,
-        current_positions: Dict[str, Dict] = None,
-        sector: Optional[str] = None,
+        current_positions: dict[str, dict] | None = None,
+        sector: str | None = None,
     ) -> ValidationResult:
         """
         Validate a new position against trading rules.
@@ -391,7 +391,7 @@ class ConfigValidator:
         "max_score": (-100, 100),
     }
 
-    def validate(self, config: Dict[str, Any]) -> ValidationResult:
+    def validate(self, config: dict[str, Any]) -> ValidationResult:
         """
         Validate trading configuration.
 
@@ -420,8 +420,11 @@ class ConfigValidator:
                     )
 
         # Validate logical relationships
-        if ("stop_loss_pct" in config and "target_gain_pct" in config
-                and config["target_gain_pct"] < config["stop_loss_pct"]):
+        if (
+            "stop_loss_pct" in config
+            and "target_gain_pct" in config
+            and config["target_gain_pct"] < config["stop_loss_pct"]
+        ):
             result.add_warning(
                 f"Target gain ({config['target_gain_pct']}%) less than stop loss "
                 f"({config['stop_loss_pct']}%), R:R < 1"
@@ -435,7 +438,7 @@ def validate_ohlcv(df: pd.DataFrame, symbol: str = "UNKNOWN") -> ValidationResul
     return OHLCVValidator().validate(df, symbol)
 
 
-def validate_signal(signal: Dict[str, Any]) -> ValidationResult:
+def validate_signal(signal: dict[str, Any]) -> ValidationResult:
     """Quick validation of a trading signal."""
     return SignalValidator().validate(signal)
 
@@ -445,7 +448,7 @@ def validate_position(
     shares: int,
     price: float,
     portfolio_value: float,
-    current_positions: Dict[str, Dict] = None,
+    current_positions: dict[str, dict] | None = None,
 ) -> ValidationResult:
     """Quick validation of a new position."""
     return PositionValidator().validate_new_position(

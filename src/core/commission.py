@@ -13,7 +13,6 @@ Pure function: no I/O, no config access. All parameters passed in.
 """
 
 from dataclasses import dataclass
-from typing import Optional, Set
 
 from src.core.symbol_classifier import is_crypto, is_leveraged_etf
 
@@ -24,6 +23,7 @@ class CommissionConfig:
 
     Frozen dataclass to prevent accidental mutation.
     """
+
     # Percentage-based (crypto)
     rate_pct: float = 0.0
     # Per-share (stocks)
@@ -42,6 +42,7 @@ class CommissionSchedule:
 
     Factory methods provide standard configurations.
     """
+
     crypto: CommissionConfig
     stocks: CommissionConfig
     leveraged_etfs: CommissionConfig
@@ -50,7 +51,7 @@ class CommissionSchedule:
     quadratic_impact_factor: float = 0.0001
 
     @classmethod
-    def from_production(cls) -> 'CommissionSchedule':
+    def from_production(cls) -> "CommissionSchedule":
         """Standard production schedule matching config.yaml defaults.
 
         This is the CANONICAL commission structure. If you change config.yaml,
@@ -62,9 +63,9 @@ class CommissionSchedule:
                 min_usd=0.50,
             ),
             stocks=CommissionConfig(
-                per_share=0.005,    # $0.005/share (IBKR Pro)
+                per_share=0.005,  # $0.005/share (IBKR Pro)
                 min_usd=1.00,
-                max_pct=0.01,       # 1% cap
+                max_pct=0.01,  # 1% cap
                 spread_pct=0.0001,  # 0.01%
                 slippage_pct=0.0001,  # 0.01%
             ),
@@ -78,7 +79,7 @@ class CommissionSchedule:
         )
 
     @classmethod
-    def from_config_dict(cls, raw: dict) -> 'CommissionSchedule':
+    def from_config_dict(cls, raw: dict) -> "CommissionSchedule":
         """Build from config.yaml 'commissions' section dict.
 
         Args:
@@ -87,33 +88,33 @@ class CommissionSchedule:
         Returns:
             CommissionSchedule with values from config
         """
-        crypto_raw = raw.get('crypto', {})
-        stock_raw = raw.get('stocks', {})
-        lev_raw = raw.get('leveraged_etfs', {})
+        crypto_raw = raw.get("crypto", {})
+        stock_raw = raw.get("stocks", {})
+        lev_raw = raw.get("leveraged_etfs", {})
 
         return cls(
             crypto=CommissionConfig(
-                rate_pct=crypto_raw.get('rate_pct', 0.0014),
-                min_usd=crypto_raw.get('min_usd', 0.50),
+                rate_pct=crypto_raw.get("rate_pct", 0.0014),
+                min_usd=crypto_raw.get("min_usd", 0.50),
             ),
             stocks=CommissionConfig(
-                per_share=stock_raw.get('per_share', 0.005),
-                min_usd=stock_raw.get('min_usd', 1.00),
-                max_pct=stock_raw.get('max_pct', 0.01),
-                spread_pct=stock_raw.get('spread_pct', 0.0001),
-                slippage_pct=stock_raw.get('slippage_pct', 0.0001),
+                per_share=stock_raw.get("per_share", 0.005),
+                min_usd=stock_raw.get("min_usd", 1.00),
+                max_pct=stock_raw.get("max_pct", 0.01),
+                spread_pct=stock_raw.get("spread_pct", 0.0001),
+                slippage_pct=stock_raw.get("slippage_pct", 0.0001),
             ),
             leveraged_etfs=CommissionConfig(
-                per_share=lev_raw.get('per_share', 0.005),
-                min_usd=lev_raw.get('min_usd', 1.00),
-                max_pct=lev_raw.get('max_pct', 0.01),
-                spread_pct=lev_raw.get('spread_pct', 0.0002),
-                slippage_pct=lev_raw.get('slippage_pct', 0.0002),
+                per_share=lev_raw.get("per_share", 0.005),
+                min_usd=lev_raw.get("min_usd", 1.00),
+                max_pct=lev_raw.get("max_pct", 0.01),
+                spread_pct=lev_raw.get("spread_pct", 0.0002),
+                slippage_pct=lev_raw.get("slippage_pct", 0.0002),
             ),
         )
 
     @classmethod
-    def simple_pct(cls, pct: float = 0.0014) -> 'CommissionSchedule':
+    def simple_pct(cls, pct: float = 0.0014) -> "CommissionSchedule":
         """Flat percentage commission for all asset types.
 
         Useful for quick backtests that don't need the full model.
@@ -129,8 +130,8 @@ def calculate_commission(
     shares: float,
     price: float,
     symbol: str,
-    schedule: Optional[CommissionSchedule] = None,
-    leveraged_set: Optional[Set[str]] = None,
+    schedule: CommissionSchedule | None = None,
+    leveraged_set: set[str] | None = None,
 ) -> float:
     """Calculate realistic commission including spread and non-linear slippage.
 
@@ -154,7 +155,11 @@ def calculate_commission(
         return 0.0
 
     # Position size relative to typical retail trade
-    size_ratio = value / schedule.typical_trade_size
+    # Guard against division by zero if typical_trade_size is misconfigured
+    if schedule.typical_trade_size <= 0:
+        size_ratio = 1.0
+    else:
+        size_ratio = value / schedule.typical_trade_size
 
     if is_crypto(symbol):
         # Crypto: flat percentage
@@ -182,7 +187,9 @@ def calculate_commission(
     spread = value * cfg.spread_pct
 
     # Non-linear slippage: base + quadratic impact
-    slippage = value * (cfg.slippage_pct + (size_ratio ** 2) * schedule.quadratic_impact_factor)
+    slippage = value * (
+        cfg.slippage_pct + (size_ratio**2) * schedule.quadratic_impact_factor
+    )
 
     return base + spread + slippage
 
@@ -192,8 +199,8 @@ def calculate_roundtrip_commission(
     entry_price: float,
     exit_price: float,
     symbol: str,
-    schedule: Optional[CommissionSchedule] = None,
-    leveraged_set: Optional[Set[str]] = None,
+    schedule: CommissionSchedule | None = None,
+    leveraged_set: set[str] | None = None,
 ) -> float:
     """Calculate total round-trip commission (entry + exit).
 
@@ -210,8 +217,12 @@ def calculate_roundtrip_commission(
     Returns:
         Total round-trip commission in USD
     """
-    entry_comm = calculate_commission(shares, entry_price, symbol, schedule, leveraged_set)
-    exit_comm = calculate_commission(shares, exit_price, symbol, schedule, leveraged_set)
+    entry_comm = calculate_commission(
+        shares, entry_price, symbol, schedule, leveraged_set
+    )
+    exit_comm = calculate_commission(
+        shares, exit_price, symbol, schedule, leveraged_set
+    )
     return entry_comm + exit_comm
 
 
@@ -219,8 +230,8 @@ def calculate_dynamic_breakeven_pct(
     symbol: str,
     entry_price: float,
     shares: float,
-    schedule: Optional[CommissionSchedule] = None,
-    leveraged_set: Optional[Set[str]] = None,
+    schedule: CommissionSchedule | None = None,
+    leveraged_set: set[str] | None = None,
     buffer_multiplier: float = 1.2,
     ceiling_pct: float = 2.0,
 ) -> float:
@@ -244,7 +255,9 @@ def calculate_dynamic_breakeven_pct(
         return 0.75  # Default fallback
 
     # Round-trip commission
-    entry_comm = calculate_commission(shares, entry_price, symbol, schedule, leveraged_set)
+    entry_comm = calculate_commission(
+        shares, entry_price, symbol, schedule, leveraged_set
+    )
     exit_comm = entry_comm  # Approximate exit as same as entry
     total_cost = entry_comm + exit_comm
 

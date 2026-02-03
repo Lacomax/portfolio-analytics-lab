@@ -68,7 +68,9 @@ class TimingConfig:
     # HIGH FIX: Added missing fields from config.yaml
     file_lock_timeout: int = 10  # Timeout for file lock operations
     thread_timeout: int = 10  # Timeout for thread/future operations
-    correlation_cache_seconds: int = 300  # Cache TTL for correlation calculations
+    correlation_cache_seconds: int = (
+        600  # Cache TTL for correlation calculations (match config.yaml)
+    )
 
 
 @dataclass

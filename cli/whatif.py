@@ -108,10 +108,12 @@ class WhatIfSimulator:
     }
 
     def __init__(self, signals_db_path: str = None, paper_db_path: str = None):
+        # FIX: Use parent.parent to reach project root (cli/ -> tradebot/)
+        project_root = Path(__file__).parent.parent
         if signals_db_path is None:
-            signals_db_path = Path(__file__).parent / "data" / "signals.db"
+            signals_db_path = project_root / "data" / "signals.db"
         if paper_db_path is None:
-            paper_db_path = Path(__file__).parent / "data" / "paper_trading.db"
+            paper_db_path = project_root / "data" / "paper_trading.db"
 
         self.signals_db_path = Path(signals_db_path)
         self.paper_db_path = Path(paper_db_path)

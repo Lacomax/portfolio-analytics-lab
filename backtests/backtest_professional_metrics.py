@@ -60,9 +60,8 @@ from backtests.shared_config import (
 from src.indicators.core import atr as calculate_atr
 from src.signals.unified_scorer import UnifiedSignalScorer
 
-# Legacy constants for backwards compatibility (portfolios eliminated 2026-01-22)
-AGG_MIN_SCORE = 35  # AGGRESSIVE eliminated
-RDT_MIN_SCORE = 30  # REDDIT eliminated
+# NOTE: AGGRESSIVE and REDDIT portfolios eliminated 2026-01-22
+# AGG_MIN_SCORE and RDT_MIN_SCORE removed - no longer used
 
 # =============================================================================
 # DATA CLASSES
@@ -411,13 +410,14 @@ def fetch_data(symbol: str, start_date: str, end_date: str) -> pd.DataFrame | No
 def should_enter(
     portfolio: str, signal_score: float, quality: str, df: pd.DataFrame, bar: int
 ) -> bool:
-    """Check if portfolio should enter based on its rules."""
+    """Check if portfolio should enter based on its rules.
+
+    NOTE: AGG and RDT portfolios eliminated 2026-01-22.
+    """
     score_abs = abs(signal_score)
 
-    # Basic quality + score checks per portfolio
-    if portfolio == "AGG":
-        return quality == "EXCELLENT" and score_abs > AGG_MIN_SCORE
-    elif portfolio == "CON":
+    # Basic quality + score checks per portfolio (4 portfolios only)
+    if portfolio == "CON":
         return quality in ["EXCELLENT", "GOOD"] and score_abs > CON_MIN_SCORE
     elif portfolio == "SMT":
         # SMART: needs momentum + volume (simplified for backtest)
@@ -426,8 +426,6 @@ def should_enter(
         return quality in ["EXCELLENT", "GOOD"] and score_abs > HYB_MIN_SCORE
     elif portfolio == "CVR":
         return quality in ["EXCELLENT", "GOOD"] and score_abs > CVR_MIN_SCORE
-    elif portfolio == "RDT":
-        return quality in ["EXCELLENT", "GOOD", "FAIR"] and score_abs > RDT_MIN_SCORE
 
     return False
 
@@ -724,31 +722,25 @@ def main():
 
     print(f"Symbols: {len(symbols)} total")
 
-    # Initialize portfolios
+    # Initialize portfolios (AGG/RDT eliminated 2026-01-22)
     if args.portfolio:
         pf_short = args.portfolio.upper()
         pf_map = {
-            "AGG": "aggressive",
             "CON": "conservative",
             "HYB": "hybrid",
             "SMT": "smart",
             "CVR": "carver",
-            "RDT": "reddit",
         }
         if pf_short not in pf_map:
-            print(
-                f"Error: Invalid portfolio '{args.portfolio}'. Use: AGG/CON/HYB/SMT/CVR/RDT"
-            )
+            print(f"Error: Invalid portfolio '{args.portfolio}'. Use: CON/HYB/SMT/CVR")
             return
         portfolios = {pf_short: PortfolioState(name=pf_map[pf_short])}
     else:
         portfolios = {
-            "AGG": PortfolioState(name="aggressive"),
             "CON": PortfolioState(name="conservative"),
             "HYB": PortfolioState(name="hybrid"),
             "SMT": PortfolioState(name="smart"),
             "CVR": PortfolioState(name="carver"),
-            "RDT": PortfolioState(name="reddit"),
         }
 
     print(f"Portfolios: {', '.join(portfolios.keys())}")

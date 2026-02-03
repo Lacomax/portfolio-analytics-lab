@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.11] - 2026-02-03
+
+### Fixed
+
+**Exhaustive Code Audit (8 parallel agents)**:
+
+- **47 bugs/issues identified and fixed** across ~60 files
+- **All 3,748 tests pass** after fixes
+
+**Critical Division by Zero Fixes**:
+- `position_sizer.py:129`: Guard for `kelly_default_fraction == 0`
+- `paper_trader_v4.py:1599`: Guard for `day_start_equity == 0` (V3 parity)
+- `unified_scorer.py:387`: `tr_smooth` zero in flat markets → `.replace(0, np.nan)`
+- `morning_routine.py:110,135,244`: VIX/SPY/gap price zero guards
+- `analytics.py:367`: `running_max` zero guard in drawdown calc
+- `exit_engine.py:117`: `trailing_stop` could be 0/None → `if stop and stop > 0`
+- `live_fetcher.py:264`: RSI=50 when loss=0 (should be 100) → logic fixed
+
+**Logic Bugs Fixed**:
+- `backtest.py:168,453`: Profit factor returned 0 when loss=0 → `float("inf")`
+- `math_utils.py:107`: `safe_ratio` comparison bug with default → logic rewritten
+- `config.py:71`: `correlation_cache_seconds` default 300 vs config.yaml 600 → fixed
+- `whatif.py:111`: Wrong path `parent` instead of `parent.parent` → fixed
+- `unified_scorer.py:893`: Hardcoded divisor 19 → dynamic calculation
+- `market_hours.py`: Missing 2026 US market holidays → all added
+
+**Robustness Improvements**:
+- `telegram_daemon.py:2192`: Null check for `callback_query`
+- `trading_calendar.py:651`: Check both `lunch_start` AND `lunch_end`
+- `file_io.py:136,212`: `safe_write_json` creates parent dirs if missing
+- `stats.py:133`: Added `JSONDecodeError` handling
+- `portfolio.py:531`: User input validation with try/except
+
+**Dead Code Removed**:
+- `backtest.py:107`: Unused `signal.get("direction")` variable
+- `backtest_v3_portfolios.py`: AGGRESSIVE portfolio references (eliminated 2026-01-22)
+- `backtest_professional_metrics.py`: AGG/RDT portfolio references
+- `scan.py:548`: Unused `use_yahoo` parameter
+- `analytics.py:174`: Unused numpy array creation
+
+**Swallowed Exceptions → Logging Added**:
+- `hybrid_fetcher.py:113,931`: Rate limiter + IBKR disconnect
+- `sector_mapping.py:223`: Config loading
+- `detector.py:208`: Regime callbacks
+- `market_regime.py:220,243`: Market breadth calculations
+
+**Type Hints Modernized** (~100+ instances):
+- `Optional[X]` → `X | None`
+- `Dict/List/Tuple` → `dict/list/tuple`
+
+**Files Changed**: 39 files across src/, cli/, backtests/, tests/
+
+---
+
 ## [3.28.10] - 2026-02-03
 
 ### Changed

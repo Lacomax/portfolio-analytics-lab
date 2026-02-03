@@ -110,7 +110,8 @@ def rate_limited(
                 result = func(*args, **kwargs)
                 limiter.reset_errors()
                 return result
-            except Exception:
+            except Exception as e:
+                logger.debug(f"Rate limited function error: {type(e).__name__}: {e}")
                 limiter.backoff_wait()
                 raise
 
@@ -896,9 +897,13 @@ class HybridFetcher:
         close = df["close"]
         rolling_median = close.rolling(window=20, center=False).median()
 
+        # FIX (2026-02-03): Guard against zero/NaN in rolling_median
+        # Replace zeros with NaN to avoid division by zero
+        rolling_median = rolling_median.replace(0, float("nan"))
+
         # Detect outliers: price deviates >10% from median
         deviation_pct = abs(close - rolling_median) / rolling_median
-        outliers = deviation_pct > 0.10  # 10% threshold
+        outliers = deviation_pct > 0.10  # 10% threshold (NaN comparisons return False)
 
         # Count outliers
         num_outliers = outliers.sum()
@@ -928,8 +933,10 @@ class HybridFetcher:
         if self._ibkr_connector and self._ibkr_connected:
             try:
                 self._ibkr_connector.disconnect()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(
+                    f"IBKR disconnect error (ignored): {type(e).__name__}: {e}"
+                )
             self._ibkr_connected = False
             self._ibkr_connector = None
 

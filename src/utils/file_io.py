@@ -134,6 +134,9 @@ def safe_write_json(
     path = Path(path)
 
     try:
+        # Ensure parent directory exists before any file operations
+        path.parent.mkdir(parents=True, exist_ok=True)
+
         with safe_file_lock(path, timeout):
             # Write to temp file first
             temp_file = path.with_suffix(".json.tmp")
@@ -210,6 +213,9 @@ def atomic_write_json(
     path = Path(path)
 
     try:
+        # Ensure parent directory exists before any file operations
+        path.parent.mkdir(parents=True, exist_ok=True)
+
         # Write to temp file in same directory (for atomic rename)
         temp_file = path.with_suffix(".json.tmp")
         temp_file.write_text(

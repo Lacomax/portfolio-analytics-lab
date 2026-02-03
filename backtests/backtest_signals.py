@@ -24,7 +24,6 @@ import argparse
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional
 
 import numpy as np
 import polars as pl
@@ -73,11 +72,11 @@ class Trade:
     """Record of a single trade"""
 
     entry_time: datetime
-    exit_time: Optional[datetime]
+    exit_time: datetime | None
     symbol: str
     direction: str  # LONG or SHORT
     entry_price: float
-    exit_price: Optional[float]
+    exit_price: float | None
     stop_loss: float
     target: float
     score: float
@@ -110,10 +109,10 @@ class BacktestResult:
     max_drawdown: float
     sharpe_ratio: float
     buy_hold_return: float
-    trades: List[Trade] = field(default_factory=list)
-    equity_curve: List[float] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
+    equity_curve: list[float] = field(default_factory=list)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "period": f"{self.start_date} to {self.end_date}",
@@ -352,7 +351,9 @@ class SignalBacktester:
             else ema_trend
         )
         major_trend_up = ema_trend > ema_trend_prev
-        major_trend_strength = abs(ema_trend - ema_trend_prev) / ema_trend * 100
+        major_trend_strength = (
+            abs(ema_trend - ema_trend_prev) / ema_trend * 100 if ema_trend != 0 else 0
+        )
 
         # Calculate trendiness
         adx = row["adx"] if not np.isnan(row["adx"]) else 20
@@ -525,8 +526,8 @@ class SignalBacktester:
         # Initialize
         capital = self.initial_capital
         equity_curve = [capital]
-        trades: List[Trade] = []
-        current_trade: Optional[Trade] = None
+        trades: list[Trade] = []
+        current_trade: Trade | None = None
         lookback = 150  # Need this many bars for indicator calculation
 
         print(f"\nRunning backtest with score threshold: {self.score_threshold}")
@@ -863,8 +864,8 @@ class SignalBacktester:
         self,
         symbol: str,
         df: pl.DataFrame,
-        trades: List[Trade],
-        equity_curve: List[float],
+        trades: list[Trade],
+        equity_curve: list[float],
     ) -> BacktestResult:
         """Calculate performance metrics using Polars"""
 
@@ -957,8 +958,8 @@ class SignalBacktester:
         )
 
     def run_portfolio_backtest(
-        self, symbols: List[str], days: int = 60, interval: str = "5m"
-    ) -> Dict:
+        self, symbols: list[str], days: int = 60, interval: str = "5m"
+    ) -> dict:
         """
         Run backtest across multiple symbols as a portfolio.
 
@@ -1081,7 +1082,7 @@ def print_results(result: BacktestResult):
     print("\n" + "=" * 70)
 
 
-def print_portfolio_results(portfolio: Dict):
+def print_portfolio_results(portfolio: dict):
     """Print formatted portfolio backtest results"""
     print("\n" + "=" * 70)
     print("PORTFOLIO BACKTEST RESULTS")

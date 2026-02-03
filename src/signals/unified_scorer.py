@@ -384,7 +384,7 @@ class UnifiedSignalScorer:
         plus_dm = plus_dm.where((plus_dm > minus_dm) & (plus_dm > 0), 0)
         minus_dm = minus_dm.where((minus_dm > plus_dm) & (minus_dm > 0), 0)
 
-        tr_smooth = tr.rolling(window=self.adx_period).sum()
+        tr_smooth = tr.rolling(window=self.adx_period).sum().replace(0, np.nan)
         plus_di = 100 * (plus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
         minus_di = 100 * (minus_dm.rolling(window=self.adx_period).sum() / tr_smooth)
         dx = 100 * np.abs(plus_di - minus_di) / (plus_di + minus_di).replace(0, np.nan)
@@ -549,7 +549,10 @@ class UnifiedSignalScorer:
         )
 
         # Price position relative to KAMA
-        kama_position = (row["close"] - kama) / kama * 100 if kama > 0 else 0
+        # Guard against zero and NaN values
+        kama_position = (
+            (row["close"] - kama) / kama * 100 if kama > 0 and not np.isnan(kama) else 0
+        )
 
         # KAMA contribution: position (15 pts max) + slope (10 pts max)
         # Position: above/below KAMA
@@ -567,8 +570,13 @@ class UnifiedSignalScorer:
 
         # ADX strength (25% of trend score) - reduced from 30%
         adx = row["adx"] if not np.isnan(row["adx"]) else 20
+        # Check both plus_di and minus_di for NaN
+        plus_di_val = row["plus_di"]
+        minus_di_val = row["minus_di"]
         di_diff = (
-            row["plus_di"] - row["minus_di"] if not np.isnan(row["plus_di"]) else 0
+            plus_di_val - minus_di_val
+            if not np.isnan(plus_di_val) and not np.isnan(minus_di_val)
+            else 0
         )
 
         # ADX > 25 indicates strong trend (industry standard threshold)
@@ -636,8 +644,9 @@ class UnifiedSignalScorer:
 
         # MACD histogram contribution (35%)
         macd_hist = row["macd_hist"] if not np.isnan(row["macd_hist"]) else 0
-        # Normalize MACD histogram by ATR
-        atr = row["atr"] if row["atr"] > 0 else 1
+        # Normalize MACD histogram by ATR (guard against NaN and zero)
+        atr_val = row["atr"]
+        atr = atr_val if not np.isnan(atr_val) and atr_val > 0 else 1
         macd_normalized = macd_hist / atr
         macd_score = np.clip(macd_normalized * 100, -35, 35)
         score += macd_score
@@ -734,11 +743,12 @@ class UnifiedSignalScorer:
 
         # Price direction (using last 5 bars, with length check)
         if len(df) >= 6:
-            price_change = (
-                (df["close"].iloc[-1] - df["close"].iloc[-6])
-                / df["close"].iloc[-6]
-                * 100
-            )
+            close_prev = df["close"].iloc[-6]
+            # Guard against zero or near-zero prices
+            if abs(close_prev) > 1e-9:
+                price_change = (df["close"].iloc[-1] - close_prev) / close_prev * 100
+            else:
+                price_change = 0
         else:
             # Fallback for short dataframes
             price_change = 0
@@ -877,10 +887,16 @@ class UnifiedSignalScorer:
         # Uses ADX and directional consistency
         adx = row["adx"] if not np.isnan(row["adx"]) else 20
         recent_closes = df["close"].iloc[-20:].values
-        up_moves = np.sum(np.diff(recent_closes) > 0)
-        consistency = (
-            max(up_moves, 19 - up_moves) / 19 * 100
-        )  # How consistent is direction?
+        num_closes = len(recent_closes)
+        if num_closes >= 2:
+            up_moves = np.sum(np.diff(recent_closes) > 0)
+            # Use actual number of moves (num_closes - 1) instead of hardcoded 19
+            num_moves = num_closes - 1
+            consistency = (
+                max(up_moves, num_moves - up_moves) / num_moves * 100
+            )  # How consistent is direction?
+        else:
+            consistency = 50  # Neutral if insufficient data
         trendiness = (adx / 50 * 50) + (
             consistency / 100 * 50
         )  # ADX + consistency combined
@@ -921,12 +937,11 @@ class UnifiedSignalScorer:
                 composite_score *= COUNTER_TREND_PENALTY
 
         # Also boost score when aligned with major trend
-        if major_trend_strength > 0.2 and (
-            major_trend_up
-            and composite_score > 0
-            or not major_trend_up
-            and composite_score < 0
-        ):
+        # Clarified logic: boost when trend direction matches score direction
+        trend_aligned = (major_trend_up and composite_score > 0) or (
+            not major_trend_up and composite_score < 0
+        )
+        if major_trend_strength > 0.2 and trend_aligned:
             composite_score *= TREND_ALIGNED_BOOST
 
         # Reduce signal strength in choppy markets (trendiness < 40)
@@ -1209,7 +1224,7 @@ def scan_with_unified_scorer(
     for symbol in symbols:
         try:
             df = fetcher.get_intraday_data(symbol, interval=interval, days=days)
-            if len(df) >= 100:
+            if len(df) >= MIN_BARS_REQUIRED:
                 signal = scorer.generate_signal(df, symbol)
                 if abs(signal.score) >= min_score:
                     signals.append(signal)

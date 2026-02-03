@@ -6,7 +6,6 @@ Based on the Reddit research that strategies degrade 5-10% annually.
 """
 
 from datetime import datetime, timedelta
-from typing import Dict, List
 
 import numpy as np
 import pytest
@@ -27,14 +26,14 @@ class TestCalculateSharpe:
     """Tests for Sharpe ratio calculation."""
 
     @pytest.fixture
-    def profitable_trades(self) -> List[Dict]:
+    def profitable_trades(self) -> list[dict]:
         """Create a list of profitable trades with moderate volatility."""
         return [
-            {'pnl': 50, 'pnl_pct': 2.5, 'exit_time': datetime.now().isoformat()},
-            {'pnl': 30, 'pnl_pct': 1.5, 'exit_time': datetime.now().isoformat()},
-            {'pnl': -20, 'pnl_pct': -1.0, 'exit_time': datetime.now().isoformat()},
-            {'pnl': 40, 'pnl_pct': 2.0, 'exit_time': datetime.now().isoformat()},
-            {'pnl': 25, 'pnl_pct': 1.25, 'exit_time': datetime.now().isoformat()},
+            {"pnl": 50, "pnl_pct": 2.5, "exit_time": datetime.now().isoformat()},
+            {"pnl": 30, "pnl_pct": 1.5, "exit_time": datetime.now().isoformat()},
+            {"pnl": -20, "pnl_pct": -1.0, "exit_time": datetime.now().isoformat()},
+            {"pnl": 40, "pnl_pct": 2.0, "exit_time": datetime.now().isoformat()},
+            {"pnl": 25, "pnl_pct": 1.25, "exit_time": datetime.now().isoformat()},
         ]
 
     def test_sharpe_empty_list(self):
@@ -44,17 +43,14 @@ class TestCalculateSharpe:
 
     def test_sharpe_single_trade(self):
         """Test Sharpe calculation with only one trade - insufficient for std dev."""
-        trades = [{'pnl': 100, 'pnl_pct': 5.0}]
+        trades = [{"pnl": 100, "pnl_pct": 5.0}]
         result = calculate_sharpe(trades)
         # Single trade cannot compute valid std dev, should return 0
         assert result == 0.0
 
     def test_sharpe_two_trades_minimum(self):
         """Test Sharpe calculation with minimum two trades."""
-        trades = [
-            {'pnl': 100, 'pnl_pct': 5.0},
-            {'pnl': 50, 'pnl_pct': 2.5}
-        ]
+        trades = [{"pnl": 100, "pnl_pct": 5.0}, {"pnl": 50, "pnl_pct": 2.5}]
         result = calculate_sharpe(trades)
         # Should be able to calculate with 2 trades
         assert isinstance(result, float)
@@ -70,9 +66,9 @@ class TestCalculateSharpe:
         This test documents the actual behavior.
         """
         trades = [
-            {'pnl': 100, 'pnl_pct': 5.0},
-            {'pnl': 100, 'pnl_pct': 5.0},
-            {'pnl': 100, 'pnl_pct': 5.0},
+            {"pnl": 100, "pnl_pct": 5.0},
+            {"pnl": 100, "pnl_pct": 5.0},
+            {"pnl": 100, "pnl_pct": 5.0},
         ]
         result = calculate_sharpe(trades)
         # With ddof=1, std of identical values is numerically 0, should return 0
@@ -84,10 +80,10 @@ class TestCalculateSharpe:
     def test_sharpe_negative_mean_return(self):
         """Test Sharpe calculation with negative mean return."""
         trades = [
-            {'pnl': -50, 'pnl_pct': -2.5},
-            {'pnl': -30, 'pnl_pct': -1.5},
-            {'pnl': 10, 'pnl_pct': 0.5},
-            {'pnl': -40, 'pnl_pct': -2.0},
+            {"pnl": -50, "pnl_pct": -2.5},
+            {"pnl": -30, "pnl_pct": -1.5},
+            {"pnl": 10, "pnl_pct": 0.5},
+            {"pnl": -40, "pnl_pct": -2.0},
         ]
         result = calculate_sharpe(trades)
         # Negative mean return should produce negative Sharpe
@@ -96,10 +92,10 @@ class TestCalculateSharpe:
     def test_sharpe_high_volatility(self):
         """Test Sharpe calculation with very high volatility returns."""
         trades = [
-            {'pnl': 500, 'pnl_pct': 25.0},
-            {'pnl': -400, 'pnl_pct': -20.0},
-            {'pnl': 300, 'pnl_pct': 15.0},
-            {'pnl': -200, 'pnl_pct': -10.0},
+            {"pnl": 500, "pnl_pct": 25.0},
+            {"pnl": -400, "pnl_pct": -20.0},
+            {"pnl": 300, "pnl_pct": 15.0},
+            {"pnl": -200, "pnl_pct": -10.0},
         ]
         result = calculate_sharpe(trades)
         # High volatility should reduce Sharpe ratio
@@ -121,8 +117,8 @@ class TestCalculateSharpe:
     def test_sharpe_missing_pnl_pct(self):
         """Test Sharpe calculation with trades missing pnl_pct field."""
         trades = [
-            {'pnl': 100},  # Missing pnl_pct
-            {'pnl': 50, 'pnl_pct': 2.5},
+            {"pnl": 100},  # Missing pnl_pct
+            {"pnl": 50, "pnl_pct": 2.5},
         ]
         result = calculate_sharpe(trades)
         # Should use 0 for missing pnl_pct
@@ -140,9 +136,9 @@ class TestCalculateWinRate:
     def test_win_rate_all_winners(self):
         """Test win rate when all trades are winners."""
         trades = [
-            {'pnl': 100},
-            {'pnl': 50},
-            {'pnl': 25},
+            {"pnl": 100},
+            {"pnl": 50},
+            {"pnl": 25},
         ]
         result = calculate_win_rate(trades)
         assert result == 100.0
@@ -150,9 +146,9 @@ class TestCalculateWinRate:
     def test_win_rate_all_losers(self):
         """Test win rate when all trades are losers."""
         trades = [
-            {'pnl': -100},
-            {'pnl': -50},
-            {'pnl': -25},
+            {"pnl": -100},
+            {"pnl": -50},
+            {"pnl": -25},
         ]
         result = calculate_win_rate(trades)
         assert result == 0.0
@@ -160,35 +156,44 @@ class TestCalculateWinRate:
     def test_win_rate_mixed_trades(self):
         """Test win rate with mix of winners and losers."""
         trades = [
-            {'pnl': 100},   # Win
-            {'pnl': -50},   # Loss
-            {'pnl': 25},    # Win
-            {'pnl': -75},   # Loss
+            {"pnl": 100},  # Win
+            {"pnl": -50},  # Loss
+            {"pnl": 25},  # Win
+            {"pnl": -75},  # Loss
         ]
         result = calculate_win_rate(trades)
         # 2 wins out of 4 trades = 50%
         assert result == 50.0
 
     def test_win_rate_breakeven_not_counted_as_win(self):
-        """Test that breakeven trades (pnl=0) are not counted as wins."""
+        """Test that breakeven trades (pnl within +/-$1) are excluded from win rate calc.
+
+        Win rate = wins / (wins + losses), where:
+        - Wins: pnl > $1
+        - Losses: pnl < -$1
+        - Breakevens (|pnl| <= $1): excluded from both numerator and denominator
+        """
         trades = [
-            {'pnl': 100},   # Win
-            {'pnl': 0},     # Breakeven - not a win
-            {'pnl': 0},     # Breakeven - not a win
+            {"pnl": 100},  # Win (pnl > 1)
+            {"pnl": 0},  # Breakeven - excluded
+            {"pnl": 0},  # Breakeven - excluded
         ]
         result = calculate_win_rate(trades)
-        # 1 win out of 3 trades = 33.33%
-        assert result == pytest.approx(33.33, rel=0.01)
+        # 1 win, 0 losses, 2 breakevens excluded = 100% win rate
+        assert result == 100.0
 
     def test_win_rate_missing_pnl_field(self):
-        """Test win rate with trades missing pnl field."""
+        """Test win rate with trades missing pnl field.
+
+        Missing pnl defaults to 0, which is a breakeven and excluded from calculation.
+        """
         trades = [
-            {'pnl': 100},   # Win
-            {},             # Missing pnl, should default to 0
+            {"pnl": 100},  # Win (pnl > 1)
+            {},  # Missing pnl defaults to 0, breakeven - excluded
         ]
         result = calculate_win_rate(trades)
-        # 1 win out of 2 trades = 50%
-        assert result == 50.0
+        # 1 win, 0 losses (breakeven excluded) = 100%
+        assert result == 100.0
 
 
 class TestCalculateProfitFactor:
@@ -202,20 +207,20 @@ class TestCalculateProfitFactor:
     def test_profit_factor_all_wins(self):
         """Test profit factor when all trades are winners - should return infinity."""
         trades = [
-            {'pnl': 100},
-            {'pnl': 50},
-            {'pnl': 25},
+            {"pnl": 100},
+            {"pnl": 50},
+            {"pnl": 25},
         ]
         result = calculate_profit_factor(trades)
         # All wins, no losses -> infinity
-        assert result == float('inf')
+        assert result == float("inf")
 
     def test_profit_factor_all_losses(self):
         """Test profit factor when all trades are losers."""
         trades = [
-            {'pnl': -100},
-            {'pnl': -50},
-            {'pnl': -25},
+            {"pnl": -100},
+            {"pnl": -50},
+            {"pnl": -25},
         ]
         result = calculate_profit_factor(trades)
         # No wins -> 0
@@ -224,18 +229,18 @@ class TestCalculateProfitFactor:
     def test_profit_factor_no_gross_loss(self):
         """Test profit factor with zero gross loss (division by zero protection)."""
         trades = [
-            {'pnl': 100},
-            {'pnl': 0},  # Breakeven, not a loss
+            {"pnl": 100},
+            {"pnl": 0},  # Breakeven, not a loss
         ]
         result = calculate_profit_factor(trades)
         # Gross loss = 0, gross profit > 0 -> infinity
-        assert result == float('inf')
+        assert result == float("inf")
 
     def test_profit_factor_no_gross_profit_no_loss(self):
         """Test profit factor with all breakeven trades."""
         trades = [
-            {'pnl': 0},
-            {'pnl': 0},
+            {"pnl": 0},
+            {"pnl": 0},
         ]
         result = calculate_profit_factor(trades)
         # No profit, no loss -> 0
@@ -244,8 +249,8 @@ class TestCalculateProfitFactor:
     def test_profit_factor_balanced_trades(self):
         """Test profit factor with equal gross profit and loss."""
         trades = [
-            {'pnl': 100},
-            {'pnl': -100},
+            {"pnl": 100},
+            {"pnl": -100},
         ]
         result = calculate_profit_factor(trades)
         # Equal profit and loss -> 1.0
@@ -254,9 +259,9 @@ class TestCalculateProfitFactor:
     def test_profit_factor_profitable_strategy(self):
         """Test profit factor for a profitable strategy (PF > 1)."""
         trades = [
-            {'pnl': 100},
-            {'pnl': 50},
-            {'pnl': -30},
+            {"pnl": 100},
+            {"pnl": 50},
+            {"pnl": -30},
         ]
         result = calculate_profit_factor(trades)
         # Gross profit = 150, gross loss = 30 -> PF = 5.0
@@ -265,9 +270,9 @@ class TestCalculateProfitFactor:
     def test_profit_factor_losing_strategy(self):
         """Test profit factor for a losing strategy (PF < 1)."""
         trades = [
-            {'pnl': 30},
-            {'pnl': -100},
-            {'pnl': -50},
+            {"pnl": 30},
+            {"pnl": -100},
+            {"pnl": -50},
         ]
         result = calculate_profit_factor(trades)
         # Gross profit = 30, gross loss = 150 -> PF = 0.2
@@ -286,9 +291,9 @@ class TestFilterTradesByDays:
         """Test filtering when all trades are within the time window."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=5)).isoformat()},
-            {'pnl': 50, 'exit_time': (now - timedelta(days=10)).isoformat()},
-            {'pnl': 25, 'exit_time': (now - timedelta(days=20)).isoformat()},
+            {"pnl": 100, "exit_time": (now - timedelta(days=5)).isoformat()},
+            {"pnl": 50, "exit_time": (now - timedelta(days=10)).isoformat()},
+            {"pnl": 25, "exit_time": (now - timedelta(days=20)).isoformat()},
         ]
         result = filter_trades_by_days(trades, 30)
         assert len(result) == 3
@@ -297,19 +302,19 @@ class TestFilterTradesByDays:
         """Test that old trades are excluded."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=5)).isoformat()},     # Recent
-            {'pnl': 50, 'exit_time': (now - timedelta(days=45)).isoformat()},     # Old
-            {'pnl': 25, 'exit_time': (now - timedelta(days=60)).isoformat()},     # Old
+            {"pnl": 100, "exit_time": (now - timedelta(days=5)).isoformat()},  # Recent
+            {"pnl": 50, "exit_time": (now - timedelta(days=45)).isoformat()},  # Old
+            {"pnl": 25, "exit_time": (now - timedelta(days=60)).isoformat()},  # Old
         ]
         result = filter_trades_by_days(trades, 30)
         assert len(result) == 1
-        assert result[0]['pnl'] == 100
+        assert result[0]["pnl"] == 100
 
     def test_filter_boundary_exactly_30_days(self):
         """Test trade exactly 30 days old is included (boundary test)."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=30)).isoformat()},
+            {"pnl": 100, "exit_time": (now - timedelta(days=30)).isoformat()},
         ]
         result = filter_trades_by_days(trades, 30)
         # Exactly 30 days should be included (>= cutoff)
@@ -319,7 +324,7 @@ class TestFilterTradesByDays:
         """Test trade 31 days old is excluded."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=31)).isoformat()},
+            {"pnl": 100, "exit_time": (now - timedelta(days=31)).isoformat()},
         ]
         result = filter_trades_by_days(trades, 30)
         assert len(result) == 0
@@ -328,8 +333,8 @@ class TestFilterTradesByDays:
         """Test filtering with timezone-aware datetime strings."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=5)).isoformat() + 'Z'},
-            {'pnl': 50, 'exit_time': (now - timedelta(days=10)).isoformat() + '+00:00'},
+            {"pnl": 100, "exit_time": (now - timedelta(days=5)).isoformat() + "Z"},
+            {"pnl": 50, "exit_time": (now - timedelta(days=10)).isoformat() + "+00:00"},
         ]
         result = filter_trades_by_days(trades, 30)
         # Should handle timezone suffixes gracefully
@@ -339,21 +344,21 @@ class TestFilterTradesByDays:
         """Test filtering with invalid date formats - should skip those trades."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=5)).isoformat()},  # Valid
-            {'pnl': 50, 'exit_time': 'invalid-date'},                           # Invalid
-            {'pnl': 25, 'exit_time': ''},                                       # Empty string
+            {"pnl": 100, "exit_time": (now - timedelta(days=5)).isoformat()},  # Valid
+            {"pnl": 50, "exit_time": "invalid-date"},  # Invalid
+            {"pnl": 25, "exit_time": ""},  # Empty string
         ]
         result = filter_trades_by_days(trades, 30)
         # Only the valid trade should be included
         assert len(result) == 1
-        assert result[0]['pnl'] == 100
+        assert result[0]["pnl"] == 100
 
     def test_filter_missing_exit_time(self):
         """Test filtering with trades missing exit_time field."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': (now - timedelta(days=5)).isoformat()},
-            {'pnl': 50},  # Missing exit_time
+            {"pnl": 100, "exit_time": (now - timedelta(days=5)).isoformat()},
+            {"pnl": 50},  # Missing exit_time
         ]
         result = filter_trades_by_days(trades, 30)
         # Only trade with exit_time should be included
@@ -363,7 +368,7 @@ class TestFilterTradesByDays:
         """Test filtering when exit_time is a datetime object instead of string."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': now - timedelta(days=5)},  # datetime object
+            {"pnl": 100, "exit_time": now - timedelta(days=5)},  # datetime object
         ]
         result = filter_trades_by_days(trades, 30)
         assert len(result) == 1
@@ -373,7 +378,7 @@ class TestDetectAlphaDecay:
     """Tests for alpha decay detection."""
 
     @pytest.fixture
-    def healthy_trades(self) -> List[Dict]:
+    def healthy_trades(self) -> list[dict]:
         """Create a healthy set of trades over 6 months with good performance."""
         trades = []
         now = datetime.now()
@@ -382,15 +387,17 @@ class TestDetectAlphaDecay:
             days_ago = i * 4  # Spread trades every ~4 days
             pnl = 50 if i % 3 != 0 else -30  # ~66% win rate
             pnl_pct = 2.5 if pnl > 0 else -1.5
-            trades.append({
-                'pnl': pnl,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=days_ago)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": pnl,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=days_ago)).isoformat(),
+                }
+            )
         return trades
 
     @pytest.fixture
-    def degrading_trades(self) -> List[Dict]:
+    def degrading_trades(self) -> list[dict]:
         """Create trades showing degradation - good 6m baseline, poor 30d."""
         trades = []
         now = datetime.now()
@@ -399,40 +406,50 @@ class TestDetectAlphaDecay:
             days_ago = i * 2
             pnl = 20 if i % 4 == 0 else -50  # ~25% win rate, poor PF
             pnl_pct = 1.0 if pnl > 0 else -2.5
-            trades.append({
-                'pnl': pnl,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=days_ago)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": pnl,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=days_ago)).isoformat(),
+                }
+            )
         # 30-180 days ago: great performance
         for i in range(40):
             days_ago = 35 + (i * 3)
             pnl = 80 if i % 5 != 0 else -20  # 80% win rate
             pnl_pct = 4.0 if pnl > 0 else -1.0
-            trades.append({
-                'pnl': pnl,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=days_ago)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": pnl,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=days_ago)).isoformat(),
+                }
+            )
         return trades
 
     def test_detect_insufficient_data_30d(self):
         """Test detection with insufficient 30-day trades."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'pnl_pct': 5.0, 'exit_time': (now - timedelta(days=5)).isoformat()}
+            {
+                "pnl": 100,
+                "pnl_pct": 5.0,
+                "exit_time": (now - timedelta(days=5)).isoformat(),
+            }
         ] * 5  # Only 5 trades in 30d (need 10)
         # Add older trades for 6m
         for i in range(40):
-            trades.append({
-                'pnl': 50,
-                'pnl_pct': 2.5,
-                'exit_time': (now - timedelta(days=60 + i)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50,
+                    "pnl_pct": 2.5,
+                    "exit_time": (now - timedelta(days=60 + i)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades)
-        assert result.alert_level == 'INSUFFICIENT_DATA'
-        assert 'Only' in result.message
+        assert result.alert_level == "INSUFFICIENT_DATA"
+        assert "Only" in result.message
 
     def test_detect_insufficient_data_6m(self):
         """Test detection with sufficient 30d but insufficient 6m trades."""
@@ -440,27 +457,31 @@ class TestDetectAlphaDecay:
         trades = []
         # 15 trades in last 30 days (sufficient for 30d)
         for i in range(15):
-            trades.append({
-                'pnl': 50,
-                'pnl_pct': 2.5,
-                'exit_time': (now - timedelta(days=i * 2)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50,
+                    "pnl_pct": 2.5,
+                    "exit_time": (now - timedelta(days=i * 2)).isoformat(),
+                }
+            )
         # Only 10 more trades in 6m window (total 25, need 30)
         for i in range(10):
-            trades.append({
-                'pnl': 50,
-                'pnl_pct': 2.5,
-                'exit_time': (now - timedelta(days=60 + i * 5)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50,
+                    "pnl_pct": 2.5,
+                    "exit_time": (now - timedelta(days=60 + i * 5)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades, min_trades_6m=30)
-        assert result.alert_level == 'INSUFFICIENT_DATA'
+        assert result.alert_level == "INSUFFICIENT_DATA"
 
     def test_detect_ok_healthy_trades(self, healthy_trades):
         """Test detection returns OK for healthy trades."""
         result = detect_alpha_decay(healthy_trades)
         # Healthy trades should not trigger degradation
-        assert result.alert_level == 'OK' or result.alert_level == 'INSUFFICIENT_DATA'
+        assert result.alert_level == "OK" or result.alert_level == "INSUFFICIENT_DATA"
 
     def test_detect_sharpe_warning_70_percent(self):
         """Test WARNING when Sharpe 30d < 70% of 6m but >= 50%."""
@@ -469,25 +490,29 @@ class TestDetectAlphaDecay:
         # Recent 30 days: moderate volatility, lower returns
         for i in range(15):
             pnl_pct = 1.0 if i % 2 == 0 else -0.5  # Lower returns, same volatility
-            trades.append({
-                'pnl': 20 if pnl_pct > 0 else -10,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=i * 2)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 20 if pnl_pct > 0 else -10,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=i * 2)).isoformat(),
+                }
+            )
         # Older trades: high returns, same volatility
         for i in range(40):
             pnl_pct = 3.0 if i % 2 == 0 else -0.5  # Higher returns
-            trades.append({
-                'pnl': 60 if pnl_pct > 0 else -10,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=35 + i * 3)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 60 if pnl_pct > 0 else -10,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=35 + i * 3)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades)
         # If sharpe ratio is detected as degrading
         if result.sharpe_ratio < 0.7 and result.sharpe_6m > 0:
             assert result.is_degrading
-            assert result.alert_level in ['WARNING', 'CRITICAL']
+            assert result.alert_level in ["WARNING", "CRITICAL"]
 
     def test_detect_sharpe_critical_50_percent(self):
         """Test CRITICAL when Sharpe 30d < 50% of 6m."""
@@ -496,24 +521,28 @@ class TestDetectAlphaDecay:
         # Recent 30 days: very poor returns
         for i in range(15):
             pnl_pct = 0.2 if i % 4 == 0 else -1.0  # Negative expected value
-            trades.append({
-                'pnl': 4 if pnl_pct > 0 else -20,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=i * 2)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 4 if pnl_pct > 0 else -20,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=i * 2)).isoformat(),
+                }
+            )
         # Older trades: excellent returns
         for i in range(40):
             pnl_pct = 4.0 if i % 4 != 0 else -0.5  # 75% win rate, high reward
-            trades.append({
-                'pnl': 80 if pnl_pct > 0 else -10,
-                'pnl_pct': pnl_pct,
-                'exit_time': (now - timedelta(days=35 + i * 3)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 80 if pnl_pct > 0 else -10,
+                    "pnl_pct": pnl_pct,
+                    "exit_time": (now - timedelta(days=35 + i * 3)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades)
         # With severe degradation, should be CRITICAL
         if result.sharpe_ratio < 0.5 and result.sharpe_6m > 0:
-            assert result.alert_level == 'CRITICAL'
+            assert result.alert_level == "CRITICAL"
 
     def test_detect_win_rate_drop_over_15_percent(self):
         """Test WARNING when win rate drops > 15 percentage points."""
@@ -522,33 +551,37 @@ class TestDetectAlphaDecay:
         # Recent 30 days: 40% win rate
         for i in range(15):
             pnl = 50 if i % 5 in [0, 1] else -30  # 40% wins
-            trades.append({
-                'pnl': pnl,
-                'pnl_pct': 2.5 if pnl > 0 else -1.5,
-                'exit_time': (now - timedelta(days=i * 2)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": pnl,
+                    "pnl_pct": 2.5 if pnl > 0 else -1.5,
+                    "exit_time": (now - timedelta(days=i * 2)).isoformat(),
+                }
+            )
         # Older trades: 70% win rate
         for i in range(40):
             pnl = 50 if i % 10 not in [0, 1, 2] else -30  # 70% wins
-            trades.append({
-                'pnl': pnl,
-                'pnl_pct': 2.5 if pnl > 0 else -1.5,
-                'exit_time': (now - timedelta(days=35 + i * 3)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": pnl,
+                    "pnl_pct": 2.5 if pnl > 0 else -1.5,
+                    "exit_time": (now - timedelta(days=35 + i * 3)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades, wr_drop_threshold=15.0)
         # Win rate dropped from ~70% to ~40%, > 15%
         if result.wr_delta < -15:
             assert result.is_degrading
-            assert 'Win rate dropped' in result.message
+            assert "Win rate dropped" in result.message
 
     def test_detect_profit_factor_below_one(self, degrading_trades):
         """Test CRITICAL when profit factor drops below 1.0."""
         result = detect_alpha_decay(degrading_trades)
         # If PF 30d < 1.0 and PF 6m >= 1.0, should trigger critical
         if result.profit_factor_30d < 1.0 and result.profit_factor_6m >= 1.0:
-            assert result.alert_level == 'CRITICAL'
-            assert 'Profit factor < 1.0' in result.message
+            assert result.alert_level == "CRITICAL"
+            assert "Profit factor < 1.0" in result.message
 
     def test_detect_sharpe_ratio_with_zero_6m(self):
         """Test sharpe ratio calculation when 6m sharpe should be zero.
@@ -560,11 +593,13 @@ class TestDetectAlphaDecay:
         trades = []
         # All trades with same return (theoretically 0 std dev -> 0 sharpe)
         for i in range(50):
-            trades.append({
-                'pnl': 50,
-                'pnl_pct': 2.5,
-                'exit_time': (now - timedelta(days=i * 3)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50,
+                    "pnl_pct": 2.5,
+                    "exit_time": (now - timedelta(days=i * 3)).isoformat(),
+                }
+            )
 
         result = detect_alpha_decay(trades)
         # The result should be a valid AlphaDecayMetrics object
@@ -579,7 +614,7 @@ class TestDetectAlphaDecay:
             min_trades_30d=5,
             min_trades_6m=20,
             sharpe_threshold=0.9,  # Stricter
-            wr_drop_threshold=5.0   # Stricter
+            wr_drop_threshold=5.0,  # Stricter
         )
         # With stricter thresholds, more likely to trigger
         assert isinstance(result, AlphaDecayMetrics)
@@ -588,41 +623,43 @@ class TestDetectAlphaDecay:
         """Test that detection returns proper AlphaDecayMetrics dataclass."""
         result = detect_alpha_decay(healthy_trades)
         assert isinstance(result, AlphaDecayMetrics)
-        assert hasattr(result, 'sharpe_30d')
-        assert hasattr(result, 'sharpe_6m')
-        assert hasattr(result, 'sharpe_ratio')
-        assert hasattr(result, 'win_rate_30d')
-        assert hasattr(result, 'win_rate_6m')
-        assert hasattr(result, 'wr_delta')
-        assert hasattr(result, 'profit_factor_30d')
-        assert hasattr(result, 'profit_factor_6m')
-        assert hasattr(result, 'is_degrading')
-        assert hasattr(result, 'alert_level')
-        assert hasattr(result, 'message')
+        assert hasattr(result, "sharpe_30d")
+        assert hasattr(result, "sharpe_6m")
+        assert hasattr(result, "sharpe_ratio")
+        assert hasattr(result, "win_rate_30d")
+        assert hasattr(result, "win_rate_6m")
+        assert hasattr(result, "wr_delta")
+        assert hasattr(result, "profit_factor_30d")
+        assert hasattr(result, "profit_factor_6m")
+        assert hasattr(result, "is_degrading")
+        assert hasattr(result, "alert_level")
+        assert hasattr(result, "message")
 
 
 class TestCheckAllPortfolios:
     """Tests for checking all portfolios at once."""
 
     @pytest.fixture
-    def sample_state(self) -> Dict:
+    def sample_state(self) -> dict:
         """Create a sample V3 state dict with all portfolios."""
         now = datetime.now()
         trades = []
         # Generate sufficient trades for valid analysis
         for i in range(50):
-            trades.append({
-                'pnl': 50 if i % 3 != 0 else -30,
-                'pnl_pct': 2.5 if i % 3 != 0 else -1.5,
-                'exit_time': (now - timedelta(days=i * 3)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50 if i % 3 != 0 else -30,
+                    "pnl_pct": 2.5 if i % 3 != 0 else -1.5,
+                    "exit_time": (now - timedelta(days=i * 3)).isoformat(),
+                }
+            )
 
         # 4 active portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
         return {
-            'conservative': {'trades_history': trades.copy()},
-            'hybrid': {'trades_history': trades.copy()},
-            'smart': {'trades_history': trades.copy()},
-            'carver': {'trades_history': trades.copy()},
+            "conservative": {"trades_history": trades.copy()},
+            "hybrid": {"trades_history": trades.copy()},
+            "smart": {"trades_history": trades.copy()},
+            "carver": {"trades_history": trades.copy()},
         }
 
     def test_check_all_portfolios_returns_dict(self, sample_state):
@@ -633,7 +670,7 @@ class TestCheckAllPortfolios:
     def test_check_all_portfolios_all_four_portfolios(self, sample_state):
         """Test that all 4 portfolios are checked."""
         result = check_all_portfolios(sample_state)
-        expected_portfolios = ['conservative', 'hybrid', 'smart', 'carver']
+        expected_portfolios = ["conservative", "hybrid", "smart", "carver"]
         for pf in expected_portfolios:
             assert pf in result
             assert isinstance(result[pf], AlphaDecayMetrics)
@@ -647,23 +684,23 @@ class TestCheckAllPortfolios:
     def test_check_all_portfolios_missing_portfolio(self):
         """Test with missing portfolio data."""
         state = {
-            'conservative': {'trades_history': []},
+            "conservative": {"trades_history": []},
             # Other portfolios missing
         }
         result = check_all_portfolios(state)
         # Should handle gracefully with INSUFFICIENT_DATA
-        assert 'hybrid' in result
-        assert result['hybrid'].alert_level == 'INSUFFICIENT_DATA'
+        assert "hybrid" in result
+        assert result["hybrid"].alert_level == "INSUFFICIENT_DATA"
 
     def test_check_all_portfolios_missing_trades_history(self):
         """Test with portfolio missing trades_history key."""
         state = {
-            'conservative': {},  # Missing trades_history
-            'hybrid': {'trades_history': []},
+            "conservative": {},  # Missing trades_history
+            "hybrid": {"trades_history": []},
         }
         result = check_all_portfolios(state)
         # Should handle gracefully
-        assert isinstance(result['conservative'], AlphaDecayMetrics)
+        assert isinstance(result["conservative"], AlphaDecayMetrics)
 
 
 class TestFormatDecayAlert:
@@ -682,8 +719,8 @@ class TestFormatDecayAlert:
             profit_factor_30d=2.5,
             profit_factor_6m=2.8,
             is_degrading=False,
-            alert_level='OK',
-            message='Strategy performing normally'
+            alert_level="OK",
+            message="Strategy performing normally",
         )
 
     @pytest.fixture
@@ -699,8 +736,8 @@ class TestFormatDecayAlert:
             profit_factor_30d=1.5,
             profit_factor_6m=2.8,
             is_degrading=True,
-            alert_level='WARNING',
-            message='Sharpe degraded 50.0%'
+            alert_level="WARNING",
+            message="Sharpe degraded 50.0%",
         )
 
     @pytest.fixture
@@ -716,43 +753,43 @@ class TestFormatDecayAlert:
             profit_factor_30d=0.0,
             profit_factor_6m=0.0,
             is_degrading=False,
-            alert_level='INSUFFICIENT_DATA',
-            message='Only 5 trades in last 30d (need 10)'
+            alert_level="INSUFFICIENT_DATA",
+            message="Only 5 trades in last 30d (need 10)",
         )
 
     def test_format_ok_alert(self, ok_metrics):
         """Test formatting OK alert."""
-        result = format_decay_alert('smart', ok_metrics)
-        assert 'SMART' in result
-        assert 'Sharpe:' in result
-        assert 'Win Rate:' in result
-        assert 'PF:' in result
+        result = format_decay_alert("smart", ok_metrics)
+        assert "SMART" in result
+        assert "Sharpe:" in result
+        assert "Win Rate:" in result
+        assert "PF:" in result
 
     def test_format_warning_alert(self, warning_metrics):
         """Test formatting WARNING alert."""
-        result = format_decay_alert('aggressive', warning_metrics)
-        assert 'AGGRESSIVE' in result
-        assert 'DEGRADATION DETECTED' in result
-        assert 'Sharpe degraded' in result
+        result = format_decay_alert("aggressive", warning_metrics)
+        assert "AGGRESSIVE" in result
+        assert "DEGRADATION DETECTED" in result
+        assert "Sharpe degraded" in result
 
     def test_format_insufficient_data_alert(self, insufficient_data_metrics):
         """Test formatting INSUFFICIENT_DATA alert."""
-        result = format_decay_alert('conservative', insufficient_data_metrics)
-        assert 'CONSERVATIVE' in result
-        assert 'Only 5 trades' in result
+        result = format_decay_alert("conservative", insufficient_data_metrics)
+        assert "CONSERVATIVE" in result
+        assert "Only 5 trades" in result
 
     def test_format_contains_html_tags(self, ok_metrics):
         """Test that formatted alert contains HTML tags for Telegram."""
-        result = format_decay_alert('hybrid', ok_metrics)
-        assert '<b>' in result
-        assert '</b>' in result
-        assert '<pre>' in result or '<code>' in result
+        result = format_decay_alert("hybrid", ok_metrics)
+        assert "<b>" in result
+        assert "</b>" in result
+        assert "<pre>" in result or "<code>" in result
 
     def test_format_portfolio_name_uppercase(self, ok_metrics):
         """Test that portfolio name is uppercase in output."""
-        result = format_decay_alert('carver', ok_metrics)
-        assert 'CARVER' in result
-        assert 'carver' not in result or 'CARVER' in result
+        result = format_decay_alert("carver", ok_metrics)
+        assert "CARVER" in result
+        assert "carver" not in result or "CARVER" in result
 
 
 class TestEdgeCases:
@@ -763,11 +800,13 @@ class TestEdgeCases:
         now = datetime.now()
         trades = []
         for i in range(1000):
-            trades.append({
-                'pnl': 50 if i % 3 != 0 else -30,
-                'pnl_pct': 2.5 if i % 3 != 0 else -1.5,
-                'exit_time': (now - timedelta(hours=i)).isoformat()
-            })
+            trades.append(
+                {
+                    "pnl": 50 if i % 3 != 0 else -30,
+                    "pnl_pct": 2.5 if i % 3 != 0 else -1.5,
+                    "exit_time": (now - timedelta(hours=i)).isoformat(),
+                }
+            )
 
         # Should complete without error
         result = detect_alpha_decay(trades)
@@ -781,8 +820,8 @@ class TestEdgeCases:
         that behavior. Callers should ensure pnl values are numeric.
         """
         trades = [
-            {'pnl': None, 'pnl_pct': 2.5},
-            {'pnl': 50, 'pnl_pct': None},
+            {"pnl": None, "pnl_pct": 2.5},
+            {"pnl": 50, "pnl_pct": None},
         ]
         # The implementation does NOT handle None gracefully - raises TypeError
         # This documents the limitation - callers must sanitize data
@@ -792,9 +831,9 @@ class TestEdgeCases:
     def test_trades_with_extreme_values(self):
         """Test handling of extreme P&L values."""
         trades = [
-            {'pnl': 1000000, 'pnl_pct': 500.0},
-            {'pnl': -999999, 'pnl_pct': -499.0},
-            {'pnl': 0.0001, 'pnl_pct': 0.001},
+            {"pnl": 1000000, "pnl_pct": 500.0},
+            {"pnl": -999999, "pnl_pct": -499.0},
+            {"pnl": 0.0001, "pnl_pct": 0.001},
         ]
         pf = calculate_profit_factor(trades)
         assert isinstance(pf, float)
@@ -804,7 +843,7 @@ class TestEdgeCases:
         """Test filter with negative days value."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': now.isoformat()},
+            {"pnl": 100, "exit_time": now.isoformat()},
         ]
         # Negative days should effectively include nothing
         result = filter_trades_by_days(trades, -1)
@@ -815,8 +854,8 @@ class TestEdgeCases:
         """Test filter with zero days value."""
         now = datetime.now()
         trades = [
-            {'pnl': 100, 'exit_time': now.isoformat()},
-            {'pnl': 50, 'exit_time': (now - timedelta(hours=12)).isoformat()},
+            {"pnl": 100, "exit_time": now.isoformat()},
+            {"pnl": 50, "exit_time": (now - timedelta(hours=12)).isoformat()},
         ]
         result = filter_trades_by_days(trades, 0)
         # Zero days means only trades from exactly now (cutoff = now)
@@ -826,8 +865,8 @@ class TestEdgeCases:
     def test_float_pnl_precision(self):
         """Test that float precision is handled correctly."""
         trades = [
-            {'pnl': 0.123456789, 'pnl_pct': 0.00123456789},
-            {'pnl': -0.000000001, 'pnl_pct': -0.000000001},
+            {"pnl": 0.123456789, "pnl_pct": 0.00123456789},
+            {"pnl": -0.000000001, "pnl_pct": -0.000000001},
         ]
         result = calculate_win_rate(trades)
         assert isinstance(result, float)
@@ -851,8 +890,8 @@ class TestMetricsDataclass:
             profit_factor_30d=2.0,
             profit_factor_6m=2.5,
             is_degrading=False,
-            alert_level='OK',
-            message='Test message'
+            alert_level="OK",
+            message="Test message",
         )
 
         assert metrics.sharpe_30d == 1.0
@@ -864,21 +903,35 @@ class TestMetricsDataclass:
         assert metrics.profit_factor_30d == 2.0
         assert metrics.profit_factor_6m == 2.5
         assert metrics.is_degrading is False
-        assert metrics.alert_level == 'OK'
-        assert metrics.message == 'Test message'
+        assert metrics.alert_level == "OK"
+        assert metrics.message == "Test message"
 
     def test_dataclass_equality(self):
         """Test that dataclass equality works correctly."""
         metrics1 = AlphaDecayMetrics(
-            sharpe_30d=1.0, sharpe_6m=1.5, sharpe_ratio=0.67,
-            win_rate_30d=60.0, win_rate_6m=65.0, wr_delta=-5.0,
-            profit_factor_30d=2.0, profit_factor_6m=2.5,
-            is_degrading=False, alert_level='OK', message='Test'
+            sharpe_30d=1.0,
+            sharpe_6m=1.5,
+            sharpe_ratio=0.67,
+            win_rate_30d=60.0,
+            win_rate_6m=65.0,
+            wr_delta=-5.0,
+            profit_factor_30d=2.0,
+            profit_factor_6m=2.5,
+            is_degrading=False,
+            alert_level="OK",
+            message="Test",
         )
         metrics2 = AlphaDecayMetrics(
-            sharpe_30d=1.0, sharpe_6m=1.5, sharpe_ratio=0.67,
-            win_rate_30d=60.0, win_rate_6m=65.0, wr_delta=-5.0,
-            profit_factor_30d=2.0, profit_factor_6m=2.5,
-            is_degrading=False, alert_level='OK', message='Test'
+            sharpe_30d=1.0,
+            sharpe_6m=1.5,
+            sharpe_ratio=0.67,
+            win_rate_30d=60.0,
+            win_rate_6m=65.0,
+            wr_delta=-5.0,
+            profit_factor_30d=2.0,
+            profit_factor_6m=2.5,
+            is_degrading=False,
+            alert_level="OK",
+            message="Test",
         )
         assert metrics1 == metrics2

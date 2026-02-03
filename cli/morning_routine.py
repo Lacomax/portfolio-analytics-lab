@@ -107,7 +107,10 @@ class MorningRoutine:
             if not vix_data.empty:
                 current_vix = vix_data["Close"].iloc[-1]
                 prev_vix = vix_data["Close"].iloc[-2]
-                vix_change = ((current_vix - prev_vix) / prev_vix) * 100
+                # Guard against division by zero
+                vix_change = (
+                    ((current_vix - prev_vix) / prev_vix) * 100 if prev_vix != 0 else 0
+                )
 
                 # H7 FIX: Use config VIX thresholds instead of hardcoded values
                 if current_vix > VIX_HIGH:
@@ -132,7 +135,8 @@ class MorningRoutine:
             if len(spy_data) >= 2:
                 current = spy_data["Close"].iloc[-1]
                 prev = spy_data["Close"].iloc[-2]
-                change = ((current - prev) / prev) * 100
+                # Guard against division by zero
+                change = ((current - prev) / prev) * 100 if prev != 0 else 0
 
                 result["spy"] = current
                 result["spy_change"] = change
@@ -241,7 +245,12 @@ class MorningRoutine:
                 if len(data) >= 2:
                     today_open = data["Open"].iloc[-1]
                     prev_close = data["Close"].iloc[-2]
-                    gap_pct = ((today_open - prev_close) / prev_close) * 100
+                    # Guard against division by zero
+                    gap_pct = (
+                        ((today_open - prev_close) / prev_close) * 100
+                        if prev_close != 0
+                        else 0
+                    )
 
                     if abs(gap_pct) >= 0.5:
                         direction = "UP" if gap_pct > 0 else "DOWN"

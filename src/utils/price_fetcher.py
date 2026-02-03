@@ -11,7 +11,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +20,7 @@ YAHOO_FETCH_TIMEOUT = 30  # seconds
 # Try to import yfinance
 try:
     import yfinance as yf
+
     YF_AVAILABLE = True
 except ImportError:
     YF_AVAILABLE = False
@@ -51,10 +51,10 @@ class PriceFetcher:
                               Default is 30 seconds.
         """
         self.cache_ttl = cache_ttl_seconds
-        self._cache: Dict[str, Tuple[float, datetime]] = {}
+        self._cache: dict[str, tuple[float, datetime]] = {}
         self._lock = threading.RLock()  # Reentrant lock for nested calls
 
-    def get_price(self, symbol: str) -> Optional[float]:
+    def get_price(self, symbol: str) -> float | None:
         """
         Get current price for a single symbol.
 
@@ -77,6 +77,7 @@ class PriceFetcher:
         # Fetch from yfinance (outside lock to allow concurrent fetches)
         # HIGH-2 FIX (2026-01-20): Add timeout using ThreadPoolExecutor
         try:
+
             def fetch_with_timeout():
                 ticker = yf.Ticker(symbol)
                 return ticker.history(period="1d", interval="1m")
@@ -86,7 +87,9 @@ class PriceFetcher:
                 try:
                     hist = future.result(timeout=YAHOO_FETCH_TIMEOUT)
                 except FuturesTimeoutError:
-                    logger.warning(f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}")
+                    logger.warning(
+                        f"Yahoo fetch timeout ({YAHOO_FETCH_TIMEOUT}s) for {symbol}"
+                    )
                     return None
 
             if not hist.empty:
@@ -104,7 +107,7 @@ class PriceFetcher:
 
         return None
 
-    def get_prices(self, symbols: List[str]) -> Dict[str, float]:
+    def get_prices(self, symbols: list[str]) -> dict[str, float]:
         """
         Get current prices for multiple symbols.
 
@@ -117,8 +120,8 @@ class PriceFetcher:
         if not YF_AVAILABLE or not symbols:
             return {}
 
-        prices: Dict[str, float] = {}
-        symbols_to_fetch: List[str] = []
+        prices: dict[str, float] = {}
+        symbols_to_fetch: list[str] = []
         now = datetime.now()
 
         # Check cache first (thread-safe)
@@ -144,7 +147,7 @@ class PriceFetcher:
         with self._lock:
             self._cache.clear()
 
-    def get_cache_stats(self) -> Dict:
+    def get_cache_stats(self) -> dict:
         """
         Get cache statistics.
 
@@ -155,12 +158,12 @@ class PriceFetcher:
             return {
                 "size": len(self._cache),
                 "symbols": list(self._cache.keys()),
-                "ttl_seconds": self.cache_ttl
+                "ttl_seconds": self.cache_ttl,
             }
 
 
 # Global instance for convenience (thread-safe singleton)
-_default_fetcher: Optional[PriceFetcher] = None
+_default_fetcher: PriceFetcher | None = None
 _fetcher_lock = threading.Lock()
 
 
@@ -183,7 +186,7 @@ def get_price_fetcher(cache_ttl: int = 30) -> PriceFetcher:
     return _default_fetcher
 
 
-def fetch_live_prices(symbols: List[str], cache_ttl: int = 30) -> Dict[str, float]:
+def fetch_live_prices(symbols: list[str], cache_ttl: int = 30) -> dict[str, float]:
     """
     Convenience function to fetch prices using global fetcher.
 
@@ -197,7 +200,7 @@ def fetch_live_prices(symbols: List[str], cache_ttl: int = 30) -> Dict[str, floa
     return get_price_fetcher(cache_ttl).get_prices(symbols)
 
 
-def fetch_live_price(symbol: str, cache_ttl: int = 30) -> Optional[float]:
+def fetch_live_price(symbol: str, cache_ttl: int = 30) -> float | None:
     """
     Convenience function to fetch single price using global fetcher.
 

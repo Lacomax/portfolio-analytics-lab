@@ -417,6 +417,7 @@ class TestCanEnterConservative:
         assert not result.can_enter
 
     def test_short_direction(self):
+        """CONSERVATIVE allows short signals (negative score)."""
         signal = make_signal(score=-65)
         snap = make_snapshot()
         config = make_config()

@@ -18,6 +18,8 @@ Usage:
     python daemon_watchdog.py --restart-all     # Restart all daemons
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import logging
@@ -29,7 +31,6 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
 # Configure logging
 logging.basicConfig(
@@ -177,8 +178,8 @@ class DaemonWatchdog:
 
     def __init__(self):
         self.base_path = Path(__file__).parent
-        self.processes: Dict[str, subprocess.Popen] = {}
-        self.restart_counts: Dict[str, List[datetime]] = {name: [] for name in DAEMONS}
+        self.processes: dict[str, subprocess.Popen] = {}
+        self.restart_counts: dict[str, list[datetime]] = {name: [] for name in DAEMONS}
         self.running = True
 
         # H1 FIX: Platform-specific signal handlers for graceful shutdown
@@ -654,7 +655,7 @@ class DaemonWatchdog:
         for name in DAEMONS:
             self.stop_daemon(name)
 
-    def _check_heartbeat(self, name: str) -> Optional[dict]:
+    def _check_heartbeat(self, name: str) -> dict | None:
         """
         Check if daemon's heartbeat is recent.
         Returns heartbeat data if alive, None if stale/missing.
@@ -812,7 +813,7 @@ class DaemonWatchdog:
 
         return True
 
-    def get_status(self) -> Dict[str, dict]:
+    def get_status(self) -> dict[str, dict]:
         """Get status of all daemons including heartbeat info."""
         status = {}
         for name, config in DAEMONS.items():
@@ -915,7 +916,7 @@ class DaemonWatchdog:
         logger.info("Watchdog stopped")
 
 
-def check_existing_processes() -> Dict[str, bool]:
+def check_existing_processes() -> dict[str, bool]:
     """Check if daemons are already running (externally).
 
     Uses heartbeat files primarily (fast, no subprocess overhead).

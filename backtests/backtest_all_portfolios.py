@@ -22,7 +22,6 @@ import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 warnings.filterwarnings("ignore")
 
@@ -175,9 +174,9 @@ class Trade:
 @dataclass
 class PortfolioResult:
     name: str
-    trades: List[Trade] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
     equity: float = INITIAL_CAPITAL
-    daily_equity: List[float] = field(default_factory=list)
+    daily_equity: list[float] = field(default_factory=list)
     partial_exits: int = 0
 
     @property
@@ -185,11 +184,11 @@ class PortfolioResult:
         return len(self.trades)
 
     @property
-    def crypto_trades(self) -> List[Trade]:
+    def crypto_trades(self) -> list[Trade]:
         return [t for t in self.trades if t.is_crypto]
 
     @property
-    def stock_trades(self) -> List[Trade]:
+    def stock_trades(self) -> list[Trade]:
         return [t for t in self.trades if not t.is_crypto]
 
     @property
@@ -204,13 +203,13 @@ class PortfolioResult:
     def net_pnl(self) -> float:
         return sum(t.net_pnl for t in self.trades)
 
-    def win_rate(self, trades: List[Trade] = None) -> float:
+    def win_rate(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         if not t:
             return 0.0
         return sum(1 for x in t if x.net_pnl > 0) / len(t) * 100
 
-    def profit_factor(self, trades: List[Trade] = None) -> float:
+    def profit_factor(self, trades: list[Trade] = None) -> float:
         t = trades or self.trades
         wins = sum(x.net_pnl for x in t if x.net_pnl > 0)
         losses = abs(sum(x.net_pnl for x in t if x.net_pnl < 0))
@@ -288,7 +287,7 @@ def detect_regime(closes: np.ndarray) -> str:
 
 
 def calculate_kelly(
-    trades: List[Trade], min_trades: int, default: float, max_frac: float
+    trades: list[Trade], min_trades: int, default: float, max_frac: float
 ) -> float:
     """Calculate Half-Kelly fraction from trade history."""
     if len(trades) < min_trades:
@@ -313,7 +312,7 @@ def get_position_size(
     price: float,
     atr: float,
     portfolio: str,
-    trades: List[Trade],
+    trades: list[Trade],
     is_crypto: bool,
 ) -> float:
     """Calculate position size based on portfolio strategy."""
@@ -381,7 +380,7 @@ def get_partial_exit_pct(portfolio: str, is_crypto: bool) -> float:
 
 def get_tiered_thresholds(
     portfolio: str, is_crypto: bool
-) -> Tuple[float, float, float, float]:
+) -> tuple[float, float, float, float]:
     """Get tiered trailing thresholds (t1_pct, t1_mult, t2_pct, t2_mult)."""
     if portfolio == "MAX":
         if is_crypto:
@@ -470,7 +469,7 @@ def get_max_hold_bars(portfolio: str, is_crypto: bool) -> int:
 # =============================================================================
 
 
-def fetch_data(symbols: List[str], months: int = 12) -> Dict[str, pd.DataFrame]:
+def fetch_data(symbols: list[str], months: int = 12) -> dict[str, pd.DataFrame]:
     """Fetch OHLCV data for all symbols."""
     print(f"\nFetching data for {len(symbols)} symbols ({months} months)...")
     end_date = datetime.now()
@@ -549,7 +548,7 @@ def calculate_rsi(closes: np.ndarray, period: int = 14) -> np.ndarray:
     return rsi
 
 
-def generate_signals(data: Dict[str, pd.DataFrame]) -> Dict[str, List[dict]]:
+def generate_signals(data: dict[str, pd.DataFrame]) -> dict[str, list[dict]]:
     """Generate signals using technical indicators (simplified for reliability)."""
     print("\nGenerating signals...")
     signals = {}
@@ -603,7 +602,11 @@ def generate_signals(data: Dict[str, pd.DataFrame]) -> Dict[str, List[dict]]:
                 score -= 10  # High volatility penalty
 
             # Volume component
-            avg_vol = np.mean(volumes[max(0, i - 20) : i]) if i > 20 else volumes[i]
+            avg_vol = (
+                np.mean(volumes[max(0, i - 20) : i])
+                if i > 20 and volumes[i] > 0
+                else max(volumes[i], 1)
+            )
             if volumes[i] > avg_vol * 1.3 and closes[i] > closes[i - 1]:
                 score += 10  # Volume confirmation
 
@@ -670,8 +673,8 @@ def generate_signals(data: Dict[str, pd.DataFrame]) -> Dict[str, List[dict]]:
 
 
 def run_backtest(
-    data: Dict[str, pd.DataFrame], signals: Dict[str, List[dict]]
-) -> Dict[str, PortfolioResult]:
+    data: dict[str, pd.DataFrame], signals: dict[str, list[dict]]
+) -> dict[str, PortfolioResult]:
     """Run backtest for all portfolios."""
     print("\nRunning backtest for all portfolios...")
     results = {p: PortfolioResult(name=p) for p in ALL_PORTFOLIOS}
@@ -975,7 +978,7 @@ def exit_trade(
     del positions[symbol]
 
 
-def print_results(results: Dict[str, PortfolioResult]):
+def print_results(results: dict[str, PortfolioResult]):
     """Print comprehensive results comparison."""
     print("\n" + "=" * 100)
     print("BACKTEST RESULTS - ALL PORTFOLIOS COMPARISON")

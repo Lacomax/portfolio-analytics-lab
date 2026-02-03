@@ -219,5 +219,151 @@ class TestTradingSignal:
         assert signal.risk_reward == 2.0
 
 
+class TestDivisionByZero:
+    """Tests for division by zero edge cases (Bug Fixes 2026-02-03)."""
+
+    def test_flat_market_atr_zero(self, scorer):
+        """Test handling when ATR is zero (completely flat market)."""
+        # Create data with zero price movement (flat market)
+        dates = pd.date_range(end=datetime.now(), periods=100, freq="5min")
+        df = pd.DataFrame(
+            {
+                "open": [100.0] * 100,
+                "high": [100.0] * 100,
+                "low": [100.0] * 100,
+                "close": [100.0] * 100,
+                "volume": [1000] * 100,
+            },
+            index=dates,
+        )
+
+        # Should handle gracefully without raising division by zero
+        signal = scorer.generate_signal(df, "FLAT")
+        assert signal is not None
+        assert not np.isnan(signal.score)
+        assert not np.isinf(signal.score)
+
+    def test_zero_price_history(self, scorer):
+        """Test handling when historical close price is near zero."""
+        dates = pd.date_range(end=datetime.now(), periods=100, freq="5min")
+        # Start with very small prices, grow to normal
+        prices = np.concatenate([np.full(50, 0.0001), np.linspace(0.0001, 100, 50)])
+        df = pd.DataFrame(
+            {
+                "open": prices,
+                "high": prices * 1.01,
+                "low": prices * 0.99,
+                "close": prices,
+                "volume": [1000] * 100,
+            },
+            index=dates,
+        )
+
+        # Should handle gracefully
+        signal = scorer.generate_signal(df, "SMALL_PRICE")
+        assert signal is not None
+        assert not np.isnan(signal.score)
+
+    def test_kama_with_zero_price(self, scorer):
+        """Test KAMA calculation with near-zero prices."""
+        dates = pd.date_range(end=datetime.now(), periods=100, freq="5min")
+        # Very small but positive prices
+        prices = np.full(100, 0.00001)
+        df = pd.DataFrame(
+            {
+                "open": prices,
+                "high": prices * 1.01,
+                "low": prices * 0.99,
+                "close": prices,
+                "volume": [1000] * 100,
+            },
+            index=dates,
+        )
+
+        signal = scorer.generate_signal(df, "MICRO_PRICE")
+        assert signal is not None
+        # KAMA position should be 0 when kama is near zero
+        assert not np.isnan(signal.kama_slope)
+
+
+class TestNaNHandling:
+    """Tests for NaN handling in indicators (Bug Fixes 2026-02-03)."""
+
+    def test_nan_in_atr_calculation(self, scorer, sample_data):
+        """Test handling of NaN in ATR values."""
+        df = sample_data.copy()
+        # Inject NaN in middle of data
+        df.loc[df.index[50:55], "high"] = np.nan
+        df.loc[df.index[50:55], "low"] = np.nan
+
+        # Should handle gracefully by using defaults
+        signal = scorer.generate_signal(df.ffill(), "NAN_ATR")
+        assert signal is not None
+
+    def test_di_both_nan(self, scorer):
+        """Test handling when both plus_di and minus_di could be NaN."""
+        dates = pd.date_range(end=datetime.now(), periods=100, freq="5min")
+        # All same prices = zero True Range = NaN DI values
+        df = pd.DataFrame(
+            {
+                "open": [100.0] * 100,
+                "high": [100.0] * 100,
+                "low": [100.0] * 100,
+                "close": [100.0] * 100,
+                "volume": [1000] * 100,
+            },
+            index=dates,
+        )
+
+        signal = scorer.generate_signal(df, "ZERO_TR")
+        assert signal is not None
+        # DI diff should be 0 when both are NaN
+        assert not np.isnan(signal.score)
+
+
+class TestConsistencyCalculation:
+    """Tests for consistency calculation with varying data lengths."""
+
+    def test_consistency_with_minimum_data(self, scorer):
+        """Test trendiness calculation with minimum data (50 bars)."""
+        dates = pd.date_range(end=datetime.now(), periods=50, freq="5min")
+        np.random.seed(42)
+        prices = 100 + np.cumsum(np.random.randn(50) * 0.5)
+        df = pd.DataFrame(
+            {
+                "open": prices - 0.1,
+                "high": prices + 0.5,
+                "low": prices - 0.5,
+                "close": prices,
+                "volume": np.random.randint(1000, 10000, 50),
+            },
+            index=dates,
+        )
+
+        signal = scorer.generate_signal(df, "MIN_BARS")
+        assert signal is not None
+        assert not np.isnan(signal.score)
+
+    def test_consistency_with_very_short_recent(self, scorer):
+        """Test that consistency calculation handles short recent_closes correctly."""
+        # This tests the fix for hardcoded /19 divisor
+        dates = pd.date_range(end=datetime.now(), periods=55, freq="5min")
+        prices = np.linspace(100, 110, 55)  # Strong uptrend
+        df = pd.DataFrame(
+            {
+                "open": prices - 0.1,
+                "high": prices + 0.5,
+                "low": prices - 0.5,
+                "close": prices,
+                "volume": [1000] * 55,
+            },
+            index=dates,
+        )
+
+        signal = scorer.generate_signal(df, "SHORT_RECENT")
+        assert signal is not None
+        assert not np.isnan(signal.score)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

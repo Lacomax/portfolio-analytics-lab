@@ -9,11 +9,11 @@ Features:
 - Multiple detection methods (moving averages, ADX, ATR, HMM-inspired)
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -64,11 +64,11 @@ class Regime:
     value: str  # The actual regime value
     confidence: float  # 0-1 confidence score
     start_time: datetime
-    end_time: Optional[datetime] = None
-    duration: Optional[timedelta] = None
-    metadata: Dict = field(default_factory=dict)
+    end_time: datetime | None = None
+    duration: timedelta | None = None
+    metadata: dict = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "regime_type": self.regime_type.value,
@@ -92,7 +92,7 @@ class RegimeChange:
     confidence: float
     trigger: str  # What caused the change
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "timestamp": self.timestamp.isoformat(),
@@ -172,23 +172,23 @@ class RegimeDetector:
         self._smoothing_period = smoothing_period
 
         # State tracking per symbol
-        self._price_data: Dict[str, List[float]] = {}
-        self._high_data: Dict[str, List[float]] = {}
-        self._low_data: Dict[str, List[float]] = {}
-        self._volume_data: Dict[str, List[float]] = {}
-        self._timestamps: Dict[str, List[datetime]] = {}
+        self._price_data: dict[str, list[float]] = {}
+        self._high_data: dict[str, list[float]] = {}
+        self._low_data: dict[str, list[float]] = {}
+        self._volume_data: dict[str, list[float]] = {}
+        self._timestamps: dict[str, list[datetime]] = {}
 
         # Current regimes
-        self._current_trend: Dict[str, Regime] = {}
-        self._current_volatility: Dict[str, Regime] = {}
-        self._current_phase: Dict[str, Regime] = {}
+        self._current_trend: dict[str, Regime] = {}
+        self._current_volatility: dict[str, Regime] = {}
+        self._current_phase: dict[str, Regime] = {}
 
         # History
-        self._regime_history: Dict[str, List[Regime]] = {}
-        self._change_history: Dict[str, List[RegimeChange]] = {}
+        self._regime_history: dict[str, list[Regime]] = {}
+        self._change_history: dict[str, list[RegimeChange]] = {}
 
         # Callbacks
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
         self._lock = Lock()
 
     def add_callback(self, callback: Callable):
@@ -205,17 +205,21 @@ class RegimeDetector:
         for callback in self._callbacks:
             try:
                 callback(symbol, change)
-            except Exception:
-                pass
+            except Exception as e:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    f"Regime callback error for {symbol}: {type(e).__name__}: {e}"
+                )
 
     def update(
         self,
         symbol: str,
         price: float,
-        high: Optional[float] = None,
-        low: Optional[float] = None,
-        volume: Optional[float] = None,
-        timestamp: Optional[datetime] = None,
+        high: float | None = None,
+        low: float | None = None,
+        volume: float | None = None,
+        timestamp: datetime | None = None,
     ):
         """
         Update with new price data.
@@ -272,13 +276,13 @@ class RegimeDetector:
             self._detect_volatility_regime(symbol, timestamp)
             self._detect_market_phase(symbol, timestamp)
 
-    def _moving_average(self, data: List[float], period: int) -> Optional[float]:
+    def _moving_average(self, data: list[float], period: int) -> float | None:
         """Calculate simple moving average."""
         if len(data) < period:
             return None
         return float(np.mean(data[-period:]))
 
-    def _ema(self, data: List[float], period: int) -> Optional[float]:
+    def _ema(self, data: list[float], period: int) -> float | None:
         """Calculate exponential moving average."""
         if len(data) < period:
             return None
@@ -288,7 +292,7 @@ class RegimeDetector:
         weights = weights / weights.sum()
         return float(np.dot(arr, weights))
 
-    def _calculate_atr(self, symbol: str, period: int) -> Optional[float]:
+    def _calculate_atr(self, symbol: str, period: int) -> float | None:
         """Calculate Average True Range."""
         prices = self._price_data.get(symbol, [])
         highs = self._high_data.get(symbol, [])
@@ -309,7 +313,7 @@ class RegimeDetector:
 
     def _calculate_adx(
         self, symbol: str, period: int
-    ) -> Optional[Tuple[float, float, float]]:
+    ) -> tuple[float, float, float] | None:
         """
         Calculate ADX, +DI, -DI.
 
@@ -372,7 +376,7 @@ class RegimeDetector:
 
         return float(adx), float(plus_di), float(minus_di)
 
-    def _smooth_values(self, values: List[float], period: int) -> float:
+    def _smooth_values(self, values: list[float], period: int) -> float:
         """Smooth values using Wilder's smoothing."""
         if not values:
             return 0.0
@@ -661,7 +665,7 @@ class RegimeDetector:
             self._current_phase[symbol] = new_regime
             self._regime_history[symbol].append(new_regime)
 
-    def get_current_regime(self, symbol: str) -> Dict[str, Optional[Regime]]:
+    def get_current_regime(self, symbol: str) -> dict[str, Regime | None]:
         """
         Get all current regimes for a symbol.
 
@@ -674,21 +678,21 @@ class RegimeDetector:
             "phase": self._current_phase.get(symbol),
         }
 
-    def get_trend_regime(self, symbol: str) -> Optional[TrendRegime]:
+    def get_trend_regime(self, symbol: str) -> TrendRegime | None:
         """Get current trend regime."""
         regime = self._current_trend.get(symbol)
         if regime:
             return TrendRegime(regime.value)
         return None
 
-    def get_volatility_regime(self, symbol: str) -> Optional[VolatilityRegime]:
+    def get_volatility_regime(self, symbol: str) -> VolatilityRegime | None:
         """Get current volatility regime."""
         regime = self._current_volatility.get(symbol)
         if regime:
             return VolatilityRegime(regime.value)
         return None
 
-    def get_market_phase(self, symbol: str) -> Optional[MarketPhase]:
+    def get_market_phase(self, symbol: str) -> MarketPhase | None:
         """Get current market phase."""
         regime = self._current_phase.get(symbol)
         if regime:
@@ -698,9 +702,9 @@ class RegimeDetector:
     def get_regime_history(
         self,
         symbol: str,
-        regime_type: Optional[RegimeType] = None,
+        regime_type: RegimeType | None = None,
         limit: int = 100,
-    ) -> List[Regime]:
+    ) -> list[Regime]:
         """
         Get regime history for a symbol.
 
@@ -719,9 +723,9 @@ class RegimeDetector:
     def get_change_history(
         self,
         symbol: str,
-        regime_type: Optional[RegimeType] = None,
+        regime_type: RegimeType | None = None,
         limit: int = 100,
-    ) -> List[RegimeChange]:
+    ) -> list[RegimeChange]:
         """
         Get regime change history.
 
@@ -765,7 +769,7 @@ class RegimeDetector:
             return vol in [VolatilityRegime.HIGH, VolatilityRegime.EXTREME]
         return False
 
-    def get_composite_score(self, symbol: str) -> Dict:
+    def get_composite_score(self, symbol: str) -> dict:
         """
         Get a composite regime score for trading decisions.
 
@@ -834,7 +838,7 @@ class RegimeDetector:
             ),
         }
 
-    def get_symbols(self) -> List[str]:
+    def get_symbols(self) -> list[str]:
         """Get all tracked symbols."""
         return list(self._price_data.keys())
 
@@ -852,7 +856,7 @@ class RegimeDetector:
             self._regime_history.pop(symbol, None)
             self._change_history.pop(symbol, None)
 
-    def to_dict(self, symbol: Optional[str] = None) -> Dict:
+    def to_dict(self, symbol: str | None = None) -> dict:
         """
         Convert detector state to dictionary.
 

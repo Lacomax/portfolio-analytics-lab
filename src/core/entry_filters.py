@@ -106,8 +106,9 @@ def check_neutral_guard(signal: dict[str, Any]) -> tuple[bool, str]:
 def check_long_only(signal: dict[str, Any]) -> tuple[bool, str]:
     """Ensure signal is LONG (positive score).
 
-    FIX (2026-02-02): CON/SMART/CARVER/MAX are LONG-only portfolios.
-    Previously, abs(score) in check_score() allowed SHORT signals to pass.
+    NOTE: This is a utility filter for portfolios that only want LONG entries.
+    Currently NOT used by the standard portfolios (CON/SMART/CARVER/MAX/HYBRID)
+    which all support both LONG and SHORT directions based on signal score.
     """
     score = signal.get("score", 0)
     if score < 0:
@@ -765,7 +766,7 @@ def can_enter_carver(
 
 
 def _get_dynamic_rr(
-    entry_config: "MaxEntryConfig",
+    entry_config: MaxEntryConfig,
     vix_level: float,
 ) -> float:
     """
