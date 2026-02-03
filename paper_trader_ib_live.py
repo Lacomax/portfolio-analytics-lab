@@ -41,6 +41,7 @@ Usage:
 """
 
 import argparse
+import asyncio
 import json
 import logging
 import math
@@ -554,14 +555,37 @@ class IBKRLiveTrader:
             return False
 
     def disconnect(self):
-        """Disconnect from IB Gateway."""
+        """Disconnect from IB Gateway safely."""
         if self.connector:
-            self.connector.disconnect()
-            logger.info("Disconnected from IB Gateway")
+            try:
+                self.connector.disconnect()
+                logger.info("Disconnected from IB Gateway")
+            except Exception as e:
+                logger.warning(f"Error during disconnect (ignored): {e}")
 
     def is_connected(self) -> bool:
         """Check if connected to IB."""
         return self.connector and self.connector.is_connected()
+
+    def is_connection_healthy(self) -> bool:
+        """
+        Check if connection is alive and responsive.
+
+        STABILITY FIX: Use connector's heartbeat check instead of just is_connected().
+        This detects zombie connections that appear connected but are actually stale.
+
+        Returns:
+            True if connection is healthy and responsive
+        """
+        if not self.connector:
+            return False
+
+        try:
+            # Use the connector's health check which tests with a lightweight request
+            return self.connector.is_connection_alive()
+        except Exception as e:
+            logger.warning(f"Connection health check failed: {e}")
+            return False
 
     # =========================================================================
     # WATCHLIST LOADING
@@ -2633,19 +2657,34 @@ class IBKRLiveTrader:
         except Exception as e:
             logger.error(f"Error logging decision: {e}")
 
-    def _write_heartbeat(self):
-        """Write heartbeat file."""
+    def _write_heartbeat(self, status: str = "running", error: str = None):
+        """
+        Write heartbeat file with detailed status for monitoring.
+
+        STABILITY FIX: Include error state and connection details for better diagnostics.
+
+        Args:
+            status: Current status ('running', 'reconnecting', 'error', 'starting')
+            error: Optional error message if in error state
+        """
         try:
             heartbeat = {
                 "daemon": "paper_trader_ib_live",
-                "status": "running",
+                "status": status,
                 "timestamp": datetime.now().isoformat(),
                 "connected": self.is_connected(),
                 "positions": len(self.positions),
                 "trades": len(self.trades),
                 "dry_run": self.dry_run,
                 "scan_only": self.scan_only,
+                "client_id": self.client_id,
+                "last_scan": self.state.last_scan_time
+                if hasattr(self, "state")
+                else None,
             }
+
+            if error:
+                heartbeat["error"] = error[:200]  # Truncate long errors
 
             HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_json(HEARTBEAT_FILE, heartbeat)
@@ -2781,54 +2820,65 @@ class IBKRLiveTrader:
         logger.info("  Press Ctrl+C to stop")
         logger.info("=" * 60)
 
-        # Connect to IB (H2-IB FIX: Add max retry limit to prevent infinite loop)
-        MAX_INITIAL_CONNECT_RETRIES = 20  # Give up after ~10 minutes of retrying
+        # Connect to IB (STABILITY FIX: Wait indefinitely with exponential backoff)
+        # V3-stability: Never exit - daemon should keep trying until IB Gateway becomes available
+        # This allows the daemon to survive IB Gateway restarts, network issues, etc.
         if not self.dry_run:
             import random
 
             retry_count = 0
             base_client_id = self.client_id
+            consecutive_failures = 0
 
             while not self.connect():
                 retry_count += 1
-
-                # H2-IB FIX: Fail after max retries instead of infinite loop
-                if retry_count >= MAX_INITIAL_CONNECT_RETRIES:
-                    logger.error(
-                        f"Failed to connect after {MAX_INITIAL_CONNECT_RETRIES} attempts. Exiting."
-                    )
-                    logger.error(
-                        "Check that IB Gateway/TWS is running and accepting connections."
-                    )
-                    raise RuntimeError(
-                        f"Could not connect to IB after {MAX_INITIAL_CONNECT_RETRIES} attempts"
-                    )
+                consecutive_failures += 1
 
                 # Write heartbeat even during retry (so watchdog knows we're alive)
                 self._write_heartbeat()
 
                 # After 3 failed attempts, try random client_id to avoid conflicts
-                if retry_count >= 3:
+                if retry_count >= 3 and consecutive_failures >= 3:
                     # Use random client_id between 20-100 (avoid low numbers that might be in use)
                     self.client_id = random.randint(20, 100)
                     logger.warning(
                         f"Persistent connection issues, trying random client_id={self.client_id}"
                     )
 
-                wait_time = min(
-                    60, 15 + (retry_count % 4) * 10
-                )  # 15s, 25s, 35s, 45s cycle
+                # STABILITY FIX: Exponential backoff with max wait of 5 minutes
+                # This prevents hammering IB Gateway while still recovering quickly when it's back
+                if consecutive_failures <= 5:
+                    wait_time = min(
+                        60, 15 + (retry_count % 4) * 10
+                    )  # 15s, 25s, 35s, 45s cycle
+                elif consecutive_failures <= 20:
+                    wait_time = 60  # 1 minute between attempts
+                else:
+                    wait_time = 300  # 5 minutes between attempts (IB Gateway likely not running)
+
                 logger.warning(
-                    f"Could not connect to IB (attempt {retry_count}/{MAX_INITIAL_CONNECT_RETRIES}), retrying in {wait_time}s..."
+                    f"Could not connect to IB (attempt {retry_count}), retrying in {wait_time}s..."
                 )
                 if retry_count <= 3:
                     logger.warning(
                         "Tip: Check if IB Gateway is running, or restart Gateway to clear zombie connections"
                     )
+                elif retry_count == 20:
+                    logger.warning(
+                        "NOTICE: IB Gateway appears offline. Daemon will keep retrying indefinitely."
+                    )
+                    logger.warning(
+                        "Start IB Gateway when ready - the daemon will auto-connect."
+                    )
+
                 time.sleep(wait_time)
 
+                # Reset consecutive failures after long wait (IB Gateway may have restarted)
+                if wait_time >= 300:
+                    consecutive_failures = 10  # Reset to medium backoff, not full reset
+
             logger.info(
-                f"✅ Successfully connected to IB (client_id={self.client_id}) after {retry_count + 1} attempt(s)"
+                f"[OK] Successfully connected to IB (client_id={self.client_id}) after {retry_count + 1} attempt(s)"
             )
             if self.client_id != base_client_id:
                 logger.info(
@@ -2862,32 +2912,68 @@ class IBKRLiveTrader:
                         continue
 
                     # Ensure connected (with retry if needed)
+                    # STABILITY FIX: Use ensure_connected() for better health checking
+                    # and never give up on reconnection
                     if not self.dry_run and not self.is_connected():
                         logger.warning("Disconnected during execution, reconnecting...")
                         reconnect_attempts = 0
-                        while not self.connect() and reconnect_attempts < 10:
+                        max_reconnect_wait = 300  # Max 5 minutes between attempts
+
+                        while not self.connect():
                             reconnect_attempts += 1
-                            # Write heartbeat during reconnect attempts
-                            self._write_heartbeat()
-                            wait = min(30, reconnect_attempts * 5)
-                            logger.warning(
-                                f"Reconnect attempt {reconnect_attempts}/10 failed, waiting {wait}s..."
+                            # Write heartbeat during reconnect attempts (with reconnecting status)
+                            self._write_heartbeat(status="reconnecting")
+
+                            # Exponential backoff: 5s, 10s, 20s, 40s, 60s, ... max 300s
+                            wait = min(
+                                max_reconnect_wait,
+                                5 * (2 ** min(reconnect_attempts, 6)),
                             )
+                            logger.warning(
+                                f"Reconnect attempt {reconnect_attempts} failed, waiting {wait}s..."
+                            )
+
+                            if reconnect_attempts == 10:
+                                logger.warning(
+                                    "IB Gateway appears offline. Daemon will keep retrying indefinitely."
+                                )
+
                             time.sleep(wait)
 
-                        if not self.is_connected():
-                            logger.error(
-                                "Failed to reconnect after 10 attempts, skipping this cycle"
-                            )
-                            # Still write heartbeat to show we're alive even if not connected
-                            self._write_heartbeat()
-                            consecutive_errors += 1
-                            time.sleep(IBKR_ERROR_SLEEP)
-                            continue
+                            # Try random client_id after many failures
+                            if reconnect_attempts >= 5 and reconnect_attempts % 5 == 0:
+                                import random
 
-                        logger.info("Reconnected successfully")
+                                self.client_id = random.randint(20, 100)
+                                logger.info(f"Trying new client_id={self.client_id}")
+
+                        logger.info(
+                            f"Reconnected successfully after {reconnect_attempts + 1} attempt(s)"
+                        )
+                        self._write_heartbeat(
+                            status="running"
+                        )  # Update status after reconnect
 
                     now = datetime.now()
+
+                    # STABILITY FIX: Periodic health check before critical operations
+                    # Every 5 minutes, verify the connection is actually responsive
+                    if not self.dry_run and hasattr(self, "_last_health_check"):
+                        if (now - self._last_health_check).total_seconds() >= 300:
+                            if not self.is_connection_healthy():
+                                logger.warning(
+                                    "Connection health check failed, will trigger reconnect"
+                                )
+                                # Mark as disconnected to trigger reconnect on next iteration
+                                if self.connector:
+                                    try:
+                                        self.connector.disconnect()
+                                    except Exception:
+                                        pass
+                                continue
+                            self._last_health_check = now
+                    else:
+                        self._last_health_check = now
 
                     # Update trailing stops (every trailing_interval)
                     if (
@@ -2926,6 +3012,26 @@ class IBKRLiveTrader:
                 except KeyboardInterrupt:
                     raise  # Re-raise to exit cleanly
 
+                except asyncio.CancelledError:
+                    # STABILITY FIX: Handle asyncio cancellation gracefully
+                    # This happens when IB Gateway closes connection or times out
+                    logger.warning(
+                        "Asyncio task cancelled (likely IB connection issue)"
+                    )
+                    consecutive_errors += 1
+                    self._write_heartbeat()
+
+                    if not self.dry_run:
+                        logger.info("Attempting reconnection after CancelledError...")
+                        try:
+                            self.disconnect()
+                        except Exception:
+                            pass  # Ignore disconnect errors
+                        time.sleep(5)
+                        # Connection will be retried in next loop iteration
+
+                    time.sleep(IBKR_ERROR_SLEEP)
+
                 except Exception as e:
                     # Catch ALL other exceptions to prevent daemon crash
                     consecutive_errors += 1
@@ -2950,7 +3056,10 @@ class IBKRLiveTrader:
                         consecutive_errors = 0  # Reset after pause
                         # Try to reconnect fresh
                         if not self.dry_run:
-                            self.disconnect()
+                            try:
+                                self.disconnect()
+                            except Exception:
+                                pass  # Ignore disconnect errors during recovery
                             time.sleep(5)
                     else:
                         # Short pause before retry

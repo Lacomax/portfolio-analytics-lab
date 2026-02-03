@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.12] - 2026-02-03
+
+### Fixed
+
+**IB Live Trader Stability Improvements**:
+
+The `paper_trader_ib_live.py` daemon was crashing and unstable. Root cause analysis
+identified several issues that caused the daemon to exit instead of recover:
+
+- **Never-exit connection retry**: Changed initial connection from exiting after 20
+  failed attempts to waiting indefinitely with exponential backoff (15s -> 5min max).
+  The daemon now survives IB Gateway restarts and network issues.
+
+- **asyncio.CancelledError handling**: Added explicit catch for asyncio cancellation
+  errors that occur when IB Gateway closes connections. These were previously causing
+  unhandled exceptions in the main loop.
+
+- **Connection health monitoring**: Added `is_connection_healthy()` method that uses
+  `connector.is_connection_alive()` to detect zombie connections. Periodic health
+  checks (every 5 minutes) trigger reconnection when connection is stale.
+
+- **Infinite reconnection in main loop**: Changed mid-execution reconnection from
+  giving up after 10 attempts to retrying indefinitely with exponential backoff.
+
+- **Safe disconnect**: `disconnect()` now catches and logs exceptions instead of
+  propagating them, preventing cascade failures during recovery.
+
+- **Enhanced heartbeat**: `_write_heartbeat()` now accepts `status` and `error`
+  parameters for better monitoring. Includes `client_id` and truncates long errors.
+
+**Files Changed**:
+- `paper_trader_ib_live.py`: Connection retry logic, asyncio handling, health checks
+- `tests/test_paper_trader_ib_live.py`: Added 8 tests for stability features (84 total)
+
+---
+
 ## [3.28.11] - 2026-02-03
 
 ### Fixed

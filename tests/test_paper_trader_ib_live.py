@@ -1089,3 +1089,95 @@ class TestTraderInit:
     def test_is_connected_without_connector(self, trader):
         """is_connected() should return falsy when no connector is set."""
         assert not trader.is_connected()
+
+
+# ===========================================================================
+# TestStabilityFeatures - Tests for 2026-02-03 stability fixes
+# ===========================================================================
+
+
+class TestStabilityFeatures:
+    """Test stability features added to prevent daemon crashes."""
+
+    def test_is_connection_healthy_no_connector(self, trader):
+        """is_connection_healthy() should return False when no connector."""
+        assert trader.is_connection_healthy() is False
+
+    def test_is_connection_healthy_uses_connector_method(self):
+        """is_connection_healthy() should use connector.is_connection_alive()."""
+        trader = IBKRLiveTrader(dry_run=True)
+        mock_connector = MagicMock()
+        mock_connector.is_connection_alive.return_value = True
+        trader.connector = mock_connector
+
+        result = trader.is_connection_healthy()
+
+        assert result is True
+        mock_connector.is_connection_alive.assert_called_once()
+
+    def test_is_connection_healthy_handles_exception(self):
+        """is_connection_healthy() should return False on exception."""
+        trader = IBKRLiveTrader(dry_run=True)
+        mock_connector = MagicMock()
+        mock_connector.is_connection_alive.side_effect = Exception("Connection error")
+        trader.connector = mock_connector
+
+        result = trader.is_connection_healthy()
+
+        assert result is False
+
+    def test_disconnect_handles_exception(self):
+        """disconnect() should not crash on exception."""
+        trader = IBKRLiveTrader(dry_run=True)
+        mock_connector = MagicMock()
+        mock_connector.disconnect.side_effect = Exception("Disconnect error")
+        trader.connector = mock_connector
+
+        # Should not raise
+        trader.disconnect()
+
+    def test_heartbeat_includes_status_param(self, tmp_path):
+        """_write_heartbeat() should accept status parameter."""
+        trader = IBKRLiveTrader(dry_run=True)
+        heartbeat_file = tmp_path / "heartbeat_test.json"
+
+        with patch("paper_trader_ib_live.HEARTBEAT_FILE", heartbeat_file):
+            trader._write_heartbeat(status="reconnecting")
+
+        data = json.loads(heartbeat_file.read_text())
+        assert data["status"] == "reconnecting"
+
+    def test_heartbeat_includes_error_param(self, tmp_path):
+        """_write_heartbeat() should include error message when provided."""
+        trader = IBKRLiveTrader(dry_run=True)
+        heartbeat_file = tmp_path / "heartbeat_test.json"
+
+        with patch("paper_trader_ib_live.HEARTBEAT_FILE", heartbeat_file):
+            trader._write_heartbeat(status="error", error="Test error message")
+
+        data = json.loads(heartbeat_file.read_text())
+        assert data["status"] == "error"
+        assert data["error"] == "Test error message"
+
+    def test_heartbeat_truncates_long_errors(self, tmp_path):
+        """_write_heartbeat() should truncate error messages longer than 200 chars."""
+        trader = IBKRLiveTrader(dry_run=True)
+        heartbeat_file = tmp_path / "heartbeat_test.json"
+        long_error = "X" * 500
+
+        with patch("paper_trader_ib_live.HEARTBEAT_FILE", heartbeat_file):
+            trader._write_heartbeat(status="error", error=long_error)
+
+        data = json.loads(heartbeat_file.read_text())
+        assert len(data["error"]) == 200
+
+    def test_heartbeat_includes_client_id(self, tmp_path):
+        """_write_heartbeat() should include client_id for debugging."""
+        trader = IBKRLiveTrader(dry_run=True, client_id=99)
+        heartbeat_file = tmp_path / "heartbeat_test.json"
+
+        with patch("paper_trader_ib_live.HEARTBEAT_FILE", heartbeat_file):
+            trader._write_heartbeat()
+
+        data = json.loads(heartbeat_file.read_text())
+        assert data["client_id"] == 99
