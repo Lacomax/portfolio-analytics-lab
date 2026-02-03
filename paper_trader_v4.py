@@ -3064,28 +3064,104 @@ class PaperTraderV4:
         # Sort by absolute score (highest first)
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
 
-        # Build portfolio entry flags for each signal
+        # Build portfolio entry flags for each signal (V3 parity - 2026-02-03)
         for sig in signals:
             sym = sig.get("symbol", "")
             df = sig.pop("_df", None)
+            is_crypto = self._is_crypto(sym)
+            direction = sig.get("direction", "")
+            is_long = direction in ["LONG", "STRONG_LONG"]
+
+            # Regime check (V3 parity)
+            regime = self.crypto_regime if is_crypto else self.current_regime
+            if direction == "NEUTRAL":
+                regime_ok = False
+            elif is_crypto:
+                # Crypto: allow both directions (decoupled from SPY regime)
+                regime_ok = True
+            elif is_long:
+                regime_ok = regime in ["BULL", "SIDEWAYS"]
+            else:  # SHORT
+                regime_ok = regime in ["BEAR", "SIDEWAYS"]
+
+            # Sector regime check
+            sector_regime_ok = True
+            if direction != "NEUTRAL" and self.sector_regime is not None:
+                try:
+                    can_trade, _, _ = self.sector_regime.should_trade_with_sector(
+                        sym, "long" if is_long else "short"
+                    )
+                    sector_regime_ok = can_trade
+                except Exception as e:
+                    logger.debug(f"Sector regime check error for {sym}: {e}")
+                    sector_regime_ok = False
+
+            # Momentum and volume (from df if available)
+            momentum_ok = False
+            volume_mult = None
+            if df is not None and len(df) >= 3:
+                try:
+                    closes = df["Close"].values
+                    if is_long:
+                        momentum_ok = all(
+                            closes[-i] > closes[-i - 1] for i in range(1, 3)
+                        )
+                    else:
+                        momentum_ok = all(
+                            closes[-i] < closes[-i - 1] for i in range(1, 3)
+                        )
+                    # Volume multiplier
+                    if "Volume" in df.columns:
+                        vol = df["Volume"].values
+                        avg_vol = vol[-21:-1].mean() if len(vol) >= 21 else vol.mean()
+                        if avg_vol > 0:
+                            volume_mult = vol[-1] / avg_vol
+                except Exception:
+                    pass
+
+            # Store regime fields (V3 parity)
+            sig["regime_ok"] = regime_ok
+            sig["sector_regime_ok"] = sector_regime_ok
+            sig["momentum_ok"] = momentum_ok
+            sig["volume_mult"] = volume_mult
+
+            # Check each portfolio and store individual flags
             flags = []
+            con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
+
             for pname, portfolio in self.portfolios.items():
                 # Check if portfolio already holds this symbol
                 if sym in portfolio.positions:
                     flags.append(pname[0].lower())  # lowercase = holding
+                    # Still mark as "ok" if holding
+                    if pname == "conservative":
+                        con_ok = True
+                    elif pname == "hybrid":
+                        hybrid_ok = True
+                    elif pname == "smart":
+                        smart_ok = True
+                    elif pname == "carver":
+                        carver_ok = True
+                    elif pname == "max":
+                        max_ok = True
                 else:
                     # Check if portfolio would enter
                     try:
                         if pname == "conservative":
                             can, _ = self._can_enter_conservative(sig, portfolio)
+                            con_ok = can
                         elif pname == "hybrid":
                             can, _ = self._can_enter_hybrid(sig, portfolio, df=df)
+                            hybrid_ok = can
                         elif pname == "smart":
                             can, _ = self._can_enter_smart(sig, portfolio, df=df)
+                            smart_ok = can
                         elif pname == "carver":
                             can, _ = self._can_enter_carver(sig, portfolio)
+                            carver_ok = can
                         elif pname == "max":
                             can, _ = self._can_enter_max(sig, portfolio, df=df)
+                            max_ok = can
                         else:
                             can = False
 
@@ -3094,10 +3170,15 @@ class PaperTraderV4:
                         else:
                             flags.append("-")
                     except Exception as e:
-                        # FIX (2026-02-01): Log instead of silent pass
                         logger.debug(f"Entry check error for {sym}/{pname}: {e}")
                         flags.append("-")
 
+            # Store individual portfolio flags (V3 parity)
+            sig["con_ok"] = con_ok
+            sig["hybrid_ok"] = hybrid_ok
+            sig["smart_ok"] = smart_ok
+            sig["carver_ok"] = carver_ok
+            sig["max_ok"] = max_ok
             sig["portfolio_flags"] = "".join(flags)
 
         logger.info(
