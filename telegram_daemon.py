@@ -2350,7 +2350,6 @@ Kill switch - para trading"""
                         live_prices.get(symbol, pos.get("current_price", entry_price))
                     )
                     shares = float(pos.get("shares", 0))
-                    entry_commission = float(pos.get("entry_commission", 0))
                     at_breakeven = pos.get("at_breakeven", False)
                     trailing_stop = pos.get("trailing_stop")
                     stop_loss = pos.get("stop_loss")
@@ -2362,26 +2361,23 @@ Kill switch - para trading"""
                     # Effective stop price (trailing if exists, else stop_loss)
                     effective_stop = trailing_stop if trailing_stop else stop_loss
 
-                    # Calculate P&L (both net, after commission for consistency)
+                    # Calculate P&L (gross, no fees - consistent with /status matrix)
+                    # 2026-02-03: Changed from net to gross for consistency with /status
                     if direction == "LONG":
                         gross_pnl = (current - entry_price) * shares
                     else:
                         gross_pnl = (entry_price - current) * shares
 
-                    pnl = gross_pnl - entry_commission
+                    pnl = gross_pnl  # Use gross P&L for display
                     total_pnl += pnl
 
-                    # Calculate P&L if stopped out
+                    # Calculate P&L if stopped out (also gross for consistency)
                     pnl_at_stop = None
                     if effective_stop and effective_stop > 0:
                         if direction == "LONG":
-                            pnl_at_stop = (
-                                effective_stop - entry_price
-                            ) * shares - entry_commission
+                            pnl_at_stop = (effective_stop - entry_price) * shares
                         else:
-                            pnl_at_stop = (
-                                entry_price - effective_stop
-                            ) * shares - entry_commission
+                            pnl_at_stop = (entry_price - effective_stop) * shares
 
                     # Calculate NET percentage (including commission impact)
                     position_value = entry_price * shares
