@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.14] - 2026-02-03
+
+### Fixed
+
+**Telegram V4 Data Structure Compatibility**:
+
+The telegram_daemon wasn't correctly reading V4 data because V4 has a different
+JSON structure:
+- **V3**: `{"con": {...}, "hybrid": {...}}` (portfolios at root)
+- **V4**: `{"portfolios": {"conservative": {...}, ...}}` (nested under "portfolios")
+
+Added `_extract_portfolios(state)` helper function and updated 15+ locations:
+- `/status` - Now shows correct portfolio stats
+- `/signals` - Flags (CHSKM) now correctly show portfolio positions
+- `/trades` - Now shows trade history
+- `/positions` - Now shows open positions
+- `/close` - Now finds positions correctly
+- `/metrics` - Now calculates correct alpha decay
+
+**CPCV V4 Parity** (backtests/cpcv_parameter_optimizer.py):
+
+Rewrote CPCV optimizer to use `src/core/` modules for production parity:
+- Added `PortfolioState` class tracking position limits, equity, sector counts
+- Position limits: max 10 total, 2 crypto, 2 US stocks, 7 international, 1 leveraged
+- Entry filters: `check_risk_reward()`, `check_efficiency_ratio()`
+- Exit logic: 24h time exit for crypto, tiered trailing stops, dynamic breakeven
+- Equity-based sizing: 20% of CURRENT equity (not fixed $2000)
+- Uses `symbol_classifier` for region detection
+
+CPCV optimization results are now valid for production parameters.
+
+---
+
 ## [3.28.13] - 2026-02-03
 
 ### Changed

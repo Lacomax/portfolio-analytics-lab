@@ -234,6 +234,18 @@ def _save_alert_state(state: dict):
         logger.warning(f"Could not save alert state: {e}")
 
 
+def _extract_portfolios(state: dict) -> dict:
+    """
+    Extract portfolios dict from V4 state (V4 has nested 'portfolios' key).
+
+    V4 structure: {"portfolios": {"conservative": {...}, ...}, "metadata": {...}}
+    V3 structure: {"con": {...}, "hybrid": {...}, ...}
+
+    Returns the portfolios dict directly accessible by portfolio name.
+    """
+    return state.get("portfolios", state)
+
+
 # Paper trading ports constant
 # LOW FIX (IO-1): socket import moved to top of file (line 11)
 PAPER_TRADING_PORTS = [7497, 4002]
@@ -1203,8 +1215,10 @@ Kill switch - para trading"""
             state = await self._get_cached_state()
             positions_in = []
             if state:
+                # 2026-02-03: V4 has nested 'portfolios' key
+                portfolios = _extract_portfolios(state)
                 for pf_name in ["conservative", "hybrid", "smart", "carver", "max"]:
-                    pf_data = state.get(pf_name, {})
+                    pf_data = portfolios.get(pf_name, {})
                     for pos in pf_data.get("position_details", []):
                         if pos.get("symbol") == symbol:
                             pf_short = {
@@ -1334,11 +1348,13 @@ Kill switch - para trading"""
     async def _format_status_summary(self, state: dict) -> str:
         """Format a quick status summary for the main status command."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get("conservative", {})
-        hybrid = state.get("hybrid", {})
-        smart = state.get("smart", {})
-        carver = state.get("carver", {})
-        max_portfolio = state.get("max", {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
         shared = state.get("shared", {})
 
         # Fetch live prices for all positions (run in thread to avoid blocking)
@@ -1468,11 +1484,13 @@ Kill switch - para trading"""
     async def _format_full_status(self, state: dict) -> str:
         """Format full status with all stats and open positions table."""
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get("conservative", {})
-        hybrid = state.get("hybrid", {})
-        smart = state.get("smart", {})
-        carver = state.get("carver", {})
-        max_portfolio = state.get("max", {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
         shared = state.get("shared", {})
 
         # Collect all symbols from all portfolios
@@ -1814,7 +1832,9 @@ Kill switch - para trading"""
         if state is None:
             return "V4 no ha iniciado aun"
 
-        portfolio = state.get(portfolio_name.lower(), {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        portfolio = portfolios.get(portfolio_name.lower(), {})
         if not portfolio:
             return f"Portfolio {portfolio_name} no encontrado"
 
@@ -1895,11 +1915,13 @@ Kill switch - para trading"""
             return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get("conservative", {})
-        hybrid = state.get("hybrid", {})
-        smart = state.get("smart", {})
-        carver = state.get("carver", {})
-        max_portfolio = state.get("max", {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
         shared = state.get("shared", {})
 
         # Fetch live prices for all positions
@@ -2062,11 +2084,13 @@ Kill switch - para trading"""
             return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get("conservative", {})
-        hybrid = state.get("hybrid", {})
-        smart = state.get("smart", {})
-        carver = state.get("carver", {})
-        max_portfolio = state.get("max", {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
 
         con_positions = con.get("position_details", [])
         hybrid_positions = hybrid.get("position_details", [])
@@ -2134,11 +2158,13 @@ Kill switch - para trading"""
             return "V4 no ha iniciado aun"
 
         # 2026-01-29: Updated to 5 portfolios (added MAX)
-        con = state.get("conservative", {})
-        hybrid = state.get("hybrid", {})
-        smart = state.get("smart", {})
-        carver = state.get("carver", {})
-        max_portfolio = state.get("max", {})
+        # 2026-02-03: V4 has nested 'portfolios' key
+        portfolios = _extract_portfolios(state)
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
+        max_portfolio = portfolios.get("max", {})
 
         con_trades = con.get("trades_history", [])
         hybrid_trades = hybrid.get("trades_history", [])
@@ -2270,11 +2296,13 @@ Kill switch - para trading"""
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
-            con = state.get("conservative", {})
-            hybrid = state.get("hybrid", {})
-            smart = state.get("smart", {})
-            carver = state.get("carver", {})
-            max_portfolio = state.get("max", {})
+            # 2026-02-03: V4 has nested 'portfolios' key
+            portfolios = _extract_portfolios(state)
+            con = portfolios.get("conservative", {})
+            hybrid = portfolios.get("hybrid", {})
+            smart = portfolios.get("smart", {})
+            carver = portfolios.get("carver", {})
+            max_portfolio = portfolios.get("max", {})
 
             con_positions = con.get("position_details", [])
             hybrid_positions = hybrid.get("position_details", [])
@@ -2471,11 +2499,13 @@ Kill switch - para trading"""
                 return
 
             # 2026-01-29: Updated to 5 portfolios (added MAX)
-            con = state.get("conservative", {})
-            hybrid = state.get("hybrid", {})
-            smart = state.get("smart", {})
-            carver = state.get("carver", {})
-            max_portfolio = state.get("max", {})
+            # 2026-02-03: V4 has nested 'portfolios' key
+            portfolios = _extract_portfolios(state)
+            con = portfolios.get("conservative", {})
+            hybrid = portfolios.get("hybrid", {})
+            smart = portfolios.get("smart", {})
+            carver = portfolios.get("carver", {})
+            max_portfolio = portfolios.get("max", {})
 
             con_trades = con.get("trades_history", [])
             hybrid_trades = hybrid.get("trades_history", [])
@@ -2659,6 +2689,8 @@ Kill switch - para trading"""
                 actual_positions = {}  # {symbol: set(['CON', 'HYB', ...])}
                 actual_directions = {}  # {symbol: 'long' or 'short'}
                 if state_data:
+                    # 2026-02-03: V4 has nested 'portfolios' key
+                    portfolios_data = _extract_portfolios(state_data)
                     for portfolio_name, portfolio_key in [
                         ("CON", "conservative"),
                         ("HYB", "hybrid"),
@@ -2666,8 +2698,8 @@ Kill switch - para trading"""
                         ("CVR", "carver"),
                         ("MAX", "max"),
                     ]:
-                        if portfolio_key in state_data:
-                            positions = state_data[portfolio_key].get(
+                        if portfolio_key in portfolios_data:
+                            positions = portfolios_data[portfolio_key].get(
                                 "position_details", []
                             )
                             for pos in positions:
@@ -3734,13 +3766,15 @@ Kill switch - para trading"""
                 await update.message.reply_text("V4 no ha iniciado aun")
                 return
 
-            portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
+            # 2026-02-03: V4 has nested 'portfolios' key
+            portfolios_data = _extract_portfolios(state)
+            portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max"]
             pf_names = ["CON", "HYB", "SMT", "CVR", "MAX"]
 
             # Calculate all metrics for each portfolio
             all_metrics = {}
-            for pf_key, pf_short in zip(portfolios, pf_names, strict=False):
-                pdata = state.get(pf_key, {})
+            for pf_key, pf_short in zip(portfolio_keys, pf_names, strict=False):
+                pdata = portfolios_data.get(pf_key, {})
                 trades = pdata.get("trades_history", [])
 
                 # Separate wins/losses/breakevens (using > $1 threshold)
@@ -4035,7 +4069,9 @@ Kill switch - para trading"""
                     await update.message.reply_text("No state file found.")
                     return
 
-                pdata = state.get(target_portfolio, {})
+                # 2026-02-03: V4 has nested 'portfolios' key
+                portfolios = _extract_portfolios(state)
+                pdata = portfolios.get(target_portfolio, {})
                 positions = pdata.get("position_details", [])
 
                 if not positions:
@@ -4142,6 +4178,9 @@ Kill switch - para trading"""
                 await update.message.reply_text("No state file found or read error.")
                 return
 
+            # 2026-02-03: V4 has nested 'portfolios' key
+            portfolios_dict = _extract_portfolios(state)
+
             closed = []
             portfolios_to_check = ["conservative", "hybrid", "smart", "carver", "max"]
 
@@ -4155,7 +4194,7 @@ Kill switch - para trading"""
                 portfolios_to_check = [target_portfolio]
 
             for pname in portfolios_to_check:
-                pdata = state.get(pname, {})
+                pdata = portfolios_dict.get(pname, {})
                 # C7 fix: position_details is a list, not a dict
                 positions = pdata.get("position_details", [])
                 logger.info(
@@ -4181,7 +4220,7 @@ Kill switch - para trading"""
                 # Debug info to help diagnose matching issues
                 all_symbols = []
                 for pname in portfolios_to_check:
-                    pdata = state.get(pname, {})
+                    pdata = portfolios_dict.get(pname, {})
                     positions = pdata.get("position_details", [])
                     all_symbols.extend(
                         [f"{pname}: {p.get('symbol')}" for p in positions]
