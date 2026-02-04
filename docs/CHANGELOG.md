@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.16] - 2026-02-04
+
+### Fixed
+
+**Currency Conversion for International Stocks**:
+
+Fixed critical bug where international stocks couldn't enter because position sizing
+treated local currency prices as USD:
+- 8306.T at 2938 JPY → system calculated 0 shares ($2000/$2938 = 0.68 → int = 0)
+- Now converts to USD first: 2938 JPY × 0.0067 = $19.68 → 101 shares
+
+Added `CURRENCY_TO_USD` conversion rates for all international markets:
+- Japan (.T): JPY × 0.0067
+- Hong Kong (.HK): HKD × 0.128
+- UK (.L): GBP pence × 0.0127
+- Europe (.PA/.DE/.MI/.MC/.AS/.SW): EUR × 1.08
+- Singapore (.SI): SGD × 0.74
+- India (.NS): INR × 0.012
+- Korea (.KS): KRW × 0.00077
+- Australia (.AX): AUD × 0.65
+- South Africa (.JO): ZAR × 0.055
+- Chile (.SN): CLP × 0.0011
+- Argentina (.BA): ARS × 0.001
+
+Added `get_price_in_usd(price, symbol)` helper function.
+
+**Portfolio Flags - Show Potential Candidates**:
+
+Changed flag display logic to show portfolios that WOULD enter if not at position limits:
+- Before: Only showed uppercase if portfolio could enter right now
+- After: Shows uppercase if passes all filters except position limits
+- Helps identify good signals even when portfolios are at capacity
+
+---
+
+## [3.28.15] - 2026-02-03
+
+### Fixed
+
+**V4 Portfolio Flags - Carver Letter Collision**:
+
+Fixed bug where both CONSERVATIVE and CARVER portfolios showed 'c' in portfolio flags.
+The code was using `pname[0]` to get the flag letter, but "conservative" and "carver"
+both start with 'c'.
+
+- Added explicit `flag_letters` mapping: C=conservative, H=hybrid, S=smart, **K=carver**, M=max
+- Flags now correctly show 'k' for CARVER positions/candidates
+- Example: FET-USD held by CON/HYB/SMT/CVR now shows `chsk-` instead of `chsc-`
+
+**Daemon Watchdog - Removed V3**:
+
+Removed V3 from daemon_watchdog.py completely (paper_trader_v3 entry deleted).
+
+---
+
 ## [3.28.14] - 2026-02-03
 
 ### Fixed

@@ -276,6 +276,62 @@ EMERGING_SYMBOLS = {
     "SCCO",
 }
 
+# =============================================================================
+# CURRENCY CONVERSION FOR INTERNATIONAL STOCKS (2026-02-04)
+# =============================================================================
+# Yahoo Finance returns prices in local currency. We need to convert to USD
+# for position sizing. These are approximate rates - updated periodically.
+# Rates represent: 1 local currency unit = X USD
+
+CURRENCY_TO_USD = {
+    # Japanese Yen (1 JPY ≈ 0.0067 USD at ~150 JPY/USD)
+    ".T": 0.0067,
+    # Hong Kong Dollar (1 HKD ≈ 0.128 USD at ~7.8 HKD/USD)
+    ".HK": 0.128,
+    # British Pence - .L stocks are in pence! (1 pence = 0.01 GBP ≈ 0.0127 USD)
+    ".L": 0.0127,
+    # Euro (1 EUR ≈ 1.08 USD)
+    ".PA": 1.08,  # Paris
+    ".DE": 1.08,  # Germany (Frankfurt)
+    ".MI": 1.08,  # Milan
+    ".MC": 1.08,  # Madrid
+    ".AS": 1.08,  # Amsterdam
+    ".SW": 1.08,  # Switzerland (actually CHF but close to EUR)
+    # Singapore Dollar (1 SGD ≈ 0.74 USD)
+    ".SI": 0.74,
+    # Indian Rupee (1 INR ≈ 0.012 USD at ~83 INR/USD)
+    ".NS": 0.012,
+    # Korean Won (1 KRW ≈ 0.00077 USD at ~1300 KRW/USD)
+    ".KS": 0.00077,
+    # Australian Dollar (1 AUD ≈ 0.65 USD)
+    ".AX": 0.65,
+    # South African Rand (1 ZAR ≈ 0.055 USD at ~18 ZAR/USD)
+    ".JO": 0.055,
+    # Chilean Peso (1 CLP ≈ 0.0011 USD at ~900 CLP/USD)
+    ".SN": 0.0011,
+    # Argentine Peso (volatile - 1 ARS ≈ 0.001 USD)
+    ".BA": 0.001,
+}
+
+
+def get_price_in_usd(price: float, symbol: str) -> float:
+    """Convert local currency price to USD for position sizing.
+
+    Args:
+        price: Price in local currency (from Yahoo Finance)
+        symbol: Stock symbol with exchange suffix (e.g., 8306.T, HSBA.L)
+
+    Returns:
+        Price converted to USD
+    """
+    # Find matching suffix
+    for suffix, rate in CURRENCY_TO_USD.items():
+        if symbol.endswith(suffix):
+            return price * rate
+    # Default: assume USD (US stocks, crypto, ADRs)
+    return price
+
+
 SECTOR_CORRELATIONS = {
     "JDST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
     "DUST": {"underlying": "GLD", "correlation": -1, "sector": "gold_miners"},
@@ -3043,7 +3099,9 @@ class PaperTraderV4:
                         max_position = equity * max_position_pct * vix_adjustment
                         signal_price = price if price else signal_obj.price
                         if signal_price > 0:
-                            shares = max_position / signal_price
+                            # Convert to USD for position sizing (international stocks)
+                            price_usd = get_price_in_usd(signal_price, symbol)
+                            shares = max_position / price_usd
                             is_crypto = self._is_crypto(symbol)
                             if not is_crypto:
                                 shares = int(shares)
@@ -3128,11 +3186,20 @@ class PaperTraderV4:
             # Check each portfolio and store individual flags
             flags = []
             con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
+            # Map portfolio names to flag letters (K for carver since C is taken)
+            flag_letters = {
+                "conservative": "c",
+                "hybrid": "h",
+                "smart": "s",
+                "carver": "k",
+                "max": "m",
+            }
 
             for pname, portfolio in self.portfolios.items():
+                letter = flag_letters.get(pname, "-")
                 # Check if portfolio already holds this symbol
                 if sym in portfolio.positions:
-                    flags.append(pname[0].lower())  # lowercase = holding
+                    flags.append(letter)  # lowercase = holding
                     # Still mark as "ok" if holding
                     if pname == "conservative":
                         con_ok = True
@@ -3146,27 +3213,62 @@ class PaperTraderV4:
                         max_ok = True
                 else:
                     # Check if portfolio would enter
+                    # Position limit rejections still count as "potential" candidates
+                    position_limit_reasons = {
+                        "Max positions reached",
+                        "Max crypto positions",
+                        "Max total stock positions",
+                    }
                     try:
                         if pname == "conservative":
-                            can, _ = self._can_enter_conservative(sig, portfolio)
-                            con_ok = can
+                            can, reason = self._can_enter_conservative(sig, portfolio)
+                            # Show potential if only blocked by position limits
+                            is_potential = (
+                                can
+                                or reason in position_limit_reasons
+                                or reason.startswith("Max ")
+                            )
+                            con_ok = is_potential
                         elif pname == "hybrid":
-                            can, _ = self._can_enter_hybrid(sig, portfolio, df=df)
-                            hybrid_ok = can
+                            can, reason = self._can_enter_hybrid(sig, portfolio, df=df)
+                            is_potential = (
+                                can
+                                or reason in position_limit_reasons
+                                or reason.startswith("Max ")
+                            )
+                            hybrid_ok = is_potential
                         elif pname == "smart":
-                            can, _ = self._can_enter_smart(sig, portfolio, df=df)
-                            smart_ok = can
+                            can, reason = self._can_enter_smart(sig, portfolio, df=df)
+                            is_potential = (
+                                can
+                                or reason in position_limit_reasons
+                                or reason.startswith("Max ")
+                            )
+                            smart_ok = is_potential
                         elif pname == "carver":
-                            can, _ = self._can_enter_carver(sig, portfolio)
-                            carver_ok = can
+                            can, reason = self._can_enter_carver(sig, portfolio)
+                            is_potential = (
+                                can
+                                or reason in position_limit_reasons
+                                or reason.startswith("Max ")
+                            )
+                            carver_ok = is_potential
                         elif pname == "max":
-                            can, _ = self._can_enter_max(sig, portfolio, df=df)
-                            max_ok = can
+                            can, reason = self._can_enter_max(sig, portfolio, df=df)
+                            is_potential = (
+                                can
+                                or reason in position_limit_reasons
+                                or reason.startswith("Max ")
+                            )
+                            max_ok = is_potential
                         else:
                             can = False
+                            is_potential = False
 
-                        if can:
-                            flags.append(pname[0].upper())  # UPPERCASE = would enter
+                        if can or is_potential:
+                            flags.append(
+                                letter.upper()
+                            )  # UPPERCASE = would enter (or potential)
                         else:
                             flags.append("-")
                     except Exception as e:
