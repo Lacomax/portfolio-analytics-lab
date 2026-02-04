@@ -891,6 +891,9 @@ class PaperTraderV4:
             meta = state.get("metadata", {})
             self.scan_count = meta.get("scan_count", 0)
             self.current_regime = meta.get("current_regime", "SIDEWAYS")
+            self.crypto_regime = meta.get(
+                "crypto_regime", "UNKNOWN"
+            )  # 2026-02-04: Added
             self.current_vix = self._safe_float(meta.get("current_vix"))
 
             logger.info(f"State loaded from {self.state_file}")
@@ -1149,6 +1152,7 @@ class PaperTraderV4:
             "metadata": {
                 "scan_count": self.scan_count,
                 "current_regime": self.current_regime,
+                "crypto_regime": self.crypto_regime,  # 2026-02-04: Added
                 "current_vix": self.current_vix,
                 "last_scan_time": self.last_scan_time.isoformat()
                 if self.last_scan_time
@@ -1193,6 +1197,7 @@ class PaperTraderV4:
                 "timestamp": datetime.now().isoformat(),
                 "scan_count": self.scan_count,
                 "regime": self.current_regime,
+                "crypto_regime": self.crypto_regime,  # 2026-02-04: Added for Telegram display
                 "vix": self.current_vix,
                 "signals": signals,
             }
@@ -1571,11 +1576,12 @@ class PaperTraderV4:
                     f"[{portfolio.name}] Cooling period activated: "
                     f"{portfolio.consecutive_losses} consecutive losses > ${cd.min_loss_dollars}"
                 )
+                # FIX (2026-02-04): Pass ISO datetime string, not integer minutes
                 try:
                     add_cooling_notification(
                         portfolio.name,
                         portfolio.consecutive_losses,
-                        cd.cooldown_duration_minutes,
+                        portfolio.cooling_until.isoformat(),
                     )
                 except Exception as e:
                     logger.debug(f"Cooling notification error: {e}")
@@ -1769,12 +1775,24 @@ class PaperTraderV4:
             return False, "VIX panic: no entries"
 
         # Cash check: ensure enough cash for minimum position
+        # FIX (2026-02-04): For crypto, check if we can buy at least 0.01 fractional share
+        # FIX (2026-02-04): Convert international stock prices to USD before cash check
         price = signal.get("price", 0)
         if price > 0:
+            is_crypto = symbol.endswith("-USD")
+            # Convert to USD for international stocks (prices from Yahoo are in local currency)
+            price_usd = get_price_in_usd(price, symbol)
+            # Minimum shares: 1 for stocks, 0.01 for crypto
+            min_shares = 0.01 if is_crypto else 1
+            min_cost = price_usd * min_shares
             min_commission = calculate_commission(
-                1, price, symbol, self.config.commissions, self.config.leveraged_etfs
+                min_shares,
+                price_usd,
+                symbol,
+                self.config.commissions,
+                self.config.leveraged_etfs,
             )
-            if portfolio.cash < price + min_commission:
+            if portfolio.cash < min_cost + min_commission:
                 return False, "Insufficient cash"
 
         return True, "OK"
@@ -2325,18 +2343,20 @@ class PaperTraderV4:
         )
 
         # Notification
+        # FIX (2026-02-04): Correct argument order for add_entry_notification
+        # Signature: (portfolio, symbol, price, shares, direction, stop_loss, target, score, risk_reward, quality)
         try:
             add_entry_notification(
                 portfolio.name,
                 symbol,
-                direction,
                 entry_price,
                 shares,
+                direction,
                 stop_loss,
                 target,
-                commission,
                 score,
-                signal.get("entry_quality", ""),
+                rr_ratio,
+                signal.get("entry_quality", ""),  # 2026-02-04: Added quality
             )
         except Exception as e:
             logger.debug(f"Entry notification error: {e}")
@@ -2443,15 +2463,15 @@ class PaperTraderV4:
             },
         )
 
+        # FIX (2026-02-04): Correct arguments for add_partial_exit_notification
+        # Signature: (portfolio, symbol, pnl_pct, shares_closed_pct=50.0, pnl=0)
         try:
+            # Calculate shares closed percentage (using original shares)
+            shares_closed_pct = (
+                (shares_to_close / original) * 100 if original > 0 else 50.0
+            )
             add_partial_exit_notification(
-                portfolio.name,
-                symbol,
-                shares_to_close,
-                position.shares,
-                price,
-                pnl,
-                reason,
+                portfolio.name, symbol, pnl_pct, shares_closed_pct, pnl
             )
         except Exception as e:
             logger.debug(f"Partial exit notification error: {e}")
@@ -3155,40 +3175,61 @@ class PaperTraderV4:
                     sector_regime_ok = False
 
             # Momentum and volume (from df if available)
+            # FIX (2026-02-04): Calculate momentum_bars_count for display
+            # FIX (2026-02-04): Start from bar -2 (skip most recent bar which may be noise)
             momentum_ok = False
+            momentum_bars_count = 0
             volume_mult = None
-            if df is not None and len(df) >= 3:
+            if df is not None and len(df) >= 5:
                 try:
                     closes = df["Close"].values
-                    if is_long:
-                        momentum_ok = all(
-                            closes[-i] > closes[-i - 1] for i in range(1, 3)
-                        )
-                    else:
-                        momentum_ok = all(
-                            closes[-i] < closes[-i - 1] for i in range(1, 3)
-                        )
-                    # Volume multiplier
+                    # Count consecutive momentum bars starting from -2 (skip last bar)
+                    # This is more forgiving as the last bar might be a retracement
+                    for i in range(2, min(12, len(closes))):
+                        if is_long:
+                            if closes[-i] > closes[-i - 1]:
+                                momentum_bars_count += 1
+                            else:
+                                break
+                        else:
+                            if closes[-i] < closes[-i - 1]:
+                                momentum_bars_count += 1
+                            else:
+                                break
+                    # Momentum OK if at least 2 consecutive bars
+                    momentum_ok = momentum_bars_count >= 2
+
+                    # Volume multiplier - compare last bar to 20-bar average
                     if "Volume" in df.columns:
                         vol = df["Volume"].values
-                        avg_vol = vol[-21:-1].mean() if len(vol) >= 21 else vol.mean()
-                        if avg_vol > 0:
-                            volume_mult = vol[-1] / avg_vol
-                except Exception:
-                    pass
+                        # Filter out zero volumes before calculating average
+                        valid_vol = vol[-21:-1] if len(vol) >= 21 else vol[:-1]
+                        valid_vol = valid_vol[valid_vol > 0]
+                        if len(valid_vol) >= 5:  # Need enough data
+                            avg_vol = valid_vol.mean()
+                            last_vol = vol[-1]
+                            if avg_vol > 0 and last_vol > 0:
+                                volume_mult = last_vol / avg_vol
+                except Exception as e:
+                    logger.debug(f"Momentum/volume calc error for {sym}: {e}")
 
             # Store regime fields (V3 parity)
             sig["regime_ok"] = regime_ok
             sig["sector_regime_ok"] = sector_regime_ok
             sig["momentum_ok"] = momentum_ok
+            sig["momentum_bars_count"] = momentum_bars_count
             sig["volume_mult"] = volume_mult
 
             # Check each portfolio and store individual flags
-            # Flag symbols: lowercase=holding, UPPERCASE=would enter,
-            # !=correlation, €=no cash, *=max positions, -=other filter
+            # 2026-02-04 FIX: New flag logic:
+            # - lowercase = holding position
+            # - "-" = signal doesn't pass criteria (VX!!, SC!!, bad quality/score/RR)
+            # - "€" = signal passes ALL criteria but no cash
+            # - "!" = signal passes ALL criteria but correlation conflict
+            # - "*" = signal passes ALL criteria but max positions reached
+            # - UPPERCASE removed (no longer used)
             flags = []
             con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
-            # Map portfolio names to flag letters (K for carver since C is taken)
             flag_letters = {
                 "conservative": "c",
                 "hybrid": "h",
@@ -3197,18 +3238,51 @@ class PaperTraderV4:
                 "max": "m",
             }
 
-            def get_flag_symbol(can: bool, reason: str, letter: str) -> str:
-                """Determine flag symbol based on entry result and reason."""
+            # First check if signal passes basic signal-level criteria
+            # These are criteria that apply regardless of portfolio state
+            score = sig.get("score", 0)
+            quality = sig.get("entry_quality", "POOR")
+            rr = sig.get("risk_reward", 0)
+            er = sig.get("efficiency_ratio", 0)
+
+            # Signal must pass: VX OK, SC OK, quality GOOD+, score >= 40, R:R >= 1.1
+            signal_passes_criteria = (
+                regime_ok
+                and sector_regime_ok
+                and quality in ("EXCELLENT", "GOOD")
+                and abs(score) >= 40
+                and rr >= 1.1
+            )
+
+            def get_flag_symbol(
+                can: bool, reason: str, letter: str, signal_ok: bool
+            ) -> str:
+                r"""Determine flag symbol based on entry result and reason.
+
+                2026-02-04: New logic - only show €/!/\* if signal passes all criteria
+                but is blocked by cash/correlation/max positions.
+                """
+                # If signal doesn't pass basic criteria, always show "-"
+                if not signal_ok:
+                    return "-"
+
+                # Signal passes criteria - check why it can't enter
                 if can:
-                    return letter.upper()  # Would enter
-                # Check specific blocking reasons
-                if "correlation" in reason.lower():
+                    # Would enter - but we don't show uppercase anymore
+                    # This case shouldn't happen if signal_ok is properly checked
+                    return "-"
+
+                # Check specific blocking reasons (only if signal passes criteria)
+                reason_lower = reason.lower()
+                if "correlation" in reason_lower:
                     return "!"  # Correlation conflict
-                if "insufficient cash" in reason.lower():
+                if "insufficient cash" in reason_lower:
                     return "€"  # No cash
-                if reason.startswith("Max ") or "max " in reason.lower():
+                if reason.startswith("Max ") or "max " in reason_lower:
                     return "*"  # Position limit
-                return "-"  # Other filter failure
+
+                # Other reasons (shouldn't happen if signal_ok check is correct)
+                return "-"
 
             for pname, portfolio in self.portfolios.items():
                 letter = flag_letters.get(pname, "-")
@@ -3248,7 +3322,9 @@ class PaperTraderV4:
                             can = False
                             reason = "Unknown portfolio"
 
-                        flags.append(get_flag_symbol(can, reason, letter))
+                        flags.append(
+                            get_flag_symbol(can, reason, letter, signal_passes_criteria)
+                        )
                     except Exception as e:
                         logger.debug(f"Entry check error for {sym}/{pname}: {e}")
                         flags.append("-")
@@ -3463,6 +3539,16 @@ class PaperTraderV4:
                         self.current_regime = (
                             regime_state.trend_regime.value
                         )  # BULL, BEAR, SIDEWAYS
+
+                    # FIX (2026-02-04): Also update crypto regime using BTC-USD
+                    try:
+                        crypto_regime_obj, _ = self.sector_regime.get_sector_regime(
+                            "BTC-USD"
+                        )
+                        self.crypto_regime = crypto_regime_obj.value
+                    except Exception as ce:
+                        logger.debug(f"Crypto regime check error: {ce}")
+
                     self._get_vix_level()
                     self.last_regime_check = now
                 except Exception as e:

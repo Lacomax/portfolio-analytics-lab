@@ -503,6 +503,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-04**: Telegram UI polish (v3.28.23) - QTY fix, 3-letter exit codes, emerging markets time, centralized regime helper, /daily command
 **2026-01-30**: Architecture refactor - removed 108 sys.path.insert hacks, V3 now uses src/core types, added requirements.lock, archived 3 unused modules
 **2026-01-27**: CPCV optimizer accelerated (65h→10min), full 864-combo sweep completed, findings documented
 **2026-01-24**: 3rd exhaustive audit v3.14.3 (10 agents), config dataclass fixes (PositionConfig/TimingConfig/ConstantsConfig)

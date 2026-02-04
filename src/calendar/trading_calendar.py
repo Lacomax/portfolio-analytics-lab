@@ -48,11 +48,14 @@ try:
     AEST = pytz.timezone("Australia/Sydney")
     SAST = pytz.timezone("Africa/Johannesburg")
     ART = pytz.timezone("America/Argentina/Buenos_Aires")
+    CLT = pytz.timezone("America/Santiago")  # Chile Standard Time
     # User's local timezone (Munich, Germany)
     USER_TZ = pytz.timezone("Europe/Berlin")
     PYTZ_AVAILABLE = True
 except ImportError:
-    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = USER_TZ = None
+    ET = CET = GMT = JST = SGT = HKT = IST = KST = AEST = SAST = ART = CLT = USER_TZ = (
+        None
+    )
     PYTZ_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
@@ -178,6 +181,15 @@ MARKET_HOURS: dict[str, MarketHours] = {
         lunch_end=None,
         name="BYMA Argentina",
     ),
+    # Chile
+    "CL": MarketHours(
+        open_time=time(9, 30),
+        close_time=time(16, 0),
+        timezone=CLT,
+        lunch_start=None,
+        lunch_end=None,
+        name="Bolsa de Santiago",
+    ),
 }
 
 # Symbol suffix to market mapping
@@ -204,6 +216,7 @@ SYMBOL_MARKET_MAP = {
     ".JO": "ZA",  # South Africa (JSE)
     # Latin America
     ".BA": "AR",  # Argentina (BYMA)
+    ".SN": "CL",  # Chile (Bolsa de Santiago)
     # Emerging Asia
     ".NS": "IN",  # NSE India
     ".BO": "IN",  # BSE India

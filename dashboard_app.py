@@ -94,7 +94,7 @@ col1, col2, col3 = st.columns([2, 2, 1])
 with col1:
     st.markdown("## 📈 Trading Dashboard")
 with col2:
-    st.markdown("**CON | HYB | SMA | CAR**")
+    st.markdown("**CON | HYB | SMA | CAR | MAX**")
 with col3:
     last_update = datetime.now().strftime("%H:%M:%S")
     st.caption(f"🔄 {last_update}")
@@ -142,8 +142,8 @@ with tab_overview:
     if summary_df.empty:
         st.warning("No portfolio data available.")
     else:
-        # Compact metrics in 4 columns
-        cols = st.columns(4)
+        # Compact metrics in 5 columns (2026-02-04: added MAX portfolio)
+        cols = st.columns(5)
 
         for idx, row in summary_df.iterrows():
             with cols[idx]:
@@ -507,7 +507,7 @@ with tab_signals:
 
             # Legend
             st.caption(
-                "**Flags Legend:** C=CON, H=HYB, S=SMART, K=CARVER | UPPERCASE=can enter, dash=blocked"
+                "**Flags Legend:** C=CON, H=HYB, S=SMART, K=CARVER, M=MAX | UPPERCASE=can enter, dash=blocked"
             )
         else:
             st.info("No signals above threshold.")
@@ -525,11 +525,11 @@ with tab_risk:
     if summary_df.empty:
         st.warning("No data available for risk metrics.")
     else:
-        # Risk metrics cards
-        col1, col2, col3, col4 = st.columns(4)
+        # Risk metrics cards (2026-02-04: 5 columns for MAX portfolio)
+        cols = st.columns(5)
 
         for idx, row in summary_df.iterrows():
-            with [col1, col2, col3, col4][idx]:
+            with cols[idx % 5]:
                 st.subheader(row["Portfolio"])
 
                 # Sharpe Ratio
@@ -560,7 +560,7 @@ with tab_risk:
             portfolio_name = row["Portfolio"]
             # Calculate heat from positions
             portfolio_state = None
-            for name in ["conservative", "hybrid", "smart", "carver"]:
+            for name in ["conservative", "hybrid", "smart", "carver", "max"]:
                 if name.upper() == portfolio_name:
                     portfolio_state = state.get(name, {})
                     break

@@ -151,6 +151,7 @@ def add_entry_notification(
     target: float = 0,
     score: float = 0,
     risk_reward: float = 0,
+    quality: str = "",  # 2026-02-04: Added quality parameter
 ) -> bool:
     """Helper to add an entry notification with extended info."""
     # Calculate risk amount in dollars
@@ -171,6 +172,7 @@ def add_entry_notification(
             "risk_reward": risk_reward,
             "risk_amount": risk_amount,
             "position_value": price * shares,
+            "quality": quality,
         }
     )
 
@@ -204,9 +206,21 @@ def add_exit_notification(
 
 
 def add_partial_exit_notification(
-    portfolio: str, symbol: str, pnl_pct: float, shares_closed_pct: float = 50.0
+    portfolio: str,
+    symbol: str,
+    pnl_pct: float,
+    shares_closed_pct: float = 50.0,
+    pnl: float = 0,
 ) -> bool:
-    """Helper to add a partial exit notification (A1 feature - 50% profit taking)."""
+    """Helper to add a partial exit notification (A1 feature - 50% profit taking).
+
+    Args:
+        portfolio: Portfolio name (e.g., "SMART")
+        symbol: Stock/crypto symbol
+        pnl_pct: P&L percentage for the closed portion
+        shares_closed_pct: Percentage of position closed (default 50%)
+        pnl: Actual P&L dollar amount for the closed portion
+    """
     return add_notification(
         {
             "type": "PARTIAL_EXIT",
@@ -214,6 +228,7 @@ def add_partial_exit_notification(
             "symbol": symbol,
             "pnl_pct": pnl_pct,
             "shares_closed_pct": shares_closed_pct,
+            "pnl": pnl,
         }
     )
 
@@ -290,6 +305,22 @@ def format_notification_message(notif: dict) -> str:
         else:
             return f"{s:.6f}"
 
+    # Determine market prefix from symbol (2026-02-04)
+    def get_market_prefix(sym: str) -> str:
+        if sym.endswith("-USD"):
+            return "CR"
+        if any(
+            sym.endswith(s) for s in [".L", ".PA", ".DE", ".MI", ".MC", ".AS", ".SW"]
+        ):
+            return "EU"
+        if any(sym.endswith(s) for s in [".T", ".HK", ".SI"]):
+            return "AS"
+        if any(sym.endswith(s) for s in [".NS", ".KS", ".AX", ".JO", ".SN", ".BA"]):
+            return "EM"
+        return "US"
+
+    market = get_market_prefix(symbol)
+
     if notif_type == "ENTRY":
         price = notif.get("price", 0)
         shares = notif.get("shares", 0)
@@ -300,17 +331,22 @@ def format_notification_message(notif: dict) -> str:
         risk_reward = notif.get("risk_reward", 0)
         risk_amount = notif.get("risk_amount", 0)
         position_value = notif.get("position_value", 0)
+        quality = notif.get("quality", "")
 
         # Calculate stop distance percentage
         stop_pct = ((stop_loss - price) / price * 100) if price else 0
         if direction == "SHORT":
             stop_pct = -stop_pct
 
-        # Build message with emoji based on direction
-        emoji = "🟢"
-        msg = f"{emoji} <b>ENTRY {direction}</b> | {portfolio}\n"
+        # Quality short code: E/G/F/P
+        quality_code = {"EXCELLENT": "E", "GOOD": "G", "FAIR": "F", "POOR": "P"}.get(
+            quality, ""
+        )
+
+        # Build message - removed green emoji per user request (2026-02-04)
+        msg = f"<b>ENTRY {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
-        msg += f"<b>{symbol}</b> @ {fmt_price(price)}\n"
+        msg += f"<b>[{market}] {symbol}</b> @ {fmt_price(price)}\n"
         msg += f"📊 {fmt_shares(shares)} shares (${position_value:,.0f})\n"
         msg += f"🛑 Stop: {fmt_price(stop_loss)} ({stop_pct:+.1f}% | -${risk_amount:.0f})\n"
 
@@ -321,12 +357,14 @@ def format_notification_message(notif: dict) -> str:
             target_profit = abs(target - price) * shares
             msg += f"🎯 Target: {fmt_price(target)} ({target_pct:+.1f}% | +${target_profit:.0f})\n"
 
-        # Score and R:R info
+        # Score, R:R, and Quality info
         info_parts = []
         if score != 0:
-            info_parts.append(f"Score: {score:.0f}")
+            info_parts.append(f"Scr:{score:+.0f}")
         if risk_reward > 0:
             info_parts.append(f"R:R {risk_reward:.1f}")
+        if quality_code:
+            info_parts.append(f"Q:{quality_code}")
         if info_parts:
             msg += f"📈 {' | '.join(info_parts)}"
 
@@ -415,7 +453,7 @@ def format_notification_message(notif: dict) -> str:
         emoji = "🔴" if pnl < 0 else "🟢" if pnl > 0 else "⚪"
         msg = f"{emoji} <b>EXIT {direction}</b> | {portfolio}\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
-        msg += f"<b>{symbol}</b>\n"
+        msg += f"<b>[{market}] {symbol}</b>\n"
         msg += f"💰 P&L: ${pnl:+.2f} ({pnl_pct:+.1f}%)\n"
 
         if duration_str:
@@ -449,17 +487,25 @@ def format_notification_message(notif: dict) -> str:
     elif notif_type == "PARTIAL_EXIT":
         pnl_pct = notif.get("pnl_pct", 0)
         shares_pct = notif.get("shares_closed_pct", 50)
+        pnl = notif.get("pnl", 0)
+
+        # Show PnL with appropriate sign and formatting
+        pnl_str = f"${pnl:+.2f}" if pnl != 0 else ""
+        pnl_display = f" ({pnl_str})" if pnl_str else ""
         return (
             f"🟡 <b>PARTIAL EXIT</b> | {portfolio}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"<b>{symbol}</b> +{pnl_pct:.1f}%\n"
+            f"<b>[{market}] {symbol}</b> +{pnl_pct:.1f}%{pnl_display}\n"
             f"✅ {shares_pct:.0f}% cerrado | 🛡️ Stop → BE\n"
             f"Runner activo"
         )
 
     elif notif_type == "MANUAL_CLOSE":
         pnl = notif.get("pnl", 0)
-        return f"<b>MANUAL CLOSE</b> | {portfolio}\n" f"<b>{symbol}</b> ${pnl:+.2f}"
+        return (
+            f"<b>MANUAL CLOSE</b> | {portfolio}\n"
+            f"<b>[{market}] {symbol}</b> ${pnl:+.2f}"
+        )
 
     else:
         return f"[{notif_type}] {portfolio}: {symbol}"

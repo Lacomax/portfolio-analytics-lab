@@ -21,9 +21,17 @@ from src.utils.file_io import safe_file_lock, safe_read_json
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
-STATE_FILE = DATA_DIR / "paper_trading_v3.json"
-SIGNALS_FILE = DATA_DIR / "v3_signals.json"
-DECISIONS_FILE = DATA_DIR / "v3_decisions.jsonl"
+
+# 2026-02-04: Support both V3 and V4 files (prefer V4 if available)
+STATE_FILE_V4 = DATA_DIR / "paper_trading_v4.json"
+STATE_FILE_V3 = DATA_DIR / "paper_trading_v3.json"
+STATE_FILE = STATE_FILE_V4 if STATE_FILE_V4.exists() else STATE_FILE_V3
+
+SIGNALS_FILE_V4 = DATA_DIR / "v4_signals.json"
+SIGNALS_FILE_V3 = DATA_DIR / "v3_signals.json"
+SIGNALS_FILE = SIGNALS_FILE_V4 if SIGNALS_FILE_V4.exists() else SIGNALS_FILE_V3
+
+DECISIONS_FILE = DATA_DIR / "v3_decisions.jsonl"  # V3 decisions still used
 
 
 # =============================================================================
@@ -109,6 +117,20 @@ def load_decisions(limit: int = 1000) -> list[dict[str, Any]]:
 # =============================================================================
 
 
+def _extract_portfolios(state: dict[str, Any]) -> dict[str, Any]:
+    """
+    Extract portfolios dict from state, handling both V3 and V4 formats.
+
+    V3 format: portfolios are at top level (state['conservative'], etc.)
+    V4 format: portfolios are nested (state['portfolios']['conservative'], etc.)
+
+    2026-02-04: Added to support V4 data structure.
+    """
+    if "portfolios" in state and isinstance(state["portfolios"], dict):
+        return state["portfolios"]  # V4 format
+    return state  # V3 format (portfolios at top level)
+
+
 def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
     """
     Extract summary metrics for all portfolios.
@@ -121,14 +143,18 @@ def get_portfolio_summary(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with one row per portfolio
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    # 2026-02-04: Added MAX portfolio (5 portfolios total)
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     rows = []
 
+    # 2026-02-04: Handle V4 nested structure
+    portfolio_data = _extract_portfolios(state)
+
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
 
         # Calculate Sharpe ratio from trade history
         sharpe = calculate_sharpe(p.get("trades_history", []))
@@ -195,14 +221,15 @@ def get_all_positions(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with one row per position
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     rows = []
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
 
         for pos in p.get("position_details", []):
             rows.append(
@@ -236,14 +263,15 @@ def get_all_trades(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with one row per trade
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     rows = []
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
 
         for trade in p.get("trades_history", []):
             rows.append(
@@ -276,14 +304,15 @@ def get_equity_curves(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with columns: Date, Portfolio, Equity
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     all_rows = []
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
         initial_capital = p.get("initial_capital", 10000)
         trades = p.get("trades_history", [])
 
@@ -450,14 +479,15 @@ def get_win_rate_by_portfolio_region(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with columns: Portfolio, Region, Win Rate (%), Trades
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     rows = []
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
         trades = p.get("trades_history", [])
 
         # Group trades by region
@@ -497,14 +527,15 @@ def get_pnl_by_region(state: dict[str, Any]) -> pd.DataFrame:
     Returns:
         DataFrame with columns: Region, P&L, Trades, Win Rate
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     region_data = {"US": [], "EU": [], "ASIA": [], "CRYPTO": []}
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
         trades = p.get("trades_history", [])
 
         for trade in trades:
@@ -547,14 +578,15 @@ def get_pnl_by_symbol(
     Returns:
         Tuple of (top_winners_df, top_losers_df)
     """
-    portfolios = ["conservative", "hybrid", "smart", "carver"]
+    portfolios = ["conservative", "hybrid", "smart", "carver", "max"]
     symbol_pnl = {}
+    portfolio_data = _extract_portfolios(state)
 
     for name in portfolios:
-        if name not in state:
+        if name not in portfolio_data:
             continue
 
-        p = state[name]
+        p = portfolio_data[name]
         trades = p.get("trades_history", [])
 
         for trade in trades:

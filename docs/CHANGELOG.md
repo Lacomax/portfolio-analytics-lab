@@ -5,6 +5,251 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.23] - 2026-02-04
+
+### Fixed
+
+**Telegram UI Polish**:
+- Fixed QTY double "xx" in /positions and /trades (was "xx5" now "x5")
+- Fixed exit reasons in /trades to use 3-letter codes (TRL/STP/BEV/TGT/TIM/MAN/EOD/PRO)
+- Fixed EMERGENTES market missing close time - now maps .BA→AR, .JO→ZA, .AX→AU, .SN→CL
+- Added newline after /help last line for better Telegram formatting
+- Added /daily command to /help menu
+
+**Regime Display N/A - Final Fix**:
+- Created centralized `_get_regime_from_signals()` async helper method
+- Unified all 3 code paths that display regime to use same helper
+- Added logging for regime read errors (was silently failing with `pass`)
+- Now reads from v4_signals.json which has regime data (state.shared was always empty)
+
+### Technical
+
+- Modified `_get_market_hours()` to accept optional symbol parameter for emerging market mapping
+- `_format_shares()` already includes "x" prefix - removed duplicate in call sites
+- Exit reason mapping: TRAILING_STOP→TRL, STOP_LOSS→STP, BREAKEVEN→BEV, TARGET→TGT, TIME_EXIT→TIM, MANUAL→MAN, EOD→EOD, PROTECTIVE→PRO
+
+---
+
+## [3.28.22] - 2026-02-04
+
+### Fixed
+
+**FLAGS Logic Completely Rewritten**:
+- Now only shows €/!/\* when signal passes ALL criteria (VX, SC, quality, score, R:R)
+- If signal fails any basic criteria → shows "-" (no special symbol)
+- €=no cash, !=correlation block, *=max positions (only when signal would otherwise enter)
+- Renamed column from FLAGS to CHSKM for clarity
+
+**MO and VL Columns Fixed**:
+- Momentum calculation now starts from bar -2 (skips most recent bar)
+- Previous: started at bar -1 which often showed 0 if last bar was a retracement
+- Volume multiplier now calculated correctly using last completed bar
+
+**Closed Markets Hidden from /signals**:
+- Markets with state="CLOSED" are no longer shown (except crypto which is 24/7)
+- Only shows markets currently open or in pre-market
+
+**crypto_regime Detection Fixed**:
+- Fixed "Crypto: N/A" in /status - crypto_regime was never being updated after initialization
+- Added BTC-USD regime detection using `SectorRegimeDetector.get_sector_regime("BTC-USD")`
+- Now saves/loads crypto_regime in state metadata alongside current_regime
+- Updated telegram_daemon.py to always read regime from v4_signals.json (state never had it)
+- Maps "UNKNOWN" regime to "N/A" for display consistency
+- **v3.28.23**: Centralized all regime reading into `_get_regime_from_signals()` helper method
+- **v3.28.23**: Added logging for regime read errors (was silently failing with `pass`)
+- **v3.28.23**: Unified all 3 code paths that display regime to use same helper
+- **CRITICAL**: After editing telegram_daemon.py, MUST restart daemon for changes to take effect!
+
+### Changed
+
+**/signals Header Reorganized**:
+- Moved ER column after R:R: `SYM DR SCR Q R:R ER VX SC MO VL CHSKM`
+- Updated legend to explain CHSKM flags
+
+**/positions Format Compacted for Mobile**:
+- New format: `MKSYM D QTY SL TP PNL DUR`
+- Added market prefix (US/EU/AS/CR)
+- Removed entry datetime column (duration is enough)
+- Reduced width from ~50 chars to ~40 chars
+
+**/trades Format Compacted for Mobile**:
+- New format: `MKSYM D QTY MAE MFE PNL EXIT DUR`
+- Added market prefix (US/EU/AS/CR)
+- Shortened exit reasons (TRAILING→TRL, STOP_LOSS→SL, etc.)
+- Reduced width from ~55 chars to ~45 chars
+
+**Entry/Exit Notifications Enhanced**:
+- Added market prefix [US/EU/AS/EM/CR] to symbol display
+- Added quality (Q:E/G/F/P) to entry notifications
+- Removed green emoji from entry notifications per user request
+- Consistent formatting across ENTRY, EXIT, PARTIAL_EXIT, MANUAL_CLOSE
+
+### Technical
+
+- Refactored `get_market_prefix()` helper in notification_queue.py (DRY)
+- Updated `add_entry_notification()` to accept quality parameter
+- Updated call site in paper_trader_v4.py to pass quality
+
+---
+
+## [3.28.21] - 2026-02-04
+
+### Added
+
+**New /daily Command**:
+- Shows daily P&L breakdown per portfolio for the last N days
+- Format: `DATE CON HYB SMT CVR MAX` with P&L(trades) per day
+- Usage: `/daily [days]` (default 7, max 30)
+- Includes totals row and grand total summary
+
+**Enhanced /metrics Command**:
+- Fixed separator alignment (8-space indent)
+- Added new metrics: Max Drawdown, Avg Hold Time, Best/Worst Trade, Sortino Ratio
+- Updated legend with new metric explanations
+
+### Changed
+
+**Dashboard V4 Support**:
+- Dashboard now reads from V4 files (`paper_trading_v4.json`, `v4_signals.json`)
+- Added MAX portfolio (5 portfolios total)
+- Added `_extract_portfolios()` helper to handle V3/V4 format differences
+- Updated all data extraction functions for V4 compatibility
+- Fixed column layouts for 5 portfolios
+
+### Technical
+
+**Common Metrics Consideration**:
+- Telegram and Dashboard use similar metrics calculations
+- Future: Consider extracting `src/analytics/portfolio_metrics.py` module
+- For now: Kept separate due to different output formats (text vs dataframe)
+
+---
+
+## [3.28.20] - 2026-02-04
+
+### Fixed
+
+**ER Column Restored in /signals**:
+- ER (Efficiency Ratio) column was calculated but not displayed
+- Now shows ER value (0.XX format) between VL and FLAGS columns
+- Updated header: `SYM DR SCR Q R:R VX SC MO VL ER FLAGS`
+
+**€ Flag Currency Conversion for International Stocks**:
+- Fixed cash check to convert prices to USD before comparison
+- Previously compared local currency prices (GBP pence, JPY, etc.) directly with USD cash
+- Now uses `get_price_in_usd()` for accurate cash availability check
+- This fixes false "€" flags for European/Asian/emerging market stocks
+
+**Market State Icons Not Showing**:
+- Fixed market state icons (🟢/🟡/🔴) not appearing for non-crypto markets
+- Root cause: `_get_market_hours()` was called with generic categories ("europe", "asia")
+  instead of specific market codes ("UK", "EU", "JP", etc.)
+- Added symbol suffix to market code mapping in `get_market_state()`
+
+**Chile Market Support**:
+- Added Chile (Bolsa de Santiago) to `MARKET_HOURS` and `SYMBOL_MARKET_MAP`
+- `.SN` suffix now correctly maps to "CL" market (9:30-16:00 local time)
+- Added `CLT` (America/Santiago) timezone
+
+---
+
+## [3.28.19] - 2026-02-04
+
+### Fixed
+
+**€ Flag Cash Check for Fractional Crypto**:
+- Fixed "insufficient cash" check to allow fractional crypto purchases
+- Previously checked if cash >= 1 share (BTC = $104K), now checks >= 0.01 share ($1K)
+- Crypto minimum is 0.01 shares, stocks minimum is 1 share
+
+**Regime N/A in /status**:
+- Fixed regime always showing N/A by reading from v4_signals.json instead of state file
+
+### Changed
+
+**Telegram UI Improvements (Phase 2)**:
+
+1. **/signals**:
+   - MO column now shows momentum bar count with direction (e.g., "5↑" for 5 bullish bars)
+   - Updated legend to include all market state icons (🟢 🟡 🔴)
+
+2. **/status**:
+   - WR now on its own row (separated from Trades)
+   - Symbol display extended to 7 chars (was 5) to prevent truncation
+
+3. **/positions** - Complete redesign:
+   - Format: `dd/mm HH:MM DUR MK SYM D xQTY [SL,PT,TP] PNL`
+   - Shows P&L at stop loss, partial TP (+1.5%), and target
+   - Example: `03/02 19:45 23m US CTEV L x34 [-182,+80,+228] -51`
+   - Indicators: 🛡 (breakeven), ½ (partial done)
+
+4. **/trades** - Complete redesign:
+   - Format: `dd/mm HH:MM DUR MK SYM D xQTY [MIN,MAX] PNL EXIT`
+   - Shows MAE/MFE (min/max P&L during trade) in dollar amounts
+   - TIME_EXIT now shows "24h" for crypto, "48h" for stocks (from config)
+   - Example: `03/02 19:45 2h CR BTC-U L x0.01 [-50,+120] +85 Trail`
+
+### Enhanced
+
+**V4 Scanner**:
+- Added `momentum_bars_count` field to signals (counts consecutive momentum bars)
+- Fixed volume multiplier calculation to filter zero volumes
+
+---
+
+## [3.28.18] - 2026-02-04
+
+### Fixed
+
+**CRITICAL: Telegram Notification Arguments**:
+
+Fixed 3 broken notification calls in `paper_trader_v4.py`:
+
+1. **Entry notification** (line 2329): Arguments were in wrong order
+   - Was: `(portfolio, symbol, direction, price, shares, stop_loss, target, commission, score, quality)`
+   - Fixed: `(portfolio, symbol, price, shares, direction, stop_loss, target, score, rr_ratio)`
+
+2. **Partial exit notification** (line 2447): Passed 7 args when function expects 4-5
+   - Was: `(portfolio, symbol, shares_to_close, shares_remaining, price, pnl, reason)`
+   - Fixed: `(portfolio, symbol, pnl_pct, shares_closed_pct, pnl)`
+
+3. **Cooling notification** (line 1578): Passed integer minutes instead of ISO datetime
+   - Was: `(portfolio, consecutive_losses, cd.cooldown_duration_minutes)`
+   - Fixed: `(portfolio, consecutive_losses, portfolio.cooling_until.isoformat())`
+
+### Changed
+
+**Telegram UI Improvements for Mobile**:
+
+1. **/signals**:
+   - Split RG column into VX (VIX) + SC (sector regime) for granularity
+   - Added Q (Quality) column: E/G/F/P for Excellent/Good/Fair/Poor
+   - Fixed score truncation: now 4 chars (supports -100 to +100)
+   - Shortened column header to ~40 chars for mobile
+
+2. **/status**:
+   - Removed V4 sync section (V4 is now the primary trader)
+   - Shortened separators from 44 to 40 chars
+   - Added market prefix (EU/US/AS/EM/CR) to position symbols
+   - Split Pos/WR into separate rows with WR shown as "(65%)" on Trades row
+
+3. **/positions**:
+   - New layout: ENT (entry datetime) + MK (market prefix) + SYM + D + QTY + P&L + TGT + @STP
+   - Sort by entry time (oldest positions first)
+   - Added indicators: 🛡 for breakeven, ½ for partial exit done
+
+4. **/trades**:
+   - Added DUR (duration) column showing hold time (e.g., "2h", "1d")
+   - Added MK (market prefix) column
+   - Changed TIME_EXIT display from "⏰" to "24h"
+
+### Enhanced
+
+- `add_partial_exit_notification()` now accepts `pnl` parameter to show actual dollar P&L
+- `format_notification_message()` updated to display partial exit P&L amount
+
+---
+
 ## [3.28.17] - 2026-02-04
 
 ### Added
