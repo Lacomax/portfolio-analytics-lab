@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.28.17] - 2026-02-04
+
+### Added
+
+**Per-Portfolio Blocking Symbols in Signal Flags**:
+
+Enhanced portfolio flags to show specific blocking reasons at a glance:
+- `!` = correlation conflict (e.g., SOL-USD blocked by GT-USD at 0.96 correlation)
+- `€` = insufficient cash for position
+- `*` = max positions reached in portfolio
+- Lowercase = currently holding position
+- UPPERCASE = would enter if available
+- `-` = doesn't meet other entry criteria
+
+Example flags: `chsk!` means CON/HYB/SMART/CARVER hold positions, MAX blocked by correlation.
+
+### Removed
+
+- CO (Correlation) column from `/signals` - now shown per-portfolio in FLAGS with `!` symbol
+  for better granularity (some portfolios may have different correlation conflicts)
+
+---
+
 ## [3.28.16] - 2026-02-04
 
 ### Fixed
