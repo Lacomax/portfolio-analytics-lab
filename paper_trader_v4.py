@@ -3184,6 +3184,8 @@ class PaperTraderV4:
             sig["volume_mult"] = volume_mult
 
             # Check each portfolio and store individual flags
+            # Flag symbols: lowercase=holding, UPPERCASE=would enter,
+            # !=correlation, €=no cash, *=max positions, -=other filter
             flags = []
             con_ok = hybrid_ok = smart_ok = carver_ok = max_ok = False
             # Map portfolio names to flag letters (K for carver since C is taken)
@@ -3194,6 +3196,19 @@ class PaperTraderV4:
                 "carver": "k",
                 "max": "m",
             }
+
+            def get_flag_symbol(can: bool, reason: str, letter: str) -> str:
+                """Determine flag symbol based on entry result and reason."""
+                if can:
+                    return letter.upper()  # Would enter
+                # Check specific blocking reasons
+                if "correlation" in reason.lower():
+                    return "!"  # Correlation conflict
+                if "insufficient cash" in reason.lower():
+                    return "€"  # No cash
+                if reason.startswith("Max ") or "max " in reason.lower():
+                    return "*"  # Position limit
+                return "-"  # Other filter failure
 
             for pname, portfolio in self.portfolios.items():
                 letter = flag_letters.get(pname, "-")
@@ -3213,64 +3228,27 @@ class PaperTraderV4:
                         max_ok = True
                 else:
                     # Check if portfolio would enter
-                    # Position limit rejections still count as "potential" candidates
-                    position_limit_reasons = {
-                        "Max positions reached",
-                        "Max crypto positions",
-                        "Max total stock positions",
-                    }
                     try:
                         if pname == "conservative":
                             can, reason = self._can_enter_conservative(sig, portfolio)
-                            # Show potential if only blocked by position limits
-                            is_potential = (
-                                can
-                                or reason in position_limit_reasons
-                                or reason.startswith("Max ")
-                            )
-                            con_ok = is_potential
+                            con_ok = can
                         elif pname == "hybrid":
                             can, reason = self._can_enter_hybrid(sig, portfolio, df=df)
-                            is_potential = (
-                                can
-                                or reason in position_limit_reasons
-                                or reason.startswith("Max ")
-                            )
-                            hybrid_ok = is_potential
+                            hybrid_ok = can
                         elif pname == "smart":
                             can, reason = self._can_enter_smart(sig, portfolio, df=df)
-                            is_potential = (
-                                can
-                                or reason in position_limit_reasons
-                                or reason.startswith("Max ")
-                            )
-                            smart_ok = is_potential
+                            smart_ok = can
                         elif pname == "carver":
                             can, reason = self._can_enter_carver(sig, portfolio)
-                            is_potential = (
-                                can
-                                or reason in position_limit_reasons
-                                or reason.startswith("Max ")
-                            )
-                            carver_ok = is_potential
+                            carver_ok = can
                         elif pname == "max":
                             can, reason = self._can_enter_max(sig, portfolio, df=df)
-                            is_potential = (
-                                can
-                                or reason in position_limit_reasons
-                                or reason.startswith("Max ")
-                            )
-                            max_ok = is_potential
+                            max_ok = can
                         else:
                             can = False
-                            is_potential = False
+                            reason = "Unknown portfolio"
 
-                        if can or is_potential:
-                            flags.append(
-                                letter.upper()
-                            )  # UPPERCASE = would enter (or potential)
-                        else:
-                            flags.append("-")
+                        flags.append(get_flag_symbol(can, reason, letter))
                     except Exception as e:
                         logger.debug(f"Entry check error for {sym}/{pname}: {e}")
                         flags.append("-")
