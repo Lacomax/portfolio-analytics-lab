@@ -2570,8 +2570,18 @@ Kill switch - para trading
                     direction = "L" if trade["direction"].lower() == "long" else "S"
                     exit_reason = short_exit(trade.get("exit_reason", ""))
                     shares = trade.get("shares", 0)
-                    mae = trade.get("mae", 0)  # Max Adverse Excursion
-                    mfe = trade.get("mfe", 0)  # Max Favorable Excursion
+                    entry_price = trade.get("entry_price", 0)
+                    mae_pct = trade.get("mae", 0)  # Max Adverse Excursion (%)
+                    mfe_pct = trade.get("mfe", 0)  # Max Favorable Excursion (%)
+
+                    # Convert MAE/MFE from % to $ values
+                    # MAE is worst P&L during trade, MFE is best P&L during trade
+                    mae_dollars = (
+                        (mae_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                    )
+                    mfe_dollars = (
+                        (mfe_pct / 100) * entry_price * shares if entry_price > 0 else 0
+                    )
 
                     # Exit time and duration
                     exit_time_str = trade.get("exit_time", "")
@@ -2601,7 +2611,8 @@ Kill switch - para trading
                     mkt = get_market_prefix(symbol)
                     sym_short = symbol[:6]
                     qty_s = TradingTelegramBot._format_shares(shares)
-                    bracket = f"[{mae:+.0f},{mfe:+.0f}]"
+                    # MAE/MFE as dollar values (worst/best P&L during trade)
+                    bracket = f"[{mae_dollars:+.0f},{mfe_dollars:+.0f}]"
                     pnl_s = f"{pnl:+.0f}"
 
                     msg += f"{time_str} {dur_str:>3} {mkt} {sym_short:<6} {direction} {qty_s:<5} {bracket:>9} {pnl_s:>4} {exit_reason}\n"
@@ -2623,6 +2634,8 @@ Kill switch - para trading
             msg += "\n"
             msg += format_summary(max_portfolio, "MAX", max_trades)
             msg += format_trades(max_trades)
+            # Legend for MAE/MFE bracket (now in dollars)
+            msg += "\n<i>[MAE,MFE] = worst/best $ during trade</i>"
 
             await update.message.reply_text(
                 self._truncate_message(msg), parse_mode="HTML"

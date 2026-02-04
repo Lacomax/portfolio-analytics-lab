@@ -952,16 +952,19 @@ overnight_holding:
     keep_existing_24h_max: true       # Keep existing 24h max hold time for crypto
 
   protective_close:
-    enabled: true                     # Enable protective close rules
+    # 2026-02-04: DISABLED based on backtest analysis showing -$4,607 impact
+    # Backtest found 8.2% win rate - cutting winners too early
+    # Recommendation: Let positions run to natural exits (trailing/target)
+    enabled: false                    # DISABLED - hurts performance
 
     loss_volatility:
-      enabled: true                   # Close if losing + high volatility
+      enabled: false                  # DISABLED with protective_close
       min_loss_pct: 0.0               # Position must be in loss (P&L < 0%)
       vix_threshold: 25.0             # VIX > 25 = high volatility environment
       atr_percentile: 80              # Or if ATR > 80th percentile of recent history
 
     flat_position:
-      enabled: true                   # Close flat positions (no progress)
+      enabled: false                  # DISABLED with protective_close
       max_movement_pct: 0.5           # Position moved less than ±0.5% from entry
       min_hold_hours: 4               # After holding for 4+ hours
 

@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.1] - 2026-02-04
+
+### Added
+
+**CARVER Partial Exit (A1)**:
+- Added partial exit for CARVER portfolio (same as SMART)
+- Backtest showed +$151 improvement, WR 42% -> 56.8%
+- Creates `_check_carver_exits()` method in paper_trader_v4.py
+
+### Fixed
+
+**MAE/MFE Tracking & Display**:
+- Fixed MAE/MFE not being tracked during position updates
+- Added `position.update_mae_mfe(price)` call in main loop
+- Telegram /trades now shows dollar values: `[-12,+34]` (worst/best P&L during trade)
+- Added legend: "[MAE,MFE] = worst/best $ during trade"
+
+### Changed
+
+**PROTECTIVE_CLOSE Disabled**:
+- Backtest found -$4,607 impact with only 8.2% win rate
+- Was cutting winners too early
+- Set `protective_close.enabled: false` in config.yaml
+
+---
+
+## [3.29.0] - 2026-02-04
+
+### Added
+
+**Backtest V2 Enhancement - Live Trading Parity**:
+- **79 Symbols**: Now tests all validated symbols across 5 regions (was 17)
+  - US stocks: 16 (1h interval)
+  - Crypto: 21 (4h interval)
+  - Europe: 22 (4h interval)
+  - Asia: 14 (1h interval)
+  - Emerging: 6 (1h interval)
+- **MAX Portfolio**: Added 5th portfolio with CPCV-optimized parameters
+  - Differentiated entry thresholds (crypto vs stocks)
+  - Kelly sizing integration
+  - Custom partial exit percentages
+- **TIME_EXIT**: Crypto 24h exit rule (6 bars @ 4h), SMART/MAX 48h
+- **EOD_CLOSE**: Market-aware end-of-day close simulation per exchange
+- **PROTECTIVE_CLOSE**: Flat position exit after 4+ hours (<0.5% P&L)
+- **Regional P&L Breakdown**: Results now show P&L by region
+- **Exit Reason Analysis**: Summary of exit types for strategy validation
+
+### Technical
+
+- Position class extended with `entry_time`, `atr`, `region` fields
+- Trade class extended with `region` field
+- PortfolioResult has `trades_by_region()`, `pnl_by_region()` helpers
+- Symbols loaded from `data/validated_watchlist.json` instead of hardcoded
+- `_get_market_for_symbol()` detects exchange from symbol suffix
+- `_check_time_exit()`, `_should_close_for_eod()`, `_check_protective_close()` new methods
+
+---
+
 ## [3.28.23] - 2026-02-04
 
 ### Fixed

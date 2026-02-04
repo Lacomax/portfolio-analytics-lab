@@ -2687,6 +2687,45 @@ class PaperTraderV4:
         if self._is_crypto(symbol):
             self._check_smart_exits(portfolio, symbol, position, current_price)
 
+    def _check_carver_exits(
+        self,
+        portfolio: Portfolio,
+        symbol: str,
+        position: Position,
+        current_price: float,
+    ) -> None:
+        """
+        Check CARVER-specific exits (A1 partial profit).
+
+        2026-02-04: Added based on backtest analysis showing +$151 improvement
+        when CARVER uses partial exit (WR improved from 42% to 56.8%).
+
+        CARVER uses same partial exit logic as SMART:
+        - Partial exit at +1.5% for stocks, +2.5% for crypto
+        - Moves stop to breakeven after partial
+        """
+        # A1: Partial exit check via core (same as SMART)
+        partial_decision = check_smart_partial_exit(
+            position, current_price, self.config
+        )
+        if partial_decision.should_exit and partial_decision.is_partial:
+            self._partial_exit_position(
+                portfolio,
+                symbol,
+                partial_decision.partial_shares,
+                partial_decision.exit_reason,
+            )
+            # Move to breakeven after partial
+            if symbol in portfolio.positions:
+                pos = portfolio.positions[symbol]
+                pos.at_breakeven = True
+                if pos.direction == "long":
+                    pos.trailing_stop = max(pos.trailing_stop or 0, pos.entry_price)
+                else:
+                    pos.trailing_stop = min(
+                        pos.trailing_stop or pos.entry_price * 2, pos.entry_price
+                    )
+
     def _check_max_exits(
         self,
         portfolio: Portfolio,
@@ -3363,6 +3402,8 @@ class PaperTraderV4:
 
                     # Update price tracking (core handles this in evaluate_exit)
                     position.current_price = price
+                    # FIX (2026-02-04): Track MAE/MFE for trade analysis
+                    position.update_mae_mfe(price)
 
                     # Protective close check (2026-01-31): Close losing+volatile or flat positions
                     # This runs before other exit checks to protect overnight positions proactively
@@ -3375,7 +3416,7 @@ class PaperTraderV4:
                         )
                         continue
 
-                    # Check SMART/HYBRID/MAX specific exits first
+                    # Check SMART/HYBRID/CARVER/MAX specific exits first
                     if pname == "smart":
                         self._check_smart_exits(portfolio, symbol, position, price)
                         if symbol not in portfolio.positions:
@@ -3384,6 +3425,11 @@ class PaperTraderV4:
                         self._check_hybrid_exits(portfolio, symbol, position, price)
                         if symbol not in portfolio.positions:
                             continue
+                    elif pname == "carver":
+                        # 2026-02-04: Added partial exit for CARVER (backtest showed +$151 improvement)
+                        self._check_carver_exits(portfolio, symbol, position, price)
+                        if symbol not in portfolio.positions:
+                            continue  # Partial exit might have removed it
                     elif pname == "max":
                         # FIX (2026-02-02): Add missing MAX exit checks
                         exit_reason = self._check_max_exits(
