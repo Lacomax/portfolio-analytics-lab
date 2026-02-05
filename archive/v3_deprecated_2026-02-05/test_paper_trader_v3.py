@@ -8,7 +8,6 @@ from datetime import datetime
 from unittest.mock import Mock, patch
 
 import pytest
-
 from paper_trader_v3 import (
     MAX_POSITIONS,
     PaperTraderV3,

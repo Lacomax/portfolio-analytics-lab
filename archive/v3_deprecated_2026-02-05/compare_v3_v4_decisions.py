@@ -18,14 +18,13 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 # Paths
 V3_DECISIONS = Path("data/v3_decisions.jsonl")
 V4_DECISIONS = Path("data/v4_decisions.jsonl")
 
 
-def load_decisions(filepath: Path, since: Optional[datetime] = None) -> List[Dict]:
+def load_decisions(filepath: Path, since: datetime | None = None) -> list[dict]:
     """Load decisions from JSONL file, optionally filtered by time."""
     if not filepath.exists():
         return []
@@ -48,7 +47,7 @@ def load_decisions(filepath: Path, since: Optional[datetime] = None) -> List[Dic
     return decisions
 
 
-def group_by_key(decisions: List[Dict]) -> Dict[str, List[Dict]]:
+def group_by_key(decisions: list[dict]) -> dict[str, list[dict]]:
     """Group decisions by (timestamp_minute, symbol, portfolio, type)."""
     grouped = defaultdict(list)
     for d in decisions:
@@ -63,8 +62,8 @@ def group_by_key(decisions: List[Dict]) -> Dict[str, List[Dict]]:
 
 
 def compare_decisions(
-    v3_decisions: List[Dict], v4_decisions: List[Dict], detailed: bool = False
-) -> Tuple[int, int, List[Dict]]:
+    v3_decisions: list[dict], v4_decisions: list[dict], detailed: bool = False
+) -> tuple[int, int, list[dict]]:
     """Compare V3 and V4 decisions and return (matches, mismatches, differences)."""
     v3_grouped = group_by_key(v3_decisions)
     v4_grouped = group_by_key(v4_decisions)
@@ -164,7 +163,7 @@ def print_summary(
     v4_count: int,
     matches: int,
     mismatches: int,
-    differences: List[Dict],
+    differences: list[dict],
     detailed: bool = False,
 ):
     """Print comparison summary."""

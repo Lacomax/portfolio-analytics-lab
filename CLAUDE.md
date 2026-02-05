@@ -3,8 +3,8 @@
 ## Project Overview
 
 Python trading bot for paper trading with 5 portfolio strategies.
-**Paper Trading V3**: 4 portfolios (CON/HYBRID/SMART/CARVER).
-**Paper Trading V4**: 5 portfolios (adds MAX with CPCV-optimized params).
+**Paper Trading V4**: 5 portfolios (CON/HYBRID/SMART/CARVER/MAX) - **PRODUCTION VERSION**
+**2026-02-05**: V3 archived to `archive/v3_deprecated_2026-02-05/`
 **2026-01-22**: AGGRESSIVE and REDDIT eliminated based on performance analysis.
 
 **Documentation**:
@@ -28,18 +28,14 @@ streamlit run dashboard_app.py                 # Start dashboard (http://localho
 start_dashboard.bat                            # Windows: Start dashboard
 # Auto-refreshes every 60 seconds
 
-# V3 PAPER TRADING (4 portfolios: CON/HYBRID/SMART/CARVER)
-python paper_trader_v3.py                      # Run V3 (auto mode, 5min scan)
-python paper_trader_v3.py --status             # Portfolio status
-python paper_trader_v3.py --reset              # Reset all portfolios
-python paper_trader_v3.py --capital 20000      # Custom capital
-python paper_trader_v3.py --interval 60        # Custom scan interval
-
-# V4 PAPER TRADING (5 portfolios: adds MAX with CPCV-optimized params)
-python paper_trader_v4.py                      # Run V4 (uses src/core modules)
+# V4 PAPER TRADING (5 portfolios: CON/HYBRID/SMART/CARVER/MAX) - PRODUCTION
+python paper_trader_v4.py                      # Run V4 (auto mode, 5min scan)
 python paper_trader_v4.py --status             # Portfolio status
 python paper_trader_v4.py --reset              # Reset all portfolios
+python paper_trader_v4.py --capital 20000      # Custom capital
+python paper_trader_v4.py --interval 60        # Custom scan interval
 # Note: V4 uses shared src/core modules for backtest/production parity
+# V3 archived to archive/v3_deprecated_2026-02-05/
 
 # IB LIVE INDEPENDENT TRADER
 python paper_trader_ib_live.py                 # Run IB trader
@@ -181,8 +177,7 @@ start_dashboard.bat
 ### Main Executables
 | File | Purpose |
 |------|---------|
-| `paper_trader_v3.py` | V3: 4-portfolio paper trader |
-| `paper_trader_v4.py` | V4: 5-portfolio trader (adds MAX, uses src/core for backtest parity) |
+| `paper_trader_v4.py` | V4: 5-portfolio trader (PRODUCTION, uses src/core for backtest parity) |
 | `paper_trader_ib_live.py` | Independent IB trader (bracket orders) |
 | `telegram_daemon.py` | Telegram bot |
 | `daemon_watchdog.py` | Daemon manager |
@@ -199,14 +194,16 @@ start_dashboard.bat
 ### Data Files
 | File | Purpose |
 |------|---------|
-| `data/paper_trading_v3.json` | V3 portfolio state |
 | `data/paper_trading_v4.json` | V4 portfolio state (5 portfolios including MAX) |
+| `data/paper_trading_v3.json` | V3 portfolio state (historical reference) |
 | `data/paper_trading_ib_live.json` | IB Live state |
-| `data/v3_signals.json` | Real-time scanned signals |
-| `data/v3_decisions.jsonl` | V3 decisions log |
+| `data/v4_signals.json` | Real-time scanned signals |
+| `data/v4_decisions.jsonl` | V4 decisions log |
+| `data/v3_signals.json` | V3 signals (historical reference) |
+| `data/v3_decisions.jsonl` | V3 decisions log (historical reference) |
 | `data/validated_watchlist.json` | Validated symbols (58 total) |
-| `logs/paper_trader_v3.log` | V3 trading logs |
 | `logs/paper_trader_v4.log` | V4 trading logs |
+| `logs/paper_trader_v3.log` | V3 trading logs (historical reference) |
 
 ### CLI Tools
 | Tool | Purpose |
@@ -292,37 +289,37 @@ start_dashboard.bat
 ### Is the bot running?
 ```bash
 python daemon_watchdog.py --status
-cat data/heartbeat_v3.json
+cat data/heartbeat_v4.json
 ```
 
 ### Why no entries?
 ```bash
 # Check positions, kill switch, regime
-cat data/paper_trading_v3.json | python -m json.tool
+cat data/paper_trading_v4.json | python -m json.tool
 
 # Check recent decisions
-tail -20 data/v3_decisions.jsonl
-grep '"type":"SKIP"' data/v3_decisions.jsonl | tail -5
+tail -20 data/v4_decisions.jsonl
+grep '"type":"SKIP"' data/v4_decisions.jsonl | tail -5
 ```
 
 ### Performance check
 ```bash
-python paper_trader_v3.py --status
+python paper_trader_v4.py --status
 # Or use Telegram: /status
 ```
 
 ### View decisions log
 ```bash
 # All decisions
-cat data/v3_decisions.jsonl
+cat data/v4_decisions.jsonl
 
 # Filter by type
-grep '"type":"ENTER"' data/v3_decisions.jsonl
-grep '"type":"SKIP"' data/v3_decisions.jsonl
-grep '"type":"EXIT"' data/v3_decisions.jsonl
+grep '"type":"ENTER"' data/v4_decisions.jsonl
+grep '"type":"SKIP"' data/v4_decisions.jsonl
+grep '"type":"EXIT"' data/v4_decisions.jsonl
 
 # Count by type
-cat data/v3_decisions.jsonl | grep -o '"type":"[^"]*"' | sort | uniq -c
+cat data/v4_decisions.jsonl | grep -o '"type":"[^"]*"' | sort | uniq -c
 ```
 
 ### Telegram not responding?
@@ -340,8 +337,8 @@ tail -50 logs/telegram_daemon.log
 
 ### Signals stale (old scan time)?
 ```bash
-# Check V3 logs for errors
-tail -50 logs/paper_trader_v3.log
+# Check V4 logs for errors
+tail -50 logs/paper_trader_v4.log
 
 # Common causes:
 # - "KILL SWITCH ACTIVE" → /resume or delete STOP_TRADING
@@ -503,6 +500,7 @@ python daemon_watchdog.py --restart-all
 
 ## Recent Major Updates
 
+**2026-02-05**: V3 archived - V4 is now production, archived paper_trader_v3.py and related V3-specific files
 **2026-02-04**: Telegram UI polish (v3.28.23) - QTY fix, 3-letter exit codes, emerging markets time, centralized regime helper, /daily command
 **2026-01-30**: Architecture refactor - removed 108 sys.path.insert hacks, V3 now uses src/core types, added requirements.lock, archived 3 unused modules
 **2026-01-27**: CPCV optimizer accelerated (65h→10min), full 864-combo sweep completed, findings documented
@@ -539,7 +537,7 @@ python daemon_watchdog.py --restart-all
 ### Safety
 - **Never skip tests** - Run pytest before deploy
 - **Restart after changes** - `daemon_watchdog.py --restart-all`
-- **Monitor heartbeat** - Check `data/heartbeat_v3.json` regularly
+- **Monitor heartbeat** - Check `data/heartbeat_v4.json` regularly
 - **Use kill switch** - `/pause` if unexpected behavior
 
 ### Documentation
@@ -658,3 +656,90 @@ Run `pip install -e .` once after cloning, then imports work everywhere.
 5. **Pure core**: src/core/ must have NO I/O (network, filesystem, logging)
 6. **Restart after changes**: `daemon_watchdog.py --restart-all`
 7. **Lock dependencies**: Use `requirements.lock` for reproducible installs
+
+---
+
+## Recurring Bug Prevention (Lessons from CHANGELOG)
+
+Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid them proactively.**
+
+### 1. Function Argument Mismatches (5+ occurrences)
+- **Pattern**: Wrong argument order in notification calls
+- **Examples**: v3.28.18, v3.28.7 - entry/exit notification args wrong order
+- **Prevention**: Use **keyword arguments** for functions with 4+ parameters
+- **Bad**: `add_notification(portfolio, symbol, price, shares, direction, stop)`
+- **Good**: `add_notification(portfolio=p, symbol=s, price=pr, direction=d)`
+
+### 2. V3/V4 Data Structure Differences (4+ occurrences)
+- **Pattern**: V3 `{"con": {...}}` vs V4 `{"portfolios": {"conservative": {...}}}`
+- **Examples**: v3.28.14, v3.28.21 - Telegram reading wrong structure
+- **Prevention**: Always use `_extract_portfolios(state)` helper when reading state
+
+### 3. Case-Sensitivity in DataFrame Columns (3+ occurrences)
+- **Pattern**: `df["Close"]` fails when HybridFetcher returns `df["close"]`
+- **Examples**: v3.29.11, v3.28.22 - MO/VL columns showing "--"
+- **Prevention**: Use case-insensitive access:
+  ```python
+  close_col = "close" if "close" in df.columns else "Close"
+  ```
+
+### 4. Dataclass vs Dict Access Confusion (3+ occurrences)
+- **Pattern**: `obj.get("field")` on dataclass (should be `obj.field`)
+- **Examples**: v3.28.7 - MarketHours treated as dict
+- **Prevention**: Check type annotation before access
+
+### 5. Silent Exception Handlers (34+ occurrences)
+- **Pattern**: `except Exception: pass` hides bugs
+- **Examples**: v3.28.0, v3.28.11 - 34 silent handlers found
+- **Prevention**: Always log at DEBUG level:
+  ```python
+  except Exception:
+      logger.debug("Context: %s", context, exc_info=True)
+  ```
+
+### 6. Missing Currency Conversion (3+ occurrences)
+- **Pattern**: International stocks use local currency (JPY, GBP pence)
+- **Examples**: v3.28.16, v3.28.20 - Cash check failed for .T, .L stocks
+- **Prevention**: Always use `get_price_in_usd(price, symbol)` for comparisons
+
+### 7. Market Hours/Timezone Bugs (5+ occurrences)
+- **Pattern**: EOD close only checked US, missing EU/Asia markets
+- **Examples**: v3.28.6, v3.28.20 - European stocks not closing at EOD
+- **Prevention**: Use `should_close_for_eod(symbol)` which detects market from suffix
+
+### 8. Threading/Cache Issues (4+ occurrences)
+- **Pattern**: Race conditions, cache not working, memory leaks
+- **Examples**: v3.28.0 - correlation cache never used, ThreadPoolExecutor leak
+- **Prevention**:
+  - Use persistent thread pools (create once in `__init__`)
+  - Set cache TTL > max cycle time
+  - Use locks around shared dict access
+
+### 9. Portfolio Letter Collision
+- **Pattern**: `pname[0]` fails when multiple portfolios start with same letter
+- **Example**: v3.28.15 - CONSERVATIVE and CARVER both 'c'
+- **Prevention**: Use explicit mapping: `flag_letters = {"conservative": "C", "carver": "K"}`
+
+### 10. Partial Exit Tracking (3+ occurrences)
+- **Pattern**: Partial exits counted separately inflate win rate
+- **Examples**: v3.29.8, v3.28.1, v3.29.11
+- **Prevention**: Link via `position_id`, combine for WR calculation
+
+### 11. Telegram Message Truncation
+- **Pattern**: Messages >4096 chars cause BadRequest
+- **Example**: v3.28.0
+- **Prevention**: Always truncate before send: `msg[:4000] + "..." if len(msg) > 4000 else msg`
+
+### 12. Hardcoded Values (12+ CRITICAL fixes)
+- **Pattern**: Magic numbers instead of config.yaml
+- **Examples**: v3.25.0 - 12 CRITICAL hardcoded value fixes
+- **Prevention**: NEVER hardcode. Always: `cfg.risk.min_rr_ratio`
+
+### Quick Checklist Before PR
+- [ ] Function calls with 4+ args use keyword arguments?
+- [ ] DataFrame columns accessed case-insensitively?
+- [ ] All exceptions logged (not silently caught)?
+- [ ] Currency conversion for international symbols?
+- [ ] Cache TTL > max cycle time?
+- [ ] Telegram messages truncated?
+- [ ] All constants from config.yaml?

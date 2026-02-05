@@ -39,9 +39,9 @@ TOOLS = {
         ),
         ("cli/trade.py exit", "Exit positions", "python cli/trade.py exit AAPL"),
         (
-            "paper_trader_v3.py",
-            "V3 Paper trading (4 portfolio)",
-            "python paper_trader_v3.py --status",
+            "paper_trader_v4.py",
+            "V4 Paper trading (5 portfolios)",
+            "python paper_trader_v4.py --status",
         ),
         (
             "paper_trader_ib_live.py",
@@ -114,7 +114,7 @@ TOOLS = {
             "Check daemon status",
             "python daemon_watchdog.py --status",
         ),
-        ("paper_trader_v3.py", "V3 paper trader daemon", "python paper_trader_v3.py"),
+        ("paper_trader_v4.py", "V4 paper trader daemon", "python paper_trader_v4.py"),
         ("telegram_daemon.py", "Telegram bot daemon", "python telegram_daemon.py"),
         (
             "cli/morning_routine.py",

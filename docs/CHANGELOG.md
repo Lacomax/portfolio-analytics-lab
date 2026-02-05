@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.14] - 2026-02-05
+
+### Documentation
+
+**Major Documentation Consolidation**:
+- Updated `TODO.md` with completed items (MAX, CPCV, V4 primary, IB tests, division guards)
+- Added "Recurring Bug Prevention" section to `CLAUDE.md` with 12 patterns from CHANGELOG analysis
+- Quick checklist for PRs to avoid recurring bugs
+
+**Recurring Bug Patterns Identified** (from 50+ fixes analysis):
+1. Function argument mismatches (5+ occurrences)
+2. V3/V4 data structure differences (4+ occurrences)
+3. Case-sensitivity in DataFrame columns (3+ occurrences)
+4. Dataclass vs dict access confusion (3+ occurrences)
+5. Silent exception handlers (34+ occurrences)
+6. Missing currency conversion (3+ occurrences)
+7. Market hours/timezone bugs (5+ occurrences)
+8. Threading/cache issues (4+ occurrences)
+9. Portfolio letter collision
+10. Partial exit tracking bugs (3+ occurrences)
+11. Telegram message truncation
+12. Hardcoded values (12+ CRITICAL fixes)
+
+### Changed
+
+**TODO.md Restructured**:
+- Completed section: MAX, CPCV, V3 archived, IB tests, division guards, config sync, bare except, silent handlers, correlation flags, /metrics
+- HIGH: IB bracket validation, backtest V2 parity, dashboard features
+- MEDIUM: Config dataclasses, CLI exit codes, test coverage
+- LOW: Linting, SQLite cache, IBKR tests
+
+---
+
 ## [3.29.13] - 2026-02-05
 
 ### Added

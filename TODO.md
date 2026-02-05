@@ -1,198 +1,137 @@
 # Trading Bot - TODO & Backlog
 
-**Generated**: 2026-01-24 after 3rd Exhaustive Audit (v3.14.3)
-**Last Audit**: 10 parallel Opus 4.5 agents
+**Updated**: 2026-02-05 - V4 is now primary, V3 archived
+**Last Major Work**: Correlation flags, /metrics enhancement, 18-agent audit
+
+---
+
+## Completed Since Last Update
+
+### ✅ MAX Portfolio - Now in Production (v3.29.0)
+- **Status**: V4 has 5 portfolios (CON/HYB/SMART/CARVER/MAX)
+- **CPCV Params Applied**: Score≥40, Trail_S=1.5, PartExit=1.5%
+- **Crypto**: R:R≥1.2, 24h time exit
+- **Stocks**: R:R≥1.5, 48h time exit
+
+### ✅ CPCV Parameter Optimizer (v3.25.0, 2026-01-27)
+- Full 864-combo sweep completed in ~10 min
+- Results in `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md`
+
+### ✅ V3 Archived - V4 Primary (v3.28.13)
+- V4 uses `src/core/` modules for backtest/production parity
+- Telegram reads from V4 files
+- V3 code moved to archive
+
+### ✅ IB Live Trader - Unit Tests (v3.28.12)
+- 84 tests covering stability, connection retry, asyncio handling
+
+### ✅ Division Guards (v3.28.11)
+- 7 critical division by zero fixes across 6 files
+- position_sizer, paper_trader_v4, unified_scorer, morning_routine, etc.
+
+### ✅ Config Dataclasses Sync (v3.25.3, v3.14.3)
+- PositionConfig, TimingConfig, ConstantsConfig completed
+- RiskConfig, VixThresholdsConfig updated
+
+### ✅ Bare Except Cleanup (v3.26.2)
+- 11 E722 bare except clauses fixed with specific exceptions
+
+### ✅ Silent Exception Handlers (v3.28.0, v3.29.7)
+- 34+ silent handlers now log at DEBUG level
+
+### ✅ Correlation Flags (v3.29.12)
+- Flags now check correlation BEFORE max positions
+- Parallel pre-fetch for performance (~2 min scan vs 22+ min)
+
+### ✅ /metrics Enhancement (v3.29.13)
+- Added Sortino, MaxDD, Recovery Factor, Payoff Ratio
+- Risk, Quality, Consistency sections
 
 ---
 
 ## HIGH Priority (Next Sprint)
 
-### 0a. MAX Portfolio - Evaluate for Production
-- **Spec**: `docs/MAX_PORTFOLIO_SPECIFICATION.md`
-- **Backtests**: `backtests/backtest_max_improved.py`, `backtests/backtest_max_portfolio.py`, `backtests/backtest_max_extended.py`
-- **Status**: Backtested (3m + 6m). Best Sharpe (9.22), lowest MaxDD (0.4%), near-breakeven P&L
-- **Results**: MAX dominated all 4 portfolios on risk-adjusted metrics
-- **Next Steps**:
-  - Decide: Replace one of 4 portfolios with MAX, or add as 5th?
-  - If adding: Implement MAX portfolio class in `paper_trader_v3.py`
-  - Validate with CPCV optimizer (#0b) before deploying
-
-### ~~0b. CPCV Parameter Optimizer - Run & Apply Results~~ ✅ DONE (2026-01-27)
-- **File**: `backtests/cpcv_parameter_optimizer.py`
-- **Status**: ✅ Full 864-combo sweep completed in ~10 min (was ~65h before optimization)
-- **Acceleration**: Pre-computation (864x) + numpy vectorized batch (Phase 2: 16s for 864 combos)
-- **Results**: `docs/CPCV_OPTIMIZATION_RESULTS_2026-01-27.md` + `backtests/cpcv_optimization_results.json`
-- **Key Findings**: Score≥40, Trail_S=1.5, PartExit=1.5% consistent across all asset classes. Crypto prefers R:R=1.5, stocks prefer R:R=3.0
-- **Remaining**:
-  - Apply validated parameters to production `config.yaml`
-  - Re-backtest MAX portfolio with CPCV-optimized params
-
-### 1. IB Live Trader - Unit Tests
+### 1. IB Live Trader - Bracket Order Validation
 - **File**: `paper_trader_ib_live.py`
-- **Issue**: No dedicated unit tests for IBKRLiveTrader class
-- **Risk**: Regression bugs could be introduced without detection
-- **Action**: Create `tests/test_paper_trader_ib_live.py` covering:
-  - Order creation and bracket order management
-  - Trailing stop updates
-  - Partial exit logic
-  - State persistence and reconciliation
-  - VIX fail-close mechanism
+- **Issue**: Null SL/TP order IDs only logged as warning
+- **Risk**: Position may be entered without stop loss
+- **Action**: Make null bracket IDs a blocking error or add retry
 
-### 2. IB Live Trader - Bracket Order Validation
-- **File**: `paper_trader_ib_live.py`, lines 1088-1097
-- **Issue**: If SL/TP order IDs are null, only warning is logged but position is created
-- **Risk**: Position may be entered without stop loss protection
-- **Action**: Consider making null bracket IDs a blocking error, or implement retry logic
+### 2. Backtest V2 - Full Feature Parity
+- **File**: `backtests/backtest_production_v2.py`
+- **Status**: Has 79 symbols, 5 portfolios, TIME_EXIT, EOD_CLOSE
+- **Missing**: Full V4 entry/exit logic parity
+- **Action**: Validate against live V4 behavior
 
-### 3. Risk Monitor - Division Guards
-- **File**: `src/risk/monitor.py`, lines 76-93
-- **Issue**: `distance_to_stop` and `distance_to_target` properties divide by `current_price` without zero check
-- **Risk**: ZeroDivisionError if price data is corrupted
-- **Action**: Add guard similar to `pnl_pct` property:
-  ```python
-  if self.current_price <= 0:
-      return 0.0
-  ```
-
-### 4. Risk Analytics - Division Guards
-- **File**: `src/risk/analytics.py`, lines 610, 623, 636, 653-654
-- **Issue**: RiskMonitor.update() divides by `daily_start_value`, `high_water_mark` without zero checks
-- **Action**: Add `if value > 0:` guards before division operations
+### 3. Dashboard V4 Features (Phase 2-4)
+- Trade history with filters
+- Signal monitoring
+- Risk metrics visualization
+- Alert banners
 
 ---
 
 ## MEDIUM Priority (This Month)
 
-### 5. Config Dataclasses - Complete Sync
+### 4. Config Dataclasses - New Classes
 - **File**: `src/config.py`
-- **Issue**: Several dataclasses missing fields from config.yaml
-- **Action**: Add missing fields to:
-  - `RiskConfig`: `min_correlation_data_points`, `min_correlation_combined`
-  - `VixThresholdsConfig`: `elevated_position_mult`, `high_position_mult`
-  - `MarketHoursConfig`: `avoid_lunch_start`, `avoid_lunch_end`, `friday_early_close`
-  - `TelegramConfig`: 7 missing fields
-
-### 6. Config Dataclasses - New Classes
-- **File**: `src/config.py`
-- **Issue**: Major config sections have no dataclass
 - **Action**: Create dataclasses for:
   - `SmartConfig` (smart portfolio settings)
   - `CarverConfig` (carver portfolio settings)
   - `CooldownConfig` (smart cooldown system)
   - `CryptoConfig` (crypto-specific settings)
 
-### 7. CLI Exit Codes
-- **Files**: `cli/stats.py`, `cli/portfolio.py`, `cli/trader.py`, `cli/report.py`, `cli/whatif.py`
-- **Issue**: Missing proper sys.exit() calls for scripting compatibility
-- **Action**: Add try/except wrapper with sys.exit(0) on success, sys.exit(1) on error
+### 5. CLI Exit Codes
+- **Files**: `cli/stats.py`, `cli/portfolio.py`, `cli/trader.py`
+- **Action**: Add sys.exit(0) on success, sys.exit(1) on error
 
-### 8. CLI Stats - Bare Except
-- **File**: `cli/stats.py`, line 125
-- **Issue**: Bare `except:` statement
-- **Action**: Change to `except (ValueError, KeyError):` or appropriate exception types
+### 6. Test Coverage Target
+- **Current**: ~1,100 active tests
+- **Target**: Maintain 100% pass rate
+- **Note**: Many modules archived, remaining tests focused on production code
 
-### 9. Signal Tests - Threshold Mismatch
-- **File**: `tests/test_unified_scorer.py`, lines 81-90
-- **Issue**: Test assertions use thresholds (50, 25) that differ from implementation (40, 15)
-- **Action**: Update test thresholds to match actual implementation:
-  - `signal.score > 50` → `signal.score >= 40`
-  - `signal.score > 25` → `signal.score >= 15`
-
-### 10. Signal Tests - Remove AVOID Quality
-- **File**: `tests/test_unified_scorer.py`, line 102
-- **Issue**: Test expects 'AVOID' as valid quality but implementation doesn't produce it
-- **Action**: Remove 'AVOID' from valid_qualities list
-
-### 11. Test Coverage - Target 80%
-- **Current**: 67.28%
-- **Target**: 80%
-- **Priority modules needing tests**:
-  - `src/risk/circuit_breaker.py` (17% → 80%)
-  - `src/risk/drawdown_protector.py` (0% → 80%)
-  - `src/risk/position_validator.py` (0% → 80%)
-  - `src/stops/trailing_manager.py` (0% → 80%)
-  - `src/pnl/tracker.py` (0% → 80%)
-
-### 12. CLI Tests
-- **Issue**: No tests/cli/ directory exists
-- **Action**: Create unit tests for critical CLI functions
+### 7. CLI Tests
+- **Issue**: Limited CLI test coverage
+- **Action**: Add tests for critical CLI functions
 
 ---
 
 ## LOW Priority (Backlog)
 
-### 13. Linting Cleanup
-- Run `ruff check --fix .` to auto-fix ~246 issues
-- Manual fixes for remaining ~500 style issues
-- Focus areas: line length, unused imports, f-strings without placeholders
+### 8. Remaining Linting
+- Errors reduced from 865 to ~700
+- Focus: line length, unused imports
 
-### 14. Unused Variables Cleanup
-- `telegram_daemon.py`: lines 2196, 3442, 3461
-- `cli/status.py`: lines 350, 399-402
-- `cli/symbols.py`: lines 432, 657
-- `daemon_watchdog.py`: line 883
+### 9. SQLite Cache Investigation
+- **Issue**: Cache disabled due to WAL file growth (52GB)
+- **Action**: Investigate WAL checkpoint, consider alternatives
 
-### 15. RiskMonitor Tests Update
+### 10. IBKR Connector Tests
+- **Issue**: No unit tests for `ibkr/connector.py`
+- **Challenge**: Requires mock TWS/Gateway
+
+### 11. RiskMonitor Tests Update
 - **File**: `tests/test_risk.py`
-- **Issue**: 24 tests skipped due to "RiskMonitor API has changed"
-- **Action**: Update tests to match new RiskMonitor API or remove if deprecated
-
-### 16. SQLite Cache Investigation
-- **File**: `config.yaml`, line 710
-- **Issue**: Cache disabled due to WAL file growth (52GB, caused hangs)
-- **Action**: Investigate WAL checkpoint configuration, consider Redis alternative
-
-### 17. IBKR Connector Tests
-- **Issue**: No unit tests for `ibkr/connector.py` or `ibkr/data_feed.py`
-- **Challenge**: Requires mock TWS/Gateway connection
-- **Action**: Create mock-based tests for error handling paths
-
-### 18. Documentation - Quality Levels
-- **Issue**: CLAUDE.md documents quality based on score only (>=60, >=40, >=20)
-- **Reality**: Implementation uses confidence AND score together
-- **Action**: Update documentation to reflect actual behavior
+- **Issue**: 24 tests skipped (API changed)
+- **Action**: Update tests or remove if deprecated
 
 ---
 
-## Completed (v3.14.3)
-
-- [x] PositionConfig: Added 3 missing fields (max_us_stocks, max_international, max_crypto_weekend)
-- [x] TimingConfig: Added 3 missing fields (file_lock_timeout, thread_timeout, correlation_cache_seconds)
-- [x] ConstantsConfig: Added 5 missing fields (min_shares, tick_sizes, timeouts)
-- [x] Verified all 8 previous fixes (C1-C6, cache key, alert cleanup)
-- [x] Daemons restarted with new config
-- [x] 3,472 tests passing
-- [x] CHANGELOG.md updated
-- [x] CLAUDE.md updated
-
----
-
-## Quick Reference - Severity Definitions
+## Quick Reference - Severity
 
 | Severity | Definition | SLA |
 |----------|------------|-----|
-| CRITICAL | System crash, data loss, security | Immediate |
-| HIGH | Incorrect behavior, potential money loss | This sprint |
-| MEDIUM | Degraded functionality, maintenance risk | This month |
-| LOW | Style, optimization, nice-to-have | Backlog |
+| CRITICAL | System crash, data loss | Immediate |
+| HIGH | Incorrect behavior, money loss | This sprint |
+| MEDIUM | Degraded functionality | This month |
+| LOW | Style, optimization | Backlog |
 
 ---
 
-## Sprint Planning Notes
+## Architecture Notes (2026-02-05)
 
-**Recommended Next Sprint Focus**:
-1. Items #0a-0b (HIGH priority) - MAX portfolio evaluation + CPCV optimizer run
-2. Items #1-4 (HIGH priority) - IB Live tests and division guards
-3. Item #11 (Test coverage) - Critical risk modules
-4. Item #7-8 (CLI cleanup) - Quick wins
-
-**Estimated Effort**:
-- HIGH items: ~4-6 hours
-- MEDIUM items: ~8-12 hours
-- LOW items: ~4-6 hours
-
-**Dependencies**:
-- Item #0b (CPCV) should run before #0a (MAX) to use validated params
-- Item #0a (MAX) decision needed before adding a 5th portfolio to V3
-- Item #1 (IB tests) blocks confident IB live trading deployment
-- Item #11 (coverage) blocks production release certification
+- **V4 is Primary**: All trading uses `paper_trader_v4.py`
+- **5 Portfolios**: CON, HYB, SMART, CARVER, MAX
+- **79 Symbols**: US, EU, Asia, Emerging, Crypto
+- **Single Source of Truth**: `src/core/types.py` for Position/Trade
+- **No sys.path.insert**: Use `pip install -e .`

@@ -107,7 +107,7 @@ with col3:
 state = load_portfolio_state()
 
 if not state:
-    st.error("❌ No portfolio data found. Make sure `paper_trader_v3.py` is running.")
+    st.error("❌ No portfolio data found. Make sure `paper_trader_v4.py` is running.")
     st.stop()
 
 signals = load_signals()

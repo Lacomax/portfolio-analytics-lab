@@ -27,10 +27,10 @@ repos:
   # Local hooks
   - repo: local
     hooks:
-      # Quick pytest check (fast subset)
+      # Quick pytest check (fast subset) - V4 is now primary
       - id: pytest-quick
         name: pytest quick check
-        entry: python -m pytest tests/test_paper_trader_v3.py -x --tb=short -q
+        entry: python -m pytest tests/test_core_types.py tests/test_v4_parity.py -x --tb=short -q
         language: system
         types: [python]
         pass_filenames: false
