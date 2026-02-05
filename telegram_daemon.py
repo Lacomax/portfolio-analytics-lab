@@ -1933,17 +1933,29 @@ Kill switch - para trading
             return gross_pnl, entry_fees, expected_exit_fees
 
         # Calculate realized P&L and trade stats from closed trades
+        # FIX: Combine partial + final exits by position_id for accurate WR
         def calc_closed_trades(trades):
             realized_pnl = 0.0  # NET (already has fees subtracted)
-            wins = []
-            losses = []
+
+            # Group trades by position_id to combine partials
+            position_pnls: dict[str, float] = {}
             for t in trades:
                 pnl = t.get("pnl", 0)
                 realized_pnl += pnl
-                if pnl > 0:
-                    wins.append(pnl)
-                elif pnl < 0:
-                    losses.append(pnl)
+
+                # Use position_id if available, else generate one from symbol+entry_time
+                pos_id = t.get("position_id", "")
+                if not pos_id:
+                    # Fallback for old trades without position_id
+                    entry = t.get("entry_time", t.get("symbol", ""))
+                    pos_id = f"{t.get('symbol', '')}_{entry}"
+
+                position_pnls[pos_id] = position_pnls.get(pos_id, 0) + pnl
+
+            # Count wins/losses based on combined position P&L
+            wins = [p for p in position_pnls.values() if p > 0]
+            losses = [p for p in position_pnls.values() if p < 0]
+
             avg_win = sum(wins) / len(wins) if wins else 0
             avg_loss = sum(losses) / len(losses) if losses else 0
             return realized_pnl, avg_win, avg_loss
@@ -4046,8 +4058,8 @@ Kill switch - para trading
             # Collect trades for all portfolios
             pf_names = ["conservative", "hybrid", "smart", "carver", "max"]
 
-            # Build daily P&L map: {date: {portfolio: (pnl, trades)}}
-            daily_data: dict[str, dict[str, tuple[float, int]]] = {}
+            # Build daily P&L map: {date: {portfolio: (gross_pnl, fees, trades)}}
+            daily_data: dict[str, dict[str, tuple[float, float, int]]] = {}
             today = datetime.now().date()
 
             for pf_name in pf_names:
@@ -4069,16 +4081,20 @@ Kill switch - para trading
 
                         date_key = trade_date.strftime("%d/%m")
                         if date_key not in daily_data:
-                            daily_data[date_key] = {p: (0.0, 0) for p in pf_names}
+                            daily_data[date_key] = {p: (0.0, 0.0, 0) for p in pf_names}
 
-                        # Use GROSS P&L (add back commissions) to match /status "Real $"
-                        pnl = (
-                            trade.get("pnl", 0)
-                            + trade.get("entry_commission", 0)
-                            + trade.get("exit_commission", 0)
+                        # Track GROSS P&L and fees separately
+                        entry_fee = trade.get("entry_commission", 0)
+                        exit_fee = trade.get("exit_commission", 0)
+                        total_fees = entry_fee + exit_fee
+                        gross_pnl = trade.get("pnl", 0) + total_fees
+
+                        cur_pnl, cur_fees, cur_trades = daily_data[date_key][pf_name]
+                        daily_data[date_key][pf_name] = (
+                            cur_pnl + gross_pnl,
+                            cur_fees + total_fees,
+                            cur_trades + 1,
                         )
-                        cur_pnl, cur_trades = daily_data[date_key][pf_name]
-                        daily_data[date_key][pf_name] = (cur_pnl + pnl, cur_trades + 1)
                     except (ValueError, TypeError):
                         continue
 
@@ -4100,16 +4116,20 @@ Kill switch - para trading
             )
             msg += f"{'':6}{'═' * 39}\n"
 
-            totals = {p: 0.0 for p in pf_names}
+            totals_gross = {p: 0.0 for p in pf_names}
+            totals_fees = {p: 0.0 for p in pf_names}
 
             for date_key in sorted_dates:
                 row = f"{date_key:<6}"
                 for pf_name in pf_names:
-                    pnl, trades = daily_data[date_key].get(pf_name, (0.0, 0))
-                    totals[pf_name] += pnl
+                    gross, fees, trades = daily_data[date_key].get(
+                        pf_name, (0.0, 0.0, 0)
+                    )
+                    totals_gross[pf_name] += gross
+                    totals_fees[pf_name] += fees
                     if trades > 0:
                         # Format: +123(5) or -45(2) - max 7 chars
-                        cell = f"{pnl:+.0f}({trades})"
+                        cell = f"{gross:+.0f}({trades})"
                         row += f"{cell:>8}"
                     else:
                         row += "       ·"
@@ -4117,10 +4137,23 @@ Kill switch - para trading
 
             msg += f"{'':6}{'─' * 39}\n"
 
-            # Totals row
+            # TOTAL row (GROSS)
             row = f"{'TOTAL':<6}"
             for pf_name in pf_names:
-                row += f"{totals[pf_name]:>+8.0f}"
+                row += f"{totals_gross[pf_name]:>+8.0f}"
+            msg += row + "\n"
+
+            # FEES row (negative)
+            row = f"{'FEES':<6}"
+            for pf_name in pf_names:
+                row += f"{-totals_fees[pf_name]:>+8.0f}"
+            msg += row + "\n"
+
+            # NETTO row (GROSS - FEES)
+            row = f"{'NETTO':<6}"
+            for pf_name in pf_names:
+                netto = totals_gross[pf_name] - totals_fees[pf_name]
+                row += f"{netto:>+8.0f}"
             msg += row + "\n"
 
             msg += "</pre>"

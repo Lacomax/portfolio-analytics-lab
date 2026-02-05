@@ -4312,6 +4312,13 @@ class PaperTraderV3:
         )
         pnl = gross_pnl - entry_commission_portion - exit_commission
 
+        # Generate position ID for linking partial + final trades
+        pos_id = (
+            f"{symbol}_{position.entry_time.isoformat()}"
+            if position.entry_time
+            else f"{symbol}_{id(position)}"
+        )
+
         # Create trade record for partial exit
         trade = Trade(
             symbol=symbol,
@@ -4328,6 +4335,8 @@ class PaperTraderV3:
             exit_commission=exit_commission,
             signal_quality=position.signal_quality,
             signal_score=position.signal_score,
+            is_partial=True,  # FIX: Mark as partial for accurate WR
+            position_id=pos_id,  # FIX: Link to final exit
         )
 
         # Return cash for closed portion
@@ -4402,6 +4411,13 @@ class PaperTraderV3:
 
         pnl = gross_pnl - position.entry_commission - exit_commission
 
+        # Generate position ID for linking partial + final trades
+        pos_id = (
+            f"{symbol}_{position.entry_time.isoformat()}"
+            if position.entry_time
+            else f"{symbol}_{id(position)}"
+        )
+
         # Create trade record
         trade = Trade(
             symbol=symbol,
@@ -4420,6 +4436,8 @@ class PaperTraderV3:
             signal_score=position.signal_score,
             mae=position.mae,
             mfe=position.mfe,
+            is_partial=False,  # FIX: Final exit (not partial)
+            position_id=pos_id,  # FIX: Link to any partial exits
         )
 
         # Return cash

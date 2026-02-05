@@ -211,6 +211,10 @@ class Trade:
     is_crypto: bool = False
     region: str = ""
 
+    # --- Partial exit tracking (FIX: combine for accurate WR) ---
+    is_partial: bool = False  # True if this is a partial exit (not final)
+    position_id: str = ""  # Links partial + final exits for same position
+
 
 @dataclass
 class PortfolioSnapshot:

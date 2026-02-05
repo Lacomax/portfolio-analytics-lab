@@ -2424,6 +2424,13 @@ class PaperTraderV4:
 
         pnl_pct = position.get_pnl_pct(price)
 
+        # Generate position ID for linking partial + final trades
+        pos_id = (
+            f"{symbol}_{position.entry_time.isoformat()}"
+            if position.entry_time
+            else f"{symbol}_{id(position)}"
+        )
+
         # Create trade record using core Trade type
         trade = Trade(
             symbol=symbol,
@@ -2442,6 +2449,8 @@ class PaperTraderV4:
             signal_score=position.signal_score,
             mae=position.mae,
             mfe=position.mfe,
+            is_partial=True,  # FIX: Mark as partial for accurate WR
+            position_id=pos_id,  # FIX: Link to final exit
         )
 
         portfolio.trades.append(trade)
@@ -2528,6 +2537,13 @@ class PaperTraderV4:
         # Net P&L after commission
         net_pnl = pnl - commission - position.entry_commission
 
+        # Generate position ID for linking partial + final trades
+        pos_id = (
+            f"{symbol}_{position.entry_time.isoformat()}"
+            if position.entry_time
+            else f"{symbol}_{id(position)}"
+        )
+
         # Create trade record using core Trade type
         trade = Trade(
             symbol=symbol,
@@ -2546,6 +2562,8 @@ class PaperTraderV4:
             signal_score=position.signal_score,
             mae=position.mae,
             mfe=position.mfe,
+            is_partial=False,  # FIX: Final exit (not partial)
+            position_id=pos_id,  # FIX: Link to any partial exits
         )
 
         portfolio.trades.append(trade)
