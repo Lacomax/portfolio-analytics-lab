@@ -34,7 +34,7 @@ Generar métricas de **duración promedio**:
 
 ### 3.1 Comando `/status`
 - [ ] ¿Qué representa la línea **"heat"**? Documentar o renombrar
-- [ ] Evaluar qué estadísticas son más útiles: 
+- [ ] Evaluar qué estadísticas son más útiles:
   - Win rate actual
   - PnL del día/semana
   - Posiciones abiertas vs. máximo permitido
@@ -227,7 +227,7 @@ para cada trade cerrado (más reciente primero):
         consecutiveLosses++
     si PnL >= -$3 (incluye BE y pequeñas pérdidas):
         consecutiveLosses = 0  # resetear contador
-    
+
     si consecutiveLosses >= 3:
         activar_cooldown()
         break

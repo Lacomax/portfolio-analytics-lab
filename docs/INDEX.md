@@ -12,9 +12,9 @@
 ## Core Guides (Must Read)
 
 ### Architecture & Design
-- **`ARCHITECTURE.md`** - System architecture, 6-portfolio design, component interaction
-- **`docs/portfolios.md`** - Detailed portfolio strategies (SMART A1-A5, CARVER, REDDIT)
-- **`docs/signal_scoring.md`** - Signal scoring algorithm (UnifiedScorer + REDDIT)
+- **`ARCHITECTURE.md`** - System architecture, 5-portfolio design (V4), component interaction
+- **`docs/portfolios.md`** - Detailed portfolio strategies (CON, HYBRID, SMART, CARVER, MAX)
+- **`docs/signal_scoring.md`** - Signal scoring algorithm (UnifiedScorer)
 
 ### Configuration
 - **`docs/configuration.md`** - Complete config.yaml reference (39 sections)
@@ -29,7 +29,7 @@
 ## Development Guides
 
 ### Testing
-- **`docs/TESTING_GUIDE.md`** - Test organization (3,560 tests), running tests, TDD workflow
+- **`docs/TESTING_GUIDE.md`** - Test organization (~1,159 active tests), running tests, TDD workflow
 
 ### Best Practices
 - **`docs/CLAUDE_BEST_PRACTICES_2026-01-20.md`** - Claude Code collaboration tips (642 lines from Reddit research)
@@ -54,8 +54,8 @@
 ## Implementation Details
 
 ### Audit Reports
-- **`docs/DOCUMENTATION_AUDIT_2026-01-20.md`** - 6-agent documentation audit (105 gaps found/fixed)
-- **`findings/AUDIT_2026-01-20.md`** - 10-agent code audit (61+ issues found/fixed)
+- **`findings/BUG_AUDIT_2026-02-05.md`** - 18-agent bug audit (A++ grade, all 44 issues fixed)
+- **`findings/ARCHITECTURE_REVIEW_2026-02-05.md`** - 18-agent architecture review (B+ grade)
 
 ### Research Findings
 - **`docs/reddit_research_2026-01-19.md`** - Round 1: Basic strategies (28 searches)

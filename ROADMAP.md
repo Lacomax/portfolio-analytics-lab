@@ -1,13 +1,21 @@
 # Trading Bot Roadmap
-**Last Updated:** 2026-01-20
+**Last Updated:** 2026-02-05
 
 ---
 
+## ✅ Recently Completed
+
+- [x] V3 → V4 migration (V4 now production with 5 portfolios)
+- [x] MAX portfolio added with CPCV-optimized parameters
+- [x] 18-agent architecture audit (Grade B+, A++ bug-free)
+- [x] AGGRESSIVE/REDDIT portfolios eliminated (2026-01-22)
+- [x] Documentation consolidated, recurring bug patterns documented
+
 ## 🚀 In Progress
 
-- [x] ~~Monitor REDDIT portfolio performance~~ (ARCHIVED 2026-01-22: Eliminated due to poor performance)
 - [ ] Weekly /alpha checks for degradation
 - [ ] Symbol validation automation
+- [ ] Test coverage improvement (50% → 80%)
 
 ---
 
