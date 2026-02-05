@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.8] - 2026-02-05
+
+### Fixed
+
+**Partial Exit Win Rate Calculation**:
+- Added `is_partial` and `position_id` fields to Trade dataclass
+- Partial exits now marked with `is_partial=True` and linked via `position_id`
+- WR calculation combines all exits for same position (partial + final)
+- Prevents inflated WR when partial wins followed by final loss
+
+### Added
+
+**/daily Command Enhancements**:
+- Added FEES row (negative) showing total commissions per portfolio
+- Added NETTO row (gross - fees) for net P&L breakdown
+
+All 1,123 tests pass.
+
+---
+
 ## [3.29.7] - 2026-02-05
 
 ### Fixed
