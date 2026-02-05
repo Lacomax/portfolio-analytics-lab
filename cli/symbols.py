@@ -265,8 +265,9 @@ def load_all_params() -> dict:
 def save_all_params(params: dict):
     """Save all parameters to file."""
     PARAMS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(PARAMS_FILE, "w") as f:
-        json.dump(params, f, indent=2)
+    # P2-6 FIX: Use safe_write_json with FileLock for consistency
+    if not safe_write_json(PARAMS_FILE, params, timeout=10.0, indent=2):
+        logger.warning(f"Failed to save symbol params to {PARAMS_FILE}")
 
 
 def get_params(symbol: str) -> dict:

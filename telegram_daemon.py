@@ -1003,7 +1003,7 @@ class TradingTelegramBot:
             "/close SYM [PORT] - Cerrar pos\n"
             "/close ALL PORT - Cerrar portfolio\n"
             "/pause /resume - Pausar/reanudar\n\n"
-            "<code>/help full - Ver detalles</code>\n"
+            "/help full - Ver detalles\n"
         )
         await update.message.reply_text(msg, parse_mode="HTML")
 

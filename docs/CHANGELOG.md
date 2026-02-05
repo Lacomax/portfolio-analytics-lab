@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.2] - 2026-02-05
+
+### Added
+
+**Comprehensive 18-Agent Architecture Audit**:
+- Launched 18 parallel Claude Opus 4.5 agents for exhaustive codebase analysis
+- Created `findings/ARCHITECTURE_REVIEW_2026-02-05.md` with B+ overall grade
+- Created `findings/BUG_AUDIT_2026-02-05.md` with 0 P0/P1 issues
+- Created 25 FASE analysis files covering:
+  - Phase 1: Structure, naming, documentation, types, testing, config, logging, persistence, patterns, dependencies
+  - Phase 2: Division by zero, NaN propagation, race conditions, error handling, telegram, portfolio state, config validation, dead code, memory leaks, security, edge cases, performance, timeframes, changelog analysis, E2E flow
+
+### Fixed
+
+**cli/symbols.py safe_write_json consistency**:
+- Changed `save_all_params()` to use `safe_write_json()` with FileLock
+- Previously used raw `json.dump()` without file locking
+
+### Verified (Already Fixed)
+
+**All P1 HIGH issues confirmed already fixed**:
+- ✅ IB Live log rotation: Uses RotatingFileHandler (line 265-266)
+- ✅ Circuit breaker: Uses safe_write_json with FileLock (line 645)
+- ✅ CLI symbols.py: Uses safe_write_json for watchlist (line 786)
+- ✅ Weekly validator: Uses safe_write_json (line 1154)
+- ✅ Yang-Zhang volatility: Has window <= 1 guard clause (line 427-429)
+
+### Security
+
+**Grade A (Excellent)** from security audit:
+- No hardcoded credentials
+- Proper environment variable usage
+- No command injection risks
+- YAML safe_load() used consistently
+- API authentication and rate limiting implemented
+
+---
+
 ## [3.29.1] - 2026-02-04
 
 ### Added
