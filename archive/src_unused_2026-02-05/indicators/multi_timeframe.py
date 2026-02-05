@@ -21,8 +21,6 @@ Rules:
 Impact: Reduces false entries by 15-20% (Reddit consensus)
 """
 
-from typing import Optional
-
 import numpy as np
 import pandas as pd
 
@@ -64,7 +62,7 @@ def detect_trend(df: pd.DataFrame, sma_period: int = 20) -> str:
 def check_mtf_confirmation(
     signal_direction: str,
     df_lower: pd.DataFrame,
-    df_higher: Optional[pd.DataFrame] = None,
+    df_higher: pd.DataFrame | None = None,
     sma_period: int = 20,
     allow_neutral: bool = True,
 ) -> bool:
@@ -119,7 +117,7 @@ def check_mtf_confirmation(
 def get_mtf_multiplier(
     signal_direction: str,
     df_lower: pd.DataFrame,
-    df_higher: Optional[pd.DataFrame] = None,
+    df_higher: pd.DataFrame | None = None,
 ) -> float:
     """
     Get confidence multiplier based on multi-timeframe alignment.

@@ -25,7 +25,7 @@ def generate_test_data(
     start_price: float = 100.0,
     volatility: float = 0.02,
     trend: float = 0.0001,
-    start_date: datetime = None
+    start_date: datetime = None,
 ) -> pd.DataFrame:
     """Generate synthetic price data for testing"""
     if start_date is None:
@@ -40,14 +40,16 @@ def generate_test_data(
 
     prices = np.array(prices)
 
-    return pd.DataFrame({
-        "time": [start_date + timedelta(minutes=5*i) for i in range(n_bars)],
-        "open": prices,
-        "high": prices * (1 + np.abs(np.random.normal(0, 0.005, n_bars))),
-        "low": prices * (1 - np.abs(np.random.normal(0, 0.005, n_bars))),
-        "close": prices + np.random.normal(0, 0.002, n_bars) * prices,
-        "volume": np.random.randint(1000, 10000, n_bars)
-    })
+    return pd.DataFrame(
+        {
+            "time": [start_date + timedelta(minutes=5 * i) for i in range(n_bars)],
+            "open": prices,
+            "high": prices * (1 + np.abs(np.random.normal(0, 0.005, n_bars))),
+            "low": prices * (1 - np.abs(np.random.normal(0, 0.005, n_bars))),
+            "close": prices + np.random.normal(0, 0.002, n_bars) * prices,
+            "volume": np.random.randint(1000, 10000, n_bars),
+        }
+    )
 
 
 def simple_momentum_strategy(df: pd.DataFrame) -> pd.DataFrame:
@@ -101,7 +103,7 @@ class TestTrade:
             pnl=100.0,
             return_pct=10.0,
             exit_reason=ExitReason.TAKE_PROFIT,
-            bars_held=10
+            bars_held=10,
         )
         assert trade.is_winner is True
 
@@ -117,7 +119,7 @@ class TestTrade:
             pnl=-100.0,
             return_pct=-10.0,
             exit_reason=ExitReason.STOP_LOSS,
-            bars_held=5
+            bars_held=5,
         )
         assert trade.is_winner is False
 
@@ -133,7 +135,7 @@ class TestTrade:
             pnl=50.0,
             return_pct=5.0,
             exit_reason=ExitReason.SIGNAL,
-            bars_held=12
+            bars_held=12,
         )
         d = trade.to_dict()
 
@@ -152,8 +154,8 @@ class TestBacktestConfig:
         """
         config = BacktestConfig()
 
-        assert config.initial_capital == 10000.0   # Updated from 100000
-        assert config.position_size_pct == 0.20    # Updated from 0.10
+        assert config.initial_capital == 10000.0  # Updated from 100000
+        assert config.position_size_pct == 0.20  # Updated from 0.10
         assert config.stop_loss_pct == 0.08
         assert config.take_profit_pct == 0.15
         assert config.allow_shorting is True
@@ -164,7 +166,7 @@ class TestBacktestConfig:
             initial_capital=50000.0,
             position_size_pct=0.05,
             stop_loss_pct=0.05,
-            allow_shorting=False
+            allow_shorting=False,
         )
 
         assert config.initial_capital == 50000.0
@@ -212,16 +214,19 @@ class TestBacktestEngineBasics:
 
     def test_missing_required_column(self, engine):
         """Error on missing required column"""
-        bad_data = pd.DataFrame({
-            "time": [datetime.now()],
-            "price": [100.0]  # Missing open, high, low, close
-        })
+        bad_data = pd.DataFrame(
+            {
+                "time": [datetime.now()],
+                "price": [100.0],  # Missing open, high, low, close
+            }
+        )
 
         with pytest.raises(ValueError, match="Missing required column"):
             engine.run(bad_data, simple_momentum_strategy)
 
     def test_missing_signal_column(self, engine, data):
         """Error when strategy doesn't produce signal column"""
+
         def bad_strategy(df):
             return df  # No signal column
 
@@ -239,7 +244,7 @@ class TestBacktestEnginePositionManagement:
             position_size_pct=0.10,
             stop_loss_pct=0.08,
             take_profit_pct=0.15,
-            max_bars_held=50
+            max_bars_held=50,
         )
         return BacktestEngine(config)
 
@@ -260,7 +265,9 @@ class TestBacktestEnginePositionManagement:
         # Should have at least one trade
         assert result.num_trades >= 1
         # In strong uptrend, should be profitable
-        assert result.final_capital >= result.initial_capital * 0.95  # Allow some variance
+        assert (
+            result.final_capital >= result.initial_capital * 0.95
+        )  # Allow some variance
 
     def test_short_position_profit(self, engine, downtrend_data):
         """Short position profits in downtrend"""
@@ -291,7 +298,9 @@ class TestBacktestEnginePositionManagement:
         result = engine.run(data, always_long_strategy)
 
         # Should have stop loss exits
-        stop_loss_trades = [t for t in result.trades if t.exit_reason == ExitReason.STOP_LOSS]
+        stop_loss_trades = [
+            t for t in result.trades if t.exit_reason == ExitReason.STOP_LOSS
+        ]
         assert len(stop_loss_trades) >= 0  # May or may not trigger depending on timing
 
     def test_take_profit_triggered(self, engine):
@@ -305,7 +314,9 @@ class TestBacktestEnginePositionManagement:
         result = engine.run(data, always_long_strategy)
 
         # Should have take profit exits
-        tp_trades = [t for t in result.trades if t.exit_reason == ExitReason.TAKE_PROFIT]
+        tp_trades = [
+            t for t in result.trades if t.exit_reason == ExitReason.TAKE_PROFIT
+        ]
         # May or may not trigger depending on timing
         assert len(tp_trades) >= 0
 
@@ -390,7 +401,7 @@ class TestBacktestResult:
             trading_days=252,
             trades=[],
             equity_curve=[],
-            drawdown_curve=[]
+            drawdown_curve=[],
         )
 
         d = result.to_dict()
@@ -424,7 +435,7 @@ class TestBacktestResult:
             trading_days=252,
             trades=[],
             equity_curve=[],
-            drawdown_curve=[]
+            drawdown_curve=[],
         )
 
         summary = result.summary()
@@ -451,7 +462,7 @@ class TestBacktestEngineMultipleStrategies:
         strategies = {
             "momentum": simple_momentum_strategy,
             "always_long": always_long_strategy,
-            "no_signal": no_signal_strategy
+            "no_signal": no_signal_strategy,
         }
 
         results = engine.run_multiple(data, strategies)
@@ -465,7 +476,7 @@ class TestBacktestEngineMultipleStrategies:
         """Compare strategy results"""
         strategies = {
             "momentum": simple_momentum_strategy,
-            "always_long": always_long_strategy
+            "always_long": always_long_strategy,
         }
 
         results = engine.run_multiple(data, strategies)
@@ -485,7 +496,7 @@ class TestBacktestEngineCommissionsSlippage:
         """Commissions are deducted from P&L"""
         config = BacktestConfig(
             commission_per_trade=10.0,  # $10 per trade
-            slippage_pct=0.0
+            slippage_pct=0.0,
         )
         engine = BacktestEngine(config)
 
@@ -501,7 +512,7 @@ class TestBacktestEngineCommissionsSlippage:
         """Slippage is applied to entries and exits"""
         config = BacktestConfig(
             commission_per_trade=0.0,
-            slippage_pct=0.01  # 1% slippage
+            slippage_pct=0.01,  # 1% slippage
         )
         engine = BacktestEngine(config)
 
@@ -520,14 +531,16 @@ class TestBacktestEngineEdgeCases:
         """Handle single bar of data"""
         engine = BacktestEngine()
 
-        data = pd.DataFrame({
-            "time": [datetime.now()],
-            "open": [100.0],
-            "high": [101.0],
-            "low": [99.0],
-            "close": [100.5],
-            "volume": [1000]
-        })
+        data = pd.DataFrame(
+            {
+                "time": [datetime.now()],
+                "open": [100.0],
+                "high": [101.0],
+                "low": [99.0],
+                "close": [100.5],
+                "volume": [1000],
+            }
+        )
 
         result = engine.run(data, always_long_strategy)
 
@@ -583,7 +596,7 @@ class TestBacktestEngineIntegration:
             take_profit_pct=0.10,
             max_bars_held=30,
             commission_per_trade=1.0,
-            slippage_pct=0.001
+            slippage_pct=0.001,
         )
 
         engine = BacktestEngine(config)

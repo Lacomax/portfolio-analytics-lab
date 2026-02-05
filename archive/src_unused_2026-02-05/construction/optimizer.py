@@ -7,7 +7,7 @@ Advanced portfolio construction and optimization methods.
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -37,14 +37,14 @@ class PortfolioConstraints:
 
     min_weight: float = 0.0
     max_weight: float = 1.0
-    min_weights: Optional[Dict[str, float]] = None
-    max_weights: Optional[Dict[str, float]] = None
-    target_return: Optional[float] = None
-    target_volatility: Optional[float] = None
+    min_weights: dict[str, float] | None = None
+    max_weights: dict[str, float] | None = None
+    target_return: float | None = None
+    target_volatility: float | None = None
     long_only: bool = True
-    sector_constraints: Optional[Dict[str, Tuple[float, float]]] = None
+    sector_constraints: dict[str, tuple[float, float]] | None = None
 
-    def get_bounds(self, assets: List[str]) -> List[Tuple[float, float]]:
+    def get_bounds(self, assets: list[str]) -> list[tuple[float, float]]:
         """Get bounds for each asset.
 
         Args:
@@ -77,15 +77,15 @@ class PortfolioConstraints:
 class OptimizationResult:
     """Result of portfolio optimization."""
 
-    weights: Dict[str, float]
+    weights: dict[str, float]
     expected_return: float
     volatility: float
     sharpe_ratio: float
     method: OptimizationMethod
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def assets(self) -> List[str]:
+    def assets(self) -> list[str]:
         """List of assets in portfolio."""
         return list(self.weights.keys())
 
@@ -99,7 +99,7 @@ class OptimizationResult:
         """Number of assets with significant weight (>1%)."""
         return sum(1 for w in self.weights.values() if w > 0.01)
 
-    def get_weights_array(self, assets: Optional[List[str]] = None) -> np.ndarray:
+    def get_weights_array(self, assets: list[str] | None = None) -> np.ndarray:
         """Get weights as numpy array.
 
         Args:
@@ -127,8 +127,8 @@ class MeanVarianceOptimizer:
     def optimize(
         self,
         returns: pd.DataFrame,
-        constraints: Optional[PortfolioConstraints] = None,
-        target_return: Optional[float] = None,
+        constraints: PortfolioConstraints | None = None,
+        target_return: float | None = None,
     ) -> OptimizationResult:
         """Find optimal portfolio weights.
 
@@ -178,7 +178,7 @@ class MeanVarianceOptimizer:
             variance, x0, method="SLSQP", bounds=bounds, constraints=eq_constraints
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, mu))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = (port_return - self.risk_free_rate) / port_vol if port_vol > 0 else 0.0
@@ -196,8 +196,8 @@ class MeanVarianceOptimizer:
         self,
         returns: pd.DataFrame,
         n_points: int = 50,
-        constraints: Optional[PortfolioConstraints] = None,
-    ) -> List[OptimizationResult]:
+        constraints: PortfolioConstraints | None = None,
+    ) -> list[OptimizationResult]:
         """Calculate efficient frontier.
 
         Args:
@@ -236,7 +236,7 @@ class MinVarianceOptimizer:
         pass
 
     def optimize(
-        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: PortfolioConstraints | None = None
     ) -> OptimizationResult:
         """Find minimum variance portfolio.
 
@@ -270,7 +270,7 @@ class MinVarianceOptimizer:
             constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, mu))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = port_return / port_vol if port_vol > 0 else 0.0
@@ -293,7 +293,7 @@ class RiskParityOptimizer:
         pass
 
     def optimize(
-        self, returns: pd.DataFrame, risk_budget: Optional[Dict[str, float]] = None
+        self, returns: pd.DataFrame, risk_budget: dict[str, float] | None = None
     ) -> OptimizationResult:
         """Find risk parity portfolio.
 
@@ -347,7 +347,7 @@ class RiskParityOptimizer:
             constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, mu))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = port_return / port_vol if port_vol > 0 else 0.0
@@ -378,7 +378,7 @@ class BlackLittermanModel:
     def calculate_implied_returns(
         self,
         returns: pd.DataFrame,
-        market_weights: Dict[str, float],
+        market_weights: dict[str, float],
         risk_aversion: float = 2.5,
     ) -> pd.Series:
         """Calculate implied equilibrium returns.
@@ -403,9 +403,9 @@ class BlackLittermanModel:
     def optimize(
         self,
         returns: pd.DataFrame,
-        market_weights: Dict[str, float],
-        views: Optional[List[Tuple[List[str], float, float]]] = None,
-        constraints: Optional[PortfolioConstraints] = None,
+        market_weights: dict[str, float],
+        views: list[tuple[list[str], float, float]] | None = None,
+        constraints: PortfolioConstraints | None = None,
     ) -> OptimizationResult:
         """Optimize using Black-Litterman model.
 
@@ -482,7 +482,7 @@ class BlackLittermanModel:
             constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, bl_returns))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = (port_return - self.risk_free_rate) / port_vol if port_vol > 0 else 0.0
@@ -512,7 +512,7 @@ class HierarchicalRiskParity:
         """Convert correlation matrix to distance matrix."""
         return np.sqrt(0.5 * (1 - corr))
 
-    def _get_quasi_diag(self, link: np.ndarray) -> List[int]:
+    def _get_quasi_diag(self, link: np.ndarray) -> list[int]:
         """Get quasi-diagonal ordering from linkage matrix."""
         link = link.astype(int)
         sort_ix = pd.Series([link[-1, 0], link[-1, 1]])
@@ -531,7 +531,7 @@ class HierarchicalRiskParity:
 
         return sort_ix.tolist()
 
-    def _get_rec_bipart(self, cov: np.ndarray, sort_ix: List[int]) -> np.ndarray:
+    def _get_rec_bipart(self, cov: np.ndarray, sort_ix: list[int]) -> np.ndarray:
         """Compute HRP allocation through recursive bisection."""
         w = pd.Series(1.0, index=sort_ix)
         c_items = [sort_ix]
@@ -558,7 +558,7 @@ class HierarchicalRiskParity:
 
         return w.values
 
-    def _get_cluster_var(self, cov: np.ndarray, c_items: List[int]) -> float:
+    def _get_cluster_var(self, cov: np.ndarray, c_items: list[int]) -> float:
         """Calculate cluster variance."""
         cov_slice = cov[np.ix_(c_items, c_items)]
         w = self._get_ivp(cov_slice)
@@ -600,7 +600,7 @@ class HierarchicalRiskParity:
 
         # Map back to asset names
         sorted_assets = [assets[i] for i in sort_ix]
-        weights = dict(zip(sorted_assets, weights_array))
+        weights = dict(zip(sorted_assets, weights_array, strict=False))
 
         # Normalize
         total = sum(weights.values())
@@ -630,7 +630,7 @@ class MaxDiversificationOptimizer:
         pass
 
     def optimize(
-        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: PortfolioConstraints | None = None
     ) -> OptimizationResult:
         """Find maximum diversification portfolio.
 
@@ -671,7 +671,7 @@ class MaxDiversificationOptimizer:
             constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, mu))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = port_return / port_vol if port_vol > 0 else 0.0
@@ -712,7 +712,7 @@ class PortfolioConstructor:
         self,
         returns: pd.DataFrame,
         method: OptimizationMethod = OptimizationMethod.MEAN_VARIANCE,
-        constraints: Optional[PortfolioConstraints] = None,
+        constraints: PortfolioConstraints | None = None,
         **kwargs,
     ) -> OptimizationResult:
         """Construct portfolio using specified method.
@@ -781,7 +781,7 @@ class PortfolioConstructor:
         )
 
     def _max_sharpe(
-        self, returns: pd.DataFrame, constraints: Optional[PortfolioConstraints] = None
+        self, returns: pd.DataFrame, constraints: PortfolioConstraints | None = None
     ) -> OptimizationResult:
         """Find maximum Sharpe ratio portfolio."""
         if constraints is None:
@@ -811,7 +811,7 @@ class PortfolioConstructor:
             constraints={"type": "eq", "fun": lambda w: np.sum(w) - 1.0},
         )
 
-        weights = dict(zip(assets, result.x))
+        weights = dict(zip(assets, result.x, strict=False))
         port_return = float(np.dot(result.x, mu))
         port_vol = float(np.sqrt(result.x @ cov @ result.x))
         sharpe = (port_return - self.risk_free_rate) / port_vol if port_vol > 0 else 0.0
@@ -828,9 +828,9 @@ class PortfolioConstructor:
     def compare_methods(
         self,
         returns: pd.DataFrame,
-        methods: Optional[List[OptimizationMethod]] = None,
-        constraints: Optional[PortfolioConstraints] = None,
-    ) -> Dict[OptimizationMethod, OptimizationResult]:
+        methods: list[OptimizationMethod] | None = None,
+        constraints: PortfolioConstraints | None = None,
+    ) -> dict[OptimizationMethod, OptimizationResult]:
         """Compare multiple optimization methods.
 
         Args:

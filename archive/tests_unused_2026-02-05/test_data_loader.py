@@ -22,7 +22,7 @@ def generate_sample_data(n_rows: int = 100, seed: int = 42) -> pd.DataFrame:
     """Generate sample OHLCV data for testing."""
     np.random.seed(seed)
 
-    dates = pd.date_range(start='2023-01-01', periods=n_rows, freq='D')
+    dates = pd.date_range(start="2023-01-01", periods=n_rows, freq="D")
 
     # Generate realistic OHLCV data
     close = 100 + np.cumsum(np.random.randn(n_rows) * 2)
@@ -32,13 +32,16 @@ def generate_sample_data(n_rows: int = 100, seed: int = 42) -> pd.DataFrame:
     open_price[0] = close[0]
     volume = np.random.randint(1000000, 5000000, n_rows)
 
-    return pd.DataFrame({
-        'open': open_price,
-        'high': high,
-        'low': low,
-        'close': close,
-        'volume': volume,
-    }, index=dates)
+    return pd.DataFrame(
+        {
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume,
+        },
+        index=dates,
+    )
 
 
 class TestDataSource:
@@ -253,19 +256,29 @@ class TestDataLoader:
             seed=42,
         )
         assert len(df) > 0
-        assert all(col in df.columns for col in ["open", "high", "low", "close", "volume"])
+        assert all(
+            col in df.columns for col in ["open", "high", "low", "close", "volume"]
+        )
 
     def test_synthetic_deterministic(self, loader):
         """Test synthetic data is deterministic with seed."""
-        df1 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42)
-        df2 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42)
+        df1 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42
+        )
+        df2 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42
+        )
 
         np.testing.assert_array_almost_equal(df1["close"].values, df2["close"].values)
 
     def test_synthetic_different_seeds(self, loader):
         """Test synthetic data differs with different seeds."""
-        df1 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=1)
-        df2 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=2)
+        df1 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=1
+        )
+        df2 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=2
+        )
 
         assert not np.allclose(df1["close"].values, df2["close"].values)
 
@@ -457,8 +470,7 @@ class TestDataLoader:
         simple_returns = df["close"].pct_change()
         # Skip first row (NaN)
         correlation = np.corrcoef(
-            returns.dropna().values,
-            simple_returns.dropna().values
+            returns.dropna().values, simple_returns.dropna().values
         )[0, 1]
         assert correlation > 0.99
 
@@ -548,8 +560,12 @@ class TestDataLoader:
         )
         loader = DataLoader(config)
 
-        df1 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42)
-        df2 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=99)
+        df1 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42
+        )
+        df2 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=99
+        )
 
         # Different seeds should produce different data
         assert not np.allclose(df1["close"].values, df2["close"].values)
@@ -564,13 +580,17 @@ class TestDataLoader:
         loader = DataLoader(config)
 
         # Load to populate cache
-        df1 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42)
+        df1 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=42
+        )
 
         # Clear cache
         loader.clear_cache()
 
         # Load again with different seed - should get new data
-        df2 = loader.load("AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=99)
+        df2 = loader.load(
+            "AAPL", start_date="2023-01-01", end_date="2023-01-31", seed=99
+        )
 
         assert not np.allclose(df1["close"].values, df2["close"].values)
 

@@ -13,10 +13,10 @@ Features:
 """
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -44,14 +44,14 @@ class DrawdownEvent:
 
     start_date: datetime
     start_value: float  # Peak value
-    trough_date: Optional[datetime] = None
-    trough_value: Optional[float] = None
-    end_date: Optional[datetime] = None
-    end_value: Optional[float] = None
+    trough_date: datetime | None = None
+    trough_value: float | None = None
+    end_date: datetime | None = None
+    end_value: float | None = None
     max_drawdown: float = 0.0  # Peak drawdown during event
     max_drawdown_pct: float = 0.0
     duration_days: int = 0
-    recovery_days: Optional[int] = None
+    recovery_days: int | None = None
     is_active: bool = True
 
     @property
@@ -77,7 +77,7 @@ class DrawdownEvent:
             return (datetime.now() - self.start_date).days
         return 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "start_date": self.start_date.isoformat(),
             "start_value": round(self.start_value, 2),
@@ -110,10 +110,10 @@ class DrawdownMetrics:
     peak_value: float
     current_value: float
     severity: DrawdownSeverity
-    calmar_ratio: Optional[float] = None
-    ulcer_index: Optional[float] = None
+    calmar_ratio: float | None = None
+    ulcer_index: float | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "current_drawdown": round(self.current_drawdown, 2),
             "current_drawdown_pct": round(self.current_drawdown_pct, 2),
@@ -141,7 +141,7 @@ class PositionDrawdown:
     entry_price: float
     entry_date: datetime
     peak_price: float = 0.0
-    peak_date: Optional[datetime] = None
+    peak_date: datetime | None = None
     current_price: float = 0.0
     max_drawdown_pct: float = 0.0
     current_drawdown_pct: float = 0.0
@@ -176,7 +176,7 @@ class PositionDrawdown:
                 (price - self.entry_price) / self.entry_price
             ) * 100
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "entry_price": round(self.entry_price, 4),
@@ -197,9 +197,9 @@ class RiskAlert:
     message: str
     drawdown_pct: float
     threshold_pct: float
-    symbol: Optional[str] = None  # None for portfolio-level
+    symbol: str | None = None  # None for portfolio-level
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "alert_type": self.alert_type,
@@ -264,22 +264,22 @@ class DrawdownManager:
         self._values: deque = deque(maxlen=history_size)
         self._timestamps: deque = deque(maxlen=history_size)
         self._peak_value: float = 0.0
-        self._peak_date: Optional[datetime] = None
+        self._peak_date: datetime | None = None
         self._current_value: float = 0.0
 
         # Drawdown events
-        self._drawdown_events: List[DrawdownEvent] = []
-        self._current_drawdown: Optional[DrawdownEvent] = None
+        self._drawdown_events: list[DrawdownEvent] = []
+        self._current_drawdown: DrawdownEvent | None = None
 
         # Position tracking
-        self._positions: Dict[str, PositionDrawdown] = {}
+        self._positions: dict[str, PositionDrawdown] = {}
 
         # Alerts
-        self._alerts: List[RiskAlert] = []
-        self._last_alert_severity: Optional[DrawdownSeverity] = None
+        self._alerts: list[RiskAlert] = []
+        self._last_alert_severity: DrawdownSeverity | None = None
 
         # Callbacks
-        self._callbacks: Dict[str, List[Callable]] = {
+        self._callbacks: dict[str, list[Callable]] = {
             "on_warning": [],
             "on_critical": [],
             "on_circuit_breaker": [],
@@ -289,12 +289,12 @@ class DrawdownManager:
 
         # Circuit breaker state
         self._circuit_breaker_active: bool = False
-        self._circuit_breaker_triggered_at: Optional[datetime] = None
+        self._circuit_breaker_triggered_at: datetime | None = None
 
     # ==================== Value Updates ====================
 
     def update_value(
-        self, value: float, timestamp: Optional[datetime] = None
+        self, value: float, timestamp: datetime | None = None
     ) -> DrawdownSeverity:
         """
         Update portfolio value and check drawdown.
@@ -456,7 +456,7 @@ class DrawdownManager:
         message: str,
         drawdown_pct: float,
         threshold_pct: float,
-        symbol: Optional[str] = None,
+        symbol: str | None = None,
     ):
         """Generate a risk alert."""
         alert = RiskAlert(
@@ -472,7 +472,7 @@ class DrawdownManager:
     # ==================== Position Tracking ====================
 
     def add_position(
-        self, symbol: str, entry_price: float, entry_date: Optional[datetime] = None
+        self, symbol: str, entry_price: float, entry_date: datetime | None = None
     ):
         """Add a position to track."""
         self._positions[symbol] = PositionDrawdown(
@@ -503,11 +503,11 @@ class DrawdownManager:
         """Remove position from tracking."""
         self._positions.pop(symbol, None)
 
-    def get_position_drawdown(self, symbol: str) -> Optional[PositionDrawdown]:
+    def get_position_drawdown(self, symbol: str) -> PositionDrawdown | None:
         """Get drawdown info for a position."""
         return self._positions.get(symbol)
 
-    def get_worst_positions(self, n: int = 5) -> List[PositionDrawdown]:
+    def get_worst_positions(self, n: int = 5) -> list[PositionDrawdown]:
         """Get n positions with worst drawdown."""
         positions = list(self._positions.values())
         return sorted(positions, key=lambda p: p.current_drawdown_pct, reverse=True)[:n]
@@ -586,7 +586,7 @@ class DrawdownManager:
             ulcer_index=ulcer,
         )
 
-    def _calculate_calmar_ratio(self) -> Optional[float]:
+    def _calculate_calmar_ratio(self) -> float | None:
         """Calculate Calmar ratio (annualized return / max drawdown)."""
         if len(self._values) < 2:
             return None
@@ -620,7 +620,7 @@ class DrawdownManager:
 
         return annualized_return / (max_dd_pct / 100)
 
-    def _calculate_ulcer_index(self) -> Optional[float]:
+    def _calculate_ulcer_index(self) -> float | None:
         """Calculate Ulcer Index (measure of downside volatility)."""
         if len(self._values) < 10:
             return None
@@ -640,7 +640,7 @@ class DrawdownManager:
 
     # ==================== Analysis ====================
 
-    def get_drawdown_series(self) -> List[Dict]:
+    def get_drawdown_series(self) -> list[dict]:
         """Get time series of drawdowns."""
         if len(self._values) < 2:
             return []
@@ -654,7 +654,9 @@ class DrawdownManager:
             running_max.append(max(running_max[-1], v))
 
         series = []
-        for _i, (ts, val, peak) in enumerate(zip(timestamps, values, running_max)):
+        for _i, (ts, val, peak) in enumerate(
+            zip(timestamps, values, running_max, strict=False)
+        ):
             dd_pct = ((peak - val) / peak * 100) if peak > 0 else 0
             series.append(
                 {
@@ -667,7 +669,7 @@ class DrawdownManager:
 
         return series
 
-    def get_underwater_curve(self) -> List[Dict]:
+    def get_underwater_curve(self) -> list[dict]:
         """Get underwater equity curve (days in drawdown)."""
         if len(self._values) < 2:
             return []
@@ -679,7 +681,7 @@ class DrawdownManager:
         days_underwater = 0
         curve = []
 
-        for ts, val in zip(timestamps, values):
+        for ts, val in zip(timestamps, values, strict=False):
             if val >= running_max:
                 running_max = val
                 days_underwater = 0
@@ -698,7 +700,7 @@ class DrawdownManager:
 
         return curve
 
-    def get_recovery_analysis(self) -> Dict:
+    def get_recovery_analysis(self) -> dict:
         """Analyze recovery patterns."""
         completed = [
             dd for dd in self._drawdown_events if not dd.is_active and dd.recovery_days
@@ -724,7 +726,7 @@ class DrawdownManager:
 
     def get_drawdown_events(
         self, min_drawdown_pct: float = 0, include_active: bool = True
-    ) -> List[DrawdownEvent]:
+    ) -> list[DrawdownEvent]:
         """
         Get drawdown events meeting criteria.
 
@@ -742,7 +744,7 @@ class DrawdownManager:
                     events.append(dd)
         return events
 
-    def estimate_recovery_time(self) -> Optional[int]:
+    def estimate_recovery_time(self) -> int | None:
         """
         Estimate days to recover based on historical patterns.
 
@@ -820,7 +822,7 @@ class DrawdownManager:
         if event in self._callbacks:
             self._callbacks[event].append(callback)
 
-    def _notify(self, event: str, data: Dict):
+    def _notify(self, event: str, data: dict):
         """Notify registered callbacks."""
         for callback in self._callbacks.get(event, []):
             try:
@@ -831,8 +833,8 @@ class DrawdownManager:
     # ==================== Alerts ====================
 
     def get_alerts(
-        self, since: Optional[datetime] = None, alert_type: Optional[str] = None
-    ) -> List[RiskAlert]:
+        self, since: datetime | None = None, alert_type: str | None = None
+    ) -> list[RiskAlert]:
         """Get risk alerts."""
         alerts = self._alerts
 
@@ -865,7 +867,7 @@ class DrawdownManager:
         self._circuit_breaker_active = False
         self._circuit_breaker_triggered_at = None
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get manager summary."""
         metrics = self.get_metrics()
         return {
@@ -882,7 +884,7 @@ class DrawdownManager:
         }
 
 
-def calculate_max_drawdown(values: List[float]) -> Tuple[float, int, int]:
+def calculate_max_drawdown(values: list[float]) -> tuple[float, int, int]:
     """
     Calculate maximum drawdown from a series of values.
 
@@ -909,7 +911,7 @@ def calculate_max_drawdown(values: List[float]) -> Tuple[float, int, int]:
     return float(max_dd), int(peak_idx), int(max_dd_idx)
 
 
-def calculate_drawdown_series(values: List[float]) -> List[float]:
+def calculate_drawdown_series(values: list[float]) -> list[float]:
     """
     Calculate drawdown series from values.
 

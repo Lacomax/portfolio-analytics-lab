@@ -13,9 +13,9 @@ from .estimator import (
 )
 
 __all__ = [
-    'VolatilityEstimator',
-    'VolatilityMetrics',
-    'VolatilityCone',
-    'VolatilityForecast',
-    'VolatilityType'
+    "VolatilityEstimator",
+    "VolatilityMetrics",
+    "VolatilityCone",
+    "VolatilityForecast",
+    "VolatilityType",
 ]

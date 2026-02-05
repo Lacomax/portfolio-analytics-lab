@@ -15,7 +15,7 @@ Key insight: "Price action tells you what IS happening, indicators tell you what
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Tuple, Union
+from typing import Union
 
 import numpy as np
 import pandas as pd
@@ -54,22 +54,22 @@ class SwingPoint:
     index: int
     price: float
     swing_type: SwingType
-    structure_type: Optional[StructureType] = None
+    structure_type: StructureType | None = None
 
 
 @dataclass
 class MarketStructureResult:
     """Result from market structure analysis."""
 
-    swing_points: List[SwingPoint]  # All detected swings
-    recent_structure: List[StructureType]  # Last N structure classifications
+    swing_points: list[SwingPoint]  # All detected swings
+    recent_structure: list[StructureType]  # Last N structure classifications
     bias: MarketBias  # Overall bias
     bullish_count: int  # Count of bullish structures (HH + HL)
     bearish_count: int  # Count of bearish structures (LH + LL)
     structure_score: int  # -100 to +100 based on structure
-    confirms_direction: Optional[str]  # 'long', 'short', or None
-    last_swing_high: Optional[float]
-    last_swing_low: Optional[float]
+    confirms_direction: str | None  # 'long', 'short', or None
+    last_swing_high: float | None
+    last_swing_low: float | None
     message: str
 
 
@@ -82,7 +82,7 @@ def _to_numpy(data: ArrayLike) -> np.ndarray:
 
 def detect_swing_points(
     high: ArrayLike, low: ArrayLike, close: ArrayLike, lookback: int = 5
-) -> List[SwingPoint]:
+) -> list[SwingPoint]:
     """
     Detect swing highs and swing lows.
 
@@ -139,7 +139,7 @@ def detect_swing_points(
     return swing_points
 
 
-def classify_structure(swing_points: List[SwingPoint]) -> List[SwingPoint]:
+def classify_structure(swing_points: list[SwingPoint]) -> list[SwingPoint]:
     """
     Classify each swing point as HH/HL/LH/LL by comparing to previous swing of same type.
 
@@ -153,8 +153,8 @@ def classify_structure(swing_points: List[SwingPoint]) -> List[SwingPoint]:
         return swing_points
 
     # Track last swing high and low for comparison
-    last_high: Optional[SwingPoint] = None
-    last_low: Optional[SwingPoint] = None
+    last_high: SwingPoint | None = None
+    last_low: SwingPoint | None = None
 
     for point in swing_points:
         if point.swing_type == SwingType.HIGH:
@@ -176,8 +176,8 @@ def classify_structure(swing_points: List[SwingPoint]) -> List[SwingPoint]:
 
 
 def get_market_bias(
-    swing_points: List[SwingPoint], min_swings_for_trend: int = 2
-) -> Tuple[MarketBias, int, int]:
+    swing_points: list[SwingPoint], min_swings_for_trend: int = 2
+) -> tuple[MarketBias, int, int]:
     """
     Determine overall market bias from structure.
 
@@ -212,7 +212,7 @@ def calculate_market_structure(
     close: ArrayLike,
     swing_lookback: int = 5,
     min_swings_for_trend: int = 2,
-    adx_value: Optional[float] = None,
+    adx_value: float | None = None,
     min_adx_for_structure: float = 20.0,
 ) -> MarketStructureResult:
     """

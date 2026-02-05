@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from src.config import get_config
 
@@ -72,7 +72,7 @@ class APIConfig:
     api_key_required: bool = True
     rate_limit_requests: int = _api_cfg.get("rate_limit_requests", 100)
     rate_limit_window_seconds: int = _api_cfg.get("rate_limit_window_seconds", 60)
-    cors_origins: List[str] = field(default_factory=lambda: ["*"])
+    cors_origins: list[str] = field(default_factory=lambda: ["*"])
     max_request_size_mb: int = _api_cfg.get("max_request_size_mb", 10)
     request_timeout_seconds: int = _api_cfg.get("request_timeout_seconds", 30)
     enable_swagger: bool = True
@@ -84,12 +84,12 @@ class APIResponse:
     """Standard API response wrapper."""
 
     success: bool
-    data: Optional[Any] = None
-    error: Optional[str] = None
+    data: Any | None = None
+    error: str | None = None
     timestamp: datetime = field(default_factory=datetime.now)
-    request_id: Optional[str] = None
+    request_id: str | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "success": self.success,
@@ -108,13 +108,13 @@ class OrderRequest:
     side: OrderSide
     order_type: OrderType
     quantity: float
-    price: Optional[float] = None
-    stop_price: Optional[float] = None
+    price: float | None = None
+    stop_price: float | None = None
     time_in_force: TimeInForce = TimeInForce.DAY
-    client_order_id: Optional[str] = None
-    notes: Optional[str] = None
+    client_order_id: str | None = None
+    notes: str | None = None
 
-    def validate(self) -> List[str]:
+    def validate(self) -> list[str]:
         """Validate order request."""
         errors = []
         if not self.symbol:
@@ -149,7 +149,7 @@ class PositionResponse:
     opened_at: datetime
     last_updated: datetime
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -176,12 +176,12 @@ class PortfolioResponse:
     realized_pnl: float
     day_pnl: float
     day_pnl_percent: float
-    positions: List[PositionResponse]
+    positions: list[PositionResponse]
     buying_power: float
     margin_used: float
     margin_available: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "total_value": self.total_value,
@@ -211,10 +211,10 @@ class TradeHistoryResponse:
     commission: float
     executed_at: datetime
     order_id: str
-    strategy: Optional[str] = None
-    pnl: Optional[float] = None
+    strategy: str | None = None
+    pnl: float | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "trade_id": self.trade_id,
@@ -236,14 +236,14 @@ class AlertRequest:
     """Alert configuration request."""
 
     alert_type: str  # price, pnl, drawdown, volume
-    symbol: Optional[str] = None
+    symbol: str | None = None
     condition: str = "above"  # above, below, crosses
     threshold: float = 0.0
     notify_email: bool = False
     notify_telegram: bool = True
-    notify_webhook: Optional[str] = None
-    expires_at: Optional[datetime] = None
-    notes: Optional[str] = None
+    notify_webhook: str | None = None
+    expires_at: datetime | None = None
+    notes: str | None = None
 
 
 @dataclass
@@ -251,11 +251,11 @@ class BacktestRequest:
     """Backtest configuration request."""
 
     strategy: str
-    symbols: List[str]
+    symbols: list[str]
     start_date: datetime
     end_date: datetime
     initial_capital: float = 100000.0
-    parameters: Dict[str, Any] = field(default_factory=dict)
+    parameters: dict[str, Any] = field(default_factory=dict)
     commission: float = 0.001
     slippage: float = 0.001
 
@@ -273,10 +273,10 @@ class BacktestResponse:
     total_trades: int
     profit_factor: float
     avg_trade_pnl: float
-    equity_curve: List[Dict]
-    trades: List[Dict]
+    equity_curve: list[dict]
+    trades: list[dict]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "strategy": self.strategy,
@@ -300,7 +300,7 @@ class HealthResponse:
     status: str  # healthy, degraded, unhealthy
     uptime_seconds: float
     version: str
-    components: Dict[str, str]
+    components: dict[str, str]
     last_heartbeat: datetime
     memory_usage_mb: float
     cpu_usage_percent: float
@@ -308,7 +308,7 @@ class HealthResponse:
     pending_orders: int
     open_positions: int
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "status": self.status,
@@ -330,7 +330,7 @@ class RateLimiter:
     def __init__(self, max_requests: int, window_seconds: int):
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._requests: Dict[str, List[float]] = {}
+        self._requests: dict[str, list[float]] = {}
 
     def is_allowed(self, client_id: str) -> bool:
         """Check if request is allowed."""
@@ -372,9 +372,9 @@ class APIKeyManager:
     """Manage API keys for authentication."""
 
     def __init__(self):
-        self._keys: Dict[str, Dict] = {}
+        self._keys: dict[str, dict] = {}
 
-    def create_key(self, name: str, permissions: List[str] = None) -> str:
+    def create_key(self, name: str, permissions: list[str] = None) -> str:
         """Create a new API key."""
         key = secrets.token_urlsafe(32)
         key_hash = hashlib.sha256(key.encode()).hexdigest()
@@ -387,7 +387,7 @@ class APIKeyManager:
         }
         return key
 
-    def validate_key(self, key: str) -> Optional[Dict]:
+    def validate_key(self, key: str) -> dict | None:
         """Validate an API key and return its metadata."""
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         if key_hash in self._keys and self._keys[key_hash]["active"]:
@@ -412,7 +412,7 @@ class APIKeyManager:
             return True
         return False
 
-    def list_keys(self) -> List[Dict]:
+    def list_keys(self) -> list[dict]:
         """List all API keys (without the actual key values)."""
         return [
             {
@@ -458,17 +458,17 @@ class TradingAPI:
         self._version = "2.1.0"
 
         # Internal state (would be connected to actual trading engine)
-        self._orders: Dict[str, Dict] = {}
-        self._positions: Dict[str, Dict] = {}
-        self._trades: List[Dict] = []
-        self._alerts: Dict[str, Dict] = {}
+        self._orders: dict[str, dict] = {}
+        self._positions: dict[str, dict] = {}
+        self._trades: list[dict] = []
+        self._alerts: dict[str, dict] = {}
         self._portfolio = {
             "cash": 100000.0,
             "initial_value": 100000.0,
         }
 
         # Route registry
-        self._routes: Dict[str, Dict] = {}
+        self._routes: dict[str, dict] = {}
         self._register_routes()
 
     def _register_routes(self):
@@ -593,9 +593,9 @@ class TradingAPI:
         self,
         method: str,
         path: str,
-        body: Optional[Dict] = None,
-        headers: Optional[Dict] = None,
-        params: Optional[Dict] = None,
+        body: dict | None = None,
+        headers: dict | None = None,
+        params: dict | None = None,
     ) -> APIResponse:
         """
         Handle an incoming API request.
@@ -707,7 +707,7 @@ class TradingAPI:
 
             params = {}
             match = True
-            for key_part, path_part in zip(key_parts, path_parts):
+            for key_part, path_part in zip(key_parts, path_parts, strict=False):
                 if key_part.startswith("{") and key_part.endswith("}"):
                     param_name = key_part[1:-1]
                     params[param_name] = path_part
@@ -722,7 +722,7 @@ class TradingAPI:
 
     # Health endpoints
 
-    def get_health(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_health(self, body: dict = None, params: dict = None) -> dict:
         """Get system health status."""
         uptime = (datetime.now() - self._start_time).total_seconds()
         return HealthResponse(
@@ -744,7 +744,7 @@ class TradingAPI:
             open_positions=len(self._positions),
         ).to_dict()
 
-    def get_version(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_version(self, body: dict = None, params: dict = None) -> dict:
         """Get API version."""
         return {
             "version": self._version,
@@ -754,7 +754,7 @@ class TradingAPI:
 
     # Portfolio endpoints
 
-    def get_portfolio(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_portfolio(self, body: dict = None, params: dict = None) -> dict:
         """Get portfolio summary."""
         positions_value = sum(
             p["quantity"] * p["current_price"] for p in self._positions.values()
@@ -780,20 +780,20 @@ class TradingAPI:
             margin_available=self._portfolio["cash"],
         ).to_dict()
 
-    def get_positions(self, body: Dict = None, params: Dict = None) -> List[Dict]:
+    def get_positions(self, body: dict = None, params: dict = None) -> list[dict]:
         """Get all positions."""
         return [
             self._position_to_response(p).to_dict() for p in self._positions.values()
         ]
 
-    def get_position(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_position(self, body: dict = None, params: dict = None) -> dict:
         """Get position for symbol."""
         symbol = params.get("symbol")
         if symbol not in self._positions:
             raise ValueError(f"No position for {symbol}")
         return self._position_to_response(self._positions[symbol]).to_dict()
 
-    def _position_to_response(self, position: Dict) -> PositionResponse:
+    def _position_to_response(self, position: dict) -> PositionResponse:
         """Convert internal position to response."""
         market_value = position["quantity"] * position["current_price"]
         unrealized_pnl = position["quantity"] * (
@@ -818,7 +818,7 @@ class TradingAPI:
 
     # Order endpoints
 
-    def get_orders(self, body: Dict = None, params: Dict = None) -> List[Dict]:
+    def get_orders(self, body: dict = None, params: dict = None) -> list[dict]:
         """Get all orders."""
         status_filter = params.get("status")
         orders = list(self._orders.values())
@@ -826,14 +826,14 @@ class TradingAPI:
             orders = [o for o in orders if o["status"] == status_filter]
         return orders
 
-    def get_order(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_order(self, body: dict = None, params: dict = None) -> dict:
         """Get order by ID."""
         order_id = params.get("order_id")
         if order_id not in self._orders:
             raise ValueError(f"Order not found: {order_id}")
         return self._orders[order_id]
 
-    def submit_order(self, body: Dict = None, params: Dict = None) -> Dict:
+    def submit_order(self, body: dict = None, params: dict = None) -> dict:
         """Submit a new order."""
         if not body:
             raise ValueError("Order details required")
@@ -870,7 +870,7 @@ class TradingAPI:
 
         return order
 
-    def cancel_order(self, body: Dict = None, params: Dict = None) -> Dict:
+    def cancel_order(self, body: dict = None, params: dict = None) -> dict:
         """Cancel an order."""
         order_id = params.get("order_id")
         if order_id not in self._orders:
@@ -940,7 +940,7 @@ class TradingAPI:
 
     # Trade history endpoints
 
-    def get_trades(self, body: Dict = None, params: Dict = None) -> List[Dict]:
+    def get_trades(self, body: dict = None, params: dict = None) -> list[dict]:
         """Get trade history."""
         symbol_filter = params.get("symbol")
         limit = int(params.get("limit", 100))
@@ -951,7 +951,7 @@ class TradingAPI:
 
         return trades[-limit:]
 
-    def get_trade(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_trade(self, body: dict = None, params: dict = None) -> dict:
         """Get trade by ID."""
         trade_id = params.get("trade_id")
         for trade in self._trades:
@@ -961,11 +961,11 @@ class TradingAPI:
 
     # Alert endpoints
 
-    def get_alerts(self, body: Dict = None, params: Dict = None) -> List[Dict]:
+    def get_alerts(self, body: dict = None, params: dict = None) -> list[dict]:
         """Get all alerts."""
         return list(self._alerts.values())
 
-    def create_alert(self, body: Dict = None, params: Dict = None) -> Dict:
+    def create_alert(self, body: dict = None, params: dict = None) -> dict:
         """Create a new alert."""
         if not body:
             raise ValueError("Alert details required")
@@ -987,7 +987,7 @@ class TradingAPI:
         self._alerts[alert_id] = alert
         return alert
 
-    def delete_alert(self, body: Dict = None, params: Dict = None) -> Dict:
+    def delete_alert(self, body: dict = None, params: dict = None) -> dict:
         """Delete an alert."""
         alert_id = params.get("alert_id")
         if alert_id not in self._alerts:
@@ -998,7 +998,7 @@ class TradingAPI:
 
     # Backtest endpoint
 
-    def run_backtest(self, body: Dict = None, params: Dict = None) -> Dict:
+    def run_backtest(self, body: dict = None, params: dict = None) -> dict:
         """Run a backtest."""
         if not body:
             raise ValueError("Backtest configuration required")
@@ -1025,7 +1025,7 @@ class TradingAPI:
 
     # Market data endpoints
 
-    def get_market_data(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_market_data(self, body: dict = None, params: dict = None) -> dict:
         """Get market data for symbol."""
         symbol = params.get("symbol")
         return {
@@ -1043,7 +1043,7 @@ class TradingAPI:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def get_quote(self, body: Dict = None, params: Dict = None) -> Dict:
+    def get_quote(self, body: dict = None, params: dict = None) -> dict:
         """Get quote for symbol."""
         symbol = params.get("symbol")
         return {
@@ -1059,7 +1059,7 @@ class TradingAPI:
 
     # Strategy endpoints
 
-    def get_strategies(self, body: Dict = None, params: Dict = None) -> List[Dict]:
+    def get_strategies(self, body: dict = None, params: dict = None) -> list[dict]:
         """Get available strategies."""
         return [
             {
@@ -1082,7 +1082,7 @@ class TradingAPI:
             },
         ]
 
-    def start_strategy(self, body: Dict = None, params: Dict = None) -> Dict:
+    def start_strategy(self, body: dict = None, params: dict = None) -> dict:
         """Start a strategy."""
         strategy = params.get("strategy")
         return {
@@ -1091,7 +1091,7 @@ class TradingAPI:
             "started_at": datetime.now().isoformat(),
         }
 
-    def stop_strategy(self, body: Dict = None, params: Dict = None) -> Dict:
+    def stop_strategy(self, body: dict = None, params: dict = None) -> dict:
         """Stop a strategy."""
         strategy = params.get("strategy")
         return {
@@ -1102,7 +1102,7 @@ class TradingAPI:
 
     # Utility methods
 
-    def get_routes(self) -> List[Dict]:
+    def get_routes(self) -> list[dict]:
         """Get all registered routes."""
         return [
             {
@@ -1114,7 +1114,7 @@ class TradingAPI:
             for key, route in self._routes.items()
         ]
 
-    def create_api_key(self, name: str, permissions: List[str] = None) -> str:
+    def create_api_key(self, name: str, permissions: list[str] = None) -> str:
         """Create a new API key."""
         return self.key_manager.create_key(name, permissions)
 

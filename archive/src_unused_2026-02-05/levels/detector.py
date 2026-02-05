@@ -16,7 +16,6 @@ Usage:
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -52,7 +51,7 @@ class PriceLevel:
     avg_volume_at_level: float
     distance_pct: float = 0.0  # Distance from current price
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "price": round(self.price, 2),
             "type": self.level_type.value,
@@ -71,15 +70,15 @@ class LevelAnalysis:
 
     symbol: str
     current_price: float
-    supports: List[PriceLevel]
-    resistances: List[PriceLevel]
-    nearest_support: Optional[PriceLevel]
-    nearest_resistance: Optional[PriceLevel]
+    supports: list[PriceLevel]
+    resistances: list[PriceLevel]
+    nearest_support: PriceLevel | None
+    nearest_resistance: PriceLevel | None
     support_distance_pct: float
     resistance_distance_pct: float
     position_in_range: float  # 0-100, where in S/R range
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "current_price": round(self.current_price, 2),
@@ -109,7 +108,7 @@ class EntryQuality:
     suggested_target: float
     reasoning: str
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "direction": self.direction,
             "quality": self.quality,
@@ -238,7 +237,7 @@ class LevelDetector:
             position_in_range=max(0, min(100, position)),
         )
 
-    def _find_swing_levels(self, df: pd.DataFrame) -> List[PriceLevel]:
+    def _find_swing_levels(self, df: pd.DataFrame) -> list[PriceLevel]:
         """Find swing high and low points."""
         levels = []
         n = self.swing_lookback
@@ -273,7 +272,7 @@ class LevelDetector:
 
         return self._convert_to_price_levels(levels)
 
-    def _find_volume_clusters(self, df: pd.DataFrame) -> List[PriceLevel]:
+    def _find_volume_clusters(self, df: pd.DataFrame) -> list[PriceLevel]:
         """Find price levels with high volume concentration."""
         levels = []
 
@@ -336,7 +335,7 @@ class LevelDetector:
 
     def _find_round_numbers(
         self, df: pd.DataFrame, current_price: float
-    ) -> List[PriceLevel]:
+    ) -> list[PriceLevel]:
         """Find psychologically significant round numbers."""
         levels = []
 
@@ -375,8 +374,8 @@ class LevelDetector:
         )
 
     def _convert_to_price_levels(
-        self, levels: List[Dict], base_strength: LevelStrength = LevelStrength.WEAK
-    ) -> List[PriceLevel]:
+        self, levels: list[dict], base_strength: LevelStrength = LevelStrength.WEAK
+    ) -> list[PriceLevel]:
         """Convert raw level dicts to PriceLevel objects."""
         result = []
 
@@ -396,8 +395,8 @@ class LevelDetector:
         return result
 
     def _cluster_levels(
-        self, levels: List[PriceLevel], df: pd.DataFrame
-    ) -> List[PriceLevel]:
+        self, levels: list[PriceLevel], df: pd.DataFrame
+    ) -> list[PriceLevel]:
         """Cluster nearby levels and calculate touches."""
         if not levels:
             return []
@@ -434,7 +433,7 @@ class LevelDetector:
 
         return result
 
-    def _merge_cluster(self, cluster: List[PriceLevel], df: pd.DataFrame) -> PriceLevel:
+    def _merge_cluster(self, cluster: list[PriceLevel], df: pd.DataFrame) -> PriceLevel:
         """Merge a cluster of levels into one."""
         # Calculate weighted average price
         total_volume = sum(lvl.avg_volume_at_level for lvl in cluster)
@@ -499,7 +498,7 @@ class LevelDetector:
         price: float,
         direction: str,
         levels: LevelAnalysis,
-        atr: Optional[float] = None,
+        atr: float | None = None,
     ) -> EntryQuality:
         """
         Evaluate the quality of an entry based on price levels.

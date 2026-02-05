@@ -20,6 +20,7 @@ from src.volatility import (
 
 # ==================== Fixtures ====================
 
+
 @pytest.fixture
 def sample_data():
     """Create sample OHLCV data."""
@@ -31,14 +32,16 @@ def sample_data():
     prices = 100 * np.exp(np.cumsum(returns))
 
     # Create OHLCV
-    data = pd.DataFrame({
-        "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
-        "open": prices * (1 + np.random.randn(n) * 0.005),
-        "high": prices * (1 + np.abs(np.random.randn(n) * 0.01)),
-        "low": prices * (1 - np.abs(np.random.randn(n) * 0.01)),
-        "close": prices,
-        "volume": np.random.randint(1000000, 5000000, n)
-    })
+    data = pd.DataFrame(
+        {
+            "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
+            "open": prices * (1 + np.random.randn(n) * 0.005),
+            "high": prices * (1 + np.abs(np.random.randn(n) * 0.01)),
+            "low": prices * (1 - np.abs(np.random.randn(n) * 0.01)),
+            "close": prices,
+            "volume": np.random.randint(1000000, 5000000, n),
+        }
+    )
 
     return data
 
@@ -50,14 +53,16 @@ def trending_data():
     # Strong uptrend
     prices = 100 + np.arange(n) * 0.5
 
-    return pd.DataFrame({
-        "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
-        "open": prices - 0.1,
-        "high": prices + 0.5,
-        "low": prices - 0.3,
-        "close": prices,
-        "volume": np.random.randint(1000000, 5000000, n)
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
+            "open": prices - 0.1,
+            "high": prices + 0.5,
+            "low": prices - 0.3,
+            "close": prices,
+            "volume": np.random.randint(1000000, 5000000, n),
+        }
+    )
 
 
 @pytest.fixture
@@ -69,14 +74,16 @@ def high_volatility_data():
     returns = np.random.randn(n) * 0.05  # 5% daily vol
     prices = 100 * np.exp(np.cumsum(returns))
 
-    return pd.DataFrame({
-        "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
-        "open": prices * (1 + np.random.randn(n) * 0.01),
-        "high": prices * (1 + np.abs(np.random.randn(n) * 0.02)),
-        "low": prices * (1 - np.abs(np.random.randn(n) * 0.02)),
-        "close": prices,
-        "volume": np.random.randint(1000000, 5000000, n)
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
+            "open": prices * (1 + np.random.randn(n) * 0.01),
+            "high": prices * (1 + np.abs(np.random.randn(n) * 0.02)),
+            "low": prices * (1 - np.abs(np.random.randn(n) * 0.02)),
+            "close": prices,
+            "volume": np.random.randint(1000000, 5000000, n),
+        }
+    )
 
 
 @pytest.fixture
@@ -88,14 +95,16 @@ def low_volatility_data():
     returns = np.random.randn(n) * 0.005  # 0.5% daily vol
     prices = 100 * np.exp(np.cumsum(returns))
 
-    return pd.DataFrame({
-        "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
-        "open": prices * (1 + np.random.randn(n) * 0.001),
-        "high": prices * (1 + np.abs(np.random.randn(n) * 0.002)),
-        "low": prices * (1 - np.abs(np.random.randn(n) * 0.002)),
-        "close": prices,
-        "volume": np.random.randint(1000000, 5000000, n)
-    })
+    return pd.DataFrame(
+        {
+            "timestamp": pd.date_range(start="2024-01-01", periods=n, freq="D"),
+            "open": prices * (1 + np.random.randn(n) * 0.001),
+            "high": prices * (1 + np.abs(np.random.randn(n) * 0.002)),
+            "low": prices * (1 - np.abs(np.random.randn(n) * 0.002)),
+            "close": prices,
+            "volume": np.random.randint(1000000, 5000000, n),
+        }
+    )
 
 
 @pytest.fixture
@@ -105,6 +114,7 @@ def estimator():
 
 
 # ==================== VolatilityMetrics Tests ====================
+
 
 class TestVolatilityMetrics:
     """Tests for VolatilityMetrics dataclass."""
@@ -118,7 +128,7 @@ class TestVolatilityMetrics:
             parkinson=0.24,
             garman_klass=0.23,
             rogers_satchell=0.22,
-            yang_zhang=0.24
+            yang_zhang=0.24,
         )
 
         assert metrics.symbol == "AAPL"
@@ -133,7 +143,7 @@ class TestVolatilityMetrics:
             parkinson=0.22,
             garman_klass=0.24,
             rogers_satchell=0.26,
-            yang_zhang=0.28
+            yang_zhang=0.28,
         )
 
         assert pytest.approx(metrics.average, abs=0.01) == 0.24
@@ -147,7 +157,7 @@ class TestVolatilityMetrics:
             parkinson=0.22,
             garman_klass=0.24,
             rogers_satchell=0.26,
-            yang_zhang=0.28
+            yang_zhang=0.28,
         )
 
         assert pytest.approx(metrics.median, abs=0.01) == 0.24
@@ -161,7 +171,7 @@ class TestVolatilityMetrics:
             parkinson=0.22,
             garman_klass=0.24,
             rogers_satchell=0.26,
-            yang_zhang=0.28
+            yang_zhang=0.28,
         )
 
         min_vol, max_vol = metrics.range
@@ -171,10 +181,7 @@ class TestVolatilityMetrics:
     def test_to_dict(self):
         """Test serialization."""
         metrics = VolatilityMetrics(
-            symbol="AAPL",
-            timestamp=datetime.now(),
-            close_to_close=0.25,
-            window=20
+            symbol="AAPL", timestamp=datetime.now(), close_to_close=0.25, window=20
         )
 
         d = metrics.to_dict()
@@ -184,10 +191,7 @@ class TestVolatilityMetrics:
 
     def test_empty_metrics(self):
         """Test metrics with zeros."""
-        metrics = VolatilityMetrics(
-            symbol="AAPL",
-            timestamp=datetime.now()
-        )
+        metrics = VolatilityMetrics(symbol="AAPL", timestamp=datetime.now())
 
         assert metrics.average == 0.0
         assert metrics.median == 0.0
@@ -196,25 +200,20 @@ class TestVolatilityMetrics:
 
 # ==================== VolatilityCone Tests ====================
 
+
 class TestVolatilityCone:
     """Tests for VolatilityCone dataclass."""
 
     def test_creation(self):
         """Test cone creation."""
-        cone = VolatilityCone(
-            symbol="AAPL",
-            windows=[5, 10, 20]
-        )
+        cone = VolatilityCone(symbol="AAPL", windows=[5, 10, 20])
 
         assert cone.symbol == "AAPL"
         assert cone.windows == [5, 10, 20]
 
     def test_percentile_rank(self):
         """Test percentile rank calculation."""
-        cone = VolatilityCone(
-            symbol="AAPL",
-            windows=[20]
-        )
+        cone = VolatilityCone(symbol="AAPL", windows=[20])
         cone.current[20] = 0.25
         cone.min_[20] = 0.10
         cone.max_[20] = 0.50
@@ -224,10 +223,7 @@ class TestVolatilityCone:
 
     def test_is_elevated(self):
         """Test elevated volatility check."""
-        cone = VolatilityCone(
-            symbol="AAPL",
-            windows=[20]
-        )
+        cone = VolatilityCone(symbol="AAPL", windows=[20])
         cone.current[20] = 0.45
         cone.min_[20] = 0.10
         cone.max_[20] = 0.50
@@ -237,10 +233,7 @@ class TestVolatilityCone:
 
     def test_is_compressed(self):
         """Test compressed volatility check."""
-        cone = VolatilityCone(
-            symbol="AAPL",
-            windows=[20]
-        )
+        cone = VolatilityCone(symbol="AAPL", windows=[20])
         cone.current[20] = 0.15
         cone.min_[20] = 0.10
         cone.max_[20] = 0.50
@@ -250,10 +243,7 @@ class TestVolatilityCone:
 
     def test_to_dict(self):
         """Test serialization."""
-        cone = VolatilityCone(
-            symbol="AAPL",
-            windows=[20]
-        )
+        cone = VolatilityCone(symbol="AAPL", windows=[20])
         cone.current[20] = 0.25
 
         d = cone.to_dict()
@@ -263,17 +253,14 @@ class TestVolatilityCone:
 
 # ==================== VolatilityForecast Tests ====================
 
+
 class TestVolatilityForecast:
     """Tests for VolatilityForecast dataclass."""
 
     def test_creation(self):
         """Test forecast creation."""
         forecast = VolatilityForecast(
-            symbol="AAPL",
-            horizon=5,
-            forecast=0.25,
-            lower_bound=0.20,
-            upper_bound=0.30
+            symbol="AAPL", horizon=5, forecast=0.25, lower_bound=0.20, upper_bound=0.30
         )
 
         assert forecast.symbol == "AAPL"
@@ -283,11 +270,7 @@ class TestVolatilityForecast:
     def test_confidence_width(self):
         """Test confidence interval width."""
         forecast = VolatilityForecast(
-            symbol="AAPL",
-            horizon=5,
-            forecast=0.25,
-            lower_bound=0.20,
-            upper_bound=0.30
+            symbol="AAPL", horizon=5, forecast=0.25, lower_bound=0.20, upper_bound=0.30
         )
 
         assert pytest.approx(forecast.confidence_width, abs=0.001) == 0.10
@@ -295,11 +278,7 @@ class TestVolatilityForecast:
     def test_uncertainty_ratio(self):
         """Test uncertainty ratio."""
         forecast = VolatilityForecast(
-            symbol="AAPL",
-            horizon=5,
-            forecast=0.25,
-            lower_bound=0.20,
-            upper_bound=0.30
+            symbol="AAPL", horizon=5, forecast=0.25, lower_bound=0.20, upper_bound=0.30
         )
 
         assert pytest.approx(forecast.uncertainty_ratio, abs=0.01) == 0.40
@@ -312,7 +291,7 @@ class TestVolatilityForecast:
             forecast=0.25,
             lower_bound=0.20,
             upper_bound=0.30,
-            method="ewma"
+            method="ewma",
         )
 
         d = forecast.to_dict()
@@ -321,6 +300,7 @@ class TestVolatilityForecast:
 
 
 # ==================== Close-to-Close Volatility Tests ====================
+
 
 class TestCloseToClose:
     """Tests for close-to-close volatility."""
@@ -341,7 +321,9 @@ class TestCloseToClose:
         assert vol_short > 0
         assert vol_long > 0
 
-    def test_high_vs_low_volatility(self, estimator, high_volatility_data, low_volatility_data):
+    def test_high_vs_low_volatility(
+        self, estimator, high_volatility_data, low_volatility_data
+    ):
         """Test high vs low volatility detection."""
         vol_high = estimator.close_to_close(high_volatility_data)
         vol_low = estimator.close_to_close(low_volatility_data)
@@ -365,6 +347,7 @@ class TestCloseToClose:
 
 # ==================== Parkinson Volatility Tests ====================
 
+
 class TestParkinson:
     """Tests for Parkinson volatility."""
 
@@ -378,16 +361,14 @@ class TestParkinson:
     def test_uses_high_low(self, estimator):
         """Test that high-low range is used."""
         # Create data with wide range
-        wide_range = pd.DataFrame({
-            "high": [110, 115, 120, 118, 125] * 5,
-            "low": [90, 85, 80, 82, 75] * 5
-        })
+        wide_range = pd.DataFrame(
+            {"high": [110, 115, 120, 118, 125] * 5, "low": [90, 85, 80, 82, 75] * 5}
+        )
 
         # Create data with narrow range
-        narrow_range = pd.DataFrame({
-            "high": [101, 102, 101, 102, 101] * 5,
-            "low": [99, 98, 99, 98, 99] * 5
-        })
+        narrow_range = pd.DataFrame(
+            {"high": [101, 102, 101, 102, 101] * 5, "low": [99, 98, 99, 98, 99] * 5}
+        )
 
         vol_wide = estimator.parkinson(wide_range)
         vol_narrow = estimator.parkinson(narrow_range)
@@ -406,6 +387,7 @@ class TestParkinson:
 
 # ==================== Garman-Klass Volatility Tests ====================
 
+
 class TestGarmanKlass:
     """Tests for Garman-Klass volatility."""
 
@@ -418,18 +400,21 @@ class TestGarmanKlass:
 
     def test_uses_ohlc(self, estimator):
         """Test that all OHLC data is used."""
-        data = pd.DataFrame({
-            "open": [100] * 25,
-            "high": [110] * 25,
-            "low": [90] * 25,
-            "close": [105] * 25
-        })
+        data = pd.DataFrame(
+            {
+                "open": [100] * 25,
+                "high": [110] * 25,
+                "low": [90] * 25,
+                "close": [105] * 25,
+            }
+        )
 
         vol = estimator.garman_klass(data, window=20)
         assert vol > 0
 
 
 # ==================== Rogers-Satchell Volatility Tests ====================
+
 
 class TestRogersSatchell:
     """Tests for Rogers-Satchell volatility."""
@@ -451,6 +436,7 @@ class TestRogersSatchell:
 
 # ==================== Yang-Zhang Volatility Tests ====================
 
+
 class TestYangZhang:
     """Tests for Yang-Zhang volatility."""
 
@@ -469,12 +455,14 @@ class TestYangZhang:
         opens = [c + np.random.uniform(-2, 2) for c in closes[:-1]]
         opens.insert(0, 100)
 
-        data = pd.DataFrame({
-            "open": opens,
-            "high": [max(o, c) + 1 for o, c in zip(opens, closes)],
-            "low": [min(o, c) - 1 for o, c in zip(opens, closes)],
-            "close": closes
-        })
+        data = pd.DataFrame(
+            {
+                "open": opens,
+                "high": [max(o, c) + 1 for o, c in zip(opens, closes, strict=False)],
+                "low": [min(o, c) - 1 for o, c in zip(opens, closes, strict=False)],
+                "close": closes,
+            }
+        )
 
         vol = estimator.yang_zhang(data)
         assert vol > 0
@@ -490,6 +478,7 @@ class TestYangZhang:
 
 
 # ==================== EWMA Volatility Tests ====================
+
 
 class TestEWMA:
     """Tests for EWMA volatility."""
@@ -530,6 +519,7 @@ class TestEWMA:
 
 # ==================== GARCH Volatility Tests ====================
 
+
 class TestGARCH:
     """Tests for GARCH-like volatility."""
 
@@ -556,6 +546,7 @@ class TestGARCH:
 
 
 # ==================== Calculate All Tests ====================
+
 
 class TestCalculateAll:
     """Tests for calculate_all method."""
@@ -584,6 +575,7 @@ class TestCalculateAll:
 
 # ==================== Calculate By Type Tests ====================
 
+
 class TestCalculateByType:
     """Tests for calculate_by_type method."""
 
@@ -595,6 +587,7 @@ class TestCalculateByType:
 
 
 # ==================== Volatility Cone Tests ====================
+
 
 class TestVolatilityConeCalculation:
     """Tests for volatility cone calculation."""
@@ -608,10 +601,7 @@ class TestVolatilityConeCalculation:
 
     def test_cone_structure(self, estimator, sample_data):
         """Test cone has proper structure."""
-        cone = estimator.volatility_cone(
-            sample_data, "AAPL",
-            windows=[5, 10, 20]
-        )
+        cone = estimator.volatility_cone(sample_data, "AAPL", windows=[5, 10, 20])
 
         for window in [5, 10, 20]:
             assert window in cone.current
@@ -630,6 +620,7 @@ class TestVolatilityConeCalculation:
 
 
 # ==================== Forecast Tests ====================
+
 
 class TestVolatilityForecastCalc:
     """Tests for volatility forecasting."""
@@ -661,6 +652,7 @@ class TestVolatilityForecastCalc:
 
 
 # ==================== Volatility Ratio Tests ====================
+
 
 class TestVolatilityRatio:
     """Tests for volatility ratio."""
@@ -700,6 +692,7 @@ class TestVolatilityRatio:
 
 # ==================== Realized vs Implied Tests ====================
 
+
 class TestRealizedVsImplied:
     """Tests for realized vs implied comparison."""
 
@@ -728,6 +721,7 @@ class TestRealizedVsImplied:
 
 # ==================== Intraday Volatility Tests ====================
 
+
 class TestIntradayVolatility:
     """Tests for intraday volatility."""
 
@@ -749,6 +743,7 @@ class TestIntradayVolatility:
 
 # ==================== Overnight Volatility Tests ====================
 
+
 class TestOvernightVolatility:
     """Tests for overnight volatility."""
 
@@ -764,16 +759,14 @@ class TestOvernightVolatility:
         closes = [100, 102, 101, 103, 105]
         opens = [99, 104, 99, 105, 103]  # Gaps from prev close
 
-        data = pd.DataFrame({
-            "close": closes + [106] * 20,
-            "open": opens + [106] * 20
-        })
+        data = pd.DataFrame({"close": closes + [106] * 20, "open": opens + [106] * 20})
 
         vol = estimator.overnight_volatility(data)
         assert vol > 0
 
 
 # ==================== Volatility of Volatility Tests ====================
+
 
 class TestVolOfVol:
     """Tests for volatility of volatility."""
@@ -813,6 +806,7 @@ class TestVolOfVol:
 
 # ==================== Volatility Clustering Tests ====================
 
+
 class TestVolatilityClustering:
     """Tests for volatility clustering analysis."""
 
@@ -849,15 +843,18 @@ class TestVolatilityClustering:
 
 # ==================== Rank By Volatility Tests ====================
 
+
 class TestRankByVolatility:
     """Tests for ranking symbols by volatility."""
 
-    def test_basic_ranking(self, estimator, high_volatility_data, low_volatility_data, sample_data):
+    def test_basic_ranking(
+        self, estimator, high_volatility_data, low_volatility_data, sample_data
+    ):
         """Test basic ranking."""
         data_dict = {
             "HIGH_VOL": high_volatility_data,
             "LOW_VOL": low_volatility_data,
-            "MEDIUM_VOL": sample_data
+            "MEDIUM_VOL": sample_data,
         }
 
         rankings = estimator.rank_by_volatility(data_dict)
@@ -870,10 +867,7 @@ class TestRankByVolatility:
 
     def test_different_estimators(self, estimator, sample_data, high_volatility_data):
         """Test ranking with different estimators."""
-        data_dict = {
-            "A": sample_data,
-            "B": high_volatility_data
-        }
+        data_dict = {"A": sample_data, "B": high_volatility_data}
 
         for vol_type in [VolatilityType.CLOSE_TO_CLOSE, VolatilityType.YANG_ZHANG]:
             rankings = estimator.rank_by_volatility(data_dict, vol_type=vol_type)
@@ -881,6 +875,7 @@ class TestRankByVolatility:
 
 
 # ==================== Volatility Surface Tests ====================
+
 
 class TestVolatilitySurface:
     """Tests for volatility surface."""
@@ -896,8 +891,7 @@ class TestVolatilitySurface:
     def test_term_structure(self, estimator, sample_data):
         """Test term structure analysis."""
         surface = estimator.volatility_surface(
-            sample_data, "AAPL",
-            windows=[5, 10, 20, 30]
+            sample_data, "AAPL", windows=[5, 10, 20, 30]
         )
 
         # Should have rows for each window
@@ -906,6 +900,7 @@ class TestVolatilitySurface:
 
 
 # ==================== Edge Cases ====================
+
 
 class TestEdgeCases:
     """Tests for edge cases."""
@@ -920,36 +915,37 @@ class TestEdgeCases:
 
     def test_single_row(self, estimator):
         """Test with single row."""
-        single = pd.DataFrame({
-            "open": [100],
-            "high": [101],
-            "low": [99],
-            "close": [100.5]
-        })
+        single = pd.DataFrame(
+            {"open": [100], "high": [101], "low": [99], "close": [100.5]}
+        )
 
         assert estimator.close_to_close(single) == 0.0
         assert estimator.ewma(single) == 0.0
 
     def test_constant_prices(self, estimator):
         """Test with constant prices."""
-        constant = pd.DataFrame({
-            "open": [100] * 30,
-            "high": [100] * 30,
-            "low": [100] * 30,
-            "close": [100] * 30
-        })
+        constant = pd.DataFrame(
+            {
+                "open": [100] * 30,
+                "high": [100] * 30,
+                "low": [100] * 30,
+                "close": [100] * 30,
+            }
+        )
 
         # Should be zero or very close
         assert estimator.close_to_close(constant) == pytest.approx(0, abs=0.001)
 
     def test_zero_prices(self, estimator):
         """Test handling of zero prices."""
-        data = pd.DataFrame({
-            "open": [0, 100, 100],
-            "high": [0, 101, 101],
-            "low": [0, 99, 99],
-            "close": [0, 100, 100]
-        })
+        data = pd.DataFrame(
+            {
+                "open": [0, 100, 100],
+                "high": [0, 101, 101],
+                "low": [0, 99, 99],
+                "close": [0, 100, 100],
+            }
+        )
 
         # Should not crash
         vol = estimator.parkinson(data)
@@ -959,12 +955,14 @@ class TestEdgeCases:
         """Test handling of negative prices."""
         # Log returns don't work with negative prices - this is expected
         # financial behavior. Test that it doesn't crash.
-        data = pd.DataFrame({
-            "open": [-100, 100, 100] * 10,
-            "high": [-99, 101, 101] * 10,
-            "low": [-101, 99, 99] * 10,
-            "close": [-100, 100, 100] * 10
-        })
+        data = pd.DataFrame(
+            {
+                "open": [-100, 100, 100] * 10,
+                "high": [-99, 101, 101] * 10,
+                "low": [-101, 99, 99] * 10,
+                "close": [-100, 100, 100] * 10,
+            }
+        )
 
         # Should not crash, may return NaN for invalid data
         try:
@@ -980,12 +978,14 @@ class TestEdgeCases:
         np.random.seed(42)
         prices = 1e9 + np.random.randn(50) * 1e7
 
-        data = pd.DataFrame({
-            "open": prices * 0.999,
-            "high": prices * 1.005,
-            "low": prices * 0.995,
-            "close": prices
-        })
+        data = pd.DataFrame(
+            {
+                "open": prices * 0.999,
+                "high": prices * 1.005,
+                "low": prices * 0.995,
+                "close": prices,
+            }
+        )
 
         vol = estimator.close_to_close(data)
         assert np.isfinite(vol)
@@ -993,6 +993,7 @@ class TestEdgeCases:
 
 
 # ==================== Custom Parameters Tests ====================
+
 
 class TestCustomParameters:
     """Tests for custom estimator parameters."""
@@ -1034,9 +1035,7 @@ class TestCustomParameters:
     def test_custom_garch_params(self):
         """Test custom GARCH parameters."""
         estimator = VolatilityEstimator(
-            garch_omega=0.000002,
-            garch_alpha=0.10,
-            garch_beta=0.85
+            garch_omega=0.000002, garch_alpha=0.10, garch_beta=0.85
         )
 
         np.random.seed(42)
@@ -1049,6 +1048,7 @@ class TestCustomParameters:
 
 
 # ==================== Integration Tests ====================
+
 
 class TestIntegration:
     """Integration tests."""
@@ -1077,10 +1077,7 @@ class TestIntegration:
 
     def test_multi_symbol_analysis(self, estimator, sample_data, high_volatility_data):
         """Test multi-symbol analysis."""
-        data_dict = {
-            "AAPL": sample_data,
-            "TSLA": high_volatility_data
-        }
+        data_dict = {"AAPL": sample_data, "TSLA": high_volatility_data}
 
         # Rank
         rankings = estimator.rank_by_volatility(data_dict)
@@ -1108,13 +1105,15 @@ class TestIntegration:
 
         prices = 100 * np.exp(np.cumsum(returns))
 
-        data = pd.DataFrame({
-            "open": prices * (1 + np.random.randn(days) * 0.002),
-            "high": prices * (1 + np.abs(np.random.randn(days) * 0.01)),
-            "low": prices * (1 - np.abs(np.random.randn(days) * 0.01)),
-            "close": prices,
-            "volume": np.random.randint(1000000, 5000000, days)
-        })
+        data = pd.DataFrame(
+            {
+                "open": prices * (1 + np.random.randn(days) * 0.002),
+                "high": prices * (1 + np.abs(np.random.randn(days) * 0.01)),
+                "low": prices * (1 - np.abs(np.random.randn(days) * 0.01)),
+                "close": prices,
+                "volume": np.random.randint(1000000, 5000000, days),
+            }
+        )
 
         # Full analysis
         metrics = estimator.calculate_all(data, "TEST")

@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -53,7 +53,7 @@ class SectorPerformance:
     rank: int
     timestamp: datetime
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "sector": self.sector,
             "returns_1d": self.returns_1d,
@@ -73,12 +73,12 @@ class RotationSignal:
 
     timestamp: datetime
     signal_type: str  # "upgrade", "downgrade", "momentum"
-    from_sector: Optional[str]
-    to_sector: Optional[str]
+    from_sector: str | None
+    to_sector: str | None
     strength: float  # 0-1
     reason: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "signal_type": self.signal_type,
@@ -94,12 +94,12 @@ class SectorRanking:
     """Complete sector ranking snapshot"""
 
     timestamp: datetime
-    rankings: List[SectorPerformance]
-    top_sectors: List[str]
-    bottom_sectors: List[str]
+    rankings: list[SectorPerformance]
+    top_sectors: list[str]
+    bottom_sectors: list[str]
     rotation_momentum: float  # How fast rankings are changing
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "rankings": [r.to_dict() for r in self.rankings],
@@ -118,8 +118,8 @@ class RelativeStrengthRanker:
 
     def __init__(
         self,
-        sectors: Optional[List[str]] = None,
-        lookback_periods: Optional[List[int]] = None,
+        sectors: list[str] | None = None,
+        lookback_periods: list[int] | None = None,
     ):
         """
         Args:
@@ -132,18 +132,18 @@ class RelativeStrengthRanker:
         self.lookback_periods = lookback_periods
 
         # Price history for each sector
-        self.prices: Dict[str, deque] = {
+        self.prices: dict[str, deque] = {
             s: deque(maxlen=max(lookback_periods) + 1) for s in self.sectors
         }
         self.benchmark_prices: deque = deque(maxlen=max(lookback_periods) + 1)
-        self.history: List[SectorRanking] = []
+        self.history: list[SectorRanking] = []
 
     def update(
         self,
-        sector_prices: Dict[str, float],
+        sector_prices: dict[str, float],
         benchmark_price: float,
-        timestamp: Optional[datetime] = None,
-    ) -> Optional[SectorRanking]:
+        timestamp: datetime | None = None,
+    ) -> SectorRanking | None:
         """
         Update with new prices and calculate rankings.
 
@@ -251,19 +251,19 @@ class RelativeStrengthRanker:
         self.history.append(ranking)
         return ranking
 
-    def get_top_sectors(self, n: int = 3) -> List[str]:
+    def get_top_sectors(self, n: int = 3) -> list[str]:
         """Get top N ranked sectors"""
         if not self.history:
             return []
         return self.history[-1].top_sectors[:n]
 
-    def get_bottom_sectors(self, n: int = 3) -> List[str]:
+    def get_bottom_sectors(self, n: int = 3) -> list[str]:
         """Get bottom N ranked sectors"""
         if not self.history:
             return []
         return self.history[-1].bottom_sectors[:n]
 
-    def get_sector_rank(self, sector: str) -> Optional[int]:
+    def get_sector_rank(self, sector: str) -> int | None:
         """Get current rank of a sector"""
         if not self.history:
             return None
@@ -296,13 +296,13 @@ class RotationMomentum:
         self.lookback = lookback
         self.momentum_threshold = momentum_threshold
 
-        self.rank_history: Dict[str, deque] = {}
+        self.rank_history: dict[str, deque] = {}
         self.rotation_scores: deque = deque(maxlen=lookback)
-        self.signals: List[RotationSignal] = []
+        self.signals: list[RotationSignal] = []
 
     def update(
-        self, rankings: List[SectorPerformance], timestamp: Optional[datetime] = None
-    ) -> List[RotationSignal]:
+        self, rankings: list[SectorPerformance], timestamp: datetime | None = None
+    ) -> list[RotationSignal]:
         """
         Update with new rankings and detect rotation signals.
 
@@ -375,7 +375,7 @@ class RotationMomentum:
 
         return min(current / max_score, 1.0)
 
-    def get_improving_sectors(self) -> List[str]:
+    def get_improving_sectors(self) -> list[str]:
         """Get sectors with improving momentum"""
         improving = []
         for sector, ranks in self.rank_history.items():
@@ -386,7 +386,7 @@ class RotationMomentum:
                     improving.append(sector)
         return improving
 
-    def get_declining_sectors(self) -> List[str]:
+    def get_declining_sectors(self) -> list[str]:
         """Get sectors with declining momentum"""
         declining = []
         for sector, ranks in self.rank_history.items():
@@ -411,7 +411,7 @@ class SectorBreadth:
     Analyzes the breadth of sector participation in market moves.
     """
 
-    def __init__(self, sectors: Optional[List[str]] = None, threshold: float = 0.0):
+    def __init__(self, sectors: list[str] | None = None, threshold: float = 0.0):
         """
         Args:
             sectors: List of sector symbols
@@ -420,14 +420,14 @@ class SectorBreadth:
         self.sectors = sectors or [s.value for s in Sector]
         self.threshold = threshold
 
-        self.returns_history: Dict[str, deque] = {
+        self.returns_history: dict[str, deque] = {
             s: deque(maxlen=60) for s in self.sectors
         }
-        self.breadth_history: List[Dict[str, Any]] = []
+        self.breadth_history: list[dict[str, Any]] = []
 
     def update(
-        self, sector_returns: Dict[str, float], timestamp: Optional[datetime] = None
-    ) -> Dict[str, Any]:
+        self, sector_returns: dict[str, float], timestamp: datetime | None = None
+    ) -> dict[str, Any]:
         """
         Update breadth metrics with new returns.
 
@@ -480,7 +480,7 @@ class SectorBreadth:
         self.breadth_history.append(breadth)
         return breadth
 
-    def get_breadth_thrust(self, window: int = 10) -> Optional[str]:
+    def get_breadth_thrust(self, window: int = 10) -> str | None:
         """
         Detect breadth thrust (strong broad participation).
 
@@ -506,8 +506,8 @@ class SectorBreadth:
         return None
 
     def get_divergence(
-        self, market_returns: List[float], window: int = 20
-    ) -> Optional[str]:
+        self, market_returns: list[float], window: int = 20
+    ) -> str | None:
         """
         Detect breadth-market divergence.
 
@@ -583,13 +583,13 @@ class BusinessCycleTracker:
     }
 
     def __init__(self):
-        self.current_phase: Optional[BusinessCycle] = None
-        self.phase_history: List[Tuple[datetime, BusinessCycle]] = []
+        self.current_phase: BusinessCycle | None = None
+        self.phase_history: list[tuple[datetime, BusinessCycle]] = []
         self.confidence: float = 0.0
 
     def update(
-        self, rankings: List[SectorPerformance], timestamp: Optional[datetime] = None
-    ) -> Tuple[BusinessCycle, float]:
+        self, rankings: list[SectorPerformance], timestamp: datetime | None = None
+    ) -> tuple[BusinessCycle, float]:
         """
         Infer business cycle phase from sector performance.
 
@@ -624,7 +624,7 @@ class BusinessCycleTracker:
 
         return self.current_phase or BusinessCycle.MID_EXPANSION, self.confidence
 
-    def get_preferred_sectors(self) -> List[str]:
+    def get_preferred_sectors(self) -> list[str]:
         """Get preferred sectors for current phase"""
         if self.current_phase is None:
             return []
@@ -662,8 +662,8 @@ class SectorRotationAnalyzer:
 
     def __init__(
         self,
-        sectors: Optional[List[str]] = None,
-        lookback_periods: Optional[List[int]] = None,
+        sectors: list[str] | None = None,
+        lookback_periods: list[int] | None = None,
     ):
         """
         Args:
@@ -681,15 +681,15 @@ class SectorRotationAnalyzer:
         self.breadth = SectorBreadth(sectors=self.sectors)
         self.cycle_tracker = BusinessCycleTracker()
 
-        self.signals: List[RotationSignal] = []
+        self.signals: list[RotationSignal] = []
 
     def update(
         self,
-        sector_prices: Dict[str, float],
+        sector_prices: dict[str, float],
         benchmark_price: float,
-        sector_returns: Optional[Dict[str, float]] = None,
-        timestamp: Optional[datetime] = None,
-    ) -> Dict[str, Any]:
+        sector_returns: dict[str, float] | None = None,
+        timestamp: datetime | None = None,
+    ) -> dict[str, Any]:
         """
         Update all analyzers with new data.
 
@@ -741,7 +741,7 @@ class SectorRotationAnalyzer:
 
         return result
 
-    def get_trade_recommendations(self, max_positions: int = 3) -> Dict[str, Any]:
+    def get_trade_recommendations(self, max_positions: int = 3) -> dict[str, Any]:
         """
         Get sector trade recommendations.
 
@@ -780,7 +780,7 @@ class SectorRotationAnalyzer:
             else None,
         }
 
-    def get_sector_summary(self, sector: str) -> Optional[Dict[str, Any]]:
+    def get_sector_summary(self, sector: str) -> dict[str, Any] | None:
         """Get summary for a specific sector"""
         if not self.ranker.history:
             return None
@@ -804,11 +804,11 @@ class SectorRotationAnalyzer:
 
         return None
 
-    def get_recent_signals(self, count: int = 10) -> List[RotationSignal]:
+    def get_recent_signals(self, count: int = 10) -> list[RotationSignal]:
         """Get recent rotation signals"""
         return self.signals[-count:]
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         """Get comprehensive analysis summary"""
         recommendations = self.get_trade_recommendations()
 

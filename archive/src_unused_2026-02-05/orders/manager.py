@@ -13,10 +13,11 @@ Features:
 """
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 
 class OrderType(Enum):
@@ -89,7 +90,7 @@ class Fill:
             return -(self.value + self.commission)
         return self.value - self.commission
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "fill_id": self.fill_id,
             "order_id": self.order_id,
@@ -115,22 +116,22 @@ class Order:
     side: OrderSide
     quantity: float
     order_type: OrderType = OrderType.MARKET
-    limit_price: Optional[float] = None
-    stop_price: Optional[float] = None
+    limit_price: float | None = None
+    stop_price: float | None = None
     time_in_force: TimeInForce = TimeInForce.DAY
     status: OrderStatus = OrderStatus.PENDING
     filled_quantity: float = 0.0
     avg_fill_price: float = 0.0
-    fills: List[Fill] = field(default_factory=list)
+    fills: list[Fill] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
-    submitted_at: Optional[datetime] = None
-    filled_at: Optional[datetime] = None
-    cancelled_at: Optional[datetime] = None
-    expire_at: Optional[datetime] = None
+    submitted_at: datetime | None = None
+    filled_at: datetime | None = None
+    cancelled_at: datetime | None = None
+    expire_at: datetime | None = None
     reject_reason: str = ""
-    parent_order_id: Optional[str] = None
-    child_order_ids: List[str] = field(default_factory=list)
-    tags: Dict[str, str] = field(default_factory=dict)
+    parent_order_id: str | None = None
+    child_order_ids: list[str] = field(default_factory=list)
+    tags: dict[str, str] = field(default_factory=dict)
     strategy: str = ""
 
     @property
@@ -209,7 +210,7 @@ class Order:
             OrderStatus.PARTIAL_FILL,
         ]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "order_id": self.order_id,
             "symbol": self.symbol,
@@ -243,15 +244,15 @@ class Order:
 class OrderBook:
     """Collection of orders with tracking."""
 
-    orders: Dict[str, Order] = field(default_factory=dict)
-    fills: List[Fill] = field(default_factory=list)
+    orders: dict[str, Order] = field(default_factory=dict)
+    fills: list[Fill] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
 
     def add_order(self, order: Order):
         """Add order to book."""
         self.orders[order.order_id] = order
 
-    def get_order(self, order_id: str) -> Optional[Order]:
+    def get_order(self, order_id: str) -> Order | None:
         """Get order by ID."""
         return self.orders.get(order_id)
 
@@ -262,24 +263,24 @@ class OrderBook:
             self.orders[fill.order_id].add_fill(fill)
 
     @property
-    def active_orders(self) -> List[Order]:
+    def active_orders(self) -> list[Order]:
         """Get all active orders."""
         return [o for o in self.orders.values() if o.is_active]
 
     @property
-    def completed_orders(self) -> List[Order]:
+    def completed_orders(self) -> list[Order]:
         """Get all completed orders."""
         return [o for o in self.orders.values() if o.is_complete]
 
-    def get_by_symbol(self, symbol: str) -> List[Order]:
+    def get_by_symbol(self, symbol: str) -> list[Order]:
         """Get orders for symbol."""
         return [o for o in self.orders.values() if o.symbol == symbol]
 
-    def get_by_status(self, status: OrderStatus) -> List[Order]:
+    def get_by_status(self, status: OrderStatus) -> list[Order]:
         """Get orders by status."""
         return [o for o in self.orders.values() if o.status == status]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "order_count": len(self.orders),
             "active_count": len(self.active_orders),
@@ -317,7 +318,7 @@ class OrderManager:
         self._order_counter = 0
         self._fill_counter = 0
         self._lock = threading.Lock()
-        self._callbacks: Dict[str, List[Callable]] = {
+        self._callbacks: dict[str, list[Callable]] = {
             "on_order_created": [],
             "on_order_submitted": [],
             "on_order_filled": [],
@@ -334,11 +335,11 @@ class OrderManager:
         side: OrderSide,
         quantity: float,
         order_type: OrderType = OrderType.MARKET,
-        limit_price: Optional[float] = None,
-        stop_price: Optional[float] = None,
+        limit_price: float | None = None,
+        stop_price: float | None = None,
         time_in_force: TimeInForce = TimeInForce.DAY,
         strategy: str = "",
-        tags: Optional[Dict[str, str]] = None,
+        tags: dict[str, str] | None = None,
     ) -> Order:
         """
         Create a new order.
@@ -458,7 +459,7 @@ class OrderManager:
         take_profit: float,
         stop_loss: float,
         strategy: str = "",
-    ) -> List[Order]:
+    ) -> list[Order]:
         """
         Create a bracket order (entry + take profit + stop loss).
 
@@ -553,7 +554,7 @@ class OrderManager:
         price: float,
         commission: float = 0.0,
         exchange: str = "",
-    ) -> Optional[Fill]:
+    ) -> Fill | None:
         """
         Record a fill for an order.
 
@@ -604,13 +605,13 @@ class OrderManager:
 
     def partial_fill(
         self, order_id: str, quantity: float, price: float, commission: float = 0.0
-    ) -> Optional[Fill]:
+    ) -> Fill | None:
         """Convenience method for partial fill."""
         return self.fill_order(order_id, quantity, price, commission)
 
     def fully_fill(
         self, order_id: str, price: float, commission: float = 0.0
-    ) -> Optional[Fill]:
+    ) -> Fill | None:
         """Fill remaining quantity at given price."""
         order = self.get_order(order_id)
         if not order:
@@ -623,9 +624,9 @@ class OrderManager:
     def modify_order(
         self,
         order_id: str,
-        quantity: Optional[float] = None,
-        limit_price: Optional[float] = None,
-        stop_price: Optional[float] = None,
+        quantity: float | None = None,
+        limit_price: float | None = None,
+        stop_price: float | None = None,
     ) -> bool:
         """
         Modify an existing order.
@@ -699,7 +700,7 @@ class OrderManager:
         self._notify("on_order_cancelled", order)
         return True
 
-    def cancel_all(self, symbol: Optional[str] = None) -> int:
+    def cancel_all(self, symbol: str | None = None) -> int:
         """
         Cancel all active orders.
 
@@ -757,17 +758,17 @@ class OrderManager:
 
     # ==================== Order Queries ====================
 
-    def get_order(self, order_id: str) -> Optional[Order]:
+    def get_order(self, order_id: str) -> Order | None:
         """Get order by ID."""
         return self._order_book.get_order(order_id)
 
     def get_orders(
         self,
-        symbol: Optional[str] = None,
-        status: Optional[OrderStatus] = None,
-        side: Optional[OrderSide] = None,
-        strategy: Optional[str] = None,
-    ) -> List[Order]:
+        symbol: str | None = None,
+        status: OrderStatus | None = None,
+        side: OrderSide | None = None,
+        strategy: str | None = None,
+    ) -> list[Order]:
         """
         Query orders with filters.
 
@@ -793,13 +794,13 @@ class OrderManager:
 
         return orders
 
-    def get_active_orders(self, symbol: Optional[str] = None) -> List[Order]:
+    def get_active_orders(self, symbol: str | None = None) -> list[Order]:
         """Get all active orders."""
         if symbol:
             return [o for o in self._order_book.active_orders if o.symbol == symbol]
         return self._order_book.active_orders
 
-    def get_filled_orders(self, symbol: Optional[str] = None) -> List[Order]:
+    def get_filled_orders(self, symbol: str | None = None) -> list[Order]:
         """Get all filled orders."""
         orders = [
             o
@@ -812,10 +813,10 @@ class OrderManager:
 
     def get_fills(
         self,
-        symbol: Optional[str] = None,
-        order_id: Optional[str] = None,
-        since: Optional[datetime] = None,
-    ) -> List[Fill]:
+        symbol: str | None = None,
+        order_id: str | None = None,
+        since: datetime | None = None,
+    ) -> list[Fill]:
         """
         Query fills with filters.
 
@@ -840,7 +841,7 @@ class OrderManager:
 
     # ==================== Statistics ====================
 
-    def get_statistics(self) -> Dict:
+    def get_statistics(self) -> dict:
         """Get order statistics."""
         orders = list(self._order_book.orders.values())
         fills = self._order_book.fills
@@ -873,7 +874,7 @@ class OrderManager:
             "total_commission": round(total_commission, 2),
         }
 
-    def get_position_summary(self, symbol: str) -> Dict:
+    def get_position_summary(self, symbol: str) -> dict:
         """
         Get position summary from filled orders.
 
@@ -911,7 +912,7 @@ class OrderManager:
 
     # ==================== Expiration Management ====================
 
-    def check_expirations(self) -> List[str]:
+    def check_expirations(self) -> list[str]:
         """
         Check and expire orders past their expiration.
 
@@ -928,7 +929,7 @@ class OrderManager:
 
         return expired
 
-    def expire_day_orders(self) -> List[str]:
+    def expire_day_orders(self) -> list[str]:
         """
         Expire all DAY orders (end of day).
 
@@ -965,6 +966,6 @@ class OrderManager:
         self._order_counter = 0
         self._fill_counter = 0
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get manager summary."""
         return {**self.get_statistics(), "order_book": self._order_book.to_dict()}

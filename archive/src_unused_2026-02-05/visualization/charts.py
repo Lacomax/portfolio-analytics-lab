@@ -19,7 +19,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -113,7 +113,7 @@ class ChartConfig:
     height: int = 800
     dpi: int = 100
     style: ChartStyle = ChartStyle.DEFAULT
-    palette: Optional[ColorPalette] = None
+    palette: ColorPalette | None = None
     title_font_size: int = 16
     label_font_size: int = 12
     tick_font_size: int = 10
@@ -160,13 +160,13 @@ class BacktestData:
     """Backtest data container for visualization."""
 
     equity_curve: pd.Series
-    drawdown_curve: Optional[pd.Series] = None
-    trades: List[TradeData] = field(default_factory=list)
-    benchmark_curve: Optional[pd.Series] = None
+    drawdown_curve: pd.Series | None = None
+    trades: list[TradeData] = field(default_factory=list)
+    benchmark_curve: pd.Series | None = None
     initial_capital: float = 100000.0
     final_capital: float = 100000.0
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
+    start_date: datetime | None = None
+    end_date: datetime | None = None
 
     def __post_init__(self):
         if self.drawdown_curve is None and len(self.equity_curve) > 0:
@@ -194,9 +194,9 @@ class BacktestData:
 class ChartBase(ABC):
     """Base class for all charts."""
 
-    def __init__(self, config: Optional[ChartConfig] = None):
+    def __init__(self, config: ChartConfig | None = None):
         self.config = config or ChartConfig()
-        self._data: Optional[Any] = None
+        self._data: Any | None = None
         self._rendered: bool = False
 
     @abstractmethod
@@ -205,7 +205,7 @@ class ChartBase(ABC):
         pass
 
     @abstractmethod
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render chart to data structure."""
         pass
 
@@ -218,7 +218,7 @@ class ChartBase(ABC):
         data = self.render()
         return self._generate_html(data)
 
-    def _generate_html(self, data: Dict[str, Any]) -> str:
+    def _generate_html(self, data: dict[str, Any]) -> str:
         """Generate HTML representation of chart."""
         data.get("chart_type", "unknown")
         title = data.get("title", "Chart")
@@ -254,7 +254,7 @@ class ChartBase(ABC):
 class EquityCurveChart(ChartBase):
     """Equity curve visualization."""
 
-    def __init__(self, config: Optional[ChartConfig] = None):
+    def __init__(self, config: ChartConfig | None = None):
         super().__init__(config)
         self._benchmark_label: str = "Benchmark"
 
@@ -268,7 +268,7 @@ class EquityCurveChart(ChartBase):
         self._benchmark_label = label
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render equity curve chart."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -331,7 +331,7 @@ class EquityCurveChart(ChartBase):
         self._rendered = True
         return result
 
-    def _calculate_statistics(self, equity: pd.Series) -> Dict[str, float]:
+    def _calculate_statistics(self, equity: pd.Series) -> dict[str, float]:
         """Calculate equity curve statistics."""
         if len(equity) < 2:
             return {}
@@ -400,7 +400,7 @@ class DrawdownChart(ChartBase):
         self._data = data
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render drawdown chart."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -459,7 +459,7 @@ class DrawdownChart(ChartBase):
         self._rendered = True
         return result
 
-    def _find_drawdown_periods(self, drawdown: pd.Series) -> List[Dict[str, Any]]:
+    def _find_drawdown_periods(self, drawdown: pd.Series) -> list[dict[str, Any]]:
         """Find significant drawdown periods."""
         periods = []
         in_drawdown = False
@@ -495,9 +495,9 @@ class DrawdownChart(ChartBase):
 class TradeChart(ChartBase):
     """Trade entry/exit visualization on price chart."""
 
-    def __init__(self, config: Optional[ChartConfig] = None):
+    def __init__(self, config: ChartConfig | None = None):
         super().__init__(config)
-        self._price_data: Optional[pd.DataFrame] = None
+        self._price_data: pd.DataFrame | None = None
 
     def set_data(self, data: BacktestData) -> "TradeChart":
         """Set backtest data with trades."""
@@ -509,7 +509,7 @@ class TradeChart(ChartBase):
         self._price_data = ohlcv
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render trade chart."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -587,7 +587,7 @@ class TradeChart(ChartBase):
         self._rendered = True
         return result
 
-    def _calculate_trade_stats(self, trades: List[TradeData]) -> Dict[str, Any]:
+    def _calculate_trade_stats(self, trades: list[TradeData]) -> dict[str, Any]:
         """Calculate trade statistics."""
         if not trades:
             return {
@@ -630,7 +630,7 @@ class ReturnHeatmap(ChartBase):
         self._data = data
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render return heatmap."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -684,7 +684,7 @@ class ReturnHeatmap(ChartBase):
         self._rendered = True
         return result
 
-    def _calculate_monthly_returns(self, equity: pd.Series) -> List[Dict[str, Any]]:
+    def _calculate_monthly_returns(self, equity: pd.Series) -> list[dict[str, Any]]:
         """Calculate monthly returns."""
         monthly = []
 
@@ -714,7 +714,7 @@ class ReturnHeatmap(ChartBase):
 
         return monthly
 
-    def _calculate_yearly_returns(self, equity: pd.Series) -> List[Dict[str, Any]]:
+    def _calculate_yearly_returns(self, equity: pd.Series) -> list[dict[str, Any]]:
         """Calculate yearly returns."""
         yearly = []
 
@@ -749,7 +749,7 @@ class TradeDistributionChart(ChartBase):
         self._data = data
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render trade distribution chart."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -808,8 +808,8 @@ class TradeDistributionChart(ChartBase):
         return result
 
     def _create_histogram(
-        self, data: List[float], bins: int = 20
-    ) -> List[Dict[str, Any]]:
+        self, data: list[float], bins: int = 20
+    ) -> list[dict[str, Any]]:
         """Create histogram data."""
         if not data:
             return []
@@ -829,7 +829,7 @@ class TradeDistributionChart(ChartBase):
 
         return histogram
 
-    def _skewness(self, data: List[float]) -> float:
+    def _skewness(self, data: list[float]) -> float:
         """Calculate skewness."""
         if len(data) < 3:
             return 0.0
@@ -842,7 +842,7 @@ class TradeDistributionChart(ChartBase):
             n / ((n - 1) * (n - 2)) * sum(((x - mean) / std) ** 3 for x in data)
         )
 
-    def _kurtosis(self, data: List[float]) -> float:
+    def _kurtosis(self, data: list[float]) -> float:
         """Calculate excess kurtosis."""
         if len(data) < 4:
             return 0.0
@@ -863,7 +863,7 @@ class MonthlyReturnsChart(ChartBase):
         self._data = data
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render monthly returns chart."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -923,9 +923,9 @@ class MonthlyReturnsChart(ChartBase):
 class PerformanceDashboard(ChartBase):
     """Complete performance dashboard combining multiple charts."""
 
-    def __init__(self, config: Optional[ChartConfig] = None):
+    def __init__(self, config: ChartConfig | None = None):
         super().__init__(config)
-        self._charts: List[ChartBase] = []
+        self._charts: list[ChartBase] = []
 
     def set_data(self, data: BacktestData) -> "PerformanceDashboard":
         """Set backtest data for dashboard."""
@@ -946,7 +946,7 @@ class PerformanceDashboard(ChartBase):
         self._charts.append(chart)
         return self
 
-    def render(self) -> Dict[str, Any]:
+    def render(self) -> dict[str, Any]:
         """Render complete dashboard."""
         if self._data is None:
             raise ValueError("No data set. Call set_data() first.")
@@ -977,7 +977,7 @@ class PerformanceDashboard(ChartBase):
         self._rendered = True
         return result
 
-    def _calculate_summary(self) -> Dict[str, Any]:
+    def _calculate_summary(self) -> dict[str, Any]:
         """Calculate dashboard summary statistics."""
         equity = self._data.equity_curve
         trades = self._data.trades
@@ -1156,7 +1156,7 @@ class PerformanceDashboard(ChartBase):
 </html>"""
         return html
 
-    def _generate_metrics_html(self, metrics: Dict[str, Any]) -> str:
+    def _generate_metrics_html(self, metrics: dict[str, Any]) -> str:
         """Generate HTML for metrics."""
         html = ""
         for key, value in metrics.items():
@@ -1174,7 +1174,7 @@ class PerformanceDashboard(ChartBase):
             html += f'<div class="metric"><span class="metric-label">{label}</span><span class="metric-value {value_class}">{value_str}</span></div>'
         return html
 
-    def _generate_charts_html(self, charts: List[Dict[str, Any]]) -> str:
+    def _generate_charts_html(self, charts: list[dict[str, Any]]) -> str:
         """Generate HTML for charts."""
         html = ""
         for chart in charts:
@@ -1191,7 +1191,7 @@ class PerformanceDashboard(ChartBase):
 class BacktestVisualizer:
     """Main visualizer class for creating backtest charts."""
 
-    def __init__(self, config: Optional[ChartConfig] = None):
+    def __init__(self, config: ChartConfig | None = None):
         self.config = config or ChartConfig()
 
     def create_equity_curve(self, data: BacktestData) -> EquityCurveChart:
@@ -1286,7 +1286,7 @@ class BacktestVisualizer:
 
 def export_chart(
     chart: ChartBase, format: ChartFormat = ChartFormat.JSON
-) -> Union[str, bytes]:
+) -> str | bytes:
     """Export chart to specified format."""
     if format == ChartFormat.JSON:
         return chart.to_json()
@@ -1304,7 +1304,7 @@ def export_chart(
 def create_report(
     data: BacktestData,
     title: str = "Backtest Report",
-    config: Optional[ChartConfig] = None,
+    config: ChartConfig | None = None,
 ) -> str:
     """Create a complete HTML report."""
     cfg = config or ChartConfig()

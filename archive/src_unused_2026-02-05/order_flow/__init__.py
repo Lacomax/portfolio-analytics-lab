@@ -28,15 +28,15 @@ from .analyzer import (
 )
 
 __all__ = [
-    'VolumeBar',
-    'VolumeProfile',
-    'OrderFlowSignal',
-    'FlowDirection',
-    'OBVCalculator',
-    'VWAPCalculator',
-    'AccumulationDistribution',
-    'MoneyFlowIndex',
-    'OrderFlowImbalance',
-    'VolumeBreakoutDetector',
-    'OrderFlowAnalyzer',
+    "VolumeBar",
+    "VolumeProfile",
+    "OrderFlowSignal",
+    "FlowDirection",
+    "OBVCalculator",
+    "VWAPCalculator",
+    "AccumulationDistribution",
+    "MoneyFlowIndex",
+    "OrderFlowImbalance",
+    "VolumeBreakoutDetector",
+    "OrderFlowAnalyzer",
 ]

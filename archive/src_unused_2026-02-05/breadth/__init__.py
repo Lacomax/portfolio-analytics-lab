@@ -26,13 +26,13 @@ from .analyzer import (
 )
 
 __all__ = [
-    'BreadthIndicatorType',
-    'MarketBreadthSignal',
-    'BreadthReading',
-    'DivergenceType',
-    'BreadthDivergence',
-    'MarketBreadthAnalyzer',
-    'AdvanceDeclineCalculator',
-    'McClellanCalculator',
-    'BreadthSignalGenerator',
+    "BreadthIndicatorType",
+    "MarketBreadthSignal",
+    "BreadthReading",
+    "DivergenceType",
+    "BreadthDivergence",
+    "MarketBreadthAnalyzer",
+    "AdvanceDeclineCalculator",
+    "McClellanCalculator",
+    "BreadthSignalGenerator",
 ]

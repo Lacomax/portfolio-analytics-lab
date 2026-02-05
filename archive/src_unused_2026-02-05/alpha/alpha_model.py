@@ -12,10 +12,10 @@ Features:
 """
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -47,8 +47,8 @@ class AlphaSignal:
     confidence: float  # 0 to 1
     source: str  # Signal source name
     timestamp: datetime = field(default_factory=datetime.now)
-    expiry: Optional[datetime] = None
-    metadata: Dict = field(default_factory=dict)
+    expiry: datetime | None = None
+    metadata: dict = field(default_factory=dict)
 
     def is_valid(self) -> bool:
         """Check if signal is still valid."""
@@ -60,7 +60,7 @@ class AlphaSignal:
         """Get signal age in seconds."""
         return (datetime.now() - self.timestamp).total_seconds()
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "signal_id": self.signal_id,
@@ -86,9 +86,9 @@ class AlphaScore:
     contributing_signals: int
     confidence: float  # Weighted confidence
     timestamp: datetime = field(default_factory=datetime.now)
-    signal_breakdown: Dict[str, float] = field(default_factory=dict)
+    signal_breakdown: dict[str, float] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -109,11 +109,11 @@ class SignalWeight:
 
     source: str
     weight: float
-    decay_half_life: Optional[float] = None  # Seconds
+    decay_half_life: float | None = None  # Seconds
     min_confidence: float = 0.0
     active: bool = True
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "source": self.source,
@@ -137,7 +137,7 @@ class SignalMetrics:
     num_signals: int
     last_updated: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "source": self.source,
@@ -156,7 +156,7 @@ class AlphaConfig:
 
     combination_method: CombinationMethod = CombinationMethod.EQUAL_WEIGHT
     normalize_scores: bool = _alpha_cfg.get("normalize_scores", True)
-    score_range: Tuple[float, float] = (-1.0, 1.0)
+    score_range: tuple[float, float] = (-1.0, 1.0)
     default_signal_expiry: float = _alpha_cfg.get("default_signal_expiry", 3600)
     min_signals_required: int = _alpha_cfg.get("min_signals_required", 1)
     decay_enabled: bool = _alpha_cfg.get("decay_enabled", True)
@@ -174,7 +174,7 @@ class AlphaModel:
 
     def __init__(
         self,
-        config: Optional[AlphaConfig] = None,
+        config: AlphaConfig | None = None,
     ):
         """
         Initialize the alpha model.
@@ -183,15 +183,15 @@ class AlphaModel:
             config: Alpha model configuration
         """
         self._config = config or AlphaConfig()
-        self._signal_weights: Dict[str, SignalWeight] = {}
-        self._active_signals: Dict[str, List[AlphaSignal]] = defaultdict(list)
-        self._signal_history: List[AlphaSignal] = []
-        self._alpha_scores: Dict[str, AlphaScore] = {}
-        self._signal_metrics: Dict[str, SignalMetrics] = {}
-        self._returns_history: Dict[str, List[Tuple[datetime, float]]] = defaultdict(
+        self._signal_weights: dict[str, SignalWeight] = {}
+        self._active_signals: dict[str, list[AlphaSignal]] = defaultdict(list)
+        self._signal_history: list[AlphaSignal] = []
+        self._alpha_scores: dict[str, AlphaScore] = {}
+        self._signal_metrics: dict[str, SignalMetrics] = {}
+        self._returns_history: dict[str, list[tuple[datetime, float]]] = defaultdict(
             list
         )
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
         self._signal_count = 0
 
     def add_callback(self, callback: Callable):
@@ -203,7 +203,7 @@ class AlphaModel:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, event: str, data: Dict):
+    def _notify_callbacks(self, event: str, data: dict):
         """Notify callbacks."""
         for callback in self._callbacks:
             try:
@@ -215,7 +215,7 @@ class AlphaModel:
         self,
         source: str,
         weight: float = 1.0,
-        decay_half_life: Optional[float] = None,
+        decay_half_life: float | None = None,
         min_confidence: float = 0.0,
     ):
         """
@@ -248,7 +248,7 @@ class AlphaModel:
         if source in self._signal_weights:
             self._signal_weights[source].active = active
 
-    def get_sources(self) -> Dict[str, SignalWeight]:
+    def get_sources(self) -> dict[str, SignalWeight]:
         """Get all registered sources."""
         return self._signal_weights.copy()
 
@@ -258,8 +258,8 @@ class AlphaModel:
         value: float,
         source: str,
         confidence: float = 1.0,
-        expiry_seconds: Optional[float] = None,
-        metadata: Optional[Dict] = None,
+        expiry_seconds: float | None = None,
+        metadata: dict | None = None,
     ) -> AlphaSignal:
         """
         Add a new signal.
@@ -322,7 +322,7 @@ class AlphaModel:
 
         return signal
 
-    def add_signals(self, signals: List[Dict]) -> List[AlphaSignal]:
+    def add_signals(self, signals: list[dict]) -> list[AlphaSignal]:
         """
         Add multiple signals.
 
@@ -347,13 +347,13 @@ class AlphaModel:
 
         return created
 
-    def get_alpha_score(self, symbol: str) -> Optional[AlphaScore]:
+    def get_alpha_score(self, symbol: str) -> AlphaScore | None:
         """Get alpha score for a symbol."""
         self._cleanup_expired_signals(symbol)
         self._update_alpha_score(symbol)
         return self._alpha_scores.get(symbol)
 
-    def get_all_alpha_scores(self) -> Dict[str, AlphaScore]:
+    def get_all_alpha_scores(self) -> dict[str, AlphaScore]:
         """Get all current alpha scores."""
         # Update all scores
         for symbol in list(self._active_signals.keys()):
@@ -364,7 +364,7 @@ class AlphaModel:
 
     def get_ranked_symbols(
         self, n: int = 10, ascending: bool = False
-    ) -> List[AlphaScore]:
+    ) -> list[AlphaScore]:
         """
         Get top/bottom ranked symbols by alpha score.
 
@@ -442,8 +442,8 @@ class AlphaModel:
 
     def _combine_equal_weight(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine with equal weights."""
         if not signals:
             return 0.0, 0.0, {}
@@ -472,8 +472,8 @@ class AlphaModel:
 
     def _combine_custom_weight(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine with custom weights."""
         if not signals:
             return 0.0, 0.0, {}
@@ -513,8 +513,8 @@ class AlphaModel:
 
     def _combine_ir_weight(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine weighted by information ratio."""
         if not signals:
             return 0.0, 0.0, {}
@@ -554,8 +554,8 @@ class AlphaModel:
 
     def _combine_inverse_vol(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine weighted by inverse volatility."""
         if not signals:
             return 0.0, 0.0, {}
@@ -595,8 +595,8 @@ class AlphaModel:
 
     def _combine_rank_based(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine using rank-based approach."""
         if not signals:
             return 0.0, 0.0, {}
@@ -636,8 +636,8 @@ class AlphaModel:
 
     def _combine_ensemble(
         self,
-        signals: List[AlphaSignal],
-    ) -> Tuple[float, float, Dict[str, float]]:
+        signals: list[AlphaSignal],
+    ) -> tuple[float, float, dict[str, float]]:
         """Combine using ensemble of methods."""
         if not signals:
             return 0.0, 0.0, {}
@@ -683,7 +683,7 @@ class AlphaModel:
         self,
         symbol: str,
         score: float,
-    ) -> Tuple[float, float]:
+    ) -> tuple[float, float]:
         """Calculate z-score and percentile."""
         all_scores = [s.score for s in self._alpha_scores.values()]
         all_scores.append(score)
@@ -715,7 +715,7 @@ class AlphaModel:
             self._alpha_scores.pop(symbol, None)
 
     def record_return(
-        self, symbol: str, return_value: float, timestamp: Optional[datetime] = None
+        self, symbol: str, return_value: float, timestamp: datetime | None = None
     ):
         """Record actual return for a symbol."""
         timestamp = timestamp or datetime.now()
@@ -792,15 +792,15 @@ class AlphaModel:
                 new_weight = 1.0 + 0.5 * min(metrics.information_ratio, 2.0)
                 self._signal_weights[source].weight = new_weight
 
-    def get_signal_metrics(self, source: str) -> Optional[SignalMetrics]:
+    def get_signal_metrics(self, source: str) -> SignalMetrics | None:
         """Get metrics for a signal source."""
         return self._signal_metrics.get(source)
 
-    def get_all_signal_metrics(self) -> Dict[str, SignalMetrics]:
+    def get_all_signal_metrics(self) -> dict[str, SignalMetrics]:
         """Get all signal metrics."""
         return self._signal_metrics.copy()
 
-    def get_signal_correlation_matrix(self) -> Dict[str, Dict[str, float]]:
+    def get_signal_correlation_matrix(self) -> dict[str, dict[str, float]]:
         """Calculate correlation between signal sources."""
         sources = list(self._signal_weights.keys())
 
@@ -834,7 +834,7 @@ class AlphaModel:
 
         return matrix
 
-    def get_active_signals(self, symbol: Optional[str] = None) -> List[AlphaSignal]:
+    def get_active_signals(self, symbol: str | None = None) -> list[AlphaSignal]:
         """Get active signals."""
         if symbol:
             self._cleanup_expired_signals(symbol)
@@ -847,7 +847,7 @@ class AlphaModel:
 
         return all_signals
 
-    def clear_signals(self, symbol: Optional[str] = None):
+    def clear_signals(self, symbol: str | None = None):
         """Clear signals."""
         if symbol:
             self._active_signals.pop(symbol, None)
@@ -856,7 +856,7 @@ class AlphaModel:
             self._active_signals.clear()
             self._alpha_scores.clear()
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get model summary."""
         return {
             "config": {
@@ -870,7 +870,7 @@ class AlphaModel:
             "total_signals_processed": self._signal_count,
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "summary": self.summary(),

@@ -50,7 +50,7 @@ def ohlcv_data():
         "high": high,
         "low": low,
         "close": close,
-        "volume": volume
+        "volume": volume,
     }
 
 
@@ -116,7 +116,7 @@ class TestEMA:
         result = ema(simple_prices, period)
         expected_first = np.mean(simple_prices[:period])
 
-        assert result[period-1] == pytest.approx(expected_first)
+        assert result[period - 1] == pytest.approx(expected_first)
 
     def test_ema_responds_faster_than_sma(self):
         """EMA responds faster to price changes"""
@@ -186,7 +186,9 @@ class TestMACD:
 
         for i in range(len(histogram)):
             if not np.isnan(macd_line[i]) and not np.isnan(signal_line[i]):
-                assert histogram[i] == pytest.approx(macd_line[i] - signal_line[i], abs=1e-10)
+                assert histogram[i] == pytest.approx(
+                    macd_line[i] - signal_line[i], abs=1e-10
+                )
 
     def test_macd_custom_periods(self, ohlcv_data):
         """MACD with custom periods"""
@@ -291,7 +293,9 @@ class TestStochastic:
 
     def test_stochastic_d_is_smoothed_k(self, ohlcv_data):
         """D is SMA of K"""
-        k, d = stochastic(ohlcv_data["high"], ohlcv_data["low"], ohlcv_data["close"], 14, 3)
+        k, d = stochastic(
+            ohlcv_data["high"], ohlcv_data["low"], ohlcv_data["close"], 14, 3
+        )
 
         # Get valid values where both K and D exist
         valid_mask = ~np.isnan(k) & ~np.isnan(d)
@@ -366,8 +370,10 @@ class TestVWAP:
     def test_vwap_basic(self, ohlcv_data):
         """Basic VWAP calculation"""
         result = vwap(
-            ohlcv_data["high"], ohlcv_data["low"],
-            ohlcv_data["close"], ohlcv_data["volume"]
+            ohlcv_data["high"],
+            ohlcv_data["low"],
+            ohlcv_data["close"],
+            ohlcv_data["volume"],
         )
 
         assert len(result) == len(ohlcv_data["close"])
@@ -375,8 +381,10 @@ class TestVWAP:
     def test_vwap_in_price_range(self, ohlcv_data):
         """VWAP should be within price range"""
         result = vwap(
-            ohlcv_data["high"], ohlcv_data["low"],
-            ohlcv_data["close"], ohlcv_data["volume"]
+            ohlcv_data["high"],
+            ohlcv_data["low"],
+            ohlcv_data["close"],
+            ohlcv_data["volume"],
         )
 
         # VWAP should be reasonable
@@ -473,7 +481,9 @@ class TestWilliamsR:
 
     def test_williams_r_inverse_of_stochastic(self, ohlcv_data):
         """Williams %R is inverse of Stochastic %K"""
-        k, _ = stochastic(ohlcv_data["high"], ohlcv_data["low"], ohlcv_data["close"], 14, 3)
+        k, _ = stochastic(
+            ohlcv_data["high"], ohlcv_data["low"], ohlcv_data["close"], 14, 3
+        )
         w = williams_r(ohlcv_data["high"], ohlcv_data["low"], ohlcv_data["close"], 14)
 
         # Williams %R = -100 + Stochastic %K (approximately)
@@ -511,7 +521,9 @@ class TestEdgeCases:
 
     def test_pandas_with_index(self):
         """Handle pandas Series with custom index"""
-        series = pd.Series([10.0, 11.0, 12.0, 13.0, 14.0], index=[100, 101, 102, 103, 104])
+        series = pd.Series(
+            [10.0, 11.0, 12.0, 13.0, 14.0], index=[100, 101, 102, 103, 104]
+        )
         result = sma(series, 3)
 
         # Should return numpy array regardless of index

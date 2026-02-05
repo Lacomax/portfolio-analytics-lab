@@ -12,11 +12,12 @@ Features:
 """
 
 import itertools
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from threading import Lock
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -49,13 +50,13 @@ class ParameterSpace:
 
     name: str
     param_type: str  # "int", "float", "choice"
-    low: Optional[float] = None
-    high: Optional[float] = None
-    step: Optional[float] = None
-    choices: Optional[List[Any]] = None
+    low: float | None = None
+    high: float | None = None
+    step: float | None = None
+    choices: list[Any] | None = None
     log_scale: bool = False
 
-    def get_values(self, n_points: int = 10) -> List[Any]:
+    def get_values(self, n_points: int = 10) -> list[Any]:
         """Get values to test."""
         if self.param_type == "choice" and self.choices:
             return self.choices
@@ -96,7 +97,7 @@ class ParameterSpace:
 
         return None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -113,14 +114,14 @@ class ParameterSpace:
 class OptimizationResult:
     """Result of an optimization run."""
 
-    parameters: Dict[str, Any]
+    parameters: dict[str, Any]
     objective_value: float
-    metrics: Dict[str, float]
+    metrics: dict[str, float]
     is_sample: str  # "in_sample" or "out_of_sample"
-    fold: Optional[int] = None
+    fold: int | None = None
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "parameters": self.parameters,
@@ -136,16 +137,16 @@ class OptimizationResult:
 class WalkForwardResult:
     """Result of walk-forward optimization."""
 
-    windows: List[Dict]  # Each window's results
+    windows: list[dict]  # Each window's results
     in_sample_performance: float
     out_of_sample_performance: float
     efficiency_ratio: float  # OOS / IS ratio
     is_overfit: bool
-    best_parameters_per_window: List[Dict]
+    best_parameters_per_window: list[dict]
     stability_score: float  # Parameter stability
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "num_windows": len(self.windows),
@@ -197,7 +198,7 @@ class StrategyOptimizer:
 
     def __init__(
         self,
-        config: Optional[OptimizerConfig] = None,
+        config: OptimizerConfig | None = None,
     ):
         """
         Initialize the optimizer.
@@ -206,11 +207,11 @@ class StrategyOptimizer:
             config: Optimizer configuration
         """
         self._config = config or OptimizerConfig()
-        self._parameter_spaces: Dict[str, ParameterSpace] = {}
-        self._results: List[OptimizationResult] = []
-        self._walk_forward_results: List[WalkForwardResult] = []
-        self._best_result: Optional[OptimizationResult] = None
-        self._callbacks: List[Callable] = []
+        self._parameter_spaces: dict[str, ParameterSpace] = {}
+        self._results: list[OptimizationResult] = []
+        self._walk_forward_results: list[WalkForwardResult] = []
+        self._best_result: OptimizationResult | None = None
+        self._callbacks: list[Callable] = []
         self._lock = Lock()
 
     def add_callback(self, callback: Callable):
@@ -222,7 +223,7 @@ class StrategyOptimizer:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, event: str, data: Dict):
+    def _notify_callbacks(self, event: str, data: dict):
         """Notify callbacks."""
         for callback in self._callbacks:
             try:
@@ -234,10 +235,10 @@ class StrategyOptimizer:
         self,
         name: str,
         param_type: str,
-        low: Optional[float] = None,
-        high: Optional[float] = None,
-        step: Optional[float] = None,
-        choices: Optional[List[Any]] = None,
+        low: float | None = None,
+        high: float | None = None,
+        step: float | None = None,
+        choices: list[Any] | None = None,
         log_scale: bool = False,
     ):
         """
@@ -270,16 +271,16 @@ class StrategyOptimizer:
         """Clear all parameters."""
         self._parameter_spaces.clear()
 
-    def get_parameters(self) -> Dict[str, ParameterSpace]:
+    def get_parameters(self) -> dict[str, ParameterSpace]:
         """Get all parameters."""
         return self._parameter_spaces.copy()
 
     def optimize(
         self,
-        objective_func: Callable[[Dict[str, Any]], Dict[str, float]],
+        objective_func: Callable[[dict[str, Any]], dict[str, float]],
         data: Any = None,
-        method: Optional[OptimizationMethod] = None,
-        n_iterations: Optional[int] = None,
+        method: OptimizationMethod | None = None,
+        n_iterations: int | None = None,
     ) -> OptimizationResult:
         """
         Run optimization.
@@ -329,7 +330,7 @@ class StrategyOptimizer:
         self,
         objective_func: Callable,
         data: Any,
-    ) -> List[OptimizationResult]:
+    ) -> list[OptimizationResult]:
         """Perform grid search."""
         # Get all parameter combinations
         param_names = list(self._parameter_spaces.keys())
@@ -342,7 +343,7 @@ class StrategyOptimizer:
         results = []
 
         for combo in combinations:
-            params = dict(zip(param_names, combo))
+            params = dict(zip(param_names, combo, strict=False))
 
             try:
                 metrics = (
@@ -378,7 +379,7 @@ class StrategyOptimizer:
         objective_func: Callable,
         data: Any,
         n_iterations: int,
-    ) -> List[OptimizationResult]:
+    ) -> list[OptimizationResult]:
         """Perform random search."""
         results = []
 
@@ -419,7 +420,7 @@ class StrategyOptimizer:
         data: Any,
         n_generations: int,
         population_size: int = 20,
-    ) -> List[OptimizationResult]:
+    ) -> list[OptimizationResult]:
         """Perform genetic algorithm search."""
         # Initialize population
         population = [
@@ -486,7 +487,7 @@ class StrategyOptimizer:
 
         return all_results
 
-    def _check_constraints(self, metrics: Dict[str, float]) -> bool:
+    def _check_constraints(self, metrics: dict[str, float]) -> bool:
         """Check if metrics satisfy constraints."""
         num_trades = metrics.get("num_trades", 0)
         if num_trades < self._config.min_trades:
@@ -497,9 +498,9 @@ class StrategyOptimizer:
 
     def walk_forward_optimize(
         self,
-        objective_func: Callable[[Dict[str, Any], Any], Dict[str, float]],
-        data: List[Any],  # List of data periods
-        n_folds: Optional[int] = None,
+        objective_func: Callable[[dict[str, Any], Any], dict[str, float]],
+        data: list[Any],  # List of data periods
+        n_folds: int | None = None,
     ) -> WalkForwardResult:
         """
         Perform walk-forward optimization.
@@ -619,7 +620,7 @@ class StrategyOptimizer:
 
         return result
 
-    def _calculate_parameter_stability(self, params_list: List[Dict]) -> float:
+    def _calculate_parameter_stability(self, params_list: list[dict]) -> float:
         """Calculate how stable parameters are across windows."""
         if len(params_list) < 2:
             return 1.0
@@ -647,10 +648,10 @@ class StrategyOptimizer:
     def cross_validate(
         self,
         objective_func: Callable,
-        data: List[Any],
-        parameters: Dict[str, Any],
-        n_folds: Optional[int] = None,
-    ) -> Dict:
+        data: list[Any],
+        parameters: dict[str, Any],
+        n_folds: int | None = None,
+    ) -> dict:
         """
         Cross-validate specific parameters.
 
@@ -705,9 +706,9 @@ class StrategyOptimizer:
         self,
         objective_func: Callable,
         data: Any,
-        parameters: Dict[str, Any],
-        n_bootstrap: Optional[int] = None,
-    ) -> Dict:
+        parameters: dict[str, Any],
+        n_bootstrap: int | None = None,
+    ) -> dict:
         """
         Test parameter robustness with bootstrap sampling.
 
@@ -767,9 +768,9 @@ class StrategyOptimizer:
         self,
         objective_func: Callable,
         data: Any,
-        base_parameters: Dict[str, Any],
+        base_parameters: dict[str, Any],
         perturbation_pct: float = 0.10,
-    ) -> Dict:
+    ) -> dict:
         """
         Analyze sensitivity of objective to parameter changes.
 
@@ -856,15 +857,15 @@ class StrategyOptimizer:
             "least_sensitive": ranked[-1][0] if ranked else None,
         }
 
-    def get_best_result(self) -> Optional[OptimizationResult]:
+    def get_best_result(self) -> OptimizationResult | None:
         """Get best optimization result."""
         return self._best_result
 
-    def get_all_results(self, limit: int = 100) -> List[OptimizationResult]:
+    def get_all_results(self, limit: int = 100) -> list[OptimizationResult]:
         """Get all results."""
         return self._results[-limit:]
 
-    def get_top_results(self, n: int = 10) -> List[OptimizationResult]:
+    def get_top_results(self, n: int = 10) -> list[OptimizationResult]:
         """Get top N results."""
         sorted_results = sorted(
             self._results,
@@ -873,7 +874,7 @@ class StrategyOptimizer:
         )
         return sorted_results[:n]
 
-    def get_walk_forward_results(self) -> List[WalkForwardResult]:
+    def get_walk_forward_results(self) -> list[WalkForwardResult]:
         """Get walk-forward results."""
         return self._walk_forward_results
 
@@ -883,7 +884,7 @@ class StrategyOptimizer:
         self._walk_forward_results.clear()
         self._best_result = None
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get optimizer summary."""
         return {
             "num_parameters": len(self._parameter_spaces),
@@ -898,7 +899,7 @@ class StrategyOptimizer:
             },
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert optimizer state to dictionary."""
         return {
             "summary": self.summary(),

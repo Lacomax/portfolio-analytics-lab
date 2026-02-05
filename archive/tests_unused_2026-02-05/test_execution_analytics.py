@@ -37,6 +37,7 @@ from src.execution.analytics import (
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def analyzer():
     """Create a fresh analyzer."""
@@ -117,6 +118,7 @@ def sample_executions(analyzer):
 # =============================================================================
 # TradeExecution Tests
 # =============================================================================
+
 
 class TestTradeExecution:
     """Tests for TradeExecution dataclass."""
@@ -252,6 +254,7 @@ class TestTradeExecution:
 # AdvancedExecutionAnalyzer Tests
 # =============================================================================
 
+
 class TestAdvancedExecutionAnalyzer:
     """Tests for AdvancedExecutionAnalyzer."""
 
@@ -312,7 +315,7 @@ class TestAdvancedExecutionAnalyzer:
         analyzer, _ = sample_executions
         morning = analyzer.get_executions(
             start_date=datetime(2024, 1, 15, 10, 0),
-            end_date=datetime(2024, 1, 15, 12, 0)
+            end_date=datetime(2024, 1, 15, 12, 0),
         )
 
         assert len(morning) == 2
@@ -328,6 +331,7 @@ class TestAdvancedExecutionAnalyzer:
 # =============================================================================
 # Implementation Shortfall Tests
 # =============================================================================
+
 
 class TestImplementationShortfall:
     """Tests for implementation shortfall calculation."""
@@ -348,10 +352,10 @@ class TestImplementationShortfall:
 
         # Components should sum to total
         component_sum = (
-            shortfall.delay_cost +
-            shortfall.timing_cost +
-            shortfall.market_impact +
-            shortfall.opportunity_cost
+            shortfall.delay_cost
+            + shortfall.timing_cost
+            + shortfall.market_impact
+            + shortfall.opportunity_cost
         )
         assert component_sum == pytest.approx(shortfall.total_shortfall, rel=0.1)
 
@@ -374,6 +378,7 @@ class TestImplementationShortfall:
 # =============================================================================
 # Benchmark Comparison Tests
 # =============================================================================
+
 
 class TestBenchmarkComparison:
     """Tests for benchmark comparison."""
@@ -424,6 +429,7 @@ class TestBenchmarkComparison:
 # =============================================================================
 # Execution Quality Score Tests
 # =============================================================================
+
 
 class TestExecutionQualityScore:
     """Tests for execution quality scoring."""
@@ -477,6 +483,7 @@ class TestExecutionQualityScore:
 # =============================================================================
 # Trade Cost Analysis Tests
 # =============================================================================
+
 
 class TestTradeCostAnalysis:
     """Tests for trade cost analysis."""
@@ -532,6 +539,7 @@ class TestTradeCostAnalysis:
 # =============================================================================
 # Slippage Analysis Tests
 # =============================================================================
+
 
 class TestSlippageAnalysis:
     """Tests for slippage analysis."""
@@ -617,6 +625,7 @@ class TestSlippageAnalysis:
 # Market Impact Analysis Tests
 # =============================================================================
 
+
 class TestMarketImpactAnalysis:
     """Tests for market impact analysis."""
 
@@ -676,6 +685,7 @@ class TestMarketImpactAnalysis:
 # =============================================================================
 # Fill Analysis Tests
 # =============================================================================
+
 
 class TestFillAnalysis:
     """Tests for fill analysis."""
@@ -758,6 +768,7 @@ class TestFillAnalysis:
 # Execution Metrics Tests
 # =============================================================================
 
+
 class TestExecutionMetrics:
     """Tests for execution metrics."""
 
@@ -802,6 +813,7 @@ class TestExecutionMetrics:
 # =============================================================================
 # Execution Report Tests
 # =============================================================================
+
 
 class TestExecutionReport:
     """Tests for execution report."""
@@ -859,6 +871,7 @@ class TestExecutionReport:
 # =============================================================================
 # Edge Cases
 # =============================================================================
+
 
 class TestEdgeCases:
     """Test edge cases."""
@@ -953,6 +966,7 @@ class TestEdgeCases:
 # BenchmarkType Tests
 # =============================================================================
 
+
 class TestBenchmarkType:
     """Tests for BenchmarkType enum."""
 
@@ -971,6 +985,7 @@ class TestBenchmarkType:
 # Integration Tests
 # =============================================================================
 
+
 class TestIntegration:
     """Integration tests."""
 
@@ -988,10 +1003,12 @@ class TestIntegration:
                 filled_quantity=100 + i * 10 - i,
                 order_price=150.0 + i * 0.1,
                 filled_price=150.0 + i * 0.1 + (0.05 if i % 2 == 0 else -0.05),
-                timestamp=datetime(2024, 1, 15, 10, 0) + timedelta(minutes=i*30),
+                timestamp=datetime(2024, 1, 15, 10, 0) + timedelta(minutes=i * 30),
                 arrival_price=150.0 + i * 0.1,
                 vwap=150.0 + i * 0.08,
-                order_time=datetime(2024, 1, 15, 10, 0) + timedelta(minutes=i*30) - timedelta(seconds=5),
+                order_time=datetime(2024, 1, 15, 10, 0)
+                + timedelta(minutes=i * 30)
+                - timedelta(seconds=5),
             )
 
         # Run all analyses

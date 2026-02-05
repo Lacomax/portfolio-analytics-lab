@@ -27,10 +27,11 @@ Example:
 """
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Union
 
 import numpy as np
 import pandas as pd
@@ -38,6 +39,7 @@ import pandas as pd
 
 class SignalType(Enum):
     """Signal types."""
+
     LONG = "long"
     SHORT = "short"
     EXIT_LONG = "exit_long"
@@ -47,6 +49,7 @@ class SignalType(Enum):
 
 class IndicatorType(Enum):
     """Built-in indicator types."""
+
     PRICE = "price"
     OPEN = "open"
     HIGH = "high"
@@ -77,6 +80,7 @@ class IndicatorType(Enum):
 
 class ComparisonOp(Enum):
     """Comparison operators."""
+
     GT = ">"
     GTE = ">="
     LT = "<"
@@ -89,6 +93,7 @@ class ComparisonOp(Enum):
 
 class SizingMethod(Enum):
     """Position sizing methods."""
+
     FIXED_AMOUNT = "fixed_amount"
     FIXED_SHARES = "fixed_shares"
     RISK_PERCENT = "risk_percent"
@@ -104,10 +109,11 @@ class Indicator:
 
     Factory methods create indicator specs that can be compared.
     """
+
     indicator_type: IndicatorType
-    period: Optional[int] = None
-    params: Dict[str, Any] = field(default_factory=dict)
-    custom_func: Optional[Callable] = None
+    period: int | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+    custom_func: Callable | None = None
 
     @classmethod
     def PRICE(cls) -> "Indicator":
@@ -157,17 +163,29 @@ class Indicator:
     @classmethod
     def MACD(cls, fast: int = 12, slow: int = 26, signal: int = 9) -> "Indicator":
         """MACD line."""
-        return cls(IndicatorType.MACD, params={"fast": fast, "slow": slow, "signal": signal})
+        return cls(
+            IndicatorType.MACD, params={"fast": fast, "slow": slow, "signal": signal}
+        )
 
     @classmethod
-    def MACD_SIGNAL(cls, fast: int = 12, slow: int = 26, signal: int = 9) -> "Indicator":
+    def MACD_SIGNAL(
+        cls, fast: int = 12, slow: int = 26, signal: int = 9
+    ) -> "Indicator":
         """MACD signal line."""
-        return cls(IndicatorType.MACD_SIGNAL, params={"fast": fast, "slow": slow, "signal": signal})
+        return cls(
+            IndicatorType.MACD_SIGNAL,
+            params={"fast": fast, "slow": slow, "signal": signal},
+        )
 
     @classmethod
-    def MACD_HISTOGRAM(cls, fast: int = 12, slow: int = 26, signal: int = 9) -> "Indicator":
+    def MACD_HISTOGRAM(
+        cls, fast: int = 12, slow: int = 26, signal: int = 9
+    ) -> "Indicator":
         """MACD histogram."""
-        return cls(IndicatorType.MACD_HISTOGRAM, params={"fast": fast, "slow": slow, "signal": signal})
+        return cls(
+            IndicatorType.MACD_HISTOGRAM,
+            params={"fast": fast, "slow": slow, "signal": signal},
+        )
 
     @classmethod
     def BOLLINGER_UPPER(cls, period: int = 20, std: float = 2.0) -> "Indicator":
@@ -235,7 +253,9 @@ class Indicator:
         return cls(IndicatorType.VWAP)
 
     @classmethod
-    def CUSTOM(cls, func: Callable[[pd.DataFrame], pd.Series], name: str = "custom") -> "Indicator":
+    def CUSTOM(
+        cls, func: Callable[[pd.DataFrame], pd.Series], name: str = "custom"
+    ) -> "Indicator":
         """Custom indicator from function."""
         return cls(IndicatorType.CUSTOM, params={"name": name}, custom_func=func)
 
@@ -269,11 +289,12 @@ class Indicator:
 @dataclass
 class Condition:
     """A single condition comparing indicators or values."""
+
     left: Indicator
     operator: ComparisonOp
-    right: Union[Indicator, float, int]
+    right: Indicator | float | int
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary representation."""
         right_val = self.right
         if isinstance(right_val, Indicator):
@@ -296,7 +317,8 @@ class Condition:
 @dataclass
 class ConditionGroup:
     """Group of conditions combined with AND/OR logic."""
-    conditions: List[Union[Condition, "ConditionGroup"]] = field(default_factory=list)
+
+    conditions: list[Union[Condition, "ConditionGroup"]] = field(default_factory=list)
     logic: str = "AND"  # AND or OR
 
     def and_(self, condition: Union[Condition, "ConditionGroup"]) -> "ConditionGroup":
@@ -306,10 +328,7 @@ class ConditionGroup:
             new_group.conditions.append(condition)
         else:
             # Wrap in new AND group
-            new_group = ConditionGroup(
-                conditions=[new_group, condition],
-                logic="AND"
-            )
+            new_group = ConditionGroup(conditions=[new_group, condition], logic="AND")
         return new_group
 
     def or_(self, condition: Union[Condition, "ConditionGroup"]) -> "ConditionGroup":
@@ -319,23 +338,21 @@ class ConditionGroup:
             new_group.conditions.append(condition)
         else:
             # Wrap in new OR group
-            new_group = ConditionGroup(
-                conditions=[new_group, condition],
-                logic="OR"
-            )
+            new_group = ConditionGroup(conditions=[new_group, condition], logic="OR")
         return new_group
 
 
 @dataclass
 class Signal:
     """Trading signal with direction and strength."""
+
     signal_type: SignalType
     strength: float = 1.0
-    timestamp: Optional[datetime] = None
-    price: Optional[float] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    timestamp: datetime | None = None
+    price: float | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "type": self.signal_type.value,
@@ -349,12 +366,13 @@ class Signal:
 @dataclass
 class TimeFilter:
     """Time-based trading filter."""
+
     start_hour: int = 9
     start_minute: int = 30
     end_hour: int = 16
     end_minute: int = 0
-    trading_days: List[int] = field(default_factory=lambda: [0, 1, 2, 3, 4])  # Mon-Fri
-    exclude_dates: List[str] = field(default_factory=list)
+    trading_days: list[int] = field(default_factory=lambda: [0, 1, 2, 3, 4])  # Mon-Fri
+    exclude_dates: list[str] = field(default_factory=list)
 
     def is_allowed(self, dt: datetime) -> bool:
         """Check if trading is allowed at this time."""
@@ -378,13 +396,16 @@ class TimeFilter:
 @dataclass
 class VolatilityFilter:
     """Volatility-based trading filter."""
-    min_atr_percent: Optional[float] = None
-    max_atr_percent: Optional[float] = None
-    min_volatility: Optional[float] = None
-    max_volatility: Optional[float] = None
+
+    min_atr_percent: float | None = None
+    max_atr_percent: float | None = None
+    min_volatility: float | None = None
+    max_volatility: float | None = None
     lookback_period: int = 20
 
-    def is_allowed(self, atr: float, price: float, volatility: Optional[float] = None) -> bool:
+    def is_allowed(
+        self, atr: float, price: float, volatility: float | None = None
+    ) -> bool:
         """Check if volatility conditions are met."""
         if price <= 0:
             return False
@@ -407,12 +428,15 @@ class VolatilityFilter:
 @dataclass
 class TrendFilter:
     """Trend-based trading filter."""
+
     require_uptrend_for_long: bool = True
     require_downtrend_for_short: bool = True
     trend_ma_period: int = 50
     min_trend_strength: float = 0.0
 
-    def is_allowed(self, signal_type: SignalType, price: float, trend_ma: float) -> bool:
+    def is_allowed(
+        self, signal_type: SignalType, price: float, trend_ma: float
+    ) -> bool:
         """Check if trend conditions are met."""
         if signal_type == SignalType.LONG and self.require_uptrend_for_long:
             return price > trend_ma
@@ -424,6 +448,7 @@ class TrendFilter:
 @dataclass
 class PositionSizer:
     """Position sizing configuration."""
+
     method: SizingMethod = SizingMethod.RISK_PERCENT
     fixed_amount: float = 10000.0
     fixed_shares: int = 100
@@ -435,8 +460,8 @@ class PositionSizer:
         self,
         capital: float,
         price: float,
-        stop_loss_pct: Optional[float] = None,
-        volatility: Optional[float] = None,
+        stop_loss_pct: float | None = None,
+        volatility: float | None = None,
     ) -> float:
         """Calculate position size in dollars."""
         if self.method == SizingMethod.FIXED_AMOUNT:
@@ -471,15 +496,16 @@ class PositionSizer:
 @dataclass
 class RiskManager:
     """Risk management configuration."""
-    stop_loss_percent: Optional[float] = 0.02
-    take_profit_percent: Optional[float] = 0.04
-    trailing_stop_percent: Optional[float] = None
-    max_holding_periods: Optional[int] = None
+
+    stop_loss_percent: float | None = 0.02
+    take_profit_percent: float | None = 0.04
+    trailing_stop_percent: float | None = None
+    max_holding_periods: int | None = None
     max_daily_loss_percent: float = 0.05
     max_drawdown_percent: float = 0.10
     max_consecutive_losses: int = 3
 
-    def calculate_stop_price(self, entry_price: float, is_long: bool) -> Optional[float]:
+    def calculate_stop_price(self, entry_price: float, is_long: bool) -> float | None:
         """Calculate stop loss price."""
         if self.stop_loss_percent is None:
             return None
@@ -488,7 +514,7 @@ class RiskManager:
         else:
             return entry_price * (1 + self.stop_loss_percent)
 
-    def calculate_target_price(self, entry_price: float, is_long: bool) -> Optional[float]:
+    def calculate_target_price(self, entry_price: float, is_long: bool) -> float | None:
         """Calculate take profit price."""
         if self.take_profit_percent is None:
             return None
@@ -498,11 +524,8 @@ class RiskManager:
             return entry_price * (1 - self.take_profit_percent)
 
     def should_stop_trading(
-        self,
-        daily_pnl_percent: float,
-        drawdown_percent: float,
-        consecutive_losses: int
-    ) -> Tuple[bool, str]:
+        self, daily_pnl_percent: float, drawdown_percent: float, consecutive_losses: int
+    ) -> tuple[bool, str]:
         """Check if trading should stop."""
         if daily_pnl_percent < -self.max_daily_loss_percent:
             return True, "Max daily loss exceeded"
@@ -516,6 +539,7 @@ class RiskManager:
 @dataclass
 class Trade:
     """Represents a completed trade."""
+
     symbol: str
     entry_time: datetime
     exit_time: datetime
@@ -526,9 +550,9 @@ class Trade:
     pnl: float
     pnl_percent: float
     exit_reason: str = ""
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -548,9 +572,10 @@ class Trade:
 @dataclass
 class StrategyResult:
     """Results from running a strategy."""
+
     strategy_name: str
-    trades: List[Trade]
-    signals: List[Signal]
+    trades: list[Trade]
+    signals: list[Signal]
     equity_curve: pd.Series
     total_return: float
     annual_return: float
@@ -567,7 +592,7 @@ class StrategyResult:
     worst_trade: float
     avg_holding_period: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "strategy_name": self.strategy_name,
@@ -611,15 +636,15 @@ class Strategy:
     def __init__(
         self,
         name: str,
-        entry_long_conditions: Optional[ConditionGroup] = None,
-        exit_long_conditions: Optional[ConditionGroup] = None,
-        entry_short_conditions: Optional[ConditionGroup] = None,
-        exit_short_conditions: Optional[ConditionGroup] = None,
-        time_filter: Optional[TimeFilter] = None,
-        volatility_filter: Optional[VolatilityFilter] = None,
-        trend_filter: Optional[TrendFilter] = None,
-        position_sizer: Optional[PositionSizer] = None,
-        risk_manager: Optional[RiskManager] = None,
+        entry_long_conditions: ConditionGroup | None = None,
+        exit_long_conditions: ConditionGroup | None = None,
+        entry_short_conditions: ConditionGroup | None = None,
+        exit_short_conditions: ConditionGroup | None = None,
+        time_filter: TimeFilter | None = None,
+        volatility_filter: VolatilityFilter | None = None,
+        trend_filter: TrendFilter | None = None,
+        position_sizer: PositionSizer | None = None,
+        risk_manager: RiskManager | None = None,
     ):
         self.name = name
         self.entry_long_conditions = entry_long_conditions
@@ -633,7 +658,7 @@ class Strategy:
         self.risk_manager = risk_manager or RiskManager()
 
         # Indicator cache
-        self._indicator_cache: Dict[str, pd.Series] = {}
+        self._indicator_cache: dict[str, pd.Series] = {}
 
     def _calculate_indicator(self, indicator: Indicator, df: pd.DataFrame) -> pd.Series:
         """Calculate indicator values."""
@@ -682,7 +707,9 @@ class Strategy:
             )
             return upper
         elif indicator.indicator_type == IndicatorType.BOLLINGER_MIDDLE:
-            _, middle, _ = self._calculate_bollinger(df_lower["close"], indicator.period, 2.0)
+            _, middle, _ = self._calculate_bollinger(
+                df_lower["close"], indicator.period, 2.0
+            )
             return middle
         elif indicator.indicator_type == IndicatorType.BOLLINGER_LOWER:
             _, _, lower = self._calculate_bollinger(
@@ -715,8 +742,8 @@ class Strategy:
         return 100 - (100 / (1 + rs))
 
     def _calculate_macd(
-        self, prices: pd.Series, params: Dict
-    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
+        self, prices: pd.Series, params: dict
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """Calculate MACD."""
         fast = params.get("fast", 12)
         slow = params.get("slow", 26)
@@ -731,7 +758,7 @@ class Strategy:
 
     def _calculate_bollinger(
         self, prices: pd.Series, period: int, std: float
-    ) -> Tuple[pd.Series, pd.Series, pd.Series]:
+    ) -> tuple[pd.Series, pd.Series, pd.Series]:
         """Calculate Bollinger Bands."""
         middle = prices.rolling(window=period).mean()
         std_dev = prices.rolling(window=period).std()
@@ -749,7 +776,9 @@ class Strategy:
         tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
         return tr.rolling(window=period).mean()
 
-    def _evaluate_condition(self, condition: Condition, df: pd.DataFrame, idx: int) -> bool:
+    def _evaluate_condition(
+        self, condition: Condition, df: pd.DataFrame, idx: int
+    ) -> bool:
         """Evaluate a single condition at index."""
         left_values = self._calculate_indicator(condition.left, df)
         left_val = left_values.iloc[idx] if idx < len(left_values) else np.nan
@@ -918,14 +947,20 @@ class Strategy:
                         should_exit = True
                         exit_reason = "Exit signal"
                 elif position < 0 and self.exit_short_conditions:
-                    if self._evaluate_condition_group(self.exit_short_conditions, df, i):
+                    if self._evaluate_condition_group(
+                        self.exit_short_conditions, df, i
+                    ):
                         should_exit = True
                         exit_reason = "Exit signal"
 
                 # Check stop loss / take profit
                 if not should_exit and position > 0:
-                    stop_price = self.risk_manager.calculate_stop_price(entry_price, True)
-                    target_price = self.risk_manager.calculate_target_price(entry_price, True)
+                    stop_price = self.risk_manager.calculate_stop_price(
+                        entry_price, True
+                    )
+                    target_price = self.risk_manager.calculate_target_price(
+                        entry_price, True
+                    )
                     if stop_price and current_price <= stop_price:
                         should_exit = True
                         exit_reason = "Stop loss"
@@ -934,8 +969,12 @@ class Strategy:
                         exit_reason = "Take profit"
 
                 if not should_exit and position < 0:
-                    stop_price = self.risk_manager.calculate_stop_price(entry_price, False)
-                    target_price = self.risk_manager.calculate_target_price(entry_price, False)
+                    stop_price = self.risk_manager.calculate_stop_price(
+                        entry_price, False
+                    )
+                    target_price = self.risk_manager.calculate_target_price(
+                        entry_price, False
+                    )
                     if stop_price and current_price >= stop_price:
                         should_exit = True
                         exit_reason = "Stop loss"
@@ -954,18 +993,20 @@ class Strategy:
 
                     pnl -= abs(position) * current_price * commission
 
-                    trades.append(Trade(
-                        symbol="",
-                        entry_time=entry_time,
-                        exit_time=current_time,
-                        entry_price=entry_price,
-                        exit_price=current_price,
-                        quantity=abs(position),
-                        side="long" if position > 0 else "short",
-                        pnl=pnl,
-                        pnl_percent=pnl_pct,
-                        exit_reason=exit_reason,
-                    ))
+                    trades.append(
+                        Trade(
+                            symbol="",
+                            entry_time=entry_time,
+                            exit_time=current_time,
+                            entry_price=entry_price,
+                            exit_price=current_price,
+                            quantity=abs(position),
+                            side="long" if position > 0 else "short",
+                            pnl=pnl,
+                            pnl_percent=pnl_pct,
+                            exit_reason=exit_reason,
+                        )
+                    )
 
                     capital += pnl
                     position = 0
@@ -983,22 +1024,26 @@ class Strategy:
                     entry_time = current_time
                     capital -= shares * current_price * commission
 
-                    signals_list.append(Signal(
-                        signal_type=SignalType.LONG,
-                        timestamp=current_time,
-                        price=current_price,
-                    ))
+                    signals_list.append(
+                        Signal(
+                            signal_type=SignalType.LONG,
+                            timestamp=current_time,
+                            price=current_price,
+                        )
+                    )
                 elif current_signal < 0:
                     position = -shares
                     entry_price = current_price
                     entry_time = current_time
                     capital -= shares * current_price * commission
 
-                    signals_list.append(Signal(
-                        signal_type=SignalType.SHORT,
-                        timestamp=current_time,
-                        price=current_price,
-                    ))
+                    signals_list.append(
+                        Signal(
+                            signal_type=SignalType.SHORT,
+                            timestamp=current_time,
+                            price=current_price,
+                        )
+                    )
 
             # Update equity
             if position != 0:
@@ -1017,7 +1062,7 @@ class Strategy:
             capital += pnl
 
         # Calculate metrics
-        equity_series = pd.Series(equity, index=df.index[:len(equity)])
+        equity_series = pd.Series(equity, index=df.index[: len(equity)])
         returns = equity_series.pct_change().dropna()
 
         total_return = (equity[-1] / initial_capital) - 1
@@ -1048,8 +1093,11 @@ class Strategy:
 
         avg_holding = 0
         if trades:
-            holding_periods = [(t.exit_time - t.entry_time).total_seconds() / 3600
-                              for t in trades if t.exit_time and t.entry_time]
+            holding_periods = [
+                (t.exit_time - t.entry_time).total_seconds() / 3600
+                for t in trades
+                if t.exit_time and t.entry_time
+            ]
             avg_holding = np.mean(holding_periods) if holding_periods else 0
 
         return StrategyResult(
@@ -1080,7 +1128,7 @@ class ConditionBuilder:
     def __init__(self, builder: "StrategyBuilder", signal_type: SignalType):
         self.builder = builder
         self.signal_type = signal_type
-        self.conditions: Optional[ConditionGroup] = None
+        self.conditions: ConditionGroup | None = None
 
     def when(self, condition: Condition) -> "ConditionBuilder":
         """Set initial condition."""
@@ -1183,15 +1231,15 @@ class StrategyBuilder:
             name: Strategy name
         """
         self.name = name
-        self._entry_long_conditions: Optional[ConditionGroup] = None
-        self._exit_long_conditions: Optional[ConditionGroup] = None
-        self._entry_short_conditions: Optional[ConditionGroup] = None
-        self._exit_short_conditions: Optional[ConditionGroup] = None
-        self._time_filter: Optional[TimeFilter] = None
-        self._volatility_filter: Optional[VolatilityFilter] = None
-        self._trend_filter: Optional[TrendFilter] = None
-        self._position_sizer: Optional[PositionSizer] = None
-        self._risk_manager: Optional[RiskManager] = None
+        self._entry_long_conditions: ConditionGroup | None = None
+        self._exit_long_conditions: ConditionGroup | None = None
+        self._entry_short_conditions: ConditionGroup | None = None
+        self._exit_short_conditions: ConditionGroup | None = None
+        self._time_filter: TimeFilter | None = None
+        self._volatility_filter: VolatilityFilter | None = None
+        self._trend_filter: TrendFilter | None = None
+        self._position_sizer: PositionSizer | None = None
+        self._risk_manager: RiskManager | None = None
 
     def entry_long(self) -> ConditionBuilder:
         """Start building long entry conditions."""
@@ -1215,8 +1263,8 @@ class StrategyBuilder:
         start_minute: int = 30,
         end_hour: int = 16,
         end_minute: int = 0,
-        trading_days: Optional[List[int]] = None,
-        exclude_dates: Optional[List[str]] = None,
+        trading_days: list[int] | None = None,
+        exclude_dates: list[str] | None = None,
     ) -> "StrategyBuilder":
         """Add time filter."""
         self._time_filter = TimeFilter(
@@ -1231,10 +1279,10 @@ class StrategyBuilder:
 
     def filter_volatility(
         self,
-        min_atr_percent: Optional[float] = None,
-        max_atr_percent: Optional[float] = None,
-        min_volatility: Optional[float] = None,
-        max_volatility: Optional[float] = None,
+        min_atr_percent: float | None = None,
+        max_atr_percent: float | None = None,
+        min_volatility: float | None = None,
+        max_volatility: float | None = None,
     ) -> "StrategyBuilder":
         """Add volatility filter."""
         self._volatility_filter = VolatilityFilter(
@@ -1279,10 +1327,10 @@ class StrategyBuilder:
 
     def risk_manager(
         self,
-        stop_loss: Optional[float] = 0.02,
-        take_profit: Optional[float] = 0.04,
-        trailing_stop: Optional[float] = None,
-        max_holding_periods: Optional[int] = None,
+        stop_loss: float | None = 0.02,
+        take_profit: float | None = 0.04,
+        trailing_stop: float | None = None,
+        max_holding_periods: int | None = None,
         max_daily_loss: float = 0.05,
         max_drawdown: float = 0.10,
     ) -> "StrategyBuilder":

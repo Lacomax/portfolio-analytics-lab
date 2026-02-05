@@ -29,6 +29,7 @@ from src.correlation_dynamics import (
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def sample_timestamp():
     return datetime(2024, 1, 15, 9, 30, 0)
@@ -52,9 +53,7 @@ def regime_detector():
 @pytest.fixture
 def corr_tracker():
     return DynamicCorrelationTracker(
-        assets=["SPY", "QQQ", "IWM"],
-        rolling_window=20,
-        ewma_halflife=10
+        assets=["SPY", "QQQ", "IWM"], rolling_window=20, ewma_halflife=10
     )
 
 
@@ -86,6 +85,7 @@ def uncorrelated_returns():
 # Enum Tests
 # ============================================================================
 
+
 class TestCorrelationEnums:
     """Test enum types"""
 
@@ -100,6 +100,7 @@ class TestCorrelationEnums:
 # Dataclass Tests
 # ============================================================================
 
+
 class TestCorrelationBreakdown:
     """Test CorrelationBreakdown dataclass"""
 
@@ -110,7 +111,7 @@ class TestCorrelationBreakdown:
             pre_crisis_corr=0.7,
             crisis_corr=0.95,
             change=0.25,
-            duration_periods=5
+            duration_periods=5,
         )
         assert breakdown.pair == ("SPY", "QQQ")
         assert breakdown.change == 0.25
@@ -121,7 +122,7 @@ class TestCorrelationBreakdown:
             pair=("SPY", "QQQ"),
             pre_crisis_corr=0.7,
             crisis_corr=0.95,
-            change=0.25
+            change=0.25,
         )
         d = breakdown.to_dict()
         assert d["pair"] == "SPY/QQQ"
@@ -141,7 +142,7 @@ class TestCorrelationPair:
             percentile=75.0,
             regime=CorrelationRegime.HIGH,
             is_elevated=True,
-            trend="rising"
+            trend="rising",
         )
         assert pair.current_correlation == 0.85
         assert pair.is_elevated is True
@@ -156,7 +157,7 @@ class TestCorrelationPair:
             percentile=75.0,
             regime=CorrelationRegime.HIGH,
             is_elevated=True,
-            trend="rising"
+            trend="rising",
         )
         d = pair.to_dict()
         assert d["pair"] == "SPY/QQQ"
@@ -166,6 +167,7 @@ class TestCorrelationPair:
 # ============================================================================
 # RollingCorrelation Tests
 # ============================================================================
+
 
 class TestRollingCorrelation:
     """Tests for RollingCorrelation"""
@@ -181,7 +183,7 @@ class TestRollingCorrelation:
     def test_sufficient_data(self, rolling_corr, correlated_returns):
         returns1, returns2 = correlated_returns
         result = None
-        for r1, r2 in zip(returns1, returns2):
+        for r1, r2 in zip(returns1, returns2, strict=False):
             result = rolling_corr.update(r1, r2)
 
         assert result is not None
@@ -205,7 +207,7 @@ class TestRollingCorrelation:
 
     def test_uncorrelated(self, rolling_corr, uncorrelated_returns):
         returns1, returns2 = uncorrelated_returns
-        for r1, r2 in zip(returns1, returns2):
+        for r1, r2 in zip(returns1, returns2, strict=False):
             rolling_corr.update(r1, r2)
 
         corr = rolling_corr.get_current()
@@ -214,7 +216,7 @@ class TestRollingCorrelation:
 
     def test_correlation_series(self, rolling_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1, returns2):
+        for r1, r2 in zip(returns1, returns2, strict=False):
             rolling_corr.update(r1, r2)
 
         series = rolling_corr.get_correlation_series()
@@ -223,7 +225,7 @@ class TestRollingCorrelation:
 
     def test_statistics(self, rolling_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1, returns2):
+        for r1, r2 in zip(returns1, returns2, strict=False):
             rolling_corr.update(r1, r2)
 
         stats = rolling_corr.get_statistics()
@@ -235,7 +237,7 @@ class TestRollingCorrelation:
 
     def test_reset(self, rolling_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1[:30], returns2[:30]):
+        for r1, r2 in zip(returns1[:30], returns2[:30], strict=False):
             rolling_corr.update(r1, r2)
 
         rolling_corr.reset()
@@ -255,6 +257,7 @@ class TestRollingCorrelation:
 # ExponentialCorrelation Tests
 # ============================================================================
 
+
 class TestExponentialCorrelation:
     """Tests for ExponentialCorrelation"""
 
@@ -267,7 +270,7 @@ class TestExponentialCorrelation:
 
     def test_builds_correlation(self, exp_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1, returns2):
+        for r1, r2 in zip(returns1, returns2, strict=False):
             result = exp_corr.update(r1, r2)
 
         assert result is not None
@@ -296,7 +299,7 @@ class TestExponentialCorrelation:
 
     def test_get_current(self, exp_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1[:30], returns2[:30]):
+        for r1, r2 in zip(returns1[:30], returns2[:30], strict=False):
             exp_corr.update(r1, r2)
 
         current = exp_corr.get_current()
@@ -305,7 +308,7 @@ class TestExponentialCorrelation:
 
     def test_reset(self, exp_corr, correlated_returns):
         returns1, returns2 = correlated_returns
-        for r1, r2 in zip(returns1[:30], returns2[:30]):
+        for r1, r2 in zip(returns1[:30], returns2[:30], strict=False):
             exp_corr.update(r1, r2)
 
         exp_corr.reset()
@@ -317,6 +320,7 @@ class TestExponentialCorrelation:
 # ============================================================================
 # CorrelationRegimeDetector Tests
 # ============================================================================
+
 
 class TestCorrelationRegimeDetector:
     """Tests for CorrelationRegimeDetector"""
@@ -403,6 +407,7 @@ class TestCorrelationRegimeDetector:
 # DynamicCorrelationTracker Tests
 # ============================================================================
 
+
 class TestDynamicCorrelationTracker:
     """Tests for DynamicCorrelationTracker"""
 
@@ -426,7 +431,7 @@ class TestDynamicCorrelationTracker:
             returns = {
                 "SPY": base + np.random.randn() * 0.002,
                 "QQQ": base + np.random.randn() * 0.002,
-                "IWM": base + np.random.randn() * 0.002
+                "IWM": base + np.random.randn() * 0.002,
             }
             result = corr_tracker.update(returns)
 
@@ -440,7 +445,7 @@ class TestDynamicCorrelationTracker:
             returns = {
                 "SPY": np.random.randn() * 0.01,
                 "QQQ": np.random.randn() * 0.01,
-                "IWM": np.random.randn() * 0.01
+                "IWM": np.random.randn() * 0.01,
             }
             corr_tracker.update(returns)
 
@@ -455,11 +460,7 @@ class TestDynamicCorrelationTracker:
 
         for i in range(30):
             base = np.random.randn() * 0.01
-            returns = {
-                "SPY": base,
-                "QQQ": base * 0.9,
-                "IWM": base * 0.8
-            }
+            returns = {"SPY": base, "QQQ": base * 0.9, "IWM": base * 0.8}
             corr_tracker.update(returns)
 
         avg = corr_tracker.get_average_correlation()
@@ -473,7 +474,7 @@ class TestDynamicCorrelationTracker:
             returns = {
                 "SPY": base,
                 "QQQ": base,  # Perfect correlation
-                "IWM": base
+                "IWM": base,
             }
             corr_tracker.update(returns)
 
@@ -491,7 +492,7 @@ class TestDynamicCorrelationTracker:
             returns = {
                 "SPY": np.random.randn() * 0.01,
                 "QQQ": np.random.randn() * 0.01,
-                "IWM": np.random.randn() * 0.01
+                "IWM": np.random.randn() * 0.01,
             }
             corr_tracker.update(returns)
 
@@ -526,6 +527,7 @@ class TestDynamicCorrelationTracker:
 # CorrelationRiskAnalyzer Tests
 # ============================================================================
 
+
 class TestCorrelationRiskAnalyzer:
     """Tests for CorrelationRiskAnalyzer"""
 
@@ -538,7 +540,7 @@ class TestCorrelationRiskAnalyzer:
             returns = {
                 "SPY": base + np.random.randn() * 0.003,
                 "QQQ": base + np.random.randn() * 0.003,
-                "IWM": base + np.random.randn() * 0.003
+                "IWM": base + np.random.randn() * 0.003,
             }
             corr_tracker.update(returns)
 
@@ -601,14 +603,14 @@ class TestCorrelationRiskAnalyzer:
 # Integration Tests
 # ============================================================================
 
+
 class TestCorrelationIntegration:
     """Integration tests"""
 
     def test_full_workflow(self):
         """Test complete correlation tracking workflow"""
         tracker = DynamicCorrelationTracker(
-            assets=["AAPL", "MSFT", "GOOGL", "AMZN"],
-            rolling_window=20
+            assets=["AAPL", "MSFT", "GOOGL", "AMZN"], rolling_window=20
         )
 
         np.random.seed(42)
@@ -620,7 +622,7 @@ class TestCorrelationIntegration:
                 "AAPL": market_factor + np.random.randn() * 0.005,
                 "MSFT": market_factor * 0.9 + np.random.randn() * 0.005,
                 "GOOGL": market_factor * 0.8 + np.random.randn() * 0.005,
-                "AMZN": market_factor * 0.7 + np.random.randn() * 0.005
+                "AMZN": market_factor * 0.7 + np.random.randn() * 0.005,
             }
             tracker.update(returns)
 
@@ -631,13 +633,15 @@ class TestCorrelationIntegration:
         summary = analyzer.get_analysis_summary(weights)
 
         assert summary["average_correlation"] > 0
-        assert summary["diversification_ratio"] > 1  # Should benefit from diversification
+        assert (
+            summary["diversification_ratio"] > 1
+        )  # Should benefit from diversification
 
     def test_stress_period_detection(self):
         """Test detection of correlation spike during stress"""
         tracker = DynamicCorrelationTracker(
             assets=["SPY", "TLT"],  # Equity and bonds
-            rolling_window=20
+            rolling_window=20,
         )
 
         np.random.seed(42)
@@ -646,7 +650,7 @@ class TestCorrelationIntegration:
         for i in range(50):
             returns = {
                 "SPY": np.random.randn() * 0.01,
-                "TLT": -np.random.randn() * 0.01 * 0.3
+                "TLT": -np.random.randn() * 0.01 * 0.3,
             }
             tracker.update(returns)
 
@@ -657,7 +661,7 @@ class TestCorrelationIntegration:
             shock = np.random.randn() * 0.02
             returns = {
                 "SPY": shock,
-                "TLT": shock * 0.8  # Now positively correlated
+                "TLT": shock * 0.8,  # Now positively correlated
             }
             tracker.update(returns)
 
@@ -670,6 +674,7 @@ class TestCorrelationIntegration:
 # ============================================================================
 # Edge Case Tests
 # ============================================================================
+
 
 class TestCorrelationEdgeCases:
     """Edge case tests"""
@@ -700,7 +705,7 @@ class TestCorrelationEdgeCases:
 
     def test_extreme_returns(self, rolling_corr):
         for i in range(30):
-            rolling_corr.update(0.5 * (-1)**i, 0.5 * (-1)**i)
+            rolling_corr.update(0.5 * (-1) ** i, 0.5 * (-1) ** i)
 
         corr = rolling_corr.get_current()
         assert corr is not None

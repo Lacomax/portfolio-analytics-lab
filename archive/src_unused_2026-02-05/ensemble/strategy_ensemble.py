@@ -36,7 +36,7 @@ import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -60,7 +60,7 @@ class StrategySignal:
     signal: int  # -1, 0, 1
     confidence: float  # 0.0 to 1.0
     reason: str
-    raw_data: Dict = field(default_factory=dict)
+    raw_data: dict = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
 
@@ -74,11 +74,11 @@ class EnsembleSignal:
     consensus_score: float  # How many strategies agree (0.0 to 1.0)
     total_strategies: int
     agreeing_strategies: int
-    strategy_signals: List[StrategySignal] = field(default_factory=list)
+    strategy_signals: list[StrategySignal] = field(default_factory=list)
     recommendation: str = ""
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_compact_dict(self) -> Dict:
+    def to_compact_dict(self) -> dict:
         """Return compact representation for API responses"""
         return {
             "direction": self.direction,
@@ -234,15 +234,15 @@ class StrategyEnsemble:
         self.performance_file = performance_file
 
         # Initialize all strategies
-        self.strategies: Dict[str, Any] = {}
+        self.strategies: dict[str, Any] = {}
         self._init_strategies()
 
         # Performance tracking
-        self.performance: Dict[str, StrategyPerformance] = {}
+        self.performance: dict[str, StrategyPerformance] = {}
         self._init_performance()
 
         # Signal history for analysis
-        self.signal_history: List[Dict] = []
+        self.signal_history: list[dict] = []
 
         logger.info(
             f"StrategyEnsemble initialized with {len(self.strategies)} strategies"
@@ -277,7 +277,7 @@ class StrategyEnsemble:
         if self.performance_file and Path(self.performance_file).exists():
             self._load_performance()
 
-    def get_all_signals(self, df: pd.DataFrame) -> List[StrategySignal]:
+    def get_all_signals(self, df: pd.DataFrame) -> list[StrategySignal]:
         """
         Get signals from all strategies.
 
@@ -451,7 +451,7 @@ class StrategyEnsemble:
         df: pd.DataFrame,
         trend_regime: str = "sideways",
         include_details: bool = True,
-    ) -> Tuple[EnsembleSignal, Dict]:
+    ) -> tuple[EnsembleSignal, dict]:
         """
         Get ensemble signal with regime-based strategy filtering.
 
@@ -660,7 +660,7 @@ class StrategyEnsemble:
             if self.performance_file:
                 self._save_performance()
 
-    def get_strategy_rankings(self) -> List[Dict]:
+    def get_strategy_rankings(self) -> list[dict]:
         """
         Get strategies ranked by performance.
 
@@ -686,7 +686,7 @@ class StrategyEnsemble:
 
         return rankings
 
-    def get_category_analysis(self, df: pd.DataFrame) -> Dict:
+    def get_category_analysis(self, df: pd.DataFrame) -> dict:
         """
         Analyze signals by strategy category.
 
@@ -732,7 +732,7 @@ class StrategyEnsemble:
 
         return category_analysis
 
-    def get_divergence_analysis(self, df: pd.DataFrame) -> Dict:
+    def get_divergence_analysis(self, df: pd.DataFrame) -> dict:
         """
         Analyze divergence between strategy categories.
 
@@ -810,7 +810,7 @@ class StrategyEnsemble:
         except Exception as e:
             logger.warning(f"Could not load performance file: {e}")
 
-    def get_ensemble_summary(self, df: pd.DataFrame) -> Dict:
+    def get_ensemble_summary(self, df: pd.DataFrame) -> dict:
         """
         Get comprehensive ensemble summary for display.
 

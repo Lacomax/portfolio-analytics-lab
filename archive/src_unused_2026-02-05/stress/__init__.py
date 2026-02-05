@@ -25,14 +25,14 @@ from .tester import (
 )
 
 __all__ = [
-    'StressTester',
-    'StressScenario',
-    'ScenarioType',
-    'StressResult',
-    'HistoricalScenario',
-    'HypotheticalScenario',
-    'FactorShock',
-    'ReverseStressTest',
-    'StressTestConfig',
-    'PortfolioStressReport',
+    "StressTester",
+    "StressScenario",
+    "ScenarioType",
+    "StressResult",
+    "HistoricalScenario",
+    "HypotheticalScenario",
+    "FactorShock",
+    "ReverseStressTest",
+    "StressTestConfig",
+    "PortfolioStressReport",
 ]

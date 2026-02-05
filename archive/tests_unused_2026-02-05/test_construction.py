@@ -4,7 +4,6 @@ Tests for Portfolio Construction Module
 Comprehensive tests for portfolio optimization methods.
 """
 
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -26,10 +25,11 @@ from src.construction import (
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_dates():
     """Generate sample date index."""
-    return pd.date_range(start='2020-01-01', periods=500, freq='D')
+    return pd.date_range(start="2020-01-01", periods=500, freq="D")
 
 
 @pytest.fixture
@@ -40,13 +40,15 @@ def asset_returns(sample_dates):
     n_dates = len(sample_dates)
 
     # Create correlated returns
-    corr = np.array([
-        [1.0, 0.5, 0.3, 0.2, 0.1],
-        [0.5, 1.0, 0.4, 0.3, 0.2],
-        [0.3, 0.4, 1.0, 0.5, 0.3],
-        [0.2, 0.3, 0.5, 1.0, 0.4],
-        [0.1, 0.2, 0.3, 0.4, 1.0],
-    ])
+    corr = np.array(
+        [
+            [1.0, 0.5, 0.3, 0.2, 0.1],
+            [0.5, 1.0, 0.4, 0.3, 0.2],
+            [0.3, 0.4, 1.0, 0.5, 0.3],
+            [0.2, 0.3, 0.5, 1.0, 0.4],
+            [0.1, 0.2, 0.3, 0.4, 1.0],
+        ]
+    )
 
     vols = np.array([0.15, 0.20, 0.25, 0.18, 0.22]) / np.sqrt(252)
     means = np.array([0.10, 0.12, 0.08, 0.15, 0.11]) / 252
@@ -61,35 +63,26 @@ def asset_returns(sample_dates):
     return pd.DataFrame(
         returns_data,
         index=sample_dates,
-        columns=['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META']
+        columns=["AAPL", "MSFT", "GOOGL", "AMZN", "META"],
     )
 
 
 @pytest.fixture
 def market_weights():
     """Sample market cap weights."""
-    return {
-        'AAPL': 0.3,
-        'MSFT': 0.25,
-        'GOOGL': 0.2,
-        'AMZN': 0.15,
-        'META': 0.1
-    }
+    return {"AAPL": 0.3, "MSFT": 0.25, "GOOGL": 0.2, "AMZN": 0.15, "META": 0.1}
 
 
 @pytest.fixture
 def sample_constraints():
     """Sample portfolio constraints."""
-    return PortfolioConstraints(
-        min_weight=0.05,
-        max_weight=0.40,
-        long_only=True
-    )
+    return PortfolioConstraints(min_weight=0.05, max_weight=0.40, long_only=True)
 
 
 # =============================================================================
 # OptimizationMethod Tests
 # =============================================================================
+
 
 class TestOptimizationMethod:
     """Tests for OptimizationMethod enum."""
@@ -118,6 +111,7 @@ class TestOptimizationMethod:
 # PortfolioConstraints Tests
 # =============================================================================
 
+
 class TestPortfolioConstraints:
     """Tests for PortfolioConstraints class."""
 
@@ -131,9 +125,7 @@ class TestPortfolioConstraints:
     def test_custom_constraints(self):
         """Test custom constraint values."""
         constraints = PortfolioConstraints(
-            min_weight=0.05,
-            max_weight=0.30,
-            long_only=False
+            min_weight=0.05, max_weight=0.30, long_only=False
         )
         assert constraints.min_weight == 0.05
         assert constraints.max_weight == 0.30
@@ -142,7 +134,7 @@ class TestPortfolioConstraints:
     def test_get_bounds(self):
         """Test bounds generation."""
         constraints = PortfolioConstraints(min_weight=0.1, max_weight=0.5)
-        bounds = constraints.get_bounds(['A', 'B', 'C'])
+        bounds = constraints.get_bounds(["A", "B", "C"])
 
         assert len(bounds) == 3
         assert all(b[0] == 0.1 for b in bounds)
@@ -153,10 +145,10 @@ class TestPortfolioConstraints:
         constraints = PortfolioConstraints(
             min_weight=0.0,
             max_weight=1.0,
-            min_weights={'A': 0.2},
-            max_weights={'B': 0.3}
+            min_weights={"A": 0.2},
+            max_weights={"B": 0.3},
         )
-        bounds = constraints.get_bounds(['A', 'B', 'C'])
+        bounds = constraints.get_bounds(["A", "B", "C"])
 
         assert bounds[0][0] == 0.2  # A min
         assert bounds[1][1] == 0.3  # B max
@@ -166,9 +158,9 @@ class TestPortfolioConstraints:
         """Test long-only constraint enforcement."""
         constraints = PortfolioConstraints(
             min_weight=-0.1,  # Negative, but long_only=True
-            long_only=True
+            long_only=True,
         )
-        bounds = constraints.get_bounds(['A'])
+        bounds = constraints.get_bounds(["A"])
         assert bounds[0][0] == 0.0  # Should be clamped to 0
 
 
@@ -176,17 +168,18 @@ class TestPortfolioConstraints:
 # OptimizationResult Tests
 # =============================================================================
 
+
 class TestOptimizationResult:
     """Tests for OptimizationResult class."""
 
     def test_creation(self):
         """Test result creation."""
         result = OptimizationResult(
-            weights={'A': 0.5, 'B': 0.5},
+            weights={"A": 0.5, "B": 0.5},
             expected_return=0.10,
             volatility=0.15,
             sharpe_ratio=0.5,
-            method=OptimizationMethod.MEAN_VARIANCE
+            method=OptimizationMethod.MEAN_VARIANCE,
         )
         assert result.expected_return == 0.10
         assert result.volatility == 0.15
@@ -194,52 +187,53 @@ class TestOptimizationResult:
     def test_assets_property(self):
         """Test assets property."""
         result = OptimizationResult(
-            weights={'A': 0.5, 'B': 0.3, 'C': 0.2},
+            weights={"A": 0.5, "B": 0.3, "C": 0.2},
             expected_return=0.10,
             volatility=0.15,
             sharpe_ratio=0.5,
-            method=OptimizationMethod.MEAN_VARIANCE
+            method=OptimizationMethod.MEAN_VARIANCE,
         )
-        assert set(result.assets) == {'A', 'B', 'C'}
+        assert set(result.assets) == {"A", "B", "C"}
 
     def test_num_assets(self):
         """Test num_assets property."""
         result = OptimizationResult(
-            weights={'A': 0.5, 'B': 0.3, 'C': 0.2},
+            weights={"A": 0.5, "B": 0.3, "C": 0.2},
             expected_return=0.10,
             volatility=0.15,
             sharpe_ratio=0.5,
-            method=OptimizationMethod.MEAN_VARIANCE
+            method=OptimizationMethod.MEAN_VARIANCE,
         )
         assert result.num_assets == 3
 
     def test_effective_assets(self):
         """Test effective_assets property."""
         result = OptimizationResult(
-            weights={'A': 0.5, 'B': 0.3, 'C': 0.005},  # C below 1%
+            weights={"A": 0.5, "B": 0.3, "C": 0.005},  # C below 1%
             expected_return=0.10,
             volatility=0.15,
             sharpe_ratio=0.5,
-            method=OptimizationMethod.MEAN_VARIANCE
+            method=OptimizationMethod.MEAN_VARIANCE,
         )
         assert result.effective_assets == 2
 
     def test_get_weights_array(self):
         """Test weights array conversion."""
         result = OptimizationResult(
-            weights={'A': 0.5, 'B': 0.3, 'C': 0.2},
+            weights={"A": 0.5, "B": 0.3, "C": 0.2},
             expected_return=0.10,
             volatility=0.15,
             sharpe_ratio=0.5,
-            method=OptimizationMethod.MEAN_VARIANCE
+            method=OptimizationMethod.MEAN_VARIANCE,
         )
-        w = result.get_weights_array(['A', 'B', 'C'])
+        w = result.get_weights_array(["A", "B", "C"])
         assert np.allclose(w, [0.5, 0.3, 0.2])
 
 
 # =============================================================================
 # MeanVarianceOptimizer Tests
 # =============================================================================
+
 
 class TestMeanVarianceOptimizer:
     """Tests for Mean-Variance Optimizer."""
@@ -297,6 +291,7 @@ class TestMeanVarianceOptimizer:
 # MinVarianceOptimizer Tests
 # =============================================================================
 
+
 class TestMinVarianceOptimizer:
     """Tests for Minimum Variance Optimizer."""
 
@@ -330,6 +325,7 @@ class TestMinVarianceOptimizer:
 # RiskParityOptimizer Tests
 # =============================================================================
 
+
 class TestRiskParityOptimizer:
     """Tests for Risk Parity Optimizer."""
 
@@ -351,16 +347,16 @@ class TestRiskParityOptimizer:
         optimizer = RiskParityOptimizer()
 
         risk_budget = {
-            'AAPL': 0.3,
-            'MSFT': 0.25,
-            'GOOGL': 0.2,
-            'AMZN': 0.15,
-            'META': 0.1
+            "AAPL": 0.3,
+            "MSFT": 0.25,
+            "GOOGL": 0.2,
+            "AMZN": 0.15,
+            "META": 0.1,
         }
         result = optimizer.optimize(asset_returns, risk_budget)
 
         assert result.method == OptimizationMethod.RISK_PARITY
-        assert 'risk_budget' in result.metadata
+        assert "risk_budget" in result.metadata
 
     def test_equal_risk_contribution(self, asset_returns):
         """Test that risk contributions are approximately equal."""
@@ -383,6 +379,7 @@ class TestRiskParityOptimizer:
 # =============================================================================
 # BlackLittermanModel Tests
 # =============================================================================
+
 
 class TestBlackLittermanModel:
     """Tests for Black-Litterman Model."""
@@ -408,21 +405,19 @@ class TestBlackLittermanModel:
 
         assert result.method == OptimizationMethod.BLACK_LITTERMAN
         assert abs(sum(result.weights.values()) - 1.0) < 0.001
-        assert 'implied_returns' in result.metadata
+        assert "implied_returns" in result.metadata
 
     def test_optimize_with_views(self, asset_returns, market_weights):
         """Test optimization with views."""
         bl = BlackLittermanModel()
 
         # View: AAPL will return 15% with 80% confidence
-        views = [
-            (['AAPL'], 0.15, 0.8)
-        ]
+        views = [(["AAPL"], 0.15, 0.8)]
 
         result = bl.optimize(asset_returns, market_weights, views)
 
         assert result.method == OptimizationMethod.BLACK_LITTERMAN
-        assert 'bl_returns' in result.metadata
+        assert "bl_returns" in result.metadata
 
     def test_views_affect_allocation(self, asset_returns, market_weights):
         """Test that views change the allocation."""
@@ -432,17 +427,18 @@ class TestBlackLittermanModel:
         result_no_views = bl.optimize(asset_returns, market_weights)
 
         # With bullish view on AAPL
-        views = [(['AAPL'], 0.30, 0.9)]  # Strong bullish view
+        views = [(["AAPL"], 0.30, 0.9)]  # Strong bullish view
         result_with_views = bl.optimize(asset_returns, market_weights, views)
 
         # AAPL weight should increase with bullish view
         # (This may not always hold due to optimization, but is expected generally)
-        assert result_with_views.weights['AAPL'] != result_no_views.weights['AAPL']
+        assert result_with_views.weights["AAPL"] != result_no_views.weights["AAPL"]
 
 
 # =============================================================================
 # HierarchicalRiskParity Tests
 # =============================================================================
+
 
 class TestHierarchicalRiskParity:
     """Tests for Hierarchical Risk Parity."""
@@ -459,7 +455,7 @@ class TestHierarchicalRiskParity:
 
         assert result.method == OptimizationMethod.HRP
         assert abs(sum(result.weights.values()) - 1.0) < 0.001
-        assert 'sort_order' in result.metadata
+        assert "sort_order" in result.metadata
 
     def test_all_positive_weights(self, asset_returns):
         """Test that HRP produces all positive weights."""
@@ -474,13 +470,14 @@ class TestHierarchicalRiskParity:
         result = hrp.optimize(asset_returns)
 
         # Sort order should be provided in metadata
-        assert 'sort_order' in result.metadata
-        assert len(result.metadata['sort_order']) == len(asset_returns.columns)
+        assert "sort_order" in result.metadata
+        assert len(result.metadata["sort_order"]) == len(asset_returns.columns)
 
 
 # =============================================================================
 # MaxDiversificationOptimizer Tests
 # =============================================================================
+
 
 class TestMaxDiversificationOptimizer:
     """Tests for Maximum Diversification Optimizer."""
@@ -503,8 +500,8 @@ class TestMaxDiversificationOptimizer:
         optimizer = MaxDiversificationOptimizer()
         result = optimizer.optimize(asset_returns)
 
-        assert 'diversification_ratio' in result.metadata
-        assert result.metadata['diversification_ratio'] >= 1.0
+        assert "diversification_ratio" in result.metadata
+        assert result.metadata["diversification_ratio"] >= 1.0
 
     def test_higher_div_ratio_than_equal_weight(self, asset_returns):
         """Test that max div has higher diversification ratio than equal weight."""
@@ -519,12 +516,13 @@ class TestMaxDiversificationOptimizer:
         vol_eq = np.sqrt(w_eq @ cov @ w_eq)
         div_ratio_eq = np.sum(w_eq * std) / vol_eq
 
-        assert result.metadata['diversification_ratio'] >= div_ratio_eq - 0.01
+        assert result.metadata["diversification_ratio"] >= div_ratio_eq - 0.01
 
 
 # =============================================================================
 # PortfolioConstructor Tests
 # =============================================================================
+
 
 class TestPortfolioConstructor:
     """Tests for PortfolioConstructor."""
@@ -538,8 +536,7 @@ class TestPortfolioConstructor:
         """Test mean-variance construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.MEAN_VARIANCE
+            asset_returns, method=OptimizationMethod.MEAN_VARIANCE
         )
         assert result.method == OptimizationMethod.MEAN_VARIANCE
 
@@ -547,8 +544,7 @@ class TestPortfolioConstructor:
         """Test minimum variance construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.MIN_VARIANCE
+            asset_returns, method=OptimizationMethod.MIN_VARIANCE
         )
         assert result.method == OptimizationMethod.MIN_VARIANCE
 
@@ -556,26 +552,21 @@ class TestPortfolioConstructor:
         """Test risk parity construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.RISK_PARITY
+            asset_returns, method=OptimizationMethod.RISK_PARITY
         )
         assert result.method == OptimizationMethod.RISK_PARITY
 
     def test_construct_hrp(self, asset_returns):
         """Test HRP construction."""
         constructor = PortfolioConstructor()
-        result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.HRP
-        )
+        result = constructor.construct(asset_returns, method=OptimizationMethod.HRP)
         assert result.method == OptimizationMethod.HRP
 
     def test_construct_max_diversification(self, asset_returns):
         """Test max diversification construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.MAX_DIVERSIFICATION
+            asset_returns, method=OptimizationMethod.MAX_DIVERSIFICATION
         )
         assert result.method == OptimizationMethod.MAX_DIVERSIFICATION
 
@@ -583,8 +574,7 @@ class TestPortfolioConstructor:
         """Test equal weight construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.EQUAL_WEIGHT
+            asset_returns, method=OptimizationMethod.EQUAL_WEIGHT
         )
 
         assert result.method == OptimizationMethod.EQUAL_WEIGHT
@@ -596,8 +586,7 @@ class TestPortfolioConstructor:
         """Test max Sharpe construction."""
         constructor = PortfolioConstructor()
         result = constructor.construct(
-            asset_returns,
-            method=OptimizationMethod.MAX_SHARPE
+            asset_returns, method=OptimizationMethod.MAX_SHARPE
         )
         assert result.method == OptimizationMethod.MAX_SHARPE
 
@@ -607,7 +596,7 @@ class TestPortfolioConstructor:
         result = constructor.construct(
             asset_returns,
             method=OptimizationMethod.BLACK_LITTERMAN,
-            market_weights=market_weights
+            market_weights=market_weights,
         )
         assert result.method == OptimizationMethod.BLACK_LITTERMAN
 
@@ -620,7 +609,7 @@ class TestPortfolioConstructor:
                 OptimizationMethod.EQUAL_WEIGHT,
                 OptimizationMethod.MIN_VARIANCE,
                 OptimizationMethod.MAX_SHARPE,
-            ]
+            ],
         )
 
         assert len(results) == 3
@@ -641,17 +630,21 @@ class TestPortfolioConstructor:
 # Edge Cases and Integration Tests
 # =============================================================================
 
+
 class TestEdgeCases:
     """Edge cases and integration tests."""
 
     def test_two_asset_portfolio(self):
         """Test with only two assets."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=100, freq='D')
-        returns = pd.DataFrame({
-            'A': np.random.normal(0.001, 0.02, 100),
-            'B': np.random.normal(0.0005, 0.015, 100)
-        }, index=dates)
+        dates = pd.date_range(start="2020-01-01", periods=100, freq="D")
+        returns = pd.DataFrame(
+            {
+                "A": np.random.normal(0.001, 0.02, 100),
+                "B": np.random.normal(0.0005, 0.015, 100),
+            },
+            index=dates,
+        )
 
         constructor = PortfolioConstructor()
         result = constructor.construct(returns, OptimizationMethod.MIN_VARIANCE)
@@ -661,14 +654,17 @@ class TestEdgeCases:
     def test_highly_correlated_assets(self):
         """Test with highly correlated assets."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=100, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=100, freq="D")
         base = np.random.normal(0.001, 0.02, 100)
 
-        returns = pd.DataFrame({
-            'A': base + np.random.normal(0, 0.001, 100),
-            'B': base + np.random.normal(0, 0.001, 100),
-            'C': base + np.random.normal(0, 0.001, 100)
-        }, index=dates)
+        returns = pd.DataFrame(
+            {
+                "A": base + np.random.normal(0, 0.001, 100),
+                "B": base + np.random.normal(0, 0.001, 100),
+                "C": base + np.random.normal(0, 0.001, 100),
+            },
+            index=dates,
+        )
 
         constructor = PortfolioConstructor()
         result = constructor.construct(returns, OptimizationMethod.HRP)
@@ -678,30 +674,36 @@ class TestEdgeCases:
     def test_single_dominant_asset(self):
         """Test when one asset clearly dominates."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=100, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=100, freq="D")
 
-        returns = pd.DataFrame({
-            'A': np.random.normal(0.01, 0.01, 100),   # High return, low vol
-            'B': np.random.normal(0.001, 0.05, 100),  # Low return, high vol
-            'C': np.random.normal(0.002, 0.04, 100)   # Low return, high vol
-        }, index=dates)
+        returns = pd.DataFrame(
+            {
+                "A": np.random.normal(0.01, 0.01, 100),  # High return, low vol
+                "B": np.random.normal(0.001, 0.05, 100),  # Low return, high vol
+                "C": np.random.normal(0.002, 0.04, 100),  # Low return, high vol
+            },
+            index=dates,
+        )
 
         constructor = PortfolioConstructor()
         result = constructor.construct(returns, OptimizationMethod.MAX_SHARPE)
 
         # A should have highest weight
-        assert result.weights['A'] > result.weights['B']
-        assert result.weights['A'] > result.weights['C']
+        assert result.weights["A"] > result.weights["B"]
+        assert result.weights["A"] > result.weights["C"]
 
     def test_with_nan_values(self):
         """Test handling of missing values."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=100, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=100, freq="D")
 
-        returns = pd.DataFrame({
-            'A': np.random.normal(0.001, 0.02, 100),
-            'B': np.random.normal(0.0005, 0.015, 100)
-        }, index=dates)
+        returns = pd.DataFrame(
+            {
+                "A": np.random.normal(0.001, 0.02, 100),
+                "B": np.random.normal(0.0005, 0.015, 100),
+            },
+            index=dates,
+        )
 
         # Introduce NaN
         returns.iloc[10:15, 0] = np.nan
@@ -716,12 +718,15 @@ class TestEdgeCases:
     def test_short_history(self):
         """Test with short return history."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=20, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=20, freq="D")
 
-        returns = pd.DataFrame({
-            'A': np.random.normal(0.001, 0.02, 20),
-            'B': np.random.normal(0.0005, 0.015, 20)
-        }, index=dates)
+        returns = pd.DataFrame(
+            {
+                "A": np.random.normal(0.001, 0.02, 20),
+                "B": np.random.normal(0.0005, 0.015, 20),
+            },
+            index=dates,
+        )
 
         constructor = PortfolioConstructor()
         result = constructor.construct(returns, OptimizationMethod.EQUAL_WEIGHT)
@@ -731,13 +736,16 @@ class TestEdgeCases:
     def test_negative_returns(self):
         """Test with assets having negative expected returns."""
         np.random.seed(42)
-        dates = pd.date_range(start='2020-01-01', periods=100, freq='D')
+        dates = pd.date_range(start="2020-01-01", periods=100, freq="D")
 
-        returns = pd.DataFrame({
-            'A': np.random.normal(-0.001, 0.02, 100),
-            'B': np.random.normal(-0.002, 0.015, 100),
-            'C': np.random.normal(0.001, 0.01, 100)
-        }, index=dates)
+        returns = pd.DataFrame(
+            {
+                "A": np.random.normal(-0.001, 0.02, 100),
+                "B": np.random.normal(-0.002, 0.015, 100),
+                "C": np.random.normal(0.001, 0.01, 100),
+            },
+            index=dates,
+        )
 
         constructor = PortfolioConstructor()
         result = constructor.construct(returns, OptimizationMethod.MIN_VARIANCE)
@@ -755,34 +763,26 @@ class TestIntegration:
 
         # 1. Mean-Variance with constraints
         mv_result = constructor.construct(
-            asset_returns,
-            OptimizationMethod.MEAN_VARIANCE,
-            sample_constraints
+            asset_returns, OptimizationMethod.MEAN_VARIANCE, sample_constraints
         )
         assert mv_result is not None
 
         # 2. Risk Parity
-        rp_result = constructor.construct(
-            asset_returns,
-            OptimizationMethod.RISK_PARITY
-        )
+        rp_result = constructor.construct(asset_returns, OptimizationMethod.RISK_PARITY)
         assert rp_result is not None
 
         # 3. Black-Litterman with views
-        views = [(['AAPL'], 0.20, 0.8)]
+        views = [(["AAPL"], 0.20, 0.8)]
         bl_result = constructor.construct(
             asset_returns,
             OptimizationMethod.BLACK_LITTERMAN,
             market_weights=market_weights,
-            views=views
+            views=views,
         )
         assert bl_result is not None
 
         # 4. HRP
-        hrp_result = constructor.construct(
-            asset_returns,
-            OptimizationMethod.HRP
-        )
+        hrp_result = constructor.construct(asset_returns, OptimizationMethod.HRP)
         assert hrp_result is not None
 
         # 5. Compare all

@@ -13,9 +13,9 @@ from .analyzer import (
 )
 
 __all__ = [
-    'PerformanceAttribution',
-    'AttributionResult',
-    'FactorContribution',
-    'TimeSeriesAttribution',
-    'AttributionMethod'
+    "PerformanceAttribution",
+    "AttributionResult",
+    "FactorContribution",
+    "TimeSeriesAttribution",
+    "AttributionMethod",
 ]

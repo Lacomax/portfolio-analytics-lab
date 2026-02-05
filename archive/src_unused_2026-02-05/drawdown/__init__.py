@@ -17,13 +17,13 @@ from .manager import (
 )
 
 __all__ = [
-    'DrawdownManager',
-    'DrawdownEvent',
-    'DrawdownMetrics',
-    'DrawdownSeverity',
-    'RecoveryStatus',
-    'PositionDrawdown',
-    'RiskAlert',
-    'calculate_max_drawdown',
-    'calculate_drawdown_series'
+    "DrawdownManager",
+    "DrawdownEvent",
+    "DrawdownMetrics",
+    "DrawdownSeverity",
+    "RecoveryStatus",
+    "PositionDrawdown",
+    "RiskAlert",
+    "calculate_max_drawdown",
+    "calculate_drawdown_series",
 ]

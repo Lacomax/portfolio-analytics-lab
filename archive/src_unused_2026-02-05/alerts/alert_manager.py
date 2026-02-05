@@ -12,20 +12,21 @@ Features:
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 from src.config import get_config
 
 # Load config for alert defaults
 _cfg = get_config()
-_alert_cfg = _cfg._raw.get('alerts', {})
+_alert_cfg = _cfg._raw.get("alerts", {})
 
 
 class AlertType(Enum):
     """Type of alert"""
+
     PRICE_ABOVE = "price_above"
     PRICE_BELOW = "price_below"
     PRICE_CROSSES_ABOVE = "price_crosses_above"
@@ -37,6 +38,7 @@ class AlertType(Enum):
 
 class AlertStatus(Enum):
     """Alert status"""
+
     ACTIVE = "active"
     TRIGGERED = "triggered"
     EXPIRED = "expired"
@@ -45,6 +47,7 @@ class AlertStatus(Enum):
 
 class AlertCondition(Enum):
     """Condition operators"""
+
     GREATER_THAN = ">"
     LESS_THAN = "<"
     EQUALS = "=="
@@ -57,21 +60,23 @@ class AlertCondition(Enum):
 @dataclass
 class AlertTrigger:
     """Records when an alert was triggered"""
+
     timestamp: datetime
     value: float
     message: str
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "value": self.value,
-            "message": self.message
+            "message": self.message,
         }
 
 
 @dataclass
 class Alert:
     """Individual alert"""
+
     alert_id: str
     symbol: str
     alert_type: AlertType
@@ -81,24 +86,24 @@ class Alert:
 
     # Optional fields
     indicator: str = ""  # For indicator alerts
-    custom_fn: Optional[Callable] = None  # For custom alerts
-    reference_price: Optional[float] = None  # For percent change
+    custom_fn: Callable | None = None  # For custom alerts
+    reference_price: float | None = None  # For percent change
 
     # State
     status: AlertStatus = AlertStatus.ACTIVE
     created_at: datetime = field(default_factory=datetime.now)
-    expires_at: Optional[datetime] = None
-    triggered_at: Optional[datetime] = None
-    triggered_value: Optional[float] = None
+    expires_at: datetime | None = None
+    triggered_at: datetime | None = None
+    triggered_value: float | None = None
 
     # Settings
     repeat: bool = False  # Trigger multiple times
-    cooldown_seconds: int = _alert_cfg.get('default_cooldown_seconds', 0)
-    last_check_value: Optional[float] = None  # For cross detection
+    cooldown_seconds: int = _alert_cfg.get("default_cooldown_seconds", 0)
+    last_check_value: float | None = None  # For cross detection
 
     # History
     trigger_count: int = 0
-    triggers: List[AlertTrigger] = field(default_factory=list)
+    triggers: list[AlertTrigger] = field(default_factory=list)
 
     @property
     def is_active(self) -> bool:
@@ -179,11 +184,7 @@ class Alert:
         now = datetime.now()
         msg = message or self._default_message(value)
 
-        trigger = AlertTrigger(
-            timestamp=now,
-            value=value,
-            message=msg
-        )
+        trigger = AlertTrigger(timestamp=now, value=value, message=msg)
         self.triggers.append(trigger)
         self.trigger_count += 1
         self.triggered_at = now
@@ -203,7 +204,7 @@ class Alert:
         """Cancel the alert"""
         self.status = AlertStatus.CANCELLED
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary"""
         return {
             "alert_id": self.alert_id,
@@ -216,11 +217,13 @@ class Alert:
             "status": self.status.value,
             "created_at": self.created_at.isoformat(),
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
-            "triggered_at": self.triggered_at.isoformat() if self.triggered_at else None,
+            "triggered_at": self.triggered_at.isoformat()
+            if self.triggered_at
+            else None,
             "triggered_value": self.triggered_value,
             "repeat": self.repeat,
             "trigger_count": self.trigger_count,
-            "triggers": [t.to_dict() for t in self.triggers]
+            "triggers": [t.to_dict() for t in self.triggers],
         }
 
 
@@ -235,16 +238,16 @@ class AlertManager:
     - Track alert history
     """
 
-    def __init__(self, on_trigger: Optional[Callable[[Alert, AlertTrigger], None]] = None):
+    def __init__(self, on_trigger: Callable[[Alert, AlertTrigger], None] | None = None):
         """
         Initialize alert manager.
 
         Args:
             on_trigger: Callback when alert triggers (alert, trigger) -> None
         """
-        self.alerts: Dict[str, Alert] = {}
+        self.alerts: dict[str, Alert] = {}
         self.on_trigger = on_trigger
-        self.triggered_history: List[AlertTrigger] = []
+        self.triggered_history: list[AlertTrigger] = []
 
     def _generate_id(self) -> str:
         """Generate unique alert ID"""
@@ -256,9 +259,9 @@ class AlertManager:
         condition: str,
         target_price: float,
         message: str = "",
-        expires_at: Optional[datetime] = None,
+        expires_at: datetime | None = None,
         repeat: bool = False,
-        cooldown_seconds: int = 0
+        cooldown_seconds: int = 0,
     ) -> Alert:
         """
         Create a price-based alert.
@@ -278,8 +281,14 @@ class AlertManager:
         condition_map = {
             "above": (AlertType.PRICE_ABOVE, AlertCondition.GREATER_THAN),
             "below": (AlertType.PRICE_BELOW, AlertCondition.LESS_THAN),
-            "crosses_above": (AlertType.PRICE_CROSSES_ABOVE, AlertCondition.CROSSES_ABOVE),
-            "crosses_below": (AlertType.PRICE_CROSSES_BELOW, AlertCondition.CROSSES_BELOW),
+            "crosses_above": (
+                AlertType.PRICE_CROSSES_ABOVE,
+                AlertCondition.CROSSES_ABOVE,
+            ),
+            "crosses_below": (
+                AlertType.PRICE_CROSSES_BELOW,
+                AlertCondition.CROSSES_BELOW,
+            ),
             ">": (AlertType.PRICE_ABOVE, AlertCondition.GREATER_THAN),
             "<": (AlertType.PRICE_BELOW, AlertCondition.LESS_THAN),
             ">=": (AlertType.PRICE_ABOVE, AlertCondition.GREATER_EQUAL),
@@ -300,7 +309,7 @@ class AlertManager:
             message=message,
             expires_at=expires_at,
             repeat=repeat,
-            cooldown_seconds=cooldown_seconds
+            cooldown_seconds=cooldown_seconds,
         )
 
         self.alerts[alert.alert_id] = alert
@@ -313,8 +322,8 @@ class AlertManager:
         percent_threshold: float,
         direction: str = "any",
         message: str = "",
-        expires_at: Optional[datetime] = None,
-        repeat: bool = False
+        expires_at: datetime | None = None,
+        repeat: bool = False,
     ) -> Alert:
         """
         Create a percent change alert.
@@ -351,7 +360,7 @@ class AlertManager:
             reference_price=reference_price,
             message=message,
             expires_at=expires_at,
-            repeat=repeat
+            repeat=repeat,
         )
 
         self.alerts[alert.alert_id] = alert
@@ -364,8 +373,8 @@ class AlertManager:
         condition: str,
         target_value: float,
         message: str = "",
-        expires_at: Optional[datetime] = None,
-        repeat: bool = False
+        expires_at: datetime | None = None,
+        repeat: bool = False,
     ) -> Alert:
         """
         Create an indicator-based alert.
@@ -403,7 +412,7 @@ class AlertManager:
             indicator=indicator,
             message=message,
             expires_at=expires_at,
-            repeat=repeat
+            repeat=repeat,
         )
 
         self.alerts[alert.alert_id] = alert
@@ -414,8 +423,8 @@ class AlertManager:
         symbol: str,
         condition_fn: Callable[[float], bool],
         message: str = "",
-        expires_at: Optional[datetime] = None,
-        repeat: bool = False
+        expires_at: datetime | None = None,
+        repeat: bool = False,
     ) -> Alert:
         """
         Create a custom condition alert.
@@ -439,13 +448,13 @@ class AlertManager:
             custom_fn=condition_fn,
             message=message,
             expires_at=expires_at,
-            repeat=repeat
+            repeat=repeat,
         )
 
         self.alerts[alert.alert_id] = alert
         return alert
 
-    def check_price(self, symbol: str, current_price: float) -> List[Alert]:
+    def check_price(self, symbol: str, current_price: float) -> list[Alert]:
         """
         Check all price alerts for a symbol.
 
@@ -463,7 +472,7 @@ class AlertManager:
                 AlertType.PRICE_ABOVE,
                 AlertType.PRICE_BELOW,
                 AlertType.PRICE_CROSSES_ABOVE,
-                AlertType.PRICE_CROSSES_BELOW
+                AlertType.PRICE_CROSSES_BELOW,
             ]:
                 if alert.check(current_price):
                     self._handle_trigger(alert, current_price)
@@ -472,7 +481,11 @@ class AlertManager:
             elif alert.alert_type == AlertType.PERCENT_CHANGE:
                 if alert.reference_price:
                     # Check percent change from reference
-                    pct_change = abs((current_price - alert.reference_price) / alert.reference_price * 100)
+                    pct_change = abs(
+                        (current_price - alert.reference_price)
+                        / alert.reference_price
+                        * 100
+                    )
                     if pct_change >= alert.target_value:
                         self._handle_trigger(alert, current_price)
                         triggered.append(alert)
@@ -485,11 +498,8 @@ class AlertManager:
         return triggered
 
     def check_indicator(
-        self,
-        symbol: str,
-        indicator: str,
-        current_value: float
-    ) -> List[Alert]:
+        self, symbol: str, indicator: str, current_value: float
+    ) -> list[Alert]:
         """
         Check all indicator alerts for a symbol.
 
@@ -504,9 +514,10 @@ class AlertManager:
         triggered = []
 
         for alert in self.get_active_alerts(symbol):
-            if (alert.alert_type == AlertType.INDICATOR and
-                alert.indicator.upper() == indicator.upper()):
-
+            if (
+                alert.alert_type == AlertType.INDICATOR
+                and alert.indicator.upper() == indicator.upper()
+            ):
                 if alert.check(current_value):
                     self._handle_trigger(alert, current_value)
                     triggered.append(alert)
@@ -518,7 +529,7 @@ class AlertManager:
         trigger = AlertTrigger(
             timestamp=datetime.now(),
             value=value,
-            message=alert.message or alert._default_message(value)
+            message=alert.message or alert._default_message(value),
         )
 
         alert.trigger(value, trigger.message)
@@ -527,25 +538,25 @@ class AlertManager:
         if self.on_trigger:
             self.on_trigger(alert, trigger)
 
-    def get_alert(self, alert_id: str) -> Optional[Alert]:
+    def get_alert(self, alert_id: str) -> Alert | None:
         """Get alert by ID"""
         return self.alerts.get(alert_id)
 
-    def get_active_alerts(self, symbol: Optional[str] = None) -> List[Alert]:
+    def get_active_alerts(self, symbol: str | None = None) -> list[Alert]:
         """Get all active alerts, optionally filtered by symbol"""
         alerts = [a for a in self.alerts.values() if a.is_active]
         if symbol:
             alerts = [a for a in alerts if a.symbol == symbol]
         return alerts
 
-    def get_triggered_alerts(self, symbol: Optional[str] = None) -> List[Alert]:
+    def get_triggered_alerts(self, symbol: str | None = None) -> list[Alert]:
         """Get all triggered alerts"""
         alerts = [a for a in self.alerts.values() if a.is_triggered]
         if symbol:
             alerts = [a for a in alerts if a.symbol == symbol]
         return alerts
 
-    def get_alerts_by_symbol(self, symbol: str) -> List[Alert]:
+    def get_alerts_by_symbol(self, symbol: str) -> list[Alert]:
         """Get all alerts for a symbol"""
         return [a for a in self.alerts.values() if a.symbol == symbol]
 
@@ -557,7 +568,7 @@ class AlertManager:
             return True
         return False
 
-    def cancel_all(self, symbol: Optional[str] = None):
+    def cancel_all(self, symbol: str | None = None):
         """Cancel all alerts, optionally for a specific symbol"""
         for alert in self.alerts.values():
             if symbol is None or alert.symbol == symbol:
@@ -574,7 +585,9 @@ class AlertManager:
         """Remove expired and triggered non-repeat alerts"""
         to_remove = []
         for alert_id, alert in self.alerts.items():
-            if alert.is_expired or (alert.status == AlertStatus.TRIGGERED and not alert.repeat):
+            if alert.is_expired or (
+                alert.status == AlertStatus.TRIGGERED and not alert.repeat
+            ):
                 to_remove.append(alert_id)
 
         for alert_id in to_remove:
@@ -582,12 +595,12 @@ class AlertManager:
 
         return len(to_remove)
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get alert manager summary"""
         active = [a for a in self.alerts.values() if a.is_active]
         triggered = [a for a in self.alerts.values() if a.is_triggered]
 
-        by_symbol: Dict[str, int] = {}
+        by_symbol: dict[str, int] = {}
         for alert in active:
             by_symbol[alert.symbol] = by_symbol.get(alert.symbol, 0) + 1
 
@@ -597,18 +610,27 @@ class AlertManager:
             "triggered_alerts": len(triggered),
             "total_triggers": len(self.triggered_history),
             "alerts_by_symbol": by_symbol,
-            "price_alerts": sum(1 for a in active if a.alert_type in [
-                AlertType.PRICE_ABOVE, AlertType.PRICE_BELOW,
-                AlertType.PRICE_CROSSES_ABOVE, AlertType.PRICE_CROSSES_BELOW
-            ]),
-            "indicator_alerts": sum(1 for a in active if a.alert_type == AlertType.INDICATOR),
-            "custom_alerts": sum(1 for a in active if a.alert_type == AlertType.CUSTOM)
+            "price_alerts": sum(
+                1
+                for a in active
+                if a.alert_type
+                in [
+                    AlertType.PRICE_ABOVE,
+                    AlertType.PRICE_BELOW,
+                    AlertType.PRICE_CROSSES_ABOVE,
+                    AlertType.PRICE_CROSSES_BELOW,
+                ]
+            ),
+            "indicator_alerts": sum(
+                1 for a in active if a.alert_type == AlertType.INDICATOR
+            ),
+            "custom_alerts": sum(1 for a in active if a.alert_type == AlertType.CUSTOM),
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Export all alerts"""
         return {
             "alerts": [a.to_dict() for a in self.alerts.values()],
             "triggered_history": [t.to_dict() for t in self.triggered_history],
-            "summary": self.summary()
+            "summary": self.summary(),
         }

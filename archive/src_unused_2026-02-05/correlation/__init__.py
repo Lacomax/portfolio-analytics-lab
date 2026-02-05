@@ -13,9 +13,9 @@ from .analyzer import (
 )
 
 __all__ = [
-    'CorrelationAnalyzer',
-    'CorrelationMatrix',
-    'CorrelationPair',
-    'RollingCorrelation',
-    'DiversificationScore'
+    "CorrelationAnalyzer",
+    "CorrelationMatrix",
+    "CorrelationPair",
+    "RollingCorrelation",
+    "DiversificationScore",
 ]

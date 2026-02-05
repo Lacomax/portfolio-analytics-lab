@@ -24,12 +24,12 @@ from .analyzer import (
 )
 
 __all__ = [
-    'SeasonalityAnalyzer',
-    'DayOfWeekPattern',
-    'MonthOfYearPattern',
-    'IntradayPattern',
-    'HolidayEffect',
-    'TurnOfMonthEffect',
-    'SeasonalStrategy',
-    'SeasonalityReport',
+    "SeasonalityAnalyzer",
+    "DayOfWeekPattern",
+    "MonthOfYearPattern",
+    "IntradayPattern",
+    "HolidayEffect",
+    "TurnOfMonthEffect",
+    "SeasonalStrategy",
+    "SeasonalityReport",
 ]

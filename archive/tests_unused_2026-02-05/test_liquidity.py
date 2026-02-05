@@ -46,7 +46,7 @@ class TestSpreadMetrics:
             mid=100.0,
             spread_abs=0.10,
             spread_bps=10.0,
-            spread_pct=0.1
+            spread_pct=0.1,
         )
         assert metrics.bid == 99.95
         assert metrics.ask == 100.05
@@ -59,7 +59,7 @@ class TestSpreadMetrics:
             mid=100.0,
             spread_abs=0.10,
             spread_bps=10.0,
-            spread_pct=0.1
+            spread_pct=0.1,
         )
         d = metrics.to_dict()
         assert d["spread_bps"] == 10.0
@@ -76,7 +76,7 @@ class TestLiquidityScore:
             level=LiquidityLevel.HIGH,
             spread_component=80.0,
             volume_component=70.0,
-            depth_component=60.0
+            depth_component=60.0,
         )
         assert score.score == 75.0
         assert score.level == LiquidityLevel.HIGH
@@ -88,7 +88,7 @@ class TestLiquidityScore:
             level=LiquidityLevel.HIGH,
             spread_component=80.0,
             volume_component=70.0,
-            depth_component=60.0
+            depth_component=60.0,
         )
         d = score.to_dict()
         assert d["level"] == "high"
@@ -104,7 +104,7 @@ class TestMarketImpact:
             expected_impact_pct=0.5,
             expected_slippage=0.50,
             recommended_algo="VWAP",
-            urgency="normal"
+            urgency="normal",
         )
         assert impact.order_size == 10000
         assert impact.recommended_algo == "VWAP"
@@ -116,7 +116,7 @@ class TestMarketImpact:
             expected_impact_pct=0.5,
             expected_slippage=0.50,
             recommended_algo="VWAP",
-            urgency="normal"
+            urgency="normal",
         )
         d = impact.to_dict()
         assert d["recommended_algo"] == "VWAP"
@@ -133,7 +133,7 @@ class TestExecutionQuality:
             vwap=100.02,
             implementation_shortfall=0.05,
             slippage_bps=3.0,
-            quality_score=85.0
+            quality_score=85.0,
         )
         assert quality.fill_price == 100.05
         assert quality.quality_score == 85.0
@@ -146,7 +146,7 @@ class TestExecutionQuality:
             vwap=100.02,
             implementation_shortfall=0.05,
             slippage_bps=3.0,
-            quality_score=85.0
+            quality_score=85.0,
         )
         d = quality.to_dict()
         assert d["slippage_bps"] == 3.0
@@ -182,7 +182,7 @@ class TestSpreadAnalyzer:
         # Add varying spreads
         for i in range(20):
             spread = 0.05 + (i % 5) * 0.02
-            analyzer.update(100 - spread/2, 100 + spread/2)
+            analyzer.update(100 - spread / 2, 100 + spread / 2)
 
         vol = analyzer.get_spread_volatility()
         assert vol > 0
@@ -193,7 +193,7 @@ class TestSpreadAnalyzer:
 
     def test_spread_percentile(self, analyzer):
         for i in range(20):
-            analyzer.update(99.95 - i*0.01, 100.05 + i*0.01)
+            analyzer.update(99.95 - i * 0.01, 100.05 + i * 0.01)
 
         # Current spread should be at high percentile
         current = analyzer.spreads[-1]
@@ -313,28 +313,16 @@ class TestMarketImpactModel:
         assert model.volatility == 0.02
 
     def test_estimate_impact_small_order(self, model):
-        impact = model.estimate_impact(
-            order_size=1000,
-            adv=1_000_000,
-            price=100.0
-        )
+        impact = model.estimate_impact(order_size=1000, adv=1_000_000, price=100.0)
         assert impact.expected_impact_pct < 1.0
         assert impact.recommended_algo == "DMA"
 
     def test_estimate_impact_medium_order(self, model):
-        impact = model.estimate_impact(
-            order_size=100_000,
-            adv=1_000_000,
-            price=100.0
-        )
+        impact = model.estimate_impact(order_size=100_000, adv=1_000_000, price=100.0)
         assert impact.recommended_algo in ["IS", "VWAP"]
 
     def test_estimate_impact_large_order(self, model):
-        impact = model.estimate_impact(
-            order_size=500_000,
-            adv=1_000_000,
-            price=100.0
-        )
+        impact = model.estimate_impact(order_size=500_000, adv=1_000_000, price=100.0)
         assert impact.expected_impact_pct > 0.5
         assert impact.recommended_algo in ["VWAP", "TWAP"]
 
@@ -368,8 +356,7 @@ class TestLiquidityRiskAnalyzer:
     @pytest.fixture
     def analyzer(self):
         return LiquidityRiskAnalyzer(
-            spread_threshold_bps=50.0,
-            volume_threshold_pct=20.0
+            spread_threshold_bps=50.0, volume_threshold_pct=20.0
         )
 
     def test_init(self, analyzer):
@@ -449,7 +436,7 @@ class TestExecutionAnalyzer:
             arrival_price=100.0,
             order_size=1000,
             vwap=100.02,
-            side="buy"
+            side="buy",
         )
         assert quality.slippage_bps < 0  # Beat VWAP
         assert quality.quality_score == 100
@@ -460,7 +447,7 @@ class TestExecutionAnalyzer:
             arrival_price=100.0,
             order_size=1000,
             vwap=100.2,
-            side="buy"
+            side="buy",
         )
         assert quality.slippage_bps > 50
         assert quality.quality_score < 50
@@ -471,7 +458,7 @@ class TestExecutionAnalyzer:
             arrival_price=100.0,
             order_size=1000,
             vwap=99.95,
-            side="sell"
+            side="sell",
         )
         # Sold below VWAP = bad
         assert quality.slippage_bps > 0
@@ -515,11 +502,7 @@ class TestLiquidityAnalyzer:
 
     @pytest.fixture
     def analyzer(self):
-        return LiquidityAnalyzer(
-            volatility=0.02,
-            spread_window=50,
-            adv_period=20
-        )
+        return LiquidityAnalyzer(volatility=0.02, spread_window=50, adv_period=20)
 
     def test_init(self, analyzer):
         assert analyzer.spread_analyzer is not None
@@ -556,10 +539,7 @@ class TestLiquidityAnalyzer:
 
     def test_analyze_execution(self, analyzer):
         quality = analyzer.analyze_execution(
-            fill_price=100.02,
-            arrival_price=100.0,
-            order_size=1000,
-            vwap=100.01
+            fill_price=100.02, arrival_price=100.0, order_size=1000, vwap=100.01
         )
         assert quality is not None
         assert quality.quality_score >= 0

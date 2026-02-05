@@ -10,11 +10,11 @@ Features:
 - Cash management
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Tuple
 
 
 class TriggerType(Enum):
@@ -54,7 +54,7 @@ class RebalanceOrder:
     estimated_cost: float = 0.0
     priority: int = 0  # Higher = execute first
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -76,7 +76,7 @@ class RebalanceResult:
 
     trigger: TriggerType
     strategy: RebalanceStrategy
-    orders: List[RebalanceOrder]
+    orders: list[RebalanceOrder]
     total_buys: float
     total_sells: float
     estimated_costs: float
@@ -86,7 +86,7 @@ class RebalanceResult:
     positions_adjusted: int
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "trigger": self.trigger.value,
@@ -124,7 +124,7 @@ class RebalanceConfig:
 
     # Calendar
     rebalance_frequency_days: int = 30
-    last_rebalance: Optional[datetime] = None
+    last_rebalance: datetime | None = None
 
     # Tax considerations
     short_term_rate: float = 0.37  # Tax rate for short-term gains
@@ -142,7 +142,7 @@ class PortfolioRebalancer:
 
     def __init__(
         self,
-        config: Optional[RebalanceConfig] = None,
+        config: RebalanceConfig | None = None,
     ):
         """
         Initialize the rebalancer.
@@ -151,14 +151,14 @@ class PortfolioRebalancer:
             config: Rebalancing configuration
         """
         self._config = config or RebalanceConfig()
-        self._target_weights: Dict[str, float] = {}
-        self._current_positions: Dict[str, float] = {}  # symbol -> shares
-        self._prices: Dict[str, float] = {}
-        self._cost_basis: Dict[str, float] = {}  # symbol -> cost basis
-        self._purchase_dates: Dict[str, datetime] = {}
+        self._target_weights: dict[str, float] = {}
+        self._current_positions: dict[str, float] = {}  # symbol -> shares
+        self._prices: dict[str, float] = {}
+        self._cost_basis: dict[str, float] = {}  # symbol -> cost basis
+        self._purchase_dates: dict[str, datetime] = {}
         self._cash: float = 0.0
-        self._history: List[RebalanceResult] = []
-        self._callbacks: List[Callable] = []
+        self._history: list[RebalanceResult] = []
+        self._callbacks: list[Callable] = []
         self._lock = Lock()
 
     def add_callback(self, callback: Callable):
@@ -178,7 +178,7 @@ class PortfolioRebalancer:
             except Exception:
                 pass
 
-    def set_target_weights(self, weights: Dict[str, float]):
+    def set_target_weights(self, weights: dict[str, float]):
         """
         Set target portfolio weights.
 
@@ -192,7 +192,7 @@ class PortfolioRebalancer:
 
         self._target_weights = weights.copy()
 
-    def get_target_weights(self) -> Dict[str, float]:
+    def get_target_weights(self) -> dict[str, float]:
         """Get target weights."""
         return self._target_weights.copy()
 
@@ -200,9 +200,9 @@ class PortfolioRebalancer:
         self,
         symbol: str,
         shares: float,
-        price: Optional[float] = None,
-        cost_basis: Optional[float] = None,
-        purchase_date: Optional[datetime] = None,
+        price: float | None = None,
+        cost_basis: float | None = None,
+        purchase_date: datetime | None = None,
     ):
         """
         Update position information.
@@ -232,7 +232,7 @@ class PortfolioRebalancer:
         """Update price for a symbol."""
         self._prices[symbol] = price
 
-    def update_prices(self, prices: Dict[str, float]):
+    def update_prices(self, prices: dict[str, float]):
         """Update multiple prices."""
         self._prices.update(prices)
 
@@ -248,7 +248,7 @@ class PortfolioRebalancer:
             value += shares * price
         return value
 
-    def get_current_weights(self) -> Dict[str, float]:
+    def get_current_weights(self) -> dict[str, float]:
         """Get current portfolio weights."""
         total = self.get_portfolio_value()
         if total == 0:
@@ -265,7 +265,7 @@ class PortfolioRebalancer:
 
         return weights
 
-    def calculate_drift(self) -> Dict[str, float]:
+    def calculate_drift(self) -> dict[str, float]:
         """
         Calculate drift from target weights.
 
@@ -301,7 +301,7 @@ class PortfolioRebalancer:
     def needs_rebalance(
         self,
         strategy: RebalanceStrategy = RebalanceStrategy.THRESHOLD,
-    ) -> Tuple[bool, TriggerType]:
+    ) -> tuple[bool, TriggerType]:
         """
         Check if portfolio needs rebalancing.
 
@@ -337,8 +337,8 @@ class PortfolioRebalancer:
     def calculate_rebalance(
         self,
         strategy: RebalanceStrategy = RebalanceStrategy.FULL,
-        trigger: Optional[TriggerType] = None,
-        available_cash: Optional[float] = None,
+        trigger: TriggerType | None = None,
+        available_cash: float | None = None,
     ) -> RebalanceResult:
         """
         Calculate rebalancing orders.
@@ -498,7 +498,7 @@ class PortfolioRebalancer:
         self,
         symbol: str,
         shares_to_sell: float,
-    ) -> Dict:
+    ) -> dict:
         """
         Calculate tax impact of selling shares.
 
@@ -660,7 +660,7 @@ class PortfolioRebalancer:
     def get_rebalance_schedule(
         self,
         days_ahead: int = 90,
-    ) -> List[datetime]:
+    ) -> list[datetime]:
         """
         Get scheduled rebalancing dates.
 
@@ -685,11 +685,11 @@ class PortfolioRebalancer:
 
         return dates
 
-    def get_history(self, limit: int = 10) -> List[RebalanceResult]:
+    def get_history(self, limit: int = 10) -> list[RebalanceResult]:
         """Get rebalancing history."""
         return self._history[-limit:]
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get rebalancer summary."""
         self.get_current_weights()
 
@@ -707,7 +707,7 @@ class PortfolioRebalancer:
             "rebalance_count": len(self._history),
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert state to dictionary."""
         return {
             "summary": self.summary(),

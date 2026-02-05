@@ -15,11 +15,11 @@ from .manager import (
 )
 
 __all__ = [
-    'OrderManager',
-    'Order',
-    'OrderType',
-    'OrderSide',
-    'OrderStatus',
-    'Fill',
-    'OrderBook'
+    "OrderManager",
+    "Order",
+    "OrderType",
+    "OrderSide",
+    "OrderStatus",
+    "Fill",
+    "OrderBook",
 ]

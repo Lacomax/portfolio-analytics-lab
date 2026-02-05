@@ -7,7 +7,7 @@ All functions accept either pandas Series or numpy arrays.
 Returns are always numpy arrays for consistency and performance.
 """
 
-from typing import Tuple, Union
+from typing import Union
 
 import numpy as np
 import pandas as pd
@@ -141,7 +141,7 @@ def stochastic(
     close: ArrayLike,
     k_period: int = 14,
     d_period: int = 3,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Stochastic Oscillator.
 
@@ -258,7 +258,7 @@ def macd(
     fast_period: int = 12,
     slow_period: int = 26,
     signal_period: int = 9,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Moving Average Convergence Divergence.
 
@@ -303,7 +303,7 @@ def macd(
 
 def adx(
     high: ArrayLike, low: ArrayLike, close: ArrayLike, period: int = 14
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Average Directional Index.
 
@@ -397,7 +397,7 @@ def adx(
 
 def bollinger_bands(
     data: ArrayLike, period: int = 20, num_std: float = 2.0
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Bollinger Bands.
 

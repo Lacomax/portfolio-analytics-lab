@@ -6,7 +6,6 @@ Comprehensive tests for charts, dashboards, and export functionality.
 
 import json
 from datetime import datetime, timedelta
-from typing import List
 
 import numpy as np
 import pandas as pd
@@ -37,10 +36,11 @@ from src.visualization.charts import (
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_equity_curve() -> pd.Series:
     """Create sample equity curve with datetime index."""
-    dates = pd.date_range(start='2023-01-01', periods=252, freq='D')
+    dates = pd.date_range(start="2023-01-01", periods=252, freq="D")
     # Simulate a realistic equity curve with some volatility
     np.random.seed(42)
     returns = np.random.normal(0.0005, 0.015, 252)
@@ -51,7 +51,7 @@ def sample_equity_curve() -> pd.Series:
 @pytest.fixture
 def sample_equity_curve_with_drawdown() -> pd.Series:
     """Create equity curve with significant drawdown."""
-    dates = pd.date_range(start='2023-01-01', periods=100, freq='D')
+    dates = pd.date_range(start="2023-01-01", periods=100, freq="D")
     equity = [100000]
     for i in range(99):
         if i < 30:
@@ -64,7 +64,7 @@ def sample_equity_curve_with_drawdown() -> pd.Series:
 
 
 @pytest.fixture
-def sample_trades() -> List[TradeData]:
+def sample_trades() -> list[TradeData]:
     """Create sample trades."""
     base_date = datetime(2023, 1, 1)
     trades = []
@@ -73,22 +73,28 @@ def sample_trades() -> List[TradeData]:
         exit_time = entry_time + timedelta(days=5)
         # Alternate between winners and losers
         is_winner = i % 3 != 0
-        pnl = np.random.uniform(500, 2000) if is_winner else np.random.uniform(-1500, -300)
+        pnl = (
+            np.random.uniform(500, 2000)
+            if is_winner
+            else np.random.uniform(-1500, -300)
+        )
         entry_price = 100 + np.random.uniform(-5, 5)
         return_pct = pnl / 10000 * 100  # Assuming 10k position
 
-        trades.append(TradeData(
-            entry_time=entry_time,
-            exit_time=exit_time,
-            entry_price=entry_price,
-            exit_price=entry_price * (1 + return_pct / 100),
-            pnl=pnl,
-            return_pct=return_pct,
-            trade_type="LONG" if i % 2 == 0 else "SHORT",
-            quantity=100,
-            exit_reason="signal" if i % 2 == 0 else "stop_loss",
-            bars_held=i % 10 + 1,
-        ))
+        trades.append(
+            TradeData(
+                entry_time=entry_time,
+                exit_time=exit_time,
+                entry_price=entry_price,
+                exit_price=entry_price * (1 + return_pct / 100),
+                pnl=pnl,
+                return_pct=return_pct,
+                trade_type="LONG" if i % 2 == 0 else "SHORT",
+                quantity=100,
+                exit_reason="signal" if i % 2 == 0 else "stop_loss",
+                bars_held=i % 10 + 1,
+            )
+        )
     return trades
 
 
@@ -124,6 +130,7 @@ def simple_equity_curve() -> pd.Series:
 # ColorPalette Tests
 # =============================================================================
 
+
 class TestColorPalette:
     """Tests for ColorPalette."""
 
@@ -151,9 +158,19 @@ class TestColorPalette:
         """Test all palette attributes exist."""
         palette = ColorPalette()
         attrs = [
-            'primary', 'secondary', 'positive', 'negative', 'neutral',
-            'background', 'text', 'grid', 'equity_line', 'benchmark_line',
-            'drawdown_fill', 'profit_bar', 'loss_bar'
+            "primary",
+            "secondary",
+            "positive",
+            "negative",
+            "neutral",
+            "background",
+            "text",
+            "grid",
+            "equity_line",
+            "benchmark_line",
+            "drawdown_fill",
+            "profit_bar",
+            "loss_bar",
         ]
         for attr in attrs:
             assert hasattr(palette, attr)
@@ -163,6 +180,7 @@ class TestColorPalette:
 # =============================================================================
 # ChartConfig Tests
 # =============================================================================
+
 
 class TestChartConfig:
     """Tests for ChartConfig."""
@@ -210,6 +228,7 @@ class TestChartConfig:
 # =============================================================================
 # TradeData Tests
 # =============================================================================
+
 
 class TestTradeData:
     """Tests for TradeData."""
@@ -273,6 +292,7 @@ class TestTradeData:
 # BacktestData Tests
 # =============================================================================
 
+
 class TestBacktestData:
     """Tests for BacktestData."""
 
@@ -317,6 +337,7 @@ class TestBacktestData:
 # EquityCurveChart Tests
 # =============================================================================
 
+
 class TestEquityCurveChart:
     """Tests for EquityCurveChart."""
 
@@ -342,26 +363,26 @@ class TestEquityCurveChart:
         chart = EquityCurveChart().set_data(sample_backtest_data)
         result = chart.render()
         assert isinstance(result, dict)
-        assert 'chart_type' in result
-        assert result['chart_type'] == 'equity_curve'
+        assert "chart_type" in result
+        assert result["chart_type"] == "equity_curve"
 
     def test_render_contains_data_points(self, sample_backtest_data):
         """Test render contains data points."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'data' in result
-        assert 'equity' in result['data']
-        assert len(result['data']['equity']) == 252
+        assert "data" in result
+        assert "equity" in result["data"]
+        assert len(result["data"]["equity"]) == 252
 
     def test_render_contains_statistics(self, sample_backtest_data):
         """Test render contains statistics."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'statistics' in result
-        stats = result['statistics']
-        assert 'total_return_pct' in stats
-        assert 'sharpe_ratio' in stats
-        assert 'max_drawdown_pct' in stats
+        assert "statistics" in result
+        stats = result["statistics"]
+        assert "total_return_pct" in stats
+        assert "sharpe_ratio" in stats
+        assert "max_drawdown_pct" in stats
 
     def test_set_benchmark_label(self, sample_backtest_data):
         """Test setting benchmark label."""
@@ -376,15 +397,15 @@ class TestEquityCurveChart:
         json_str = chart.to_json()
         assert isinstance(json_str, str)
         parsed = json.loads(json_str)
-        assert 'chart_type' in parsed
+        assert "chart_type" in parsed
 
     def test_to_html(self, sample_backtest_data):
         """Test HTML export."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
         html = chart.to_html()
         assert isinstance(html, str)
-        assert '<html>' in html
-        assert 'Equity Curve' in html
+        assert "<html>" in html
+        assert "Equity Curve" in html
 
     def test_with_benchmark(self, sample_equity_curve):
         """Test with benchmark curve."""
@@ -395,12 +416,13 @@ class TestEquityCurveChart:
         )
         chart = EquityCurveChart().set_data(data)
         result = chart.render()
-        assert 'benchmark' in result['data']
+        assert "benchmark" in result["data"]
 
 
 # =============================================================================
 # DrawdownChart Tests
 # =============================================================================
+
 
 class TestDrawdownChart:
     """Tests for DrawdownChart."""
@@ -414,37 +436,38 @@ class TestDrawdownChart:
         """Test render."""
         chart = DrawdownChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert result['chart_type'] == 'drawdown'
+        assert result["chart_type"] == "drawdown"
 
     def test_render_contains_drawdown_data(self, sample_backtest_data):
         """Test render contains drawdown data."""
         chart = DrawdownChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'drawdown' in result['data']
+        assert "drawdown" in result["data"]
 
     def test_drawdown_statistics(self, sample_equity_curve_with_drawdown):
         """Test drawdown statistics."""
         data = BacktestData(equity_curve=sample_equity_curve_with_drawdown)
         chart = DrawdownChart().set_data(data)
         result = chart.render()
-        stats = result['statistics']
-        assert 'max_drawdown_pct' in stats
-        assert 'avg_drawdown_pct' in stats
-        assert 'time_in_drawdown_pct' in stats
+        stats = result["statistics"]
+        assert "max_drawdown_pct" in stats
+        assert "avg_drawdown_pct" in stats
+        assert "time_in_drawdown_pct" in stats
 
     def test_drawdown_periods(self, sample_equity_curve_with_drawdown):
         """Test drawdown periods detection."""
         data = BacktestData(equity_curve=sample_equity_curve_with_drawdown)
         chart = DrawdownChart().set_data(data)
         result = chart.render()
-        assert 'drawdown_periods' in result
+        assert "drawdown_periods" in result
         # Should have at least one drawdown period
-        assert len(result['drawdown_periods']) >= 0
+        assert len(result["drawdown_periods"]) >= 0
 
 
 # =============================================================================
 # TradeChart Tests
 # =============================================================================
+
 
 class TestTradeChart:
     """Tests for TradeChart."""
@@ -458,55 +481,59 @@ class TestTradeChart:
         """Test render."""
         chart = TradeChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert result['chart_type'] == 'trades'
+        assert result["chart_type"] == "trades"
 
     def test_render_contains_trade_markers(self, sample_backtest_data):
         """Test render contains trade markers."""
         chart = TradeChart().set_data(sample_backtest_data)
         result = chart.render()
-        data = result['data']
-        assert 'long_entries' in data
-        assert 'long_exits' in data
-        assert 'short_entries' in data
-        assert 'short_exits' in data
+        data = result["data"]
+        assert "long_entries" in data
+        assert "long_exits" in data
+        assert "short_entries" in data
+        assert "short_exits" in data
 
     def test_trade_statistics(self, sample_backtest_data):
         """Test trade statistics."""
         chart = TradeChart().set_data(sample_backtest_data)
         result = chart.render()
-        stats = result['statistics']
-        assert 'total_trades' in stats
-        assert stats['total_trades'] == 20
-        assert 'win_rate' in stats
-        assert 'profit_factor' in stats
+        stats = result["statistics"]
+        assert "total_trades" in stats
+        assert stats["total_trades"] == 20
+        assert "win_rate" in stats
+        assert "profit_factor" in stats
 
     def test_with_price_data(self, sample_backtest_data, sample_equity_curve):
         """Test with price data."""
         # Create mock OHLCV
-        ohlcv = pd.DataFrame({
-            'open': sample_equity_curve * 0.999,
-            'high': sample_equity_curve * 1.01,
-            'low': sample_equity_curve * 0.99,
-            'close': sample_equity_curve,
-            'volume': np.random.randint(1000000, 5000000, len(sample_equity_curve)),
-        }, index=sample_equity_curve.index)
+        ohlcv = pd.DataFrame(
+            {
+                "open": sample_equity_curve * 0.999,
+                "high": sample_equity_curve * 1.01,
+                "low": sample_equity_curve * 0.99,
+                "close": sample_equity_curve,
+                "volume": np.random.randint(1000000, 5000000, len(sample_equity_curve)),
+            },
+            index=sample_equity_curve.index,
+        )
 
         chart = TradeChart().set_data(sample_backtest_data).set_price_data(ohlcv)
         result = chart.render()
-        assert 'price' in result['data']
+        assert "price" in result["data"]
 
     def test_empty_trades(self, empty_backtest_data):
         """Test with no trades."""
         chart = TradeChart().set_data(empty_backtest_data)
         result = chart.render()
-        stats = result['statistics']
-        assert stats['total_trades'] == 0
-        assert stats['win_rate'] == 0
+        stats = result["statistics"]
+        assert stats["total_trades"] == 0
+        assert stats["win_rate"] == 0
 
 
 # =============================================================================
 # ReturnHeatmap Tests
 # =============================================================================
+
 
 class TestReturnHeatmap:
     """Tests for ReturnHeatmap."""
@@ -520,30 +547,30 @@ class TestReturnHeatmap:
         """Test render."""
         chart = ReturnHeatmap().set_data(sample_backtest_data)
         result = chart.render()
-        assert result['chart_type'] == 'return_heatmap'
+        assert result["chart_type"] == "return_heatmap"
 
     def test_monthly_returns(self, sample_backtest_data):
         """Test monthly returns calculation."""
         chart = ReturnHeatmap().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'monthly_returns' in result['data']
+        assert "monthly_returns" in result["data"]
         # Should have multiple months
-        assert len(result['data']['monthly_returns']) > 0
+        assert len(result["data"]["monthly_returns"]) > 0
 
     def test_yearly_returns(self, sample_backtest_data):
         """Test yearly returns calculation."""
         chart = ReturnHeatmap().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'yearly_returns' in result['data']
+        assert "yearly_returns" in result["data"]
 
     def test_statistics(self, sample_backtest_data):
         """Test heatmap statistics."""
         chart = ReturnHeatmap().set_data(sample_backtest_data)
         result = chart.render()
-        stats = result['statistics']
-        assert 'positive_months' in stats
-        assert 'negative_months' in stats
-        assert 'avg_monthly_return' in stats
+        stats = result["statistics"]
+        assert "positive_months" in stats
+        assert "negative_months" in stats
+        assert "avg_monthly_return" in stats
 
     def test_non_datetime_index(self, simple_equity_curve):
         """Test with non-datetime index."""
@@ -551,12 +578,13 @@ class TestReturnHeatmap:
         chart = ReturnHeatmap().set_data(data)
         result = chart.render()
         # Should handle gracefully
-        assert result['data']['monthly_returns'] == []
+        assert result["data"]["monthly_returns"] == []
 
 
 # =============================================================================
 # TradeDistributionChart Tests
 # =============================================================================
+
 
 class TestTradeDistributionChart:
     """Tests for TradeDistributionChart."""
@@ -570,49 +598,50 @@ class TestTradeDistributionChart:
         """Test render."""
         chart = TradeDistributionChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert result['chart_type'] == 'trade_distribution'
+        assert result["chart_type"] == "trade_distribution"
 
     def test_histograms(self, sample_backtest_data):
         """Test histogram generation."""
         chart = TradeDistributionChart().set_data(sample_backtest_data)
         result = chart.render()
-        data = result['data']
-        assert 'return_histogram' in data
-        assert 'pnl_histogram' in data
-        assert 'duration_histogram' in data
+        data = result["data"]
+        assert "return_histogram" in data
+        assert "pnl_histogram" in data
+        assert "duration_histogram" in data
 
     def test_histogram_structure(self, sample_backtest_data):
         """Test histogram structure."""
         chart = TradeDistributionChart().set_data(sample_backtest_data)
         result = chart.render()
-        hist = result['data']['return_histogram']
+        hist = result["data"]["return_histogram"]
         assert len(hist) > 0
         # Check structure of histogram bins
         for bin_data in hist:
-            assert 'bin_start' in bin_data
-            assert 'bin_end' in bin_data
-            assert 'count' in bin_data
+            assert "bin_start" in bin_data
+            assert "bin_end" in bin_data
+            assert "count" in bin_data
 
     def test_statistics(self, sample_backtest_data):
         """Test distribution statistics."""
         chart = TradeDistributionChart().set_data(sample_backtest_data)
         result = chart.render()
-        stats = result['statistics']
-        assert 'return_mean' in stats
-        assert 'return_std' in stats
-        assert 'return_skew' in stats
-        assert 'return_kurtosis' in stats
+        stats = result["statistics"]
+        assert "return_mean" in stats
+        assert "return_std" in stats
+        assert "return_skew" in stats
+        assert "return_kurtosis" in stats
 
     def test_empty_trades(self, empty_backtest_data):
         """Test with no trades."""
         chart = TradeDistributionChart().set_data(empty_backtest_data)
         result = chart.render()
-        assert result['data']['return_histogram'] == []
+        assert result["data"]["return_histogram"] == []
 
 
 # =============================================================================
 # MonthlyReturnsChart Tests
 # =============================================================================
+
 
 class TestMonthlyReturnsChart:
     """Tests for MonthlyReturnsChart."""
@@ -626,26 +655,27 @@ class TestMonthlyReturnsChart:
         """Test render."""
         chart = MonthlyReturnsChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert result['chart_type'] == 'monthly_returns'
+        assert result["chart_type"] == "monthly_returns"
 
     def test_monthly_returns_data(self, sample_backtest_data):
         """Test monthly returns data."""
         chart = MonthlyReturnsChart().set_data(sample_backtest_data)
         result = chart.render()
-        assert 'monthly_returns' in result['data']
+        assert "monthly_returns" in result["data"]
 
     def test_statistics(self, sample_backtest_data):
         """Test monthly returns statistics."""
         chart = MonthlyReturnsChart().set_data(sample_backtest_data)
         result = chart.render()
-        stats = result['statistics']
-        assert 'positive_months' in stats
-        assert 'negative_months' in stats
+        stats = result["statistics"]
+        assert "positive_months" in stats
+        assert "negative_months" in stats
 
 
 # =============================================================================
 # PerformanceDashboard Tests
 # =============================================================================
+
 
 class TestPerformanceDashboard:
     """Tests for PerformanceDashboard."""
@@ -659,24 +689,24 @@ class TestPerformanceDashboard:
         """Test render."""
         dashboard = PerformanceDashboard().set_data(sample_backtest_data)
         result = dashboard.render()
-        assert result['chart_type'] == 'dashboard'
+        assert result["chart_type"] == "dashboard"
 
     def test_contains_multiple_charts(self, sample_backtest_data):
         """Test dashboard contains multiple charts."""
         dashboard = PerformanceDashboard().set_data(sample_backtest_data)
         result = dashboard.render()
-        assert 'charts' in result
-        assert len(result['charts']) >= 4  # Equity, Drawdown, Distribution, Heatmap
+        assert "charts" in result
+        assert len(result["charts"]) >= 4  # Equity, Drawdown, Distribution, Heatmap
 
     def test_summary_statistics(self, sample_backtest_data):
         """Test summary statistics."""
         dashboard = PerformanceDashboard().set_data(sample_backtest_data)
         result = dashboard.render()
-        assert 'summary' in result
-        summary = result['summary']
-        assert 'performance' in summary
-        assert 'risk' in summary
-        assert 'trades' in summary
+        assert "summary" in result
+        summary = result["summary"]
+        assert "performance" in summary
+        assert "risk" in summary
+        assert "trades" in summary
 
     def test_add_custom_chart(self, sample_backtest_data):
         """Test adding custom chart."""
@@ -685,27 +715,28 @@ class TestPerformanceDashboard:
         dashboard.add_chart(custom_chart)
         result = dashboard.render()
         # Should have one more chart
-        assert len(result['charts']) >= 5
+        assert len(result["charts"]) >= 5
 
     def test_to_html(self, sample_backtest_data):
         """Test HTML export."""
         dashboard = PerformanceDashboard().set_data(sample_backtest_data)
         html = dashboard.to_html()
         assert isinstance(html, str)
-        assert '<html>' in html
-        assert 'Performance Dashboard' in html
-        assert 'summary-card' in html
+        assert "<html>" in html
+        assert "Performance Dashboard" in html
+        assert "summary-card" in html
 
     def test_generated_at_timestamp(self, sample_backtest_data):
         """Test generated_at timestamp."""
         dashboard = PerformanceDashboard().set_data(sample_backtest_data)
         result = dashboard.render()
-        assert 'generated_at' in result
+        assert "generated_at" in result
 
 
 # =============================================================================
 # BacktestVisualizer Tests
 # =============================================================================
+
 
 class TestBacktestVisualizer:
     """Tests for BacktestVisualizer."""
@@ -766,6 +797,7 @@ class TestBacktestVisualizer:
 
     def test_from_backtest_result(self):
         """Test converting BacktestResult to BacktestData."""
+
         # Mock a BacktestResult-like object
         class MockResult:
             def __init__(self):
@@ -785,6 +817,7 @@ class TestBacktestVisualizer:
 # Export Function Tests
 # =============================================================================
 
+
 class TestExportChart:
     """Tests for export_chart function."""
 
@@ -794,27 +827,28 @@ class TestExportChart:
         result = export_chart(chart, ChartFormat.JSON)
         assert isinstance(result, str)
         parsed = json.loads(result)
-        assert 'chart_type' in parsed
+        assert "chart_type" in parsed
 
     def test_export_html(self, sample_backtest_data):
         """Test HTML export."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
         result = export_chart(chart, ChartFormat.HTML)
         assert isinstance(result, str)
-        assert '<html>' in result
+        assert "<html>" in result
 
     def test_export_png_returns_json_with_note(self, sample_backtest_data):
         """Test PNG export returns JSON with note about matplotlib."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
         result = export_chart(chart, ChartFormat.PNG)
         parsed = json.loads(result)
-        assert 'export_note' in parsed
-        assert 'matplotlib' in parsed['export_note']
+        assert "export_note" in parsed
+        assert "matplotlib" in parsed["export_note"]
 
 
 # =============================================================================
 # Create Report Tests
 # =============================================================================
+
 
 class TestCreateReport:
     """Tests for create_report function."""
@@ -823,24 +857,25 @@ class TestCreateReport:
         """Test create_report function."""
         html = create_report(sample_backtest_data)
         assert isinstance(html, str)
-        assert '<html>' in html
-        assert 'Performance Dashboard' in html
+        assert "<html>" in html
+        assert "Performance Dashboard" in html
 
     def test_create_report_with_title(self, sample_backtest_data):
         """Test create_report with custom title."""
         html = create_report(sample_backtest_data, title="My Strategy Report")
-        assert 'Performance Dashboard' in html
+        assert "Performance Dashboard" in html
 
     def test_create_report_with_config(self, sample_backtest_data):
         """Test create_report with custom config."""
         config = ChartConfig(style=ChartStyle.DARK)
         html = create_report(sample_backtest_data, config=config)
-        assert '#121212' in html  # Dark background
+        assert "#121212" in html  # Dark background
 
 
 # =============================================================================
 # Edge Cases and Error Handling
 # =============================================================================
+
 
 class TestEdgeCases:
     """Tests for edge cases and error handling."""
@@ -865,7 +900,7 @@ class TestEdgeCases:
         data = BacktestData(equity_curve=sample_equity_curve, trades=[])
         chart = TradeChart().set_data(data)
         result = chart.render()
-        assert result['statistics']['total_trades'] == 0
+        assert result["statistics"]["total_trades"] == 0
 
     def test_all_winning_trades(self, sample_equity_curve):
         """Test with all winning trades."""
@@ -884,7 +919,7 @@ class TestEdgeCases:
         data = BacktestData(equity_curve=sample_equity_curve, trades=trades)
         chart = TradeChart().set_data(data)
         result = chart.render()
-        assert result['statistics']['win_rate'] == 100.0
+        assert result["statistics"]["win_rate"] == 100.0
 
     def test_all_losing_trades(self, sample_equity_curve):
         """Test with all losing trades."""
@@ -903,8 +938,8 @@ class TestEdgeCases:
         data = BacktestData(equity_curve=sample_equity_curve, trades=trades)
         chart = TradeChart().set_data(data)
         result = chart.render()
-        assert result['statistics']['win_rate'] == 0.0
-        assert result['statistics']['profit_factor'] == 0  # No winners
+        assert result["statistics"]["win_rate"] == 0.0
+        assert result["statistics"]["profit_factor"] == 0  # No winners
 
     def test_constant_equity(self):
         """Test with constant equity (no change)."""
@@ -912,7 +947,7 @@ class TestEdgeCases:
         data = BacktestData(equity_curve=equity)
         chart = EquityCurveChart().set_data(data)
         result = chart.render()
-        assert result['statistics']['total_return_pct'] == 0.0
+        assert result["statistics"]["total_return_pct"] == 0.0
 
     def test_very_large_values(self):
         """Test with very large values."""
@@ -935,6 +970,7 @@ class TestEdgeCases:
 # Integration Tests
 # =============================================================================
 
+
 class TestIntegration:
     """Integration tests for full workflow."""
 
@@ -954,13 +990,18 @@ class TestIntegration:
         # Render all
         for chart in [equity, drawdown, trades, heatmap, dist, monthly, dashboard]:
             result = chart.render()
-            assert 'chart_type' in result
+            assert "chart_type" in result
 
     def test_export_all_formats(self, sample_backtest_data):
         """Test exporting to all formats."""
         chart = EquityCurveChart().set_data(sample_backtest_data)
 
-        for fmt in [ChartFormat.JSON, ChartFormat.HTML, ChartFormat.PNG, ChartFormat.SVG]:
+        for fmt in [
+            ChartFormat.JSON,
+            ChartFormat.HTML,
+            ChartFormat.PNG,
+            ChartFormat.SVG,
+        ]:
             result = export_chart(chart, fmt)
             assert result is not None
             assert len(result) > 0
@@ -974,14 +1015,14 @@ class TestIntegration:
         dashboard.add_chart(TradeChart().set_data(sample_backtest_data))
 
         result = dashboard.render()
-        assert len(result['charts']) >= 6
+        assert len(result["charts"]) >= 6
 
     def test_html_report_contains_all_sections(self, sample_backtest_data):
         """Test HTML report contains all sections."""
         html = create_report(sample_backtest_data)
 
         # Check for key sections
-        assert 'Performance' in html
-        assert 'Risk' in html or 'risk' in html
-        assert 'Trade' in html or 'trade' in html
-        assert 'dashboard' in html.lower()
+        assert "Performance" in html
+        assert "Risk" in html or "risk" in html
+        assert "Trade" in html or "trade" in html
+        assert "dashboard" in html.lower()

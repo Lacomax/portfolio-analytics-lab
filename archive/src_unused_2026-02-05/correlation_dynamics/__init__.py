@@ -24,12 +24,12 @@ from .tracker import (
 )
 
 __all__ = [
-    'CorrelationRegime',
-    'CorrelationBreakdown',
-    'CorrelationPair',
-    'RollingCorrelation',
-    'ExponentialCorrelation',
-    'CorrelationRegimeDetector',
-    'DynamicCorrelationTracker',
-    'CorrelationRiskAnalyzer',
+    "CorrelationRegime",
+    "CorrelationBreakdown",
+    "CorrelationPair",
+    "RollingCorrelation",
+    "ExponentialCorrelation",
+    "CorrelationRegimeDetector",
+    "DynamicCorrelationTracker",
+    "CorrelationRiskAnalyzer",
 ]

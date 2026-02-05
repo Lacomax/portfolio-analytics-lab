@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class PositionStatus(Enum):
@@ -33,12 +33,12 @@ class Position:
     stop_loss: float
     target: float
     entry_time: datetime
-    exit_time: Optional[datetime] = None
-    exit_price: Optional[float] = None
+    exit_time: datetime | None = None
+    exit_price: float | None = None
     status: PositionStatus = PositionStatus.OPEN
     pnl: float = 0.0
     pnl_percent: float = 0.0
-    signal_id: Optional[int] = None
+    signal_id: int | None = None
     notes: str = ""
     # Trailing stop fields
     highest_price: float = 0.0  # Highest price since entry (for longs)
@@ -222,7 +222,7 @@ class PaperPortfolio:
 
             conn.commit()
 
-    def get_state(self) -> Dict[str, Any]:
+    def get_state(self) -> dict[str, Any]:
         """Get current portfolio state."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -251,7 +251,7 @@ class PaperPortfolio:
         state = self.get_state()
         return state["cash"] if state else self.initial_capital
 
-    def get_equity(self, prices: Dict[str, float] = None) -> float:
+    def get_equity(self, prices: dict[str, float] = None) -> float:
         """Get total equity (cash + positions value).
 
         Args:
@@ -268,7 +268,7 @@ class PaperPortfolio:
                 positions_value += p.shares * p.entry_price
         return cash + positions_value
 
-    def update_drawdown(self, prices: Dict[str, float] = None):
+    def update_drawdown(self, prices: dict[str, float] = None):
         """Update peak equity and max drawdown based on current prices."""
         equity = self.get_equity(prices)
 
@@ -295,7 +295,7 @@ class PaperPortfolio:
 
             conn.commit()
 
-    def get_open_positions(self) -> List[Position]:
+    def get_open_positions(self) -> list[Position]:
         """Get all open positions."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -332,7 +332,7 @@ class PaperPortfolio:
 
             return positions
 
-    def get_position(self, symbol: str) -> Optional[Position]:
+    def get_position(self, symbol: str) -> Position | None:
         """Get open position for a symbol."""
         positions = self.get_open_positions()
         for p in positions:
@@ -452,7 +452,7 @@ class PaperPortfolio:
         shares: float = None,
         signal_id: int = None,
         notes: str = "",
-    ) -> Optional[Position]:
+    ) -> Position | None:
         """Open a new paper trading position with realistic transaction costs."""
         can_open, reason = self.can_open_position(symbol)
         if not can_open:
@@ -569,7 +569,7 @@ class PaperPortfolio:
 
     def close_position(
         self, position_id: int, exit_price: float, reason: str = "manual"
-    ) -> Optional[float]:
+    ) -> float | None:
         """Close a position and calculate P&L with realistic transaction costs."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -690,12 +690,12 @@ class PaperPortfolio:
 
     def update_position_prices(
         self,
-        prices: Dict[str, float],
+        prices: dict[str, float],
         trailing_pct: float = 0.03,  # 3% trailing stop
         activation_pct: float = 0.02,  # Activate trailing at 2% profit
         breakeven_pct: float = 0.015,  # Move to breakeven at 1.5% profit
-        pending_signals: List[Dict] = None,  # Signals to check before closing
-    ) -> tuple[List[tuple], List[Dict]]:
+        pending_signals: list[dict] = None,  # Signals to check before closing
+    ) -> tuple[list[tuple], list[dict]]:
         """
         Update current prices for open positions and check stops/targets.
 
@@ -1005,7 +1005,7 @@ class PaperPortfolio:
 
             return stats
 
-    def get_trade_history(self, limit: int = 50) -> List[Dict]:
+    def get_trade_history(self, limit: int = 50) -> list[dict]:
         """Get recent trade history."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row

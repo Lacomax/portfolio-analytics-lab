@@ -28,15 +28,15 @@ from .detector import (
 )
 
 __all__ = [
-    'PatternType',
-    'PatternDirection',
-    'PatternStatus',
-    'PivotPoint',
-    'TrendLine',
-    'SupportResistance',
-    'ChartPattern',
-    'PivotDetector',
-    'TrendLineDetector',
-    'PatternDetector',
-    'PatternScanner',
+    "PatternType",
+    "PatternDirection",
+    "PatternStatus",
+    "PivotPoint",
+    "TrendLine",
+    "SupportResistance",
+    "ChartPattern",
+    "PivotDetector",
+    "TrendLineDetector",
+    "PatternDetector",
+    "PatternScanner",
 ]

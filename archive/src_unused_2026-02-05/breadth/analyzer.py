@@ -11,7 +11,6 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -73,9 +72,9 @@ class BreadthReading:
     advances: int = 0
     declines: int = 0
     unchanged: int = 0
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "indicator": self.indicator_type.value,
@@ -100,7 +99,7 @@ class BreadthDivergence:
     strength: float  # 0-1 strength score
     periods: int  # How many periods the divergence spans
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "type": self.divergence_type.value,
@@ -122,15 +121,15 @@ class AdvanceDeclineCalculator:
 
     def __init__(self):
         self.cumulative_ad: float = 0.0
-        self.history: List[Dict] = []
+        self.history: list[dict] = []
 
     def update(
         self,
         advances: int,
         declines: int,
         unchanged: int = 0,
-        timestamp: Optional[datetime] = None,
-    ) -> Tuple[float, float]:
+        timestamp: datetime | None = None,
+    ) -> tuple[float, float]:
         """
         Update A/D calculations with new data.
 
@@ -170,7 +169,7 @@ class AdvanceDeclineCalculator:
 
         return self.cumulative_ad, ad_ratio
 
-    def get_ad_line(self, periods: int = 0) -> List[float]:
+    def get_ad_line(self, periods: int = 0) -> list[float]:
         """Get A/D line values, optionally limited to last N periods"""
         if periods <= 0 or periods >= len(self.history):
             return [h["cumulative_ad"] for h in self.history]
@@ -231,15 +230,15 @@ class McClellanCalculator:
         self.fast_mult = 2 / (fast_period + 1)
         self.slow_mult = 2 / (slow_period + 1)
 
-        self.fast_ema: Optional[float] = None
-        self.slow_ema: Optional[float] = None
+        self.fast_ema: float | None = None
+        self.slow_ema: float | None = None
         self.summation_index: float = 0.0
 
-        self.history: List[Dict] = []
+        self.history: list[dict] = []
 
     def update(
-        self, advances: int, declines: int, timestamp: Optional[datetime] = None
-    ) -> Tuple[float, float]:
+        self, advances: int, declines: int, timestamp: datetime | None = None
+    ) -> tuple[float, float]:
         """
         Update McClellan calculations.
 
@@ -345,17 +344,17 @@ class MarketBreadthAnalyzer:
         self.mcclellan = McClellanCalculator(mcclellan_fast, mcclellan_slow)
 
         # Additional tracking
-        self.highs_lows_history: List[Dict] = []
-        self.percent_above_ma_history: List[Dict] = []
-        self.trin_history: List[Dict] = []
-        self.price_history: List[float] = []
+        self.highs_lows_history: list[dict] = []
+        self.percent_above_ma_history: list[dict] = []
+        self.trin_history: list[dict] = []
+        self.price_history: list[float] = []
 
     def update_advance_decline(
         self,
         advances: int,
         declines: int,
         unchanged: int = 0,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ) -> BreadthReading:
         """
         Update with advance/decline data.
@@ -394,7 +393,7 @@ class MarketBreadthAnalyzer:
         )
 
     def update_highs_lows(
-        self, new_highs: int, new_lows: int, timestamp: Optional[datetime] = None
+        self, new_highs: int, new_lows: int, timestamp: datetime | None = None
     ) -> BreadthReading:
         """
         Update with new highs/lows data.
@@ -450,7 +449,7 @@ class MarketBreadthAnalyzer:
         total_stocks: int,
         above_ma50: int,
         above_ma200: int,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ) -> BreadthReading:
         """
         Update percentage of stocks above moving averages.
@@ -504,7 +503,7 @@ class MarketBreadthAnalyzer:
         declines: int,
         advancing_volume: float,
         declining_volume: float,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ) -> BreadthReading:
         """
         Calculate TRIN (Arms Index).
@@ -564,7 +563,7 @@ class MarketBreadthAnalyzer:
         """Add price observation for divergence detection"""
         self.price_history.append(price)
 
-    def detect_divergence(self, lookback: int = 20) -> Optional[BreadthDivergence]:
+    def detect_divergence(self, lookback: int = 20) -> BreadthDivergence | None:
         """
         Detect divergences between price and breadth.
 
@@ -664,11 +663,13 @@ class MarketBreadthAnalyzer:
 
         # Weighted average
         total_weight = sum(weights)
-        weighted_score = sum(s * w for s, w in zip(signals, weights)) / total_weight
+        weighted_score = (
+            sum(s * w for s, w in zip(signals, weights, strict=False)) / total_weight
+        )
 
         return self._score_to_signal(weighted_score)
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get comprehensive breadth summary"""
         summary = {
             "timestamp": datetime.now().isoformat(),
@@ -791,7 +792,7 @@ class MarketBreadthAnalyzer:
         else:
             return MarketBreadthSignal.NEUTRAL
 
-    def _calculate_trend(self, values: List[float]) -> float:
+    def _calculate_trend(self, values: list[float]) -> float:
         """Calculate normalized trend slope"""
         if len(values) < 2:
             return 0.0
@@ -878,9 +879,9 @@ class BreadthSignalGenerator:
         total_stocks: int = 0,
         above_ma50: int = 0,
         above_ma200: int = 0,
-        price: Optional[float] = None,
-        timestamp: Optional[datetime] = None,
-    ) -> List[BreadthReading]:
+        price: float | None = None,
+        timestamp: datetime | None = None,
+    ) -> list[BreadthReading]:
         """
         Update with comprehensive breadth data.
 
@@ -931,7 +932,7 @@ class BreadthSignalGenerator:
 
         return readings
 
-    def get_signals(self) -> Dict:
+    def get_signals(self) -> dict:
         """
         Get all current signals.
 
@@ -982,7 +983,7 @@ class BreadthSignalGenerator:
 
         return signals
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get full breadth summary"""
         return self.analyzer.get_summary()
 

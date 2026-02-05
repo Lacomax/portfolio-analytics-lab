@@ -17,13 +17,13 @@ from .simulator import (
 )
 
 __all__ = [
-    'MonteCarloSimulator',
-    'SimulationConfig',
-    'SimulationMethod',
-    'SimulationResult',
-    'SimulationPath',
-    'RiskMetrics',
-    'StressScenario',
-    'quick_var',
-    'quick_cvar'
+    "MonteCarloSimulator",
+    "SimulationConfig",
+    "SimulationMethod",
+    "SimulationResult",
+    "SimulationPath",
+    "RiskMetrics",
+    "StressScenario",
+    "quick_var",
+    "quick_cvar",
 ]

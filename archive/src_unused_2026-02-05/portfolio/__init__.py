@@ -15,9 +15,9 @@ from .optimizer import (
 )
 
 __all__ = [
-    'PortfolioOptimizer',
-    'OptimizationMethod',
-    'PortfolioWeights',
-    'EfficientFrontier',
-    'SCIPY_AVAILABLE'
+    "PortfolioOptimizer",
+    "OptimizationMethod",
+    "PortfolioWeights",
+    "EfficientFrontier",
+    "SCIPY_AVAILABLE",
 ]

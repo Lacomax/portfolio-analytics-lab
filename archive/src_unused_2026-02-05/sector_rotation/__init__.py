@@ -25,13 +25,13 @@ from .analyzer import (
 )
 
 __all__ = [
-    'Sector',
-    'SectorPerformance',
-    'RotationSignal',
-    'SectorRanking',
-    'RelativeStrengthRanker',
-    'RotationMomentum',
-    'SectorBreadth',
-    'BusinessCycleTracker',
-    'SectorRotationAnalyzer',
+    "Sector",
+    "SectorPerformance",
+    "RotationSignal",
+    "SectorRanking",
+    "RelativeStrengthRanker",
+    "RotationMomentum",
+    "SectorBreadth",
+    "BusinessCycleTracker",
+    "SectorRotationAnalyzer",
 ]

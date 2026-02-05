@@ -15,7 +15,7 @@ This is ONE OF THE MOST CONSISTENTLY mentioned strategies by profitable traders.
 
 from dataclasses import dataclass
 from datetime import datetime, time
-from typing import Optional, Union
+from typing import Union
 
 import numpy as np
 import pandas as pd
@@ -30,8 +30,8 @@ class OpeningRangeResult:
     range_high: float  # High of the opening range
     range_low: float  # Low of the opening range
     range_size: float  # Size of the range (high - low)
-    breakout_direction: Optional[str]  # 'long', 'short', or None
-    breakout_price: Optional[float]  # Price at breakout
+    breakout_direction: str | None  # 'long', 'short', or None
+    breakout_price: float | None  # Price at breakout
     stop_loss: float  # Stop loss level
     target_1: float  # First target (1.5x range)
     target_2: float  # Second target (2x range)
@@ -60,7 +60,7 @@ def calculate_opening_range(
     low: ArrayLike,
     close: ArrayLike,
     timestamps: ArrayLike,
-    volume: Optional[ArrayLike] = None,
+    volume: ArrayLike | None = None,
     opening_minutes: int = 15,
     market_open_time: time = time(9, 30),
     target_multiplier_1: float = 1.5,

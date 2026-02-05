@@ -11,7 +11,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -59,9 +58,9 @@ class RSIReading:
     signal: MomentumSignal
     is_overbought: bool
     is_oversold: bool
-    divergence: Optional[str] = None
+    divergence: str | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "value": round(self.value, 2),
@@ -81,9 +80,9 @@ class MACDReading:
     signal_line: float
     histogram: float
     signal: MomentumSignal
-    crossover: Optional[str] = None  # "bullish" or "bearish"
+    crossover: str | None = None  # "bullish" or "bearish"
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "macd_line": round(self.macd_line, 4),
@@ -104,9 +103,9 @@ class StochasticReading:
     signal: MomentumSignal
     is_overbought: bool
     is_oversold: bool
-    crossover: Optional[str] = None
+    crossover: str | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "k": round(self.k_value, 2),
@@ -141,14 +140,14 @@ class RSICalculator:
         self.overbought = overbought
         self.oversold = oversold
 
-        self.prices: List[float] = []
-        self.avg_gain: Optional[float] = None
-        self.avg_loss: Optional[float] = None
-        self.history: List[RSIReading] = []
+        self.prices: list[float] = []
+        self.avg_gain: float | None = None
+        self.avg_loss: float | None = None
+        self.history: list[RSIReading] = []
 
     def update(
-        self, price: float, timestamp: Optional[datetime] = None
-    ) -> Optional[RSIReading]:
+        self, price: float, timestamp: datetime | None = None
+    ) -> RSIReading | None:
         """
         Update with new price and calculate RSI.
 
@@ -228,7 +227,7 @@ class RSICalculator:
         else:
             return MomentumSignal.NEUTRAL
 
-    def _detect_divergence(self, current_rsi: float) -> Optional[str]:
+    def _detect_divergence(self, current_rsi: float) -> str | None:
         """Detect RSI divergence with price"""
         if len(self.history) < 5 or len(self.prices) < 5:
             return None
@@ -283,16 +282,16 @@ class MACDCalculator:
         self.slow_mult = 2 / (slow_period + 1)
         self.signal_mult = 2 / (signal_period + 1)
 
-        self.fast_ema: Optional[float] = None
-        self.slow_ema: Optional[float] = None
-        self.signal_ema: Optional[float] = None
+        self.fast_ema: float | None = None
+        self.slow_ema: float | None = None
+        self.signal_ema: float | None = None
 
-        self.prices: List[float] = []
-        self.history: List[MACDReading] = []
+        self.prices: list[float] = []
+        self.history: list[MACDReading] = []
 
     def update(
-        self, price: float, timestamp: Optional[datetime] = None
-    ) -> Optional[MACDReading]:
+        self, price: float, timestamp: datetime | None = None
+    ) -> MACDReading | None:
         """
         Update with new price and calculate MACD.
 
@@ -356,7 +355,7 @@ class MACDCalculator:
         self.history.append(reading)
         return reading
 
-    def _detect_crossover(self, current_macd: float) -> Optional[str]:
+    def _detect_crossover(self, current_macd: float) -> str | None:
         """Detect MACD/signal line crossover"""
         if not self.history:
             return None
@@ -425,19 +424,19 @@ class StochasticCalculator:
         self.overbought = overbought
         self.oversold = oversold
 
-        self.highs: List[float] = []
-        self.lows: List[float] = []
-        self.closes: List[float] = []
-        self.k_values: List[float] = []
-        self.history: List[StochasticReading] = []
+        self.highs: list[float] = []
+        self.lows: list[float] = []
+        self.closes: list[float] = []
+        self.k_values: list[float] = []
+        self.history: list[StochasticReading] = []
 
     def update(
         self,
         high: float,
         low: float,
         close: float,
-        timestamp: Optional[datetime] = None,
-    ) -> Optional[StochasticReading]:
+        timestamp: datetime | None = None,
+    ) -> StochasticReading | None:
         """
         Update with new OHLC data.
 
@@ -497,7 +496,7 @@ class StochasticCalculator:
         self.history.append(reading)
         return reading
 
-    def _detect_crossover(self, k: float, d: float) -> Optional[str]:
+    def _detect_crossover(self, k: float, d: float) -> str | None:
         """Detect %K/%D crossover"""
         if not self.history:
             return None
@@ -553,16 +552,16 @@ class RelativeStrengthCalculator:
             lookback: Lookback period for RS calculations
         """
         self.lookback = lookback
-        self.asset_prices: List[float] = []
-        self.benchmark_prices: List[float] = []
-        self.rs_history: List[Dict] = []
+        self.asset_prices: list[float] = []
+        self.benchmark_prices: list[float] = []
+        self.rs_history: list[dict] = []
 
     def update(
         self,
         asset_price: float,
         benchmark_price: float,
-        timestamp: Optional[datetime] = None,
-    ) -> Optional[Dict]:
+        timestamp: datetime | None = None,
+    ) -> dict | None:
         """
         Update with new prices.
 
@@ -650,7 +649,7 @@ class MultiTimeframeMomentum:
     for stronger trend confirmation.
     """
 
-    def __init__(self, timeframes: List[str] = None):
+    def __init__(self, timeframes: list[str] = None):
         """
         Initialize multi-timeframe analyzer.
 
@@ -658,7 +657,7 @@ class MultiTimeframeMomentum:
             timeframes: List of timeframe labels (e.g., ["5m", "15m", "1h", "4h"])
         """
         self.timeframes = timeframes or ["short", "medium", "long"]
-        self.momentum_data: Dict[str, List[MomentumSignal]] = {
+        self.momentum_data: dict[str, list[MomentumSignal]] = {
             tf: [] for tf in self.timeframes
         }
 
@@ -680,7 +679,7 @@ class MultiTimeframeMomentum:
         if len(self.momentum_data[timeframe]) > 10:
             self.momentum_data[timeframe] = self.momentum_data[timeframe][-10:]
 
-    def get_alignment(self) -> Tuple[bool, MomentumStrength]:
+    def get_alignment(self) -> tuple[bool, MomentumStrength]:
         """
         Check if all timeframes are aligned.
 
@@ -768,7 +767,7 @@ class MultiTimeframeMomentum:
         else:
             return MomentumSignal.NEUTRAL
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get multi-timeframe summary"""
         is_aligned, strength = self.get_alignment()
 
@@ -828,11 +827,11 @@ class MomentumAnalyzer:
     def update(
         self,
         close: float,
-        high: Optional[float] = None,
-        low: Optional[float] = None,
-        benchmark: Optional[float] = None,
-        timestamp: Optional[datetime] = None,
-    ) -> Dict:
+        high: float | None = None,
+        low: float | None = None,
+        benchmark: float | None = None,
+        timestamp: datetime | None = None,
+    ) -> dict:
         """
         Update all momentum indicators.
 
@@ -906,7 +905,9 @@ class MomentumAnalyzer:
             MomentumSignal.STRONG_SELL: -2,
         }
 
-        total_score = sum(signal_scores[s] * w for s, w in zip(signals, weights))
+        total_score = sum(
+            signal_scores[s] * w for s, w in zip(signals, weights, strict=False)
+        )
         total_weight = sum(weights)
         avg_score = total_score / total_weight
 
@@ -986,7 +987,7 @@ class MomentumAnalyzer:
         else:
             return MomentumStrength.WEAK
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get comprehensive momentum summary"""
         summary = {
             "timestamp": datetime.now().isoformat(),

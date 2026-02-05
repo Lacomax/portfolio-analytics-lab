@@ -34,6 +34,7 @@ from src.breadth import (
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def sample_timestamp():
     return datetime(2024, 1, 15, 9, 30, 0)
@@ -62,6 +63,7 @@ def signal_generator():
 # ============================================================================
 # Enum Tests
 # ============================================================================
+
 
 class TestBreadthIndicatorType:
     """Tests for BreadthIndicatorType enum"""
@@ -111,6 +113,7 @@ class TestDivergenceType:
 # Dataclass Tests
 # ============================================================================
 
+
 class TestBreadthReading:
     """Tests for BreadthReading dataclass"""
 
@@ -122,7 +125,7 @@ class TestBreadthReading:
             signal=MarketBreadthSignal.BULLISH,
             advances=300,
             declines=200,
-            unchanged=50
+            unchanged=50,
         )
         assert reading.value == 1500.0
         assert reading.advances == 300
@@ -135,7 +138,7 @@ class TestBreadthReading:
             value=0.85,
             signal=MarketBreadthSignal.BULLISH,
             advances=300,
-            declines=200
+            declines=200,
         )
         d = reading.to_dict()
         assert "timestamp" in d
@@ -149,7 +152,7 @@ class TestBreadthReading:
             indicator_type=BreadthIndicatorType.MCCLELLAN_OSCILLATOR,
             value=75.5,
             signal=MarketBreadthSignal.BULLISH,
-            metadata={"fast_ema": 100, "slow_ema": 25}
+            metadata={"fast_ema": 100, "slow_ema": 25},
         )
         assert reading.metadata["fast_ema"] == 100
         assert reading.metadata["slow_ema"] == 25
@@ -166,7 +169,7 @@ class TestBreadthDivergence:
             price_trend="up",
             breadth_trend="down",
             strength=0.75,
-            periods=20
+            periods=20,
         )
         assert divergence.divergence_type == DivergenceType.BEARISH
         assert divergence.strength == 0.75
@@ -179,7 +182,7 @@ class TestBreadthDivergence:
             price_trend="down",
             breadth_trend="up",
             strength=0.6,
-            periods=15
+            periods=15,
         )
         d = divergence.to_dict()
         assert d["type"] == "bullish"
@@ -191,6 +194,7 @@ class TestBreadthDivergence:
 # ============================================================================
 # AdvanceDeclineCalculator Tests
 # ============================================================================
+
 
 class TestAdvanceDeclineCalculator:
     """Tests for AdvanceDeclineCalculator class"""
@@ -227,7 +231,7 @@ class TestAdvanceDeclineCalculator:
 
     def test_get_ad_line(self, ad_calculator):
         for i in range(5):
-            ad_calculator.update(250 + i*10, 250 - i*10)
+            ad_calculator.update(250 + i * 10, 250 - i * 10)
 
         values = ad_calculator.get_ad_line()
         assert len(values) == 5
@@ -276,6 +280,7 @@ class TestAdvanceDeclineCalculator:
 # ============================================================================
 # McClellanCalculator Tests
 # ============================================================================
+
 
 class TestMcClellanCalculator:
     """Tests for McClellanCalculator class"""
@@ -327,7 +332,7 @@ class TestMcClellanCalculator:
             mcclellan_calculator.update(250, 250)  # Neutral baseline
         # Now shift strongly bullish - fast EMA will rise faster than slow
         for i in range(30):
-            mcclellan_calculator.update(400 + i*5, 100)
+            mcclellan_calculator.update(400 + i * 5, 100)
 
         # The oscillator value should be positive (fast > slow after bullish shift)
         osc = mcclellan_calculator.history[-1]["oscillator"]
@@ -339,7 +344,7 @@ class TestMcClellanCalculator:
             mcclellan_calculator.update(250, 250)  # Neutral baseline
         # Now shift strongly bearish - fast EMA will drop faster than slow
         for i in range(30):
-            mcclellan_calculator.update(100, 400 + i*5)
+            mcclellan_calculator.update(100, 400 + i * 5)
 
         # The oscillator value should be negative (fast < slow after bearish shift)
         osc = mcclellan_calculator.history[-1]["oscillator"]
@@ -393,6 +398,7 @@ class TestMcClellanCalculator:
 # MarketBreadthAnalyzer Tests
 # ============================================================================
 
+
 class TestMarketBreadthAnalyzer:
     """Tests for MarketBreadthAnalyzer class"""
 
@@ -441,7 +447,7 @@ class TestMarketBreadthAnalyzer:
             total_stocks=500,
             above_ma50=350,
             above_ma200=400,
-            timestamp=sample_timestamp
+            timestamp=sample_timestamp,
         )
 
         assert reading.indicator_type == BreadthIndicatorType.PERCENT_ABOVE_MA50
@@ -450,16 +456,12 @@ class TestMarketBreadthAnalyzer:
 
     def test_update_percent_above_ma_signal(self, breadth_analyzer):
         reading = breadth_analyzer.update_percent_above_ma(
-            total_stocks=500,
-            above_ma50=450,
-            above_ma200=425
+            total_stocks=500, above_ma50=450, above_ma200=425
         )
         assert reading.signal == MarketBreadthSignal.STRONG_BULLISH
 
         reading = breadth_analyzer.update_percent_above_ma(
-            total_stocks=500,
-            above_ma50=50,
-            above_ma200=75
+            total_stocks=500, above_ma50=50, above_ma200=75
         )
         assert reading.signal == MarketBreadthSignal.STRONG_BEARISH
 
@@ -469,7 +471,7 @@ class TestMarketBreadthAnalyzer:
             declines=200,
             advancing_volume=1000000,
             declining_volume=800000,
-            timestamp=sample_timestamp
+            timestamp=sample_timestamp,
         )
 
         assert reading.indicator_type == BreadthIndicatorType.TRIN
@@ -482,10 +484,13 @@ class TestMarketBreadthAnalyzer:
             advances=300,
             declines=200,
             advancing_volume=1500000,
-            declining_volume=800000
+            declining_volume=800000,
         )
         assert reading.value < 1.0
-        assert reading.signal in [MarketBreadthSignal.BULLISH, MarketBreadthSignal.STRONG_BULLISH]
+        assert reading.signal in [
+            MarketBreadthSignal.BULLISH,
+            MarketBreadthSignal.STRONG_BULLISH,
+        ]
 
     def test_update_trin_bearish(self, breadth_analyzer):
         # Bearish TRIN (> 1.0)
@@ -493,7 +498,7 @@ class TestMarketBreadthAnalyzer:
             advances=200,
             declines=300,
             advancing_volume=500000,
-            declining_volume=1000000
+            declining_volume=1000000,
         )
         assert reading.value > 1.0
 
@@ -516,7 +521,7 @@ class TestMarketBreadthAnalyzer:
         for i in range(25):
             breadth_analyzer.add_price(100 + i * 2)  # Price trending up
             # Breadth declining
-            breadth_analyzer.update_advance_decline(200 - i*5, 300 + i*5)
+            breadth_analyzer.update_advance_decline(200 - i * 5, 300 + i * 5)
 
         divergence = breadth_analyzer.detect_divergence(lookback=20)
         # May or may not detect divergence depending on thresholds
@@ -528,7 +533,7 @@ class TestMarketBreadthAnalyzer:
         for i in range(25):
             breadth_analyzer.add_price(200 - i * 2)  # Price trending down
             # Breadth improving
-            breadth_analyzer.update_advance_decline(200 + i*5, 300 - i*5)
+            breadth_analyzer.update_advance_decline(200 + i * 5, 300 - i * 5)
 
         divergence = breadth_analyzer.detect_divergence(lookback=20)
         if divergence:
@@ -546,7 +551,10 @@ class TestMarketBreadthAnalyzer:
         breadth_analyzer.update_percent_above_ma(500, 400, 425)
 
         signal = breadth_analyzer.get_composite_signal()
-        assert signal in [MarketBreadthSignal.BULLISH, MarketBreadthSignal.STRONG_BULLISH]
+        assert signal in [
+            MarketBreadthSignal.BULLISH,
+            MarketBreadthSignal.STRONG_BULLISH,
+        ]
 
     def test_get_composite_signal_bearish(self, breadth_analyzer):
         # Add bearish data across indicators
@@ -555,7 +563,10 @@ class TestMarketBreadthAnalyzer:
         breadth_analyzer.update_percent_above_ma(500, 75, 100)
 
         signal = breadth_analyzer.get_composite_signal()
-        assert signal in [MarketBreadthSignal.BEARISH, MarketBreadthSignal.STRONG_BEARISH]
+        assert signal in [
+            MarketBreadthSignal.BEARISH,
+            MarketBreadthSignal.STRONG_BEARISH,
+        ]
 
     def test_get_summary(self, breadth_analyzer):
         breadth_analyzer.update_advance_decline(300, 200)
@@ -595,6 +606,7 @@ class TestMarketBreadthAnalyzer:
 # BreadthSignalGenerator Tests
 # ============================================================================
 
+
 class TestBreadthSignalGenerator:
     """Tests for BreadthSignalGenerator class"""
 
@@ -605,9 +617,7 @@ class TestBreadthSignalGenerator:
 
     def test_init_custom(self):
         gen = BreadthSignalGenerator(
-            thrust_threshold=0.9,
-            divergence_lookback=30,
-            oversold_threshold=-150
+            thrust_threshold=0.9, divergence_lookback=30, oversold_threshold=-150
         )
         assert gen.thrust_threshold == 0.9
         assert gen.divergence_lookback == 30
@@ -615,9 +625,7 @@ class TestBreadthSignalGenerator:
 
     def test_update_basic(self, signal_generator, sample_timestamp):
         readings = signal_generator.update(
-            advances=300,
-            declines=200,
-            timestamp=sample_timestamp
+            advances=300, declines=200, timestamp=sample_timestamp
         )
 
         assert len(readings) >= 1
@@ -634,7 +642,7 @@ class TestBreadthSignalGenerator:
             total_stocks=500,
             above_ma50=350,
             above_ma200=400,
-            price=100.0
+            price=100.0,
         )
 
         # Should have A/D, highs/lows, TRIN, and MA pct
@@ -642,11 +650,7 @@ class TestBreadthSignalGenerator:
 
     def test_update_with_price(self, signal_generator):
         for i in range(5):
-            signal_generator.update(
-                advances=300,
-                declines=200,
-                price=100 + i
-            )
+            signal_generator.update(advances=300, declines=200, price=100 + i)
 
         assert len(signal_generator.analyzer.price_history) == 5
 
@@ -673,7 +677,9 @@ class TestBreadthSignalGenerator:
             signal_generator.update(advances=400, declines=100)  # 80% > 65%
 
         signals = signal_generator.get_signals()
-        thrust_signals = [s for s in signals["signals"] if s["type"] == "breadth_thrust"]
+        thrust_signals = [
+            s for s in signals["signals"] if s["type"] == "breadth_thrust"
+        ]
         assert len(thrust_signals) > 0
 
     def test_get_summary(self, signal_generator):
@@ -697,6 +703,7 @@ class TestBreadthSignalGenerator:
 # Integration Tests
 # ============================================================================
 
+
 class TestBreadthIntegration:
     """Integration tests for breadth module"""
 
@@ -710,14 +717,17 @@ class TestBreadthIntegration:
 
             breadth_analyzer.update_advance_decline(advances, declines)
             breadth_analyzer.update_highs_lows(
-                np.random.randint(50, 150),
-                np.random.randint(30, 100)
+                np.random.randint(50, 150), np.random.randint(30, 100)
             )
             breadth_analyzer.add_price(100 + hour * 0.5)
 
         summary = breadth_analyzer.get_summary()
         assert summary["composite_signal"] in [
-            "strong_bullish", "bullish", "neutral", "bearish", "strong_bearish"
+            "strong_bullish",
+            "bullish",
+            "neutral",
+            "bearish",
+            "strong_bearish",
         ]
 
     def test_bull_market_scenario(self, signal_generator):
@@ -731,7 +741,7 @@ class TestBreadthIntegration:
                 total_stocks=500,
                 above_ma50=400,
                 above_ma200=425,
-                price=100 + i * 0.5
+                price=100 + i * 0.5,
             )
 
         signals = signal_generator.get_signals()
@@ -748,7 +758,7 @@ class TestBreadthIntegration:
                 total_stocks=500,
                 above_ma50=100,
                 above_ma200=75,
-                price=100 - i * 0.5
+                price=100 - i * 0.5,
             )
 
         signals = signal_generator.get_signals()
@@ -773,6 +783,7 @@ class TestBreadthIntegration:
 # ============================================================================
 # Edge Case Tests
 # ============================================================================
+
 
 class TestBreadthEdgeCases:
     """Edge case tests for breadth module"""
@@ -807,9 +818,7 @@ class TestBreadthEdgeCases:
         assert reading.metadata["hl_ratio"] == 0.5
 
     def test_very_large_numbers(self, breadth_analyzer):
-        reading = breadth_analyzer.update_advance_decline(
-            1000000, 500000
-        )
+        reading = breadth_analyzer.update_advance_decline(1000000, 500000)
         assert reading.value == 500000
 
     def test_negative_net_advances(self, ad_calculator):
@@ -840,7 +849,7 @@ class TestBreadthEdgeCases:
         # Price flat, breadth changing
         for i in range(25):
             breadth_analyzer.add_price(100.0)  # Constant
-            breadth_analyzer.update_advance_decline(200 + i*5, 300)
+            breadth_analyzer.update_advance_decline(200 + i * 5, 300)
 
         divergence = breadth_analyzer.detect_divergence(20)
         # No strong price trend, so no divergence

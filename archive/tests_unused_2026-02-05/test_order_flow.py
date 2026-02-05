@@ -47,7 +47,7 @@ class TestVolumeBar:
             high=105.0,
             low=99.0,
             close=103.0,
-            volume=10000
+            volume=10000,
         )
 
     def test_create_bar(self, sample_bar):
@@ -63,14 +63,22 @@ class TestVolumeBar:
     def test_is_up_false(self):
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100.0, high=102.0, low=97.0, close=98.0, volume=5000
+            open=100.0,
+            high=102.0,
+            low=97.0,
+            close=98.0,
+            volume=5000,
         )
         assert bar.is_up is False
 
     def test_is_up_equal(self):
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100.0, high=102.0, low=98.0, close=100.0, volume=5000
+            open=100.0,
+            high=102.0,
+            low=98.0,
+            close=100.0,
+            volume=5000,
         )
         assert bar.is_up is True  # Equal is considered up
 
@@ -102,7 +110,7 @@ class TestVolumeProfile:
             poc=101.0,
             value_area_high=102.0,
             value_area_low=100.0,
-            total_volume=4500
+            total_volume=4500,
         )
         assert profile.poc == 101.0
         assert profile.total_volume == 4500
@@ -114,7 +122,7 @@ class TestVolumeProfile:
             poc=101.0,
             value_area_high=102.0,
             value_area_low=100.0,
-            total_volume=3000
+            total_volume=3000,
         )
         d = profile.to_dict()
         assert d["poc"] == 101.0
@@ -131,7 +139,7 @@ class TestOrderFlowSignal:
             strength=0.75,
             indicator="mfi",
             value=25.0,
-            threshold=20.0
+            threshold=20.0,
         )
         assert signal.direction == FlowDirection.BUYING
         assert signal.strength == 0.75
@@ -143,7 +151,7 @@ class TestOrderFlowSignal:
             strength=0.5,
             indicator="obv",
             value=-1000,
-            threshold=0
+            threshold=0,
         )
         d = signal.to_dict()
         assert d["direction"] == "selling"
@@ -184,7 +192,7 @@ class TestOBVCalculator:
     def test_cumulative_obv(self, obv_calc):
         obv_calc.update(100.0, 10000)
         obv_calc.update(105.0, 15000)  # +15000
-        obv_calc.update(103.0, 8000)   # -8000
+        obv_calc.update(103.0, 8000)  # -8000
         result = obv_calc.update(110.0, 20000)  # +20000
         assert result == 27000
 
@@ -458,14 +466,16 @@ class TestOrderFlowImbalance:
     def sample_bars(self):
         bars = []
         for i in range(20):
-            bars.append(VolumeBar(
-                timestamp=datetime(2024, 1, 1, 10, i),
-                open=100 + i,
-                high=102 + i,
-                low=99 + i,
-                close=101 + i,
-                volume=10000
-            ))
+            bars.append(
+                VolumeBar(
+                    timestamp=datetime(2024, 1, 1, 10, i),
+                    open=100 + i,
+                    high=102 + i,
+                    low=99 + i,
+                    close=101 + i,
+                    volume=10000,
+                )
+            )
         return bars
 
     def test_init(self, imbalance):
@@ -481,7 +491,11 @@ class TestOrderFlowImbalance:
         for i in range(10):
             bar = VolumeBar(
                 timestamp=datetime(2024, 1, 1, 10, i),
-                open=100, high=105, low=99, close=104, volume=10000
+                open=100,
+                high=105,
+                low=99,
+                close=104,
+                volume=10000,
             )
             ratio, direction = imbalance.update(bar)
         assert ratio == 1.0  # All up bars
@@ -491,7 +505,11 @@ class TestOrderFlowImbalance:
         for i in range(10):
             bar = VolumeBar(
                 timestamp=datetime(2024, 1, 1, 10, i),
-                open=100, high=101, low=95, close=96, volume=10000
+                open=100,
+                high=101,
+                low=95,
+                close=96,
+                volume=10000,
             )
             ratio, direction = imbalance.update(bar)
         assert ratio == -1.0  # All down bars
@@ -502,9 +520,11 @@ class TestOrderFlowImbalance:
             is_up = i % 2 == 0
             bar = VolumeBar(
                 timestamp=datetime(2024, 1, 1, 10, i),
-                open=100, high=105, low=95,
+                open=100,
+                high=105,
+                low=95,
                 close=102 if is_up else 98,
-                volume=10000
+                volume=10000,
             )
             imbalance.update(bar)
         # Should be roughly neutral
@@ -538,7 +558,9 @@ class TestVolumeBreakoutDetector:
 
     @pytest.fixture
     def detector(self):
-        return VolumeBreakoutDetector(lookback=20, spike_multiplier=2.0, surge_multiplier=3.0)
+        return VolumeBreakoutDetector(
+            lookback=20, spike_multiplier=2.0, surge_multiplier=3.0
+        )
 
     def test_init(self, detector):
         assert detector.lookback == 20
@@ -618,14 +640,16 @@ class TestVolumeProfileBuilder:
     def sample_bars(self):
         bars = []
         for i in range(50):
-            bars.append(VolumeBar(
-                timestamp=datetime(2024, 1, 1, 10, i),
-                open=100 + np.sin(i * 0.2) * 5,
-                high=105 + np.sin(i * 0.2) * 5,
-                low=95 + np.sin(i * 0.2) * 5,
-                close=100 + np.sin(i * 0.2) * 5 + (1 if i % 2 else -1),
-                volume=10000 + int(np.random.rand() * 5000)
-            ))
+            bars.append(
+                VolumeBar(
+                    timestamp=datetime(2024, 1, 1, 10, i),
+                    open=100 + np.sin(i * 0.2) * 5,
+                    high=105 + np.sin(i * 0.2) * 5,
+                    low=95 + np.sin(i * 0.2) * 5,
+                    close=100 + np.sin(i * 0.2) * 5 + (1 if i % 2 else -1),
+                    volume=10000 + int(np.random.rand() * 5000),
+                )
+            )
         return bars
 
     def test_init(self, builder):
@@ -671,10 +695,16 @@ class TestVolumeProfileBuilder:
     def test_flat_price_no_profile(self, builder):
         # All bars at same price - no range
         for i in range(10):
-            builder.add_bar(VolumeBar(
-                timestamp=datetime(2024, 1, 1, 10, i),
-                open=100, high=100, low=100, close=100, volume=10000
-            ))
+            builder.add_bar(
+                VolumeBar(
+                    timestamp=datetime(2024, 1, 1, 10, i),
+                    open=100,
+                    high=100,
+                    low=100,
+                    close=100,
+                    volume=10000,
+                )
+            )
         assert builder.build() is None
 
     def test_reset(self, builder, sample_bars):
@@ -699,14 +729,16 @@ class TestOrderFlowAnalyzer:
         for i in range(100):
             change = np.random.randn() * 2
             price += change
-            bars.append(VolumeBar(
-                timestamp=datetime(2024, 1, 1, 10, 0) + timedelta(minutes=i),
-                open=price,
-                high=price + abs(np.random.randn()),
-                low=price - abs(np.random.randn()),
-                close=price + np.random.randn() * 0.5,
-                volume=int(10000 + np.random.rand() * 5000)
-            ))
+            bars.append(
+                VolumeBar(
+                    timestamp=datetime(2024, 1, 1, 10, 0) + timedelta(minutes=i),
+                    open=price,
+                    high=price + abs(np.random.randn()),
+                    low=price - abs(np.random.randn()),
+                    close=price + np.random.randn() * 0.5,
+                    volume=int(10000 + np.random.rand() * 5000),
+                )
+            )
         return bars
 
     def test_init(self, analyzer):
@@ -795,13 +827,17 @@ class TestOrderFlowIntegration:
                 high=102 + i * 0.5,
                 low=99 + i * 0.5,
                 close=101 + i * 0.5,  # Close near high
-                volume=10000 + i * 500  # Increasing volume
+                volume=10000 + i * 500,  # Increasing volume
             )
             analyzer.update(bar)
 
         direction, confidence = analyzer.get_composite_signal()
         # Should lean bullish
-        assert direction in [FlowDirection.BUYING, FlowDirection.STRONG_BUYING, FlowDirection.NEUTRAL]
+        assert direction in [
+            FlowDirection.BUYING,
+            FlowDirection.STRONG_BUYING,
+            FlowDirection.NEUTRAL,
+        ]
 
     def test_bearish_scenario(self):
         """Test detection of bearish order flow"""
@@ -815,13 +851,17 @@ class TestOrderFlowIntegration:
                 high=101 - i * 0.5,
                 low=98 - i * 0.5,
                 close=99 - i * 0.5,  # Close near low
-                volume=10000 + i * 500
+                volume=10000 + i * 500,
             )
             analyzer.update(bar)
 
         direction, confidence = analyzer.get_composite_signal()
         # Should lean bearish
-        assert direction in [FlowDirection.SELLING, FlowDirection.STRONG_SELLING, FlowDirection.NEUTRAL]
+        assert direction in [
+            FlowDirection.SELLING,
+            FlowDirection.STRONG_SELLING,
+            FlowDirection.NEUTRAL,
+        ]
 
     def test_volume_breakout_generates_signal(self):
         """Test that volume breakout creates a signal"""
@@ -831,14 +871,22 @@ class TestOrderFlowIntegration:
         for i in range(25):
             bar = VolumeBar(
                 timestamp=datetime(2024, 1, 1, 10, i),
-                open=100, high=102, low=99, close=101, volume=10000
+                open=100,
+                high=102,
+                low=99,
+                close=101,
+                volume=10000,
             )
             analyzer.update(bar)
 
         # Volume spike
         spike_bar = VolumeBar(
             timestamp=datetime(2024, 1, 1, 10, 25),
-            open=101, high=110, low=100, close=109, volume=50000  # 5x volume
+            open=101,
+            high=110,
+            low=100,
+            close=109,
+            volume=50000,  # 5x volume
         )
         result = analyzer.update(spike_bar)
 
@@ -853,7 +901,11 @@ class TestOrderFlowEdgeCases:
         analyzer = OrderFlowAnalyzer()
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100, high=105, low=95, close=100, volume=0
+            open=100,
+            high=105,
+            low=95,
+            close=100,
+            volume=0,
         )
         result = analyzer.update(bar)
         assert "obv" in result
@@ -862,7 +914,11 @@ class TestOrderFlowEdgeCases:
         analyzer = OrderFlowAnalyzer()
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100, high=105, low=95, close=102, volume=10000
+            open=100,
+            high=105,
+            low=95,
+            close=102,
+            volume=10000,
         )
         result = analyzer.update(bar)
         assert result["mfi"] is None  # Not enough data
@@ -872,7 +928,11 @@ class TestOrderFlowEdgeCases:
         analyzer = OrderFlowAnalyzer()
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100, high=105, low=95, close=102, volume=10**9
+            open=100,
+            high=105,
+            low=95,
+            close=102,
+            volume=10**9,
         )
         result = analyzer.update(bar)
         assert result["obv"] == 0  # First bar
@@ -882,7 +942,11 @@ class TestOrderFlowEdgeCases:
         analyzer = OrderFlowAnalyzer()
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=-10, high=-5, low=-15, close=-8, volume=10000
+            open=-10,
+            high=-5,
+            low=-15,
+            close=-8,
+            volume=10000,
         )
         result = analyzer.update(bar)
         assert "vwap" in result
@@ -891,7 +955,11 @@ class TestOrderFlowEdgeCases:
         analyzer = OrderFlowAnalyzer()
         bar = VolumeBar(
             timestamp=datetime(2024, 1, 1),
-            open=100, high=100, low=100, close=100, volume=10000
+            open=100,
+            high=100,
+            low=100,
+            close=100,
+            volume=10000,
         )
         result = analyzer.update(bar)
         assert result["ad_line"] == 0.0

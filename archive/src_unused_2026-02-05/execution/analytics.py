@@ -14,7 +14,6 @@ Extends the base ExecutionAnalyzer with advanced analytics:
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from enum import Enum
-from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -55,21 +54,21 @@ class TradeExecution:
     timestamp: datetime
 
     # Market data at time of order
-    arrival_price: Optional[float] = None
-    bid_price: Optional[float] = None
-    ask_price: Optional[float] = None
-    midpoint_price: Optional[float] = None
-    spread: Optional[float] = None
+    arrival_price: float | None = None
+    bid_price: float | None = None
+    ask_price: float | None = None
+    midpoint_price: float | None = None
+    spread: float | None = None
 
     # Benchmark prices
-    vwap: Optional[float] = None
-    twap: Optional[float] = None
-    close_price: Optional[float] = None
+    vwap: float | None = None
+    twap: float | None = None
+    close_price: float | None = None
 
     # Metadata
-    order_time: Optional[datetime] = None
-    algo_type: Optional[str] = None
-    urgency: Optional[str] = None
+    order_time: datetime | None = None
+    algo_type: str | None = None
+    urgency: str | None = None
 
     @property
     def is_buy(self) -> bool:
@@ -86,7 +85,7 @@ class TradeExecution:
         return self.filled_price * self.filled_quantity
 
     @property
-    def slippage_vs_arrival(self) -> Optional[float]:
+    def slippage_vs_arrival(self) -> float | None:
         """Slippage vs arrival price in basis points."""
         if self.arrival_price is None or self.arrival_price == 0:
             return None
@@ -96,7 +95,7 @@ class TradeExecution:
             return (self.arrival_price - self.filled_price) / self.arrival_price * 10000
 
     @property
-    def slippage_vs_vwap(self) -> Optional[float]:
+    def slippage_vs_vwap(self) -> float | None:
         """Slippage vs VWAP in basis points."""
         if self.vwap is None or self.vwap == 0:
             return None
@@ -106,7 +105,7 @@ class TradeExecution:
             return (self.vwap - self.filled_price) / self.vwap * 10000
 
     @property
-    def spread_capture(self) -> Optional[float]:
+    def spread_capture(self) -> float | None:
         """Spread captured (0-1, higher is better for limit orders)."""
         if self.bid_price is None or self.ask_price is None:
             return None
@@ -118,7 +117,7 @@ class TradeExecution:
         else:
             return 1 - (self.ask_price - self.filled_price) / spread
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "execution_id": self.execution_id,
             "symbol": self.symbol,
@@ -158,7 +157,7 @@ class ImplementationShortfall:
     market_impact_pct: float = 0.0
     opportunity_cost_pct: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "total_shortfall": round(self.total_shortfall, 2),
             "total_shortfall_bps": round(self.total_shortfall_bps, 2),
@@ -185,7 +184,7 @@ class BenchmarkComparison:
     execution_price: float
     total_quantity: int
     total_value: float
-    benchmarks: Dict[str, Dict] = field(default_factory=dict)
+    benchmarks: dict[str, dict] = field(default_factory=dict)
     best_benchmark: str = ""
     worst_benchmark: str = ""
 
@@ -215,7 +214,7 @@ class BenchmarkComparison:
         ).get("deviation_bps", float("-inf")):
             self.worst_benchmark = benchmark_type
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "execution_price": round(self.execution_price, 4),
@@ -244,7 +243,7 @@ class ExecutionQualityScore:
     avg_fill_rate: float = 0.0
     benchmark_beat_rate: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "overall_score": round(self.overall_score, 1),
             "grade": self.grade.value,
@@ -288,7 +287,7 @@ class TradeCostAnalysis:
     cost_per_share: float = 0.0
     cost_bps: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "period": f"{self.period_start.date()} to {self.period_end.date()}",
@@ -339,7 +338,7 @@ class ExecutionMetrics:
     quality_score: float = 0.0
     quality_grade: str = ""
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "volume": {
                 "total_executions": self.total_executions,
@@ -393,9 +392,9 @@ class SlippageAnalysis:
     morning_slippage_bps: float = 0.0
     midday_slippage_bps: float = 0.0
     afternoon_slippage_bps: float = 0.0
-    algo_slippage: Dict[str, float] = field(default_factory=dict)
+    algo_slippage: dict[str, float] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "period": f"{self.period_start.date()} to {self.period_end.date()}",
@@ -440,7 +439,7 @@ class MarketImpactAnalysis:
     volatility: float = 0.0
     spread_bps: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "volume": {
@@ -478,7 +477,7 @@ class FillAnalysis:
     avg_fill_time_ms: float = 0.0
     median_fill_time_ms: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "overall": {
                 "total_orders": self.total_orders,
@@ -511,14 +510,14 @@ class ExecutionReport:
     period_start: datetime
     period_end: datetime
     metrics: ExecutionMetrics = field(default_factory=ExecutionMetrics)
-    slippage: Optional[SlippageAnalysis] = None
-    fill_analysis: Optional[FillAnalysis] = None
-    market_impact: Optional[MarketImpactAnalysis] = None
-    tca: Optional[TradeCostAnalysis] = None
-    quality_score: Optional[ExecutionQualityScore] = None
-    symbol_metrics: Dict[str, ExecutionMetrics] = field(default_factory=dict)
+    slippage: SlippageAnalysis | None = None
+    fill_analysis: FillAnalysis | None = None
+    market_impact: MarketImpactAnalysis | None = None
+    tca: TradeCostAnalysis | None = None
+    quality_score: ExecutionQualityScore | None = None
+    symbol_metrics: dict[str, ExecutionMetrics] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "report_date": self.report_date.isoformat(),
             "period": f"{self.period_start.date()} to {self.period_end.date()}",
@@ -542,7 +541,7 @@ class AdvancedExecutionAnalyzer:
     """Advanced execution analytics."""
 
     def __init__(self):
-        self.executions: List[TradeExecution] = []
+        self.executions: list[TradeExecution] = []
 
     def add_execution(
         self,
@@ -554,15 +553,15 @@ class AdvancedExecutionAnalyzer:
         order_price: float,
         filled_price: float,
         timestamp: datetime,
-        arrival_price: Optional[float] = None,
-        bid_price: Optional[float] = None,
-        ask_price: Optional[float] = None,
-        vwap: Optional[float] = None,
-        twap: Optional[float] = None,
-        close_price: Optional[float] = None,
-        order_time: Optional[datetime] = None,
-        algo_type: Optional[str] = None,
-        urgency: Optional[str] = None,
+        arrival_price: float | None = None,
+        bid_price: float | None = None,
+        ask_price: float | None = None,
+        vwap: float | None = None,
+        twap: float | None = None,
+        close_price: float | None = None,
+        order_time: datetime | None = None,
+        algo_type: str | None = None,
+        urgency: str | None = None,
     ) -> TradeExecution:
         """Add an execution with market data."""
         midpoint = None
@@ -597,12 +596,12 @@ class AdvancedExecutionAnalyzer:
 
     def get_executions(
         self,
-        symbol: Optional[str] = None,
-        side: Optional[str] = None,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
-        algo_type: Optional[str] = None,
-    ) -> List[TradeExecution]:
+        symbol: str | None = None,
+        side: str | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        algo_type: str | None = None,
+    ) -> list[TradeExecution]:
         """Filter executions."""
         results = self.executions
         if symbol:
@@ -619,8 +618,8 @@ class AdvancedExecutionAnalyzer:
 
     def calculate_implementation_shortfall(
         self,
-        executions: Optional[List[TradeExecution]] = None,
-        decision_price: Optional[float] = None,
+        executions: list[TradeExecution] | None = None,
+        decision_price: float | None = None,
     ) -> ImplementationShortfall:
         """Calculate implementation shortfall."""
         execs = executions or self.executions
@@ -678,8 +677,8 @@ class AdvancedExecutionAnalyzer:
 
     def benchmark_comparison(
         self,
-        executions: Optional[List[TradeExecution]] = None,
-        symbol: Optional[str] = None,
+        executions: list[TradeExecution] | None = None,
+        symbol: str | None = None,
     ) -> BenchmarkComparison:
         """Compare executions against multiple benchmarks."""
         execs = executions or self.get_executions(symbol=symbol)
@@ -722,7 +721,7 @@ class AdvancedExecutionAnalyzer:
 
     def calculate_quality_score(
         self,
-        executions: Optional[List[TradeExecution]] = None,
+        executions: list[TradeExecution] | None = None,
     ) -> ExecutionQualityScore:
         """Calculate execution quality score (0-100)."""
         execs = executions or self.executions
@@ -812,8 +811,8 @@ class AdvancedExecutionAnalyzer:
 
     def analyze_slippage(
         self,
-        symbol: Optional[str] = None,
-        executions: Optional[List[TradeExecution]] = None,
+        symbol: str | None = None,
+        executions: list[TradeExecution] | None = None,
     ) -> SlippageAnalysis:
         """Detailed slippage analysis."""
         execs = executions or self.get_executions(symbol=symbol)
@@ -903,7 +902,7 @@ class AdvancedExecutionAnalyzer:
                 [e.slippage_vs_arrival for e in afternoon]
             )
 
-        algo_groups: Dict[str, List[float]] = {}
+        algo_groups: dict[str, list[float]] = {}
         for e in execs:
             if e.algo_type and e.slippage_vs_arrival is not None:
                 if e.algo_type not in algo_groups:
@@ -917,7 +916,7 @@ class AdvancedExecutionAnalyzer:
 
     def analyze_fill_quality(
         self,
-        executions: Optional[List[TradeExecution]] = None,
+        executions: list[TradeExecution] | None = None,
     ) -> FillAnalysis:
         """Analyze fill rates."""
         execs = executions or self.executions
@@ -960,7 +959,7 @@ class AdvancedExecutionAnalyzer:
 
     def estimate_market_impact(
         self,
-        executions: Optional[List[TradeExecution]] = None,
+        executions: list[TradeExecution] | None = None,
         avg_daily_volume: int = 1000000,
         volatility: float = 0.02,
         spread_bps: float = 10.0,
@@ -996,8 +995,8 @@ class AdvancedExecutionAnalyzer:
 
     def trade_cost_analysis(
         self,
-        symbol: Optional[str] = None,
-        executions: Optional[List[TradeExecution]] = None,
+        symbol: str | None = None,
+        executions: list[TradeExecution] | None = None,
         commission_per_share: float = 0.005,
         exchange_fee_per_share: float = 0.003,
         clearing_fee_per_share: float = 0.001,
@@ -1052,7 +1051,7 @@ class AdvancedExecutionAnalyzer:
 
     def calculate_metrics(
         self,
-        executions: Optional[List[TradeExecution]] = None,
+        executions: list[TradeExecution] | None = None,
     ) -> ExecutionMetrics:
         """Calculate aggregated execution metrics."""
         execs = executions or self.executions
@@ -1094,8 +1093,8 @@ class AdvancedExecutionAnalyzer:
 
     def generate_report(
         self,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
     ) -> ExecutionReport:
         """Generate comprehensive execution report."""
         execs = self.get_executions(start_date=start_date, end_date=end_date)

@@ -4,8 +4,6 @@ Tests for Portfolio Optimizer
 Comprehensive tests for Modern Portfolio Theory implementations.
 """
 
-from typing import List, Tuple
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 
 def generate_returns(
     n_assets: int = 4, n_periods: int = 252, seed: int = 42
-) -> Tuple[np.ndarray, List[str]]:
+) -> tuple[np.ndarray, list[str]]:
     """Generate synthetic return data"""
     np.random.seed(seed)
 

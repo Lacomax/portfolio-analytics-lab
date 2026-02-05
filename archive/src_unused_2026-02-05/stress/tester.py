@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -66,16 +66,16 @@ class StressScenario:
     name: str
     scenario_type: ScenarioType
     description: str
-    factor_shocks: Dict[str, float] = field(default_factory=dict)
+    factor_shocks: dict[str, float] = field(default_factory=dict)
     duration_days: int = 1
     probability: float = 0.05  # Estimated probability
     severity: str = "moderate"  # "mild", "moderate", "severe", "extreme"
 
     # Historical scenario dates (if applicable)
-    start_date: Optional[date] = None
-    end_date: Optional[date] = None
+    start_date: date | None = None
+    end_date: date | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -95,11 +95,11 @@ class StressResult:
     scenario: StressScenario
     portfolio_loss: float
     portfolio_loss_pct: float
-    asset_losses: Dict[str, float]
+    asset_losses: dict[str, float]
     var_breach: bool
     expected_shortfall: float
     max_drawdown: float
-    recovery_time_days: Optional[int] = None
+    recovery_time_days: int | None = None
     regime: MarketRegime = MarketRegime.STRESSED
     timestamp: datetime = field(default_factory=datetime.now)
 
@@ -113,7 +113,7 @@ class StressResult:
         """Check if loss exceeds 20%."""
         return abs(self.portfolio_loss_pct) > 20
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "scenario": self.scenario.name,
@@ -137,7 +137,7 @@ class StressTestConfig:
     var_horizon_days: int = 10
     include_historical: bool = True
     include_hypothetical: bool = True
-    custom_scenarios: List[StressScenario] = field(default_factory=list)
+    custom_scenarios: list[StressScenario] = field(default_factory=list)
     correlation_stress_factor: float = 1.5  # Correlations increase in stress
 
 
@@ -279,17 +279,17 @@ class HistoricalScenario:
     }
 
     @classmethod
-    def get_all(cls) -> List[StressScenario]:
+    def get_all(cls) -> list[StressScenario]:
         """Get all historical scenarios."""
         return list(cls.SCENARIOS.values())
 
     @classmethod
-    def get(cls, name: str) -> Optional[StressScenario]:
+    def get(cls, name: str) -> StressScenario | None:
         """Get a specific historical scenario."""
         return cls.SCENARIOS.get(name)
 
     @classmethod
-    def get_by_severity(cls, severity: str) -> List[StressScenario]:
+    def get_by_severity(cls, severity: str) -> list[StressScenario]:
         """Get scenarios by severity level."""
         return [s for s in cls.SCENARIOS.values() if s.severity == severity]
 
@@ -458,12 +458,12 @@ class HypotheticalScenario:
     }
 
     @classmethod
-    def get_all(cls) -> List[StressScenario]:
+    def get_all(cls) -> list[StressScenario]:
         """Get all hypothetical scenarios."""
         return list(cls.SCENARIOS.values())
 
     @classmethod
-    def get(cls, name: str) -> Optional[StressScenario]:
+    def get(cls, name: str) -> StressScenario | None:
         """Get a specific hypothetical scenario."""
         return cls.SCENARIOS.get(name)
 
@@ -473,10 +473,10 @@ class ReverseStressTest:
     """Find scenarios that cause a specific loss level."""
 
     target_loss_pct: float
-    found_scenarios: List[StressScenario] = field(default_factory=list)
-    min_shock_required: Dict[str, float] = field(default_factory=dict)
+    found_scenarios: list[StressScenario] = field(default_factory=list)
+    min_shock_required: dict[str, float] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "target_loss_pct": self.target_loss_pct,
@@ -492,15 +492,15 @@ class PortfolioStressReport:
 
     portfolio_value: float
     test_date: datetime
-    results: List[StressResult]
+    results: list[StressResult]
     worst_case: StressResult
     expected_loss: float
     var_99: float
     expected_shortfall: float
     scenarios_breaching_var: int
-    reverse_stress: Optional[ReverseStressTest] = None
+    reverse_stress: ReverseStressTest | None = None
 
-    def summary(self) -> Dict[str, Any]:
+    def summary(self) -> dict[str, Any]:
         """Generate summary statistics."""
         losses = [r.portfolio_loss_pct for r in self.results]
 
@@ -544,12 +544,12 @@ class StressTester:
     using historical and hypothetical scenarios.
     """
 
-    def __init__(self, config: Optional[StressTestConfig] = None):
+    def __init__(self, config: StressTestConfig | None = None):
         self.config = config or StressTestConfig()
-        self._factor_sensitivities: Dict[str, Dict[str, float]] = {}
+        self._factor_sensitivities: dict[str, dict[str, float]] = {}
 
     def set_factor_sensitivities(
-        self, sensitivities: Dict[str, Dict[str, float]]
+        self, sensitivities: dict[str, dict[str, float]]
     ) -> "StressTester":
         """
         Set factor sensitivities for each asset.
@@ -563,9 +563,9 @@ class StressTester:
 
     def run_stress_test(
         self,
-        portfolio: Dict[str, float],
-        scenarios: Optional[List[StressScenario]] = None,
-        portfolio_value: Optional[float] = None,
+        portfolio: dict[str, float],
+        scenarios: list[StressScenario] | None = None,
+        portfolio_value: float | None = None,
     ) -> PortfolioStressReport:
         """
         Run stress tests on portfolio.
@@ -648,7 +648,7 @@ class StressTester:
 
     def _run_single_scenario(
         self,
-        portfolio: Dict[str, float],
+        portfolio: dict[str, float],
         scenario: StressScenario,
         portfolio_value: float,
     ) -> StressResult:
@@ -718,7 +718,7 @@ class StressTester:
 
         return total_impact * 100  # Return as percentage
 
-    def _default_sensitivities(self, asset: str) -> Dict[str, float]:
+    def _default_sensitivities(self, asset: str) -> dict[str, float]:
         """Get default factor sensitivities based on asset name."""
         asset_upper = asset.upper()
 
@@ -746,7 +746,7 @@ class StressTester:
         return {"equity": 1.0}
 
     def _estimate_var(
-        self, portfolio: Dict[str, float], portfolio_value: float
+        self, portfolio: dict[str, float], portfolio_value: float
     ) -> float:
         """Estimate 99% VaR for the portfolio."""
         # Simplified VaR estimation
@@ -763,9 +763,9 @@ class StressTester:
 
     def reverse_stress_test(
         self,
-        portfolio: Dict[str, float],
+        portfolio: dict[str, float],
         target_loss_pct: float = 20.0,
-        portfolio_value: Optional[float] = None,
+        portfolio_value: float | None = None,
     ) -> ReverseStressTest:
         """
         Find scenarios that would cause a specific loss.
@@ -804,10 +804,10 @@ class StressTester:
 
     def scenario_analysis(
         self,
-        portfolio: Dict[str, float],
+        portfolio: dict[str, float],
         scenario: StressScenario,
-        portfolio_value: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        portfolio_value: float | None = None,
+    ) -> dict[str, Any]:
         """
         Detailed analysis of a single scenario.
 
@@ -847,9 +847,9 @@ class StressTester:
 
     def compare_scenarios(
         self,
-        portfolio: Dict[str, float],
-        scenario_names: List[str],
-        portfolio_value: Optional[float] = None,
+        portfolio: dict[str, float],
+        scenario_names: list[str],
+        portfolio_value: float | None = None,
     ) -> pd.DataFrame:
         """
         Compare multiple scenarios side by side.
@@ -885,10 +885,10 @@ class StressTester:
 
     def sector_stress_analysis(
         self,
-        portfolio: Dict[str, float],
-        sector_mapping: Dict[str, str],
-        portfolio_value: Optional[float] = None,
-    ) -> Dict[str, Dict[str, float]]:
+        portfolio: dict[str, float],
+        sector_mapping: dict[str, str],
+        portfolio_value: float | None = None,
+    ) -> dict[str, dict[str, float]]:
         """
         Analyze stress impact by sector.
 
@@ -912,7 +912,7 @@ class StressTester:
         for scenario in scenarios:
             result = self._run_single_scenario(portfolio, scenario, pf_value)
 
-            sector_losses: Dict[str, float] = {}
+            sector_losses: dict[str, float] = {}
             for asset, loss in result.asset_losses.items():
                 sector = sector_mapping.get(asset, "Other")
                 if sector not in sector_losses:

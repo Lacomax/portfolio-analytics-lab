@@ -14,7 +14,7 @@ Features:
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -63,7 +63,7 @@ class DayOfWeekPattern:
     p_value: float
     is_significant: bool
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "day": self.day.name,
@@ -90,7 +90,7 @@ class MonthOfYearPattern:
     p_value: float
     is_significant: bool
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "month": self.month.name,
@@ -116,7 +116,7 @@ class IntradayPattern:
     relative_volume: float  # Relative to average
     volatility_ratio: float  # Relative to average
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "hour": self.hour,
@@ -141,7 +141,7 @@ class HolidayEffect:
     pre_significant: bool
     post_significant: bool
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "holiday": self.holiday_name,
@@ -166,7 +166,7 @@ class TurnOfMonthEffect:
     is_significant: bool
     optimal_window: int  # Best number of days around turn
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "last_n_days_return": round(self.last_n_days_return * 100, 4),
@@ -189,10 +189,10 @@ class SeasonalStrategy:
     expected_return: float
     win_rate: float
     trades_per_year: int
-    active_days: List[str]  # Which days/months to trade
+    active_days: list[str]  # Which days/months to trade
     signal_type: str  # 'long', 'short', 'both'
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -210,16 +210,16 @@ class SeasonalityReport:
     """Complete seasonality analysis report."""
 
     symbol: str
-    analysis_period: Tuple[datetime, datetime]
-    day_of_week_patterns: List[DayOfWeekPattern]
-    month_of_year_patterns: List[MonthOfYearPattern]
-    intraday_patterns: List[IntradayPattern]
-    holiday_effects: List[HolidayEffect]
-    turn_of_month: Optional[TurnOfMonthEffect]
-    strategies: List[SeasonalStrategy]
-    strongest_patterns: List[str]
+    analysis_period: tuple[datetime, datetime]
+    day_of_week_patterns: list[DayOfWeekPattern]
+    month_of_year_patterns: list[MonthOfYearPattern]
+    intraday_patterns: list[IntradayPattern]
+    holiday_effects: list[HolidayEffect]
+    turn_of_month: TurnOfMonthEffect | None
+    strategies: list[SeasonalStrategy]
+    strongest_patterns: list[str]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "symbol": self.symbol,
@@ -278,7 +278,7 @@ class SeasonalityAnalyzer:
             returns = prices.pct_change()
         return returns.dropna()
 
-    def analyze_day_of_week(self, returns: pd.Series) -> List[DayOfWeekPattern]:
+    def analyze_day_of_week(self, returns: pd.Series) -> list[DayOfWeekPattern]:
         """
         Analyze day-of-week patterns.
 
@@ -326,7 +326,7 @@ class SeasonalityAnalyzer:
 
         return patterns
 
-    def analyze_month_of_year(self, returns: pd.Series) -> List[MonthOfYearPattern]:
+    def analyze_month_of_year(self, returns: pd.Series) -> list[MonthOfYearPattern]:
         """
         Analyze month-of-year patterns.
 
@@ -373,8 +373,8 @@ class SeasonalityAnalyzer:
         return patterns
 
     def analyze_intraday(
-        self, returns: pd.Series, volume: Optional[pd.Series] = None
-    ) -> List[IntradayPattern]:
+        self, returns: pd.Series, volume: pd.Series | None = None
+    ) -> list[IntradayPattern]:
         """
         Analyze intraday patterns by hour.
 
@@ -427,8 +427,8 @@ class SeasonalityAnalyzer:
         return patterns
 
     def analyze_holidays(
-        self, returns: pd.Series, holidays: Optional[Dict[str, Tuple[int, int]]] = None
-    ) -> List[HolidayEffect]:
+        self, returns: pd.Series, holidays: dict[str, tuple[int, int]] | None = None
+    ) -> list[HolidayEffect]:
         """
         Analyze pre/post holiday effects.
 
@@ -495,7 +495,7 @@ class SeasonalityAnalyzer:
 
     def _calculate_tom_returns(
         self, returns: pd.Series, window: int
-    ) -> Tuple[List[float], List[float], List[float]]:
+    ) -> tuple[list[float], list[float], list[float]]:
         """Calculate turn-of-month returns for a given window."""
         last_days_returns = []
         first_days_returns = []
@@ -590,10 +590,10 @@ class SeasonalityAnalyzer:
 
     def generate_strategies(
         self,
-        day_patterns: List[DayOfWeekPattern],
-        month_patterns: List[MonthOfYearPattern],
-        tom_effect: Optional[TurnOfMonthEffect] = None,
-    ) -> List[SeasonalStrategy]:
+        day_patterns: list[DayOfWeekPattern],
+        month_patterns: list[MonthOfYearPattern],
+        tom_effect: TurnOfMonthEffect | None = None,
+    ) -> list[SeasonalStrategy]:
         """
         Generate trading strategies from detected patterns.
 
@@ -702,7 +702,7 @@ class SeasonalityAnalyzer:
         self,
         prices: pd.Series,
         symbol: str = "UNKNOWN",
-        volume: Optional[pd.Series] = None,
+        volume: pd.Series | None = None,
     ) -> SeasonalityReport:
         """
         Run complete seasonality analysis.
@@ -780,7 +780,7 @@ class SeasonalityAnalyzer:
         period1_end: datetime,
         period2_start: datetime,
         period2_end: datetime,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Compare seasonality patterns between two periods.
 
@@ -880,8 +880,8 @@ class SeasonalityAnalyzer:
 
     def seasonality_score(
         self,
-        day_patterns: List[DayOfWeekPattern],
-        month_patterns: List[MonthOfYearPattern],
+        day_patterns: list[DayOfWeekPattern],
+        month_patterns: list[MonthOfYearPattern],
     ) -> float:
         """
         Calculate overall seasonality score (0-100).

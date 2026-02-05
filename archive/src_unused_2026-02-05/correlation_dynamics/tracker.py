@@ -14,7 +14,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -35,13 +34,13 @@ class CorrelationBreakdown:
     """Represents a correlation breakdown event (stress period)"""
 
     timestamp: datetime
-    pair: Tuple[str, str]
+    pair: tuple[str, str]
     pre_crisis_corr: float
     crisis_corr: float
     change: float
     duration_periods: int = 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timestamp": self.timestamp.isoformat(),
             "pair": f"{self.pair[0]}/{self.pair[1]}",
@@ -66,7 +65,7 @@ class CorrelationPair:
     is_elevated: bool
     trend: str  # "rising", "falling", "stable"
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "pair": f"{self.asset1}/{self.asset2}",
             "current": round(self.current_correlation, 4),
@@ -94,14 +93,14 @@ class RollingCorrelation:
             window: Rolling window size (default 60 periods)
         """
         self.window = window
-        self.returns1: List[float] = []
-        self.returns2: List[float] = []
-        self.correlations: List[float] = []
-        self.timestamps: List[datetime] = []
+        self.returns1: list[float] = []
+        self.returns2: list[float] = []
+        self.correlations: list[float] = []
+        self.timestamps: list[datetime] = []
 
     def update(
-        self, return1: float, return2: float, timestamp: Optional[datetime] = None
-    ) -> Optional[float]:
+        self, return1: float, return2: float, timestamp: datetime | None = None
+    ) -> float | None:
         """
         Update with new returns and calculate rolling correlation.
 
@@ -139,11 +138,11 @@ class RollingCorrelation:
         """Get full correlation time series"""
         return np.array(self.correlations)
 
-    def get_current(self) -> Optional[float]:
+    def get_current(self) -> float | None:
         """Get current correlation"""
         return self.correlations[-1] if self.correlations else None
 
-    def get_statistics(self) -> Dict:
+    def get_statistics(self) -> dict:
         """Get correlation statistics"""
         if not self.correlations:
             return {}
@@ -184,13 +183,13 @@ class ExponentialCorrelation:
         self.halflife = halflife
         self.decay = 1 - np.exp(-np.log(2) / halflife)
 
-        self.ewma_var1: Optional[float] = None
-        self.ewma_var2: Optional[float] = None
-        self.ewma_cov: Optional[float] = None
-        self.ewma_mean1: Optional[float] = None
-        self.ewma_mean2: Optional[float] = None
+        self.ewma_var1: float | None = None
+        self.ewma_var2: float | None = None
+        self.ewma_cov: float | None = None
+        self.ewma_mean1: float | None = None
+        self.ewma_mean2: float | None = None
 
-        self.correlations: List[float] = []
+        self.correlations: list[float] = []
 
     def update(self, return1: float, return2: float) -> float:
         """
@@ -236,7 +235,7 @@ class ExponentialCorrelation:
         self.correlations.append(corr)
         return corr
 
-    def get_current(self) -> Optional[float]:
+    def get_current(self) -> float | None:
         """Get current EWMA correlation"""
         return self.correlations[-1] if self.correlations else None
 
@@ -278,10 +277,10 @@ class CorrelationRegimeDetector:
         self.high_threshold = high_threshold
         self.crisis_threshold = crisis_threshold
 
-        self.correlation_history: List[float] = []
-        self.regime_history: List[CorrelationRegime] = []
+        self.correlation_history: list[float] = []
+        self.regime_history: list[CorrelationRegime] = []
 
-    def update(self, correlation: float) -> Tuple[CorrelationRegime, float]:
+    def update(self, correlation: float) -> tuple[CorrelationRegime, float]:
         """
         Update with new correlation and determine regime.
 
@@ -314,7 +313,7 @@ class CorrelationRegimeDetector:
         self.regime_history.append(regime)
         return regime, percentile * 100
 
-    def detect_regime_change(self) -> Optional[str]:
+    def detect_regime_change(self) -> str | None:
         """Detect if regime just changed"""
         if len(self.regime_history) < 2:
             return None
@@ -367,7 +366,7 @@ class DynamicCorrelationTracker:
 
     def __init__(
         self,
-        assets: List[str],
+        assets: list[str],
         rolling_window: int = 60,
         ewma_halflife: int = 20,
         breakdown_threshold: float = 0.3,
@@ -387,7 +386,7 @@ class DynamicCorrelationTracker:
         self.breakdown_threshold = breakdown_threshold
 
         # Create correlation calculators for each pair
-        self.pairs: Dict[Tuple[str, str], Dict] = {}
+        self.pairs: dict[tuple[str, str], dict] = {}
         for i, asset1 in enumerate(assets):
             for asset2 in assets[i + 1 :]:
                 pair = (asset1, asset2)
@@ -397,12 +396,12 @@ class DynamicCorrelationTracker:
                     "regime": CorrelationRegimeDetector(),
                 }
 
-        self.breakdowns: List[CorrelationBreakdown] = []
-        self.returns_buffer: Dict[str, List[float]] = {a: [] for a in assets}
+        self.breakdowns: list[CorrelationBreakdown] = []
+        self.returns_buffer: dict[str, list[float]] = {a: [] for a in assets}
 
     def update(
-        self, returns: Dict[str, float], timestamp: Optional[datetime] = None
-    ) -> Dict[Tuple[str, str], CorrelationPair]:
+        self, returns: dict[str, float], timestamp: datetime | None = None
+    ) -> dict[tuple[str, str], CorrelationPair]:
         """
         Update with new returns for all assets.
 
@@ -462,7 +461,7 @@ class DynamicCorrelationTracker:
         return results
 
     def _check_breakdown(
-        self, pair: Tuple[str, str], current_corr: float, timestamp: datetime
+        self, pair: tuple[str, str], current_corr: float, timestamp: datetime
     ):
         """Check for correlation breakdown"""
         history = self.pairs[pair]["rolling"].correlations
@@ -484,7 +483,7 @@ class DynamicCorrelationTracker:
             )
             self.breakdowns.append(breakdown)
 
-    def _calculate_trend(self, correlations: List[float]) -> str:
+    def _calculate_trend(self, correlations: list[float]) -> str:
         """Calculate correlation trend"""
         if len(correlations) < 5:
             return "stable"
@@ -504,7 +503,7 @@ class DynamicCorrelationTracker:
         else:
             return "stable"
 
-    def get_correlation_matrix(self) -> Dict[str, Dict[str, float]]:
+    def get_correlation_matrix(self) -> dict[str, dict[str, float]]:
         """Get current correlation matrix"""
         matrix = {a: {a: 1.0} for a in self.assets}
 
@@ -526,7 +525,7 @@ class DynamicCorrelationTracker:
 
         return float(np.mean(correlations)) if correlations else 0.0
 
-    def get_elevated_pairs(self) -> List[CorrelationPair]:
+    def get_elevated_pairs(self) -> list[CorrelationPair]:
         """Get pairs with elevated correlations"""
         elevated = []
         for pair, calcs in self.pairs.items():
@@ -552,11 +551,11 @@ class DynamicCorrelationTracker:
 
         return elevated
 
-    def get_recent_breakdowns(self, n: int = 5) -> List[CorrelationBreakdown]:
+    def get_recent_breakdowns(self, n: int = 5) -> list[CorrelationBreakdown]:
         """Get most recent breakdown events"""
         return self.breakdowns[-n:] if self.breakdowns else []
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get comprehensive correlation summary"""
         pairs_data = []
         for pair, calcs in self.pairs.items():
@@ -606,7 +605,7 @@ class CorrelationRiskAnalyzer:
         """
         self.tracker = tracker
 
-    def get_diversification_ratio(self, weights: Dict[str, float]) -> float:
+    def get_diversification_ratio(self, weights: dict[str, float]) -> float:
         """
         Calculate diversification ratio.
 
@@ -667,7 +666,7 @@ class CorrelationRiskAnalyzer:
         # High average absolute correlation = concentrated risk
         return float(np.mean(correlations))
 
-    def get_stress_correlation_estimate(self, stress_factor: float = 1.5) -> Dict:
+    def get_stress_correlation_estimate(self, stress_factor: float = 1.5) -> dict:
         """
         Estimate correlations under stress.
 
@@ -696,8 +695,8 @@ class CorrelationRiskAnalyzer:
         return stress_corrs
 
     def get_correlation_var_contribution(
-        self, weights: Dict[str, float], confidence: float = 0.95
-    ) -> Dict:
+        self, weights: dict[str, float], confidence: float = 0.95
+    ) -> dict:
         """
         Estimate VaR contribution from correlations.
 
@@ -750,7 +749,7 @@ class CorrelationRiskAnalyzer:
             else 0,
         }
 
-    def get_analysis_summary(self, weights: Optional[Dict[str, float]] = None) -> Dict:
+    def get_analysis_summary(self, weights: dict[str, float] | None = None) -> dict:
         """Get comprehensive correlation risk analysis"""
         summary = {
             "timestamp": datetime.now().isoformat(),

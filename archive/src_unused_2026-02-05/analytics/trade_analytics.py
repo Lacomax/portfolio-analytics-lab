@@ -13,7 +13,7 @@ import math
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -23,26 +23,26 @@ logger = logging.getLogger(__name__)
 
 # Load from config.yaml (analytics section)
 _cfg = get_config()
-_analytics_cfg = _cfg._raw.get('analytics', {})
+_analytics_cfg = _cfg._raw.get("analytics", {})
 
 # Risk-free rate (annualized, e.g., 5% for US T-bills)
-RISK_FREE_RATE = _analytics_cfg.get('risk_free_rate', 0.05)
-DEFAULT_INITIAL_CAPITAL = _analytics_cfg.get('default_initial_capital', 10000)
+RISK_FREE_RATE = _analytics_cfg.get("risk_free_rate", 0.05)
+DEFAULT_INITIAL_CAPITAL = _analytics_cfg.get("default_initial_capital", 10000)
 
 
 class TradeAnalytics:
     """Analyze trade history for patterns and insights."""
 
-    def __init__(self, state_file: str = 'data/paper_trading_v3.json'):
+    def __init__(self, state_file: str = "data/paper_trading_v3.json"):
         self.state_file = Path(state_file)
 
-    def load_trades(self) -> Dict[str, List[dict]]:
+    def load_trades(self) -> dict[str, list[dict]]:
         """Load trades from all portfolios (PENTA: AGG/CON/HYBRID/SMART/CARVER)."""
         if not self.state_file.exists():
             return {}
 
         try:
-            with open(self.state_file, encoding='utf-8') as f:
+            with open(self.state_file, encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, OSError) as e:
             logger.error(f"Error loading trades: {e}")
@@ -50,25 +50,25 @@ class TradeAnalytics:
 
         # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
         return {
-            'conservative': data.get('conservative', {}).get('trades_history', []),
-            'hybrid': data.get('hybrid', {}).get('trades_history', []),
-            'smart': data.get('smart', {}).get('trades_history', []),
-            'carver': data.get('carver', {}).get('trades_history', []),
+            "conservative": data.get("conservative", {}).get("trades_history", []),
+            "hybrid": data.get("hybrid", {}).get("trades_history", []),
+            "smart": data.get("smart", {}).get("trades_history", []),
+            "carver": data.get("carver", {}).get("trades_history", []),
         }
 
-    def load_portfolio_data(self) -> Dict[str, dict]:
+    def load_portfolio_data(self) -> dict[str, dict]:
         """Load full portfolio data."""
         if not self.state_file.exists():
             return {}
 
         try:
-            with open(self.state_file, encoding='utf-8') as f:
+            with open(self.state_file, encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError) as e:
             logger.error(f"Error loading portfolio data: {e}")
             return {}
 
-    def get_win_rate_by_symbol(self, portfolio: Optional[str] = None) -> Dict[str, dict]:
+    def get_win_rate_by_symbol(self, portfolio: str | None = None) -> dict[str, dict]:
         """Win rate breakdown by symbol.
 
         Args:
@@ -79,107 +79,107 @@ class TradeAnalytics:
             Dict mapping symbol to stats (win_rate, wins, losses, total_pnl, avg_pnl).
         """
         trades = self.load_trades()
-        stats: Dict[str, Dict[str, Any]] = defaultdict(
-            lambda: {'wins': 0, 'losses': 0, 'total_pnl': 0.0}
+        stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0}
         )
 
         portfolios = [portfolio] if portfolio else list(trades.keys())
 
         for p in portfolios:
             for trade in trades.get(p, []):
-                symbol = trade.get('symbol', 'UNKNOWN')
-                pnl = float(trade.get('pnl', 0))
+                symbol = trade.get("symbol", "UNKNOWN")
+                pnl = float(trade.get("pnl", 0))
 
                 if pnl >= 0:
-                    stats[symbol]['wins'] += 1
+                    stats[symbol]["wins"] += 1
                 else:
-                    stats[symbol]['losses'] += 1
-                stats[symbol]['total_pnl'] += pnl
+                    stats[symbol]["losses"] += 1
+                stats[symbol]["total_pnl"] += pnl
 
         # Calculate win rates
         result = {}
         for symbol, s in stats.items():
-            total = s['wins'] + s['losses']
+            total = s["wins"] + s["losses"]
             result[symbol] = {
-                'win_rate': s['wins'] / total * 100 if total > 0 else 0,
-                'wins': s['wins'],
-                'losses': s['losses'],
-                'total_pnl': s['total_pnl'],
-                'avg_pnl': s['total_pnl'] / total if total > 0 else 0,
-                'total_trades': total,
+                "win_rate": s["wins"] / total * 100 if total > 0 else 0,
+                "wins": s["wins"],
+                "losses": s["losses"],
+                "total_pnl": s["total_pnl"],
+                "avg_pnl": s["total_pnl"] / total if total > 0 else 0,
+                "total_trades": total,
             }
 
         return result
 
-    def get_win_rate_by_hour(self) -> Dict[int, dict]:
+    def get_win_rate_by_hour(self) -> dict[int, dict]:
         """Win rate by hour of entry.
 
         Returns:
             Dict mapping hour (0-23) to stats (win_rate, wins, losses).
         """
         trades = self.load_trades()
-        stats: Dict[int, Dict[str, int]] = defaultdict(lambda: {'wins': 0, 'losses': 0})
+        stats: dict[int, dict[str, int]] = defaultdict(lambda: {"wins": 0, "losses": 0})
 
         for _portfolio, trade_list in trades.items():
             for trade in trade_list:
-                entry_time = trade.get('entry_time', '')
+                entry_time = trade.get("entry_time", "")
                 if entry_time:
                     try:
                         # Handle both formats: with and without timezone
-                        entry_time_clean = entry_time.replace('Z', '').split('+')[0]
+                        entry_time_clean = entry_time.replace("Z", "").split("+")[0]
                         hour = datetime.fromisoformat(entry_time_clean).hour
-                        if trade.get('pnl', 0) >= 0:
-                            stats[hour]['wins'] += 1
+                        if trade.get("pnl", 0) >= 0:
+                            stats[hour]["wins"] += 1
                         else:
-                            stats[hour]['losses'] += 1
+                            stats[hour]["losses"] += 1
                     except (ValueError, AttributeError) as e:
                         logger.debug(f"Could not parse entry_time {entry_time}: {e}")
 
         result = {}
         for h, s in sorted(stats.items()):
-            total = s['wins'] + s['losses']
+            total = s["wins"] + s["losses"]
             result[h] = {
-                'win_rate': s['wins'] / total * 100 if total > 0 else 0,
-                'wins': s['wins'],
-                'losses': s['losses'],
-                'total_trades': total,
+                "win_rate": s["wins"] / total * 100 if total > 0 else 0,
+                "wins": s["wins"],
+                "losses": s["losses"],
+                "total_trades": total,
             }
 
         return result
 
-    def get_win_rate_by_exit_reason(self) -> Dict[str, dict]:
+    def get_win_rate_by_exit_reason(self) -> dict[str, dict]:
         """Win rate by exit reason.
 
         Returns:
             Dict mapping exit reason to stats (win_rate, wins, losses, total_pnl).
         """
         trades = self.load_trades()
-        stats: Dict[str, Dict[str, Any]] = defaultdict(
-            lambda: {'wins': 0, 'losses': 0, 'total_pnl': 0.0}
+        stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0}
         )
 
         for _portfolio, trade_list in trades.items():
             for trade in trade_list:
-                reason = trade.get('exit_reason', 'unknown')
+                reason = trade.get("exit_reason", "unknown")
                 # Normalize exit reason (extract main type)
                 reason = self._normalize_exit_reason(reason)
-                pnl = float(trade.get('pnl', 0))
+                pnl = float(trade.get("pnl", 0))
 
                 if pnl >= 0:
-                    stats[reason]['wins'] += 1
+                    stats[reason]["wins"] += 1
                 else:
-                    stats[reason]['losses'] += 1
-                stats[reason]['total_pnl'] += pnl
+                    stats[reason]["losses"] += 1
+                stats[reason]["total_pnl"] += pnl
 
         result = {}
         for r, s in stats.items():
-            total = s['wins'] + s['losses']
+            total = s["wins"] + s["losses"]
             result[r] = {
-                'win_rate': s['wins'] / total * 100 if total > 0 else 0,
-                'wins': s['wins'],
-                'losses': s['losses'],
-                'total_pnl': s['total_pnl'],
-                'total_trades': total,
+                "win_rate": s["wins"] / total * 100 if total > 0 else 0,
+                "wins": s["wins"],
+                "losses": s["losses"],
+                "total_pnl": s["total_pnl"],
+                "total_trades": total,
             }
 
         return result
@@ -187,90 +187,94 @@ class TradeAnalytics:
     def _normalize_exit_reason(self, reason: str) -> str:
         """Normalize exit reason to main categories."""
         reason_upper = reason.upper()
-        if 'TRAILING' in reason_upper:
-            return 'TRAILING_STOP'
-        elif 'STOP_LOSS' in reason_upper:
-            return 'STOP_LOSS'
-        elif 'BREAKEVEN' in reason_upper:
-            return 'BREAKEVEN'
-        elif 'EOD' in reason_upper or 'MARKET_CLOSE' in reason_upper or 'US_MARKET' in reason_upper:
-            return 'EOD_CLOSE'
-        elif 'TARGET' in reason_upper:
-            return 'TARGET'
+        if "TRAILING" in reason_upper:
+            return "TRAILING_STOP"
+        elif "STOP_LOSS" in reason_upper:
+            return "STOP_LOSS"
+        elif "BREAKEVEN" in reason_upper:
+            return "BREAKEVEN"
+        elif (
+            "EOD" in reason_upper
+            or "MARKET_CLOSE" in reason_upper
+            or "US_MARKET" in reason_upper
+        ):
+            return "EOD_CLOSE"
+        elif "TARGET" in reason_upper:
+            return "TARGET"
         else:
-            return reason[:20] if reason else 'unknown'
+            return reason[:20] if reason else "unknown"
 
-    def get_win_rate_by_direction(self) -> Dict[str, dict]:
+    def get_win_rate_by_direction(self) -> dict[str, dict]:
         """Win rate by trade direction (long vs short).
 
         Returns:
             Dict mapping direction to stats.
         """
         trades = self.load_trades()
-        stats: Dict[str, Dict[str, Any]] = defaultdict(
-            lambda: {'wins': 0, 'losses': 0, 'total_pnl': 0.0}
+        stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0}
         )
 
         for _portfolio, trade_list in trades.items():
             for trade in trade_list:
-                direction = trade.get('direction', 'unknown').upper()
-                pnl = float(trade.get('pnl', 0))
+                direction = trade.get("direction", "unknown").upper()
+                pnl = float(trade.get("pnl", 0))
 
                 if pnl >= 0:
-                    stats[direction]['wins'] += 1
+                    stats[direction]["wins"] += 1
                 else:
-                    stats[direction]['losses'] += 1
-                stats[direction]['total_pnl'] += pnl
+                    stats[direction]["losses"] += 1
+                stats[direction]["total_pnl"] += pnl
 
         result = {}
         for d, s in stats.items():
-            total = s['wins'] + s['losses']
+            total = s["wins"] + s["losses"]
             result[d] = {
-                'win_rate': s['wins'] / total * 100 if total > 0 else 0,
-                'wins': s['wins'],
-                'losses': s['losses'],
-                'total_pnl': s['total_pnl'],
-                'total_trades': total,
+                "win_rate": s["wins"] / total * 100 if total > 0 else 0,
+                "wins": s["wins"],
+                "losses": s["losses"],
+                "total_pnl": s["total_pnl"],
+                "total_trades": total,
             }
 
         return result
 
-    def get_win_rate_by_quality(self) -> Dict[str, dict]:
+    def get_win_rate_by_quality(self) -> dict[str, dict]:
         """Win rate by signal quality.
 
         Returns:
             Dict mapping quality (EXCELLENT, GOOD, FAIR, POOR) to stats.
         """
         trades = self.load_trades()
-        stats: Dict[str, Dict[str, Any]] = defaultdict(
-            lambda: {'wins': 0, 'losses': 0, 'total_pnl': 0.0}
+        stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {"wins": 0, "losses": 0, "total_pnl": 0.0}
         )
 
         for _portfolio, trade_list in trades.items():
             for trade in trade_list:
-                quality = trade.get('signal_quality', 'UNKNOWN')
-                pnl = float(trade.get('pnl', 0))
+                quality = trade.get("signal_quality", "UNKNOWN")
+                pnl = float(trade.get("pnl", 0))
 
                 if pnl >= 0:
-                    stats[quality]['wins'] += 1
+                    stats[quality]["wins"] += 1
                 else:
-                    stats[quality]['losses'] += 1
-                stats[quality]['total_pnl'] += pnl
+                    stats[quality]["losses"] += 1
+                stats[quality]["total_pnl"] += pnl
 
         result = {}
         for q, s in stats.items():
-            total = s['wins'] + s['losses']
+            total = s["wins"] + s["losses"]
             result[q] = {
-                'win_rate': s['wins'] / total * 100 if total > 0 else 0,
-                'wins': s['wins'],
-                'losses': s['losses'],
-                'total_pnl': s['total_pnl'],
-                'total_trades': total,
+                "win_rate": s["wins"] / total * 100 if total > 0 else 0,
+                "wins": s["wins"],
+                "losses": s["losses"],
+                "total_pnl": s["total_pnl"],
+                "total_trades": total,
             }
 
         return result
 
-    def get_portfolio_comparison(self) -> Dict[str, dict]:
+    def get_portfolio_comparison(self) -> dict[str, dict]:
         """Compare portfolios performance (PENTA: AGG/CON/HYBRID/SMART/CARVER).
 
         Returns:
@@ -285,41 +289,51 @@ class TradeAnalytics:
         sortino_ratios = self.calculate_sortino_ratio()
 
         portfolios = {}
-        for name in ['conservative', 'hybrid', 'smart', 'carver']:
+        for name in ["conservative", "hybrid", "smart", "carver"]:
             p = data.get(name, {})
-            trades = p.get('trades_history', [])
-            wins = sum(1 for t in trades if float(t.get('pnl', 0)) >= 0)
+            trades = p.get("trades_history", [])
+            wins = sum(1 for t in trades if float(t.get("pnl", 0)) >= 0)
             losses = len(trades) - wins
 
-            equity = float(p.get('equity', initial_capital))
+            equity = float(p.get("equity", initial_capital))
             total_pnl = equity - initial_capital
-            drawdown = float(p.get('max_drawdown', 0))
+            drawdown = float(p.get("max_drawdown", 0))
 
             # Profit Factor
-            gross_profit = sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) > 0)
-            gross_loss = abs(sum(float(t.get('pnl', 0)) for t in trades if float(t.get('pnl', 0)) < 0))
-            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 999.99
+            gross_profit = sum(
+                float(t.get("pnl", 0)) for t in trades if float(t.get("pnl", 0)) > 0
+            )
+            gross_loss = abs(
+                sum(
+                    float(t.get("pnl", 0)) for t in trades if float(t.get("pnl", 0)) < 0
+                )
+            )
+            profit_factor = (
+                round(gross_profit / gross_loss, 2) if gross_loss > 0 else 999.99
+            )
 
             portfolios[name] = {
-                'equity': equity,
-                'pnl': total_pnl,
-                'pnl_pct': (total_pnl / initial_capital) * 100,
-                'trades': len(trades),
-                'wins': wins,
-                'losses': losses,
-                'win_rate': wins / len(trades) * 100 if trades else 0,
-                'avg_pnl': sum(float(t.get('pnl', 0)) for t in trades) / len(trades) if trades else 0,
-                'max_drawdown': drawdown,
-                'open_positions': p.get('open_positions', 0),
-                'total_commissions': float(p.get('total_commissions', 0)),
-                'sharpe': sharpe_ratios.get(name, 0.0),
-                'sortino': sortino_ratios.get(name, 0.0),
-                'profit_factor': profit_factor,
+                "equity": equity,
+                "pnl": total_pnl,
+                "pnl_pct": (total_pnl / initial_capital) * 100,
+                "trades": len(trades),
+                "wins": wins,
+                "losses": losses,
+                "win_rate": wins / len(trades) * 100 if trades else 0,
+                "avg_pnl": sum(float(t.get("pnl", 0)) for t in trades) / len(trades)
+                if trades
+                else 0,
+                "max_drawdown": drawdown,
+                "open_positions": p.get("open_positions", 0),
+                "total_commissions": float(p.get("total_commissions", 0)),
+                "sharpe": sharpe_ratios.get(name, 0.0),
+                "sortino": sortino_ratios.get(name, 0.0),
+                "profit_factor": profit_factor,
             }
 
         return portfolios
 
-    def get_drawdown_status(self) -> Dict[str, dict]:
+    def get_drawdown_status(self) -> dict[str, dict]:
         """Get current DAILY drawdown status for each portfolio (PENTA).
 
         Calculates drawdown from day_start_equity, not initial capital.
@@ -332,32 +346,36 @@ class TradeAnalytics:
         initial_capital = 10000.0
 
         result = {}
-        for name in ['conservative', 'hybrid', 'smart', 'carver']:
+        for name in ["conservative", "hybrid", "smart", "carver"]:
             p = data.get(name, {})
-            equity = float(p.get('equity', initial_capital))
+            equity = float(p.get("equity", initial_capital))
 
             # Use day_start_equity for DAILY drawdown (resets each day)
-            day_start_equity = float(p.get('day_start_equity', equity))
+            day_start_equity = float(p.get("day_start_equity", equity))
             if day_start_equity > 0 and equity < day_start_equity:
                 drawdown_pct = (day_start_equity - equity) / day_start_equity * 100
             else:
                 drawdown_pct = 0
 
             # Total drawdown from initial capital (for reference)
-            total_drawdown_pct = (initial_capital - equity) / initial_capital * 100 if equity < initial_capital else 0
+            total_drawdown_pct = (
+                (initial_capital - equity) / initial_capital * 100
+                if equity < initial_capital
+                else 0
+            )
 
             result[name] = {
-                'equity': equity,
-                'drawdown_pct': drawdown_pct,  # DAILY drawdown
-                'total_drawdown_pct': total_drawdown_pct,  # From initial capital
-                'day_start_equity': day_start_equity,
-                'max_drawdown': float(p.get('max_drawdown', 0)),
-                'is_in_drawdown': drawdown_pct > 0,
+                "equity": equity,
+                "drawdown_pct": drawdown_pct,  # DAILY drawdown
+                "total_drawdown_pct": total_drawdown_pct,  # From initial capital
+                "day_start_equity": day_start_equity,
+                "max_drawdown": float(p.get("max_drawdown", 0)),
+                "is_in_drawdown": drawdown_pct > 0,
             }
 
         return result
 
-    def _calculate_trade_returns(self, trades: List[dict]) -> List[float]:
+    def _calculate_trade_returns(self, trades: list[dict]) -> list[float]:
         """Calculate percentage returns for each trade.
 
         Args:
@@ -368,9 +386,9 @@ class TradeAnalytics:
         """
         returns = []
         for trade in trades:
-            entry_price = float(trade.get('entry_price', 0))
-            pnl = float(trade.get('pnl', 0))
-            shares = float(trade.get('shares', 1)) or 1
+            entry_price = float(trade.get("entry_price", 0))
+            pnl = float(trade.get("pnl", 0))
+            shares = float(trade.get("shares", 1)) or 1
 
             if entry_price > 0 and shares > 0:
                 position_value = entry_price * shares
@@ -381,10 +399,10 @@ class TradeAnalytics:
 
     def calculate_sharpe_ratio(
         self,
-        portfolio: Optional[str] = None,
+        portfolio: str | None = None,
         risk_free_rate: float = RISK_FREE_RATE,
-        annualize: bool = True
-    ) -> Dict[str, float]:
+        annualize: bool = True,
+    ) -> dict[str, float]:
         """Calculate Sharpe Ratio for portfolios.
 
         Sharpe Ratio = (Mean Return - Risk Free Rate) / Std Dev of Returns
@@ -437,10 +455,10 @@ class TradeAnalytics:
 
     def calculate_sortino_ratio(
         self,
-        portfolio: Optional[str] = None,
+        portfolio: str | None = None,
         risk_free_rate: float = RISK_FREE_RATE,
-        annualize: bool = True
-    ) -> Dict[str, float]:
+        annualize: bool = True,
+    ) -> dict[str, float]:
         """Calculate Sortino Ratio for portfolios.
 
         Sortino Ratio = (Mean Return - Risk Free Rate) / Downside Std Dev
@@ -499,7 +517,7 @@ class TradeAnalytics:
 
         return results
 
-    def get_risk_adjusted_metrics(self) -> Dict[str, Dict[str, float]]:
+    def get_risk_adjusted_metrics(self) -> dict[str, dict[str, float]]:
         """Get comprehensive risk-adjusted metrics for all portfolios.
 
         Returns:
@@ -511,7 +529,7 @@ class TradeAnalytics:
         sortino = self.calculate_sortino_ratio()
 
         results = {}
-        for name in ['conservative', 'hybrid', 'smart', 'carver']:
+        for name in ["conservative", "hybrid", "smart", "carver"]:
             p = data.get(name, {})
             trade_list = trades.get(name, [])
 
@@ -519,8 +537,8 @@ class TradeAnalytics:
             returns = self._calculate_trade_returns(trade_list)
 
             # Basic stats
-            total_pnl = sum(float(t.get('pnl', 0)) for t in trade_list)
-            max_dd = float(p.get('max_drawdown', 0))
+            total_pnl = sum(float(t.get("pnl", 0)) for t in trade_list)
+            max_dd = float(p.get("max_drawdown", 0))
 
             # Calmar Ratio = Annual Return / Max Drawdown
             calmar = 0.0
@@ -531,21 +549,31 @@ class TradeAnalytics:
                 calmar = round(annual_return / max_dd, 3)
 
             # Profit Factor = Gross Profit / Gross Loss
-            gross_profit = sum(float(t.get('pnl', 0)) for t in trade_list if float(t.get('pnl', 0)) > 0)
-            gross_loss = abs(sum(float(t.get('pnl', 0)) for t in trade_list if float(t.get('pnl', 0)) < 0))
-            profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 10.0
+            gross_profit = sum(
+                float(t.get("pnl", 0)) for t in trade_list if float(t.get("pnl", 0)) > 0
+            )
+            gross_loss = abs(
+                sum(
+                    float(t.get("pnl", 0))
+                    for t in trade_list
+                    if float(t.get("pnl", 0)) < 0
+                )
+            )
+            profit_factor = (
+                round(gross_profit / gross_loss, 2) if gross_loss > 0 else 10.0
+            )
 
             # Expectancy per trade
             expectancy = round(total_pnl / len(trade_list), 2) if trade_list else 0.0
 
             results[name] = {
-                'sharpe': sharpe.get(name, 0.0),
-                'sortino': sortino.get(name, 0.0),
-                'calmar': calmar,
-                'profit_factor': profit_factor,
-                'expectancy': expectancy,
-                'total_trades': len(trade_list),
-                'max_drawdown': max_dd,
+                "sharpe": sharpe.get(name, 0.0),
+                "sortino": sortino.get(name, 0.0),
+                "calmar": calmar,
+                "profit_factor": profit_factor,
+                "expectancy": expectancy,
+                "total_trades": len(trade_list),
+                "max_drawdown": max_dd,
             }
 
         return results
@@ -566,7 +594,9 @@ class TradeAnalytics:
 
         # Top performing symbols
         msg += "<b>Best Symbols (by P&L):</b>\n"
-        sorted_symbols = sorted(by_symbol.items(), key=lambda x: x[1]['total_pnl'], reverse=True)[:5]
+        sorted_symbols = sorted(
+            by_symbol.items(), key=lambda x: x[1]["total_pnl"], reverse=True
+        )[:5]
         if sorted_symbols:
             msg += "<pre>"
             for sym, stats in sorted_symbols:
@@ -579,11 +609,11 @@ class TradeAnalytics:
 
         # Worst performing symbols
         msg += "\n<b>Worst Symbols:</b>\n"
-        worst = sorted(by_symbol.items(), key=lambda x: x[1]['total_pnl'])[:3]
-        if worst and worst[0][1]['total_pnl'] < 0:
+        worst = sorted(by_symbol.items(), key=lambda x: x[1]["total_pnl"])[:3]
+        if worst and worst[0][1]["total_pnl"] < 0:
             msg += "<pre>"
             for sym, stats in worst:
-                if stats['total_pnl'] < 0:
+                if stats["total_pnl"] < 0:
                     pnl_str = f"${stats['total_pnl']:+.0f}".rjust(7)
                     wr_str = f"{stats['win_rate']:.0f}%".rjust(4)
                     msg += f"  {sym:<10} {pnl_str}  {wr_str} WR\n"
@@ -594,10 +624,12 @@ class TradeAnalytics:
         # Best hours
         msg += "\n<b>Best Hours (by Win Rate):</b>\n"
         if by_hour:
-            best_hours = sorted(by_hour.items(), key=lambda x: x[1]['win_rate'], reverse=True)[:3]
+            best_hours = sorted(
+                by_hour.items(), key=lambda x: x[1]["win_rate"], reverse=True
+            )[:3]
             msg += "<pre>"
             for hour, stats in best_hours:
-                if stats['total_trades'] >= 2:  # Only show hours with enough data
+                if stats["total_trades"] >= 2:  # Only show hours with enough data
                     msg += f"  {hour:02d}:00 - {stats['win_rate']:.0f}% WR ({stats['total_trades']} trades)\n"
             msg += "</pre>"
         else:
@@ -607,7 +639,9 @@ class TradeAnalytics:
         msg += "\n<b>By Exit Reason:</b>\n"
         if by_reason:
             msg += "<pre>"
-            for reason, stats in sorted(by_reason.items(), key=lambda x: x[1]['total_trades'], reverse=True):
+            for reason, stats in sorted(
+                by_reason.items(), key=lambda x: x[1]["total_trades"], reverse=True
+            ):
                 wr_str = f"{stats['win_rate']:.0f}%".rjust(4)
                 pnl_str = f"${stats['total_pnl']:+.0f}".rjust(7)
                 msg += f"  {reason:<14} {wr_str} WR {pnl_str}\n"
@@ -631,7 +665,7 @@ class TradeAnalytics:
         msg += "\n<b>By Signal Quality:</b>\n"
         if by_quality:
             msg += "<pre>"
-            quality_order = ['EXCELLENT', 'GOOD', 'FAIR', 'POOR', 'UNKNOWN']
+            quality_order = ["EXCELLENT", "GOOD", "FAIR", "POOR", "UNKNOWN"]
             for quality in quality_order:
                 if quality in by_quality:
                     stats = by_quality[quality]
@@ -656,9 +690,9 @@ class TradeAnalytics:
             return "<b>PENTA PORTFOLIO COMPARISON</b>\n\n<i>No data available</i>"
 
         # Find leader by equity
-        leader = max(portfolios.items(), key=lambda x: x[1]['equity'])[0]
+        leader = max(portfolios.items(), key=lambda x: x[1]["equity"])[0]
         # Find best Sharpe
-        best_sharpe = max(portfolios.items(), key=lambda x: x[1].get('sharpe', 0))[0]
+        best_sharpe = max(portfolios.items(), key=lambda x: x[1].get("sharpe", 0))[0]
 
         msg = "<b>PENTA PORTFOLIO COMPARISON</b>\n\n"
 
@@ -666,7 +700,7 @@ class TradeAnalytics:
             badges = []
             if name == leader:
                 badges.append("💰")
-            if name == best_sharpe and stats.get('sharpe', 0) > 0:
+            if name == best_sharpe and stats.get("sharpe", 0) > 0:
                 badges.append("📊")
             badge_str = " ".join(badges) if badges else ""
             name_upper = name.upper()
@@ -678,9 +712,9 @@ class TradeAnalytics:
             msg += f"   Avg P&L:   ${stats['avg_pnl']:>+7.2f}\n"
             msg += f"   Drawdown:  {stats['max_drawdown']:>7.2f}%\n"
             # Risk-adjusted metrics
-            sharpe = stats.get('sharpe', 0)
-            sortino = stats.get('sortino', 0)
-            pf = stats.get('profit_factor', 0)
+            sharpe = stats.get("sharpe", 0)
+            sortino = stats.get("sortino", 0)
+            pf = stats.get("profit_factor", 0)
             msg += f"   Sharpe:    {sharpe:>8.2f}\n"
             msg += f"   Sortino:   {sortino:>8.2f}\n"
             msg += f"   PF:        {pf:>8.2f}\n"
@@ -691,52 +725,58 @@ class TradeAnalytics:
         insights = []
 
         # 4 portfolios (AGGRESSIVE and REDDIT eliminated 2026-01-22)
-        con = portfolios.get('conservative', {})
-        hybrid = portfolios.get('hybrid', {})
-        smart = portfolios.get('smart', {})
-        carver = portfolios.get('carver', {})
+        con = portfolios.get("conservative", {})
+        hybrid = portfolios.get("hybrid", {})
+        smart = portfolios.get("smart", {})
+        carver = portfolios.get("carver", {})
 
         # Win rate comparison (4 portfolios)
-        if smart.get('win_rate', 0) > hybrid.get('win_rate', 0):
-            diff = smart['win_rate'] - hybrid['win_rate']
+        if smart.get("win_rate", 0) > hybrid.get("win_rate", 0):
+            diff = smart["win_rate"] - hybrid["win_rate"]
             insights.append(f"  - SMART filters improve win rate by {diff:.0f}%")
 
-        if con.get('win_rate', 0) > hybrid.get('win_rate', 0):
-            diff = con['win_rate'] - hybrid['win_rate']
+        if con.get("win_rate", 0) > hybrid.get("win_rate", 0):
+            diff = con["win_rate"] - hybrid["win_rate"]
             insights.append(f"  - CON filters save {diff:.0f}% vs HYBRID")
 
         # SMART vs CONSERVATIVE comparison
-        if smart.get('win_rate', 0) > con.get('win_rate', 0):
-            diff = smart['win_rate'] - con['win_rate']
+        if smart.get("win_rate", 0) > con.get("win_rate", 0):
+            diff = smart["win_rate"] - con["win_rate"]
             insights.append(f"  - SMART filters improve win rate by {diff:.0f}%")
 
         # CARVER analysis (volatility-adjusted sizing)
-        if carver.get('trades', 0) > 0:
-            if carver.get('sharpe', 0) > con.get('sharpe', 0):
+        if carver.get("trades", 0) > 0:
+            if carver.get("sharpe", 0) > con.get("sharpe", 0):
                 insights.append("  - CARVER vol-sizing improving Sharpe")
-            if carver.get('max_drawdown', 0) < con.get('max_drawdown', 0):
+            if carver.get("max_drawdown", 0) < con.get("max_drawdown", 0):
                 insights.append("  - CARVER ATR sizing reducing drawdown")
 
         # Best Sharpe insight
-        sharpe_values = [(n, p.get('sharpe', 0)) for n, p in portfolios.items() if p.get('trades', 0) >= 5]
+        sharpe_values = [
+            (n, p.get("sharpe", 0))
+            for n, p in portfolios.items()
+            if p.get("trades", 0) >= 5
+        ]
         if sharpe_values:
             best_name, best_val = max(sharpe_values, key=lambda x: x[1])
             if best_val > 0.5:
-                insights.append(f"  - {best_name.upper()} has best Sharpe ({best_val:.2f})")
+                insights.append(
+                    f"  - {best_name.upper()} has best Sharpe ({best_val:.2f})"
+                )
 
         # P&L comparison
-        if carver.get('pnl', 0) > con.get('pnl', 0):
+        if carver.get("pnl", 0) > con.get("pnl", 0):
             insights.append("  - CARVER outperforming CONSERVATIVE")
-        elif smart.get('pnl', 0) > con.get('pnl', 0):
+        elif smart.get("pnl", 0) > con.get("pnl", 0):
             insights.append("  - SMART outperforming CONSERVATIVE")
         # NOTE: AGGRESSIVE portfolio was eliminated 2026-01-22
 
         # HYBRID analysis
-        if hybrid.get('losses', 0) > hybrid.get('wins', 0):
+        if hybrid.get("losses", 0) > hybrid.get("wins", 0):
             insights.append("  - HYBRID losing more than winning")
 
         # Drawdown
-        all_dd = [p.get('max_drawdown', 0) for p in portfolios.values()]
+        all_dd = [p.get("max_drawdown", 0) for p in portfolios.values()]
         max_dd = max(all_dd) if all_dd else 0
         if max_dd > 5:
             insights.append(f"  - Max drawdown {max_dd:.1f}% - consider risk reduction")

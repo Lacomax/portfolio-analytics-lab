@@ -20,7 +20,6 @@ improves trading performance compared to individual strategies.
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -33,10 +32,10 @@ class Trade:
     """Represents a single trade"""
 
     entry_time: datetime
-    exit_time: Optional[datetime]
+    exit_time: datetime | None
     direction: str  # LONG or SHORT
     entry_price: float
-    exit_price: Optional[float]
+    exit_price: float | None
     quantity: float
     pnl: float = 0.0
     pnl_pct: float = 0.0
@@ -60,8 +59,8 @@ class BacktestResult:
     profit_factor: float
     max_drawdown: float
     sharpe_ratio: float
-    trades: List[Trade] = field(default_factory=list)
-    equity_curve: List[float] = field(default_factory=list)
+    trades: list[Trade] = field(default_factory=list)
+    equity_curve: list[float] = field(default_factory=list)
 
 
 class EnsembleBacktester:
@@ -435,7 +434,7 @@ class EnsembleBacktester:
         return self._calculate_metrics(source, trades, equity_curve)
 
     def _calculate_metrics(
-        self, source: str, trades: List[Trade], equity_curve: List[float]
+        self, source: str, trades: list[Trade], equity_curve: list[float]
     ) -> BacktestResult:
         """Calculate performance metrics from trades"""
         if not trades:
@@ -517,7 +516,7 @@ class EnsembleBacktester:
 
     def run_comparison_backtest(
         self, market_type: str = "mixed", bars: int = 1000
-    ) -> Dict[str, BacktestResult]:
+    ) -> dict[str, BacktestResult]:
         """
         Run backtest comparing ensemble vs individual strategies.
 
@@ -540,7 +539,7 @@ class EnsembleBacktester:
 
         return results
 
-    def generate_report(self, results: Dict[str, BacktestResult]) -> str:
+    def generate_report(self, results: dict[str, BacktestResult]) -> str:
         """Generate a text report comparing strategies"""
         lines = []
         lines.append("=" * 80)

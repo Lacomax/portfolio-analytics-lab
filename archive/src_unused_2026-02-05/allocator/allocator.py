@@ -9,11 +9,11 @@ Features:
 - Drawdown-based risk reduction
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -54,7 +54,7 @@ class StrategyMetrics:
     avg_trade_return: float = 0.0
     calmar_ratio: float = 0.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "total_return": self.total_return,
@@ -86,14 +86,14 @@ class Strategy:
     allocated_capital: float = 0.0  # Allocated capital in dollars
     current_value: float = 0.0  # Current strategy value
     peak_value: float = 0.0  # Peak value for drawdown
-    returns: List[float] = field(default_factory=list)  # Historical returns
-    trade_returns: List[float] = field(default_factory=list)  # Per-trade returns
+    returns: list[float] = field(default_factory=list)  # Historical returns
+    trade_returns: list[float] = field(default_factory=list)  # Per-trade returns
     metrics: StrategyMetrics = field(default_factory=StrategyMetrics)
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
     created_at: datetime = field(default_factory=datetime.now)
     last_updated: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "name": self.name,
@@ -117,14 +117,14 @@ class Strategy:
 class AllocationResult:
     """Result of an allocation calculation."""
 
-    allocations: Dict[str, float]  # strategy_id -> allocation (0-1)
+    allocations: dict[str, float]  # strategy_id -> allocation (0-1)
     method: AllocationMethod
     timestamp: datetime = field(default_factory=datetime.now)
     total_capital: float = 0.0
     reasoning: str = ""
-    metrics_used: Dict[str, Dict] = field(default_factory=dict)
+    metrics_used: dict[str, dict] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "allocations": self.allocations,
@@ -142,13 +142,13 @@ class RebalanceEvent:
 
     timestamp: datetime
     reason: str
-    old_allocations: Dict[str, float]
-    new_allocations: Dict[str, float]
-    trades_required: List[Dict]  # List of trades needed to rebalance
+    old_allocations: dict[str, float]
+    new_allocations: dict[str, float]
+    trades_required: list[dict]  # List of trades needed to rebalance
     executed: bool = False
-    execution_time: Optional[datetime] = None
+    execution_time: datetime | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "timestamp": self.timestamp.isoformat(),
@@ -212,14 +212,14 @@ class StrategyAllocator:
         self._lookback_days = lookback_days
         self._correlation_lookback = correlation_lookback
 
-        self._strategies: Dict[str, Strategy] = {}
-        self._rebalance_history: List[RebalanceEvent] = []
-        self._last_rebalance: Optional[datetime] = None
-        self._correlation_matrix: Optional[np.ndarray] = None
-        self._custom_allocator: Optional[Callable] = None
+        self._strategies: dict[str, Strategy] = {}
+        self._rebalance_history: list[RebalanceEvent] = []
+        self._last_rebalance: datetime | None = None
+        self._correlation_matrix: np.ndarray | None = None
+        self._custom_allocator: Callable | None = None
 
         self._lock = Lock()
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
 
     @property
     def total_capital(self) -> float:
@@ -234,7 +234,7 @@ class StrategyAllocator:
         self._total_capital = value
 
     @property
-    def strategies(self) -> Dict[str, Strategy]:
+    def strategies(self) -> dict[str, Strategy]:
         """Get all strategies."""
         return self._strategies.copy()
 
@@ -262,7 +262,7 @@ class StrategyAllocator:
         min_allocation: float = 0.0,
         max_allocation: float = 1.0,
         initial_allocation: float = 0.0,
-        metadata: Optional[Dict] = None,
+        metadata: dict | None = None,
     ) -> Strategy:
         """
         Register a new strategy with the allocator.
@@ -318,7 +318,7 @@ class StrategyAllocator:
             self._strategies[strategy_id] = strategy
             return strategy
 
-    def unregister_strategy(self, strategy_id: str) -> Optional[Strategy]:
+    def unregister_strategy(self, strategy_id: str) -> Strategy | None:
         """
         Unregister a strategy from the allocator.
 
@@ -331,7 +331,7 @@ class StrategyAllocator:
         with self._lock:
             return self._strategies.pop(strategy_id, None)
 
-    def get_strategy(self, strategy_id: str) -> Optional[Strategy]:
+    def get_strategy(self, strategy_id: str) -> Strategy | None:
         """Get a strategy by ID."""
         return self._strategies.get(strategy_id)
 
@@ -355,7 +355,7 @@ class StrategyAllocator:
         self,
         strategy_id: str,
         daily_return: float,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ):
         """
         Record a daily return for a strategy.
@@ -390,7 +390,7 @@ class StrategyAllocator:
         self,
         strategy_id: str,
         trade_return: float,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ):
         """
         Record a trade return for a strategy.
@@ -476,7 +476,7 @@ class StrategyAllocator:
 
     def calculate_allocations(
         self,
-        method: Optional[AllocationMethod] = None,
+        method: AllocationMethod | None = None,
     ) -> AllocationResult:
         """
         Calculate target allocations using the specified method.
@@ -540,8 +540,8 @@ class StrategyAllocator:
 
     def _equal_weight_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Equal weight allocation."""
         n = len(strategies)
         allocation = 1.0 / n if n > 0 else 0.0
@@ -550,8 +550,8 @@ class StrategyAllocator:
 
     def _risk_parity_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Risk parity allocation - equal risk contribution."""
         volatilities = {}
         for sid, strategy in strategies.items():
@@ -572,8 +572,8 @@ class StrategyAllocator:
 
     def _momentum_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Momentum-based allocation - favor recent outperformers."""
         # Use recent returns (last 20 days) as momentum signal
         momentum_scores = {}
@@ -599,8 +599,8 @@ class StrategyAllocator:
 
     def _inverse_volatility_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Inverse volatility allocation."""
         volatilities = {}
         for sid, strategy in strategies.items():
@@ -621,8 +621,8 @@ class StrategyAllocator:
 
     def _min_variance_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Minimum variance allocation using correlation matrix."""
         n = len(strategies)
         strategy_ids = list(strategies.keys())
@@ -672,8 +672,8 @@ class StrategyAllocator:
 
     def _max_sharpe_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Maximum Sharpe ratio allocation."""
         # Simplified: weight by Sharpe ratio
         sharpe_scores = {}
@@ -693,8 +693,8 @@ class StrategyAllocator:
 
     def _kelly_allocation(
         self,
-        strategies: Dict[str, Strategy],
-    ) -> Tuple[Dict[str, float], str]:
+        strategies: dict[str, Strategy],
+    ) -> tuple[dict[str, float], str]:
         """Kelly criterion allocation."""
         kelly_fractions = {}
 
@@ -735,9 +735,9 @@ class StrategyAllocator:
 
     def _apply_constraints(
         self,
-        allocations: Dict[str, float],
-        strategies: Dict[str, Strategy],
-    ) -> Dict[str, float]:
+        allocations: dict[str, float],
+        strategies: dict[str, Strategy],
+    ) -> dict[str, float]:
         """Apply min/max allocation constraints."""
         constrained = {}
 
@@ -841,7 +841,7 @@ class StrategyAllocator:
 
             return event
 
-    def check_rebalance_needed(self) -> Tuple[bool, str]:
+    def check_rebalance_needed(self) -> tuple[bool, str]:
         """
         Check if rebalancing is needed based on drift.
 
@@ -886,9 +886,9 @@ class StrategyAllocator:
 
     def auto_rebalance(
         self,
-        method: Optional[AllocationMethod] = None,
+        method: AllocationMethod | None = None,
         force: bool = False,
-    ) -> Optional[RebalanceEvent]:
+    ) -> RebalanceEvent | None:
         """
         Automatically rebalance if needed.
 
@@ -907,7 +907,7 @@ class StrategyAllocator:
         result = self.calculate_allocations(method)
         return self.apply_allocations(result)
 
-    def get_correlation_matrix(self) -> Dict[str, Dict[str, float]]:
+    def get_correlation_matrix(self) -> dict[str, dict[str, float]]:
         """
         Calculate correlation matrix between strategies.
 
@@ -953,7 +953,7 @@ class StrategyAllocator:
         self._correlation_matrix = corr_matrix
         return result
 
-    def get_portfolio_metrics(self) -> Dict:
+    def get_portfolio_metrics(self) -> dict:
         """
         Calculate aggregate portfolio metrics.
 
@@ -1017,11 +1017,11 @@ class StrategyAllocator:
     def get_rebalance_history(
         self,
         limit: int = 100,
-    ) -> List[RebalanceEvent]:
+    ) -> list[RebalanceEvent]:
         """Get recent rebalance history."""
         return self._rebalance_history[-limit:]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert allocator state to dictionary."""
         return {
             "total_capital": self._total_capital,

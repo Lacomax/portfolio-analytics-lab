@@ -10,7 +10,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class OrderType(Enum):
     """Order types."""
+
     MARKET = "market"
     LIMIT = "limit"
     STOP = "stop"
@@ -27,12 +28,14 @@ class OrderType(Enum):
 
 class OrderSide(Enum):
     """Order sides."""
+
     BUY = "buy"
     SELL = "sell"
 
 
 class FillStatus(Enum):
     """Fill status."""
+
     FILLED = "filled"
     PARTIAL = "partial"
     PENDING = "pending"
@@ -43,19 +46,23 @@ class FillStatus(Enum):
 @dataclass
 class OrderRequest:
     """Order request."""
+
     symbol: str
     side: OrderSide
     order_type: OrderType
     quantity: int
-    limit_price: Optional[float] = None
-    stop_price: Optional[float] = None
+    limit_price: float | None = None
+    stop_price: float | None = None
     time_in_force: str = "DAY"
-    order_id: str = field(default_factory=lambda: f"ORD-{datetime.now().strftime('%Y%m%d%H%M%S%f')}")
+    order_id: str = field(
+        default_factory=lambda: f"ORD-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    )
 
 
 @dataclass
 class Fill:
     """Execution fill."""
+
     order_id: str
     symbol: str
     side: OrderSide
@@ -71,6 +78,7 @@ class Fill:
 @dataclass
 class SlippageModel:
     """Slippage model parameters."""
+
     base_slippage_pct: float = 0.05  # Base slippage as % of price
     volatility_factor: float = 0.5  # Multiplier for volatility-based slippage
     size_factor: float = 0.01  # Additional slippage per 1% of ADV
@@ -81,6 +89,7 @@ class SlippageModel:
 @dataclass
 class CommissionModel:
     """Commission model."""
+
     per_share: float = 0.005  # Per share commission
     minimum: float = 1.0  # Minimum commission
     maximum: float = 10.0  # Maximum per order
@@ -101,10 +110,10 @@ class ExecutionSimulator:
 
     def __init__(
         self,
-        slippage_model: Optional[SlippageModel] = None,
-        commission_model: Optional[CommissionModel] = None,
+        slippage_model: SlippageModel | None = None,
+        commission_model: CommissionModel | None = None,
         fill_probability: float = 0.98,
-        partial_fill_probability: float = 0.05
+        partial_fill_probability: float = 0.05,
     ):
         """
         Initialize the simulator.
@@ -121,7 +130,7 @@ class ExecutionSimulator:
         self.partial_fill_probability = partial_fill_probability
 
         # Execution history
-        self.fills: List[Fill] = []
+        self.fills: list[Fill] = []
         self.total_commission: float = 0.0
         self.total_slippage: float = 0.0
 
@@ -131,7 +140,7 @@ class ExecutionSimulator:
         quantity: int,
         side: OrderSide,
         volatility: float = 20.0,
-        avg_daily_volume: int = 1000000
+        avg_daily_volume: int = 1000000,
     ) -> float:
         """
         Calculate expected slippage for an order.
@@ -150,7 +159,9 @@ class ExecutionSimulator:
         base_slip = price * (self.slippage_model.base_slippage_pct / 100)
 
         # Volatility adjustment (higher vol = higher slippage)
-        vol_slip = base_slip * (volatility / 20.0) * self.slippage_model.volatility_factor
+        vol_slip = (
+            base_slip * (volatility / 20.0) * self.slippage_model.volatility_factor
+        )
 
         # Size adjustment (larger orders = more slippage)
         size_pct = (quantity * price) / (avg_daily_volume * price / 100)  # % of ADV
@@ -195,7 +206,7 @@ class ExecutionSimulator:
         order: OrderRequest,
         current_price: float,
         volatility: float = 20.0,
-        avg_daily_volume: int = 1000000
+        avg_daily_volume: int = 1000000,
     ) -> Fill:
         """
         Simulate order execution.
@@ -221,7 +232,7 @@ class ExecutionSimulator:
                 slippage=0.0,
                 timestamp=datetime.now(),
                 status=FillStatus.REJECTED,
-                message="Order rejected - no liquidity"
+                message="Order rejected - no liquidity",
             )
 
         # Check for limit order fillability
@@ -237,7 +248,7 @@ class ExecutionSimulator:
                     slippage=0.0,
                     timestamp=datetime.now(),
                     status=FillStatus.PENDING,
-                    message=f"Limit price ${order.limit_price:.2f} below market ${current_price:.2f}"
+                    message=f"Limit price ${order.limit_price:.2f} below market ${current_price:.2f}",
                 )
             elif order.side == OrderSide.SELL and order.limit_price > current_price:
                 return Fill(
@@ -250,7 +261,7 @@ class ExecutionSimulator:
                     slippage=0.0,
                     timestamp=datetime.now(),
                     status=FillStatus.PENDING,
-                    message=f"Limit price ${order.limit_price:.2f} above market ${current_price:.2f}"
+                    message=f"Limit price ${order.limit_price:.2f} above market ${current_price:.2f}",
                 )
 
         # Calculate slippage
@@ -294,7 +305,7 @@ class ExecutionSimulator:
             slippage=round(slippage, 4),
             timestamp=datetime.now(),
             status=status,
-            message=message
+            message=message,
         )
 
         # Track statistics
@@ -311,10 +322,10 @@ class ExecutionSimulator:
         quantity: int,
         current_price: float,
         order_type: str = "market",
-        limit_price: Optional[float] = None,
+        limit_price: float | None = None,
         volatility: float = 20.0,
-        avg_daily_volume: int = 1000000
-    ) -> Dict[str, Any]:
+        avg_daily_volume: int = 1000000,
+    ) -> dict[str, Any]:
         """
         Execute a trade and return result.
 
@@ -333,53 +344,60 @@ class ExecutionSimulator:
         """
         order = OrderRequest(
             symbol=symbol,
-            side=OrderSide.BUY if side.lower() == 'buy' else OrderSide.SELL,
-            order_type=OrderType.MARKET if order_type.lower() == 'market' else OrderType.LIMIT,
+            side=OrderSide.BUY if side.lower() == "buy" else OrderSide.SELL,
+            order_type=OrderType.MARKET
+            if order_type.lower() == "market"
+            else OrderType.LIMIT,
             quantity=quantity,
-            limit_price=limit_price
+            limit_price=limit_price,
         )
 
         fill = self.simulate_fill(order, current_price, volatility, avg_daily_volume)
 
         return {
-            'order_id': fill.order_id,
-            'symbol': fill.symbol,
-            'side': fill.side.value,
-            'quantity': fill.quantity,
-            'requested_quantity': quantity,
-            'fill_price': fill.fill_price,
-            'expected_price': current_price,
-            'slippage': fill.slippage,
-            'slippage_pct': (fill.slippage / current_price * 100) if current_price > 0 else 0,
-            'commission': fill.commission,
-            'status': fill.status.value,
-            'message': fill.message,
-            'timestamp': fill.timestamp.isoformat(),
-            'total_cost': fill.quantity * fill.fill_price + fill.commission if fill.side == OrderSide.BUY else
-            fill.quantity * fill.fill_price - fill.commission
+            "order_id": fill.order_id,
+            "symbol": fill.symbol,
+            "side": fill.side.value,
+            "quantity": fill.quantity,
+            "requested_quantity": quantity,
+            "fill_price": fill.fill_price,
+            "expected_price": current_price,
+            "slippage": fill.slippage,
+            "slippage_pct": (fill.slippage / current_price * 100)
+            if current_price > 0
+            else 0,
+            "commission": fill.commission,
+            "status": fill.status.value,
+            "message": fill.message,
+            "timestamp": fill.timestamp.isoformat(),
+            "total_cost": fill.quantity * fill.fill_price + fill.commission
+            if fill.side == OrderSide.BUY
+            else fill.quantity * fill.fill_price - fill.commission,
         }
 
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self) -> dict[str, Any]:
         """Get execution statistics."""
         if not self.fills:
             return {
-                'total_orders': 0,
-                'filled_orders': 0,
-                'fill_rate': 0.0,
-                'avg_slippage': 0.0,
-                'total_commission': 0.0,
-                'total_slippage_cost': 0.0
+                "total_orders": 0,
+                "filled_orders": 0,
+                "fill_rate": 0.0,
+                "avg_slippage": 0.0,
+                "total_commission": 0.0,
+                "total_slippage_cost": 0.0,
             }
 
-        filled = [f for f in self.fills if f.status in [FillStatus.FILLED, FillStatus.PARTIAL]]
+        filled = [
+            f for f in self.fills if f.status in [FillStatus.FILLED, FillStatus.PARTIAL]
+        ]
 
         return {
-            'total_orders': len(self.fills),
-            'filled_orders': len(filled),
-            'fill_rate': len(filled) / len(self.fills) * 100,
-            'avg_slippage': np.mean([f.slippage for f in filled]) if filled else 0,
-            'total_commission': self.total_commission,
-            'total_slippage_cost': self.total_slippage
+            "total_orders": len(self.fills),
+            "filled_orders": len(filled),
+            "fill_rate": len(filled) / len(self.fills) * 100,
+            "avg_slippage": np.mean([f.slippage for f in filled]) if filled else 0,
+            "total_commission": self.total_commission,
+            "total_slippage_cost": self.total_slippage,
         }
 
     def reset(self) -> None:
@@ -407,12 +425,8 @@ class MarketImpactModel:
         self.impact_coefficient = impact_coefficient
 
     def estimate_impact(
-        self,
-        order_size: int,
-        price: float,
-        daily_volume: int,
-        volatility: float
-    ) -> Dict[str, float]:
+        self, order_size: int, price: float, daily_volume: int, volatility: float
+    ) -> dict[str, float]:
         """
         Estimate market impact of an order.
 
@@ -438,13 +452,15 @@ class MarketImpactModel:
         permanent_impact = impact_pct * 0.33
 
         return {
-            'participation_rate': participation * 100,
-            'total_impact_pct': impact_pct * 100,
-            'temporary_impact_pct': temporary_impact * 100,
-            'permanent_impact_pct': permanent_impact * 100,
-            'expected_cost_pct': (temporary_impact + permanent_impact / 2) * 100,
-            'estimated_cost': price * order_size * (temporary_impact + permanent_impact / 2),
-            'recommendation': self._get_recommendation(participation)
+            "participation_rate": participation * 100,
+            "total_impact_pct": impact_pct * 100,
+            "temporary_impact_pct": temporary_impact * 100,
+            "permanent_impact_pct": permanent_impact * 100,
+            "expected_cost_pct": (temporary_impact + permanent_impact / 2) * 100,
+            "estimated_cost": price
+            * order_size
+            * (temporary_impact + permanent_impact / 2),
+            "recommendation": self._get_recommendation(participation),
         }
 
     def _get_recommendation(self, participation: float) -> str:
@@ -462,11 +478,8 @@ class MarketImpactModel:
 
 
 def simulate_execution(
-    symbol: str,
-    side: str,
-    quantity: int,
-    price: float
-) -> Dict[str, Any]:
+    symbol: str, side: str, quantity: int, price: float
+) -> dict[str, Any]:
     """Quick function to simulate an execution."""
     simulator = ExecutionSimulator()
     return simulator.execute_trade(symbol, side, quantity, price)
@@ -486,10 +499,12 @@ if __name__ == "__main__":
             side="buy" if i % 2 == 0 else "sell",
             quantity=100,
             current_price=150.0,
-            volatility=25.0
+            volatility=25.0,
         )
-        print(f"  Order {i + 1}: {result['status']} @ ${result['fill_price']:.2f} "
-              f"(slip: ${result['slippage']:.4f}, comm: ${result['commission']:.2f})")
+        print(
+            f"  Order {i + 1}: {result['status']} @ ${result['fill_price']:.2f} "
+            f"(slip: ${result['slippage']:.4f}, comm: ${result['commission']:.2f})"
+        )
 
     # Print statistics
     stats = simulator.get_statistics()
@@ -503,10 +518,7 @@ if __name__ == "__main__":
     print("\nMarket Impact Analysis:")
     impact_model = MarketImpactModel()
     impact = impact_model.estimate_impact(
-        order_size=10000,
-        price=150.0,
-        daily_volume=5000000,
-        volatility=30.0
+        order_size=10000, price=150.0, daily_volume=5000000, volatility=30.0
     )
     print(f"  Participation Rate: {impact['participation_rate']:.2f}%")
     print(f"  Expected Impact: {impact['total_impact_pct']:.3f}%")

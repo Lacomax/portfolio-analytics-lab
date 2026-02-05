@@ -12,10 +12,10 @@ Features:
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -47,13 +47,13 @@ class Signal:
     signal_type: SignalType
     symbol: str
     strength: float = 1.0  # 0-1 confidence
-    price: Optional[float] = None
-    quantity: Optional[int] = None
-    stop_loss: Optional[float] = None
-    take_profit: Optional[float] = None
+    price: float | None = None
+    quantity: int | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
     timestamp: datetime = field(default_factory=datetime.now)
     reason: str = ""
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
     @property
     def is_entry(self) -> bool:
@@ -75,7 +75,7 @@ class Signal:
     def is_short(self) -> bool:
         return self.signal_type == SignalType.SELL
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "signal_type": self.signal_type.value,
             "symbol": self.symbol,
@@ -95,7 +95,7 @@ class StrategyConfig:
     """Strategy configuration"""
 
     name: str
-    symbols: List[str]
+    symbols: list[str]
     timeframe: str = "5m"
     max_positions: int = 5
     position_size_pct: float = 0.1  # 10% of portfolio per position
@@ -106,10 +106,10 @@ class StrategyConfig:
     min_signal_strength: float = 0.5
     cooldown_bars: int = 5  # Bars to wait after trade
     regime_filter: bool = False  # Filter signals by regime
-    allowed_regimes: List[str] = field(default_factory=lambda: ["uptrend", "downtrend"])
-    parameters: Dict = field(default_factory=dict)
+    allowed_regimes: list[str] = field(default_factory=lambda: ["uptrend", "downtrend"])
+    parameters: dict = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "name": self.name,
             "symbols": self.symbols,
@@ -129,10 +129,10 @@ class StrategyState:
     """Current strategy state"""
 
     is_active: bool = True
-    current_positions: Dict[str, Dict] = field(default_factory=dict)
-    pending_signals: List[Signal] = field(default_factory=list)
-    last_signal_time: Dict[str, datetime] = field(default_factory=dict)
-    bars_since_trade: Dict[str, int] = field(default_factory=dict)
+    current_positions: dict[str, dict] = field(default_factory=dict)
+    pending_signals: list[Signal] = field(default_factory=list)
+    last_signal_time: dict[str, datetime] = field(default_factory=dict)
+    bars_since_trade: dict[str, int] = field(default_factory=dict)
     current_regime: str = "unknown"
 
     # Performance tracking
@@ -158,7 +158,7 @@ class StrategyState:
         bars = self.bars_since_trade.get(symbol, cooldown_bars + 1)
         return bars < cooldown_bars
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "is_active": self.is_active,
             "position_count": self.position_count,
@@ -201,9 +201,9 @@ class Strategy(ABC):
         self.config = config
         self.mode = mode
         self.state = StrategyState()
-        self._data: Dict[str, pd.DataFrame] = {}
-        self._indicators: Dict[str, Dict] = {}
-        self._callbacks: Dict[str, List[Callable]] = {
+        self._data: dict[str, pd.DataFrame] = {}
+        self._indicators: dict[str, dict] = {}
+        self._callbacks: dict[str, list[Callable]] = {
             "on_signal": [],
             "on_fill": [],
             "on_exit": [],
@@ -215,7 +215,7 @@ class Strategy(ABC):
         return self.config.name
 
     @property
-    def symbols(self) -> List[str]:
+    def symbols(self) -> list[str]:
         return self.config.symbols
 
     @property
@@ -237,7 +237,7 @@ class Strategy(ABC):
     # ==================== Abstract Methods ====================
 
     @abstractmethod
-    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> Dict:
+    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> dict:
         """
         Calculate strategy indicators.
 
@@ -251,7 +251,7 @@ class Strategy(ABC):
         pass
 
     @abstractmethod
-    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
+    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Signal | None:
         """
         Generate trading signal for a symbol.
 
@@ -266,7 +266,7 @@ class Strategy(ABC):
 
     # ==================== Bar Processing ====================
 
-    def on_bar(self, symbol: str, bar: Dict):
+    def on_bar(self, symbol: str, bar: dict):
         """
         Process a new bar.
 
@@ -293,12 +293,12 @@ class Strategy(ABC):
             if signal:
                 self._process_signal(signal)
 
-    def on_bars(self, bars: Dict[str, Dict]):
+    def on_bars(self, bars: dict[str, dict]):
         """Process multiple bars at once."""
         for symbol, bar in bars.items():
             self.on_bar(symbol, bar)
 
-    def _update_data(self, symbol: str, bar: Dict):
+    def _update_data(self, symbol: str, bar: dict):
         """Update internal data storage."""
         if symbol not in self._data:
             self._data[symbol] = pd.DataFrame()
@@ -463,7 +463,7 @@ class Strategy(ABC):
         """Update current market regime."""
         self.state.current_regime = regime
 
-    def get_regime_signals(self) -> Dict[str, SignalType]:
+    def get_regime_signals(self) -> dict[str, SignalType]:
         """
         Get signal direction based on regime.
         Override for regime-aware strategies.
@@ -498,15 +498,15 @@ class Strategy(ABC):
 
     # ==================== Data Access ====================
 
-    def get_data(self, symbol: str) -> Optional[pd.DataFrame]:
+    def get_data(self, symbol: str) -> pd.DataFrame | None:
         """Get stored data for symbol."""
         return self._data.get(symbol)
 
-    def get_indicators(self, symbol: str) -> Dict:
+    def get_indicators(self, symbol: str) -> dict:
         """Get calculated indicators for symbol."""
         return self._indicators.get(symbol, {})
 
-    def get_pending_signals(self) -> List[Signal]:
+    def get_pending_signals(self) -> list[Signal]:
         """Get pending signals."""
         signals = self.state.pending_signals.copy()
         self.state.pending_signals.clear()
@@ -520,7 +520,7 @@ class Strategy(ABC):
         self._data.clear()
         self._indicators.clear()
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get strategy summary."""
         return {
             "name": self.name,
@@ -537,7 +537,7 @@ class TrendFollowingStrategy(Strategy):
     Uses moving average crossover with regime filter.
     """
 
-    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> Dict:
+    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> dict:
         if len(data) < 50:
             return {}
 
@@ -557,7 +557,7 @@ class TrendFollowingStrategy(Strategy):
             "trend": "up" if sma_fast > sma_slow else "down",
         }
 
-    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
+    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Signal | None:
         indicators = self.get_indicators(symbol)
         if not indicators:
             return None
@@ -626,7 +626,7 @@ class MeanReversionStrategy(Strategy):
     Uses Bollinger Bands for overbought/oversold signals.
     """
 
-    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> Dict:
+    def calculate_indicators(self, symbol: str, data: pd.DataFrame) -> dict:
         if len(data) < 20:
             return {}
 
@@ -650,7 +650,7 @@ class MeanReversionStrategy(Strategy):
             else 0.5,
         }
 
-    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Optional[Signal]:
+    def generate_signals(self, symbol: str, data: pd.DataFrame) -> Signal | None:
         indicators = self.get_indicators(symbol)
         if not indicators:
             return None

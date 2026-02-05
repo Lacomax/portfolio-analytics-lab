@@ -20,16 +20,16 @@ from .charts import (
 )
 
 __all__ = [
-    'BacktestVisualizer',
-    'ChartStyle',
-    'ChartConfig',
-    'EquityCurveChart',
-    'DrawdownChart',
-    'TradeChart',
-    'ReturnHeatmap',
-    'TradeDistributionChart',
-    'MonthlyReturnsChart',
-    'PerformanceDashboard',
-    'export_chart',
-    'create_report',
+    "BacktestVisualizer",
+    "ChartStyle",
+    "ChartConfig",
+    "EquityCurveChart",
+    "DrawdownChart",
+    "TradeChart",
+    "ReturnHeatmap",
+    "TradeDistributionChart",
+    "MonthlyReturnsChart",
+    "PerformanceDashboard",
+    "export_chart",
+    "create_report",
 ]

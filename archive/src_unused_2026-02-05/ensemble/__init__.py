@@ -31,16 +31,16 @@ from .strategy_ensemble import (
 
 __all__ = [
     # Core ensemble
-    'StrategyEnsemble',
-    'StrategySignal',
-    'EnsembleSignal',
-    'StrategyPerformance',
+    "StrategyEnsemble",
+    "StrategySignal",
+    "EnsembleSignal",
+    "StrategyPerformance",
     # Scanner
-    'SignalScanner',
-    'ScanResult',
+    "SignalScanner",
+    "ScanResult",
     # Backtester
-    'EnsembleBacktester',
-    'BacktestResult'
+    "EnsembleBacktester",
+    "BacktestResult",
 ]
 
-__version__ = '1.1.0'
+__version__ = "1.1.0"

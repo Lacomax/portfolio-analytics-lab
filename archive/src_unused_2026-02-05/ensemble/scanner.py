@@ -26,7 +26,6 @@ import argparse
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -50,12 +49,12 @@ class ScanResult:
     total_strategies: int
     strength_score: float  # Combined confidence + consensus
     recommendation: str
-    strategy_breakdown: Dict[str, int]
+    strategy_breakdown: dict[str, int]
     current_price: float
     # Regime-aware fields
     trend_regime: str = "unknown"
     position_multiplier: float = 1.0
-    filtered_strategies: List[str] = None
+    filtered_strategies: list[str] = None
 
 
 class SignalScanner:
@@ -234,8 +233,8 @@ class SignalScanner:
         )
 
     def scan_watchlist(
-        self, symbols: Optional[List[str]] = None, sort_by: str = "strength"
-    ) -> List[ScanResult]:
+        self, symbols: list[str] | None = None, sort_by: str = "strength"
+    ) -> list[ScanResult]:
         """
         Scan a list of symbols.
 
@@ -267,7 +266,7 @@ class SignalScanner:
         return results
 
     def print_scan_results(
-        self, results: List[ScanResult], detail_level: str = "medium"
+        self, results: list[ScanResult], detail_level: str = "medium"
     ):
         """
         Print scan results in a formatted table.
@@ -349,8 +348,8 @@ class SignalScanner:
         print("=" * 80 + "\n")
 
     def get_top_opportunities(
-        self, symbols: Optional[List[str]] = None, top_n: int = 5
-    ) -> List[ScanResult]:
+        self, symbols: list[str] | None = None, top_n: int = 5
+    ) -> list[ScanResult]:
         """
         Get the top N trading opportunities.
 

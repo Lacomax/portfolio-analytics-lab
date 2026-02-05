@@ -27,15 +27,15 @@ from .model import (
 )
 
 __all__ = [
-    'Factor',
-    'FactorType',
-    'FactorExposure',
-    'FactorReturn',
-    'FactorModel',
-    'FamaFrench3Factor',
-    'FamaFrench5Factor',
-    'CustomFactorModel',
-    'FactorRiskAttribution',
-    'FactorPortfolioOptimizer',
-    'FactorReport',
+    "Factor",
+    "FactorType",
+    "FactorExposure",
+    "FactorReturn",
+    "FactorModel",
+    "FamaFrench3Factor",
+    "FamaFrench5Factor",
+    "CustomFactorModel",
+    "FactorRiskAttribution",
+    "FactorPortfolioOptimizer",
+    "FactorReport",
 ]

@@ -14,7 +14,6 @@ Features:
 from dataclasses import dataclass
 from datetime import datetime, time
 from enum import Enum
-from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -61,8 +60,8 @@ class ExecutionRecord:
 
     # Optional fields
     commission: float = 0.0
-    order_time: Optional[datetime] = None
-    market_price_at_order: Optional[float] = None
+    order_time: datetime | None = None
+    market_price_at_order: float | None = None
 
     @property
     def slippage(self) -> float:
@@ -107,14 +106,14 @@ class ExecutionRecord:
         return abs(self.slippage * self.filled_quantity) + self.commission
 
     @property
-    def latency_ms(self) -> Optional[float]:
+    def latency_ms(self) -> float | None:
         """Latency in milliseconds if order_time available"""
         if self.order_time is None:
             return None
         delta = self.timestamp - self.order_time
         return delta.total_seconds() * 1000
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "execution_id": self.execution_id,
             "symbol": self.symbol,
@@ -163,10 +162,10 @@ class ExecutionStats:
     avg_cost_per_share: float = 0.0
 
     # Latency
-    avg_latency_ms: Optional[float] = None
-    max_latency_ms: Optional[float] = None
+    avg_latency_ms: float | None = None
+    max_latency_ms: float | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "total_executions": self.total_executions,
             "total_volume": self.total_volume,
@@ -217,7 +216,7 @@ class SlippageReport:
     medium_order_slippage: float = 0.0  # 100-1000 shares
     large_order_slippage: float = 0.0  # > 1000 shares
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "period": f"{self.period_start.date()} to {self.period_end.date()}",
@@ -256,7 +255,7 @@ class ExecutionAnalyzer:
     """
 
     def __init__(self):
-        self.executions: List[ExecutionRecord] = []
+        self.executions: list[ExecutionRecord] = []
 
     def add_execution(
         self,
@@ -270,7 +269,7 @@ class ExecutionAnalyzer:
         filled_quantity: int,
         timestamp: datetime,
         commission: float = 0.0,
-        order_time: Optional[datetime] = None,
+        order_time: datetime | None = None,
         fill_status: str = "filled",
     ) -> ExecutionRecord:
         """
@@ -313,11 +312,11 @@ class ExecutionAnalyzer:
 
     def get_executions(
         self,
-        symbol: Optional[str] = None,
-        side: Optional[str] = None,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
-    ) -> List[ExecutionRecord]:
+        symbol: str | None = None,
+        side: str | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> list[ExecutionRecord]:
         """Filter executions by criteria"""
         results = self.executions
 
@@ -337,7 +336,7 @@ class ExecutionAnalyzer:
         return results
 
     def calculate_stats(
-        self, executions: Optional[List[ExecutionRecord]] = None
+        self, executions: list[ExecutionRecord] | None = None
     ) -> ExecutionStats:
         """
         Calculate execution statistics.
@@ -390,7 +389,7 @@ class ExecutionAnalyzer:
         return stats
 
     def slippage_report(
-        self, symbol: str, executions: Optional[List[ExecutionRecord]] = None
+        self, symbol: str, executions: list[ExecutionRecord] | None = None
     ) -> SlippageReport:
         """
         Generate detailed slippage report for a symbol.
@@ -470,8 +469,8 @@ class ExecutionAnalyzer:
         return report
 
     def vwap_analysis(
-        self, executions: List[ExecutionRecord], vwap_price: float
-    ) -> Dict:
+        self, executions: list[ExecutionRecord], vwap_price: float
+    ) -> dict:
         """
         Analyze execution vs VWAP.
 
@@ -515,8 +514,8 @@ class ExecutionAnalyzer:
         }
 
     def market_impact_estimate(
-        self, executions: List[ExecutionRecord], avg_daily_volume: int
-    ) -> Dict:
+        self, executions: list[ExecutionRecord], avg_daily_volume: int
+    ) -> dict:
         """
         Estimate market impact of executions.
 
@@ -559,7 +558,7 @@ class ExecutionAnalyzer:
             return "high"
         return "very_high"
 
-    def best_execution_times(self, symbol: Optional[str] = None) -> Dict:
+    def best_execution_times(self, symbol: str | None = None) -> dict:
         """
         Analyze best times for execution.
 
@@ -575,7 +574,7 @@ class ExecutionAnalyzer:
             return {"error": "No executions"}
 
         # Group by hour
-        by_hour: Dict[int, List[float]] = {}
+        by_hour: dict[int, list[float]] = {}
         for e in execs:
             hour = e.timestamp.hour
             if hour not in by_hour:
@@ -603,7 +602,7 @@ class ExecutionAnalyzer:
             },
         }
 
-    def fill_quality_analysis(self) -> Dict:
+    def fill_quality_analysis(self) -> dict:
         """Analyze fill quality across all executions"""
         if not self.executions:
             return {"error": "No executions"}
@@ -611,7 +610,7 @@ class ExecutionAnalyzer:
         execs = self.executions
 
         # By order type
-        by_type: Dict[OrderType, List[ExecutionRecord]] = {}
+        by_type: dict[OrderType, list[ExecutionRecord]] = {}
         for e in execs:
             if e.order_type not in by_type:
                 by_type[e.order_type] = []
@@ -642,7 +641,7 @@ class ExecutionAnalyzer:
             "by_order_type": type_stats,
         }
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Generate execution summary"""
         stats = self.calculate_stats()
 

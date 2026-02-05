@@ -13,7 +13,6 @@ Features:
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -49,7 +48,7 @@ class CorrelationPair:
         """Check if roughly uncorrelated"""
         return abs(self.correlation) < 0.3
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "asset1": self.asset1,
             "asset2": self.asset2,
@@ -76,7 +75,7 @@ class CorrelationPair:
 class CorrelationMatrix:
     """Full correlation matrix between assets"""
 
-    symbols: List[str]
+    symbols: list[str]
     matrix: np.ndarray
     period_days: int
     timestamp: datetime = field(default_factory=datetime.now)
@@ -90,7 +89,7 @@ class CorrelationMatrix:
         except ValueError:
             return 0.0
 
-    def get_pairs(self, min_correlation: float = 0.0) -> List[CorrelationPair]:
+    def get_pairs(self, min_correlation: float = 0.0) -> list[CorrelationPair]:
         """Get all pairs above minimum correlation"""
         pairs = []
         n = len(self.symbols)
@@ -110,21 +109,21 @@ class CorrelationMatrix:
 
         return sorted(pairs, key=lambda p: abs(p.correlation), reverse=True)
 
-    def get_highly_correlated(self, threshold: float = 0.7) -> List[CorrelationPair]:
+    def get_highly_correlated(self, threshold: float = 0.7) -> list[CorrelationPair]:
         """Get highly correlated pairs"""
         return [p for p in self.get_pairs(threshold) if p.correlation > 0]
 
     def get_negatively_correlated(
         self, threshold: float = -0.3
-    ) -> List[CorrelationPair]:
+    ) -> list[CorrelationPair]:
         """Get negatively correlated pairs"""
         return [p for p in self.get_pairs() if p.correlation < threshold]
 
-    def get_uncorrelated(self, threshold: float = 0.3) -> List[CorrelationPair]:
+    def get_uncorrelated(self, threshold: float = 0.3) -> list[CorrelationPair]:
         """Get uncorrelated pairs"""
         return [p for p in self.get_pairs() if abs(p.correlation) < threshold]
 
-    def most_correlated_with(self, symbol: str, n: int = 5) -> List[CorrelationPair]:
+    def most_correlated_with(self, symbol: str, n: int = 5) -> list[CorrelationPair]:
         """Get n most correlated assets with given symbol"""
         if symbol not in self.symbols:
             return []
@@ -146,7 +145,7 @@ class CorrelationMatrix:
 
         return sorted(pairs, key=lambda p: abs(p.correlation), reverse=True)[:n]
 
-    def least_correlated_with(self, symbol: str, n: int = 5) -> List[CorrelationPair]:
+    def least_correlated_with(self, symbol: str, n: int = 5) -> list[CorrelationPair]:
         """Get n least correlated assets with given symbol"""
         if symbol not in self.symbols:
             return []
@@ -172,7 +171,7 @@ class CorrelationMatrix:
         """Convert to pandas DataFrame"""
         return pd.DataFrame(self.matrix, index=self.symbols, columns=self.symbols)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary"""
         return {
             "symbols": self.symbols,
@@ -189,8 +188,8 @@ class RollingCorrelation:
     asset1: str
     asset2: str
     window: int
-    dates: List[datetime]
-    values: List[float]
+    dates: list[datetime]
+    values: list[float]
 
     @property
     def current(self) -> float:
@@ -233,7 +232,7 @@ class RollingCorrelation:
             return "decreasing"
         return "stable"
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "asset1": self.asset1,
             "asset2": self.asset2,
@@ -262,14 +261,14 @@ class DiversificationScore:
     correlation_std: float
     diversification_ratio: float  # 0-1, higher = more diversified
     cluster_count: int  # Number of distinct clusters
-    symbols: List[str]
+    symbols: list[str]
 
     @property
     def is_well_diversified(self) -> bool:
         """Check if portfolio is well diversified"""
         return self.diversification_ratio > 0.6
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "average_correlation": round(self.average_correlation, 4),
             "max_correlation": round(self.max_correlation, 4),
@@ -304,7 +303,7 @@ class CorrelationAnalyzer:
         self.default_period = default_period
 
     def calculate_returns(
-        self, prices: Dict[str, pd.Series], method: str = "log"
+        self, prices: dict[str, pd.Series], method: str = "log"
     ) -> pd.DataFrame:
         """
         Calculate returns from price series.
@@ -329,8 +328,8 @@ class CorrelationAnalyzer:
 
     def correlation_matrix(
         self,
-        prices: Dict[str, pd.Series],
-        period: Optional[int] = None,
+        prices: dict[str, pd.Series],
+        period: int | None = None,
         method: str = "pearson",
     ) -> CorrelationMatrix:
         """
@@ -384,7 +383,7 @@ class CorrelationAnalyzer:
         )
 
     def rolling_correlation(
-        self, prices: Dict[str, pd.Series], symbol1: str, symbol2: str, window: int = 60
+        self, prices: dict[str, pd.Series], symbol1: str, symbol2: str, window: int = 60
     ) -> RollingCorrelation:
         """
         Calculate rolling correlation between two assets.
@@ -429,7 +428,7 @@ class CorrelationAnalyzer:
         )
 
     def diversification_score(
-        self, prices: Dict[str, pd.Series], period: Optional[int] = None
+        self, prices: dict[str, pd.Series], period: int | None = None
     ) -> DiversificationScore:
         """
         Calculate portfolio diversification score.
@@ -503,7 +502,7 @@ class CorrelationAnalyzer:
         visited = [False] * n
         clusters = 0
 
-        def dfs(node: int, visited: List[bool]):
+        def dfs(node: int, visited: list[bool]):
             visited[node] = True
             for i in range(n):
                 if not visited[i] and corr_matrix[node, i] >= threshold:
@@ -518,10 +517,10 @@ class CorrelationAnalyzer:
 
     def find_hedge_pairs(
         self,
-        prices: Dict[str, pd.Series],
+        prices: dict[str, pd.Series],
         threshold: float = -0.3,
-        period: Optional[int] = None,
-    ) -> List[CorrelationPair]:
+        period: int | None = None,
+    ) -> list[CorrelationPair]:
         """
         Find pairs that could serve as hedges (negative correlation).
 
@@ -538,11 +537,11 @@ class CorrelationAnalyzer:
 
     def find_diversifiers(
         self,
-        prices: Dict[str, pd.Series],
+        prices: dict[str, pd.Series],
         target_symbol: str,
         max_correlation: float = 0.3,
-        period: Optional[int] = None,
-    ) -> List[CorrelationPair]:
+        period: int | None = None,
+    ) -> list[CorrelationPair]:
         """
         Find assets that would diversify a portfolio with the target symbol.
 
@@ -563,12 +562,12 @@ class CorrelationAnalyzer:
 
     def correlation_change(
         self,
-        prices: Dict[str, pd.Series],
+        prices: dict[str, pd.Series],
         symbol1: str,
         symbol2: str,
         recent_period: int = 60,
         historical_period: int = 252,
-    ) -> Dict:
+    ) -> dict:
         """
         Analyze how correlation has changed between two periods.
 
@@ -607,11 +606,11 @@ class CorrelationAnalyzer:
 
     def regime_correlations(
         self,
-        prices: Dict[str, pd.Series],
+        prices: dict[str, pd.Series],
         market_returns: pd.Series,
         up_threshold: float = 0.01,
         down_threshold: float = -0.01,
-    ) -> Dict[str, CorrelationMatrix]:
+    ) -> dict[str, CorrelationMatrix]:
         """
         Calculate correlations in different market regimes.
 
@@ -651,10 +650,10 @@ class CorrelationAnalyzer:
 
     def sector_correlation(
         self,
-        prices: Dict[str, pd.Series],
-        sector_mapping: Dict[str, str],
-        period: Optional[int] = None,
-    ) -> Dict[str, Dict]:
+        prices: dict[str, pd.Series],
+        sector_mapping: dict[str, str],
+        period: int | None = None,
+    ) -> dict[str, dict]:
         """
         Calculate average correlations within and between sectors.
 
@@ -669,7 +668,7 @@ class CorrelationAnalyzer:
         corr_matrix = self.correlation_matrix(prices, period)
 
         # Group by sector
-        sectors: Dict[str, List[str]] = {}
+        sectors: dict[str, list[str]] = {}
         for symbol, sector in sector_mapping.items():
             if symbol in corr_matrix.symbols:
                 if sector not in sectors:
@@ -707,7 +706,7 @@ class CorrelationAnalyzer:
             "sectors": dict(sectors.items()),
         }
 
-    def summary(self, prices: Dict[str, pd.Series]) -> Dict:
+    def summary(self, prices: dict[str, pd.Series]) -> dict:
         """
         Generate correlation summary for a set of assets.
 

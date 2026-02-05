@@ -7,7 +7,7 @@ Comprehensive trade execution quality analysis.
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -15,12 +15,14 @@ import pandas as pd
 
 class ExecutionSide(Enum):
     """Trade execution side."""
+
     BUY = "buy"
     SELL = "sell"
 
 
 class ExecutionBenchmark(Enum):
     """Benchmark types for execution comparison."""
+
     ARRIVAL_PRICE = "arrival_price"
     VWAP = "vwap"
     TWAP = "twap"
@@ -34,12 +36,13 @@ class ExecutionBenchmark(Enum):
 @dataclass
 class Trade:
     """Represents a trade order."""
+
     symbol: str
     side: ExecutionSide
     quantity: float
     decision_time: datetime
     decision_price: float
-    target_completion_time: Optional[datetime] = None
+    target_completion_time: datetime | None = None
 
     @property
     def is_buy(self) -> bool:
@@ -55,6 +58,7 @@ class Trade:
 @dataclass
 class ExecutionFill:
     """Represents a single fill/execution."""
+
     timestamp: datetime
     price: float
     quantity: float
@@ -76,6 +80,7 @@ class ExecutionFill:
 @dataclass
 class SlippageAnalysis:
     """Slippage analysis results."""
+
     expected_price: float
     actual_avg_price: float
     slippage_bps: float
@@ -109,10 +114,7 @@ class MarketImpactModel:
         self.volatility = volatility
 
     def estimate_temporary_impact(
-        self,
-        quantity: float,
-        price: float,
-        urgency: float = 0.5
+        self, quantity: float, price: float, urgency: float = 0.5
     ) -> float:
         """Estimate temporary market impact.
 
@@ -132,11 +134,7 @@ class MarketImpactModel:
         impact_bps = k * self.volatility * 10000 * np.sqrt(participation_rate)
         return price * impact_bps / 10000
 
-    def estimate_permanent_impact(
-        self,
-        quantity: float,
-        price: float
-    ) -> float:
+    def estimate_permanent_impact(self, quantity: float, price: float) -> float:
         """Estimate permanent market impact.
 
         Uses linear model: Permanent Impact = gamma * (Q/V)
@@ -155,11 +153,8 @@ class MarketImpactModel:
         return price * impact_bps / 10000
 
     def estimate_total_impact(
-        self,
-        quantity: float,
-        price: float,
-        urgency: float = 0.5
-    ) -> Tuple[float, float, float]:
+        self, quantity: float, price: float, urgency: float = 0.5
+    ) -> tuple[float, float, float]:
         """Estimate total market impact.
 
         Args:
@@ -176,10 +171,10 @@ class MarketImpactModel:
 
     def measure_realized_impact(
         self,
-        fills: List[ExecutionFill],
+        fills: list[ExecutionFill],
         pre_trade_price: float,
-        post_trade_price: float
-    ) -> Dict[str, float]:
+        post_trade_price: float,
+    ) -> dict[str, float]:
         """Measure realized market impact from actual fills.
 
         Args:
@@ -192,10 +187,10 @@ class MarketImpactModel:
         """
         if not fills:
             return {
-                'realized_impact_bps': 0.0,
-                'temporary_impact_bps': 0.0,
-                'permanent_impact_bps': 0.0,
-                'avg_fill_price': 0.0
+                "realized_impact_bps": 0.0,
+                "temporary_impact_bps": 0.0,
+                "permanent_impact_bps": 0.0,
+                "avg_fill_price": 0.0,
             }
 
         total_qty = sum(f.quantity for f in fills)
@@ -205,19 +200,27 @@ class MarketImpactModel:
         is_buy = fills[0].side == ExecutionSide.BUY
 
         if is_buy:
-            realized_impact = (avg_fill_price - pre_trade_price) / pre_trade_price * 10000
-            permanent_impact = (post_trade_price - pre_trade_price) / pre_trade_price * 10000
+            realized_impact = (
+                (avg_fill_price - pre_trade_price) / pre_trade_price * 10000
+            )
+            permanent_impact = (
+                (post_trade_price - pre_trade_price) / pre_trade_price * 10000
+            )
         else:
-            realized_impact = (pre_trade_price - avg_fill_price) / pre_trade_price * 10000
-            permanent_impact = (pre_trade_price - post_trade_price) / pre_trade_price * 10000
+            realized_impact = (
+                (pre_trade_price - avg_fill_price) / pre_trade_price * 10000
+            )
+            permanent_impact = (
+                (pre_trade_price - post_trade_price) / pre_trade_price * 10000
+            )
 
         temporary_impact = realized_impact - permanent_impact
 
         return {
-            'realized_impact_bps': realized_impact,
-            'temporary_impact_bps': temporary_impact,
-            'permanent_impact_bps': permanent_impact,
-            'avg_fill_price': avg_fill_price
+            "realized_impact_bps": realized_impact,
+            "temporary_impact_bps": temporary_impact,
+            "permanent_impact_bps": permanent_impact,
+            "avg_fill_price": avg_fill_price,
         }
 
 
@@ -232,8 +235,8 @@ class VWAPCalculator:
         self,
         prices: pd.Series,
         volumes: pd.Series,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
     ) -> float:
         """Calculate VWAP for a time period.
 
@@ -270,7 +273,7 @@ class VWAPCalculator:
 
         return float(total_value / total_volume)
 
-    def calculate_execution_vwap(self, fills: List[ExecutionFill]) -> float:
+    def calculate_execution_vwap(self, fills: list[ExecutionFill]) -> float:
         """Calculate VWAP of execution fills.
 
         Args:
@@ -291,10 +294,8 @@ class VWAPCalculator:
         return total_value / total_qty
 
     def compare_to_benchmark(
-        self,
-        fills: List[ExecutionFill],
-        benchmark_vwap: float
-    ) -> Dict[str, float]:
+        self, fills: list[ExecutionFill], benchmark_vwap: float
+    ) -> dict[str, float]:
         """Compare execution VWAP to benchmark VWAP.
 
         Args:
@@ -306,10 +307,10 @@ class VWAPCalculator:
         """
         if not fills or benchmark_vwap == 0:
             return {
-                'execution_vwap': 0.0,
-                'benchmark_vwap': benchmark_vwap,
-                'difference_bps': 0.0,
-                'outperformed': False
+                "execution_vwap": 0.0,
+                "benchmark_vwap": benchmark_vwap,
+                "difference_bps": 0.0,
+                "outperformed": False,
             }
 
         exec_vwap = self.calculate_execution_vwap(fills)
@@ -319,10 +320,10 @@ class VWAPCalculator:
         outperformed = diff_bps < 0 if is_buy else diff_bps > 0
 
         return {
-            'execution_vwap': exec_vwap,
-            'benchmark_vwap': benchmark_vwap,
-            'difference_bps': diff_bps,
-            'outperformed': outperformed
+            "execution_vwap": exec_vwap,
+            "benchmark_vwap": benchmark_vwap,
+            "difference_bps": diff_bps,
+            "outperformed": outperformed,
         }
 
 
@@ -336,8 +337,8 @@ class TWAPCalculator:
     def calculate(
         self,
         prices: pd.Series,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
     ) -> float:
         """Calculate TWAP for a time period.
 
@@ -367,10 +368,8 @@ class TWAPCalculator:
         return float(filtered_prices.mean())
 
     def compare_to_benchmark(
-        self,
-        fills: List[ExecutionFill],
-        benchmark_twap: float
-    ) -> Dict[str, float]:
+        self, fills: list[ExecutionFill], benchmark_twap: float
+    ) -> dict[str, float]:
         """Compare execution to benchmark TWAP.
 
         Args:
@@ -382,10 +381,10 @@ class TWAPCalculator:
         """
         if not fills or benchmark_twap == 0:
             return {
-                'execution_avg': 0.0,
-                'benchmark_twap': benchmark_twap,
-                'difference_bps': 0.0,
-                'outperformed': False
+                "execution_avg": 0.0,
+                "benchmark_twap": benchmark_twap,
+                "difference_bps": 0.0,
+                "outperformed": False,
             }
 
         total_value = sum(f.price * f.quantity for f in fills)
@@ -398,16 +397,17 @@ class TWAPCalculator:
         outperformed = diff_bps < 0 if is_buy else diff_bps > 0
 
         return {
-            'execution_avg': exec_avg,
-            'benchmark_twap': benchmark_twap,
-            'difference_bps': diff_bps,
-            'outperformed': outperformed
+            "execution_avg": exec_avg,
+            "benchmark_twap": benchmark_twap,
+            "difference_bps": diff_bps,
+            "outperformed": outperformed,
         }
 
 
 @dataclass
 class ImplementationShortfall:
     """Implementation shortfall analysis."""
+
     decision_price: float
     execution_price: float
     end_price: float
@@ -421,9 +421,17 @@ class ImplementationShortfall:
             return 0.0
 
         if self.side == ExecutionSide.BUY:
-            return (self.execution_price - self.decision_price) / self.decision_price * 10000
+            return (
+                (self.execution_price - self.decision_price)
+                / self.decision_price
+                * 10000
+            )
         else:
-            return (self.decision_price - self.execution_price) / self.decision_price * 10000
+            return (
+                (self.decision_price - self.execution_price)
+                / self.decision_price
+                * 10000
+            )
 
     @property
     def delay_cost_bps(self) -> float:
@@ -447,24 +455,25 @@ class ImplementationShortfall:
         """Total shortfall in dollar terms."""
         return abs(self.execution_price - self.decision_price) * self.quantity
 
-    def decompose(self) -> Dict[str, float]:
+    def decompose(self) -> dict[str, float]:
         """Decompose implementation shortfall into components.
 
         Returns:
             Dictionary with shortfall components
         """
         return {
-            'total_shortfall_bps': self.total_shortfall_bps,
-            'delay_cost_bps': self.delay_cost_bps,
-            'trading_cost_bps': self.trading_cost_bps,
-            'opportunity_cost_bps': self.opportunity_cost_bps,
-            'total_shortfall_dollars': self.total_shortfall_dollars
+            "total_shortfall_bps": self.total_shortfall_bps,
+            "delay_cost_bps": self.delay_cost_bps,
+            "trading_cost_bps": self.trading_cost_bps,
+            "opportunity_cost_bps": self.opportunity_cost_bps,
+            "total_shortfall_dollars": self.total_shortfall_dollars,
         }
 
 
 @dataclass
 class ExecutionQualityMetrics:
     """Comprehensive execution quality metrics."""
+
     symbol: str
     side: ExecutionSide
     total_quantity: float
@@ -495,9 +504,17 @@ class ExecutionQualityMetrics:
             return 0.0
 
         if self.side == ExecutionSide.BUY:
-            return (self.avg_fill_price - self.decision_price) / self.decision_price * 10000
+            return (
+                (self.avg_fill_price - self.decision_price)
+                / self.decision_price
+                * 10000
+            )
         else:
-            return (self.decision_price - self.avg_fill_price) / self.decision_price * 10000
+            return (
+                (self.decision_price - self.avg_fill_price)
+                / self.decision_price
+                * 10000
+            )
 
     @property
     def slippage_vs_arrival_bps(self) -> float:
@@ -506,9 +523,13 @@ class ExecutionQualityMetrics:
             return 0.0
 
         if self.side == ExecutionSide.BUY:
-            return (self.avg_fill_price - self.arrival_price) / self.arrival_price * 10000
+            return (
+                (self.avg_fill_price - self.arrival_price) / self.arrival_price * 10000
+            )
         else:
-            return (self.arrival_price - self.avg_fill_price) / self.arrival_price * 10000
+            return (
+                (self.arrival_price - self.avg_fill_price) / self.arrival_price * 10000
+            )
 
     @property
     def vs_vwap_bps(self) -> float:
@@ -517,9 +538,17 @@ class ExecutionQualityMetrics:
             return 0.0
 
         if self.side == ExecutionSide.BUY:
-            return (self.avg_fill_price - self.benchmark_vwap) / self.benchmark_vwap * 10000
+            return (
+                (self.avg_fill_price - self.benchmark_vwap)
+                / self.benchmark_vwap
+                * 10000
+            )
         else:
-            return (self.benchmark_vwap - self.avg_fill_price) / self.benchmark_vwap * 10000
+            return (
+                (self.benchmark_vwap - self.avg_fill_price)
+                / self.benchmark_vwap
+                * 10000
+            )
 
     @property
     def vs_twap_bps(self) -> float:
@@ -528,9 +557,17 @@ class ExecutionQualityMetrics:
             return 0.0
 
         if self.side == ExecutionSide.BUY:
-            return (self.avg_fill_price - self.benchmark_twap) / self.benchmark_twap * 10000
+            return (
+                (self.avg_fill_price - self.benchmark_twap)
+                / self.benchmark_twap
+                * 10000
+            )
         else:
-            return (self.benchmark_twap - self.avg_fill_price) / self.benchmark_twap * 10000
+            return (
+                (self.benchmark_twap - self.avg_fill_price)
+                / self.benchmark_twap
+                * 10000
+            )
 
     @property
     def total_cost(self) -> float:
@@ -546,28 +583,28 @@ class ExecutionQualityMetrics:
     def fill_rate(self) -> float:
         """Average fill rate (fills per second)."""
         if self.execution_duration_seconds == 0:
-            return float('inf') if self.total_fills > 0 else 0.0
+            return float("inf") if self.total_fills > 0 else 0.0
         return self.total_fills / self.execution_duration_seconds
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
-            'symbol': self.symbol,
-            'side': self.side.value,
-            'total_quantity': self.total_quantity,
-            'total_fills': self.total_fills,
-            'avg_fill_price': self.avg_fill_price,
-            'decision_price': self.decision_price,
-            'arrival_price': self.arrival_price,
-            'benchmark_vwap': self.benchmark_vwap,
-            'benchmark_twap': self.benchmark_twap,
-            'execution_duration_seconds': self.execution_duration_seconds,
-            'slippage_vs_decision_bps': self.slippage_vs_decision_bps,
-            'slippage_vs_arrival_bps': self.slippage_vs_arrival_bps,
-            'vs_vwap_bps': self.vs_vwap_bps,
-            'vs_twap_bps': self.vs_twap_bps,
-            'fees': self.fees,
-            'total_cost': self.total_cost
+            "symbol": self.symbol,
+            "side": self.side.value,
+            "total_quantity": self.total_quantity,
+            "total_fills": self.total_fills,
+            "avg_fill_price": self.avg_fill_price,
+            "decision_price": self.decision_price,
+            "arrival_price": self.arrival_price,
+            "benchmark_vwap": self.benchmark_vwap,
+            "benchmark_twap": self.benchmark_twap,
+            "execution_duration_seconds": self.execution_duration_seconds,
+            "slippage_vs_decision_bps": self.slippage_vs_decision_bps,
+            "slippage_vs_arrival_bps": self.slippage_vs_arrival_bps,
+            "vs_vwap_bps": self.vs_vwap_bps,
+            "vs_twap_bps": self.vs_twap_bps,
+            "fees": self.fees,
+            "total_cost": self.total_cost,
         }
 
 
@@ -582,9 +619,9 @@ class TransactionCostAnalyzer:
     def analyze_execution(
         self,
         trade: Trade,
-        fills: List[ExecutionFill],
+        fills: list[ExecutionFill],
         market_prices: pd.Series,
-        market_volumes: pd.Series
+        market_volumes: pd.Series,
     ) -> ExecutionQualityMetrics:
         """Analyze execution quality for a trade.
 
@@ -610,7 +647,7 @@ class TransactionCostAnalyzer:
                 benchmark_twap=0,
                 execution_start=trade.decision_time,
                 execution_end=trade.decision_time,
-                fees=0
+                fees=0,
             )
 
         # Calculate execution metrics
@@ -632,9 +669,7 @@ class TransactionCostAnalyzer:
         benchmark_vwap = self.vwap_calc.calculate(
             market_prices, market_volumes, exec_start, exec_end
         )
-        benchmark_twap = self.twap_calc.calculate(
-            market_prices, exec_start, exec_end
-        )
+        benchmark_twap = self.twap_calc.calculate(market_prices, exec_start, exec_end)
 
         return ExecutionQualityMetrics(
             symbol=trade.symbol,
@@ -648,13 +683,11 @@ class TransactionCostAnalyzer:
             benchmark_twap=benchmark_twap if benchmark_twap > 0 else avg_price,
             execution_start=exec_start,
             execution_end=exec_end,
-            fees=total_fees
+            fees=total_fees,
         )
 
     def analyze_slippage(
-        self,
-        fills: List[ExecutionFill],
-        expected_price: float
+        self, fills: list[ExecutionFill], expected_price: float
     ) -> SlippageAnalysis:
         """Analyze slippage for a set of fills.
 
@@ -671,7 +704,7 @@ class TransactionCostAnalyzer:
                 actual_avg_price=0,
                 slippage_bps=0,
                 slippage_dollars=0,
-                total_quantity=0
+                total_quantity=0,
             )
 
         total_qty = sum(f.quantity for f in fills)
@@ -686,14 +719,11 @@ class TransactionCostAnalyzer:
             actual_avg_price=avg_price,
             slippage_bps=slippage_bps,
             slippage_dollars=slippage_dollars,
-            total_quantity=total_qty
+            total_quantity=total_qty,
         )
 
     def calculate_implementation_shortfall(
-        self,
-        trade: Trade,
-        fills: List[ExecutionFill],
-        end_price: float
+        self, trade: Trade, fills: list[ExecutionFill], end_price: float
     ) -> ImplementationShortfall:
         """Calculate implementation shortfall.
 
@@ -711,7 +741,7 @@ class TransactionCostAnalyzer:
                 execution_price=trade.decision_price,
                 end_price=end_price,
                 quantity=trade.quantity,
-                side=trade.side
+                side=trade.side,
             )
 
         total_qty = sum(f.quantity for f in fills)
@@ -723,13 +753,12 @@ class TransactionCostAnalyzer:
             execution_price=exec_price,
             end_price=end_price,
             quantity=total_qty,
-            side=trade.side
+            side=trade.side,
         )
 
     def analyze_multiple_trades(
-        self,
-        executions: List[Tuple[Trade, List[ExecutionFill], pd.Series, pd.Series]]
-    ) -> Dict[str, Any]:
+        self, executions: list[tuple[Trade, list[ExecutionFill], pd.Series, pd.Series]]
+    ) -> dict[str, Any]:
         """Analyze multiple trade executions.
 
         Args:
@@ -740,12 +769,12 @@ class TransactionCostAnalyzer:
         """
         if not executions:
             return {
-                'total_trades': 0,
-                'avg_slippage_bps': 0,
-                'total_volume': 0,
-                'avg_vs_vwap_bps': 0,
-                'avg_vs_twap_bps': 0,
-                'win_rate_vs_vwap': 0
+                "total_trades": 0,
+                "avg_slippage_bps": 0,
+                "total_volume": 0,
+                "avg_vs_vwap_bps": 0,
+                "avg_vs_twap_bps": 0,
+                "win_rate_vs_vwap": 0,
             }
 
         metrics_list = []
@@ -758,59 +787,67 @@ class TransactionCostAnalyzer:
         # Count wins vs VWAP (buys want negative, sells want positive)
         vwap_wins = 0
         for m in metrics_list:
-            if m.side == ExecutionSide.BUY and m.vs_vwap_bps < 0 or m.side == ExecutionSide.SELL and m.vs_vwap_bps > 0:
+            if (
+                m.side == ExecutionSide.BUY
+                and m.vs_vwap_bps < 0
+                or m.side == ExecutionSide.SELL
+                and m.vs_vwap_bps > 0
+            ):
                 vwap_wins += 1
 
         return {
-            'total_trades': len(metrics_list),
-            'avg_slippage_bps': np.mean([m.slippage_vs_arrival_bps for m in metrics_list]),
-            'total_volume': total_qty,
-            'avg_vs_vwap_bps': np.mean([m.vs_vwap_bps for m in metrics_list]),
-            'avg_vs_twap_bps': np.mean([m.vs_twap_bps for m in metrics_list]),
-            'win_rate_vs_vwap': vwap_wins / len(metrics_list) if metrics_list else 0
+            "total_trades": len(metrics_list),
+            "avg_slippage_bps": np.mean(
+                [m.slippage_vs_arrival_bps for m in metrics_list]
+            ),
+            "total_volume": total_qty,
+            "avg_vs_vwap_bps": np.mean([m.vs_vwap_bps for m in metrics_list]),
+            "avg_vs_twap_bps": np.mean([m.vs_twap_bps for m in metrics_list]),
+            "win_rate_vs_vwap": vwap_wins / len(metrics_list) if metrics_list else 0,
         }
 
 
 @dataclass
 class ExecutionReport:
     """Comprehensive execution report."""
+
     metrics: ExecutionQualityMetrics
     slippage: SlippageAnalysis
     shortfall: ImplementationShortfall
-    market_impact: Optional[Dict[str, float]] = None
+    market_impact: dict[str, float] | None = None
 
-    def generate_summary(self) -> Dict[str, Any]:
+    def generate_summary(self) -> dict[str, Any]:
         """Generate report summary.
 
         Returns:
             Dictionary with report summary
         """
         summary = {
-            'trade_summary': {
-                'symbol': self.metrics.symbol,
-                'side': self.metrics.side.value,
-                'quantity': self.metrics.total_quantity,
-                'avg_price': self.metrics.avg_fill_price,
-                'total_cost': self.metrics.total_cost
+            "trade_summary": {
+                "symbol": self.metrics.symbol,
+                "side": self.metrics.side.value,
+                "quantity": self.metrics.total_quantity,
+                "avg_price": self.metrics.avg_fill_price,
+                "total_cost": self.metrics.total_cost,
             },
-            'execution_quality': {
-                'vs_decision_bps': self.metrics.slippage_vs_decision_bps,
-                'vs_arrival_bps': self.metrics.slippage_vs_arrival_bps,
-                'vs_vwap_bps': self.metrics.vs_vwap_bps,
-                'vs_twap_bps': self.metrics.vs_twap_bps,
-                'duration_seconds': self.metrics.execution_duration_seconds,
-                'fill_count': self.metrics.total_fills
+            "execution_quality": {
+                "vs_decision_bps": self.metrics.slippage_vs_decision_bps,
+                "vs_arrival_bps": self.metrics.slippage_vs_arrival_bps,
+                "vs_vwap_bps": self.metrics.vs_vwap_bps,
+                "vs_twap_bps": self.metrics.vs_twap_bps,
+                "duration_seconds": self.metrics.execution_duration_seconds,
+                "fill_count": self.metrics.total_fills,
             },
-            'slippage': {
-                'slippage_bps': self.slippage.slippage_bps,
-                'slippage_dollars': self.slippage.slippage_dollars,
-                'favorable': self.slippage.is_favorable(self.metrics.side)
+            "slippage": {
+                "slippage_bps": self.slippage.slippage_bps,
+                "slippage_dollars": self.slippage.slippage_dollars,
+                "favorable": self.slippage.is_favorable(self.metrics.side),
             },
-            'implementation_shortfall': self.shortfall.decompose()
+            "implementation_shortfall": self.shortfall.decompose(),
         }
 
         if self.market_impact:
-            summary['market_impact'] = self.market_impact
+            summary["market_impact"] = self.market_impact
 
         return summary
 
@@ -843,7 +880,7 @@ class ExecutionReport:
             "Implementation Shortfall:",
             f"  Total:       {s['implementation_shortfall']['total_shortfall_bps']:+.2f} bps",
             f"  Delay Cost:  {s['implementation_shortfall']['delay_cost_bps']:+.2f} bps",
-            f"  Trading Cost:{s['implementation_shortfall']['trading_cost_bps']:+.2f} bps"
+            f"  Trading Cost:{s['implementation_shortfall']['trading_cost_bps']:+.2f} bps",
         ]
 
         return "\n".join(lines)

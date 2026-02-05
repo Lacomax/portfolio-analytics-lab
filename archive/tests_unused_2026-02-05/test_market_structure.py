@@ -28,18 +28,54 @@ class TestSwingPointDetection:
     def uptrend_data(self):
         """Create data with clear uptrend (HH + HL pattern)."""
         # Uptrend: progressively higher highs and higher lows
-        high = np.array([
-            100, 101, 102, 101, 100,  # First swing high at 102
-            101, 103, 104, 103, 102,  # Second swing high at 104 (HH)
-            103, 105, 106, 105, 104,  # Third swing high at 106 (HH)
-            105, 107, 108, 107, 106   # Fourth swing high at 108 (HH)
-        ])
-        low = np.array([
-            98, 99, 100, 99, 98,      # First swing low at 98
-            99, 100, 101, 100, 99,    # Second swing low at 99 (HL)
-            100, 101, 102, 101, 100,  # Third swing low at 100 (HL)
-            101, 102, 103, 102, 101   # Fourth swing low at 101 (HL)
-        ])
+        high = np.array(
+            [
+                100,
+                101,
+                102,
+                101,
+                100,  # First swing high at 102
+                101,
+                103,
+                104,
+                103,
+                102,  # Second swing high at 104 (HH)
+                103,
+                105,
+                106,
+                105,
+                104,  # Third swing high at 106 (HH)
+                105,
+                107,
+                108,
+                107,
+                106,  # Fourth swing high at 108 (HH)
+            ]
+        )
+        low = np.array(
+            [
+                98,
+                99,
+                100,
+                99,
+                98,  # First swing low at 98
+                99,
+                100,
+                101,
+                100,
+                99,  # Second swing low at 99 (HL)
+                100,
+                101,
+                102,
+                101,
+                100,  # Third swing low at 100 (HL)
+                101,
+                102,
+                103,
+                102,
+                101,  # Fourth swing low at 101 (HL)
+            ]
+        )
         close = (high + low) / 2
         return high, low, close
 
@@ -47,18 +83,54 @@ class TestSwingPointDetection:
     def downtrend_data(self):
         """Create data with clear downtrend (LH + LL pattern)."""
         # Downtrend: progressively lower highs and lower lows
-        high = np.array([
-            108, 107, 106, 107, 108,  # First swing high at 108
-            107, 106, 105, 106, 107,  # Second swing high at 107 (LH)
-            106, 105, 104, 105, 106,  # Third swing high at 106 (LH)
-            105, 104, 103, 104, 105   # Fourth swing high at 105 (LH)
-        ])
-        low = np.array([
-            102, 101, 100, 101, 102,  # First swing low at 100
-            101, 100, 99, 100, 101,   # Second swing low at 99 (LL)
-            100, 99, 98, 99, 100,     # Third swing low at 98 (LL)
-            99, 98, 97, 98, 99        # Fourth swing low at 97 (LL)
-        ])
+        high = np.array(
+            [
+                108,
+                107,
+                106,
+                107,
+                108,  # First swing high at 108
+                107,
+                106,
+                105,
+                106,
+                107,  # Second swing high at 107 (LH)
+                106,
+                105,
+                104,
+                105,
+                106,  # Third swing high at 106 (LH)
+                105,
+                104,
+                103,
+                104,
+                105,  # Fourth swing high at 105 (LH)
+            ]
+        )
+        low = np.array(
+            [
+                102,
+                101,
+                100,
+                101,
+                102,  # First swing low at 100
+                101,
+                100,
+                99,
+                100,
+                101,  # Second swing low at 99 (LL)
+                100,
+                99,
+                98,
+                99,
+                100,  # Third swing low at 98 (LL)
+                99,
+                98,
+                97,
+                98,
+                99,  # Fourth swing low at 97 (LL)
+            ]
+        )
         close = (high + low) / 2
         return high, low, close
 
@@ -99,7 +171,7 @@ class TestStructureClassification:
         swing_points = [
             SwingPoint(index=2, price=102, swing_type=SwingType.HIGH),
             SwingPoint(index=7, price=104, swing_type=SwingType.HIGH),  # Should be HH
-            SwingPoint(index=12, price=106, swing_type=SwingType.HIGH), # Should be HH
+            SwingPoint(index=12, price=106, swing_type=SwingType.HIGH),  # Should be HH
         ]
 
         classified = classify_structure(swing_points)
@@ -112,8 +184,8 @@ class TestStructureClassification:
         """Test that higher lows are correctly classified."""
         swing_points = [
             SwingPoint(index=4, price=98, swing_type=SwingType.LOW),
-            SwingPoint(index=9, price=99, swing_type=SwingType.LOW),   # Should be HL
-            SwingPoint(index=14, price=100, swing_type=SwingType.LOW), # Should be HL
+            SwingPoint(index=9, price=99, swing_type=SwingType.LOW),  # Should be HL
+            SwingPoint(index=14, price=100, swing_type=SwingType.LOW),  # Should be HL
         ]
 
         classified = classify_structure(swing_points)
@@ -126,7 +198,7 @@ class TestStructureClassification:
         swing_points = [
             SwingPoint(index=2, price=108, swing_type=SwingType.HIGH),
             SwingPoint(index=7, price=106, swing_type=SwingType.HIGH),  # Should be LH
-            SwingPoint(index=12, price=104, swing_type=SwingType.HIGH), # Should be LH
+            SwingPoint(index=12, price=104, swing_type=SwingType.HIGH),  # Should be LH
         ]
 
         classified = classify_structure(swing_points)
@@ -139,7 +211,7 @@ class TestStructureClassification:
         swing_points = [
             SwingPoint(index=4, price=100, swing_type=SwingType.LOW),
             SwingPoint(index=9, price=99, swing_type=SwingType.LOW),  # Should be LL
-            SwingPoint(index=14, price=98, swing_type=SwingType.LOW), # Should be LL
+            SwingPoint(index=14, price=98, swing_type=SwingType.LOW),  # Should be LL
         ]
 
         classified = classify_structure(swing_points)
@@ -154,18 +226,54 @@ class TestMarketBias:
     def test_bullish_bias_from_hh_hl(self):
         """Test that HH + HL patterns produce bullish bias."""
         # Uptrend structure
-        high = np.array([
-            100, 101, 102, 101, 100,
-            101, 103, 104, 103, 102,
-            103, 105, 106, 105, 104,
-            105, 107, 108, 107, 106
-        ])
-        low = np.array([
-            98, 99, 100, 99, 98,
-            99, 100, 101, 100, 99,
-            100, 101, 102, 101, 100,
-            101, 102, 103, 102, 101
-        ])
+        high = np.array(
+            [
+                100,
+                101,
+                102,
+                101,
+                100,
+                101,
+                103,
+                104,
+                103,
+                102,
+                103,
+                105,
+                106,
+                105,
+                104,
+                105,
+                107,
+                108,
+                107,
+                106,
+            ]
+        )
+        low = np.array(
+            [
+                98,
+                99,
+                100,
+                99,
+                98,
+                99,
+                100,
+                101,
+                100,
+                99,
+                100,
+                101,
+                102,
+                101,
+                100,
+                101,
+                102,
+                103,
+                102,
+                101,
+            ]
+        )
         close = (high + low) / 2
 
         result = calculate_market_structure(high, low, close, swing_lookback=2)
@@ -175,18 +283,54 @@ class TestMarketBias:
     def test_bearish_bias_from_lh_ll(self):
         """Test that LH + LL patterns produce bearish bias."""
         # Downtrend structure
-        high = np.array([
-            108, 107, 106, 107, 108,
-            107, 106, 105, 106, 107,
-            106, 105, 104, 105, 106,
-            105, 104, 103, 104, 105
-        ])
-        low = np.array([
-            102, 101, 100, 101, 102,
-            101, 100, 99, 100, 101,
-            100, 99, 98, 99, 100,
-            99, 98, 97, 98, 99
-        ])
+        high = np.array(
+            [
+                108,
+                107,
+                106,
+                107,
+                108,
+                107,
+                106,
+                105,
+                106,
+                107,
+                106,
+                105,
+                104,
+                105,
+                106,
+                105,
+                104,
+                103,
+                104,
+                105,
+            ]
+        )
+        low = np.array(
+            [
+                102,
+                101,
+                100,
+                101,
+                102,
+                101,
+                100,
+                99,
+                100,
+                101,
+                100,
+                99,
+                98,
+                99,
+                100,
+                99,
+                98,
+                97,
+                98,
+                99,
+            ]
+        )
         close = (high + low) / 2
 
         result = calculate_market_structure(high, low, close, swing_lookback=2)
@@ -196,18 +340,54 @@ class TestMarketBias:
     def test_neutral_bias_mixed_structure(self):
         """Test that mixed structure produces neutral bias."""
         # Choppy market - alternating directions
-        high = np.array([
-            100, 101, 102, 101, 100,
-            101, 100, 101, 100, 101,
-            100, 101, 100, 101, 100,
-            101, 100, 101, 100, 101
-        ])
-        low = np.array([
-            98, 99, 100, 99, 98,
-            99, 98, 99, 98, 99,
-            98, 99, 98, 99, 98,
-            99, 98, 99, 98, 99
-        ])
+        high = np.array(
+            [
+                100,
+                101,
+                102,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+                100,
+                101,
+            ]
+        )
+        low = np.array(
+            [
+                98,
+                99,
+                100,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+                98,
+                99,
+            ]
+        )
         close = (high + low) / 2
 
         result = calculate_market_structure(high, low, close, min_swings_for_trend=3)
@@ -227,14 +407,14 @@ class TestTradeConfirmation:
             bullish_count=2,
             bearish_count=0,
             structure_score=50,
-            confirms_direction='long',
+            confirms_direction="long",
             last_swing_high=106,
             last_swing_low=100,
-            message="Test"
+            message="Test",
         )
 
-        assert structure_confirms_trade(result, 'long')
-        assert not structure_confirms_trade(result, 'short')
+        assert structure_confirms_trade(result, "long")
+        assert not structure_confirms_trade(result, "short")
 
     def test_bearish_structure_confirms_short(self):
         """Test that bearish structure confirms short trades."""
@@ -245,14 +425,14 @@ class TestTradeConfirmation:
             bullish_count=0,
             bearish_count=2,
             structure_score=-50,
-            confirms_direction='short',
+            confirms_direction="short",
             last_swing_high=104,
             last_swing_low=98,
-            message="Test"
+            message="Test",
         )
 
-        assert structure_confirms_trade(result, 'short')
-        assert not structure_confirms_trade(result, 'long')
+        assert structure_confirms_trade(result, "short")
+        assert not structure_confirms_trade(result, "long")
 
     def test_neutral_structure_confirms_both(self):
         """Test that neutral structure doesn't block either direction."""
@@ -266,12 +446,12 @@ class TestTradeConfirmation:
             confirms_direction=None,
             last_swing_high=104,
             last_swing_low=100,
-            message="Test"
+            message="Test",
         )
 
         # Neutral doesn't block either direction
-        assert structure_confirms_trade(result, 'long')
-        assert structure_confirms_trade(result, 'short')
+        assert structure_confirms_trade(result, "long")
+        assert structure_confirms_trade(result, "short")
 
 
 class TestStructureMultiplier:
@@ -286,13 +466,13 @@ class TestStructureMultiplier:
             bullish_count=2,
             bearish_count=0,
             structure_score=50,
-            confirms_direction='long',
+            confirms_direction="long",
             last_swing_high=None,
             last_swing_low=None,
-            message="Test"
+            message="Test",
         )
 
-        mult = get_structure_multiplier(result, 'long')
+        mult = get_structure_multiplier(result, "long")
         assert mult == 1.2  # Confirm boost
 
     def test_contradicting_structure_penalty(self):
@@ -304,13 +484,13 @@ class TestStructureMultiplier:
             bullish_count=0,
             bearish_count=2,
             structure_score=-50,
-            confirms_direction='short',
+            confirms_direction="short",
             last_swing_high=None,
             last_swing_low=None,
-            message="Test"
+            message="Test",
         )
 
-        mult = get_structure_multiplier(result, 'long')  # Going long against bearish
+        mult = get_structure_multiplier(result, "long")  # Going long against bearish
         assert mult == 0.7  # Contradict penalty
 
     def test_neutral_structure_no_adjustment(self):
@@ -325,10 +505,10 @@ class TestStructureMultiplier:
             confirms_direction=None,
             last_swing_high=None,
             last_swing_low=None,
-            message="Test"
+            message="Test",
         )
 
-        mult = get_structure_multiplier(result, 'long')
+        mult = get_structure_multiplier(result, "long")
         assert mult == 1.0  # No adjustment
 
 
@@ -342,9 +522,11 @@ class TestADXFilter:
         close = (high + low) / 2
 
         result = calculate_market_structure(
-            high, low, close,
+            high,
+            low,
+            close,
             adx_value=15.0,  # Below threshold
-            min_adx_for_structure=20.0
+            min_adx_for_structure=20.0,
         )
 
         assert result.bias == MarketBias.NEUTRAL
@@ -353,29 +535,71 @@ class TestADXFilter:
     def test_high_adx_enables_structure(self):
         """Test that high ADX enables structure analysis."""
         # Clear uptrend structure
-        high = np.array([
-            100, 101, 102, 101, 100,
-            101, 103, 104, 103, 102,
-            103, 105, 106, 105, 104,
-            105, 107, 108, 107, 106
-        ])
-        low = np.array([
-            98, 99, 100, 99, 98,
-            99, 100, 101, 100, 99,
-            100, 101, 102, 101, 100,
-            101, 102, 103, 102, 101
-        ])
+        high = np.array(
+            [
+                100,
+                101,
+                102,
+                101,
+                100,
+                101,
+                103,
+                104,
+                103,
+                102,
+                103,
+                105,
+                106,
+                105,
+                104,
+                105,
+                107,
+                108,
+                107,
+                106,
+            ]
+        )
+        low = np.array(
+            [
+                98,
+                99,
+                100,
+                99,
+                98,
+                99,
+                100,
+                101,
+                100,
+                99,
+                100,
+                101,
+                102,
+                101,
+                100,
+                101,
+                102,
+                103,
+                102,
+                101,
+            ]
+        )
         close = (high + low) / 2
 
         result = calculate_market_structure(
-            high, low, close,
+            high,
+            low,
+            close,
             adx_value=30.0,  # Above threshold
-            min_adx_for_structure=20.0
+            min_adx_for_structure=20.0,
         )
 
         assert "ADX too low" not in result.message
         # Should have valid bias with sufficient ADX
-        assert result.bias in [MarketBias.BULLISH, MarketBias.BEARISH, MarketBias.NEUTRAL]
+        assert result.bias in [
+            MarketBias.BULLISH,
+            MarketBias.BEARISH,
+            MarketBias.NEUTRAL,
+        ]
 
 
 class TestEdgeCases:

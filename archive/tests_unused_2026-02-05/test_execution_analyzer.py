@@ -36,7 +36,7 @@ def sample_execution():
         filled_price=150.05,
         filled_quantity=100,
         timestamp=datetime.now(),
-        commission=1.00
+        commission=1.00,
     )
 
 
@@ -49,10 +49,50 @@ def populated_analyzer():
     # Add various executions
     executions = [
         ("EXE001", "AAPL", "buy", "market", 100, 150.00, 150.05, 100, base_time),
-        ("EXE002", "AAPL", "sell", "market", 100, 155.00, 154.95, 100, base_time + timedelta(hours=1)),
-        ("EXE003", "AAPL", "buy", "limit", 50, 148.00, 148.00, 50, base_time + timedelta(hours=2)),
-        ("EXE004", "MSFT", "buy", "market", 200, 300.00, 300.15, 200, base_time + timedelta(hours=3)),
-        ("EXE005", "AAPL", "buy", "market", 1500, 152.00, 152.20, 1500, base_time + timedelta(hours=4)),
+        (
+            "EXE002",
+            "AAPL",
+            "sell",
+            "market",
+            100,
+            155.00,
+            154.95,
+            100,
+            base_time + timedelta(hours=1),
+        ),
+        (
+            "EXE003",
+            "AAPL",
+            "buy",
+            "limit",
+            50,
+            148.00,
+            148.00,
+            50,
+            base_time + timedelta(hours=2),
+        ),
+        (
+            "EXE004",
+            "MSFT",
+            "buy",
+            "market",
+            200,
+            300.00,
+            300.15,
+            200,
+            base_time + timedelta(hours=3),
+        ),
+        (
+            "EXE005",
+            "AAPL",
+            "buy",
+            "market",
+            1500,
+            152.00,
+            152.20,
+            1500,
+            base_time + timedelta(hours=4),
+        ),
     ]
 
     for exe in executions:
@@ -66,7 +106,7 @@ def populated_analyzer():
             filled_price=exe[6],
             filled_quantity=exe[7],
             timestamp=exe[8],
-            commission=1.00
+            commission=1.00,
         )
 
     return analyzer
@@ -119,7 +159,7 @@ class TestExecutionRecord:
             expected_price=150.00,
             filled_price=150.10,
             filled_quantity=100,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
         assert record.slippage == pytest.approx(0.10, abs=0.001)
         assert record.slippage > 0
@@ -135,7 +175,7 @@ class TestExecutionRecord:
             expected_price=150.00,
             filled_price=149.90,
             filled_quantity=100,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
         assert record.slippage == pytest.approx(-0.10, abs=0.001)
 
@@ -150,7 +190,7 @@ class TestExecutionRecord:
             expected_price=150.00,
             filled_price=149.90,
             filled_quantity=100,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
         assert record.slippage == pytest.approx(0.10, abs=0.001)
 
@@ -181,7 +221,7 @@ class TestExecutionRecord:
             filled_price=150.00,
             filled_quantity=50,
             timestamp=datetime.now(),
-            fill_status=FillStatus.PARTIAL
+            fill_status=FillStatus.PARTIAL,
         )
         assert record.fill_rate == 0.5
         assert record.is_complete_fill is False
@@ -211,7 +251,7 @@ class TestExecutionRecord:
             filled_price=150.05,
             filled_quantity=100,
             timestamp=exec_time,
-            order_time=order_time
+            order_time=order_time,
         )
         assert record.latency_ms is not None
         assert abs(record.latency_ms - 50) < 1
@@ -234,7 +274,7 @@ class TestExecutionStats:
             total_executions=10,
             total_volume=1000,
             avg_slippage=0.02,
-            avg_fill_rate=0.95
+            avg_fill_rate=0.95,
         )
         d = stats.to_dict()
 
@@ -252,7 +292,7 @@ class TestSlippageReport:
             period_end=datetime.now(),
             total_executions=50,
             buy_slippage_avg=0.02,
-            sell_slippage_avg=0.01
+            sell_slippage_avg=0.01,
         )
         d = report.to_dict()
 
@@ -277,7 +317,7 @@ class TestExecutionAnalyzer:
             expected_price=150.00,
             filled_price=150.05,
             filled_quantity=100,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
 
         assert record.symbol == "AAPL"
@@ -379,7 +419,9 @@ class TestMarketImpact:
 
     def test_market_impact_estimate(self, populated_analyzer):
         execs = populated_analyzer.get_executions(symbol="AAPL")
-        result = populated_analyzer.market_impact_estimate(execs, avg_daily_volume=1000000)
+        result = populated_analyzer.market_impact_estimate(
+            execs, avg_daily_volume=1000000
+        )
 
         assert "pct_of_adv" in result
         assert "estimated_impact_bps" in result
@@ -461,7 +503,7 @@ class TestEdgeCases:
             expected_price=150.00,
             filled_price=150.00,
             filled_quantity=0,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
         assert record.fill_rate == 0.0
 
@@ -475,7 +517,7 @@ class TestEdgeCases:
             expected_price=0,
             filled_price=150.00,
             filled_quantity=100,
-            timestamp=datetime.now()
+            timestamp=datetime.now(),
         )
         assert record.slippage_pct == 0.0
 
@@ -490,7 +532,7 @@ class TestEdgeCases:
             filled_price=0,
             filled_quantity=0,
             timestamp=datetime.now(),
-            fill_status="rejected"
+            fill_status="rejected",
         )
         assert record.fill_status == FillStatus.REJECTED
         assert record.fill_rate == 0.0
@@ -522,8 +564,8 @@ class TestIntegration:
                 expected_price=expected,
                 filled_price=filled,
                 filled_quantity=qty,
-                timestamp=base_time + timedelta(minutes=i*30),
-                commission=1.00
+                timestamp=base_time + timedelta(minutes=i * 30),
+                commission=1.00,
             )
 
         # Calculate stats
@@ -555,7 +597,7 @@ class TestIntegration:
                     expected_price=100.00 + i * 50,
                     filled_price=100.05 + i * 50,
                     filled_quantity=100,
-                    timestamp=base_time + timedelta(minutes=j*10)
+                    timestamp=base_time + timedelta(minutes=j * 10),
                 )
 
         # Should have 15 executions

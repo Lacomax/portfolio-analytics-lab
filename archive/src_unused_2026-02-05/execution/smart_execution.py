@@ -16,7 +16,6 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -94,8 +93,8 @@ class SmartExecution:
         self.use_limits = use_limits
         self.max_slippage_pct = max_slippage_pct
 
-        self.active_executions: Dict[str, ExecutionState] = {}
-        self.slippage_history: List[float] = []
+        self.active_executions: dict[str, ExecutionState] = {}
+        self.slippage_history: list[float] = []
 
     def create_execution_plan(
         self,
@@ -192,7 +191,7 @@ class SmartExecution:
 
     def record_fill(
         self, symbol: str, shares: int, fill_price: float, expected_price: float
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Record a fill and track slippage.
 
@@ -233,7 +232,7 @@ class SmartExecution:
 
     def check_scale_in(
         self, symbol: str, current_price: float, plan: ExecutionPlan
-    ) -> Tuple[bool, int, float]:
+    ) -> tuple[bool, int, float]:
         """
         Check if we should scale into position.
 
@@ -260,7 +259,7 @@ class SmartExecution:
 
     def check_partial_exit(
         self, symbol: str, current_price: float, plan: ExecutionPlan
-    ) -> Tuple[bool, int, float]:
+    ) -> tuple[bool, int, float]:
         """
         Check if we should take partial profit.
 
@@ -292,7 +291,7 @@ class SmartExecution:
 
     def record_partial_exit(
         self, symbol: str, shares: int, exit_price: float
-    ) -> Tuple[bool, float]:
+    ) -> tuple[bool, float]:
         """
         Record a partial exit.
 
@@ -315,7 +314,7 @@ class SmartExecution:
 
         return True, pnl
 
-    def complete_execution(self, symbol: str, exit_price: float) -> Tuple[bool, float]:
+    def complete_execution(self, symbol: str, exit_price: float) -> tuple[bool, float]:
         """
         Complete execution (full exit).
 
@@ -388,7 +387,7 @@ class SmartExecution:
 
         return base_slippage + size_impact
 
-    def get_execution_stats(self) -> Dict:
+    def get_execution_stats(self) -> dict:
         """Get execution statistics."""
         if not self.slippage_history:
             return {
@@ -413,8 +412,8 @@ class OrderManager:
     """
 
     def __init__(self):
-        self.pending_orders: Dict[str, Dict] = {}
-        self.order_history: List[Dict] = []
+        self.pending_orders: dict[str, dict] = {}
+        self.order_history: list[dict] = []
 
     def create_order(
         self,
@@ -425,7 +424,7 @@ class OrderManager:
         limit_price: float = None,
         stop_price: float = None,
         time_in_force: str = "DAY",
-    ) -> Dict:
+    ) -> dict:
         """Create a new order."""
         order_id = f"{symbol}_{datetime.now().strftime('%Y%m%d%H%M%S')}"
 
@@ -458,7 +457,7 @@ class OrderManager:
 
     def fill_order(
         self, order_id: str, fill_price: float, filled_shares: int = None
-    ) -> Optional[Dict]:
+    ) -> dict | None:
         """Mark an order as filled."""
         if order_id not in self.pending_orders:
             return None
@@ -472,7 +471,7 @@ class OrderManager:
         self.order_history.append(order)
         return order
 
-    def get_pending_for_symbol(self, symbol: str) -> List[Dict]:
+    def get_pending_for_symbol(self, symbol: str) -> list[dict]:
         """Get all pending orders for a symbol."""
         return [o for o in self.pending_orders.values() if o["symbol"] == symbol]
 

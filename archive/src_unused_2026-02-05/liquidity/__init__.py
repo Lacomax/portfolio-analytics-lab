@@ -26,14 +26,14 @@ from .analyzer import (
 )
 
 __all__ = [
-    'SpreadMetrics',
-    'LiquidityScore',
-    'LiquidityLevel',
-    'MarketImpact',
-    'ExecutionQuality',
-    'SpreadAnalyzer',
-    'DepthEstimator',
-    'MarketImpactModel',
-    'LiquidityRiskAnalyzer',
-    'LiquidityAnalyzer',
+    "SpreadMetrics",
+    "LiquidityScore",
+    "LiquidityLevel",
+    "MarketImpact",
+    "ExecutionQuality",
+    "SpreadAnalyzer",
+    "DepthEstimator",
+    "MarketImpactModel",
+    "LiquidityRiskAnalyzer",
+    "LiquidityAnalyzer",
 ]

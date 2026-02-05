@@ -23,9 +23,9 @@ from .analyzer import (
 )
 
 __all__ = [
-    'MultiTimeframeAnalyzer',
-    'TimeframeAlignment',
-    'TimeframeTrend',
-    'Trend',
-    'resample_to_timeframe'
+    "MultiTimeframeAnalyzer",
+    "TimeframeAlignment",
+    "TimeframeTrend",
+    "Trend",
+    "resample_to_timeframe",
 ]

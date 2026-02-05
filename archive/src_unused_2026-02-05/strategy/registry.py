@@ -11,9 +11,9 @@ Features:
 """
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Callable, Dict, List, Optional, Type
 
 import pandas as pd
 
@@ -23,16 +23,17 @@ from .base import Signal, Strategy, StrategyConfig, StrategyMode
 @dataclass
 class StrategyInfo:
     """Information about a registered strategy."""
+
     name: str
-    strategy_class: Type[Strategy]
+    strategy_class: type[Strategy]
     description: str = ""
     author: str = ""
     version: str = "1.0.0"
-    tags: List[str] = field(default_factory=list)
-    default_params: Dict = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+    default_params: dict = field(default_factory=dict)
     registered_at: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "name": self.name,
             "description": self.description,
@@ -40,13 +41,14 @@ class StrategyInfo:
             "version": self.version,
             "tags": self.tags,
             "default_params": self.default_params,
-            "registered_at": self.registered_at.isoformat()
+            "registered_at": self.registered_at.isoformat(),
         }
 
 
 @dataclass
 class RunningStrategy:
     """Container for a running strategy instance."""
+
     id: str
     strategy: Strategy
     registered_name: str = ""  # Name used for registration lookup
@@ -55,7 +57,7 @@ class RunningStrategy:
     signals_generated: int = 0
     trades_executed: int = 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "id": self.id,
             "name": self.strategy.name,
@@ -65,7 +67,7 @@ class RunningStrategy:
             "is_running": self.is_running,
             "signals_generated": self.signals_generated,
             "trades_executed": self.trades_executed,
-            "state": self.strategy.state.to_dict()
+            "state": self.strategy.state.to_dict(),
         }
 
 
@@ -106,14 +108,14 @@ class StrategyRegistry:
         if self._initialized:
             return
 
-        self._strategies: Dict[str, StrategyInfo] = {}
-        self._running: Dict[str, RunningStrategy] = {}
+        self._strategies: dict[str, StrategyInfo] = {}
+        self._running: dict[str, RunningStrategy] = {}
         self._id_counter = 0
-        self._callbacks: Dict[str, List[Callable]] = {
+        self._callbacks: dict[str, list[Callable]] = {
             "on_register": [],
             "on_start": [],
             "on_stop": [],
-            "on_signal": []
+            "on_signal": [],
         }
         self._initialized = True
 
@@ -122,12 +124,12 @@ class StrategyRegistry:
     def register(
         self,
         name: str,
-        strategy_class: Type[Strategy],
+        strategy_class: type[Strategy],
         description: str = "",
         author: str = "",
         version: str = "1.0.0",
-        tags: Optional[List[str]] = None,
-        default_params: Optional[Dict] = None
+        tags: list[str] | None = None,
+        default_params: dict | None = None,
     ) -> bool:
         """
         Register a strategy class.
@@ -157,7 +159,7 @@ class StrategyRegistry:
             author=author,
             version=version,
             tags=tags or [],
-            default_params=default_params or {}
+            default_params=default_params or {},
         )
 
         self._strategies[name] = info
@@ -181,30 +183,29 @@ class StrategyRegistry:
         """Check if strategy is registered."""
         return name in self._strategies
 
-    def get_info(self, name: str) -> Optional[StrategyInfo]:
+    def get_info(self, name: str) -> StrategyInfo | None:
         """Get strategy info."""
         return self._strategies.get(name)
 
-    def list_strategies(self) -> List[str]:
+    def list_strategies(self) -> list[str]:
         """List all registered strategy names."""
         return list(self._strategies.keys())
 
-    def list_by_tag(self, tag: str) -> List[str]:
+    def list_by_tag(self, tag: str) -> list[str]:
         """List strategies with a specific tag."""
-        return [
-            name for name, info in self._strategies.items()
-            if tag in info.tags
-        ]
+        return [name for name, info in self._strategies.items() if tag in info.tags]
 
-    def search(self, query: str) -> List[StrategyInfo]:
+    def search(self, query: str) -> list[StrategyInfo]:
         """Search strategies by name or description."""
         query = query.lower()
         results = []
 
         for info in self._strategies.values():
-            if (query in info.name.lower() or
-                query in info.description.lower() or
-                any(query in tag.lower() for tag in info.tags)):
+            if (
+                query in info.name.lower()
+                or query in info.description.lower()
+                or any(query in tag.lower() for tag in info.tags)
+            ):
                 results.append(info)
 
         return results
@@ -214,9 +215,9 @@ class StrategyRegistry:
     def create(
         self,
         name: str,
-        config: Optional[StrategyConfig] = None,
+        config: StrategyConfig | None = None,
         mode: StrategyMode = StrategyMode.BACKTEST,
-        **kwargs
+        **kwargs,
     ) -> Strategy:
         """
         Create a strategy instance.
@@ -241,9 +242,7 @@ class StrategyRegistry:
         # Create default config if not provided
         if config is None:
             config = StrategyConfig(
-                name=name,
-                symbols=kwargs.get("symbols", []),
-                parameters=params
+                name=name, symbols=kwargs.get("symbols", []), parameters=params
             )
         else:
             # Update config with default params
@@ -281,12 +280,10 @@ class StrategyRegistry:
         strategy.register_callback("on_signal", on_signal)
 
         # Get registered name if created via registry
-        registered_name = getattr(strategy, '_registered_name', '')
+        registered_name = getattr(strategy, "_registered_name", "")
 
         running = RunningStrategy(
-            id=run_id,
-            strategy=strategy,
-            registered_name=registered_name
+            id=run_id, strategy=strategy, registered_name=registered_name
         )
         self._running[run_id] = running
 
@@ -320,17 +317,17 @@ class StrategyRegistry:
         for run_id in list(self._running.keys()):
             self.stop(run_id)
 
-    def get_running(self, run_id: str) -> Optional[RunningStrategy]:
+    def get_running(self, run_id: str) -> RunningStrategy | None:
         """Get running strategy by ID."""
         return self._running.get(run_id)
 
-    def list_running(self) -> List[str]:
+    def list_running(self) -> list[str]:
         """List all running strategy IDs."""
         return list(self._running.keys())
 
     # ==================== Bar Dispatch ====================
 
-    def dispatch_bar(self, symbol: str, bar: Dict):
+    def dispatch_bar(self, symbol: str, bar: dict):
         """
         Dispatch a bar to all running strategies.
 
@@ -342,7 +339,7 @@ class StrategyRegistry:
             if running.is_running and symbol in running.strategy.symbols:
                 running.strategy.on_bar(symbol, bar)
 
-    def dispatch_bars(self, bars: Dict[str, Dict]):
+    def dispatch_bars(self, bars: dict[str, dict]):
         """
         Dispatch multiple bars to all running strategies.
 
@@ -354,7 +351,7 @@ class StrategyRegistry:
 
     # ==================== Performance ====================
 
-    def get_performance(self, run_id: str) -> Optional[Dict]:
+    def get_performance(self, run_id: str) -> dict | None:
         """Get performance metrics for a running strategy."""
         running = self._running.get(run_id)
         if not running:
@@ -370,10 +367,10 @@ class StrategyRegistry:
             "win_rate": state.win_rate,
             "total_pnl": state.total_pnl,
             "winning_trades": state.winning_trades,
-            "losing_trades": state.losing_trades
+            "losing_trades": state.losing_trades,
         }
 
-    def compare_strategies(self, run_ids: Optional[List[str]] = None) -> pd.DataFrame:
+    def compare_strategies(self, run_ids: list[str] | None = None) -> pd.DataFrame:
         """
         Compare performance across multiple running strategies.
 
@@ -422,13 +419,13 @@ class StrategyRegistry:
         self._id_counter = 0
         # Don't clear callbacks - they're usually set up once
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get registry summary."""
         return {
             "registered_strategies": len(self._strategies),
             "running_strategies": len(self._running),
             "strategies": [info.to_dict() for info in self._strategies.values()],
-            "running": [r.to_dict() for r in self._running.values()]
+            "running": [r.to_dict() for r in self._running.values()],
         }
 
 
@@ -438,8 +435,8 @@ def register_strategy(
     description: str = "",
     author: str = "",
     version: str = "1.0.0",
-    tags: Optional[List[str]] = None,
-    default_params: Optional[Dict] = None
+    tags: list[str] | None = None,
+    default_params: dict | None = None,
 ):
     """
     Decorator to register a strategy class.
@@ -449,7 +446,8 @@ def register_strategy(
         class MyStrategy(Strategy):
             ...
     """
-    def decorator(cls: Type[Strategy]) -> Type[Strategy]:
+
+    def decorator(cls: type[Strategy]) -> type[Strategy]:
         registry = StrategyRegistry()
         registry.register(
             name=name,
@@ -458,7 +456,8 @@ def register_strategy(
             author=author,
             version=version,
             tags=tags,
-            default_params=default_params
+            default_params=default_params,
         )
         return cls
+
     return decorator

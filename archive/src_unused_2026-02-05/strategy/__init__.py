@@ -1,4 +1,5 @@
 """Strategy Module"""
+
 from .base import (
     MeanReversionStrategy,
     Signal,

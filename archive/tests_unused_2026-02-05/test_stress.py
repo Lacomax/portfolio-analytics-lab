@@ -4,8 +4,6 @@ Tests for Portfolio Stress Testing Module
 Comprehensive tests for stress scenarios and portfolio analysis.
 """
 
-from typing import Dict
-
 import pandas as pd
 import pytest
 
@@ -27,8 +25,9 @@ from src.stress.tester import MarketRegime
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
-def simple_portfolio() -> Dict[str, float]:
+def simple_portfolio() -> dict[str, float]:
     """Create a simple test portfolio."""
     return {
         "AAPL": 0.25,
@@ -39,7 +38,7 @@ def simple_portfolio() -> Dict[str, float]:
 
 
 @pytest.fixture
-def tech_heavy_portfolio() -> Dict[str, float]:
+def tech_heavy_portfolio() -> dict[str, float]:
     """Create a tech-heavy portfolio."""
     return {
         "AAPL": 0.30,
@@ -50,7 +49,7 @@ def tech_heavy_portfolio() -> Dict[str, float]:
 
 
 @pytest.fixture
-def diversified_portfolio() -> Dict[str, float]:
+def diversified_portfolio() -> dict[str, float]:
     """Create a diversified portfolio."""
     return {
         "SPY": 0.40,
@@ -85,6 +84,7 @@ def custom_scenario() -> StressScenario:
 # =============================================================================
 # FactorShock Tests
 # =============================================================================
+
 
 class TestFactorShock:
     """Tests for FactorShock."""
@@ -124,6 +124,7 @@ class TestFactorShock:
 # StressScenario Tests
 # =============================================================================
 
+
 class TestStressScenario:
     """Tests for StressScenario."""
 
@@ -157,6 +158,7 @@ class TestStressScenario:
 # =============================================================================
 # StressResult Tests
 # =============================================================================
+
 
 class TestStressResult:
     """Tests for StressResult."""
@@ -237,6 +239,7 @@ class TestStressResult:
 # HistoricalScenario Tests
 # =============================================================================
 
+
 class TestHistoricalScenario:
     """Tests for HistoricalScenario."""
 
@@ -288,6 +291,7 @@ class TestHistoricalScenario:
 # HypotheticalScenario Tests
 # =============================================================================
 
+
 class TestHypotheticalScenario:
     """Tests for HypotheticalScenario."""
 
@@ -324,6 +328,7 @@ class TestHypotheticalScenario:
 # StressTestConfig Tests
 # =============================================================================
 
+
 class TestStressTestConfig:
     """Tests for StressTestConfig."""
 
@@ -349,6 +354,7 @@ class TestStressTestConfig:
 # =============================================================================
 # StressTester Tests
 # =============================================================================
+
 
 class TestStressTester:
     """Tests for StressTester."""
@@ -404,8 +410,7 @@ class TestStressTester:
     def test_run_stress_test_with_value(self, stress_tester, simple_portfolio):
         """Test with specific portfolio value."""
         report = stress_tester.run_stress_test(
-            simple_portfolio,
-            portfolio_value=500_000
+            simple_portfolio, portfolio_value=500_000
         )
         assert report.portfolio_value == 500_000
 
@@ -431,14 +436,14 @@ class TestStressTester:
 # Reverse Stress Testing Tests
 # =============================================================================
 
+
 class TestReverseStressTest:
     """Tests for reverse stress testing."""
 
     def test_reverse_stress_test(self, stress_tester, simple_portfolio):
         """Test reverse stress testing."""
         result = stress_tester.reverse_stress_test(
-            simple_portfolio,
-            target_loss_pct=20.0
+            simple_portfolio, target_loss_pct=20.0
         )
         assert isinstance(result, ReverseStressTest)
         assert result.target_loss_pct == 20.0
@@ -447,20 +452,26 @@ class TestReverseStressTest:
         """Test that scenarios are found."""
         result = stress_tester.reverse_stress_test(
             simple_portfolio,
-            target_loss_pct=10.0  # Lower threshold
+            target_loss_pct=10.0,  # Lower threshold
         )
         # Should find some scenarios that cause 10%+ loss
         assert len(result.found_scenarios) > 0
 
     def test_high_threshold_fewer_scenarios(self, stress_tester, simple_portfolio):
         """Test higher threshold finds fewer scenarios."""
-        result_10 = stress_tester.reverse_stress_test(simple_portfolio, target_loss_pct=10.0)
-        result_30 = stress_tester.reverse_stress_test(simple_portfolio, target_loss_pct=30.0)
+        result_10 = stress_tester.reverse_stress_test(
+            simple_portfolio, target_loss_pct=10.0
+        )
+        result_30 = stress_tester.reverse_stress_test(
+            simple_portfolio, target_loss_pct=30.0
+        )
         assert len(result_30.found_scenarios) <= len(result_10.found_scenarios)
 
     def test_to_dict(self, stress_tester, simple_portfolio):
         """Test to_dict conversion."""
-        result = stress_tester.reverse_stress_test(simple_portfolio, target_loss_pct=15.0)
+        result = stress_tester.reverse_stress_test(
+            simple_portfolio, target_loss_pct=15.0
+        )
         d = result.to_dict()
         assert "target_loss_pct" in d
         assert "scenarios_count" in d
@@ -470,6 +481,7 @@ class TestReverseStressTest:
 # =============================================================================
 # Scenario Analysis Tests
 # =============================================================================
+
 
 class TestScenarioAnalysis:
     """Tests for scenario analysis."""
@@ -497,6 +509,7 @@ class TestScenarioAnalysis:
 # Scenario Comparison Tests
 # =============================================================================
 
+
 class TestScenarioComparison:
     """Tests for scenario comparison."""
 
@@ -520,6 +533,7 @@ class TestScenarioComparison:
 # Sector Analysis Tests
 # =============================================================================
 
+
 class TestSectorAnalysis:
     """Tests for sector stress analysis."""
 
@@ -532,8 +546,7 @@ class TestSectorAnalysis:
             "XOM": "Energy",
         }
         analysis = stress_tester.sector_stress_analysis(
-            simple_portfolio,
-            sector_mapping
+            simple_portfolio, sector_mapping
         )
 
         assert isinstance(analysis, dict)
@@ -547,6 +560,7 @@ class TestSectorAnalysis:
 # =============================================================================
 # PortfolioStressReport Tests
 # =============================================================================
+
 
 class TestPortfolioStressReport:
     """Tests for PortfolioStressReport."""
@@ -586,6 +600,7 @@ class TestPortfolioStressReport:
 # Integration Tests
 # =============================================================================
 
+
 class TestIntegration:
     """Integration tests for stress testing."""
 
@@ -595,12 +610,14 @@ class TestIntegration:
         tester = StressTester()
 
         # Set sensitivities
-        tester.set_factor_sensitivities({
-            "AAPL": {"equity": 1.2, "tech": 1.5},
-            "MSFT": {"equity": 1.1, "tech": 1.4},
-            "JPM": {"equity": 1.3, "financials": 1.5},
-            "XOM": {"equity": 0.8, "oil": 0.7},
-        })
+        tester.set_factor_sensitivities(
+            {
+                "AAPL": {"equity": 1.2, "tech": 1.5},
+                "MSFT": {"equity": 1.1, "tech": 1.4},
+                "JPM": {"equity": 1.3, "financials": 1.5},
+                "XOM": {"equity": 0.8, "oil": 0.7},
+            }
+        )
 
         # Run stress test
         report = tester.run_stress_test(simple_portfolio)
@@ -613,13 +630,18 @@ class TestIntegration:
         df = report.to_dataframe()
         assert len(df) > 0
 
-    def test_tech_vs_diversified(self, stress_tester, tech_heavy_portfolio, diversified_portfolio):
+    def test_tech_vs_diversified(
+        self, stress_tester, tech_heavy_portfolio, diversified_portfolio
+    ):
         """Test tech-heavy vs diversified portfolios."""
         tech_report = stress_tester.run_stress_test(tech_heavy_portfolio)
         div_report = stress_tester.run_stress_test(diversified_portfolio)
 
         # Diversified should have lower worst-case loss
-        assert div_report.worst_case.portfolio_loss_pct > tech_report.worst_case.portfolio_loss_pct
+        assert (
+            div_report.worst_case.portfolio_loss_pct
+            > tech_report.worst_case.portfolio_loss_pct
+        )
 
     def test_scenario_then_reverse(self, stress_tester, simple_portfolio):
         """Test running scenarios then reverse stress test."""
@@ -629,7 +651,7 @@ class TestIntegration:
         # Reverse stress test for that loss level
         reverse = stress_tester.reverse_stress_test(
             simple_portfolio,
-            target_loss_pct=worst_loss * 0.8  # Slightly lower
+            target_loss_pct=worst_loss * 0.8,  # Slightly lower
         )
 
         # Should find at least the worst scenario
@@ -639,6 +661,7 @@ class TestIntegration:
 # =============================================================================
 # Edge Cases
 # =============================================================================
+
 
 class TestEdgeCases:
     """Test edge cases and error handling."""
@@ -663,18 +686,12 @@ class TestEdgeCases:
 
     def test_very_small_portfolio_value(self, stress_tester, simple_portfolio):
         """Test with very small portfolio value."""
-        report = stress_tester.run_stress_test(
-            simple_portfolio,
-            portfolio_value=100
-        )
+        report = stress_tester.run_stress_test(simple_portfolio, portfolio_value=100)
         assert report.portfolio_value == 100
 
     def test_very_large_portfolio_value(self, stress_tester, simple_portfolio):
         """Test with very large portfolio value."""
-        report = stress_tester.run_stress_test(
-            simple_portfolio,
-            portfolio_value=1e12
-        )
+        report = stress_tester.run_stress_test(simple_portfolio, portfolio_value=1e12)
         assert report.portfolio_value == 1e12
 
     def test_unknown_asset(self, stress_tester):
@@ -708,6 +725,7 @@ class TestEdgeCases:
 # Market Regime Tests
 # =============================================================================
 
+
 class TestMarketRegime:
     """Tests for market regime classification."""
 
@@ -721,7 +739,4 @@ class TestMarketRegime:
         """Test crisis regime is assigned for extreme losses."""
         report = stress_tester.run_stress_test(simple_portfolio)
         # Worst case should be crisis or stressed
-        assert report.worst_case.regime in [
-            MarketRegime.CRISIS,
-            MarketRegime.STRESSED
-        ]
+        assert report.worst_case.regime in [MarketRegime.CRISIS, MarketRegime.STRESSED]

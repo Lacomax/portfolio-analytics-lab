@@ -15,7 +15,6 @@ Key principles:
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Dict, List, Tuple
 
 import pandas as pd
 
@@ -25,6 +24,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class PositionSizeResult:
     """Result of position sizing calculation"""
+
     shares: float
     position_value: float
     risk_amount: float
@@ -36,13 +36,14 @@ class PositionSizeResult:
 @dataclass
 class PortfolioRisk:
     """Current portfolio risk metrics"""
+
     total_exposure: float
     exposure_pct: float
     total_risk: float
     risk_pct: float
     cash_pct: float
     positions_count: int
-    sector_exposure: Dict[str, float]
+    sector_exposure: dict[str, float]
     correlation_warning: bool
     can_add_position: bool
     reason: str
@@ -54,28 +55,58 @@ class CorrelationManager:
     # Sector mappings for major stocks
     SECTOR_MAP = {
         # Tech
-        'AAPL': 'tech', 'MSFT': 'tech', 'GOOGL': 'tech', 'AMZN': 'tech',
-        'NVDA': 'tech', 'META': 'tech', 'TSLA': 'tech', 'AMD': 'tech',
-        'INTC': 'tech', 'CRM': 'tech', 'ORCL': 'tech', 'ADBE': 'tech',
+        "AAPL": "tech",
+        "MSFT": "tech",
+        "GOOGL": "tech",
+        "AMZN": "tech",
+        "NVDA": "tech",
+        "META": "tech",
+        "TSLA": "tech",
+        "AMD": "tech",
+        "INTC": "tech",
+        "CRM": "tech",
+        "ORCL": "tech",
+        "ADBE": "tech",
         # Quantum
-        'IONQ': 'quantum', 'RGTI': 'quantum', 'QUBT': 'quantum',
-        'QBTS': 'quantum', 'ARQQ': 'quantum',
+        "IONQ": "quantum",
+        "RGTI": "quantum",
+        "QUBT": "quantum",
+        "QBTS": "quantum",
+        "ARQQ": "quantum",
         # Finance
-        'JPM': 'finance', 'BAC': 'finance', 'WFC': 'finance', 'GS': 'finance',
+        "JPM": "finance",
+        "BAC": "finance",
+        "WFC": "finance",
+        "GS": "finance",
         # Healthcare
-        'JNJ': 'healthcare', 'PFE': 'healthcare', 'UNH': 'healthcare',
+        "JNJ": "healthcare",
+        "PFE": "healthcare",
+        "UNH": "healthcare",
         # Energy
-        'XOM': 'energy', 'CVX': 'energy', 'COP': 'energy',
+        "XOM": "energy",
+        "CVX": "energy",
+        "COP": "energy",
         # Consumer
-        'WMT': 'consumer', 'HD': 'consumer', 'COST': 'consumer',
+        "WMT": "consumer",
+        "HD": "consumer",
+        "COST": "consumer",
         # Crypto
-        'BTC-USD': 'crypto', 'ETH-USD': 'crypto', 'SOL-USD': 'crypto',
-        'AVAX-USD': 'crypto', 'LINK-USD': 'crypto', 'ATOM-USD': 'crypto',
-        'DOT-USD': 'crypto', 'NEAR-USD': 'crypto', 'AAVE-USD': 'crypto',
+        "BTC-USD": "crypto",
+        "ETH-USD": "crypto",
+        "SOL-USD": "crypto",
+        "AVAX-USD": "crypto",
+        "LINK-USD": "crypto",
+        "ATOM-USD": "crypto",
+        "DOT-USD": "crypto",
+        "NEAR-USD": "crypto",
+        "AAVE-USD": "crypto",
         # Leveraged ETFs
-        'SOXL': 'leveraged_semi', 'SOXS': 'leveraged_semi',
-        'TQQQ': 'leveraged_nasdaq', 'SQQQ': 'leveraged_nasdaq',
-        'TZA': 'leveraged_smallcap', 'LABD': 'leveraged_bio',
+        "SOXL": "leveraged_semi",
+        "SOXS": "leveraged_semi",
+        "TQQQ": "leveraged_nasdaq",
+        "SQQQ": "leveraged_nasdaq",
+        "TZA": "leveraged_smallcap",
+        "LABD": "leveraged_bio",
     }
 
     def __init__(self, correlation_threshold: float = 0.7):
@@ -85,18 +116,20 @@ class CorrelationManager:
 
     def get_sector(self, symbol: str) -> str:
         """Get sector for a symbol."""
-        return self.SECTOR_MAP.get(symbol, 'other')
+        return self.SECTOR_MAP.get(symbol, "other")
 
-    def _fetch_prices(self, symbols: List[str], days: int = 60) -> pd.DataFrame:
+    def _fetch_prices(self, symbols: list[str], days: int = 60) -> pd.DataFrame:
         """Fetch price data for correlation calculation."""
         try:
             import yfinance as yf
 
             # Check cache
             cache_key = tuple(sorted(symbols))
-            if (self.cache_time and
-                datetime.now() - self.cache_time < timedelta(hours=1) and
-                cache_key in self.price_cache):
+            if (
+                self.cache_time
+                and datetime.now() - self.cache_time < timedelta(hours=1)
+                and cache_key in self.price_cache
+            ):
                 return self.price_cache[cache_key]
 
             data = {}
@@ -105,7 +138,7 @@ class CorrelationManager:
                     ticker = yf.Ticker(symbol)
                     df = ticker.history(period=f"{days}d")
                     if not df.empty:
-                        data[symbol] = df['Close']
+                        data[symbol] = df["Close"]
                 except Exception:
                     continue
 
@@ -138,10 +171,8 @@ class CorrelationManager:
         return corr
 
     def calculate_portfolio_correlation(
-        self,
-        positions: List[str],
-        new_symbol: str
-    ) -> Tuple[float, List[Tuple[str, float]]]:
+        self, positions: list[str], new_symbol: str
+    ) -> tuple[float, list[tuple[str, float]]]:
         """
         Calculate correlation of new symbol with existing positions.
 
@@ -160,11 +191,8 @@ class CorrelationManager:
         return max_corr, correlations
 
     def check_can_add_position(
-        self,
-        current_positions: List[str],
-        new_symbol: str,
-        max_correlated: int = 3
-    ) -> Tuple[bool, str]:
+        self, current_positions: list[str], new_symbol: str, max_correlated: int = 3
+    ) -> tuple[bool, str]:
         """
         Check if we can add a new position based on correlations.
 
@@ -181,7 +209,9 @@ class CorrelationManager:
 
         # Check sector exposure
         new_sector = self.get_sector(new_symbol)
-        sector_count = sum(1 for p in current_positions if self.get_sector(p) == new_sector)
+        sector_count = sum(
+            1 for p in current_positions if self.get_sector(p) == new_sector
+        )
 
         if sector_count >= max_correlated:
             return False, f"Max {max_correlated} positions in {new_sector} sector"
@@ -191,9 +221,13 @@ class CorrelationManager:
             current_positions, new_symbol
         )
 
-        high_corr_count = sum(1 for _, c in correlations if c > self.correlation_threshold)
+        high_corr_count = sum(
+            1 for _, c in correlations if c > self.correlation_threshold
+        )
         if high_corr_count >= max_correlated:
-            high_corr_symbols = [s for s, c in correlations if c > self.correlation_threshold]
+            high_corr_symbols = [
+                s for s, c in correlations if c > self.correlation_threshold
+            ]
             return False, f"High correlation with: {high_corr_symbols}"
 
         if max_corr > 0.85:
@@ -231,10 +265,10 @@ class DynamicPositionSizer:
 
     def get_risk_multiplier(
         self,
-        recent_trades: List[Dict],
+        recent_trades: list[dict],
         current_drawdown: float,
-        volatility_multiplier: float = 1.0
-    ) -> Tuple[float, str]:
+        volatility_multiplier: float = 1.0,
+    ) -> tuple[float, str]:
         """
         Calculate risk multiplier based on recent performance.
 
@@ -251,13 +285,16 @@ class DynamicPositionSizer:
             return 0.0, f"PAUSED: Drawdown {current_drawdown:.1f}% >= 15%"
 
         if current_drawdown >= 10:
-            return 0.5 * volatility_multiplier, f"Reduced: Drawdown {current_drawdown:.1f}%"
+            return (
+                0.5 * volatility_multiplier,
+                f"Reduced: Drawdown {current_drawdown:.1f}%",
+            )
 
         # Check winning/losing streaks
         if len(recent_trades) >= 3:
             last_3 = recent_trades[-3:]
-            wins = sum(1 for t in last_3 if t.get('pnl', 0) > 0)
-            losses = sum(1 for t in last_3 if t.get('pnl', 0) <= 0)
+            wins = sum(1 for t in last_3 if t.get("pnl", 0) > 0)
+            losses = sum(1 for t in last_3 if t.get("pnl", 0) <= 0)
 
             if losses == 3:
                 return 0.5 * volatility_multiplier, "3 consecutive losses"
@@ -273,9 +310,9 @@ class DynamicPositionSizer:
         cash: float,
         entry_price: float,
         stop_loss: float,
-        recent_trades: List[Dict],
+        recent_trades: list[dict],
         current_drawdown: float,
-        volatility_multiplier: float = 1.0
+        volatility_multiplier: float = 1.0,
     ) -> PositionSizeResult:
         """
         Calculate position size with all risk factors.
@@ -295,8 +332,12 @@ class DynamicPositionSizer:
         # M2 FIX (2026-01-20): Guard against invalid entry_price at function start
         if entry_price <= 0:
             return PositionSizeResult(
-                shares=0, position_value=0, risk_amount=0,
-                risk_pct=0, size_multiplier=0, reason="Invalid entry price (<=0)"
+                shares=0,
+                position_value=0,
+                risk_amount=0,
+                risk_pct=0,
+                size_multiplier=0,
+                reason="Invalid entry price (<=0)",
             )
 
         # Get risk multiplier
@@ -306,16 +347,24 @@ class DynamicPositionSizer:
 
         if risk_mult == 0:
             return PositionSizeResult(
-                shares=0, position_value=0, risk_amount=0,
-                risk_pct=0, size_multiplier=0, reason=reason
+                shares=0,
+                position_value=0,
+                risk_amount=0,
+                risk_pct=0,
+                size_multiplier=0,
+                reason=reason,
             )
 
         # Calculate risk per share
         risk_per_share = abs(entry_price - stop_loss)
         if risk_per_share == 0:
             return PositionSizeResult(
-                shares=0, position_value=0, risk_amount=0,
-                risk_pct=0, size_multiplier=0, reason="Invalid stop loss"
+                shares=0,
+                position_value=0,
+                risk_amount=0,
+                risk_pct=0,
+                size_multiplier=0,
+                reason="Invalid stop loss",
             )
 
         # Calculate risk amount
@@ -347,7 +396,7 @@ class DynamicPositionSizer:
             risk_amount=round(risk_amount, 2),
             risk_pct=round((risk_amount / equity) * 100, 2) if equity > 0 else 0,
             size_multiplier=risk_mult,
-            reason=reason
+            reason=reason,
         )
 
 
@@ -369,10 +418,7 @@ class PortfolioManager:
         self.position_sizer = DynamicPositionSizer()
 
     def get_portfolio_risk(
-        self,
-        positions: List[Dict],
-        equity: float,
-        cash: float
+        self, positions: list[dict], equity: float, cash: float
     ) -> PortfolioRisk:
         """
         Calculate current portfolio risk metrics.
@@ -387,14 +433,20 @@ class PortfolioManager:
         """
         if not positions:
             return PortfolioRisk(
-                total_exposure=0, exposure_pct=0, total_risk=0, risk_pct=0,
-                cash_pct=100, positions_count=0, sector_exposure={},
-                correlation_warning=False, can_add_position=True,
-                reason="No positions"
+                total_exposure=0,
+                exposure_pct=0,
+                total_risk=0,
+                risk_pct=0,
+                cash_pct=100,
+                positions_count=0,
+                sector_exposure={},
+                correlation_warning=False,
+                can_add_position=True,
+                reason="No positions",
             )
 
-        total_exposure = sum(p.get('value', 0) for p in positions)
-        total_risk = sum(p.get('risk', 0) for p in positions)
+        total_exposure = sum(p.get("value", 0) for p in positions)
+        total_risk = sum(p.get("risk", 0) for p in positions)
 
         exposure_pct = (total_exposure / equity) * 100 if equity > 0 else 0
         risk_pct = (total_risk / equity) * 100 if equity > 0 else 0
@@ -403,12 +455,12 @@ class PortfolioManager:
         # Calculate sector exposure
         sector_exposure = {}
         for p in positions:
-            sector = self.correlation_mgr.get_sector(p.get('symbol', ''))
-            value = p.get('value', 0)
+            sector = self.correlation_mgr.get_sector(p.get("symbol", ""))
+            value = p.get("value", 0)
             sector_exposure[sector] = sector_exposure.get(sector, 0) + value
 
         # Convert to percentages
-        sector_exposure = {k: (v/equity)*100 for k, v in sector_exposure.items()}
+        sector_exposure = {k: (v / equity) * 100 for k, v in sector_exposure.items()}
 
         # Check if any sector is over limit
         max_sector = max(sector_exposure.values()) if sector_exposure else 0
@@ -438,16 +490,12 @@ class PortfolioManager:
             sector_exposure=sector_exposure,
             correlation_warning=sector_warning,
             can_add_position=can_add,
-            reason=reason
+            reason=reason,
         )
 
     def can_open_position(
-        self,
-        new_symbol: str,
-        current_positions: List[Dict],
-        equity: float,
-        cash: float
-    ) -> Tuple[bool, str]:
+        self, new_symbol: str, current_positions: list[dict], equity: float, cash: float
+    ) -> tuple[bool, str]:
         """
         Check if we can open a new position.
 
@@ -460,7 +508,7 @@ class PortfolioManager:
             return False, risk.reason
 
         # Check correlations
-        position_symbols = [p.get('symbol', '') for p in current_positions]
+        position_symbols = [p.get("symbol", "") for p in current_positions]
         can_add, corr_reason = self.correlation_mgr.check_can_add_position(
             position_symbols, new_symbol
         )
@@ -477,9 +525,9 @@ class PortfolioManager:
         stop_loss: float,
         equity: float,
         cash: float,
-        recent_trades: List[Dict],
+        recent_trades: list[dict],
         current_drawdown: float,
-        volatility_multiplier: float = 1.0
+        volatility_multiplier: float = 1.0,
     ) -> PositionSizeResult:
         """
         Calculate position size for a new trade.
@@ -491,7 +539,7 @@ class PortfolioManager:
             stop_loss=stop_loss,
             recent_trades=recent_trades,
             current_drawdown=current_drawdown,
-            volatility_multiplier=volatility_multiplier
+            volatility_multiplier=volatility_multiplier,
         )
 
 
@@ -499,9 +547,9 @@ def print_portfolio_risk():
     """Print portfolio risk analysis."""
     # Demo with sample positions
     positions = [
-        {'symbol': 'IONQ', 'value': 2000, 'risk': 100},
-        {'symbol': 'QUBT', 'value': 2000, 'risk': 100},
-        {'symbol': 'BTC-USD', 'value': 2000, 'risk': 150},
+        {"symbol": "IONQ", "value": 2000, "risk": 100},
+        {"symbol": "QUBT", "value": 2000, "risk": 100},
+        {"symbol": "BTC-USD", "value": 2000, "risk": 150},
     ]
 
     manager = PortfolioManager()

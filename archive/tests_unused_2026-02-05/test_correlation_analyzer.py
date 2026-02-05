@@ -5,7 +5,6 @@ Comprehensive tests for correlation analysis.
 """
 
 from datetime import datetime, timedelta
-from typing import Dict
 
 import numpy as np
 import pandas as pd
@@ -21,9 +20,7 @@ from src.correlation.analyzer import (
 
 
 def generate_correlated_prices(
-    n_days: int = 252,
-    correlation: float = 0.8,
-    seed: int = 42
+    n_days: int = 252, correlation: float = 0.8, seed: int = 42
 ) -> tuple:
     """Generate two correlated price series"""
     np.random.seed(seed)
@@ -38,11 +35,11 @@ def generate_correlated_prices(
     price1 = 100 * np.cumprod(1 + returns1)
     price2 = 100 * np.cumprod(1 + returns2)
 
-    dates = [datetime.now() - timedelta(days=n_days-i) for i in range(n_days)]
+    dates = [datetime.now() - timedelta(days=n_days - i) for i in range(n_days)]
 
     return (
-        pd.Series(price1, index=dates, name='ASSET1'),
-        pd.Series(price2, index=dates, name='ASSET2')
+        pd.Series(price1, index=dates, name="ASSET1"),
+        pd.Series(price2, index=dates, name="ASSET2"),
     )
 
 
@@ -57,13 +54,11 @@ def generate_negatively_correlated_prices(n_days: int = 252, seed: int = 42) -> 
 
 
 def generate_multi_asset_prices(
-    n_assets: int = 5,
-    n_days: int = 252,
-    seed: int = 42
-) -> Dict[str, pd.Series]:
+    n_assets: int = 5, n_days: int = 252, seed: int = 42
+) -> dict[str, pd.Series]:
     """Generate multiple asset price series"""
     np.random.seed(seed)
-    dates = [datetime.now() - timedelta(days=n_days-i) for i in range(n_days)]
+    dates = [datetime.now() - timedelta(days=n_days - i) for i in range(n_days)]
 
     prices = {}
     for i in range(n_assets):
@@ -148,12 +143,8 @@ class TestCorrelationMatrix:
         """Get correlation between symbols"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C"],
-            matrix=np.array([
-                [1.0, 0.5, 0.2],
-                [0.5, 1.0, 0.8],
-                [0.2, 0.8, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array([[1.0, 0.5, 0.2], [0.5, 1.0, 0.8], [0.2, 0.8, 1.0]]),
+            period_days=252,
         )
 
         assert matrix.get_correlation("A", "B") == 0.5
@@ -164,7 +155,7 @@ class TestCorrelationMatrix:
         matrix = CorrelationMatrix(
             symbols=["A", "B"],
             matrix=np.array([[1.0, 0.5], [0.5, 1.0]]),
-            period_days=252
+            period_days=252,
         )
         assert matrix.get_correlation("X", "Y") == 0.0
 
@@ -172,12 +163,8 @@ class TestCorrelationMatrix:
         """Get all correlation pairs"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C"],
-            matrix=np.array([
-                [1.0, 0.8, 0.2],
-                [0.8, 1.0, 0.5],
-                [0.2, 0.5, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array([[1.0, 0.8, 0.2], [0.8, 1.0, 0.5], [0.2, 0.5, 1.0]]),
+            period_days=252,
         )
         pairs = matrix.get_pairs()
 
@@ -188,12 +175,8 @@ class TestCorrelationMatrix:
         """Get highly correlated pairs"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C"],
-            matrix=np.array([
-                [1.0, 0.8, 0.2],
-                [0.8, 1.0, 0.5],
-                [0.2, 0.5, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array([[1.0, 0.8, 0.2], [0.8, 1.0, 0.5], [0.2, 0.5, 1.0]]),
+            period_days=252,
         )
         high = matrix.get_highly_correlated(0.7)
 
@@ -204,12 +187,8 @@ class TestCorrelationMatrix:
         """Get negatively correlated pairs"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C"],
-            matrix=np.array([
-                [1.0, -0.5, 0.2],
-                [-0.5, 1.0, 0.5],
-                [0.2, 0.5, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array([[1.0, -0.5, 0.2], [-0.5, 1.0, 0.5], [0.2, 0.5, 1.0]]),
+            period_days=252,
         )
         neg = matrix.get_negatively_correlated(-0.3)
 
@@ -220,13 +199,15 @@ class TestCorrelationMatrix:
         """Find most correlated assets"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C", "D"],
-            matrix=np.array([
-                [1.0, 0.9, 0.3, 0.1],
-                [0.9, 1.0, 0.5, 0.2],
-                [0.3, 0.5, 1.0, 0.8],
-                [0.1, 0.2, 0.8, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array(
+                [
+                    [1.0, 0.9, 0.3, 0.1],
+                    [0.9, 1.0, 0.5, 0.2],
+                    [0.3, 0.5, 1.0, 0.8],
+                    [0.1, 0.2, 0.8, 1.0],
+                ]
+            ),
+            period_days=252,
         )
         most = matrix.most_correlated_with("A", n=2)
 
@@ -237,13 +218,15 @@ class TestCorrelationMatrix:
         """Find least correlated assets"""
         matrix = CorrelationMatrix(
             symbols=["A", "B", "C", "D"],
-            matrix=np.array([
-                [1.0, 0.9, 0.3, 0.1],
-                [0.9, 1.0, 0.5, 0.2],
-                [0.3, 0.5, 1.0, 0.8],
-                [0.1, 0.2, 0.8, 1.0]
-            ]),
-            period_days=252
+            matrix=np.array(
+                [
+                    [1.0, 0.9, 0.3, 0.1],
+                    [0.9, 1.0, 0.5, 0.2],
+                    [0.3, 0.5, 1.0, 0.8],
+                    [0.1, 0.2, 0.8, 1.0],
+                ]
+            ),
+            period_days=252,
         )
         least = matrix.least_correlated_with("A", n=2)
 
@@ -255,7 +238,7 @@ class TestCorrelationMatrix:
         matrix = CorrelationMatrix(
             symbols=["A", "B"],
             matrix=np.array([[1.0, 0.5], [0.5, 1.0]]),
-            period_days=252
+            period_days=252,
         )
         df = matrix.to_dataframe()
 
@@ -267,7 +250,7 @@ class TestCorrelationMatrix:
         matrix = CorrelationMatrix(
             symbols=["A", "B"],
             matrix=np.array([[1.0, 0.5], [0.5, 1.0]]),
-            period_days=252
+            period_days=252,
         )
         d = matrix.to_dict()
 
@@ -281,36 +264,32 @@ class TestRollingCorrelation:
     def test_current(self):
         """Get current correlation"""
         rolling = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
+            asset1="A",
+            asset2="B",
+            window=60,
             dates=[datetime.now()],
-            values=[0.7, 0.75, 0.8]
+            values=[0.7, 0.75, 0.8],
         )
         assert rolling.current == 0.8
 
     def test_mean(self):
         """Calculate mean correlation"""
         rolling = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
-            dates=[],
-            values=[0.5, 0.6, 0.7]
+            asset1="A", asset2="B", window=60, dates=[], values=[0.5, 0.6, 0.7]
         )
         assert abs(rolling.mean - 0.6) < 0.01
 
     def test_std(self):
         """Calculate std"""
         rolling = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
-            dates=[],
-            values=[0.5, 0.6, 0.7]
+            asset1="A", asset2="B", window=60, dates=[], values=[0.5, 0.6, 0.7]
         )
         assert rolling.std > 0
 
     def test_min_max(self):
         """Get min/max"""
         rolling = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
-            dates=[],
-            values=[0.3, 0.5, 0.8]
+            asset1="A", asset2="B", window=60, dates=[], values=[0.3, 0.5, 0.8]
         )
         assert rolling.min == 0.3
         assert rolling.max == 0.8
@@ -318,18 +297,18 @@ class TestRollingCorrelation:
     def test_trend(self):
         """Detect trend"""
         increasing = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
+            asset1="A",
+            asset2="B",
+            window=60,
             dates=[],
-            values=[0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.95, 0.95]
+            values=[0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.95, 0.95],
         )
         assert increasing.trend == "increasing"
 
     def test_to_dict(self):
         """Convert to dict"""
         rolling = RollingCorrelation(
-            asset1="A", asset2="B", window=60,
-            dates=[datetime.now()],
-            values=[0.7]
+            asset1="A", asset2="B", window=60, dates=[datetime.now()], values=[0.7]
         )
         d = rolling.to_dict()
 
@@ -349,7 +328,7 @@ class TestDiversificationScore:
             correlation_std=0.2,
             diversification_ratio=0.8,
             cluster_count=4,
-            symbols=["A", "B", "C", "D"]
+            symbols=["A", "B", "C", "D"],
         )
         assert score.is_well_diversified is True
 
@@ -362,7 +341,7 @@ class TestDiversificationScore:
             correlation_std=0.1,
             diversification_ratio=0.3,
             cluster_count=1,
-            symbols=["A", "B", "C"]
+            symbols=["A", "B", "C"],
         )
         assert score.is_well_diversified is False
 
@@ -375,7 +354,7 @@ class TestDiversificationScore:
             correlation_std=0.15,
             diversification_ratio=0.7,
             cluster_count=3,
-            symbols=["A", "B", "C"]
+            symbols=["A", "B", "C"],
         )
         d = score.to_dict()
 
@@ -481,8 +460,11 @@ class TestCorrelationAnalyzer:
     def test_correlation_change(self, analyzer, multi_asset_prices):
         """Analyze correlation change"""
         change = analyzer.correlation_change(
-            multi_asset_prices, "ASSET1", "ASSET2",
-            recent_period=60, historical_period=252
+            multi_asset_prices,
+            "ASSET1",
+            "ASSET2",
+            recent_period=60,
+            historical_period=252,
         )
 
         assert "recent_correlation" in change
@@ -496,7 +478,7 @@ class TestCorrelationAnalyzer:
             "ASSET2": "Tech",
             "ASSET3": "Finance",
             "ASSET4": "Finance",
-            "ASSET5": "Healthcare"
+            "ASSET5": "Healthcare",
         }
 
         result = analyzer.sector_correlation(multi_asset_prices, sector_mapping)
@@ -527,33 +509,27 @@ class TestClusterCounting:
     def test_single_cluster(self, analyzer):
         """All assets highly correlated = 1 cluster"""
         # Create perfectly correlated matrix
-        matrix = np.array([
-            [1.0, 0.9, 0.85],
-            [0.9, 1.0, 0.88],
-            [0.85, 0.88, 1.0]
-        ])
+        matrix = np.array([[1.0, 0.9, 0.85], [0.9, 1.0, 0.88], [0.85, 0.88, 1.0]])
         clusters = analyzer._count_clusters(matrix, threshold=0.7)
         assert clusters == 1
 
     def test_multiple_clusters(self, analyzer):
         """Separate clusters detected"""
         # Two groups: (A,B) correlated, (C,D) correlated, but groups uncorrelated
-        matrix = np.array([
-            [1.0, 0.9, 0.1, 0.1],
-            [0.9, 1.0, 0.1, 0.1],
-            [0.1, 0.1, 1.0, 0.9],
-            [0.1, 0.1, 0.9, 1.0]
-        ])
+        matrix = np.array(
+            [
+                [1.0, 0.9, 0.1, 0.1],
+                [0.9, 1.0, 0.1, 0.1],
+                [0.1, 0.1, 1.0, 0.9],
+                [0.1, 0.1, 0.9, 1.0],
+            ]
+        )
         clusters = analyzer._count_clusters(matrix, threshold=0.7)
         assert clusters == 2
 
     def test_all_uncorrelated(self, analyzer):
         """All uncorrelated = n clusters"""
-        matrix = np.array([
-            [1.0, 0.1, 0.1],
-            [0.1, 1.0, 0.1],
-            [0.1, 0.1, 1.0]
-        ])
+        matrix = np.array([[1.0, 0.1, 0.1], [0.1, 1.0, 0.1], [0.1, 0.1, 1.0]])
         clusters = analyzer._count_clusters(matrix, threshold=0.7)
         assert clusters == 3
 
@@ -567,13 +543,10 @@ class TestRegimeCorrelations:
         np.random.seed(42)
         dates = list(multi_asset_prices["ASSET1"].index)
         market_returns = pd.Series(
-            np.random.normal(0.0005, 0.02, len(dates)),
-            index=dates
+            np.random.normal(0.0005, 0.02, len(dates)), index=dates
         )
 
-        result = analyzer.regime_correlations(
-            multi_asset_prices, market_returns
-        )
+        result = analyzer.regime_correlations(multi_asset_prices, market_returns)
 
         # Should have at least one regime
         assert len(result) > 0
@@ -586,7 +559,7 @@ class TestEdgeCases:
         """Handle short price series"""
         prices = {
             "A": pd.Series([100, 101, 102, 103, 104]),
-            "B": pd.Series([50, 51, 52, 53, 54])
+            "B": pd.Series([50, 51, 52, 53, 54]),
         }
         matrix = analyzer.correlation_matrix(prices)
         assert isinstance(matrix, CorrelationMatrix)
@@ -596,7 +569,7 @@ class TestEdgeCases:
         dates = [datetime.now() - timedelta(days=i) for i in range(100)]
         prices = {
             "A": pd.Series([100.0] * 100, index=dates),
-            "B": pd.Series([50.0] * 100, index=dates)
+            "B": pd.Series([50.0] * 100, index=dates),
         }
 
         # Should handle gracefully (may produce NaN correlations)

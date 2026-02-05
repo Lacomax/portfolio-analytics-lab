@@ -12,10 +12,10 @@ Features:
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -62,7 +62,7 @@ class Trade:
     bars_held: int
     commission: float = 0.0
     slippage: float = 0.0
-    metadata: Dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
 
     @property
     def is_winner(self) -> bool:
@@ -73,7 +73,7 @@ class Trade:
         """P&L before commissions"""
         return self.pnl + self.commission
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "entry_time": self.entry_time.isoformat()
             if isinstance(self.entry_time, datetime)
@@ -160,11 +160,11 @@ class BacktestResult:
     trading_days: int
 
     # Detailed data
-    trades: List[Trade]
-    equity_curve: List[float]
-    drawdown_curve: List[float]
+    trades: list[Trade]
+    equity_curve: list[float]
+    drawdown_curve: list[float]
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "performance": {
                 "initial_capital": self.initial_capital,
@@ -235,7 +235,7 @@ class BacktestEngine:
         result = engine.run(data, strategy)
     """
 
-    def __init__(self, config: Optional[BacktestConfig] = None):
+    def __init__(self, config: BacktestConfig | None = None):
         """
         Initialize backtest engine.
 
@@ -248,10 +248,10 @@ class BacktestEngine:
     def reset(self):
         """Reset engine state"""
         self.capital = self.config.initial_capital
-        self.positions: Dict[str, Position] = {}
-        self.trades: List[Trade] = []
-        self.equity_curve: List[float] = []
-        self.drawdown_curve: List[float] = []
+        self.positions: dict[str, Position] = {}
+        self.trades: list[Trade] = []
+        self.equity_curve: list[float] = []
+        self.drawdown_curve: list[float] = []
         self.peak_equity = self.config.initial_capital
 
     def run(
@@ -632,9 +632,9 @@ class BacktestEngine:
     def run_multiple(
         self,
         data: pd.DataFrame,
-        strategies: Dict[str, Callable],
+        strategies: dict[str, Callable],
         signal_column: str = "signal",
-    ) -> Dict[str, BacktestResult]:
+    ) -> dict[str, BacktestResult]:
         """
         Run backtest for multiple strategies.
 
@@ -657,7 +657,7 @@ class BacktestEngine:
 
         return results
 
-    def compare_strategies(self, results: Dict[str, BacktestResult]) -> pd.DataFrame:
+    def compare_strategies(self, results: dict[str, BacktestResult]) -> pd.DataFrame:
         """
         Compare multiple strategy results.
 

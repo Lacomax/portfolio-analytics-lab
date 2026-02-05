@@ -10,11 +10,11 @@ Features:
 - Multi-venue routing simulation
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from threading import Lock
-from typing import Callable, Dict, List, Optional
 
 import numpy as np
 
@@ -51,7 +51,7 @@ class OrderSlice:
     symbol: str
     side: str  # "buy" or "sell"
     quantity: float
-    limit_price: Optional[float]
+    limit_price: float | None
     scheduled_time: datetime
     venue: str = "primary"
     is_hidden: bool = False
@@ -59,9 +59,9 @@ class OrderSlice:
     status: str = "pending"  # pending, active, filled, cancelled
     filled_quantity: float = 0
     filled_price: float = 0
-    fill_time: Optional[datetime] = None
+    fill_time: datetime | None = None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "slice_id": self.slice_id,
@@ -89,7 +89,7 @@ class ExecutionPlan:
     total_quantity: float
     algorithm: SlicingAlgorithm
     strategy: RoutingStrategy
-    slices: List[OrderSlice]
+    slices: list[OrderSlice]
     start_time: datetime
     end_time: datetime
     target_price: float
@@ -126,7 +126,7 @@ class ExecutionPlan:
             self.filled_quantity / self.total_quantity if self.total_quantity > 0 else 0
         )
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "order_id": self.order_id,
@@ -172,7 +172,7 @@ class ExecutionReport:
     start_time: datetime
     end_time: datetime
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "order_id": self.order_id,
@@ -218,7 +218,7 @@ class RouterConfig:
     timing_jitter_pct: float = 0.10
 
     # Venues
-    venues: List[str] = field(
+    venues: list[str] = field(
         default_factory=lambda: ["primary", "dark_pool_1", "dark_pool_2"]
     )
     dark_pool_probability: float = 0.3
@@ -234,7 +234,7 @@ class SmartOrderRouter:
 
     def __init__(
         self,
-        config: Optional[RouterConfig] = None,
+        config: RouterConfig | None = None,
     ):
         """
         Initialize the router.
@@ -245,21 +245,21 @@ class SmartOrderRouter:
         self._config = config or RouterConfig()
 
         # Market data
-        self._prices: Dict[str, float] = {}
-        self._volumes: Dict[str, List[float]] = {}
-        self._spreads: Dict[str, float] = {}
-        self._adv: Dict[str, float] = {}  # Average daily volume
+        self._prices: dict[str, float] = {}
+        self._volumes: dict[str, list[float]] = {}
+        self._spreads: dict[str, float] = {}
+        self._adv: dict[str, float] = {}  # Average daily volume
 
         # Active orders
-        self._active_plans: Dict[str, ExecutionPlan] = {}
-        self._completed_plans: Dict[str, ExecutionPlan] = {}
-        self._reports: List[ExecutionReport] = []
+        self._active_plans: dict[str, ExecutionPlan] = {}
+        self._completed_plans: dict[str, ExecutionPlan] = {}
+        self._reports: list[ExecutionReport] = []
 
         # Order ID counter
         self._order_counter = 0
 
         # Callbacks
-        self._callbacks: List[Callable] = []
+        self._callbacks: list[Callable] = []
         self._lock = Lock()
 
     def add_callback(self, callback: Callable):
@@ -271,7 +271,7 @@ class SmartOrderRouter:
         if callback in self._callbacks:
             self._callbacks.remove(callback)
 
-    def _notify_callbacks(self, event: str, data: Dict):
+    def _notify_callbacks(self, event: str, data: dict):
         """Notify callbacks of events."""
         for callback in self._callbacks:
             try:
@@ -288,9 +288,9 @@ class SmartOrderRouter:
         self,
         symbol: str,
         price: float,
-        volume: Optional[float] = None,
-        spread: Optional[float] = None,
-        adv: Optional[float] = None,
+        volume: float | None = None,
+        spread: float | None = None,
+        adv: float | None = None,
     ):
         """
         Update market data for a symbol.
@@ -375,13 +375,13 @@ class SmartOrderRouter:
         symbol: str,
         side: str,
         quantity: float,
-        algorithm: Optional[SlicingAlgorithm] = None,
-        strategy: Optional[RoutingStrategy] = None,
-        duration_minutes: Optional[int] = None,
+        algorithm: SlicingAlgorithm | None = None,
+        strategy: RoutingStrategy | None = None,
+        duration_minutes: int | None = None,
         urgency: float = 0.5,
-        start_time: Optional[datetime] = None,
-        participation_rate: Optional[float] = None,
-        limit_price: Optional[float] = None,
+        start_time: datetime | None = None,
+        participation_rate: float | None = None,
+        limit_price: float | None = None,
     ) -> ExecutionPlan:
         """
         Create an execution plan for an order.
@@ -468,8 +468,8 @@ class SmartOrderRouter:
         start_time: datetime,
         duration_minutes: int,
         participation_rate: float,
-        limit_price: Optional[float],
-    ) -> List[OrderSlice]:
+        limit_price: float | None,
+    ) -> list[OrderSlice]:
         """Generate order slices based on algorithm."""
 
         if algorithm == SlicingAlgorithm.TWAP:
@@ -577,9 +577,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate TWAP slices - equal size over time."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
@@ -631,9 +631,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate VWAP slices - weighted by historical volume profile."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
@@ -690,7 +690,7 @@ class SmartOrderRouter:
 
         return slices
 
-    def _generate_volume_profile(self, num_periods: int) -> List[float]:
+    def _generate_volume_profile(self, num_periods: int) -> list[float]:
         """Generate U-shaped intraday volume profile."""
         # Higher volume at open and close
         profile = []
@@ -710,9 +710,9 @@ class SmartOrderRouter:
         start_time: datetime,
         duration_minutes: int,
         participation_rate: float,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate POV slices - percentage of volume."""
         # POV adjusts slice size based on actual volume
         # For planning, we estimate expected volume
@@ -764,9 +764,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate iceberg slices - small visible, large hidden."""
         # Show only 10-20% at a time
         visible_pct = 0.15
@@ -811,9 +811,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate aggressive slices - front-loaded."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
@@ -854,9 +854,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate passive slices - back-loaded."""
         interval = self._config.slice_interval_seconds
         num_slices = min(
@@ -897,9 +897,9 @@ class SmartOrderRouter:
         quantity: float,
         start_time: datetime,
         duration_minutes: int,
-        limit_price: Optional[float],
+        limit_price: float | None,
         strategy: RoutingStrategy,
-    ) -> List[OrderSlice]:
+    ) -> list[OrderSlice]:
         """Generate adaptive slices - adjusts based on market conditions."""
         # Start with VWAP base
         slices = self._generate_vwap_slices(
@@ -943,7 +943,7 @@ class SmartOrderRouter:
         order_id: str,
         slice_id: int,
         filled_price: float,
-        filled_quantity: Optional[float] = None,
+        filled_quantity: float | None = None,
     ):
         """
         Simulate a fill for a slice.
@@ -1060,33 +1060,33 @@ class SmartOrderRouter:
             return True
         return False
 
-    def get_active_plans(self) -> List[ExecutionPlan]:
+    def get_active_plans(self) -> list[ExecutionPlan]:
         """Get all active execution plans."""
         return list(self._active_plans.values())
 
-    def get_plan(self, order_id: str) -> Optional[ExecutionPlan]:
+    def get_plan(self, order_id: str) -> ExecutionPlan | None:
         """Get a specific plan."""
         return self._active_plans.get(order_id) or self._completed_plans.get(order_id)
 
-    def get_pending_slices(self, order_id: str) -> List[OrderSlice]:
+    def get_pending_slices(self, order_id: str) -> list[OrderSlice]:
         """Get pending slices for an order."""
         plan = self._active_plans.get(order_id)
         if not plan:
             return []
         return [s for s in plan.slices if s.status == "pending"]
 
-    def get_next_slice(self, order_id: str) -> Optional[OrderSlice]:
+    def get_next_slice(self, order_id: str) -> OrderSlice | None:
         """Get the next slice to execute."""
         pending = self.get_pending_slices(order_id)
         if not pending:
             return None
         return min(pending, key=lambda s: s.scheduled_time)
 
-    def get_reports(self, limit: int = 20) -> List[ExecutionReport]:
+    def get_reports(self, limit: int = 20) -> list[ExecutionReport]:
         """Get execution reports."""
         return self._reports[-limit:]
 
-    def get_execution_stats(self) -> Dict:
+    def get_execution_stats(self) -> dict:
         """Get aggregate execution statistics."""
         if not self._reports:
             return {}
@@ -1106,7 +1106,7 @@ class SmartOrderRouter:
             ),
         }
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get router summary."""
         return {
             "active_orders": len(self._active_plans),
@@ -1116,7 +1116,7 @@ class SmartOrderRouter:
             "execution_stats": self.get_execution_stats(),
         }
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert router state to dictionary."""
         return {
             "summary": self.summary(),

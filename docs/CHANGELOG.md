@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.6] - 2026-02-05
+
+### Fixed
+
+**P2 Race Condition Issues (FASE2_3 Audit)**:
+- `paper_trader_v4.py`: Added `_price_cache_lock` (RLock) for thread-safe price caching
+- `paper_trader_v4.py`: Added `_signal_cache_lock` (RLock) for thread-safe signal caching
+- Fine-grained locking pattern: locks only around dict access, not during network I/O
+
+### Verified (Already Fixed)
+
+**7 P2 Issues Were Already Protected**:
+- P2-8: Dashboard vectorization - uses `np.select()` (optimal)
+- P2-15/16: CLI index access - all have `len() >= 2` guards
+- P2-21: Telegram cache - has `_state_cache_lock` (asyncio.Lock)
+- P2-22: V3 position iteration - uses `list(portfolio.positions.keys())`
+
+### Refactored
+
+**Major Tech Debt Reduction (v3.29.5)**:
+- Archived 40 unused modules (~43K LOC) to `archive/src_unused_2026-02-05/`
+- Archived 43 test files (~37K LOC) to `archive/tests_unused_2026-02-05/`
+- Reduced active `src/` modules from 49 to 9 (-82%)
+- All 1,123 remaining tests pass
+
+---
+
 ## [3.29.4] - 2026-02-05
 
 ### Fixed

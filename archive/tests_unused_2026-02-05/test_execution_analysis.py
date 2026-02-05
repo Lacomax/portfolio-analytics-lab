@@ -29,6 +29,7 @@ from src.execution_analysis import (
 # Fixtures
 # =============================================================================
 
+
 @pytest.fixture
 def sample_timestamp():
     """Sample timestamp for testing."""
@@ -43,7 +44,7 @@ def buy_trade(sample_timestamp):
         side=ExecutionSide.BUY,
         quantity=1000,
         decision_time=sample_timestamp,
-        decision_price=150.00
+        decision_price=150.00,
     )
 
 
@@ -55,7 +56,7 @@ def sell_trade(sample_timestamp):
         side=ExecutionSide.SELL,
         quantity=1000,
         decision_time=sample_timestamp,
-        decision_price=150.00
+        decision_price=150.00,
     )
 
 
@@ -69,7 +70,7 @@ def buy_fills(sample_timestamp):
             quantity=300,
             side=ExecutionSide.BUY,
             venue="NYSE",
-            fees=0.50
+            fees=0.50,
         ),
         ExecutionFill(
             timestamp=sample_timestamp + timedelta(seconds=30),
@@ -77,7 +78,7 @@ def buy_fills(sample_timestamp):
             quantity=400,
             side=ExecutionSide.BUY,
             venue="NASDAQ",
-            fees=0.60
+            fees=0.60,
         ),
         ExecutionFill(
             timestamp=sample_timestamp + timedelta(seconds=60),
@@ -85,7 +86,7 @@ def buy_fills(sample_timestamp):
             quantity=300,
             side=ExecutionSide.BUY,
             venue="ARCA",
-            fees=0.45
+            fees=0.45,
         ),
     ]
 
@@ -100,7 +101,7 @@ def sell_fills(sample_timestamp):
             quantity=500,
             side=ExecutionSide.SELL,
             venue="NYSE",
-            fees=0.75
+            fees=0.75,
         ),
         ExecutionFill(
             timestamp=sample_timestamp + timedelta(seconds=45),
@@ -108,7 +109,7 @@ def sell_fills(sample_timestamp):
             quantity=500,
             side=ExecutionSide.SELL,
             venue="NASDAQ",
-            fees=0.75
+            fees=0.75,
         ),
     ]
 
@@ -116,11 +117,7 @@ def sell_fills(sample_timestamp):
 @pytest.fixture
 def market_prices(sample_timestamp):
     """Sample market price series."""
-    timestamps = pd.date_range(
-        start=sample_timestamp,
-        periods=60,
-        freq='1s'
-    )
+    timestamps = pd.date_range(start=sample_timestamp, periods=60, freq="1s")
     np.random.seed(42)
     base_price = 150.00
     prices = base_price + np.cumsum(np.random.normal(0, 0.01, 60))
@@ -130,11 +127,7 @@ def market_prices(sample_timestamp):
 @pytest.fixture
 def market_volumes(sample_timestamp):
     """Sample market volume series."""
-    timestamps = pd.date_range(
-        start=sample_timestamp,
-        periods=60,
-        freq='1s'
-    )
+    timestamps = pd.date_range(start=sample_timestamp, periods=60, freq="1s")
     np.random.seed(43)
     volumes = np.random.exponential(100, 60)
     return pd.Series(volumes, index=timestamps)
@@ -143,6 +136,7 @@ def market_volumes(sample_timestamp):
 # =============================================================================
 # ExecutionSide Tests
 # =============================================================================
+
 
 class TestExecutionSide:
     """Tests for ExecutionSide enum."""
@@ -178,6 +172,7 @@ class TestExecutionBenchmark:
 # Trade Tests
 # =============================================================================
 
+
 class TestTrade:
     """Tests for Trade class."""
 
@@ -200,6 +195,7 @@ class TestTrade:
 # =============================================================================
 # ExecutionFill Tests
 # =============================================================================
+
 
 class TestExecutionFill:
     """Tests for ExecutionFill class."""
@@ -226,6 +222,7 @@ class TestExecutionFill:
 # SlippageAnalysis Tests
 # =============================================================================
 
+
 class TestSlippageAnalysis:
     """Tests for SlippageAnalysis class."""
 
@@ -236,7 +233,7 @@ class TestSlippageAnalysis:
             actual_avg_price=150.10,
             slippage_bps=6.67,
             slippage_dollars=100.0,
-            total_quantity=1000
+            total_quantity=1000,
         )
         assert slippage.expected_price == 150.00
         assert slippage.slippage_bps == 6.67
@@ -248,7 +245,7 @@ class TestSlippageAnalysis:
             actual_avg_price=100.10,
             slippage_bps=10.0,
             slippage_dollars=10.0,
-            total_quantity=100
+            total_quantity=100,
         )
         assert slippage.slippage_percent == 0.1  # 10 bps = 0.1%
 
@@ -260,7 +257,7 @@ class TestSlippageAnalysis:
             actual_avg_price=99.90,
             slippage_bps=-10.0,
             slippage_dollars=-10.0,
-            total_quantity=100
+            total_quantity=100,
         )
         assert favorable.is_favorable(ExecutionSide.BUY) is True
 
@@ -270,7 +267,7 @@ class TestSlippageAnalysis:
             actual_avg_price=100.10,
             slippage_bps=10.0,
             slippage_dollars=10.0,
-            total_quantity=100
+            total_quantity=100,
         )
         assert unfavorable.is_favorable(ExecutionSide.BUY) is False
 
@@ -282,7 +279,7 @@ class TestSlippageAnalysis:
             actual_avg_price=100.10,
             slippage_bps=10.0,
             slippage_dollars=10.0,
-            total_quantity=100
+            total_quantity=100,
         )
         assert favorable.is_favorable(ExecutionSide.SELL) is True
 
@@ -290,6 +287,7 @@ class TestSlippageAnalysis:
 # =============================================================================
 # MarketImpactModel Tests
 # =============================================================================
+
 
 class TestMarketImpactModel:
     """Tests for MarketImpactModel class."""
@@ -304,9 +302,7 @@ class TestMarketImpactModel:
         """Test temporary impact estimation."""
         model = MarketImpactModel(daily_volume=1_000_000, volatility=0.02)
         impact = model.estimate_temporary_impact(
-            quantity=10000,
-            price=100.0,
-            urgency=0.5
+            quantity=10000, price=100.0, urgency=0.5
         )
         assert impact > 0  # Should have positive impact
 
@@ -338,26 +334,25 @@ class TestMarketImpactModel:
         """Test measuring realized impact."""
         model = MarketImpactModel()
         result = model.measure_realized_impact(
-            fills=buy_fills,
-            pre_trade_price=150.00,
-            post_trade_price=150.15
+            fills=buy_fills, pre_trade_price=150.00, post_trade_price=150.15
         )
 
-        assert 'realized_impact_bps' in result
-        assert 'temporary_impact_bps' in result
-        assert 'permanent_impact_bps' in result
-        assert result['avg_fill_price'] > 0
+        assert "realized_impact_bps" in result
+        assert "temporary_impact_bps" in result
+        assert "permanent_impact_bps" in result
+        assert result["avg_fill_price"] > 0
 
     def test_measure_realized_impact_empty(self):
         """Test with empty fills."""
         model = MarketImpactModel()
         result = model.measure_realized_impact([], 100.0, 100.0)
-        assert result['realized_impact_bps'] == 0.0
+        assert result["realized_impact_bps"] == 0.0
 
 
 # =============================================================================
 # VWAPCalculator Tests
 # =============================================================================
+
 
 class TestVWAPCalculator:
     """Tests for VWAPCalculator class."""
@@ -376,14 +371,16 @@ class TestVWAPCalculator:
         # VWAP should be within price range
         assert market_prices.min() <= vwap <= market_prices.max()
 
-    def test_calculate_with_time_range(self, market_prices, market_volumes, sample_timestamp):
+    def test_calculate_with_time_range(
+        self, market_prices, market_volumes, sample_timestamp
+    ):
         """Test VWAP with time range."""
         calc = VWAPCalculator()
         vwap = calc.calculate(
             market_prices,
             market_volumes,
             start_time=sample_timestamp + timedelta(seconds=10),
-            end_time=sample_timestamp + timedelta(seconds=50)
+            end_time=sample_timestamp + timedelta(seconds=50),
         )
         assert vwap > 0
 
@@ -409,14 +406,15 @@ class TestVWAPCalculator:
         calc = VWAPCalculator()
         result = calc.compare_to_benchmark(buy_fills, benchmark_vwap=150.00)
 
-        assert 'execution_vwap' in result
-        assert 'difference_bps' in result
-        assert 'outperformed' in result
+        assert "execution_vwap" in result
+        assert "difference_bps" in result
+        assert "outperformed" in result
 
 
 # =============================================================================
 # TWAPCalculator Tests
 # =============================================================================
+
 
 class TestTWAPCalculator:
     """Tests for TWAPCalculator class."""
@@ -441,7 +439,7 @@ class TestTWAPCalculator:
         twap = calc.calculate(
             market_prices,
             start_time=sample_timestamp + timedelta(seconds=10),
-            end_time=sample_timestamp + timedelta(seconds=50)
+            end_time=sample_timestamp + timedelta(seconds=50),
         )
         assert twap > 0
 
@@ -456,13 +454,14 @@ class TestTWAPCalculator:
         calc = TWAPCalculator()
         result = calc.compare_to_benchmark(buy_fills, benchmark_twap=150.00)
 
-        assert 'execution_avg' in result
-        assert 'difference_bps' in result
+        assert "execution_avg" in result
+        assert "difference_bps" in result
 
 
 # =============================================================================
 # ImplementationShortfall Tests
 # =============================================================================
+
 
 class TestImplementationShortfall:
     """Tests for ImplementationShortfall class."""
@@ -474,7 +473,7 @@ class TestImplementationShortfall:
             execution_price=100.10,
             end_price=100.20,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
         assert shortfall.decision_price == 100.00
         assert shortfall.execution_price == 100.10
@@ -486,7 +485,7 @@ class TestImplementationShortfall:
             execution_price=100.10,
             end_price=100.20,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
         # Buy at higher price = positive shortfall
         assert shortfall.total_shortfall_bps > 0
@@ -498,7 +497,7 @@ class TestImplementationShortfall:
             execution_price=99.90,
             end_price=99.80,
             quantity=1000,
-            side=ExecutionSide.SELL
+            side=ExecutionSide.SELL,
         )
         # Sell at lower price = positive shortfall
         assert shortfall.total_shortfall_bps > 0
@@ -510,7 +509,7 @@ class TestImplementationShortfall:
             execution_price=100.10,
             end_price=100.20,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
         # 0.10 * 1000 = 100
         assert abs(shortfall.total_shortfall_dollars - 100.0) < 0.01
@@ -522,14 +521,14 @@ class TestImplementationShortfall:
             execution_price=100.10,
             end_price=100.20,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
         decomp = shortfall.decompose()
 
-        assert 'total_shortfall_bps' in decomp
-        assert 'delay_cost_bps' in decomp
-        assert 'trading_cost_bps' in decomp
-        assert 'opportunity_cost_bps' in decomp
+        assert "total_shortfall_bps" in decomp
+        assert "delay_cost_bps" in decomp
+        assert "trading_cost_bps" in decomp
+        assert "opportunity_cost_bps" in decomp
 
     def test_zero_decision_price(self):
         """Test with zero decision price."""
@@ -538,7 +537,7 @@ class TestImplementationShortfall:
             execution_price=100.0,
             end_price=100.0,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
         assert shortfall.total_shortfall_bps == 0.0
 
@@ -546,6 +545,7 @@ class TestImplementationShortfall:
 # =============================================================================
 # ExecutionQualityMetrics Tests
 # =============================================================================
+
 
 class TestExecutionQualityMetrics:
     """Tests for ExecutionQualityMetrics class."""
@@ -565,7 +565,7 @@ class TestExecutionQualityMetrics:
             benchmark_twap=150.04,
             execution_start=sample_timestamp,
             execution_end=sample_timestamp + timedelta(seconds=60),
-            fees=2.50
+            fees=2.50,
         )
 
     def test_creation(self, sample_metrics):
@@ -604,7 +604,9 @@ class TestExecutionQualityMetrics:
     def test_effective_spread(self, sample_metrics):
         """Test effective spread calculation."""
         # 2x slippage vs arrival
-        assert sample_metrics.effective_spread_bps == 2 * abs(sample_metrics.slippage_vs_arrival_bps)
+        assert sample_metrics.effective_spread_bps == 2 * abs(
+            sample_metrics.slippage_vs_arrival_bps
+        )
 
     def test_fill_rate(self, sample_metrics):
         """Test fill rate calculation."""
@@ -613,14 +615,15 @@ class TestExecutionQualityMetrics:
     def test_to_dict(self, sample_metrics):
         """Test dictionary conversion."""
         d = sample_metrics.to_dict()
-        assert d['symbol'] == "AAPL"
-        assert d['side'] == "buy"
-        assert 'vs_vwap_bps' in d
+        assert d["symbol"] == "AAPL"
+        assert d["side"] == "buy"
+        assert "vs_vwap_bps" in d
 
 
 # =============================================================================
 # TransactionCostAnalyzer Tests
 # =============================================================================
+
 
 class TestTransactionCostAnalyzer:
     """Tests for TransactionCostAnalyzer class."""
@@ -630,7 +633,9 @@ class TestTransactionCostAnalyzer:
         analyzer = TransactionCostAnalyzer()
         assert analyzer is not None
 
-    def test_analyze_execution(self, buy_trade, buy_fills, market_prices, market_volumes):
+    def test_analyze_execution(
+        self, buy_trade, buy_fills, market_prices, market_volumes
+    ):
         """Test full execution analysis."""
         analyzer = TransactionCostAnalyzer()
         metrics = analyzer.analyze_execution(
@@ -641,7 +646,9 @@ class TestTransactionCostAnalyzer:
         assert metrics.total_fills == 3
         assert metrics.total_quantity == 1000
 
-    def test_analyze_execution_empty_fills(self, buy_trade, market_prices, market_volumes):
+    def test_analyze_execution_empty_fills(
+        self, buy_trade, market_prices, market_volumes
+    ):
         """Test with no fills."""
         analyzer = TransactionCostAnalyzer()
         metrics = analyzer.analyze_execution(
@@ -691,20 +698,21 @@ class TestTransactionCostAnalyzer:
 
         result = analyzer.analyze_multiple_trades(executions)
 
-        assert result['total_trades'] == 2
-        assert result['total_volume'] == 2000
+        assert result["total_trades"] == 2
+        assert result["total_volume"] == 2000
 
     def test_analyze_multiple_trades_empty(self):
         """Test with empty execution list."""
         analyzer = TransactionCostAnalyzer()
         result = analyzer.analyze_multiple_trades([])
 
-        assert result['total_trades'] == 0
+        assert result["total_trades"] == 0
 
 
 # =============================================================================
 # ExecutionReport Tests
 # =============================================================================
+
 
 class TestExecutionReport:
     """Tests for ExecutionReport class."""
@@ -724,7 +732,7 @@ class TestExecutionReport:
             benchmark_twap=150.04,
             execution_start=sample_timestamp,
             execution_end=sample_timestamp + timedelta(seconds=60),
-            fees=2.50
+            fees=2.50,
         )
 
         slippage = SlippageAnalysis(
@@ -732,7 +740,7 @@ class TestExecutionReport:
             actual_avg_price=150.08,
             slippage_bps=5.33,
             slippage_dollars=80.0,
-            total_quantity=1000
+            total_quantity=1000,
         )
 
         shortfall = ImplementationShortfall(
@@ -740,14 +748,10 @@ class TestExecutionReport:
             execution_price=150.08,
             end_price=150.15,
             quantity=1000,
-            side=ExecutionSide.BUY
+            side=ExecutionSide.BUY,
         )
 
-        return ExecutionReport(
-            metrics=metrics,
-            slippage=slippage,
-            shortfall=shortfall
-        )
+        return ExecutionReport(metrics=metrics, slippage=slippage, shortfall=shortfall)
 
     def test_creation(self, sample_report):
         """Test report creation."""
@@ -757,12 +761,12 @@ class TestExecutionReport:
         """Test summary generation."""
         summary = sample_report.generate_summary()
 
-        assert 'trade_summary' in summary
-        assert 'execution_quality' in summary
-        assert 'slippage' in summary
-        assert 'implementation_shortfall' in summary
+        assert "trade_summary" in summary
+        assert "execution_quality" in summary
+        assert "slippage" in summary
+        assert "implementation_shortfall" in summary
 
-        assert summary['trade_summary']['symbol'] == "AAPL"
+        assert summary["trade_summary"]["symbol"] == "AAPL"
 
     def test_get_text_summary(self, sample_report):
         """Test text summary generation."""
@@ -776,18 +780,19 @@ class TestExecutionReport:
     def test_with_market_impact(self, sample_report):
         """Test report with market impact."""
         sample_report.market_impact = {
-            'realized_impact_bps': 5.0,
-            'temporary_impact_bps': 3.0,
-            'permanent_impact_bps': 2.0
+            "realized_impact_bps": 5.0,
+            "temporary_impact_bps": 3.0,
+            "permanent_impact_bps": 2.0,
         }
 
         summary = sample_report.generate_summary()
-        assert 'market_impact' in summary
+        assert "market_impact" in summary
 
 
 # =============================================================================
 # Integration Tests
 # =============================================================================
+
 
 class TestIntegration:
     """Integration tests for execution analysis."""
@@ -820,19 +825,19 @@ class TestIntegration:
         impact = impact_model.measure_realized_impact(
             buy_fills,
             pre_trade_price=float(market_prices.iloc[0]),
-            post_trade_price=end_price
+            post_trade_price=end_price,
         )
-        assert 'realized_impact_bps' in impact
+        assert "realized_impact_bps" in impact
 
         # 5. Generate report
         report = ExecutionReport(
             metrics=metrics,
             slippage=slippage,
             shortfall=shortfall,
-            market_impact=impact
+            market_impact=impact,
         )
         summary = report.generate_summary()
-        assert 'market_impact' in summary
+        assert "market_impact" in summary
 
     def test_sell_side_analysis(
         self, sell_trade, sell_fills, market_prices, market_volumes
@@ -868,8 +873,8 @@ class TestIntegration:
         vwap_comparison = vwap_calc.compare_to_benchmark(buy_fills, vwap)
         twap_comparison = twap_calc.compare_to_benchmark(buy_fills, twap)
 
-        assert 'outperformed' in vwap_comparison
-        assert 'outperformed' in twap_comparison
+        assert "outperformed" in vwap_comparison
+        assert "outperformed" in twap_comparison
 
 
 class TestModuleImports:

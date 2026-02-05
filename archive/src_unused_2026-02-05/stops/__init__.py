@@ -12,6 +12,6 @@ from src.core.exit_engine import (
 )
 
 __all__ = [
-    'evaluate_exit',
-    'check_smart_partial_exit',
+    "evaluate_exit",
+    "check_smart_partial_exit",
 ]

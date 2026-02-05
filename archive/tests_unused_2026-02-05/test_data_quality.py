@@ -21,7 +21,9 @@ from src.data.quality import (
 
 def generate_clean_ohlcv(n_bars: int = 100) -> pd.DataFrame:
     """Generate clean OHLCV data"""
-    dates = [datetime.now() - timedelta(minutes=5*(n_bars-i)) for i in range(n_bars)]
+    dates = [
+        datetime.now() - timedelta(minutes=5 * (n_bars - i)) for i in range(n_bars)
+    ]
     np.random.seed(42)
 
     opens = 100 + np.cumsum(np.random.randn(n_bars) * 0.5)
@@ -30,14 +32,16 @@ def generate_clean_ohlcv(n_bars: int = 100) -> pd.DataFrame:
     lows = np.minimum(opens, closes) - np.abs(np.random.randn(n_bars) * 0.2)
     volumes = np.random.randint(1000, 10000, n_bars)
 
-    return pd.DataFrame({
-        "time": dates,
-        "open": opens,
-        "high": highs,
-        "low": lows,
-        "close": closes,
-        "volume": volumes
-    })
+    return pd.DataFrame(
+        {
+            "time": dates,
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        }
+    )
 
 
 @pytest.fixture
@@ -81,7 +85,7 @@ class TestDataIssue:
             severity=IssueSeverity.ERROR,
             index=10,
             column="close",
-            message="Missing value"
+            message="Missing value",
         )
         d = issue.to_dict()
 
@@ -99,7 +103,7 @@ class TestQualityReport:
             rows_total=100,
             rows_valid=100,
             issues=[],
-            quality_score=100.0
+            quality_score=100.0,
         )
         assert report.is_clean is True
 
@@ -109,7 +113,7 @@ class TestQualityReport:
             rows_total=100,
             rows_valid=95,
             issues=[DataIssue(IssueType.GAP, IssueSeverity.WARNING, 50)],
-            quality_score=95.0
+            quality_score=95.0,
         )
         assert report.is_clean is False
 
@@ -119,7 +123,7 @@ class TestQualityReport:
             rows_total=100,
             rows_valid=50,
             issues=[DataIssue(IssueType.MISSING_DATA, IssueSeverity.CRITICAL, 0)],
-            quality_score=50.0
+            quality_score=50.0,
         )
         assert report.has_critical_issues is True
 
@@ -134,7 +138,7 @@ class TestQualityReport:
             rows_total=100,
             rows_valid=97,
             issues=issues,
-            quality_score=80.0
+            quality_score=80.0,
         )
         assert report.error_count == 2
 
@@ -149,18 +153,14 @@ class TestQualityReport:
             rows_total=100,
             rows_valid=97,
             issues=issues,
-            quality_score=90.0
+            quality_score=90.0,
         )
         gap_issues = report.get_issues_by_type(IssueType.GAP)
         assert len(gap_issues) == 2
 
     def test_to_dict(self):
         report = QualityReport(
-            symbol="AAPL",
-            rows_total=100,
-            rows_valid=95,
-            issues=[],
-            quality_score=95.0
+            symbol="AAPL", rows_total=100, rows_valid=95, issues=[], quality_score=95.0
         )
         d = report.to_dict()
 
@@ -174,7 +174,7 @@ class TestQualityReport:
             rows_valid=95,
             issues=[],
             quality_score=95.0,
-            gaps_count=2
+            gaps_count=2,
         )
         summary = report.summary()
 
@@ -208,13 +208,15 @@ class TestMissingValueCheck:
     """Tests for missing value detection"""
 
     def test_detect_missing_column(self, checker):
-        df = pd.DataFrame({
-            "time": [datetime.now()],
-            "open": [100.0],
-            "high": [101.0],
-            "low": [99.0]
-            # Missing 'close' and 'volume'
-        })
+        df = pd.DataFrame(
+            {
+                "time": [datetime.now()],
+                "open": [100.0],
+                "high": [101.0],
+                "low": [99.0],
+                # Missing 'close' and 'volume'
+            }
+        )
         report = checker.check(df)
 
         missing_issues = report.get_issues_by_type(IssueType.MISSING_DATA)
@@ -222,8 +224,8 @@ class TestMissingValueCheck:
 
     def test_detect_null_values(self, checker, clean_data):
         # Introduce null values
-        clean_data.loc[5, 'close'] = np.nan
-        clean_data.loc[10, 'open'] = np.nan
+        clean_data.loc[5, "close"] = np.nan
+        clean_data.loc[10, "open"] = np.nan
 
         report = checker.check(clean_data)
 
@@ -235,7 +237,7 @@ class TestNegativeValueCheck:
     """Tests for negative value detection"""
 
     def test_detect_negative_price(self, checker, clean_data):
-        clean_data.loc[20, 'close'] = -50.0
+        clean_data.loc[20, "close"] = -50.0
 
         report = checker.check(clean_data)
 
@@ -243,7 +245,7 @@ class TestNegativeValueCheck:
         assert len(neg_issues) >= 1
 
     def test_detect_negative_volume(self, checker, clean_data):
-        clean_data.loc[30, 'volume'] = -1000
+        clean_data.loc[30, "volume"] = -1000
 
         report = checker.check(clean_data)
 
@@ -255,8 +257,8 @@ class TestOHLCValidation:
     """Tests for OHLC relationship validation"""
 
     def test_detect_high_less_than_low(self, checker, clean_data):
-        clean_data.loc[15, 'high'] = 90.0
-        clean_data.loc[15, 'low'] = 95.0
+        clean_data.loc[15, "high"] = 90.0
+        clean_data.loc[15, "low"] = 95.0
 
         report = checker.check(clean_data)
 
@@ -264,8 +266,8 @@ class TestOHLCValidation:
         assert len(ohlc_issues) >= 1
 
     def test_detect_high_less_than_close(self, checker, clean_data):
-        clean_data.loc[25, 'high'] = 95.0
-        clean_data.loc[25, 'close'] = 100.0
+        clean_data.loc[25, "high"] = 95.0
+        clean_data.loc[25, "close"] = 100.0
 
         report = checker.check(clean_data)
 
@@ -278,7 +280,7 @@ class TestDuplicateCheck:
 
     def test_detect_duplicate_timestamps(self, checker, clean_data):
         # Add duplicate timestamps
-        clean_data.loc[5, 'time'] = clean_data.loc[4, 'time']
+        clean_data.loc[5, "time"] = clean_data.loc[4, "time"]
 
         report = checker.check(clean_data)
 
@@ -291,7 +293,7 @@ class TestOutlierCheck:
 
     def test_detect_price_outlier(self, checker, clean_data):
         # Introduce extreme price jump
-        clean_data.loc[50, 'close'] = clean_data.loc[49, 'close'] * 2.0
+        clean_data.loc[50, "close"] = clean_data.loc[49, "close"] * 2.0
 
         report = checker.check(clean_data)
 
@@ -303,8 +305,8 @@ class TestVolumeCheck:
     """Tests for volume validation"""
 
     def test_detect_zero_volume(self, checker, clean_data):
-        clean_data.loc[40, 'volume'] = 0
-        clean_data.loc[41, 'volume'] = 0
+        clean_data.loc[40, "volume"] = 0
+        clean_data.loc[41, "volume"] = 0
 
         report = checker.check(clean_data)
 
@@ -317,7 +319,7 @@ class TestGapCheck:
 
     def test_detect_time_gap(self, checker, clean_data):
         # Create 2 hour gap
-        clean_data.loc[60:, 'time'] = clean_data.loc[60:, 'time'] + timedelta(hours=2)
+        clean_data.loc[60:, "time"] = clean_data.loc[60:, "time"] + timedelta(hours=2)
 
         report = checker.check(clean_data)
 
@@ -333,7 +335,7 @@ class TestFlatPeriodCheck:
 
         df = generate_clean_ohlcv(50)
         # Create flat period
-        df.loc[20:30, 'close'] = 100.0
+        df.loc[20:30, "close"] = 100.0
 
         report = checker.check(df)
 
@@ -345,7 +347,7 @@ class TestFutureDateCheck:
     """Tests for future date detection"""
 
     def test_detect_future_date(self, checker, clean_data):
-        clean_data.loc[90, 'time'] = datetime.now() + timedelta(days=7)
+        clean_data.loc[90, "time"] = datetime.now() + timedelta(days=7)
 
         report = checker.check(clean_data)
 
@@ -358,9 +360,9 @@ class TestSequenceCheck:
 
     def test_detect_out_of_order(self, checker, clean_data):
         # Swap two timestamps
-        temp = clean_data.loc[30, 'time']
-        clean_data.loc[30, 'time'] = clean_data.loc[31, 'time']
-        clean_data.loc[31, 'time'] = temp
+        temp = clean_data.loc[30, "time"]
+        clean_data.loc[30, "time"] = clean_data.loc[31, "time"]
+        clean_data.loc[31, "time"] = temp
 
         report = checker.check(clean_data)
 
@@ -377,9 +379,9 @@ class TestQualityScore:
 
     def test_issues_reduce_score(self, checker, clean_data):
         # Add multiple issues
-        clean_data.loc[10, 'close'] = -50.0  # Negative
-        clean_data.loc[20, 'high'] = clean_data.loc[20, 'low'] - 5  # Invalid OHLC
-        clean_data.loc[30:35, 'volume'] = 0  # Zero volume
+        clean_data.loc[10, "close"] = -50.0  # Negative
+        clean_data.loc[20, "high"] = clean_data.loc[20, "low"] - 5  # Invalid OHLC
+        clean_data.loc[30:35, "volume"] = 0  # Zero volume
 
         report = checker.check(clean_data)
         assert report.quality_score < 90
@@ -390,7 +392,7 @@ class TestDataCleaning:
 
     def test_remove_duplicates(self, checker, clean_data):
         # Add duplicate
-        clean_data.loc[5, 'time'] = clean_data.loc[4, 'time']
+        clean_data.loc[5, "time"] = clean_data.loc[4, "time"]
 
         cleaned, changes = checker.clean(clean_data, remove_duplicates=True)
 
@@ -399,22 +401,22 @@ class TestDataCleaning:
 
     def test_fix_ohlc(self, checker, clean_data):
         # Create invalid OHLC
-        clean_data.loc[15, 'high'] = 90.0
-        clean_data.loc[15, 'low'] = 95.0
+        clean_data.loc[15, "high"] = 90.0
+        clean_data.loc[15, "low"] = 95.0
 
         cleaned, changes = checker.clean(clean_data, fix_ohlc=True)
 
         # After fix, high should be >= low
-        assert cleaned.loc[15, 'high'] >= cleaned.loc[15, 'low']
+        assert cleaned.loc[15, "high"] >= cleaned.loc[15, "low"]
         assert changes > 0
 
     def test_fill_gaps(self, checker, clean_data):
         # Add nulls
-        clean_data.loc[25, 'close'] = np.nan
+        clean_data.loc[25, "close"] = np.nan
 
         cleaned, changes = checker.clean(clean_data, fill_gaps=True)
 
-        assert cleaned.loc[25, 'close'] == cleaned.loc[24, 'close']  # Forward filled
+        assert cleaned.loc[25, "close"] == cleaned.loc[24, "close"]  # Forward filled
         assert changes > 0
 
 
@@ -443,35 +445,39 @@ class TestEdgeCases:
     """Edge case tests"""
 
     def test_single_row(self, checker):
-        df = pd.DataFrame({
-            "time": [datetime.now()],
-            "open": [100.0],
-            "high": [101.0],
-            "low": [99.0],
-            "close": [100.5],
-            "volume": [1000]
-        })
+        df = pd.DataFrame(
+            {
+                "time": [datetime.now()],
+                "open": [100.0],
+                "high": [101.0],
+                "low": [99.0],
+                "close": [100.5],
+                "volume": [1000],
+            }
+        )
         report = checker.check(df)
         assert report.rows_total == 1
 
     def test_all_same_values(self, checker):
         n = 50
-        df = pd.DataFrame({
-            "time": [datetime.now() - timedelta(minutes=5*i) for i in range(n)],
-            "open": [100.0] * n,
-            "high": [100.0] * n,
-            "low": [100.0] * n,
-            "close": [100.0] * n,
-            "volume": [1000] * n
-        })
+        df = pd.DataFrame(
+            {
+                "time": [datetime.now() - timedelta(minutes=5 * i) for i in range(n)],
+                "open": [100.0] * n,
+                "high": [100.0] * n,
+                "low": [100.0] * n,
+                "close": [100.0] * n,
+                "volume": [1000] * n,
+            }
+        )
         report = checker.check(df)
         assert isinstance(report, QualityReport)
 
     def test_datetime_index(self, checker):
         """Test with DatetimeIndex instead of time column"""
         df = generate_clean_ohlcv(50)
-        df = df.set_index(pd.DatetimeIndex(df['time']))
-        df = df.drop('time', axis=1)
+        df = df.set_index(pd.DatetimeIndex(df["time"]))
+        df = df.drop("time", axis=1)
 
         report = checker.check(df)
         assert isinstance(report, QualityReport)
@@ -482,17 +488,15 @@ class TestIntegration:
 
     def test_full_workflow(self):
         checker = DataQualityChecker(
-            outlier_std=3.0,
-            max_gap_minutes=15,
-            flat_period_threshold=5
+            outlier_std=3.0, max_gap_minutes=15, flat_period_threshold=5
         )
 
         # Create data with issues
         df = generate_clean_ohlcv(100)
-        df.loc[10, 'close'] = np.nan  # Missing
-        df.loc[20, 'high'] = df.loc[20, 'low'] - 5  # Invalid OHLC
-        df.loc[30:35, 'volume'] = 0  # Zero volume
-        df.loc[5, 'time'] = df.loc[4, 'time']  # Duplicate
+        df.loc[10, "close"] = np.nan  # Missing
+        df.loc[20, "high"] = df.loc[20, "low"] - 5  # Invalid OHLC
+        df.loc[30:35, "volume"] = 0  # Zero volume
+        df.loc[5, "time"] = df.loc[4, "time"]  # Duplicate
 
         # Check
         report = checker.check(df, "TEST")

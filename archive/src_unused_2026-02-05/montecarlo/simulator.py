@@ -15,7 +15,6 @@ Features:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -90,10 +89,10 @@ class SimulationConfig:
     time_horizon: int = 252  # Trading days (1 year)
     confidence_level: float = 0.95
     method: SimulationMethod = SimulationMethod.PARAMETRIC
-    random_seed: Optional[int] = None
+    random_seed: int | None = None
     annualization_factor: int = 252
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "num_simulations": self.num_simulations,
             "time_horizon": self.time_horizon,
@@ -112,7 +111,7 @@ class RiskMetrics:
     cvar: float  # Conditional VaR (Expected Shortfall)
     expected_return: float
     volatility: float
-    sharpe_ratio: Optional[float]
+    sharpe_ratio: float | None
     max_drawdown_mean: float
     max_drawdown_95: float
     probability_of_loss: float
@@ -124,7 +123,7 @@ class RiskMetrics:
     kurtosis: float
     confidence_level: float
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "var": round(self.var * 100, 2),
             "cvar": round(self.cvar * 100, 2),
@@ -154,9 +153,9 @@ class SimulationPath:
     total_return: float
     max_drawdown: float
     volatility: float
-    sharpe: Optional[float]
+    sharpe: float | None
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "final_value": round(self.final_value, 2),
             "total_return": round(self.total_return * 100, 2),
@@ -172,12 +171,12 @@ class SimulationResult:
 
     config: SimulationConfig
     risk_metrics: RiskMetrics
-    paths: Optional[List[SimulationPath]] = None
-    final_values: Optional[np.ndarray] = None
-    percentiles: Dict[int, float] = field(default_factory=dict)
+    paths: list[SimulationPath] | None = None
+    final_values: np.ndarray | None = None
+    percentiles: dict[int, float] = field(default_factory=dict)
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "config": self.config.to_dict(),
             "risk_metrics": self.risk_metrics.to_dict(),
@@ -197,7 +196,7 @@ class StressScenario:
     correlation_shock: float = 0.0  # Increase in correlations
     duration_days: int = 1
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "name": self.name,
             "return_shock": round(self.return_shock * 100, 2),
@@ -224,7 +223,7 @@ class MonteCarloSimulator:
         var = result.risk_metrics.var
     """
 
-    def __init__(self, config: Optional[SimulationConfig] = None):
+    def __init__(self, config: SimulationConfig | None = None):
         """
         Initialize Monte Carlo simulator.
 
@@ -234,9 +233,9 @@ class MonteCarloSimulator:
         self.config = config or SimulationConfig()
 
         # Fitted parameters
-        self._mean: Optional[float] = None
-        self._std: Optional[float] = None
-        self._historical_returns: Optional[np.ndarray] = None
+        self._mean: float | None = None
+        self._std: float | None = None
+        self._historical_returns: np.ndarray | None = None
 
         # GBM parameters
         self._mu: float = 0.0  # Drift
@@ -253,7 +252,7 @@ class MonteCarloSimulator:
 
     # ==================== Fitting ====================
 
-    def fit(self, returns: np.ndarray, method: Optional[SimulationMethod] = None):
+    def fit(self, returns: np.ndarray, method: SimulationMethod | None = None):
         """
         Fit simulator to historical returns.
 
@@ -304,8 +303,8 @@ class MonteCarloSimulator:
     def simulate(
         self,
         initial_value: float = 100000,
-        time_horizon: Optional[int] = None,
-        num_simulations: Optional[int] = None,
+        time_horizon: int | None = None,
+        num_simulations: int | None = None,
     ) -> SimulationResult:
         """
         Run Monte Carlo simulation.
@@ -352,7 +351,7 @@ class MonteCarloSimulator:
 
     def _simulate_historical(
         self, initial_value: float, horizon: int, n_sims: int
-    ) -> List[SimulationPath]:
+    ) -> list[SimulationPath]:
         """Historical bootstrap simulation."""
         if self._historical_returns is None:
             raise ValueError("Must fit() with historical data first")
@@ -371,7 +370,7 @@ class MonteCarloSimulator:
 
     def _simulate_parametric(
         self, initial_value: float, horizon: int, n_sims: int
-    ) -> List[SimulationPath]:
+    ) -> list[SimulationPath]:
         """Normal distribution simulation."""
         if self._mean is None or self._std is None:
             raise ValueError("Must fit() with historical data first")
@@ -386,7 +385,7 @@ class MonteCarloSimulator:
 
     def _simulate_gbm(
         self, initial_value: float, horizon: int, n_sims: int
-    ) -> List[SimulationPath]:
+    ) -> list[SimulationPath]:
         """Geometric Brownian Motion simulation."""
         dt = 1.0 / self.config.annualization_factor
 
@@ -405,7 +404,7 @@ class MonteCarloSimulator:
 
     def _simulate_jump_diffusion(
         self, initial_value: float, horizon: int, n_sims: int
-    ) -> List[SimulationPath]:
+    ) -> list[SimulationPath]:
         """Jump-diffusion simulation."""
         dt = 1.0 / self.config.annualization_factor
 
@@ -463,7 +462,7 @@ class MonteCarloSimulator:
         )
 
     def _calculate_risk_metrics(
-        self, paths: List[SimulationPath], initial_value: float
+        self, paths: list[SimulationPath], initial_value: float
     ) -> RiskMetrics:
         """Calculate risk metrics from simulation paths."""
         total_returns = np.array([p.total_return for p in paths])
@@ -520,7 +519,7 @@ class MonteCarloSimulator:
         portfolio_value: float,
         confidence_level: float = 0.95,
         horizon_days: int = 1,
-    ) -> Dict:
+    ) -> dict:
         """
         Calculate Value at Risk.
 
@@ -552,7 +551,7 @@ class MonteCarloSimulator:
         portfolio_value: float,
         confidence_level: float = 0.95,
         horizon_days: int = 1,
-    ) -> Dict:
+    ) -> dict:
         """
         Calculate parametric (delta-normal) VaR.
 
@@ -594,8 +593,8 @@ class MonteCarloSimulator:
     # ==================== Stress Testing ====================
 
     def stress_test(
-        self, portfolio_value: float, scenarios: Optional[List[StressScenario]] = None
-    ) -> List[Dict]:
+        self, portfolio_value: float, scenarios: list[StressScenario] | None = None
+    ) -> list[dict]:
         """
         Run stress test scenarios.
 
@@ -616,7 +615,7 @@ class MonteCarloSimulator:
 
         return results
 
-    def _get_default_scenarios(self) -> List[StressScenario]:
+    def _get_default_scenarios(self) -> list[StressScenario]:
         """Get default stress test scenarios."""
         return [
             StressScenario("Market Crash", -0.20, 3.0),
@@ -628,7 +627,7 @@ class MonteCarloSimulator:
             StressScenario("COVID Crash 2020", -0.35, 5.0, duration_days=30),
         ]
 
-    def _apply_scenario(self, portfolio_value: float, scenario: StressScenario) -> Dict:
+    def _apply_scenario(self, portfolio_value: float, scenario: StressScenario) -> dict:
         """Apply a stress scenario."""
         shocked_value = portfolio_value * (1 + scenario.return_shock)
         loss = portfolio_value - shocked_value
@@ -662,8 +661,8 @@ class MonteCarloSimulator:
         self,
         initial_value: float,
         target_return: float,
-        time_horizon: Optional[int] = None,
-    ) -> Dict:
+        time_horizon: int | None = None,
+    ) -> dict:
         """
         Calculate probability of achieving target return.
 
@@ -704,8 +703,8 @@ class MonteCarloSimulator:
         self,
         initial_value: float,
         loss_threshold: float = 0.0,
-        time_horizon: Optional[int] = None,
-    ) -> Dict:
+        time_horizon: int | None = None,
+    ) -> dict:
         """
         Calculate probability of loss exceeding threshold.
 
@@ -741,8 +740,8 @@ class MonteCarloSimulator:
         weights: np.ndarray,
         returns_matrix: np.ndarray,
         initial_value: float = 100000,
-        time_horizon: Optional[int] = None,
-        num_simulations: Optional[int] = None,
+        time_horizon: int | None = None,
+        num_simulations: int | None = None,
     ) -> SimulationResult:
         """
         Simulate multi-asset portfolio.
@@ -785,7 +784,7 @@ class MonteCarloSimulator:
 
     def get_confidence_interval(
         self, result: SimulationResult, confidence: float = 0.95
-    ) -> Tuple[float, float]:
+    ) -> tuple[float, float]:
         """
         Get confidence interval for returns.
 
@@ -807,7 +806,7 @@ class MonteCarloSimulator:
 
         return ((lower - initial) / initial, (upper - initial) / initial)
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get simulator summary."""
         return {
             "fitted": self._mean is not None,

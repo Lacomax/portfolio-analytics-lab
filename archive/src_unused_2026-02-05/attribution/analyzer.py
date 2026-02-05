@@ -14,7 +14,6 @@ Features:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -44,7 +43,7 @@ class FactorContribution:
     def is_significant(self) -> bool:
         return abs(self.t_stat) > 2.0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "name": self.name,
             "exposure": round(self.exposure, 4),
@@ -65,12 +64,12 @@ class AttributionResult:
     allocation_effect: float = 0.0
     selection_effect: float = 0.0
     interaction_effect: float = 0.0
-    factor_contributions: List[FactorContribution] = field(default_factory=list)
-    sector_contributions: Dict[str, float] = field(default_factory=dict)
+    factor_contributions: list[FactorContribution] = field(default_factory=list)
+    sector_contributions: dict[str, float] = field(default_factory=dict)
     residual: float = 0.0
     method: AttributionMethod = AttributionMethod.BRINSON
-    period_start: Optional[datetime] = None
-    period_end: Optional[datetime] = None
+    period_start: datetime | None = None
+    period_end: datetime | None = None
     timestamp: datetime = field(default_factory=datetime.now)
 
     @property
@@ -95,7 +94,7 @@ class AttributionResult:
         # Simplified - actual would need standard deviation of active returns
         return self.active_return / abs(self.residual) if self.residual != 0 else 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "total_return": round(self.total_return, 4),
             "benchmark_return": round(self.benchmark_return, 4),
@@ -122,7 +121,7 @@ class AttributionResult:
 class TimeSeriesAttribution:
     """Time series of attribution results."""
 
-    periods: List[AttributionResult]
+    periods: list[AttributionResult]
     cumulative_return: float = 0.0
     cumulative_benchmark: float = 0.0
     cumulative_active: float = 0.0
@@ -151,7 +150,7 @@ class TimeSeriesAttribution:
         positive = sum(1 for p in self.periods if p.active_return > 0)
         return positive / len(self.periods)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "period_count": self.period_count,
             "cumulative_return": round(self.cumulative_return, 4),
@@ -203,12 +202,12 @@ class PerformanceAttribution:
 
     def brinson_attribution(
         self,
-        portfolio_weights: Dict[str, float],
-        portfolio_returns: Dict[str, float],
-        benchmark_weights: Dict[str, float],
-        benchmark_returns: Dict[str, float],
-        period_start: Optional[datetime] = None,
-        period_end: Optional[datetime] = None,
+        portfolio_weights: dict[str, float],
+        portfolio_returns: dict[str, float],
+        benchmark_weights: dict[str, float],
+        benchmark_returns: dict[str, float],
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
     ) -> AttributionResult:
         """
         Brinson-Hood-Beebower attribution.
@@ -295,10 +294,10 @@ class PerformanceAttribution:
 
     def brinson_fachler(
         self,
-        portfolio_weights: Dict[str, float],
-        portfolio_returns: Dict[str, float],
-        benchmark_weights: Dict[str, float],
-        benchmark_returns: Dict[str, float],
+        portfolio_weights: dict[str, float],
+        portfolio_returns: dict[str, float],
+        benchmark_weights: dict[str, float],
+        benchmark_returns: dict[str, float],
     ) -> AttributionResult:
         """
         Brinson-Fachler attribution (modified allocation effect).
@@ -361,9 +360,9 @@ class PerformanceAttribution:
     def factor_attribution(
         self,
         portfolio_returns: pd.Series,
-        factor_exposures: Dict[str, float],
-        factor_returns: Dict[str, pd.Series],
-        benchmark_return: Optional[float] = None,
+        factor_exposures: dict[str, float],
+        factor_returns: dict[str, pd.Series],
+        benchmark_return: float | None = None,
     ) -> AttributionResult:
         """
         Factor-based performance attribution.
@@ -541,7 +540,7 @@ class PerformanceAttribution:
     # ==================== Holding Period Attribution ====================
 
     def holding_period_attribution(
-        self, trades: List[Dict], prices: Dict[str, pd.Series]
+        self, trades: list[dict], prices: dict[str, pd.Series]
     ) -> AttributionResult:
         """
         Attribution by holding period.
@@ -600,8 +599,8 @@ class PerformanceAttribution:
         self,
         portfolio_returns: pd.Series,
         benchmark_returns: pd.Series,
-        portfolio_weights: Optional[pd.DataFrame] = None,
-        benchmark_weights: Optional[pd.DataFrame] = None,
+        portfolio_weights: pd.DataFrame | None = None,
+        benchmark_weights: pd.DataFrame | None = None,
         frequency: str = "D",
     ) -> TimeSeriesAttribution:
         """
@@ -664,8 +663,8 @@ class PerformanceAttribution:
         self,
         portfolio_returns: pd.Series,
         benchmark_returns: pd.Series,
-        factor_returns: Optional[pd.DataFrame] = None,
-    ) -> Dict:
+        factor_returns: pd.DataFrame | None = None,
+    ) -> dict:
         """
         Risk-adjusted performance attribution.
 
@@ -766,8 +765,8 @@ class PerformanceAttribution:
     def sector_attribution(
         self,
         portfolio_holdings: pd.DataFrame,
-        sector_returns: Dict[str, float],
-        benchmark_sector_weights: Dict[str, float],
+        sector_returns: dict[str, float],
+        benchmark_sector_weights: dict[str, float],
     ) -> AttributionResult:
         """
         Sector-based attribution.
@@ -815,8 +814,8 @@ class PerformanceAttribution:
     # ==================== Analysis Helpers ====================
 
     def decompose_returns(
-        self, total_return: float, contributions: List[Tuple[str, float]]
-    ) -> Dict:
+        self, total_return: float, contributions: list[tuple[str, float]]
+    ) -> dict:
         """
         Decompose total return into labeled contributions.
 
@@ -844,11 +843,11 @@ class PerformanceAttribution:
         self,
         portfolio_returns: pd.Series,
         benchmark_returns: pd.Series,
-        portfolio_weights: Dict[str, float],
-        benchmark_weights: Dict[str, float],
-        sector_returns: Dict[str, float],
-        factor_returns: Optional[pd.DataFrame] = None,
-    ) -> Dict[str, AttributionResult]:
+        portfolio_weights: dict[str, float],
+        benchmark_weights: dict[str, float],
+        sector_returns: dict[str, float],
+        factor_returns: pd.DataFrame | None = None,
+    ) -> dict[str, AttributionResult]:
         """
         Compare different attribution methods.
 

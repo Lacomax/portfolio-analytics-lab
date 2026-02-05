@@ -29,7 +29,6 @@ Usage:
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -56,7 +55,7 @@ class TimeframeTrend:
     momentum: str  # "increasing", "decreasing", "flat"
     support_resistance: str  # "near_support", "near_resistance", "middle"
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "timeframe": self.timeframe,
             "trend": self.trend.value,
@@ -75,14 +74,14 @@ class TimeframeAlignment:
     direction: str  # "LONG", "SHORT", "NEUTRAL"
     score: float  # 0-1 alignment score
     confidence: float  # 0-1 overall confidence
-    timeframes: Dict[str, TimeframeTrend]
+    timeframes: dict[str, TimeframeTrend]
     aligned_count: int  # How many timeframes agree
     total_count: int  # Total timeframes analyzed
     recommendation: str
-    warnings: List[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
             "direction": self.direction,
@@ -233,10 +232,10 @@ class MultiTimeframeAnalyzer:
     def analyze(
         self,
         symbol: str,
-        data_5m: Optional[pd.DataFrame] = None,
-        data_15m: Optional[pd.DataFrame] = None,
-        data_1h: Optional[pd.DataFrame] = None,
-        data_daily: Optional[pd.DataFrame] = None,
+        data_5m: pd.DataFrame | None = None,
+        data_15m: pd.DataFrame | None = None,
+        data_1h: pd.DataFrame | None = None,
+        data_daily: pd.DataFrame | None = None,
     ) -> TimeframeAlignment:
         """
         Analyze alignment across all available timeframes.
@@ -368,7 +367,7 @@ class MultiTimeframeAnalyzer:
         df_higher: pd.DataFrame,
         lower_tf: str = "5m",
         higher_tf: str = "1h",
-    ) -> Dict:
+    ) -> dict:
         """
         Quick check if lower timeframe aligns with higher timeframe.
 
@@ -426,7 +425,7 @@ class MultiTimeframeAnalyzer:
 
     def get_trade_filter(
         self, intended_direction: str, alignment: TimeframeAlignment
-    ) -> Dict:
+    ) -> dict:
         """
         Determine if a trade should be filtered based on timeframe alignment.
 

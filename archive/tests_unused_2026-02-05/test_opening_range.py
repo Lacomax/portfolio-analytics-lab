@@ -37,9 +37,9 @@ class TestOpeningRangeBreakout:
         """
         # Create timestamps starting at 9:30 AM
         base_date = datetime(2024, 1, 15, 9, 30)
-        timestamps = pd.DatetimeIndex([
-            base_date + timedelta(minutes=5*i) for i in range(10)
-        ])
+        timestamps = pd.DatetimeIndex(
+            [base_date + timedelta(minutes=5 * i) for i in range(10)]
+        )
 
         # Opening range (first 3 bars): High 102, Low 100
         # Then breakout above
@@ -55,38 +55,39 @@ class TestOpeningRangeBreakout:
         high, low, close, timestamps, volume = sample_orb_data
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
+            high,
+            low,
+            close,
+            timestamps,
             volume=volume,
             opening_minutes=15,
-            market_open_time=time(9, 30)
+            market_open_time=time(9, 30),
         )
 
         assert result.is_valid
         assert result.range_high == 102.0  # Max high in first 3 bars
-        assert result.range_low == 100.0   # Min low in first 3 bars
-        assert result.range_size == 2.0    # 102 - 100
+        assert result.range_low == 100.0  # Min low in first 3 bars
+        assert result.range_size == 2.0  # 102 - 100
 
     def test_bullish_breakout_detection(self, sample_orb_data):
         """Test detection of bullish breakout above the range."""
         high, low, close, timestamps, volume = sample_orb_data
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
-            volume=volume,
-            opening_minutes=15
+            high, low, close, timestamps, volume=volume, opening_minutes=15
         )
 
         assert result.range_complete  # Range period is over
-        assert result.breakout_direction == 'long'  # Close > range_high
+        assert result.breakout_direction == "long"  # Close > range_high
         assert result.signal_strength > 0  # Bullish score
 
     def test_bearish_breakout_detection(self):
         """Test detection of bearish breakout below the range."""
         # Create data with breakout below
         base_date = datetime(2024, 1, 15, 9, 30)
-        timestamps = pd.DatetimeIndex([
-            base_date + timedelta(minutes=5*i) for i in range(10)
-        ])
+        timestamps = pd.DatetimeIndex(
+            [base_date + timedelta(minutes=5 * i) for i in range(10)]
+        )
 
         # Opening range: 100-102, then breakout below to 98
         high = np.array([101, 102, 101.5, 99.5, 99, 98.5, 99, 98, 97.5, 97])
@@ -95,31 +96,33 @@ class TestOpeningRangeBreakout:
         volume = np.array([1000, 1200, 800, 1500, 2000, 1800, 1600, 1400, 1200, 1100])
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
-            volume=volume,
-            opening_minutes=15
+            high, low, close, timestamps, volume=volume, opening_minutes=15
         )
 
-        assert result.breakout_direction == 'short'
+        assert result.breakout_direction == "short"
         assert result.signal_strength < 0  # Bearish score
 
     def test_no_breakout_within_range(self):
         """Test that no breakout is detected when price stays within range."""
         base_date = datetime(2024, 1, 15, 9, 30)
-        timestamps = pd.DatetimeIndex([
-            base_date + timedelta(minutes=5*i) for i in range(10)
-        ])
+        timestamps = pd.DatetimeIndex(
+            [base_date + timedelta(minutes=5 * i) for i in range(10)]
+        )
 
         # Price stays within 100-102 range
-        high = np.array([101, 102, 101.5, 101.8, 101.5, 101.7, 101.9, 101.6, 101.8, 101.5])
-        low = np.array([100, 100.5, 100, 100.2, 100.5, 100.3, 100.4, 100.2, 100.5, 100.3])
-        close = np.array([100.5, 101.5, 101, 101.5, 101, 101.2, 101.5, 101.3, 101.4, 101])
+        high = np.array(
+            [101, 102, 101.5, 101.8, 101.5, 101.7, 101.9, 101.6, 101.8, 101.5]
+        )
+        low = np.array(
+            [100, 100.5, 100, 100.2, 100.5, 100.3, 100.4, 100.2, 100.5, 100.3]
+        )
+        close = np.array(
+            [100.5, 101.5, 101, 101.5, 101, 101.2, 101.5, 101.3, 101.4, 101]
+        )
         volume = np.array([1000, 1200, 800, 900, 1000, 900, 1100, 1000, 950, 900])
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
-            volume=volume,
-            opening_minutes=15
+            high, low, close, timestamps, volume=volume, opening_minutes=15
         )
 
         assert result.breakout_direction is None
@@ -130,13 +133,11 @@ class TestOpeningRangeBreakout:
         high, low, close, timestamps, volume = sample_orb_data
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
-            volume=volume,
-            opening_minutes=15
+            high, low, close, timestamps, volume=volume, opening_minutes=15
         )
 
         # For bullish breakout, stop should be at range low
-        assert result.breakout_direction == 'long'
+        assert result.breakout_direction == "long"
         assert result.stop_loss == result.range_low  # 100.0
 
     def test_target_levels(self, sample_orb_data):
@@ -144,11 +145,14 @@ class TestOpeningRangeBreakout:
         high, low, close, timestamps, volume = sample_orb_data
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
+            high,
+            low,
+            close,
+            timestamps,
             volume=volume,
             opening_minutes=15,
             target_multiplier_1=1.5,
-            target_multiplier_2=2.0
+            target_multiplier_2=2.0,
         )
 
         # For bullish breakout with range=2.0
@@ -191,15 +195,15 @@ class TestORBRiskReward:
             range_high=102,
             range_low=100,
             range_size=2,
-            breakout_direction='long',
+            breakout_direction="long",
             breakout_price=103,
             stop_loss=100,  # Range low
-            target_1=105,   # 1.5x range above high
+            target_1=105,  # 1.5x range above high
             target_2=106,
             signal_strength=40,
             is_valid=True,
             range_complete=True,
-            message="Test"
+            message="Test",
         )
 
         rr = get_orb_risk_reward(result)
@@ -214,15 +218,15 @@ class TestORBRiskReward:
             range_high=102,
             range_low=100,
             range_size=2,
-            breakout_direction='short',
+            breakout_direction="short",
             breakout_price=99,
             stop_loss=102,  # Range high
-            target_1=97,    # 1.5x range below low
+            target_1=97,  # 1.5x range below low
             target_2=96,
             signal_strength=-40,
             is_valid=True,
             range_complete=True,
-            message="Test"
+            message="Test",
         )
 
         rr = get_orb_risk_reward(result)
@@ -245,7 +249,7 @@ class TestORBRiskReward:
             signal_strength=0,
             is_valid=False,
             range_complete=False,
-            message="Invalid"
+            message="Invalid",
         )
 
         assert get_orb_risk_reward(result) == 0.0
@@ -259,10 +263,9 @@ class TestORBEdgeCases:
         high = np.array([100, 101])
         low = np.array([99, 100])
         close = np.array([100, 101])
-        timestamps = pd.DatetimeIndex([
-            datetime(2024, 1, 15, 9, 30),
-            datetime(2024, 1, 15, 9, 35)
-        ])
+        timestamps = pd.DatetimeIndex(
+            [datetime(2024, 1, 15, 9, 30), datetime(2024, 1, 15, 9, 35)]
+        )
 
         result = calculate_opening_range(high, low, close, timestamps)
 
@@ -272,9 +275,9 @@ class TestORBEdgeCases:
     def test_zero_range(self):
         """Test handling when opening range is flat (high = low)."""
         base_date = datetime(2024, 1, 15, 9, 30)
-        timestamps = pd.DatetimeIndex([
-            base_date + timedelta(minutes=5*i) for i in range(6)
-        ])
+        timestamps = pd.DatetimeIndex(
+            [base_date + timedelta(minutes=5 * i) for i in range(6)]
+        )
 
         # Flat opening range
         high = np.array([100, 100, 100, 101, 102, 103])
@@ -282,8 +285,7 @@ class TestORBEdgeCases:
         close = np.array([100, 100, 100, 101, 102, 103])
 
         result = calculate_opening_range(
-            high, low, close, timestamps,
-            opening_minutes=15
+            high, low, close, timestamps, opening_minutes=15
         )
 
         # Range size 0 should be handled gracefully

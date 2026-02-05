@@ -28,16 +28,16 @@ from .analyzer import (
 )
 
 __all__ = [
-    'ExecutionSide',
-    'ExecutionBenchmark',
-    'Trade',
-    'ExecutionFill',
-    'SlippageAnalysis',
-    'MarketImpactModel',
-    'VWAPCalculator',
-    'TWAPCalculator',
-    'ImplementationShortfall',
-    'ExecutionQualityMetrics',
-    'TransactionCostAnalyzer',
-    'ExecutionReport',
+    "ExecutionSide",
+    "ExecutionBenchmark",
+    "Trade",
+    "ExecutionFill",
+    "SlippageAnalysis",
+    "MarketImpactModel",
+    "VWAPCalculator",
+    "TWAPCalculator",
+    "ImplementationShortfall",
+    "ExecutionQualityMetrics",
+    "TransactionCostAnalyzer",
+    "ExecutionReport",
 ]

@@ -16,7 +16,7 @@ Requires scipy for optimization.
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Union
 
 import numpy as np
 
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 try:
     from scipy.optimize import minimize
+
     SCIPY_AVAILABLE = True
 except ImportError:
     SCIPY_AVAILABLE = False
@@ -35,23 +36,25 @@ logger = logging.getLogger(__name__)
 
 class OptimizationMethod(Enum):
     """Portfolio optimization methods"""
-    MAX_SHARPE = "max_sharpe"           # Maximum Sharpe Ratio
-    MIN_VARIANCE = "min_variance"       # Minimum Variance
-    RISK_PARITY = "risk_parity"         # Equal Risk Contribution
-    EQUAL_WEIGHT = "equal_weight"       # Equal Weights
-    TARGET_RETURN = "target_return"     # Target Return with Min Variance
-    TARGET_RISK = "target_risk"         # Target Risk with Max Return
+
+    MAX_SHARPE = "max_sharpe"  # Maximum Sharpe Ratio
+    MIN_VARIANCE = "min_variance"  # Minimum Variance
+    RISK_PARITY = "risk_parity"  # Equal Risk Contribution
+    EQUAL_WEIGHT = "equal_weight"  # Equal Weights
+    TARGET_RETURN = "target_return"  # Target Return with Min Variance
+    TARGET_RISK = "target_risk"  # Target Risk with Max Return
 
 
 @dataclass
 class PortfolioWeights:
     """Portfolio allocation result"""
-    weights: Dict[str, float]
+
+    weights: dict[str, float]
     expected_return: float
     volatility: float
     sharpe_ratio: float
     method: OptimizationMethod
-    assets: List[str] = field(default_factory=list)
+    assets: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         if not self.assets:
@@ -62,13 +65,13 @@ class PortfolioWeights:
         """Get weights as numpy array"""
         return np.array([self.weights[a] for a in self.assets])
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "weights": {k: round(v, 4) for k, v in self.weights.items()},
             "expected_return_pct": round(self.expected_return * 100, 2),
             "volatility_pct": round(self.volatility * 100, 2),
             "sharpe_ratio": round(self.sharpe_ratio, 3),
-            "method": self.method.value
+            "method": self.method.value,
         }
 
     def summary(self) -> str:
@@ -79,7 +82,7 @@ class PortfolioWeights:
             f"Volatility:      {self.volatility*100:.2f}%",
             f"Sharpe Ratio:    {self.sharpe_ratio:.3f}",
             "",
-            "Weights:"
+            "Weights:",
         ]
         for asset, weight in sorted(self.weights.items(), key=lambda x: -x[1]):
             lines.append(f"  {asset}: {weight*100:.1f}%")
@@ -89,34 +92,37 @@ class PortfolioWeights:
 @dataclass
 class EfficientFrontier:
     """Efficient frontier data"""
+
     returns: np.ndarray
     volatilities: np.ndarray
     sharpe_ratios: np.ndarray
-    weights: List[np.ndarray]
-    assets: List[str]
+    weights: list[np.ndarray]
+    assets: list[str]
 
-    def get_portfolio_at_return(self, target_return: float) -> Optional[PortfolioWeights]:
+    def get_portfolio_at_return(self, target_return: float) -> PortfolioWeights | None:
         """Get portfolio closest to target return"""
         idx = np.argmin(np.abs(self.returns - target_return))
         return PortfolioWeights(
-            weights=dict(zip(self.assets, self.weights[idx])),
+            weights=dict(zip(self.assets, self.weights[idx], strict=False)),
             expected_return=self.returns[idx],
             volatility=self.volatilities[idx],
             sharpe_ratio=self.sharpe_ratios[idx],
             method=OptimizationMethod.TARGET_RETURN,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def get_portfolio_at_risk(self, target_volatility: float) -> Optional[PortfolioWeights]:
+    def get_portfolio_at_risk(
+        self, target_volatility: float
+    ) -> PortfolioWeights | None:
         """Get portfolio closest to target volatility"""
         idx = np.argmin(np.abs(self.volatilities - target_volatility))
         return PortfolioWeights(
-            weights=dict(zip(self.assets, self.weights[idx])),
+            weights=dict(zip(self.assets, self.weights[idx], strict=False)),
             expected_return=self.returns[idx],
             volatility=self.volatilities[idx],
             sharpe_ratio=self.sharpe_ratios[idx],
             method=OptimizationMethod.TARGET_RISK,
-            assets=self.assets
+            assets=self.assets,
         )
 
 
@@ -131,9 +137,9 @@ class PortfolioOptimizer:
 
     def __init__(
         self,
-        returns: Union[np.ndarray, 'pd.DataFrame'],
+        returns: Union[np.ndarray, "pd.DataFrame"],
         risk_free_rate: float = 0.05,
-        assets: Optional[List[str]] = None
+        assets: list[str] | None = None,
     ):
         """
         Initialize portfolio optimizer.
@@ -145,7 +151,7 @@ class PortfolioOptimizer:
             assets: Asset names (required if returns is numpy array)
         """
         # Handle pandas DataFrame
-        if hasattr(returns, 'values'):
+        if hasattr(returns, "values"):
             self.returns = returns.values
             self.assets = list(returns.columns)
         else:
@@ -159,7 +165,7 @@ class PortfolioOptimizer:
         self.risk_free_rate = risk_free_rate
 
         # Daily risk-free rate (assuming 252 trading days)
-        self.daily_rf = (1 + risk_free_rate) ** (1/252) - 1
+        self.daily_rf = (1 + risk_free_rate) ** (1 / 252) - 1
 
         # Calculate expected returns and covariance
         self.expected_returns = np.mean(self.returns, axis=0) * 252  # Annualized
@@ -167,7 +173,9 @@ class PortfolioOptimizer:
 
         # Handle single asset case - np.cov returns scalar
         if self.n_assets == 1:
-            self.cov_matrix = np.array([[cov]]) if np.isscalar(cov) else cov.reshape(1, 1)
+            self.cov_matrix = (
+                np.array([[cov]]) if np.isscalar(cov) else cov.reshape(1, 1)
+            )
         else:
             self.cov_matrix = cov
 
@@ -210,9 +218,9 @@ class PortfolioOptimizer:
     def optimize(
         self,
         method: OptimizationMethod = OptimizationMethod.MAX_SHARPE,
-        target_return: Optional[float] = None,
-        target_volatility: Optional[float] = None,
-        constraints: Optional[Dict] = None
+        target_return: float | None = None,
+        target_volatility: float | None = None,
+        constraints: dict | None = None,
     ) -> PortfolioWeights:
         """
         Optimize portfolio allocation.
@@ -250,15 +258,15 @@ class PortfolioOptimizer:
         weights = np.ones(self.n_assets) / self.n_assets
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.EQUAL_WEIGHT,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def _get_constraints_bounds(self, constraints: Optional[Dict]) -> Tuple:
+    def _get_constraints_bounds(self, constraints: dict | None) -> tuple:
         """Get optimization constraints and bounds"""
         # Default bounds: 0 to 1 for each asset
         min_weight = 0.0
@@ -275,7 +283,7 @@ class PortfolioOptimizer:
 
         return bounds, [eq_constraint]
 
-    def _max_sharpe(self, constraints: Optional[Dict]) -> PortfolioWeights:
+    def _max_sharpe(self, constraints: dict | None) -> PortfolioWeights:
         """Maximum Sharpe ratio portfolio"""
         bounds, cons = self._get_constraints_bounds(constraints)
 
@@ -288,7 +296,7 @@ class PortfolioOptimizer:
             method="SLSQP",
             bounds=bounds,
             constraints=cons,
-            options={"maxiter": 1000}
+            options={"maxiter": 1000},
         )
 
         if not result.success:
@@ -299,15 +307,15 @@ class PortfolioOptimizer:
         weights /= np.sum(weights)  # Normalize
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.MAX_SHARPE,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def _min_variance(self, constraints: Optional[Dict]) -> PortfolioWeights:
+    def _min_variance(self, constraints: dict | None) -> PortfolioWeights:
         """Minimum variance portfolio"""
         bounds, cons = self._get_constraints_bounds(constraints)
 
@@ -319,7 +327,7 @@ class PortfolioOptimizer:
             method="SLSQP",
             bounds=bounds,
             constraints=cons,
-            options={"maxiter": 1000}
+            options={"maxiter": 1000},
         )
 
         weights = result.x
@@ -327,20 +335,21 @@ class PortfolioOptimizer:
         weights /= np.sum(weights)
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.MIN_VARIANCE,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def _risk_parity(self, constraints: Optional[Dict]) -> PortfolioWeights:
+    def _risk_parity(self, constraints: dict | None) -> PortfolioWeights:
         """
         Risk parity portfolio (equal risk contribution).
 
         Each asset contributes equally to total portfolio risk.
         """
+
         def risk_contribution(weights):
             """Calculate risk contribution of each asset"""
             port_vol = self._portfolio_volatility(weights)
@@ -368,7 +377,7 @@ class PortfolioOptimizer:
             method="SLSQP",
             bounds=bounds,
             constraints=cons,
-            options={"maxiter": 1000}
+            options={"maxiter": 1000},
         )
 
         weights = result.x
@@ -376,18 +385,16 @@ class PortfolioOptimizer:
         weights /= np.sum(weights)
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.RISK_PARITY,
-            assets=self.assets
+            assets=self.assets,
         )
 
     def _target_return(
-        self,
-        target: float,
-        constraints: Optional[Dict]
+        self, target: float, constraints: dict | None
     ) -> PortfolioWeights:
         """Minimum variance for target return"""
         bounds, cons = self._get_constraints_bounds(constraints)
@@ -395,7 +402,7 @@ class PortfolioOptimizer:
         # Add target return constraint
         return_constraint = {
             "type": "eq",
-            "fun": lambda w: self._portfolio_return(w) - target
+            "fun": lambda w: self._portfolio_return(w) - target,
         }
         cons.append(return_constraint)
 
@@ -407,7 +414,7 @@ class PortfolioOptimizer:
             method="SLSQP",
             bounds=bounds,
             constraints=cons,
-            options={"maxiter": 1000}
+            options={"maxiter": 1000},
         )
 
         weights = result.x
@@ -415,26 +422,22 @@ class PortfolioOptimizer:
         weights /= np.sum(weights)
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.TARGET_RETURN,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def _target_risk(
-        self,
-        target: float,
-        constraints: Optional[Dict]
-    ) -> PortfolioWeights:
+    def _target_risk(self, target: float, constraints: dict | None) -> PortfolioWeights:
         """Maximum return for target volatility"""
         bounds, cons = self._get_constraints_bounds(constraints)
 
         # Add target volatility constraint
         vol_constraint = {
             "type": "eq",
-            "fun": lambda w: self._portfolio_volatility(w) - target
+            "fun": lambda w: self._portfolio_volatility(w) - target,
         }
         cons.append(vol_constraint)
 
@@ -446,7 +449,7 @@ class PortfolioOptimizer:
             method="SLSQP",
             bounds=bounds,
             constraints=cons,
-            options={"maxiter": 1000}
+            options={"maxiter": 1000},
         )
 
         weights = result.x
@@ -454,18 +457,16 @@ class PortfolioOptimizer:
         weights /= np.sum(weights)
 
         return PortfolioWeights(
-            weights=dict(zip(self.assets, weights)),
+            weights=dict(zip(self.assets, weights, strict=False)),
             expected_return=self._portfolio_return(weights),
             volatility=self._portfolio_volatility(weights),
             sharpe_ratio=self._portfolio_sharpe(weights),
             method=OptimizationMethod.TARGET_RISK,
-            assets=self.assets
+            assets=self.assets,
         )
 
     def efficient_frontier(
-        self,
-        n_points: int = 50,
-        constraints: Optional[Dict] = None
+        self, n_points: int = 50, constraints: dict | None = None
     ) -> EfficientFrontier:
         """
         Calculate the efficient frontier.
@@ -508,10 +509,10 @@ class PortfolioOptimizer:
             volatilities=np.array(volatilities),
             sharpe_ratios=np.array(sharpes),
             weights=weights_list,
-            assets=self.assets
+            assets=self.assets,
         )
 
-    def get_asset_statistics(self) -> Dict[str, Dict]:
+    def get_asset_statistics(self) -> dict[str, dict]:
         """Get individual asset statistics"""
         stats = {}
         for i, asset in enumerate(self.assets):
@@ -522,7 +523,7 @@ class PortfolioOptimizer:
             stats[asset] = {
                 "expected_return_pct": round(ret * 100, 2),
                 "volatility_pct": round(vol * 100, 2),
-                "sharpe_ratio": round(sharpe, 3)
+                "sharpe_ratio": round(sharpe, 3),
             }
         return stats
 
@@ -533,15 +534,14 @@ class PortfolioOptimizer:
         return corr
 
     def compare_methods(
-        self,
-        constraints: Optional[Dict] = None
-    ) -> Dict[str, PortfolioWeights]:
+        self, constraints: dict | None = None
+    ) -> dict[str, PortfolioWeights]:
         """Compare all optimization methods"""
         methods = [
             OptimizationMethod.EQUAL_WEIGHT,
             OptimizationMethod.MAX_SHARPE,
             OptimizationMethod.MIN_VARIANCE,
-            OptimizationMethod.RISK_PARITY
+            OptimizationMethod.RISK_PARITY,
         ]
 
         results = {}

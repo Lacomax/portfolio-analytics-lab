@@ -34,6 +34,7 @@ from src.momentum import (
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def sample_timestamp():
     return datetime(2024, 1, 15, 9, 30, 0)
@@ -97,6 +98,7 @@ def downtrending_prices():
 # Enum Tests
 # ============================================================================
 
+
 class TestMomentumEnums:
     """Test enum types"""
 
@@ -124,6 +126,7 @@ class TestMomentumEnums:
 # Dataclass Tests
 # ============================================================================
 
+
 class TestRSIReading:
     """Test RSIReading dataclass"""
 
@@ -133,7 +136,7 @@ class TestRSIReading:
             value=65.5,
             signal=MomentumSignal.NEUTRAL,
             is_overbought=False,
-            is_oversold=False
+            is_oversold=False,
         )
         assert reading.value == 65.5
         assert reading.signal == MomentumSignal.NEUTRAL
@@ -145,7 +148,7 @@ class TestRSIReading:
             signal=MomentumSignal.SELL,
             is_overbought=True,
             is_oversold=False,
-            divergence="bearish"
+            divergence="bearish",
         )
         d = reading.to_dict()
         assert d["value"] == 75.0
@@ -162,7 +165,7 @@ class TestMACDReading:
             macd_line=0.5,
             signal_line=0.3,
             histogram=0.2,
-            signal=MomentumSignal.BUY
+            signal=MomentumSignal.BUY,
         )
         assert reading.histogram == 0.2
 
@@ -173,7 +176,7 @@ class TestMACDReading:
             signal_line=0.3,
             histogram=0.2,
             signal=MomentumSignal.BUY,
-            crossover="bullish"
+            crossover="bullish",
         )
         d = reading.to_dict()
         assert d["crossover"] == "bullish"
@@ -189,7 +192,7 @@ class TestStochasticReading:
             d_value=82.0,
             signal=MomentumSignal.SELL,
             is_overbought=True,
-            is_oversold=False
+            is_oversold=False,
         )
         assert reading.k_value == 85.0
         assert reading.d_value == 82.0
@@ -202,7 +205,7 @@ class TestStochasticReading:
             signal=MomentumSignal.BUY,
             is_overbought=False,
             is_oversold=True,
-            crossover="bullish"
+            crossover="bullish",
         )
         d = reading.to_dict()
         assert d["k"] == 15.0
@@ -212,6 +215,7 @@ class TestStochasticReading:
 # ============================================================================
 # RSICalculator Tests
 # ============================================================================
+
 
 class TestRSICalculator:
     """Tests for RSICalculator"""
@@ -276,8 +280,11 @@ class TestRSICalculator:
             result = rsi_calculator.update(price)
 
         assert result.signal in [
-            MomentumSignal.STRONG_BUY, MomentumSignal.BUY,
-            MomentumSignal.NEUTRAL, MomentumSignal.SELL, MomentumSignal.STRONG_SELL
+            MomentumSignal.STRONG_BUY,
+            MomentumSignal.BUY,
+            MomentumSignal.NEUTRAL,
+            MomentumSignal.SELL,
+            MomentumSignal.STRONG_SELL,
         ]
 
     def test_history_tracking(self, rsi_calculator, uptrending_prices):
@@ -301,6 +308,7 @@ class TestRSICalculator:
 # ============================================================================
 # MACDCalculator Tests
 # ============================================================================
+
 
 class TestMACDCalculator:
     """Tests for MACDCalculator"""
@@ -387,6 +395,7 @@ class TestMACDCalculator:
 # ============================================================================
 # StochasticCalculator Tests
 # ============================================================================
+
 
 class TestStochasticCalculator:
     """Tests for StochasticCalculator"""
@@ -484,6 +493,7 @@ class TestStochasticCalculator:
 # RelativeStrengthCalculator Tests
 # ============================================================================
 
+
 class TestRelativeStrengthCalculator:
     """Tests for RelativeStrengthCalculator"""
 
@@ -541,6 +551,7 @@ class TestRelativeStrengthCalculator:
 # ============================================================================
 # MultiTimeframeMomentum Tests
 # ============================================================================
+
 
 class TestMultiTimeframeMomentum:
     """Tests for MultiTimeframeMomentum"""
@@ -636,6 +647,7 @@ class TestMultiTimeframeMomentum:
 # MomentumAnalyzer Tests
 # ============================================================================
 
+
 class TestMomentumAnalyzer:
     """Tests for MomentumAnalyzer"""
 
@@ -651,19 +663,14 @@ class TestMomentumAnalyzer:
 
     def test_update_full(self, momentum_analyzer):
         result = momentum_analyzer.update(
-            close=100.0,
-            high=101.0,
-            low=99.0,
-            benchmark=100.0
+            close=100.0, high=101.0, low=99.0, benchmark=100.0
         )
         assert "indicators" in result
 
     def test_update_sequence(self, momentum_analyzer, uptrending_prices):
         for price in uptrending_prices:
             result = momentum_analyzer.update(
-                close=price,
-                high=price * 1.01,
-                low=price * 0.99
+                close=price, high=price * 1.01, low=price * 0.99
             )
 
         # Should have indicator readings after warmup
@@ -671,11 +678,7 @@ class TestMomentumAnalyzer:
 
     def test_composite_signal_uptrend(self, momentum_analyzer, uptrending_prices):
         for price in uptrending_prices:
-            momentum_analyzer.update(
-                close=price,
-                high=price * 1.01,
-                low=price * 0.99
-            )
+            momentum_analyzer.update(close=price, high=price * 1.01, low=price * 0.99)
 
         signal = momentum_analyzer.get_composite_signal()
         # Uptrend should not be strong sell
@@ -683,11 +686,7 @@ class TestMomentumAnalyzer:
 
     def test_composite_signal_downtrend(self, momentum_analyzer, downtrending_prices):
         for price in downtrending_prices:
-            momentum_analyzer.update(
-                close=price,
-                high=price * 1.01,
-                low=price * 0.99
-            )
+            momentum_analyzer.update(close=price, high=price * 1.01, low=price * 0.99)
 
         signal = momentum_analyzer.get_composite_signal()
         # Downtrend should not be strong buy
@@ -699,11 +698,7 @@ class TestMomentumAnalyzer:
 
     def test_momentum_strength(self, momentum_analyzer, uptrending_prices):
         for price in uptrending_prices:
-            momentum_analyzer.update(
-                close=price,
-                high=price * 1.01,
-                low=price * 0.99
-            )
+            momentum_analyzer.update(close=price, high=price * 1.01, low=price * 0.99)
 
         strength = momentum_analyzer.get_momentum_strength()
         assert strength in [
@@ -711,7 +706,7 @@ class TestMomentumAnalyzer:
             MomentumStrength.STRONG,
             MomentumStrength.MODERATE,
             MomentumStrength.WEAK,
-            MomentumStrength.NONE
+            MomentumStrength.NONE,
         ]
 
     def test_momentum_strength_empty(self, momentum_analyzer):
@@ -720,11 +715,7 @@ class TestMomentumAnalyzer:
 
     def test_get_summary(self, momentum_analyzer, uptrending_prices):
         for price in uptrending_prices:
-            momentum_analyzer.update(
-                close=price,
-                high=price * 1.01,
-                low=price * 0.99
-            )
+            momentum_analyzer.update(close=price, high=price * 1.01, low=price * 0.99)
 
         summary = momentum_analyzer.get_summary()
 
@@ -753,6 +744,7 @@ class TestMomentumAnalyzer:
 # Integration Tests
 # ============================================================================
 
+
 class TestMomentumIntegration:
     """Integration tests"""
 
@@ -770,11 +762,7 @@ class TestMomentumIntegration:
             high = price * 1.005
             low = price * 0.995
 
-            momentum_analyzer.update(
-                close=price,
-                high=high,
-                low=low
-            )
+            momentum_analyzer.update(close=price, high=high, low=low)
 
         summary = momentum_analyzer.get_summary()
 
@@ -822,6 +810,7 @@ class TestMomentumIntegration:
 # ============================================================================
 # Edge Case Tests
 # ============================================================================
+
 
 class TestMomentumEdgeCases:
     """Edge case tests"""
@@ -877,7 +866,7 @@ class TestMomentumEdgeCases:
             momentum_analyzer.update(
                 close=max(price, 1),  # Ensure positive
                 high=max(price + 2, 1),
-                low=max(price - 2, 1)
+                low=max(price - 2, 1),
             )
 
         # Should handle volatile data gracefully
@@ -898,4 +887,6 @@ class TestMomentumEdgeCases:
         if rsi_calculator.history:
             # First reading appears after period (14) + 1 updates (i=14)
             # So first timestamp is sample_timestamp + 14 days
-            assert rsi_calculator.history[0].timestamp == sample_timestamp + timedelta(days=14)
+            assert rsi_calculator.history[0].timestamp == sample_timestamp + timedelta(
+                days=14
+            )

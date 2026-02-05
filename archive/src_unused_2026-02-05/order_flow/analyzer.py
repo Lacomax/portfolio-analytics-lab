@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -54,7 +54,7 @@ class VolumeBar:
         """Calculate typical price (HLC/3)"""
         return (self.high + self.low + self.close) / 3
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "open": self.open,
@@ -70,14 +70,14 @@ class VolumeBar:
 class VolumeProfile:
     """Volume distribution at price levels"""
 
-    price_levels: List[float]
-    volume_at_price: List[int]
+    price_levels: list[float]
+    volume_at_price: list[int]
     poc: float  # Point of Control (highest volume price)
     value_area_high: float
     value_area_low: float
     total_volume: int
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "poc": self.poc,
             "value_area_high": self.value_area_high,
@@ -97,7 +97,7 @@ class OrderFlowSignal:
     value: float
     threshold: float
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "direction": self.direction.value,
@@ -118,11 +118,11 @@ class OBVCalculator:
 
     def __init__(self):
         self.obv: float = 0.0
-        self.prev_close: Optional[float] = None
-        self.history: List[Dict[str, Any]] = []
+        self.prev_close: float | None = None
+        self.history: list[dict[str, Any]] = []
 
     def update(
-        self, close: float, volume: int, timestamp: Optional[datetime] = None
+        self, close: float, volume: int, timestamp: datetime | None = None
     ) -> float:
         """
         Update OBV with new bar data.
@@ -155,7 +155,7 @@ class OBVCalculator:
 
         return self.obv
 
-    def get_trend(self, lookback: int = 20) -> Optional[str]:
+    def get_trend(self, lookback: int = 20) -> str | None:
         """
         Determine OBV trend direction.
 
@@ -180,7 +180,7 @@ class OBVCalculator:
             return "bearish"
         return "neutral"
 
-    def get_divergence(self, prices: List[float], lookback: int = 20) -> Optional[str]:
+    def get_divergence(self, prices: list[float], lookback: int = 20) -> str | None:
         """
         Detect OBV-price divergence.
 
@@ -234,8 +234,8 @@ class VWAPCalculator:
         self.cumulative_tp_volume: float = 0.0
         self.cumulative_volume: int = 0
         self.vwap: float = 0.0
-        self.session_date: Optional[datetime] = None
-        self.history: List[Dict[str, Any]] = []
+        self.session_date: datetime | None = None
+        self.history: list[dict[str, Any]] = []
 
     def update(
         self,
@@ -243,7 +243,7 @@ class VWAPCalculator:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ) -> float:
         """
         Update VWAP with new bar data.
@@ -310,8 +310,8 @@ class VWAPCalculator:
         return (price - self.vwap) / self.vwap * 100
 
     def get_bands(
-        self, std_multipliers: Optional[List[float]] = None
-    ) -> Dict[str, List[float]]:
+        self, std_multipliers: list[float] | None = None
+    ) -> dict[str, list[float]]:
         """
         Calculate VWAP standard deviation bands.
 
@@ -353,7 +353,7 @@ class AccumulationDistribution:
 
     def __init__(self):
         self.ad_line: float = 0.0
-        self.history: List[Dict[str, Any]] = []
+        self.history: list[dict[str, Any]] = []
 
     def update(
         self,
@@ -361,7 +361,7 @@ class AccumulationDistribution:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None,
+        timestamp: datetime | None = None,
     ) -> float:
         """
         Update A/D line with new bar data.
@@ -400,7 +400,7 @@ class AccumulationDistribution:
 
         return self.ad_line
 
-    def get_trend(self, lookback: int = 20) -> Optional[str]:
+    def get_trend(self, lookback: int = 20) -> str | None:
         """Determine A/D trend direction"""
         if len(self.history) < lookback:
             return None
@@ -415,7 +415,7 @@ class AccumulationDistribution:
             return "distribution"
         return "neutral"
 
-    def get_signal(self) -> Optional[FlowDirection]:
+    def get_signal(self) -> FlowDirection | None:
         """Get current flow direction signal"""
         if len(self.history) < 5:
             return None
@@ -454,11 +454,11 @@ class MoneyFlowIndex:
             period: MFI calculation period
         """
         self.period = period
-        self.prev_typical: Optional[float] = None
+        self.prev_typical: float | None = None
         self.positive_flow: deque = deque(maxlen=period)
         self.negative_flow: deque = deque(maxlen=period)
-        self.mfi: Optional[float] = None
-        self.history: List[Dict[str, Any]] = []
+        self.mfi: float | None = None
+        self.history: list[dict[str, Any]] = []
 
     def update(
         self,
@@ -466,8 +466,8 @@ class MoneyFlowIndex:
         low: float,
         close: float,
         volume: int,
-        timestamp: Optional[datetime] = None,
-    ) -> Optional[float]:
+        timestamp: datetime | None = None,
+    ) -> float | None:
         """
         Update MFI with new bar data.
 
@@ -518,7 +518,7 @@ class MoneyFlowIndex:
 
         return self.mfi
 
-    def get_signal(self) -> Optional[str]:
+    def get_signal(self) -> str | None:
         """
         Get MFI signal.
 
@@ -535,7 +535,7 @@ class MoneyFlowIndex:
 
         return None
 
-    def get_divergence(self, prices: List[float], lookback: int = 14) -> Optional[str]:
+    def get_divergence(self, prices: list[float], lookback: int = 14) -> str | None:
         """Detect MFI-price divergence"""
         if len(self.history) < lookback or len(prices) < lookback:
             return None
@@ -580,9 +580,9 @@ class OrderFlowImbalance:
         self.lookback = lookback
         self.imbalance_threshold = imbalance_threshold
         self.bars: deque = deque(maxlen=lookback)
-        self.history: List[Dict[str, Any]] = []
+        self.history: list[dict[str, Any]] = []
 
-    def update(self, bar: VolumeBar) -> Tuple[float, FlowDirection]:
+    def update(self, bar: VolumeBar) -> tuple[float, FlowDirection]:
         """
         Update with new bar and calculate imbalance.
 
@@ -638,7 +638,7 @@ class OrderFlowImbalance:
                 delta -= bar.volume
         return delta
 
-    def is_diverging(self, prices: List[float]) -> Optional[str]:
+    def is_diverging(self, prices: list[float]) -> str | None:
         """
         Check for imbalance-price divergence.
 
@@ -695,11 +695,11 @@ class VolumeBreakoutDetector:
         self.spike_multiplier = spike_multiplier
         self.surge_multiplier = surge_multiplier
         self.volumes: deque = deque(maxlen=lookback)
-        self.history: List[Dict[str, Any]] = []
+        self.history: list[dict[str, Any]] = []
 
     def update(
-        self, volume: int, price: float, timestamp: Optional[datetime] = None
-    ) -> Optional[Dict[str, Any]]:
+        self, volume: int, price: float, timestamp: datetime | None = None
+    ) -> dict[str, Any] | None:
         """
         Check for volume breakout.
 
@@ -754,7 +754,7 @@ class VolumeBreakoutDetector:
 
         return current / avg if avg > 0 else 1.0
 
-    def get_recent_breakouts(self, count: int = 5) -> List[Dict[str, Any]]:
+    def get_recent_breakouts(self, count: int = 5) -> list[dict[str, Any]]:
         """Get recent breakout events"""
         return self.history[-count:]
 
@@ -778,13 +778,13 @@ class VolumeProfileBuilder:
             num_levels: Number of price levels for discretization
         """
         self.num_levels = num_levels
-        self.bars: List[VolumeBar] = []
+        self.bars: list[VolumeBar] = []
 
     def add_bar(self, bar: VolumeBar):
         """Add a bar to the profile"""
         self.bars.append(bar)
 
-    def build(self) -> Optional[VolumeProfile]:
+    def build(self) -> VolumeProfile | None:
         """
         Build volume profile from accumulated bars.
 
@@ -901,10 +901,10 @@ class OrderFlowAnalyzer:
         self.profile_builder = VolumeProfileBuilder()
 
         self.obv_lookback = obv_lookback
-        self.signals: List[OrderFlowSignal] = []
-        self.prices: List[float] = []
+        self.signals: list[OrderFlowSignal] = []
+        self.prices: list[float] = []
 
-    def update(self, bar: VolumeBar) -> Dict[str, Any]:
+    def update(self, bar: VolumeBar) -> dict[str, Any]:
         """
         Update all indicators with new bar data.
 
@@ -995,7 +995,7 @@ class OrderFlowAnalyzer:
                     )
                 )
 
-    def get_composite_signal(self) -> Tuple[FlowDirection, float]:
+    def get_composite_signal(self) -> tuple[FlowDirection, float]:
         """
         Get composite order flow signal.
 
@@ -1060,15 +1060,15 @@ class OrderFlowAnalyzer:
 
         return FlowDirection.NEUTRAL, confidence
 
-    def get_volume_profile(self) -> Optional[VolumeProfile]:
+    def get_volume_profile(self) -> VolumeProfile | None:
         """Build and return current volume profile"""
         return self.profile_builder.build()
 
-    def get_recent_signals(self, count: int = 10) -> List[OrderFlowSignal]:
+    def get_recent_signals(self, count: int = 10) -> list[OrderFlowSignal]:
         """Get recent trading signals"""
         return self.signals[-count:]
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         """Get comprehensive analysis summary"""
         direction, confidence = self.get_composite_signal()
         profile = self.get_volume_profile()

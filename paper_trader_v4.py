@@ -717,7 +717,11 @@ class PaperTraderV4:
         self._price_cache: dict[
             str, tuple[float, float]
         ] = {}  # symbol -> (price, timestamp)
+        self._price_cache_lock = threading.RLock()  # P2-19 FIX: Thread-safe price cache
         self._signal_cache: dict[str, dict] = {}  # cache_key -> signal_dict
+        self._signal_cache_lock = (
+            threading.RLock()
+        )  # P2-20 FIX: Thread-safe signal cache
 
         # FIX (2026-02-01): Persistent ThreadPoolExecutor to avoid thread churn
         # Creating/destroying threads each scan cycle caused memory pressure
@@ -1247,26 +1251,30 @@ class PaperTraderV4:
     # =========================================================================
 
     def _get_current_price(self, symbol: str) -> float | None:
-        """Get current price with caching."""
+        """Get current price with caching (thread-safe)."""
         now = time.time()
 
-        # Check cache
-        if symbol in self._price_cache:
-            cached_price, cached_time = self._price_cache[symbol]
-            if now - cached_time < PRICE_CACHE_TTL:
-                return cached_price
+        # P2-19 FIX: Thread-safe cache access
+        with self._price_cache_lock:
+            if symbol in self._price_cache:
+                cached_price, cached_time = self._price_cache[symbol]
+                if now - cached_time < PRICE_CACHE_TTL:
+                    return cached_price
 
+        # Network fetch outside lock (avoid holding lock during I/O)
         try:
             price = self._price_fetcher.get_price(symbol)
             if price and price > 0:
-                self._price_cache[symbol] = (price, now)
+                with self._price_cache_lock:
+                    self._price_cache[symbol] = (price, now)
                 return price
         except Exception as e:
             logger.debug(f"Price fetch failed for {symbol}: {e}")
 
         # Return cached price if available (stale is better than nothing)
-        if symbol in self._price_cache:
-            return self._price_cache[symbol][0]
+        with self._price_cache_lock:
+            if symbol in self._price_cache:
+                return self._price_cache[symbol][0]
 
         return None
 
@@ -1365,20 +1373,24 @@ class PaperTraderV4:
             return 0.5
 
     def _get_signal_smart(self, symbol: str) -> dict | None:
-        """Get signal with smart caching."""
+        """Get signal with smart caching (thread-safe)."""
         cache_key = symbol
         now = time.time()
 
-        if cache_key in self._signal_cache:
-            cached = self._signal_cache[cache_key]
-            cache_time = cached.get("_cache_time", 0)
-            if now - cache_time < PRICE_CACHE_TTL * 2:
-                return cached
+        # P2-20 FIX: Thread-safe cache access
+        with self._signal_cache_lock:
+            if cache_key in self._signal_cache:
+                cached = self._signal_cache[cache_key]
+                cache_time = cached.get("_cache_time", 0)
+                if now - cache_time < PRICE_CACHE_TTL * 2:
+                    return cached
 
+        # Signal evaluation outside lock (may involve I/O)
         signal = self._evaluate_signal(symbol)
         if signal:
             signal["_cache_time"] = now
-            self._signal_cache[cache_key] = signal
+            with self._signal_cache_lock:
+                self._signal_cache[cache_key] = signal
 
         return signal
 
@@ -3140,7 +3152,8 @@ class PaperTraderV4:
 
                         # FIX (2026-02-01): Cache signal for signal-aware trailing stop
                         signal["_cache_time"] = time.time()
-                        self._signal_cache[symbol] = signal
+                        with self._signal_cache_lock:  # P2-20 FIX
+                            self._signal_cache[symbol] = signal
 
                         price = self._get_current_price(symbol)
                         if price:
@@ -3980,14 +3993,16 @@ class PaperTraderV4:
         # Also clean signal cache (stale signals after 10 minutes)
         SIGNAL_CACHE_MAX_AGE = 600  # 10 minutes
         signal_cleaned = 0
-        stale_signals = [
-            key
-            for key, sig in self._signal_cache.items()
-            if current_time - sig.get("_cache_time", 0) > SIGNAL_CACHE_MAX_AGE
-        ]
-        for key in stale_signals:
-            del self._signal_cache[key]
-            signal_cleaned += 1
+        # P2-20 FIX: Thread-safe cleanup
+        with self._signal_cache_lock:
+            stale_signals = [
+                key
+                for key, sig in self._signal_cache.items()
+                if current_time - sig.get("_cache_time", 0) > SIGNAL_CACHE_MAX_AGE
+            ]
+            for key in stale_signals:
+                del self._signal_cache[key]
+                signal_cleaned += 1
 
         if signal_cleaned > 0:
             logger.info(f"Cleaned up {signal_cleaned} stale signal cache entries")

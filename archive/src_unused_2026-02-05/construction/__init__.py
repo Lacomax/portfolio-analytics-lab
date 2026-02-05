@@ -26,14 +26,14 @@ from .optimizer import (
 )
 
 __all__ = [
-    'OptimizationMethod',
-    'PortfolioConstraints',
-    'OptimizationResult',
-    'MeanVarianceOptimizer',
-    'RiskParityOptimizer',
-    'BlackLittermanModel',
-    'HierarchicalRiskParity',
-    'MaxDiversificationOptimizer',
-    'MinVarianceOptimizer',
-    'PortfolioConstructor',
+    "OptimizationMethod",
+    "PortfolioConstraints",
+    "OptimizationResult",
+    "MeanVarianceOptimizer",
+    "RiskParityOptimizer",
+    "BlackLittermanModel",
+    "HierarchicalRiskParity",
+    "MaxDiversificationOptimizer",
+    "MinVarianceOptimizer",
+    "PortfolioConstructor",
 ]

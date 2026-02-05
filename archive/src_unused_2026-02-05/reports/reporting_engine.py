@@ -12,16 +12,18 @@ Features:
 
 import json
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
 
 class ReportFormat(Enum):
     """Output formats for reports."""
+
     JSON = "json"
     MARKDOWN = "markdown"
     TEXT = "text"
@@ -32,14 +34,15 @@ class ReportFormat(Enum):
 @dataclass
 class ReportSection:
     """A section of a report."""
+
     title: str
-    content: Dict[str, Any]
-    subsections: List["ReportSection"] = field(default_factory=list)
-    charts: List[Dict] = field(default_factory=list)
-    tables: List[Dict] = field(default_factory=list)
+    content: dict[str, Any]
+    subsections: list["ReportSection"] = field(default_factory=list)
+    charts: list[dict] = field(default_factory=list)
+    tables: list[dict] = field(default_factory=list)
     order: int = 0
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "title": self.title,
@@ -53,21 +56,24 @@ class ReportSection:
 @dataclass
 class Report:
     """A complete report."""
+
     title: str
     report_type: str
     generated_at: datetime = field(default_factory=datetime.now)
-    period_start: Optional[datetime] = None
-    period_end: Optional[datetime] = None
-    sections: List[ReportSection] = field(default_factory=list)
-    metadata: Dict = field(default_factory=dict)
+    period_start: datetime | None = None
+    period_end: datetime | None = None
+    sections: list[ReportSection] = field(default_factory=list)
+    metadata: dict = field(default_factory=dict)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "title": self.title,
             "report_type": self.report_type,
             "generated_at": self.generated_at.isoformat(),
-            "period_start": self.period_start.isoformat() if self.period_start else None,
+            "period_start": self.period_start.isoformat()
+            if self.period_start
+            else None,
             "period_end": self.period_end.isoformat() if self.period_end else None,
             "sections": [s.to_dict() for s in self.sections],
             "metadata": self.metadata,
@@ -82,6 +88,7 @@ class Report:
 @dataclass
 class PerformanceReport:
     """Performance metrics report."""
+
     total_return: float
     total_return_pct: float
     annualized_return: float
@@ -100,7 +107,7 @@ class PerformanceReport:
     negative_months: int
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "returns": {
@@ -135,6 +142,7 @@ class PerformanceReport:
 @dataclass
 class TradeReport:
     """Trade analysis report."""
+
     num_trades: int
     winning_trades: int
     losing_trades: int
@@ -144,21 +152,23 @@ class TradeReport:
     largest_loss: float
     avg_holding_time: float
     avg_bars_held: float
-    trades_by_symbol: Dict[str, int]
-    trades_by_side: Dict[str, int]
-    trades_by_month: Dict[str, int]
+    trades_by_symbol: dict[str, int]
+    trades_by_side: dict[str, int]
+    trades_by_month: dict[str, int]
     win_streak: int
     loss_streak: int
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "overview": {
                 "num_trades": self.num_trades,
                 "winning_trades": self.winning_trades,
                 "losing_trades": self.losing_trades,
-                "win_rate": round(self.winning_trades / self.num_trades, 4) if self.num_trades > 0 else 0,
+                "win_rate": round(self.winning_trades / self.num_trades, 4)
+                if self.num_trades > 0
+                else 0,
             },
             "pnl": {
                 "avg_win": round(self.avg_win, 2),
@@ -185,6 +195,7 @@ class TradeReport:
 @dataclass
 class RiskReport:
     """Risk analysis report."""
+
     current_var: float  # Value at Risk
     current_cvar: float  # Conditional VaR
     beta: float
@@ -192,12 +203,12 @@ class RiskReport:
     max_position_size: float
     avg_position_size: float
     concentration: float  # HHI index
-    sector_exposure: Dict[str, float]
-    drawdown_periods: List[Dict]
+    sector_exposure: dict[str, float]
+    drawdown_periods: list[dict]
     risk_per_trade: float
     timestamp: datetime = field(default_factory=datetime.now)
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
             "var_analysis": {
@@ -222,6 +233,7 @@ class RiskReport:
 @dataclass
 class ReportConfig:
     """Reporting configuration."""
+
     default_format: ReportFormat = ReportFormat.JSON
     include_charts: bool = True
     include_tables: bool = True
@@ -240,7 +252,7 @@ class ReportingEngine:
 
     def __init__(
         self,
-        config: Optional[ReportConfig] = None,
+        config: ReportConfig | None = None,
     ):
         """
         Initialize the reporting engine.
@@ -249,9 +261,9 @@ class ReportingEngine:
             config: Report configuration
         """
         self._config = config or ReportConfig()
-        self._report_history: List[Report] = []
-        self._custom_sections: Dict[str, Callable] = {}
-        self._formatters: Dict[ReportFormat, Callable] = {
+        self._report_history: list[Report] = []
+        self._custom_sections: dict[str, Callable] = {}
+        self._formatters: dict[ReportFormat, Callable] = {
             ReportFormat.JSON: self._format_json,
             ReportFormat.MARKDOWN: self._format_markdown,
             ReportFormat.TEXT: self._format_text,
@@ -269,10 +281,10 @@ class ReportingEngine:
 
     def generate_performance_report(
         self,
-        equity_curve: List[float],
-        trades: List[Dict],
-        period_start: Optional[datetime] = None,
-        period_end: Optional[datetime] = None,
+        equity_curve: list[float],
+        trades: list[dict],
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
     ) -> PerformanceReport:
         """
         Generate a performance report.
@@ -298,7 +310,9 @@ class ReportingEngine:
 
         # Annualized return (assuming daily data)
         n_periods = len(returns)
-        annualized_return = (1 + total_return_pct) ** (252 / n_periods) - 1 if n_periods > 0 else 0
+        annualized_return = (
+            (1 + total_return_pct) ** (252 / n_periods) - 1 if n_periods > 0 else 0
+        )
 
         # Volatility
         volatility = np.std(returns) * np.sqrt(252) if len(returns) > 0 else 0
@@ -306,12 +320,20 @@ class ReportingEngine:
         # Sharpe ratio
         rf = 0.02 / 252  # Daily risk-free rate
         excess_returns = returns - rf
-        sharpe = np.mean(excess_returns) / np.std(returns) * np.sqrt(252) if np.std(returns) > 0 else 0
+        sharpe = (
+            np.mean(excess_returns) / np.std(returns) * np.sqrt(252)
+            if np.std(returns) > 0
+            else 0
+        )
 
         # Sortino ratio
         downside = returns[returns < 0]
         downside_std = np.std(downside) if len(downside) > 0 else 0.0001
-        sortino = np.mean(excess_returns) / downside_std * np.sqrt(252) if downside_std > 0 else 0
+        sortino = (
+            np.mean(excess_returns) / downside_std * np.sqrt(252)
+            if downside_std > 0
+            else 0
+        )
 
         # Drawdown
         peak = np.maximum.accumulate(equity)
@@ -333,7 +355,9 @@ class ReportingEngine:
 
             gross_profit = sum(t.get("pnl", 0) for t in winning)
             gross_loss = abs(sum(t.get("pnl", 0) for t in losing))
-            profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
+            profit_factor = (
+                gross_profit / gross_loss if gross_loss > 0 else float("inf")
+            )
 
             avg_trade = np.mean([t.get("pnl", 0) for t in trades]) if trades else 0
         else:
@@ -388,14 +412,18 @@ class ReportingEngine:
             negative_months=0,
         )
 
-    def _calculate_monthly_returns(self, daily_returns: np.ndarray) -> List[float]:
+    def _calculate_monthly_returns(self, daily_returns: np.ndarray) -> list[float]:
         """Calculate monthly returns from daily returns."""
         if len(daily_returns) < 21:
-            return [float(np.prod(1 + daily_returns) - 1)] if len(daily_returns) > 0 else []
+            return (
+                [float(np.prod(1 + daily_returns) - 1)]
+                if len(daily_returns) > 0
+                else []
+            )
 
         monthly = []
         for i in range(0, len(daily_returns), 21):
-            month_returns = daily_returns[i:i+21]
+            month_returns = daily_returns[i : i + 21]
             if len(month_returns) > 0:
                 monthly.append(float(np.prod(1 + month_returns) - 1))
 
@@ -403,7 +431,7 @@ class ReportingEngine:
 
     def generate_trade_report(
         self,
-        trades: List[Dict],
+        trades: list[dict],
     ) -> TradeReport:
         """
         Generate a trade analysis report.
@@ -493,7 +521,7 @@ class ReportingEngine:
             loss_streak=0,
         )
 
-    def _calculate_streaks(self, trades: List[Dict]) -> tuple:
+    def _calculate_streaks(self, trades: list[dict]) -> tuple:
         """Calculate win and loss streaks."""
         if not trades:
             return 0, 0
@@ -517,9 +545,9 @@ class ReportingEngine:
 
     def generate_risk_report(
         self,
-        returns: List[float],
-        positions: List[Dict],
-        benchmark_returns: Optional[List[float]] = None,
+        returns: list[float],
+        positions: list[dict],
+        benchmark_returns: list[float] | None = None,
     ) -> RiskReport:
         """
         Generate a risk analysis report.
@@ -539,7 +567,11 @@ class ReportingEngine:
 
         # VaR and CVaR at 95%
         var_95 = np.percentile(returns_arr, 5)
-        cvar_95 = np.mean(returns_arr[returns_arr <= var_95]) if any(returns_arr <= var_95) else var_95
+        cvar_95 = (
+            np.mean(returns_arr[returns_arr <= var_95])
+            if any(returns_arr <= var_95)
+            else var_95
+        )
 
         # Beta and correlation
         if benchmark_returns and len(benchmark_returns) == len(returns):
@@ -560,7 +592,7 @@ class ReportingEngine:
                 weights = [s / total_value for s in sizes]
                 max_pos = max(weights)
                 avg_pos = np.mean(weights)
-                concentration = sum(w ** 2 for w in weights)  # HHI
+                concentration = sum(w**2 for w in weights)  # HHI
             else:
                 max_pos = 0
                 avg_pos = 0
@@ -591,7 +623,9 @@ class ReportingEngine:
             current_var=float(var_95),
             current_cvar=float(cvar_95),
             beta=float(beta),
-            correlation_to_benchmark=float(correlation) if not np.isnan(correlation) else 0,
+            correlation_to_benchmark=float(correlation)
+            if not np.isnan(correlation)
+            else 0,
             max_position_size=float(max_pos),
             avg_position_size=float(avg_pos),
             concentration=float(concentration),
@@ -615,7 +649,7 @@ class ReportingEngine:
             risk_per_trade=0,
         )
 
-    def _identify_drawdown_periods(self, drawdown: np.ndarray) -> List[Dict]:
+    def _identify_drawdown_periods(self, drawdown: np.ndarray) -> list[dict]:
         """Identify drawdown periods."""
         periods = []
         in_drawdown = False
@@ -631,12 +665,14 @@ class ReportingEngine:
                 max_dd = min(max_dd, dd)
             elif dd >= 0 and in_drawdown:
                 in_drawdown = False
-                periods.append({
-                    "start": start_idx,
-                    "end": i,
-                    "duration": i - start_idx,
-                    "max_drawdown": float(max_dd),
-                })
+                periods.append(
+                    {
+                        "start": start_idx,
+                        "end": i,
+                        "duration": i - start_idx,
+                        "max_drawdown": float(max_dd),
+                    }
+                )
 
         # Sort by severity
         periods.sort(key=lambda x: x["max_drawdown"])
@@ -646,12 +682,12 @@ class ReportingEngine:
     def create_full_report(
         self,
         title: str,
-        equity_curve: List[float],
-        trades: List[Dict],
-        returns: Optional[List[float]] = None,
-        positions: Optional[List[Dict]] = None,
-        period_start: Optional[datetime] = None,
-        period_end: Optional[datetime] = None,
+        equity_curve: list[float],
+        trades: list[dict],
+        returns: list[float] | None = None,
+        positions: list[dict] | None = None,
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
     ) -> Report:
         """
         Create a comprehensive report with all sections.
@@ -676,44 +712,54 @@ class ReportingEngine:
         )
 
         # Performance section
-        perf = self.generate_performance_report(equity_curve, trades, period_start, period_end)
-        report.add_section(ReportSection(
-            title="Performance Summary",
-            content=perf.to_dict(),
-            order=1,
-        ))
+        perf = self.generate_performance_report(
+            equity_curve, trades, period_start, period_end
+        )
+        report.add_section(
+            ReportSection(
+                title="Performance Summary",
+                content=perf.to_dict(),
+                order=1,
+            )
+        )
 
         # Trade analysis section
         trade_report = self.generate_trade_report(trades)
-        report.add_section(ReportSection(
-            title="Trade Analysis",
-            content=trade_report.to_dict(),
-            order=2,
-        ))
+        report.add_section(
+            ReportSection(
+                title="Trade Analysis",
+                content=trade_report.to_dict(),
+                order=2,
+            )
+        )
 
         # Risk section
         if returns is None and len(equity_curve) > 1:
             returns = [
-                (equity_curve[i] - equity_curve[i-1]) / equity_curve[i-1]
+                (equity_curve[i] - equity_curve[i - 1]) / equity_curve[i - 1]
                 for i in range(1, len(equity_curve))
             ]
 
         risk_report = self.generate_risk_report(returns or [], positions or [])
-        report.add_section(ReportSection(
-            title="Risk Analysis",
-            content=risk_report.to_dict(),
-            order=3,
-        ))
+        report.add_section(
+            ReportSection(
+                title="Risk Analysis",
+                content=risk_report.to_dict(),
+                order=3,
+            )
+        )
 
         # Add custom sections
         for name, generator in self._custom_sections.items():
             try:
                 content = generator(equity_curve, trades, returns, positions)
-                report.add_section(ReportSection(
-                    title=name,
-                    content=content,
-                    order=100,
-                ))
+                report.add_section(
+                    ReportSection(
+                        title=name,
+                        content=content,
+                        order=100,
+                    )
+                )
             except Exception:
                 pass
 
@@ -724,7 +770,7 @@ class ReportingEngine:
     def format_report(
         self,
         report: Report,
-        format_type: Optional[ReportFormat] = None,
+        format_type: ReportFormat | None = None,
     ) -> str:
         """
         Format a report to string.
@@ -755,7 +801,9 @@ class ReportingEngine:
         ]
 
         if report.period_start and report.period_end:
-            lines.append(f"**Period:** {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}")
+            lines.append(
+                f"**Period:** {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}"
+            )
             lines.append("")
 
         for section in report.sections:
@@ -766,7 +814,7 @@ class ReportingEngine:
 
         return "\n".join(lines)
 
-    def _format_dict_markdown(self, d: Dict, indent: int = 0) -> List[str]:
+    def _format_dict_markdown(self, d: dict, indent: int = 0) -> list[str]:
         """Format dictionary as markdown."""
         lines = []
         prefix = "  " * indent
@@ -776,7 +824,9 @@ class ReportingEngine:
                 lines.append(f"{prefix}### {key.replace('_', ' ').title()}")
                 lines.extend(self._format_dict_markdown(value, indent + 1))
             elif isinstance(value, list):
-                lines.append(f"{prefix}- **{key.replace('_', ' ').title()}:** {len(value)} items")
+                lines.append(
+                    f"{prefix}- **{key.replace('_', ' ').title()}:** {len(value)} items"
+                )
             else:
                 lines.append(f"{prefix}- **{key.replace('_', ' ').title()}:** {value}")
 
@@ -793,7 +843,9 @@ class ReportingEngine:
         ]
 
         if report.period_start and report.period_end:
-            lines.append(f"Period: {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}")
+            lines.append(
+                f"Period: {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}"
+            )
 
         lines.append("")
 
@@ -806,7 +858,7 @@ class ReportingEngine:
 
         return "\n".join(lines)
 
-    def _format_dict_text(self, d: Dict, indent: int = 0) -> List[str]:
+    def _format_dict_text(self, d: dict, indent: int = 0) -> list[str]:
         """Format dictionary as text."""
         lines = []
         prefix = "  " * indent
@@ -816,7 +868,9 @@ class ReportingEngine:
                 lines.append(f"{prefix}{key.replace('_', ' ').title()}:")
                 lines.extend(self._format_dict_text(value, indent + 1))
             elif isinstance(value, list):
-                lines.append(f"{prefix}{key.replace('_', ' ').title()}: {len(value)} items")
+                lines.append(
+                    f"{prefix}{key.replace('_', ' ').title()}: {len(value)} items"
+                )
             else:
                 lines.append(f"{prefix}{key.replace('_', ' ').title()}: {value}")
 
@@ -845,7 +899,9 @@ class ReportingEngine:
         ]
 
         if report.period_start and report.period_end:
-            html.append(f"<p><strong>Period:</strong> {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}</p>")
+            html.append(
+                f"<p><strong>Period:</strong> {report.period_start.strftime('%Y-%m-%d')} to {report.period_end.strftime('%Y-%m-%d')}</p>"
+            )
 
         for section in report.sections:
             html.append(f"<h2>{section.title}</h2>")
@@ -855,17 +911,23 @@ class ReportingEngine:
 
         return "\n".join(html)
 
-    def _format_dict_html(self, d: Dict) -> List[str]:
+    def _format_dict_html(self, d: dict) -> list[str]:
         """Format dictionary as HTML."""
         html = ["<table>"]
 
         for key, value in d.items():
             if isinstance(value, dict):
-                html.append(f"<tr><th colspan='2'>{key.replace('_', ' ').title()}</th></tr>")
+                html.append(
+                    f"<tr><th colspan='2'>{key.replace('_', ' ').title()}</th></tr>"
+                )
                 for k, v in value.items():
-                    html.append(f"<tr><td>{k.replace('_', ' ').title()}</td><td>{v}</td></tr>")
+                    html.append(
+                        f"<tr><td>{k.replace('_', ' ').title()}</td><td>{v}</td></tr>"
+                    )
             else:
-                html.append(f"<tr><td>{key.replace('_', ' ').title()}</td><td>{value}</td></tr>")
+                html.append(
+                    f"<tr><td>{key.replace('_', ' ').title()}</td><td>{value}</td></tr>"
+                )
 
         html.append("</table>")
         return html
@@ -883,8 +945,8 @@ class ReportingEngine:
         self,
         section: str,
         category: str,
-        d: Dict,
-        rows: List[List],
+        d: dict,
+        rows: list[list],
     ):
         """Flatten dictionary for CSV."""
         for key, value in d.items():
@@ -893,7 +955,7 @@ class ReportingEngine:
             elif not isinstance(value, list):
                 rows.append([section, category, key, value])
 
-    def get_report_history(self, limit: int = 10) -> List[Report]:
+    def get_report_history(self, limit: int = 10) -> list[Report]:
         """Get recent reports."""
         return self._report_history[-limit:]
 
@@ -901,7 +963,7 @@ class ReportingEngine:
         """Clear report history."""
         self._report_history.clear()
 
-    def summary(self) -> Dict:
+    def summary(self) -> dict:
         """Get engine summary."""
         return {
             "config": {

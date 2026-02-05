@@ -30,16 +30,16 @@ from .analyzer import (
 )
 
 __all__ = [
-    'MomentumIndicator',
-    'MomentumSignal',
-    'MomentumStrength',
-    'RSIReading',
-    'MACDReading',
-    'StochasticReading',
-    'MomentumAnalyzer',
-    'RSICalculator',
-    'MACDCalculator',
-    'StochasticCalculator',
-    'RelativeStrengthCalculator',
-    'MultiTimeframeMomentum',
+    "MomentumIndicator",
+    "MomentumSignal",
+    "MomentumStrength",
+    "RSIReading",
+    "MACDReading",
+    "StochasticReading",
+    "MomentumAnalyzer",
+    "RSICalculator",
+    "MACDCalculator",
+    "StochasticCalculator",
+    "RelativeStrengthCalculator",
+    "MultiTimeframeMomentum",
 ]

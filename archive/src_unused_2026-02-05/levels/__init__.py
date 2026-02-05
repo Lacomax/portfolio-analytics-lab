@@ -29,11 +29,11 @@ from .detector import (
 )
 
 __all__ = [
-    'LevelDetector',
-    'LevelAnalysis',
-    'PriceLevel',
-    'EntryQuality',
-    'LevelType',
-    'LevelStrength',
-    'get_level_summary'
+    "LevelDetector",
+    "LevelAnalysis",
+    "PriceLevel",
+    "EntryQuality",
+    "LevelType",
+    "LevelStrength",
+    "get_level_summary",
 ]

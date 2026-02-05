@@ -33,6 +33,7 @@ from src.patterns import (
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def sample_timestamp():
     return datetime(2024, 1, 15, 9, 30, 0)
@@ -191,6 +192,7 @@ def triangle_data():
 # Enum Tests
 # ============================================================================
 
+
 class TestPatternEnums:
     """Test enum types"""
 
@@ -198,7 +200,9 @@ class TestPatternEnums:
         assert PatternType.DOUBLE_TOP.value == "double_top"
         assert PatternType.DOUBLE_BOTTOM.value == "double_bottom"
         assert PatternType.HEAD_AND_SHOULDERS.value == "head_and_shoulders"
-        assert PatternType.INVERSE_HEAD_AND_SHOULDERS.value == "inverse_head_and_shoulders"
+        assert (
+            PatternType.INVERSE_HEAD_AND_SHOULDERS.value == "inverse_head_and_shoulders"
+        )
 
     def test_pattern_type_continuation(self):
         assert PatternType.ASCENDING_TRIANGLE.value == "ascending_triangle"
@@ -223,16 +227,13 @@ class TestPatternEnums:
 # Dataclass Tests
 # ============================================================================
 
+
 class TestPivotPoint:
     """Test PivotPoint dataclass"""
 
     def test_create_pivot_high(self, sample_timestamp):
         pivot = PivotPoint(
-            index=10,
-            price=105.5,
-            timestamp=sample_timestamp,
-            is_high=True,
-            strength=3
+            index=10, price=105.5, timestamp=sample_timestamp, is_high=True, strength=3
         )
         assert pivot.index == 10
         assert pivot.price == 105.5
@@ -241,21 +242,13 @@ class TestPivotPoint:
 
     def test_create_pivot_low(self, sample_timestamp):
         pivot = PivotPoint(
-            index=15,
-            price=95.0,
-            timestamp=sample_timestamp,
-            is_high=False,
-            strength=2
+            index=15, price=95.0, timestamp=sample_timestamp, is_high=False, strength=2
         )
         assert pivot.is_high is False
 
     def test_to_dict(self, sample_timestamp):
         pivot = PivotPoint(
-            index=10,
-            price=105.5,
-            timestamp=sample_timestamp,
-            is_high=True,
-            strength=3
+            index=10, price=105.5, timestamp=sample_timestamp, is_high=True, strength=3
         )
         d = pivot.to_dict()
         assert d["index"] == 10
@@ -278,7 +271,7 @@ class TestTrendLine:
             intercept=100,
             r_squared=0.95,
             touches=3,
-            is_support=True
+            is_support=True,
         )
         assert line.slope == 1.0
         assert line.touches == 3
@@ -293,7 +286,7 @@ class TestTrendLine:
             slope=1.0,
             intercept=100,
             r_squared=0.95,
-            touches=3
+            touches=3,
         )
 
         assert line.price_at_index(0) == 100
@@ -311,7 +304,7 @@ class TestTrendLine:
             intercept=100,
             r_squared=0.95,
             touches=3,
-            is_support=True
+            is_support=True,
         )
 
         d = line.to_dict()
@@ -329,7 +322,7 @@ class TestSupportResistance:
             strength=5,
             first_touch_index=10,
             last_touch_index=50,
-            is_support=True
+            is_support=True,
         )
         assert sr.price == 100.0
         assert sr.is_support is True
@@ -342,7 +335,7 @@ class TestSupportResistance:
             first_touch_index=10,
             last_touch_index=50,
             is_support=True,
-            broken=True
+            broken=True,
         )
         d = sr.to_dict()
         assert d["price"] == 100.0
@@ -368,7 +361,7 @@ class TestChartPattern:
             neckline=90,
             target_price=80,
             stop_price=102,
-            confidence=0.75
+            confidence=0.75,
         )
 
         assert pattern.pattern_type == PatternType.DOUBLE_TOP
@@ -386,7 +379,7 @@ class TestChartPattern:
             pivots=[pivot],
             neckline=105,
             target_price=115,
-            confidence=0.8
+            confidence=0.8,
         )
 
         d = pattern.to_dict()
@@ -399,6 +392,7 @@ class TestChartPattern:
 # ============================================================================
 # PivotDetector Tests
 # ============================================================================
+
 
 class TestPivotDetector:
     """Tests for PivotDetector"""
@@ -472,6 +466,7 @@ class TestPivotDetector:
 # TrendLineDetector Tests
 # ============================================================================
 
+
 class TestTrendLineDetector:
     """Tests for TrendLineDetector"""
 
@@ -517,6 +512,7 @@ class TestTrendLineDetector:
 # ============================================================================
 # PatternDetector Tests
 # ============================================================================
+
 
 class TestPatternDetector:
     """Tests for PatternDetector"""
@@ -600,7 +596,9 @@ class TestPatternDetector:
         lows = prices - 1
         closes = prices
 
-        pattern = pattern_detector.detect_inverse_head_and_shoulders(highs, lows, closes)
+        pattern = pattern_detector.detect_inverse_head_and_shoulders(
+            highs, lows, closes
+        )
 
         if pattern:
             assert pattern.pattern_type == PatternType.INVERSE_HEAD_AND_SHOULDERS
@@ -614,7 +612,7 @@ class TestPatternDetector:
             assert pattern.pattern_type in [
                 PatternType.ASCENDING_TRIANGLE,
                 PatternType.DESCENDING_TRIANGLE,
-                PatternType.SYMMETRICAL_TRIANGLE
+                PatternType.SYMMETRICAL_TRIANGLE,
             ]
 
     def test_detect_wedge(self, pattern_detector):
@@ -629,7 +627,7 @@ class TestPatternDetector:
         if pattern:
             assert pattern.pattern_type in [
                 PatternType.RISING_WEDGE,
-                PatternType.FALLING_WEDGE
+                PatternType.FALLING_WEDGE,
             ]
 
     def test_detect_channel(self, pattern_detector):
@@ -648,7 +646,7 @@ class TestPatternDetector:
             assert pattern.pattern_type in [
                 PatternType.CHANNEL_UP,
                 PatternType.CHANNEL_DOWN,
-                PatternType.RECTANGLE
+                PatternType.RECTANGLE,
             ]
 
     def test_no_pattern_in_random_data(self, pattern_detector):
@@ -672,6 +670,7 @@ class TestPatternDetector:
 # ============================================================================
 # PatternScanner Tests
 # ============================================================================
+
 
 class TestPatternScanner:
     """Tests for PatternScanner"""
@@ -723,6 +722,7 @@ class TestPatternScanner:
 # Integration Tests
 # ============================================================================
 
+
 class TestPatternIntegration:
     """Integration tests"""
 
@@ -773,6 +773,7 @@ class TestPatternIntegration:
 # Edge Case Tests
 # ============================================================================
 
+
 class TestPatternEdgeCases:
     """Edge case tests"""
 
@@ -801,9 +802,9 @@ class TestPatternEdgeCases:
         lows = closes - np.abs(np.random.randn(n)) * 10
 
         # Should handle without crashing
-        patterns = pattern_scanner.scan(np.maximum(highs, lows + 0.01),
-                                         np.minimum(lows, highs - 0.01),
-                                         closes)
+        patterns = pattern_scanner.scan(
+            np.maximum(highs, lows + 0.01), np.minimum(lows, highs - 0.01), closes
+        )
         assert isinstance(patterns, list)
 
     def test_single_large_spike(self, pattern_scanner):

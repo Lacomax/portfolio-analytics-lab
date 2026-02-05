@@ -7,7 +7,7 @@ Multi-factor analysis for portfolio returns and risk attribution.
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -97,7 +97,7 @@ class FactorReturn:
     date: datetime
     total_return: float
     alpha: float
-    factor_contributions: Dict[str, float] = field(default_factory=dict)
+    factor_contributions: dict[str, float] = field(default_factory=dict)
     residual: float = 0.0
 
     @property
@@ -124,8 +124,8 @@ class FactorModel:
             name: Model name for identification
         """
         self.name = name
-        self.factors: Dict[str, Factor] = {}
-        self.exposures: Dict[str, FactorExposure] = {}
+        self.factors: dict[str, Factor] = {}
+        self.exposures: dict[str, FactorExposure] = {}
         self.alpha: float = 0.0
         self.alpha_t_stat: float = 0.0
         self.alpha_p_value: float = 1.0
@@ -256,7 +256,7 @@ class FactorModel:
         self._fitted = True
         return self
 
-    def predict(self, factor_returns: Optional[pd.DataFrame] = None) -> pd.Series:
+    def predict(self, factor_returns: pd.DataFrame | None = None) -> pd.Series:
         """Predict portfolio returns given factor returns.
 
         Args:
@@ -282,7 +282,7 @@ class FactorModel:
 
         return predictions
 
-    def decompose_returns(self, portfolio_returns: pd.Series) -> List[FactorReturn]:
+    def decompose_returns(self, portfolio_returns: pd.Series) -> list[FactorReturn]:
         """Decompose portfolio returns into factor contributions.
 
         Args:
@@ -326,7 +326,7 @@ class FactorModel:
 
     def get_factor_contribution_summary(
         self, portfolio_returns: pd.Series
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """Get summary of factor contributions to total return.
 
         Args:
@@ -355,7 +355,7 @@ class FamaFrench3Factor(FactorModel):
         market_returns: pd.Series,
         smb_returns: pd.Series,
         hml_returns: pd.Series,
-        rf_rate: Optional[pd.Series] = None,
+        rf_rate: pd.Series | None = None,
     ):
         """Initialize Fama-French 3-factor model.
 
@@ -412,7 +412,7 @@ class FamaFrench5Factor(FactorModel):
         hml_returns: pd.Series,
         rmw_returns: pd.Series,
         cma_returns: pd.Series,
-        rf_rate: Optional[pd.Series] = None,
+        rf_rate: pd.Series | None = None,
     ):
         """Initialize Fama-French 5-factor model.
 
@@ -592,7 +592,7 @@ class FactorRiskAttribution:
         """Percentage of idiosyncratic risk."""
         return 100 - self.systematic_risk_pct
 
-    def get_factor_risk_contributions(self) -> Dict[str, float]:
+    def get_factor_risk_contributions(self) -> dict[str, float]:
         """Get each factor's contribution to total risk.
 
         Returns:
@@ -689,8 +689,8 @@ class FactorPortfolioOptimizer:
         self.model = model
 
     def target_exposure(
-        self, target_betas: Dict[str, float], asset_returns: pd.DataFrame
-    ) -> Dict[str, float]:
+        self, target_betas: dict[str, float], asset_returns: pd.DataFrame
+    ) -> dict[str, float]:
         """Find weights to achieve target factor exposures.
 
         Args:
@@ -734,14 +734,14 @@ class FactorPortfolioOptimizer:
         except np.linalg.LinAlgError:
             return {}
 
-        return dict(zip(assets, weights))
+        return dict(zip(assets, weights, strict=False))
 
     def minimize_factor_exposure(
         self,
         factor_name: str,
         asset_returns: pd.DataFrame,
-        constraints: Optional[Dict[str, Tuple[float, float]]] = None,
-    ) -> Dict[str, float]:
+        constraints: dict[str, tuple[float, float]] | None = None,
+    ) -> dict[str, float]:
         """Find weights to minimize exposure to a specific factor.
 
         Args:
@@ -789,13 +789,13 @@ class FactorPortfolioOptimizer:
                     weights[i] = np.clip(weights[i], min_w, max_w)
             weights = weights / np.sum(weights)
 
-        return dict(zip(assets, weights))
+        return dict(zip(assets, weights, strict=False))
 
     def factor_neutral_portfolio(
         self,
         asset_returns: pd.DataFrame,
-        factors_to_neutralize: Optional[List[str]] = None,
-    ) -> Dict[str, float]:
+        factors_to_neutralize: list[str] | None = None,
+    ) -> dict[str, float]:
         """Create a portfolio with zero exposure to specified factors.
 
         Args:
@@ -818,9 +818,9 @@ class FactorReport:
 
     model: FactorModel
     portfolio_returns: pd.Series
-    benchmark_returns: Optional[pd.Series] = None
+    benchmark_returns: pd.Series | None = None
 
-    def generate(self) -> Dict[str, Any]:
+    def generate(self) -> dict[str, Any]:
         """Generate comprehensive factor report.
 
         Returns:

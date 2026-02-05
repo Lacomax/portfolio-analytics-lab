@@ -8,13 +8,14 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
 
 class LiquidityLevel(Enum):
     """Liquidity classification levels"""
+
     VERY_HIGH = "very_high"
     HIGH = "high"
     NORMAL = "normal"
@@ -25,6 +26,7 @@ class LiquidityLevel(Enum):
 @dataclass
 class SpreadMetrics:
     """Bid-ask spread metrics"""
+
     timestamp: datetime
     bid: float
     ask: float
@@ -33,7 +35,7 @@ class SpreadMetrics:
     spread_bps: float  # Spread in basis points
     spread_pct: float  # Spread as percentage
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "bid": self.bid,
@@ -48,6 +50,7 @@ class SpreadMetrics:
 @dataclass
 class LiquidityScore:
     """Overall liquidity assessment"""
+
     timestamp: datetime
     score: float  # 0-100
     level: LiquidityLevel
@@ -55,7 +58,7 @@ class LiquidityScore:
     volume_component: float
     depth_component: float
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "score": self.score,
@@ -69,6 +72,7 @@ class LiquidityScore:
 @dataclass
 class MarketImpact:
     """Market impact estimation"""
+
     timestamp: datetime
     order_size: int
     expected_impact_pct: float
@@ -76,7 +80,7 @@ class MarketImpact:
     recommended_algo: str
     urgency: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "order_size": self.order_size,
@@ -90,6 +94,7 @@ class MarketImpact:
 @dataclass
 class ExecutionQuality:
     """Trade execution quality metrics"""
+
     timestamp: datetime
     fill_price: float
     arrival_price: float
@@ -98,7 +103,7 @@ class ExecutionQuality:
     slippage_bps: float
     quality_score: float  # 0-100
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "fill_price": self.fill_price,
@@ -124,13 +129,10 @@ class SpreadAnalyzer:
         """
         self.window = window
         self.spreads: deque = deque(maxlen=window)
-        self.history: List[SpreadMetrics] = []
+        self.history: list[SpreadMetrics] = []
 
     def update(
-        self,
-        bid: float,
-        ask: float,
-        timestamp: Optional[datetime] = None
+        self, bid: float, ask: float, timestamp: datetime | None = None
     ) -> SpreadMetrics:
         """
         Update with new quote data.
@@ -189,8 +191,8 @@ class SpreadAnalyzer:
             return False
 
         recent = list(self.spreads)[-lookback:]
-        first_half = np.mean(recent[:lookback//2])
-        second_half = np.mean(recent[lookback//2:])
+        first_half = np.mean(recent[: lookback // 2])
+        second_half = np.mean(recent[lookback // 2 :])
 
         return second_half > first_half * 1.1  # 10% wider
 
@@ -207,11 +209,7 @@ class DepthEstimator:
     Estimates market depth from volume and price impact.
     """
 
-    def __init__(
-        self,
-        window: int = 50,
-        adv_period: int = 20
-    ):
+    def __init__(self, window: int = 50, adv_period: int = 20):
         """
         Args:
             window: Analysis window
@@ -222,14 +220,9 @@ class DepthEstimator:
 
         self.volumes: deque = deque(maxlen=adv_period)
         self.prices: deque = deque(maxlen=window)
-        self.trades: List[Dict[str, Any]] = []
+        self.trades: list[dict[str, Any]] = []
 
-    def update(
-        self,
-        price: float,
-        volume: int,
-        timestamp: Optional[datetime] = None
-    ):
+    def update(self, price: float, volume: int, timestamp: datetime | None = None):
         """
         Update with new trade data.
 
@@ -242,11 +235,13 @@ class DepthEstimator:
 
         self.prices.append(price)
         self.volumes.append(volume)
-        self.trades.append({
-            "timestamp": ts,
-            "price": price,
-            "volume": volume,
-        })
+        self.trades.append(
+            {
+                "timestamp": ts,
+                "price": price,
+                "volume": volume,
+            }
+        )
 
     def get_adv(self) -> float:
         """Get Average Daily Volume"""
@@ -314,11 +309,7 @@ class MarketImpactModel:
     Uses square-root market impact model.
     """
 
-    def __init__(
-        self,
-        volatility: float = 0.02,
-        participation_rate: float = 0.1
-    ):
+    def __init__(self, volatility: float = 0.02, participation_rate: float = 0.1):
         """
         Args:
             volatility: Daily volatility estimate
@@ -333,7 +324,7 @@ class MarketImpactModel:
         adv: float,
         price: float,
         is_buy: bool = True,
-        urgency: str = "normal"
+        urgency: str = "normal",
     ) -> MarketImpact:
         """
         Estimate market impact for an order.
@@ -374,9 +365,9 @@ class MarketImpactModel:
         elif participation > 0.2:
             algo = "VWAP"  # Volume-weighted for medium
         elif participation > 0.05:
-            algo = "IS"    # Implementation shortfall
+            algo = "IS"  # Implementation shortfall
         else:
-            algo = "DMA"   # Direct market access for small
+            algo = "DMA"  # Direct market access for small
 
         return MarketImpact(
             timestamp=datetime.now(),
@@ -387,11 +378,7 @@ class MarketImpactModel:
             urgency=urgency,
         )
 
-    def estimate_optimal_horizon(
-        self,
-        order_size: int,
-        adv: float
-    ) -> int:
+    def estimate_optimal_horizon(self, order_size: int, adv: float) -> int:
         """
         Estimate optimal trading horizon in minutes.
 
@@ -409,11 +396,11 @@ class MarketImpactModel:
         elif participation > 0.2:
             return 195  # Half day
         elif participation > 0.1:
-            return 60   # 1 hour
+            return 60  # 1 hour
         elif participation > 0.05:
-            return 30   # 30 minutes
+            return 30  # 30 minutes
         else:
-            return 5    # Quick execution
+            return 5  # Quick execution
 
 
 class LiquidityRiskAnalyzer:
@@ -424,9 +411,7 @@ class LiquidityRiskAnalyzer:
     """
 
     def __init__(
-        self,
-        spread_threshold_bps: float = 50.0,
-        volume_threshold_pct: float = 20.0
+        self, spread_threshold_bps: float = 50.0, volume_threshold_pct: float = 20.0
     ):
         """
         Args:
@@ -438,14 +423,11 @@ class LiquidityRiskAnalyzer:
 
         self.spread_history: deque = deque(maxlen=100)
         self.volume_history: deque = deque(maxlen=50)
-        self.alerts: List[Dict[str, Any]] = []
+        self.alerts: list[dict[str, Any]] = []
 
     def update(
-        self,
-        spread_bps: float,
-        volume: int,
-        timestamp: Optional[datetime] = None
-    ) -> Optional[Dict[str, Any]]:
+        self, spread_bps: float, volume: int, timestamp: datetime | None = None
+    ) -> dict[str, Any] | None:
         """
         Update with new data and check for liquidity risk.
 
@@ -470,7 +452,9 @@ class LiquidityRiskAnalyzer:
                 "timestamp": ts,
                 "type": "spread_warning",
                 "message": f"Spread widened to {spread_bps:.1f} bps",
-                "severity": "high" if spread_bps > self.spread_threshold_bps * 2 else "medium",
+                "severity": "high"
+                if spread_bps > self.spread_threshold_bps * 2
+                else "medium",
             }
 
         # Check for volume drop
@@ -519,7 +503,7 @@ class LiquidityRiskAnalyzer:
 
         return avg_spread > self.spread_threshold_bps
 
-    def get_recent_alerts(self, count: int = 10) -> List[Dict[str, Any]]:
+    def get_recent_alerts(self, count: int = 10) -> list[dict[str, Any]]:
         """Get recent liquidity alerts"""
         return self.alerts[-count:]
 
@@ -538,7 +522,7 @@ class ExecutionAnalyzer:
     """
 
     def __init__(self):
-        self.executions: List[ExecutionQuality] = []
+        self.executions: list[ExecutionQuality] = []
 
     def analyze_execution(
         self,
@@ -547,7 +531,7 @@ class ExecutionAnalyzer:
         order_size: int,
         vwap: float,
         side: str = "buy",
-        timestamp: Optional[datetime] = None
+        timestamp: datetime | None = None,
     ) -> ExecutionQuality:
         """
         Analyze a completed execution.
@@ -614,7 +598,7 @@ class ExecutionAnalyzer:
             return 0.0
         return np.mean([e.slippage_bps for e in self.executions])
 
-    def get_execution_stats(self) -> Dict[str, Any]:
+    def get_execution_stats(self) -> dict[str, Any]:
         """Get execution statistics"""
         if not self.executions:
             return {
@@ -646,10 +630,7 @@ class LiquidityAnalyzer:
     """
 
     def __init__(
-        self,
-        volatility: float = 0.02,
-        spread_window: int = 100,
-        adv_period: int = 20
+        self, volatility: float = 0.02, spread_window: int = 100, adv_period: int = 20
     ):
         """
         Args:
@@ -663,7 +644,7 @@ class LiquidityAnalyzer:
         self.risk_analyzer = LiquidityRiskAnalyzer()
         self.execution_analyzer = ExecutionAnalyzer()
 
-        self.last_score: Optional[LiquidityScore] = None
+        self.last_score: LiquidityScore | None = None
 
     def update(
         self,
@@ -671,8 +652,8 @@ class LiquidityAnalyzer:
         ask: float,
         price: float,
         volume: int,
-        timestamp: Optional[datetime] = None
-    ) -> Dict[str, Any]:
+        timestamp: datetime | None = None,
+    ) -> dict[str, Any]:
         """
         Update all analyzers with new data.
 
@@ -709,9 +690,7 @@ class LiquidityAnalyzer:
         }
 
     def _calculate_score(
-        self,
-        spread: SpreadMetrics,
-        timestamp: datetime
+        self, spread: SpreadMetrics, timestamp: datetime
     ) -> LiquidityScore:
         """Calculate composite liquidity score"""
         # Spread component (lower spread = higher score)
@@ -749,11 +728,7 @@ class LiquidityAnalyzer:
             depth_score = 0
 
         # Composite score
-        total_score = (
-            spread_score * 0.4 +
-            volume_score * 0.4 +
-            depth_score * 0.2
-        )
+        total_score = spread_score * 0.4 + volume_score * 0.4 + depth_score * 0.2
 
         # Determine level
         if total_score >= 80:
@@ -781,7 +756,7 @@ class LiquidityAnalyzer:
         order_size: int,
         price: float,
         is_buy: bool = True,
-        urgency: str = "normal"
+        urgency: str = "normal",
     ) -> MarketImpact:
         """Estimate market impact for an order"""
         adv = self.depth_estimator.get_adv()
@@ -795,14 +770,14 @@ class LiquidityAnalyzer:
         arrival_price: float,
         order_size: int,
         vwap: float,
-        side: str = "buy"
+        side: str = "buy",
     ) -> ExecutionQuality:
         """Analyze an execution"""
         return self.execution_analyzer.analyze_execution(
             fill_price, arrival_price, order_size, vwap, side
         )
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         """Get comprehensive liquidity summary"""
         execution_stats = self.execution_analyzer.get_execution_stats()
 
