@@ -145,8 +145,8 @@ class TestHeartbeat:
         """Verify heartbeat file paths are defined for all daemons."""
         from daemon_watchdog import HEARTBEAT_FILES
 
+        # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
-            "paper_trader_v3",
             "paper_trader_v4",
             "paper_trader_ib_live",
             "telegram_daemon",
@@ -179,8 +179,8 @@ class TestProcessChecking:
         result = check_existing_processes()
 
         assert isinstance(result, dict)
-        # Should contain known daemon names
-        assert "paper_trader_v3" in result or "telegram_daemon" in result
+        # Should contain known daemon names (V4 replaced V3 in 2026-02-03)
+        assert "paper_trader_v4" in result or "telegram_daemon" in result
 
     def test_check_existing_processes_some_running(self):
         """Detects running daemon processes."""
@@ -188,7 +188,7 @@ class TestProcessChecking:
         mock_proc.info = {
             "pid": 1234,
             "name": "python.exe",
-            "cmdline": ["python", "paper_trader_v3.py"],
+            "cmdline": ["python", "paper_trader_v4.py"],  # V4 replaced V3 in 2026-02-03
         }
 
         with patch("psutil.process_iter", return_value=[mock_proc]):
@@ -197,8 +197,8 @@ class TestProcessChecking:
             result = check_existing_processes()
 
             assert isinstance(result, dict)
-            # paper_trader_v3 should be detected as running
-            assert result.get("paper_trader_v3") is True
+            # paper_trader_v4 should be detected as running
+            assert result.get("paper_trader_v4") is True
 
 
 # =============================================================================
@@ -239,8 +239,8 @@ class TestDaemonConfig:
         """Verify all daemon configs are defined."""
         from daemon_watchdog import DAEMONS
 
+        # V3 removed 2026-02-03: V4 is now the primary paper trader
         expected_daemons = [
-            "paper_trader_v3",
             "paper_trader_v4",
             "paper_trader_ib_live",
             "telegram_daemon",

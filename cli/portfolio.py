@@ -351,6 +351,10 @@ def calculate_size(
         else:  # Short
             target = entry - 2 * (stop - entry)
 
+    # P2-17 FIX: Guard against division by zero for entry and risk_per_share
+    if entry <= 0:
+        return {"error": "Invalid entry price (must be > 0)"}
+
     risk_per_share = abs(entry - stop)
     reward_per_share = abs(target - entry)
 
