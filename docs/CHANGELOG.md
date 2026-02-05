@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.4] - 2026-02-05
+
+### Fixed
+
+**All P1 Error Handling Issues Resolved (FASE2_4 Audit)**:
+- `cli/scan.py:370`: Thread future exceptions now caught and logged
+- `cli/portfolio.py:243`: Added `timeout=10` to `requests.post()` to prevent hang
+- `daemon_watchdog.py`: Added logging to 4 silent exception handlers (PID verification, pkill, heartbeat parsing)
+
+### Security
+
+- Redacted exposed credentials in `findings/FASE1_6_CONFIG.md`
+- User rotated Telegram bot token (confirmed in .gitignore)
+
+### Cleanup
+
+- Removed unused `openpyxl` dependency
+- Deleted 91 MB old log backup (`paper_trader_ib_live.log.2`)
+
+---
+
 ## [3.29.3] - 2026-02-05
 
 ### Fixed
