@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.3] - 2026-02-05
+
+### Fixed
+
+**18-Agent Audit Phase 5 Verification**:
+- P2-17: Added entry price guard in `cli/portfolio.py` to prevent division by zero
+- Updated `test_daemon_watchdog.py`: Removed V3 references (V4 is now primary)
+- Updated `test_dashboard.py`: Handle V4 nested portfolio structure
+- Updated `test_overnight_holding.py`: Match actual config state
+
+### Verified
+
+**Audit Findings Update**:
+- P2-6 (SQLite context manager): Already uses `with` statement - no fix needed
+- P2-7 (Regex compilation): Already pre-compiled at module level - no fix needed
+- P2-18 (Volatility `== 0` check): False positive - `sum(abs())` cannot be negative
+
+### Tests
+
+- **3,756 tests pass** (100% pass rate)
+- 8 warnings (expected edge case behavior for log() of negative prices)
+
+---
+
 ## [3.29.2] - 2026-02-05
 
 ### Added
