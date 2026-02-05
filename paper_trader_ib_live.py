@@ -481,11 +481,14 @@ class IBKRLiveTrader:
         self.watchlist: list[str] = []
         self._watchlist_mtime: float = 0
 
-        # Caches for performance
+        # Caches for performance (size limits prevent memory leaks)
         self._contract_cache: dict[str, Any] = {}
         self._ib_contract_cache: dict[str, dict] = {}
         self._historical_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
         self._historical_cache_ttl: int = 300  # 5 min cache TTL
+        # Cache size limits
+        self._MAX_CONTRACT_CACHE_SIZE = 100
+        self._MAX_HISTORICAL_CACHE_SIZE = 100
 
         # Timing
         self.last_scan_time: datetime | None = None
@@ -507,6 +510,39 @@ class IBKRLiveTrader:
         logger.info(f"  Dry run: {self.dry_run}")
         logger.info(f"  Scan only: {self.scan_only}")
         logger.info("=" * 60)
+
+    # =========================================================================
+    # CACHE MANAGEMENT
+    # =========================================================================
+
+    def _enforce_historical_cache_limit(self) -> None:
+        """Remove oldest historical cache entries if exceeds limit."""
+        if len(self._historical_cache) > self._MAX_HISTORICAL_CACHE_SIZE:
+            sorted_items = sorted(
+                self._historical_cache.items(),
+                key=lambda x: x[1][0],  # Sort by timestamp
+            )
+            entries_to_remove = (
+                len(self._historical_cache) - self._MAX_HISTORICAL_CACHE_SIZE
+            )
+            for cache_key, _ in sorted_items[:entries_to_remove]:
+                del self._historical_cache[cache_key]
+
+    def _enforce_contract_cache_limit(self) -> None:
+        """Remove oldest contract cache entries if exceeds limit."""
+        if len(self._contract_cache) > self._MAX_CONTRACT_CACHE_SIZE:
+            # Contract cache doesn't have timestamps, just remove oldest N entries
+            keys_to_remove = list(self._contract_cache.keys())[
+                : -self._MAX_CONTRACT_CACHE_SIZE
+            ]
+            for key in keys_to_remove:
+                del self._contract_cache[key]
+        if len(self._ib_contract_cache) > self._MAX_CONTRACT_CACHE_SIZE:
+            keys_to_remove = list(self._ib_contract_cache.keys())[
+                : -self._MAX_CONTRACT_CACHE_SIZE
+            ]
+            for key in keys_to_remove:
+                del self._ib_contract_cache[key]
 
     # =========================================================================
     # CONNECTION MANAGEMENT
@@ -1010,8 +1046,9 @@ class IBKRLiveTrader:
 
             logger.debug(f"Yahoo data for {symbol}: {len(df)} bars ({interval})")
 
-            # Update cache
+            # Update cache with size limit enforcement
             self._historical_cache[cache_key] = (datetime.now(), df)
+            self._enforce_historical_cache_limit()
 
             return df
 
@@ -2491,6 +2528,7 @@ class IBKRLiveTrader:
                             "exchange": "SMART",  # Use SMART for routing
                             "currency": getattr(contract, "currency", "USD"),
                         }
+                        self._enforce_contract_cache_limit()
                         logger.debug(
                             f"  Cached contract for {symbol}: currency={contract.currency}"
                         )

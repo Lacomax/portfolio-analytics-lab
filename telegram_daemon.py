@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import random
+import re
 import signal
 import socket
 import sys
@@ -123,6 +124,10 @@ TG_MAX_POSITIONS_SUMMARY = _tg_cfg.get("max_positions_summary", 3)
 TG_STATE_CACHE_TTL = _tg_cfg.get("state_cache_ttl_seconds", 5)
 TG_RATE_LIMIT_CLEANUP = _tg_cfg.get("rate_limit_cleanup_seconds", 3600)
 TG_BUTTON_CALLBACK_TIMEOUT = _tg_cfg.get("button_callback_timeout_seconds", 30)
+
+# Pre-compiled regex patterns for performance
+# Used to strip HTML tags when sending plain text fallback messages
+_RE_HTML_TAGS = re.compile(r"<[^>]+>")
 
 # Configure logging with file handler
 LOG_DIR = Path(__file__).parent / "logs"
@@ -246,8 +251,7 @@ def _extract_portfolios(state: dict) -> dict:
     return state.get("portfolios", state)
 
 
-# Paper trading ports constant
-# LOW FIX (IO-1): socket import moved to top of file (line 11)
+# Paper trading ports constant (IB Gateway: 4002 paper, 4001 live)
 PAPER_TRADING_PORTS = [7497, 4002]
 
 
@@ -796,10 +800,8 @@ class TradingTelegramBot:
             # BadRequest often means malformed HTML - try without parse_mode
             logger.warning(f"BadRequest sending message (trying plain text): {e}")
             try:
-                # Strip HTML tags for fallback
-                import re
-
-                plain_text = re.sub(r"<[^>]+>", "", text)
+                # Strip HTML tags for fallback (use module-level compiled regex)
+                plain_text = _RE_HTML_TAGS.sub("", text)
                 await update.message.reply_text(plain_text[: self.MAX_MESSAGE_LENGTH])
                 return True
             except Exception as inner_e:
@@ -4688,9 +4690,8 @@ Kill switch - para trading
                     f"BadRequest (attempt {attempt + 1}), trying plain text: {e}"
                 )
                 try:
-                    import re
-
-                    plain_text = re.sub(r"<[^>]+>", "", text)
+                    # Strip HTML tags for fallback (use module-level compiled regex)
+                    plain_text = _RE_HTML_TAGS.sub("", text)
                     await context.bot.send_message(
                         chat_id=self.chat_id, text=plain_text[: self.MAX_MESSAGE_LENGTH]
                     )

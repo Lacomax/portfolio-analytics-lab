@@ -272,9 +272,25 @@ class TradingCalendar:
     Provides market-aware checks for safe trading windows.
     """
 
+    # Maximum number of earnings cache entries (prevents memory leak)
+    MAX_EARNINGS_CACHE_SIZE = 100
+
     def __init__(self):
         self.earnings_cache = {}
         self.cache_duration = timedelta(hours=24)
+
+    def _enforce_cache_limit(self) -> None:
+        """Remove oldest cache entries if cache exceeds size limit."""
+        if len(self.earnings_cache) > self.MAX_EARNINGS_CACHE_SIZE:
+            # Sort by cache time (oldest first) and remove oldest entries
+            sorted_items = sorted(
+                self.earnings_cache.items(),
+                key=lambda x: x[1][0],  # Sort by cache_time (first element of tuple)
+            )
+            # Keep only the newest MAX_EARNINGS_CACHE_SIZE entries
+            entries_to_remove = len(self.earnings_cache) - self.MAX_EARNINGS_CACHE_SIZE
+            for symbol, _ in sorted_items[:entries_to_remove]:
+                del self.earnings_cache[symbol]
 
     def is_fomc_day(self, date: datetime = None) -> bool:
         """Check if today is FOMC day."""
@@ -317,11 +333,13 @@ class TradingCalendar:
                 if isinstance(ed, str):
                     ed = datetime.fromisoformat(ed)
                 self.earnings_cache[symbol] = (datetime.now(), ed)
+                self._enforce_cache_limit()
                 return ed
         except Exception as e:
             logger.debug(f"Could not get earnings for {symbol}: {e}")
 
         self.earnings_cache[symbol] = (datetime.now(), None)
+        self._enforce_cache_limit()
         return None
 
     def is_near_earnings(

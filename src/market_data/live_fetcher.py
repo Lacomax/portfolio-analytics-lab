@@ -65,6 +65,10 @@ class LiveMarketFetcher:
         "1mo",
     ]
 
+    # Cache size limits (prevents memory leaks)
+    MAX_QUOTE_CACHE_SIZE = 500  # Max quote entries
+    MAX_DATA_CACHE_SIZE = 200  # Max OHLCV data entries
+
     def __init__(self, cache_seconds: int = 60):
         """
         Initialize the fetcher.
@@ -75,6 +79,28 @@ class LiveMarketFetcher:
         self.cache_seconds = cache_seconds
         self._quote_cache: dict[str, tuple[datetime, MarketQuote]] = {}
         self._data_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
+
+    def _enforce_quote_cache_limit(self) -> None:
+        """Remove oldest quote cache entries if exceeds limit."""
+        if len(self._quote_cache) > self.MAX_QUOTE_CACHE_SIZE:
+            sorted_items = sorted(
+                self._quote_cache.items(),
+                key=lambda x: x[1][0],  # Sort by timestamp
+            )
+            entries_to_remove = len(self._quote_cache) - self.MAX_QUOTE_CACHE_SIZE
+            for symbol, _ in sorted_items[:entries_to_remove]:
+                del self._quote_cache[symbol]
+
+    def _enforce_data_cache_limit(self) -> None:
+        """Remove oldest data cache entries if exceeds limit."""
+        if len(self._data_cache) > self.MAX_DATA_CACHE_SIZE:
+            sorted_items = sorted(
+                self._data_cache.items(),
+                key=lambda x: x[1][0],  # Sort by timestamp
+            )
+            entries_to_remove = len(self._data_cache) - self.MAX_DATA_CACHE_SIZE
+            for cache_key, _ in sorted_items[:entries_to_remove]:
+                del self._data_cache[cache_key]
 
     def get_intraday_data(
         self, symbol: str, interval: str = "5m", days: int = 5
@@ -134,6 +160,7 @@ class LiveMarketFetcher:
 
             # Cache the result
             self._data_cache[cache_key] = (datetime.now(), df.copy())
+            self._enforce_data_cache_limit()
 
             logger.info(f"Fetched {len(df)} bars for {symbol} ({interval})")
             return df
@@ -220,6 +247,7 @@ class LiveMarketFetcher:
 
             # Cache
             self._quote_cache[symbol] = (datetime.now(), quote)
+            self._enforce_quote_cache_limit()
 
             return quote
 

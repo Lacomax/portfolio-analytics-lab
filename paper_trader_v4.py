@@ -90,6 +90,7 @@ from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
+from src.signals.validation import is_valid_signal, validate_signal
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
 from src.utils.notification_queue import (
@@ -1376,7 +1377,10 @@ class PaperTraderV4:
             return 0.5
 
     def _get_signal_smart(self, symbol: str) -> dict | None:
-        """Get signal with smart caching (thread-safe)."""
+        """Get signal with smart caching (thread-safe).
+
+        FIX (2026-02-05): Added validation when reading/writing cache to reject bad data.
+        """
         cache_key = symbol
         now = time.time()
 
@@ -1386,14 +1390,30 @@ class PaperTraderV4:
                 cached = self._signal_cache[cache_key]
                 cache_time = cached.get("_cache_time", 0)
                 if now - cache_time < PRICE_CACHE_TTL * 2:
-                    return cached
+                    # FIX (2026-02-05): Validate cached signal before returning
+                    if is_valid_signal(cached, log_rejections=False):
+                        return cached
+                    else:
+                        # Invalid cached data - remove and regenerate
+                        logger.warning(
+                            f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
+                        )
+                        del self._signal_cache[cache_key]
 
         # Signal evaluation outside lock (may involve I/O)
         signal = self._evaluate_signal(symbol)
         if signal:
-            signal["_cache_time"] = now
-            with self._signal_cache_lock:
-                self._signal_cache[cache_key] = signal
+            # FIX (2026-02-05): Validate signal before caching
+            if validate_signal(signal, symbol=symbol, strict=True, log_rejections=True):
+                signal["_cache_time"] = now
+                with self._signal_cache_lock:
+                    self._signal_cache[cache_key] = signal
+            else:
+                # Signal failed validation - don't cache, return None
+                logger.warning(
+                    f"[SIGNAL_REJECT] {symbol} - Fresh signal failed validation, not caching"
+                )
+                return None
 
         return signal
 
@@ -3170,6 +3190,15 @@ class PaperTraderV4:
                         signal["efficiency_ratio"] = er
                         atr = self._calculate_atr(df)
                         signal["atr"] = atr
+
+                        # FIX (2026-02-05): Validate signal before caching to reject NaN/bad data
+                        if not validate_signal(
+                            signal, symbol=symbol, strict=True, log_rejections=True
+                        ):
+                            logger.warning(
+                                f"[SCAN_REJECT] {symbol} - Signal failed validation, skipping"
+                            )
+                            continue
 
                         # FIX (2026-02-01): Cache signal for signal-aware trailing stop
                         signal["_cache_time"] = time.time()

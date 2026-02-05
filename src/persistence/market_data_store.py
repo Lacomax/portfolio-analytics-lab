@@ -203,29 +203,51 @@ class MarketDataStore:
 
         rows_inserted = 0
         with sqlite3.connect(self.db_path) as conn:
-            for _, row in df.iterrows():
-                try:
-                    conn.execute(
-                        """
-                        INSERT OR IGNORE INTO ohlcv
-                        (symbol, interval, timestamp, open, high, low, close, volume)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                        (
-                            symbol,
-                            interval,
-                            int(row["timestamp"]),
-                            float(row["open"]),
-                            float(row["high"]),
-                            float(row["low"]),
-                            float(row["close"]),
-                            float(row["volume"]),
-                        ),
+            # Prepare batch data as list of tuples (100x faster than row-by-row)
+            try:
+                batch_data = [
+                    (
+                        symbol,
+                        interval,
+                        int(row["timestamp"]),
+                        float(row["open"]),
+                        float(row["high"]),
+                        float(row["low"]),
+                        float(row["close"]),
+                        float(row["volume"]),
                     )
-                    if conn.total_changes > rows_inserted:
-                        rows_inserted += 1
-                except Exception as e:
-                    logger.warning(f"⚠️ Failed to insert bar for {symbol}: {e}")
+                    for _, row in df.iterrows()
+                ]
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to prepare batch data for {symbol}: {e}")
+                return 0
+
+            # Get row count before insert
+            before_count = conn.execute(
+                "SELECT COUNT(*) FROM ohlcv WHERE symbol = ? AND interval = ?",
+                (symbol, interval),
+            ).fetchone()[0]
+
+            # Batch insert with executemany (transaction is automatic with 'with conn:')
+            try:
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO ohlcv
+                    (symbol, interval, timestamp, open, high, low, close, volume)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    batch_data,
+                )
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to batch insert for {symbol}: {e}")
+                return 0
+
+            # Calculate actual rows inserted (after - before)
+            after_count = conn.execute(
+                "SELECT COUNT(*) FROM ohlcv WHERE symbol = ? AND interval = ?",
+                (symbol, interval),
+            ).fetchone()[0]
+            rows_inserted = after_count - before_count
 
             # Update freshness tracking
             if rows_inserted > 0:

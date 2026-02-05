@@ -35,12 +35,16 @@ class PriceFetcher:
         - TTL-based cache to reduce API calls
         - Thread-safe cache access using locks
         - Graceful error handling for network/data errors
+        - Size-limited cache to prevent memory leaks
 
     Usage:
         fetcher = PriceFetcher(cache_ttl_seconds=30)
         price = fetcher.get_price("AAPL")
         prices = fetcher.get_prices(["AAPL", "MSFT", "GOOGL"])
     """
+
+    # Maximum cache entries (prevents memory leak)
+    MAX_CACHE_SIZE = 500
 
     def __init__(self, cache_ttl_seconds: int = 30):
         """
@@ -53,6 +57,17 @@ class PriceFetcher:
         self.cache_ttl = cache_ttl_seconds
         self._cache: dict[str, tuple[float, datetime]] = {}
         self._lock = threading.RLock()  # Reentrant lock for nested calls
+
+    def _enforce_cache_limit(self) -> None:
+        """Remove oldest cache entries if exceeds limit. Must be called with lock held."""
+        if len(self._cache) > self.MAX_CACHE_SIZE:
+            sorted_items = sorted(
+                self._cache.items(),
+                key=lambda x: x[1][1],  # Sort by timestamp (second element of tuple)
+            )
+            entries_to_remove = len(self._cache) - self.MAX_CACHE_SIZE
+            for symbol, _ in sorted_items[:entries_to_remove]:
+                del self._cache[symbol]
 
     def get_price(self, symbol: str) -> float | None:
         """
@@ -97,6 +112,7 @@ class PriceFetcher:
                 # Update cache (thread-safe)
                 with self._lock:
                     self._cache[symbol] = (price, datetime.now())
+                    self._enforce_cache_limit()
                 return price
         except ConnectionError as e:
             logger.warning(f"Network error fetching {symbol}: {e}")

@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.9] - 2026-02-05
+
+### Added
+
+**Signal Validation Module** (`src/signals/validation.py`):
+- Created centralized signal validation to reject bad data BEFORE caching
+- `validate_signal()`: Full validation with strict mode (for caching)
+- `is_valid_signal()`: Quick check (for reading from cache)
+- `sanitize_signal()`: Clean up invalid optional fields
+- Validates: score range [-100, 100], NaN/None/Inf rejection, direction, entry_quality
+- Cross-validates price/stop/target consistency (long: stop < price < target)
+- 39 new unit tests covering all edge cases
+
+### Fixed
+
+**Signal Cache NaN Prevention** (Bug Audit 2026-02-05):
+- `paper_trader_v4.py`: Added validation in `_get_signal_smart()` before caching
+- `paper_trader_v4.py`: Added validation in scan loop before caching signals
+- `paper_trader_v3.py`: Added validation in `_generate_fresh_signal()`
+- `paper_trader_v3.py`: Added validation in `_get_signal_smart()` for all code paths
+- `src/persistence/signal_store.py`: Refactored to use comprehensive validation
+- Previously, signal caches would accept and save NaN values, causing bad trading decisions
+
+All 1,162 tests pass (39 new).
+
+---
+
 ## [3.29.8] - 2026-02-05
 
 ### Fixed

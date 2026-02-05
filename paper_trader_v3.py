@@ -73,6 +73,7 @@ from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.regime.sector_ranking import get_sector_ranker
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
+from src.signals.validation import is_valid_signal, validate_signal
 from src.utils.automation import ConfigWatcher, get_adaptive_atr_multiplier
 from src.utils.file_io import append_jsonl, atomic_write_json, safe_write_json
 from src.utils.notification_queue import (
@@ -2017,6 +2018,15 @@ class PaperTraderV3:
                 "risk_reward": signal_obj.risk_reward,
             }
 
+            # FIX (2026-02-05): Validate signal before returning to reject NaN/bad data
+            if not validate_signal(
+                signal_dict, symbol=symbol, strict=True, log_rejections=True
+            ):
+                logger.warning(
+                    f"[FRESH_SIGNAL_REJECT] {symbol} - Generated signal failed validation"
+                )
+                return None
+
             return signal_dict
 
         except Exception as e:
@@ -2070,7 +2080,7 @@ class PaperTraderV3:
             if df is not None and len(df) >= MIN_TREND_BARS:
                 signal_obj = self.strategy.generate_signal(df, symbol)
                 if signal_obj:
-                    return {
+                    fresh_signal = {
                         "score": signal_obj.score,
                         "direction": signal_obj.direction,
                         "entry_quality": signal_obj.entry_quality,
@@ -2080,6 +2090,16 @@ class PaperTraderV3:
                         "risk_reward": signal_obj.risk_reward,
                         "cached": False,
                     }
+                    # FIX (2026-02-05): Validate signal before returning
+                    if validate_signal(
+                        fresh_signal, symbol=symbol, strict=True, log_rejections=True
+                    ):
+                        return fresh_signal
+                    else:
+                        logger.warning(
+                            f"[NOCACHE_SIGNAL_REJECT] {symbol} - Fresh signal failed validation"
+                        )
+                        return None
                 return None
             return self._generate_fresh_signal(symbol)
 
@@ -2169,21 +2189,10 @@ class PaperTraderV3:
                                     f"stop=${stop_loss:.2f}, target=${target:.2f}, RR={risk_reward:.3f}"
                                 )
 
-                                # FIX (2026-01-31): Validate cached score is not NaN before returning
-                                # NaN scores can occur from calculation errors and must not propagate
-                                cached_score = cached.get("score")
-                                if cached_score is None or (
-                                    isinstance(cached_score, (int, float))
-                                    and np.isnan(cached_score)
-                                ):
-                                    logger.warning(
-                                        f"[CACHE_NAN] {symbol} - Cached score is NaN/None, regenerating fresh"
-                                    )
-                                    return self._generate_fresh_signal(symbol)
-
-                                # Return cached signal with recalculated price/stop/target
-                                return {
-                                    "score": cached_score,
+                                # FIX (2026-02-05): Use centralized validation instead of just NaN check
+                                # Build the result signal first, then validate
+                                result_signal = {
+                                    "score": cached.get("score"),
                                     "direction": cached.get("direction"),
                                     "entry_quality": quality,
                                     "confidence": cached.get("confidence"),
@@ -2194,6 +2203,17 @@ class PaperTraderV3:
                                     "cached": True,
                                     "cache_age_minutes": age_minutes,
                                 }
+
+                                # Validate the assembled signal
+                                if not is_valid_signal(
+                                    result_signal, log_rejections=False
+                                ):
+                                    logger.warning(
+                                        f"[CACHE_INVALID] {symbol} - Cached signal failed validation, regenerating"
+                                    )
+                                    return self._generate_fresh_signal(symbol)
+
+                                return result_signal
                             except Exception as e:
                                 logger.warning(
                                     f"Error recalculating {symbol} from cache: {e}, generating fresh"
@@ -2226,7 +2246,7 @@ class PaperTraderV3:
             try:
                 signal_obj = self.strategy.generate_signal(df, symbol)
                 if signal_obj:
-                    return {
+                    fresh_signal = {
                         "score": signal_obj.score,
                         "direction": signal_obj.direction,
                         "entry_quality": signal_obj.entry_quality,
@@ -2236,6 +2256,16 @@ class PaperTraderV3:
                         "risk_reward": signal_obj.risk_reward,
                         "cached": False,
                     }
+                    # FIX (2026-02-05): Validate signal before returning
+                    if validate_signal(
+                        fresh_signal, symbol=symbol, strict=True, log_rejections=True
+                    ):
+                        return fresh_signal
+                    else:
+                        logger.warning(
+                            f"[SMART_SIGNAL_REJECT] {symbol} - Fresh signal from df failed validation"
+                        )
+                        # Fall through to _generate_fresh_signal as last resort
             except Exception as e:
                 logger.warning(f"Error generating signal from df for {symbol}: {e}")
 
@@ -6174,12 +6204,11 @@ class PaperTraderV3:
         ]:
             data = portfolio.to_dict()
             name = {
-                "aggressive": "AGGRESSIVE",
                 "conservative": "CONSERVATIVE",
                 "hybrid": "HYBRID",
                 "smart": "SMART",
                 "carver": "CARVER",
-                "reddit": "REDDIT",
+                "max": "MAX",
             }.get(portfolio.name, portfolio.name.upper())
 
             print(f"\n[{name}]")

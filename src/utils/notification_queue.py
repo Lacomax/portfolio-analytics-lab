@@ -47,7 +47,7 @@ def add_notification(notification: dict) -> bool:
     Args:
         notification: Dict with keys like:
             - type: "ENTRY" or "EXIT"
-            - portfolio: "AGGRESSIVE", "CONSERVATIVE", "HYBRID", "SMART", or "CARVER"
+            - portfolio: "CONSERVATIVE", "HYBRID", "SMART", "CARVER", or "MAX"
             - symbol: Stock/crypto symbol
             - price: Entry/exit price
             - shares: Number of shares

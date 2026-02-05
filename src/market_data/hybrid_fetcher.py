@@ -22,6 +22,7 @@ Usage:
 """
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,9 @@ from src.utils.retry import RetryConfig, retry_with_backoff
 
 # HIGH-2 FIX (2026-01-20): Timeout for yfinance calls to prevent infinite hangs
 YAHOO_FETCH_TIMEOUT = 30  # seconds
+
+# Pre-compiled regex pattern for parsing period strings (e.g., "5d", "1mo")
+_RE_PERIOD_FORMAT = re.compile(r"(\d+)([a-z]+)")
 
 logger = logging.getLogger(__name__)
 
@@ -408,10 +412,8 @@ class HybridFetcher:
         """
         period = period.lower().strip()
 
-        # Parse the number and unit
-        import re
-
-        match = re.match(r"(\d+)([a-z]+)", period)
+        # Parse the number and unit using module-level compiled regex
+        match = _RE_PERIOD_FORMAT.match(period)
         if not match:
             logger.warning(f"Invalid period format: {period}, defaulting to 1 day")
             return 1

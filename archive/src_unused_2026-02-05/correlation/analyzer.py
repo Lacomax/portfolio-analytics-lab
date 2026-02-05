@@ -79,15 +79,19 @@ class CorrelationMatrix:
     matrix: np.ndarray
     period_days: int
     timestamp: datetime = field(default_factory=datetime.now)
+    _symbol_to_idx: dict[str, int] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self):
+        """Build O(1) symbol-to-index mapping after initialization."""
+        self._symbol_to_idx = {sym: i for i, sym in enumerate(self.symbols)}
 
     def get_correlation(self, symbol1: str, symbol2: str) -> float:
-        """Get correlation between two symbols"""
-        try:
-            idx1 = self.symbols.index(symbol1)
-            idx2 = self.symbols.index(symbol2)
-            return float(self.matrix[idx1, idx2])
-        except ValueError:
+        """Get correlation between two symbols (O(1) lookup)."""
+        idx1 = self._symbol_to_idx.get(symbol1)
+        idx2 = self._symbol_to_idx.get(symbol2)
+        if idx1 is None or idx2 is None:
             return 0.0
+        return float(self.matrix[idx1, idx2])
 
     def get_pairs(self, min_correlation: float = 0.0) -> list[CorrelationPair]:
         """Get all pairs above minimum correlation"""
@@ -124,13 +128,12 @@ class CorrelationMatrix:
         return [p for p in self.get_pairs() if abs(p.correlation) < threshold]
 
     def most_correlated_with(self, symbol: str, n: int = 5) -> list[CorrelationPair]:
-        """Get n most correlated assets with given symbol"""
-        if symbol not in self.symbols:
+        """Get n most correlated assets with given symbol (O(1) index lookup)."""
+        idx = self._symbol_to_idx.get(symbol)
+        if idx is None:
             return []
 
         pairs = []
-        idx = self.symbols.index(symbol)
-
         for i, sym in enumerate(self.symbols):
             if sym != symbol:
                 corr = self.matrix[idx, i]
@@ -146,13 +149,12 @@ class CorrelationMatrix:
         return sorted(pairs, key=lambda p: abs(p.correlation), reverse=True)[:n]
 
     def least_correlated_with(self, symbol: str, n: int = 5) -> list[CorrelationPair]:
-        """Get n least correlated assets with given symbol"""
-        if symbol not in self.symbols:
+        """Get n least correlated assets with given symbol (O(1) index lookup)."""
+        idx = self._symbol_to_idx.get(symbol)
+        if idx is None:
             return []
 
         pairs = []
-        idx = self.symbols.index(symbol)
-
         for i, sym in enumerate(self.symbols):
             if sym != symbol:
                 corr = self.matrix[idx, i]
