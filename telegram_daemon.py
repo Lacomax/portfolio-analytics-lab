@@ -87,6 +87,7 @@ except ImportError:
 # Load configuration from config.yaml
 from src.config import get_config
 from src.utils.file_io import safe_read_json
+from src.utils.trade_stats import calc_closed_trades_stats
 
 _cfg = get_config()
 
@@ -582,16 +583,15 @@ class TradingTelegramBot:
         # Total P&L = Realized(gross) + Unrealized(gross) - All Fees
         total_pnl = realized_gross + unrealized_gross - total_fees
 
-        # Win/Loss stats - FIX (2026-02-02): Use > 1 threshold to exclude breakevens
-        # Consistent with /analytics and /metrics commands
-        # Breakevens: -$1 to +$1 (scratch trades due to commissions/slippage)
-        wins = sum(1 for t in trades if t.get("pnl", 0) > 1)
-        losses = sum(1 for t in trades if t.get("pnl", 0) < -1)
-        breakevens = len(trades) - wins - losses
-        win_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) > 1]
-        loss_pnls = [t.get("pnl", 0) for t in trades if t.get("pnl", 0) < -1]
-        avg_win = sum(win_pnls) / len(win_pnls) if win_pnls else 0
-        avg_loss = sum(loss_pnls) / len(loss_pnls) if loss_pnls else 0
+        # Win/Loss stats - FIX (2026-02-05): Use calc_closed_trades_stats for partial exit handling
+        # This combines trades by position_id so partial + final exits count as ONE position
+        # Example: Partial +$50 then final -$100 = ONE LOSS (-$50 net), not "1 win + 1 loss"
+        trade_stats = calc_closed_trades_stats(trades)
+        wins = trade_stats["win_count"]
+        losses = trade_stats["loss_count"]
+        breakevens = trade_stats["breakeven_count"]
+        avg_win = trade_stats["avg_win"]
+        avg_loss = trade_stats["avg_loss"]
         # Win rate only counts decisive trades (wins + losses), excludes breakevens
         decisive_trades = wins + losses
 
@@ -1596,12 +1596,11 @@ Kill switch - para trading
         msg += f"{'Tot $':<8}{fmt_pnl5(stats['CON']['total'])} {fmt_pnl5(stats['HYB']['total'])} {fmt_pnl5(stats['SMT']['total'])} {fmt_pnl5(stats['CVR']['total'])} {fmt_pnl5(stats['MAX']['total'])}\n"
         msg += "─" * 44 + "\n"
 
-        # Combined Pos/WR row for compactness
-        def fmt_pos_wr(pos, wr):
-            return f"{pos}/{wr:.0f}%".rjust(7)
-
-        msg += f"{'Pos/WR':<8}{fmt_pos_wr(stats['CON']['positions'], stats['CON']['win_rate'])} {fmt_pos_wr(stats['HYB']['positions'], stats['HYB']['win_rate'])} {fmt_pos_wr(stats['SMT']['positions'], stats['SMT']['win_rate'])} {fmt_pos_wr(stats['CVR']['positions'], stats['CVR']['win_rate'])} {fmt_pos_wr(stats['MAX']['positions'], stats['MAX']['win_rate'])}\n"
+        # FIX (2026-02-05): Separate Positions and WR rows as requested
+        msg += f"{'Pos':<8}{stats['CON']['positions']:>7} {stats['HYB']['positions']:>7} {stats['SMT']['positions']:>7} {stats['CVR']['positions']:>7} {stats['MAX']['positions']:>7}\n"
         msg += f"{'Trades':<8}{stats['CON']['trades']:>7} {stats['HYB']['trades']:>7} {stats['SMT']['trades']:>7} {stats['CVR']['trades']:>7} {stats['MAX']['trades']:>7}\n"
+        # WR now on its own line (uses partial exit calculation)
+        msg += f"{'WR%':<8}{stats['CON']['win_rate']:>6.0f}% {stats['HYB']['win_rate']:>6.0f}% {stats['SMT']['win_rate']:>6.0f}% {stats['CVR']['win_rate']:>6.0f}% {stats['MAX']['win_rate']:>6.0f}%\n"
         # Portfolio Heat row (risk if all stops hit)
         msg += f"{'Heat':<8}{stats['CON']['heat']:>6.1f}% {stats['HYB']['heat']:>6.1f}% {stats['SMT']['heat']:>6.1f}% {stats['CVR']['heat']:>6.1f}% {stats['MAX']['heat']:>6.1f}%\n"
         # Sharpe Ratio row (risk-adjusted returns, using % returns)
@@ -2897,6 +2896,7 @@ Kill switch - para trading
 
                 For emerging markets, we need the symbol to determine the specific
                 exchange (AR for .BA, ZA for .JO, AU for .AX, CL for .SN).
+                For Europe, we map to UK or EU based on suffix.
                 """
                 from src.calendar.trading_calendar import MARKET_HOURS
 
@@ -2913,6 +2913,11 @@ Kill switch - para trading
                     elif symbol.endswith(".SN"):
                         market_upper = "CL"  # Chile
 
+                # FIX (2026-02-05): Handle "europe" by mapping to UK or EU based on suffix
+                # MARKET_HOURS has "UK" and "EU", not "EUROPE"
+                if market_upper == "EUROPE" and symbol:
+                    market_upper = "UK" if symbol.endswith(".L") else "EU"
+
                 return MARKET_HOURS.get(market_upper)
 
             def format_signal_row(s: dict) -> str:
@@ -2921,9 +2926,6 @@ Kill switch - para trading
                 score = s.get("score", 0)
                 direction = s.get("direction", "LONG")
                 rr = s.get("risk_reward", 0)
-
-                # Detect if crypto (for conditional MO/VOL display)
-                is_crypto = symbol.endswith("-USD")
 
                 # FIX (2026-01-21): Override direction with actual position direction if exists
                 # Prevents showing SHORT when portfolio holds LONG (cache bypass issue)
@@ -2968,10 +2970,10 @@ Kill switch - para trading
                 # SC: Sector regime (OK or !!) - 2 chars fixed
                 sc_str = "OK" if sector_regime_ok else "!!"
 
-                # MOM: Momentum bars count (for crypto) or -- for stocks
-                # 2026-02-04: Show momentum bars count instead of OK/!!
+                # MOM: Momentum bars count - for ALL markets (not just crypto)
+                # 2026-02-05: Show momentum for all markets
                 momentum_bars = s.get("momentum_bars_count", 0)
-                if is_crypto and momentum_bars > 0:
+                if momentum_bars > 0:
                     mom_str = (
                         f"{momentum_bars}↑"
                         if direction in ["LONG", "STRONG_LONG"]
@@ -2980,8 +2982,9 @@ Kill switch - para trading
                 else:
                     mom_str = "--"
 
-                # VOL: Volume multiplier (1.3 format) - 2 chars fixed
-                vol_str = "--" if volume_mult is None else f"{volume_mult:.1f}"[:2]
+                # VOL: Volume multiplier (X.XX format) - 4 chars fixed
+                # 2026-02-05: Added 1 more decimal, show for all markets
+                vol_str = " -- " if volume_mult is None else f"{volume_mult:.2f}"[:4]
 
                 # Q: Entry quality (E/G/F/P) - 1 char
                 quality = s.get("entry_quality", "")
@@ -3026,7 +3029,7 @@ Kill switch - para trading
                 # lowercase=holding, UPPERCASE=would enter, !=correlation, €=no cash, *=max positions
                 flags = s.get("portfolio_flags", "-----")
 
-                # Fixed width: SYM(7) DIR(2) SCR(4) Q(1) R:R(3) ER(4) VX(2) SC(2) MO(2) VL(2) FLAGS(5)
+                # Fixed width: SYM(7) DIR(2) SCR(4) Q(1) R:R(3) ER(4) VX(2) SC(2) MO(2) VL(4) FLAGS(5)
                 # 2026-02-04: Added Q column, split RG into VX+SC, correlation shown in FLAGS
                 return f"{sym} {dir_str} {scr} {quality_code} {rr_str} {er_str} {vx_str} {sc_str} {mom_str} {vol_str} {flags}\n"
 
@@ -3112,9 +3115,9 @@ Kill switch - para trading
                     "emerging": "EMERGENTES",  # Argentina, South Africa, Chile, Australia
                 }
 
-                # Column header - 2026-02-04: Added Q, split RG into VX+SC
-                header = "SYM     DR  SCR Q R:R ER   VX SC MO VL CHSKM\n"
-                header += "─" * 46 + "\n"
+                # Column header - 2026-02-05: VL expanded to 4 chars
+                header = "SYM     DR  SCR Q R:R ER   VX SC MO VL   CHSKM\n"
+                header += "─" * 48 + "\n"
 
                 for market_key in ["us", "crypto", "europe", "asia", "emerging"]:
                     market_signals = markets[market_key]
@@ -3159,7 +3162,7 @@ Kill switch - para trading
             # Legend (2026-02-04: updated for new columns)
             msg += "\n<code>Q=Quality(E/G/F/P) ER=EfficiencyRatio</code>\n"
             msg += "<code>VX=VIX/Global SC=Sector regime</code>\n"
-            msg += "<code>MO=momentum VL=volume (crypto only)</code>\n"
+            msg += "<code>MO=momentum VL=volume</code>\n"
             msg += "<code>CHSKM: c/h/s/k/m=holding -=no entry</code>\n"
             msg += "<code>  €=no cash !=correlation *=max pos</code>"
 
@@ -3814,23 +3817,23 @@ Kill switch - para trading
                 pdata = portfolios_data.get(pf_key, {})
                 trades = pdata.get("trades_history", [])
 
-                # Separate wins/losses/breakevens (using > $1 threshold)
-                wins = [t for t in trades if t.get("pnl", 0) > 1]
-                losses = [t for t in trades if t.get("pnl", 0) < -1]
-                decisive = len(wins) + len(losses)
+                # FIX (2026-02-05): Use calc_closed_trades_stats for partial exit handling
+                # This combines trades by position_id so partial + final exits count as ONE position
+                trade_stats = calc_closed_trades_stats(trades)
+                wins_count = trade_stats["win_count"]
+                losses_count = trade_stats["loss_count"]
+                decisive = wins_count + losses_count
 
                 # Basic stats
-                total_pnl = sum(t.get("pnl", 0) for t in trades)
-                win_rate = (len(wins) / decisive * 100) if decisive > 0 else 0
-                gross_wins = sum(t.get("pnl", 0) for t in wins)
-                gross_losses = sum(t.get("pnl", 0) for t in losses)
+                total_pnl = trade_stats["realized_pnl"]
+                win_rate = (wins_count / decisive * 100) if decisive > 0 else 0
+                avg_win = trade_stats["avg_win"]
+                avg_loss = trade_stats["avg_loss"]
+                gross_wins = avg_win * wins_count if wins_count > 0 else 0
+                gross_losses = avg_loss * losses_count if losses_count > 0 else 0
                 profit_factor = (
                     gross_wins / abs(gross_losses) if gross_losses < -0.01 else 0
                 )
-
-                # Averages
-                avg_win = gross_wins / len(wins) if wins else 0
-                avg_loss = gross_losses / len(losses) if losses else 0
 
                 # Expectancy: (WR × avg_win) + ((1-WR) × avg_loss)
                 wr_decimal = win_rate / 100
@@ -3872,9 +3875,9 @@ Kill switch - para trading
                 alpha_metrics = detect_alpha_decay(trades)
 
                 all_metrics[pf_short] = {
-                    "trades": len(trades),
-                    "wins": len(wins),
-                    "losses": len(losses),
+                    "trades": trade_stats["total_positions"],
+                    "wins": wins_count,
+                    "losses": losses_count,
                     "win_rate": win_rate,
                     "total_pnl": total_pnl,
                     "profit_factor": profit_factor,

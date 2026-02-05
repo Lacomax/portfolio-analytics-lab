@@ -25,6 +25,7 @@ from src.core.entry_filters import (
     can_enter_carver,
     can_enter_conservative,
     can_enter_hybrid,
+    can_enter_max,
     can_enter_smart,
 )
 from src.core.exit_engine import check_smart_partial_exit, evaluate_exit
@@ -79,6 +80,7 @@ __all__ = [
     "can_enter_hybrid",
     "can_enter_smart",
     "can_enter_carver",
+    "can_enter_max",
     "EntryDecision",
     # Position Sizing
     "calculate_standard_size",

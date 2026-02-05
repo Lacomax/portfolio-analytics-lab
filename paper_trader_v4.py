@@ -1513,6 +1513,66 @@ class PaperTraderV4:
             logger.debug(f"Price data fetch error for {symbol}: {e}")
             return None
 
+    def _check_correlation_cached_only(
+        self, symbol: str, portfolio: Portfolio
+    ) -> tuple[bool | None, str]:
+        """Check correlation using ONLY cached data (no I/O).
+
+        Returns:
+            (True, "OK") - No correlation conflict
+            (False, "reason") - Correlation conflict detected
+            (None, "") - Cannot determine (no cached data)
+        """
+        if not portfolio.positions:
+            return True, "No existing positions"
+
+        try:
+            threshold = (
+                self.config.crypto.correlation_threshold
+                if self._is_crypto(symbol)
+                else self.config.risk.correlation_threshold_stock
+            )
+
+            # Check cache for signal symbol (no fetch)
+            cache_key = f"{symbol}_30d_1d"
+            with self._correlation_cache_lock:
+                if cache_key not in self._correlation_cache:
+                    return None, ""  # No cached data
+                new_data, _ = self._correlation_cache[cache_key]
+
+            if new_data is None or len(new_data) < MIN_CORRELATION_DATA_POINTS:
+                return None, ""
+
+            for existing_symbol in portfolio.positions:
+                pos_cache_key = f"{existing_symbol}_30d_1d"
+                with self._correlation_cache_lock:
+                    if pos_cache_key not in self._correlation_cache:
+                        continue  # Skip if no cached data
+                    existing_data, _ = self._correlation_cache[pos_cache_key]
+
+                if (
+                    existing_data is None
+                    or len(existing_data) < MIN_CORRELATION_DATA_POINTS
+                ):
+                    continue
+
+                try:
+                    combined = pd.DataFrame(
+                        {"new": new_data["close"], "existing": existing_data["close"]}
+                    ).dropna()
+                    if len(combined) < MIN_CORRELATION_COMBINED:
+                        continue
+                    corr = combined["new"].corr(combined["existing"])
+                    if abs(corr) >= threshold:
+                        return False, f"Correlation with {existing_symbol} ({corr:.2f})"
+                except Exception:
+                    continue
+
+            return True, "OK"
+
+        except Exception:
+            return None, ""
+
     def _check_correlation(self, symbol: str, portfolio: Portfolio) -> tuple[bool, str]:
         """Check if new position would be too correlated with existing positions."""
         if not portfolio.positions:
@@ -2110,11 +2170,12 @@ class PaperTraderV4:
         - Stock: min_score=50, dynamic R:R based on VIX/volatility (1.5-2.5)
 
         Uses CARVER-style ATR sizing with Kelly criterion.
+        Note: MAX has relaxed position limits compared to other portfolios.
         """
         symbol = signal.get("symbol", "")
         is_crypto = self._is_crypto(symbol)
 
-        # Stage 1: Base checks (position limits, cooldown)
+        # Stage 1: Base checks (cooldown, VIX, correlation, etc.)
         ok, reason = self._check_base_entry_criteria(signal, portfolio)
         if not ok:
             return False, reason
@@ -2152,12 +2213,11 @@ class PaperTraderV4:
 
         # CRYPTO-SPECIFIC FILTERS
         if is_crypto:
-            # FIX (2026-02-01): MAX was missing crypto limit check!
-            # Count current crypto positions
+            # Crypto limit check
             crypto_count = sum(1 for s in portfolio.positions if self._is_crypto(s))
             max_crypto = self.config.positions.max_crypto
             if crypto_count >= max_crypto:
-                return False, f"MAX: Max crypto positions ({crypto_count}/{max_crypto})"
+                return False, f"Max crypto positions ({crypto_count}/{max_crypto})"
 
         # STOCK-SPECIFIC FILTERS
         if not is_crypto:
@@ -2191,7 +2251,7 @@ class PaperTraderV4:
             if sector:
                 sector_counts = portfolio.get_sector_counts()
                 if sector_counts.get(sector, 0) >= MAX_PER_SECTOR:
-                    return False, f"MAX: Max {sector} positions"
+                    return False, f"Max {sector} positions"
 
             # Quantum stocks excluded
             if symbol in QUANTUM_SYMBOLS:
@@ -2201,7 +2261,7 @@ class PaperTraderV4:
             if symbol in LEVERAGED_ETFS:
                 lev_count = sum(1 for s in portfolio.positions if s in LEVERAGED_ETFS)
                 if lev_count >= MAX_LEVERAGED_ETFS:
-                    return False, "MAX: Max leveraged ETF positions"
+                    return False, "Max leveraged ETF positions"
 
         return True, "OK"
 
@@ -3244,10 +3304,70 @@ class PaperTraderV4:
         # Sort by absolute score (highest first)
         signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
 
+        # 2026-02-05 v8: Pre-fetch correlation data for positions + qualifying signals
+        # Use PARALLEL fetch to avoid sequential 10s delays
+        symbols_to_prefetch: set[str] = set()
+
+        # Add all open position symbols
+        for portfolio in self.portfolios.values():
+            symbols_to_prefetch.update(portfolio.positions.keys())
+
+        # Add signals that pass criteria (will need correlation check)
+        for sig in signals:
+            sym = sig.get("symbol", "")
+            is_crypto = self._is_crypto(sym)
+            direction = sig.get("direction", "")
+            quality = sig.get("entry_quality", "POOR")
+            score = abs(sig.get("score", 0))
+            rr = sig.get("risk_reward", 0)
+
+            # Check if signal passes basic criteria
+            if is_crypto:
+                regime_ok = True  # Crypto allows both directions
+            else:
+                is_long = direction in ["LONG", "STRONG_LONG"]
+                regime = self.current_regime
+                if direction == "NEUTRAL":
+                    regime_ok = False
+                elif is_long:
+                    regime_ok = regime in ["BULL", "SIDEWAYS"]
+                else:
+                    regime_ok = regime in ["BEAR", "SIDEWAYS"]
+
+            if (
+                regime_ok
+                and quality in ("EXCELLENT", "GOOD")
+                and score >= 40
+                and rr >= 1.1
+            ):
+                symbols_to_prefetch.add(sym)
+
+        symbols_to_prefetch.discard("")
+
+        if symbols_to_prefetch:
+            logger.info(
+                f"Pre-fetching correlation data for {len(symbols_to_prefetch)} symbols (parallel)"
+            )
+            fetch_start = time.time()
+            futures = []
+            for sym in symbols_to_prefetch:
+                future = self._scan_executor.submit(self._get_cached_price_data, sym)
+                futures.append((sym, future))
+            # Wait for all with short timeout (don't block too long)
+            for _sym, future in futures:
+                try:
+                    future.result(timeout=10)
+                except Exception:
+                    pass  # Will skip correlation for this symbol
+            logger.info(
+                f"Correlation pre-fetch completed in {time.time() - fetch_start:.1f}s"
+            )
+
         # Build portfolio entry flags for each signal (V3 parity - 2026-02-03)
         for sig in signals:
             sym = sig.get("symbol", "")
             df = sig.pop("_df", None)
+            # MO/VL calculation uses df from _df key (set during scan)
             is_crypto = self._is_crypto(sym)
             direction = sig.get("direction", "")
             is_long = direction in ["LONG", "STRONG_LONG"]
@@ -3284,7 +3404,9 @@ class PaperTraderV4:
             volume_mult = None
             if df is not None and len(df) >= 5:
                 try:
-                    closes = df["Close"].values
+                    # FIX (2026-02-05): HybridFetcher returns lowercase column names
+                    close_col = "close" if "close" in df.columns else "Close"
+                    closes = df[close_col].values
                     # Count consecutive momentum bars starting from -2 (skip last bar)
                     # This is more forgiving as the last bar might be a retracement
                     for i in range(2, min(12, len(closes))):
@@ -3302,8 +3424,10 @@ class PaperTraderV4:
                     momentum_ok = momentum_bars_count >= 2
 
                     # Volume multiplier - compare last bar to 20-bar average
-                    if "Volume" in df.columns:
-                        vol = df["Volume"].values
+                    # FIX (2026-02-05): HybridFetcher returns lowercase column names
+                    vol_col = "volume" if "volume" in df.columns else "Volume"
+                    if vol_col in df.columns:
+                        vol = df[vol_col].values
                         # Filter out zero volumes before calculating average
                         valid_vol = vol[-21:-1] if len(vol) >= 21 else vol[:-1]
                         valid_vol = valid_vol[valid_vol > 0]
@@ -3361,37 +3485,50 @@ class PaperTraderV4:
             ) -> str:
                 r"""Determine flag symbol based on entry result and reason.
 
-                2026-02-04: New logic - only show €/!/\* if signal passes all criteria
-                but is blocked by cash/correlation/max positions.
+                2026-02-05 v3: Full flag order with cached correlation:
+                1. Pass criteria? No → "-"
+                2. Correlation conflict? Yes → "!"
+                3. Max positions? Yes → "*"
+                4. No cash? Yes → "€"
+                5. Would enter? Yes → lowercase letter
                 """
-                # If signal doesn't pass basic criteria, always show "-"
+                # 1. If signal doesn't pass basic criteria, always show "-"
                 if not signal_ok:
                     return "-"
 
-                # Signal passes criteria - check why it can't enter
-                if can:
-                    # Would enter - but we don't show uppercase anymore
-                    # This case shouldn't happen if signal_ok is properly checked
-                    return "-"
-
-                # Check specific blocking reasons (only if signal passes criteria)
+                # Signal passes criteria - check blocking reasons in order
                 reason_lower = reason.lower()
-                if "correlation" in reason_lower:
-                    return "!"  # Correlation conflict
-                if "insufficient cash" in reason_lower:
-                    return "€"  # No cash
-                if reason.startswith("Max ") or "max " in reason_lower:
-                    return "*"  # Position limit
 
-                # Other reasons (shouldn't happen if signal_ok check is correct)
+                # 2. Correlation conflict
+                if "correlation" in reason_lower:
+                    return "!"
+
+                # 3. Max positions (only actual position limit messages)
+                if reason.startswith("Max ") and "position" in reason_lower:
+                    return "*"
+
+                # 4. No cash
+                if "insufficient cash" in reason_lower:
+                    return "€"
+
+                # 5. Would enter - show lowercase letter
+                if can:
+                    return letter
+
+                # Other blocking reasons (signal criteria not fully met)
                 return "-"
 
+            # 2026-02-05 v8: Correlation data pre-fetched in parallel above
+            # No per-signal fetch here - use cached data only
+
+            # 2026-02-05 FIX v8: Flag generation with cached correlation
+            # Order: 1.criteria → 2.correlation (cached) → 3.max positions → 4.cash → 5.letter
             for pname, portfolio in self.portfolios.items():
                 letter = flag_letters.get(pname, "-")
+
                 # Check if portfolio already holds this symbol
                 if sym in portfolio.positions:
                     flags.append(letter)  # lowercase = holding
-                    # Still mark as "ok" if holding
                     if pname == "conservative":
                         con_ok = True
                     elif pname == "hybrid":
@@ -3403,33 +3540,55 @@ class PaperTraderV4:
                     elif pname == "max":
                         max_ok = True
                 else:
-                    # Check if portfolio would enter
-                    try:
-                        if pname == "conservative":
-                            can, reason = self._can_enter_conservative(sig, portfolio)
-                            con_ok = can
-                        elif pname == "hybrid":
-                            can, reason = self._can_enter_hybrid(sig, portfolio, df=df)
-                            hybrid_ok = can
-                        elif pname == "smart":
-                            can, reason = self._can_enter_smart(sig, portfolio, df=df)
-                            smart_ok = can
-                        elif pname == "carver":
-                            can, reason = self._can_enter_carver(sig, portfolio)
-                            carver_ok = can
-                        elif pname == "max":
-                            can, reason = self._can_enter_max(sig, portfolio, df=df)
-                            max_ok = can
-                        else:
-                            can = False
-                            reason = "Unknown portfolio"
+                    can = False
+                    reason = ""
+                    snapshot = portfolio.to_snapshot(self.config)
+                    limits = self.config.positions
 
-                        flags.append(
-                            get_flag_symbol(can, reason, letter, signal_passes_criteria)
+                    # 1. Signal must pass basic criteria first
+                    if not signal_passes_criteria:
+                        reason = "Signal criteria not met"
+
+                    # 2. Correlation check (cached only - no I/O)
+                    elif portfolio.positions:
+                        corr_ok, corr_reason = self._check_correlation_cached_only(
+                            sym, portfolio
                         )
-                    except Exception as e:
-                        logger.debug(f"Entry check error for {sym}/{pname}: {e}")
-                        flags.append("-")
+                        if corr_ok is False:  # Explicit False = correlation conflict
+                            reason = f"Correlation: {corr_reason}"
+                        # corr_ok=None means no cached data, skip to next check
+
+                    # 3. Max positions check
+                    if not reason:
+                        if snapshot.num_positions >= limits.max_total:
+                            reason = "Max positions reached"
+                        elif is_crypto and snapshot.num_crypto >= limits.max_crypto:
+                            reason = "Max crypto positions"
+
+                    # 4. Cash check
+                    if not reason and portfolio.cash < 100:
+                        reason = "Insufficient cash"
+
+                    # 5. All checks passed - would likely enter
+                    if not reason:
+                        can = True
+                        reason = "OK"
+
+                    # Set _ok flags
+                    if pname == "conservative":
+                        con_ok = can
+                    elif pname == "hybrid":
+                        hybrid_ok = can
+                    elif pname == "smart":
+                        smart_ok = can
+                    elif pname == "carver":
+                        carver_ok = can
+                    elif pname == "max":
+                        max_ok = can
+
+                    flags.append(
+                        get_flag_symbol(can, reason, letter, signal_passes_criteria)
+                    )
 
             # Store individual portfolio flags (V3 parity)
             sig["con_ok"] = con_ok

@@ -5,6 +5,90 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.12] - 2026-02-05
+
+### Added
+
+**Correlation Check in Portfolio Flags**:
+- New `_check_correlation_cached_only()` method for fast correlation checks using cached data
+- Portfolio flags now show `!` when correlation conflict would block entry
+- Pre-fetch correlation data in parallel for qualifying signals + open positions
+- Uses ThreadPoolExecutor (8 workers) for parallel fetches
+
+### Changed
+
+**Flag Order Now Correct**:
+- Order: 1.criteria → 2.correlation → 3.max positions → 4.cash → 5.letter
+- `!` = correlation conflict (checked BEFORE max positions)
+- `*` = max positions reached (only if no correlation conflict)
+- `€` = insufficient cash
+- lowercase letter = would enter
+
+### Performance
+
+**Scan Time Optimization**:
+- Parallel pre-fetch: ~36s for 21 symbols (vs 96s+ sequential)
+- Total scan: ~2 minutes (vs 22+ minutes with I/O in flag loop)
+- Only fetches correlation data for signals that pass initial criteria
+- Correlation checks use cached data only (no blocking I/O during flag generation)
+
+---
+
+## [3.29.11] - 2026-02-05
+
+### Fixed
+
+**Telegram /metrics Error**:
+- Restored `src/analytics/alpha_decay.py` module (was accidentally archived)
+- `/metrics` command now works correctly again
+
+**Telegram /status WR Display**:
+- Separated Positions and WR into distinct rows (was combined as Pos/WR)
+- WR now uses partial exit calculation (combines trades by position_id)
+
+**Telegram Win Rate Calculation** (All Commands):
+- `_calc_portfolio_stats()`: Now uses `calc_closed_trades_stats()` for proper partial exit handling
+- `/metrics`: Now uses `calc_closed_trades_stats()` for proper partial exit handling
+- Partial + final exits from same position now correctly counted as ONE trade
+- Example: Partial +$50 then final -$100 = ONE LOSS (-$50 net), not "1 win + 1 loss"
+
+**Telegram /signals EUROPA Market Hours**:
+- Fixed EUROPA market showing no timing info (now shows "closes in Xh Xm")
+- `_get_market_hours()` now maps "europe" → "UK" or "EU" based on symbol suffix
+- European markets now correctly show open/close countdown like other markets
+
+**Telegram /signals MO and VL Columns**:
+- Fixed MO (momentum) and VL (volume) always showing "--"
+- Bug: Code used uppercase column names (`Close`, `Volume`) but HybridFetcher returns lowercase
+- Now uses case-insensitive column detection: `"close" if "close" in df.columns else "Close"`
+- MO now shows momentum bar count (e.g., `3↑` or `2↓` for crypto)
+- VL now shows volume multiplier (e.g., `1.5` = 1.5x average volume)
+
+**Portfolio Flag `*` Incorrectly Showing for MAX**:
+- Fixed MAX showing `*` flag for stocks that don't hit position limits
+- Bug: Flag logic checked `"max " in reason_lower` which matched ANY "MAX ..." rejection (score, R:R, etc.)
+- Now requires BOTH `reason.startswith("Max ")` AND `"position" in reason_lower`
+- Only true position limit messages trigger `*` flag ("Max crypto positions", "Max {sector} positions", etc.)
+
+**Telegram /signals MO/VL Display Improvements**:
+- MO (momentum) and VL (volume) now show for ALL markets (not just crypto)
+- VL now shows 2 decimals (e.g., "1.23" instead of "1.2")
+- Column width expanded from 2 to 4 chars for VL
+
+**Portfolio Flag Logic Reordered**:
+- Fixed bug where `can=True` returned "-" instead of lowercase letter
+- New check order: 1) Pass criteria?→"-" 2) Correlation?→"!" 3) Max positions?→"*" 4) No cash?→"€" 5) Would enter?→letter
+- Portfolios that WOULD enter now correctly show lowercase letter (c/h/s/k/m)
+
+### Technical
+
+- Added import: `from src.utils.trade_stats import calc_closed_trades_stats` to telegram_daemon.py
+- Added `can_enter_max` export to `src/core/__init__.py` (for future use)
+
+All 1,162 tests pass.
+
+---
+
 ## [3.29.9] - 2026-02-05
 
 ### Added
