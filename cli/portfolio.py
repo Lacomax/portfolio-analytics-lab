@@ -240,9 +240,11 @@ def run_alert_monitor(threshold: float = 5.0, interval: int = 60):
                         msg = "\n".join(
                             [f"{a['title']}: {a['message']}" for a in critical]
                         )
+                        # P1 FIX: Add timeout to prevent indefinite hang
                         requests.post(
                             f"https://api.telegram.org/bot{token}/sendMessage",
                             data={"chat_id": chat_id, "text": f"ALERT\n{msg}"},
+                            timeout=10,
                         )
                 except Exception as e:
                     logger.warning(f"Failed to send Telegram alert: {e}")

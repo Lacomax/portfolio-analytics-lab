@@ -274,8 +274,10 @@ class DaemonWatchdog:
                                 f"PID {pid} no longer matches {script_name}, skipping"
                             )
                             continue
-                    except Exception:
-                        continue  # Can't verify, skip
+                    except Exception as e:
+                        # P1 FIX: Log verification failures instead of silently continuing
+                        logger.debug(f"PID verification failed for {pid}: {e}")
+                        continue
 
                     try:
                         # taskkill is fast and reliable
@@ -418,14 +420,16 @@ class DaemonWatchdog:
                     )
                     if result.returncode == 0:
                         killed += 1
-                except Exception:
-                    pass
+                except Exception as e:
+                    # P1 FIX: Log pkill failures
+                    logger.debug(f"pkill failed for pattern {pattern}: {e}")
             try:
                 subprocess.run(
                     ["pkill", "-f", "tradebot"], capture_output=True, timeout=5
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                # P1 FIX: Log pkill failures
+                logger.debug(f"pkill failed for 'tradebot': {e}")
 
         if killed > 0:
             logger.info(f"Killed {killed} trading process(es)")
@@ -928,7 +932,9 @@ def check_existing_processes() -> dict[str, bool]:
                     last_beat = last_beat.replace(tzinfo=None)
                 age = (datetime.now() - last_beat).total_seconds()
                 status[name] = age < HEARTBEAT_TIMEOUT
-            except Exception:
+            except Exception as e:
+                # P1 FIX: Log heartbeat parsing failures
+                logger.debug(f"Heartbeat parsing failed for {name}: {e}")
                 status[name] = False
         else:
             status[name] = False

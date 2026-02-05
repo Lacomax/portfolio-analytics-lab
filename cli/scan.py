@@ -368,9 +368,14 @@ def scan_gaps(
     with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {executor.submit(get_gap, s): s for s in symbols}
         for future in as_completed(futures):
-            result = future.result()
-            if result:
-                results.append(result)
+            # P1 FIX: Wrap future.result() to catch worker exceptions
+            try:
+                result = future.result()
+                if result:
+                    results.append(result)
+            except Exception as e:
+                symbol = futures[future]
+                logger.debug(f"Gap scan worker exception for {symbol}: {e}")
 
     results.sort(key=lambda x: abs(x["gap_pct"]), reverse=True)
 
