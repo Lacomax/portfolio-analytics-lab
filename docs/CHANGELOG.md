@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.13] - 2026-02-05
+
+### Added
+
+**Enhanced /metrics Command**:
+- **Risk Metrics**: Max Drawdown, Sortino Ratio, Recovery Factor
+- **Trade Quality**: Payoff Ratio, Avg Win/Loss $, Best/Worst Trade
+- **Consistency**: Win/Loss Streaks, Avg Hold Time, Trades/Week
+- Organized into clear sections: Risk, Trade Quality, Position Sizing, Consistency, Alpha Decay
+
+### Changed
+
+**Metric Display Organization**:
+- Grouped related metrics into logical sections with separators
+- Added new legend explaining all metrics
+- More compact format while showing more data
+
+---
+
 ## [3.29.12] - 2026-02-05
 
 ### Added

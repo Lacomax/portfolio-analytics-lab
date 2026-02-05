@@ -3874,6 +3874,93 @@ Kill switch - para trading
                 # Alpha decay (30d vs 6m)
                 alpha_metrics = detect_alpha_decay(trades)
 
+                # === NEW METRICS (2026-02-05) ===
+                # Sortino Ratio: like Sharpe but only downside volatility
+                negative_returns = [
+                    t.get("pnl", 0) for t in trades if t.get("pnl", 0) < 0
+                ]
+                downside_std = (
+                    (sum(r**2 for r in negative_returns) / len(negative_returns)) ** 0.5
+                    if negative_returns
+                    else 0
+                )
+                sortino = expectancy / downside_std if downside_std > 0.01 else 0
+
+                # Max Drawdown (from cumulative P&L)
+                cumulative = 0
+                peak = 0
+                max_dd = 0
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    cumulative += t.get("pnl", 0)
+                    peak = max(peak, cumulative)
+                    dd = peak - cumulative
+                    max_dd = max(max_dd, dd)
+
+                # Best/Worst single trade
+                pnls = [t.get("pnl", 0) for t in trades]
+                best_trade = max(pnls) if pnls else 0
+                worst_trade = min(pnls) if pnls else 0
+
+                # Payoff Ratio (avg_win / avg_loss)
+                payoff = avg_win / abs(avg_loss) if avg_loss < -0.01 else 0
+
+                # Average hold time (hours)
+                hold_times = []
+                for t in trades:
+                    entry = t.get("entry_time", "")
+                    exit_t = t.get("exit_time", "")
+                    if entry and exit_t:
+                        try:
+                            from datetime import datetime
+
+                            # Handle both ISO format and simple format
+                            for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"]:
+                                try:
+                                    e = datetime.strptime(entry[:19], fmt)
+                                    x = datetime.strptime(exit_t[:19], fmt)
+                                    hold_times.append((x - e).total_seconds() / 3600)
+                                    break
+                                except ValueError:
+                                    continue
+                        except Exception:
+                            pass
+                avg_hold_hours = sum(hold_times) / len(hold_times) if hold_times else 0
+
+                # Trades per week (based on first/last trade dates)
+                if len(trades) >= 2:
+                    sorted_trades = sorted(trades, key=lambda x: x.get("exit_time", ""))
+                    first_exit = sorted_trades[0].get("exit_time", "")
+                    last_exit = sorted_trades[-1].get("exit_time", "")
+                    try:
+                        from datetime import datetime
+
+                        for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"]:
+                            try:
+                                first_dt = datetime.strptime(first_exit[:19], fmt)
+                                last_dt = datetime.strptime(last_exit[:19], fmt)
+                                days_span = max(1, (last_dt - first_dt).days)
+                                trades_per_week = len(trades) / days_span * 7
+                                break
+                            except ValueError:
+                                trades_per_week = 0
+                    except Exception:
+                        trades_per_week = 0
+                else:
+                    trades_per_week = 0
+
+                # Recovery Factor: Net Profit / Max Drawdown
+                recovery_factor = total_pnl / max_dd if max_dd > 0.01 else 0
+
+                # Max consecutive wins
+                max_win_streak = 0
+                current_win = 0
+                for t in sorted(trades, key=lambda x: x.get("exit_time", "")):
+                    if t.get("pnl", 0) > 1:
+                        current_win += 1
+                        max_win_streak = max(max_win_streak, current_win)
+                    else:
+                        current_win = 0
+
                 all_metrics[pf_short] = {
                     "trades": trade_stats["total_positions"],
                     "wins": wins_count,
@@ -3893,6 +3980,18 @@ Kill switch - para trading
                     "pf_6m": alpha_metrics.profit_factor_6m,
                     "is_degrading": alpha_metrics.is_degrading,
                     "alert": alpha_metrics.alert_level,
+                    # New metrics
+                    "sortino": sortino,
+                    "max_dd": max_dd,
+                    "best_trade": best_trade,
+                    "worst_trade": worst_trade,
+                    "payoff": payoff,
+                    "avg_hold": avg_hold_hours,
+                    "trades_week": trades_per_week,
+                    "recovery": recovery_factor,
+                    "max_win_streak": max_win_streak,
+                    "avg_win": avg_win,
+                    "avg_loss": avg_loss,
                 }
 
             # Format unified table
@@ -3955,13 +4054,70 @@ Kill switch - para trading
 
             msg += "─" * 44 + "\n"
 
-            # === ADVANCED METRICS ===
+            # === RISK METRICS ===
+            # Row: Max Drawdown
+            msg += f"{'MaxDD$':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["max_dd"]
+                msg += f"{-v:>+7,.0f} " if v > 0 else "      - "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Sortino Ratio
+            msg += f"{'Sortino':<8}"
+            for pf in pf_names:
+                msg += f"{fmt_sharpe(all_metrics[pf]['sortino'])} "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Recovery Factor
+            msg += f"{'Recovry':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["recovery"]
+                msg += f"{v:>7.1f} " if v else "      - "
+            msg = msg.rstrip() + "\n"
+
+            msg += "─" * 44 + "\n"
+
+            # === TRADE QUALITY ===
             # Row: Expectancy
             msg += f"{'Expect$':<8}"
             for pf in pf_names:
                 msg += f"{fmt_exp(all_metrics[pf]['expectancy'])} "
             msg = msg.rstrip() + "\n"
 
+            # Row: Payoff Ratio (avg win / avg loss)
+            msg += f"{'Payoff':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["payoff"]
+                msg += f"{v:>7.2f} " if v > 0 else "      - "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Avg Win / Avg Loss
+            msg += f"{'AvgW/L$':<8}"
+            for pf in pf_names:
+                w = all_metrics[pf]["avg_win"]
+                lo = all_metrics[pf]["avg_loss"]
+                if w > 0 or lo < 0:
+                    msg += f"{w:+.0f}/{lo:.0f} ".rjust(8)
+                else:
+                    msg += "      - "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Best / Worst trade
+            msg += f"{'Best$':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["best_trade"]
+                msg += f"{v:>+7,.0f} " if v else "      - "
+            msg = msg.rstrip() + "\n"
+
+            msg += f"{'Worst$':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["worst_trade"]
+                msg += f"{v:>+7,.0f} " if v else "      - "
+            msg = msg.rstrip() + "\n"
+
+            msg += "─" * 44 + "\n"
+
+            # === POSITION SIZING ===
             # Row: Kelly%
             msg += f"{'Kelly%':<8}"
             for pf in pf_names:
@@ -3974,12 +4130,34 @@ Kill switch - para trading
                 msg += f"{fmt_r(all_metrics[pf]['avg_r'])} "
             msg = msg.rstrip() + "\n"
 
-            # Row: Max Consecutive Losses
-            msg += f"{'MaxLoss':<8}"
+            msg += "─" * 44 + "\n"
+
+            # === CONSISTENCY ===
+            # Row: Win/Loss Streaks
+            msg += f"{'Streaks':<8}"
             for pf in pf_names:
-                v = all_metrics[pf]["max_consec"]
-                s = f"{v}L" if v else "-"
-                msg += f"{s:>7} "
+                w = all_metrics[pf]["max_win_streak"]
+                lo = all_metrics[pf]["max_consec"]
+                msg += f"{w}W/{lo}L".rjust(7) + " "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Avg Hold Time
+            msg += f"{'AvgHold':<8}"
+            for pf in pf_names:
+                h = all_metrics[pf]["avg_hold"]
+                if h > 24:
+                    msg += f"{h / 24:>5.1f}d ".rjust(8)
+                elif h > 0:
+                    msg += f"{h:>5.1f}h ".rjust(8)
+                else:
+                    msg += "      - "
+            msg = msg.rstrip() + "\n"
+
+            # Row: Trades per week
+            msg += f"{'Trd/Wk':<8}"
+            for pf in pf_names:
+                v = all_metrics[pf]["trades_week"]
+                msg += f"{v:>7.1f} " if v > 0 else "      - "
             msg = msg.rstrip() + "\n"
 
             msg += "─" * 44 + "\n"
@@ -4014,10 +4192,10 @@ Kill switch - para trading
             else:
                 msg += "\n✅ No alpha decay detected\n"
 
-            # Legend
-            msg += "\n<code>PF=Profit Factor | Expect$=Avg $/trade</code>\n"
-            msg += "<code>Kelly%=Optimal size | R=Risk-adjusted</code>\n"
-            msg += "<code>30d/6m=Last 30 days vs 6 months</code>"
+            # Legend (expanded)
+            msg += "\n<code>MaxDD=Max Drawdown | Sortino=Risk-adj</code>\n"
+            msg += "<code>Payoff=AvgWin/AvgLoss | Recovry=PnL/DD</code>\n"
+            msg += "<code>Streaks=MaxWin/MaxLoss consecutive</code>"
 
             await update.message.reply_text(
                 self._truncate_message(msg), parse_mode="HTML"
