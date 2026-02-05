@@ -12,10 +12,10 @@ Based on Claude_Prophet's approach:
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ class ManagedPosition:
     trailing_stop_activated: bool = False
     highest_price: float = 0.0  # For trailing stop
     lowest_price: float = float("inf")  # For short trailing stop
-    trade_id: Optional[int] = None
+    trade_id: int | None = None
     thesis: str = ""
     current_price: float = 0.0
     last_update: datetime = field(default_factory=datetime.now)
@@ -83,7 +83,7 @@ class ManagedPosition:
         """Position age in minutes"""
         return int((datetime.now() - self.entry_time).total_seconds() / 60)
 
-    def should_exit(self) -> tuple[bool, Optional[ExitReason]]:
+    def should_exit(self) -> tuple[bool, ExitReason | None]:
         """Check if position should be exited"""
 
         # Stop loss check
@@ -125,7 +125,7 @@ class ManagedPosition:
             if price > self.highest_price:
                 self.highest_price = price
                 # Check if trailing stop should activate
-                if not self.trailing_stop_activated:
+                if not self.trailing_stop_activated and self.entry_price > 0:
                     gain_pct = (price - self.entry_price) / self.entry_price
                     if gain_pct >= 0.05:  # 5% gain triggers trailing stop
                         self.trailing_stop_activated = True
@@ -135,7 +135,7 @@ class ManagedPosition:
         else:
             if price < self.lowest_price:
                 self.lowest_price = price
-                if not self.trailing_stop_activated:
+                if not self.trailing_stop_activated and self.entry_price > 0:
                     gain_pct = (self.entry_price - price) / self.entry_price
                     if gain_pct >= 0.05:
                         self.trailing_stop_activated = True
@@ -143,7 +143,7 @@ class ManagedPosition:
                             f"{self.symbol}: Trailing stop activated at +{gain_pct*100:.1f}%"
                         )
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         """Convert to dict for API response"""
         return {
             "symbol": self.symbol,
@@ -188,10 +188,10 @@ class PositionManager:
 
     def __init__(
         self,
-        config: Optional[PositionManagerConfig] = None,
-        price_fetcher: Optional[Callable] = None,
-        order_executor: Optional[Callable] = None,
-        on_exit_callback: Optional[Callable] = None,
+        config: PositionManagerConfig | None = None,
+        price_fetcher: Callable | None = None,
+        order_executor: Callable | None = None,
+        on_exit_callback: Callable | None = None,
     ):
         """
         Initialize Position Manager.
@@ -207,12 +207,12 @@ class PositionManager:
         self.order_executor = order_executor
         self.on_exit_callback = on_exit_callback
 
-        self.positions: Dict[str, ManagedPosition] = {}
-        self.closed_positions: List[Dict] = []
+        self.positions: dict[str, ManagedPosition] = {}
+        self.closed_positions: list[dict] = []
         self.daily_pnl: float = 0.0
         self.daily_loss_limit_hit: bool = False
         self.is_running: bool = False
-        self._monitor_task: Optional[asyncio.Task] = None
+        self._monitor_task: asyncio.Task | None = None
 
         # Stats
         self.total_trades: int = 0
@@ -393,11 +393,11 @@ class PositionManager:
         side: str,
         quantity: int,
         entry_price: float,
-        stop_loss_pct: Optional[float] = None,
-        take_profit_pct: Optional[float] = None,
-        trailing_stop_pct: Optional[float] = None,
+        stop_loss_pct: float | None = None,
+        take_profit_pct: float | None = None,
+        trailing_stop_pct: float | None = None,
         thesis: str = "",
-        trade_id: Optional[int] = None,
+        trade_id: int | None = None,
     ) -> ManagedPosition:
         """
         Add a position to be managed.
@@ -472,7 +472,7 @@ class PositionManager:
             self.positions[symbol].take_profit_price = new_tp_price
             logger.info(f"Updated {symbol} take profit to {new_tp_price:.2f}")
 
-    def get_status(self) -> Dict:
+    def get_status(self) -> dict:
         """Get position manager status"""
         win_rate = (
             self.winning_trades / self.total_trades * 100

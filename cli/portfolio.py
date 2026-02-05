@@ -22,6 +22,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.utils.file_io import safe_write_json
+
 logger = logging.getLogger(__name__)
 
 # Load config for thresholds
@@ -269,9 +271,11 @@ def take_snapshot(save: bool = False, as_json: bool = False) -> dict:
         filename = (
             SNAPSHOT_DIR / f"snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         )
-        with open(filename, "w") as f:
-            json.dump(status, f, indent=2, default=str)
-        status["saved_to"] = str(filename)
+        # P2-3 FIX: Use safe_write_json with FileLock for consistency
+        if safe_write_json(filename, status, timeout=10.0, indent=2):
+            status["saved_to"] = str(filename)
+        else:
+            status["error"] = "Failed to save snapshot"
 
     if as_json:
         print(json.dumps(status, indent=2, default=str))

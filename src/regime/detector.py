@@ -380,6 +380,9 @@ class RegimeDetector:
         """Smooth values using Wilder's smoothing."""
         if not values:
             return 0.0
+        # Guard: period must be > 0 for valid smoothing
+        if period <= 0:
+            return 0.0
         arr = np.array(values)
         alpha = 1 / period
         result = arr[0]

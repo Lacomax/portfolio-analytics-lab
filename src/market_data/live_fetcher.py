@@ -214,8 +214,8 @@ class LiveMarketFetcher:
                 else current_price,
             )
 
-            # Calculate spread
-            if quote.bid > 0 and quote.ask > 0:
+            # Calculate spread (guard against zero price)
+            if quote.bid > 0 and quote.ask > 0 and quote.price > 0:
                 quote.spread_pct = (quote.ask - quote.bid) / quote.price * 100
 
             # Cache
@@ -262,8 +262,11 @@ class LiveMarketFetcher:
 
         close = df["close"].values
 
-        # Calculate metrics
-        returns = np.diff(close) / close[:-1]
+        # Calculate metrics (guard against zero prices)
+        close_shifted = close[:-1]
+        close_shifted = np.where(close_shifted == 0, np.nan, close_shifted)
+        returns = np.diff(close) / close_shifted
+        returns = np.nan_to_num(returns, nan=0.0)  # Replace NaN with 0
         recent_returns = returns[-lookback:]
 
         # Momentum score (-100 to +100)

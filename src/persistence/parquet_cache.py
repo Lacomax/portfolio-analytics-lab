@@ -16,8 +16,20 @@ Directory Structure:
             BTC-USD_4h.parquet
             ETH-USD_4h.parquet
             AAPL_1d.parquet
+            *.parquet.lock        # Per-file locks (P2-14)
         metadata/
-            freshness.json    # Last update timestamps
+            freshness.json        # Last update timestamps
+            freshness.json.lock   # Metadata lock (P2-13)
+
+Thread Safety (Bug Fixes 2026-02-05):
+    - P2-13: Atomic write pattern - write parquet to temp file, then atomic rename
+             Prevents partial writes from being read if process crashes mid-write.
+             Metadata is updated after parquet rename (safe failure mode: stale metadata
+             triggers refetch, no data loss).
+    - P2-14: File locking via filelock - prevents V3, V4, and IB trader from
+             corrupting cache files when writing to the same symbol simultaneously.
+             Each symbol/interval has its own lock file (.parquet.lock).
+    - Reads remain lock-free (Parquet files are immutable during read).
 
 Usage:
     cache = ParquetCache()
@@ -31,6 +43,7 @@ Usage:
     df = cache.get_ohlcv("BTC-USD", "4h", start="2024-01-01")
 
 Created: 2026-02-01
+Updated: 2026-02-05 - P2-13/P2-14 race condition fixes
 """
 
 import json
@@ -41,8 +54,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+from filelock import FileLock, Timeout
 
 logger = logging.getLogger(__name__)
+
+# Lock timeout in seconds - prevent indefinite blocking
+LOCK_TIMEOUT_SECONDS = 30
 
 
 class ParquetCache:
@@ -119,27 +136,44 @@ class ParquetCache:
         """Get path to freshness metadata file."""
         return self.metadata_dir / "freshness.json"
 
+    def _get_freshness_lock(self) -> FileLock:
+        """Get file lock for freshness metadata.
+
+        P2-3 FIX: Add FileLock to prevent race conditions when multiple
+        processes (V3, V4, IB trader) update freshness.json simultaneously.
+        """
+        lock_path = self._get_freshness_path().with_suffix(".json.lock")
+        return FileLock(str(lock_path), timeout=LOCK_TIMEOUT_SECONDS)
+
     def _load_freshness(self) -> dict[str, dict]:
-        """Load freshness metadata from disk."""
+        """Load freshness metadata from disk with file locking."""
         path = self._get_freshness_path()
         if path.exists():
             try:
-                with open(path) as f:
+                with self._get_freshness_lock(), open(path) as f:
                     return json.load(f)
+            except Timeout:
+                logger.warning("Timeout acquiring freshness lock, using empty metadata")
             except (OSError, json.JSONDecodeError) as e:
                 logger.warning(f"Failed to load freshness metadata: {e}")
         return {}
 
     def _save_freshness(self) -> None:
-        """Save freshness metadata to disk atomically."""
+        """Save freshness metadata to disk with file locking and atomic write.
+
+        P2-3 FIX: Add FileLock to prevent race conditions when multiple
+        processes (V3, V4, IB trader) update freshness.json simultaneously.
+        """
         path = self._get_freshness_path()
         temp_path = path.with_suffix(".tmp")
 
         try:
-            with open(temp_path, "w") as f:
+            with self._get_freshness_lock(), open(temp_path, "w") as f:
                 json.dump(self._freshness, f, indent=2, default=str)
             # Atomic rename (works on Windows with os.replace)
             os.replace(temp_path, path)
+        except Timeout:
+            logger.error(f"Timeout acquiring freshness lock for {path}")
         except OSError as e:
             logger.error(f"Failed to save freshness metadata: {e}")
             if temp_path.exists():
@@ -155,6 +189,27 @@ class ParquetCache:
         """Get path to Parquet file for symbol/interval."""
         key = self._get_cache_key(symbol, interval)
         return self.ohlcv_dir / f"{key}.parquet"
+
+    def _get_lock_path(self, symbol: str, interval: str) -> Path:
+        """Get path to lock file for symbol/interval.
+
+        Lock files are used to prevent multiple processes (V3, V4, IB trader)
+        from writing to the same cache file simultaneously (P2-14 fix).
+        """
+        key = self._get_cache_key(symbol, interval)
+        return self.ohlcv_dir / f"{key}.parquet.lock"
+
+    def _acquire_lock(self, symbol: str, interval: str) -> FileLock:
+        """Acquire a file lock for the given symbol/interval.
+
+        Returns:
+            FileLock instance (caller must use as context manager)
+
+        Note:
+            Uses a 30-second timeout to prevent deadlocks.
+        """
+        lock_path = self._get_lock_path(symbol, interval)
+        return FileLock(str(lock_path), timeout=LOCK_TIMEOUT_SECONDS)
 
     def _is_intraday(self, interval: str) -> bool:
         """Check if interval is intraday (not daily/weekly)."""
@@ -292,61 +347,88 @@ class ParquetCache:
         # Merge with existing data if requested
         path = self._get_parquet_path(symbol, interval)
 
-        if merge and path.exists():
-            try:
-                existing = pd.read_parquet(path)
-                if "date" in existing.columns:
-                    existing["date"] = pd.to_datetime(existing["date"])
-                    if existing["date"].dt.tz is not None:
-                        existing["date"] = existing["date"].dt.tz_localize(None)
-                else:
-                    existing = existing.reset_index()
-                    existing.columns = [c.lower() for c in existing.columns]
-                    if "index" in existing.columns:
-                        existing = existing.rename(columns={"index": "date"})
-
-                # Merge and deduplicate
-                df = pd.concat([existing, df], ignore_index=True)
-                df = df.drop_duplicates(subset=["date"], keep="last")
-                df = df.sort_values("date")
-
-            except Exception as e:
-                logger.warning(f"Failed to merge with existing cache: {e}")
-
-        # Apply retention policy
-        retention = self.get_retention_days(interval)
-        cutoff = datetime.now() - timedelta(days=retention)
-        df = df[df["date"] >= cutoff]
-
-        # Write atomically
-        temp_path = path.with_suffix(".tmp")
+        # P2-14 FIX: Acquire file lock to prevent multiple processes
+        # (V3, V4, IB trader) from writing to the same cache file simultaneously
+        lock = self._acquire_lock(symbol, interval)
 
         try:
-            df.to_parquet(
-                temp_path,
-                engine="pyarrow",
-                compression=self.compression,
-                index=False,
+            with lock:
+                # Read existing data inside lock to prevent TOCTOU race
+                if merge and path.exists():
+                    try:
+                        existing = pd.read_parquet(path)
+                        if "date" in existing.columns:
+                            existing["date"] = pd.to_datetime(existing["date"])
+                            if existing["date"].dt.tz is not None:
+                                existing["date"] = existing["date"].dt.tz_localize(None)
+                        else:
+                            existing = existing.reset_index()
+                            existing.columns = [c.lower() for c in existing.columns]
+                            if "index" in existing.columns:
+                                existing = existing.rename(columns={"index": "date"})
+
+                        # Merge and deduplicate
+                        df = pd.concat([existing, df], ignore_index=True)
+                        df = df.drop_duplicates(subset=["date"], keep="last")
+                        df = df.sort_values("date")
+
+                    except Exception as e:
+                        logger.warning(f"Failed to merge with existing cache: {e}")
+
+                # Apply retention policy
+                retention = self.get_retention_days(interval)
+                cutoff = datetime.now() - timedelta(days=retention)
+                df = df[df["date"] >= cutoff]
+
+                # P2-13 FIX: Atomic write pattern
+                # 1. Write parquet to temp file
+                # 2. Prepare metadata update
+                # 3. Atomic rename parquet (makes data visible)
+                # 4. Update metadata (if this fails, data exists but is treated as stale - safe)
+                temp_path = path.with_suffix(".tmp")
+
+                try:
+                    # Step 1: Write parquet to temp file
+                    df.to_parquet(
+                        temp_path,
+                        engine="pyarrow",
+                        compression=self.compression,
+                        index=False,
+                    )
+
+                    # Step 2: Prepare metadata
+                    key = self._get_cache_key(symbol, interval)
+                    last_bar = df["date"].max()
+                    metadata = {
+                        "last_bar_timestamp": last_bar.isoformat(),
+                        "last_update": datetime.now().isoformat(),
+                        "bar_count": len(df),
+                    }
+
+                    # Step 3: Atomic rename parquet (makes data visible)
+                    os.replace(temp_path, path)
+
+                    # Step 4: Update freshness metadata
+                    # Note: If this fails after parquet rename, the parquet file exists
+                    # but will be treated as "stale" on next access, triggering a refetch.
+                    # This is the safe failure mode (data loss is impossible, worst case is refetch).
+                    self._freshness[key] = metadata
+                    self._save_freshness()
+
+                    logger.info(f"Cached {len(df)} bars for {symbol}/{interval}")
+                    return len(df)
+
+                except Exception as e:
+                    logger.error(f"Failed to write cache for {symbol}/{interval}: {e}")
+                    if temp_path.exists():
+                        temp_path.unlink()
+                    return 0
+
+        except Timeout:
+            logger.error(
+                f"Timeout acquiring lock for {symbol}/{interval} "
+                f"(another process may be writing)"
             )
-            os.replace(temp_path, path)
-
-            # Update freshness metadata
-            key = self._get_cache_key(symbol, interval)
-            last_bar = df["date"].max()
-            self._freshness[key] = {
-                "last_bar_timestamp": last_bar.isoformat(),
-                "last_update": datetime.now().isoformat(),
-                "bar_count": len(df),
-            }
-            self._save_freshness()
-
-            logger.info(f"Cached {len(df)} bars for {symbol}/{interval}")
-            return len(df)
-
-        except Exception as e:
-            logger.error(f"Failed to write cache for {symbol}/{interval}: {e}")
-            if temp_path.exists():
-                temp_path.unlink()
             return 0
 
     def get_last_bar_timestamp(
@@ -539,17 +621,37 @@ class ParquetCache:
             if interval:
                 key = f"{safe_symbol}_{interval}"
                 if name == key:
-                    path.unlink()
-                    deleted += 1
-                    if key in self._freshness:
-                        del self._freshness[key]
+                    # Acquire lock before deleting to prevent race with writers
+                    lock = self._acquire_lock(symbol, interval)
+                    try:
+                        with lock:
+                            if path.exists():  # Re-check after acquiring lock
+                                path.unlink()
+                                deleted += 1
+                            if key in self._freshness:
+                                del self._freshness[key]
+                    except Timeout:
+                        logger.warning(
+                            f"Timeout acquiring lock for {symbol}/{interval} during clear"
+                        )
             else:
                 if name.startswith(f"{safe_symbol}_"):
-                    path.unlink()
-                    deleted += 1
-                    key = name
-                    if key in self._freshness:
-                        del self._freshness[key]
+                    # Extract interval from key for lock
+                    parts = name.rsplit("_", 1)
+                    file_interval = parts[1] if len(parts) == 2 else "unknown"
+                    lock = self._acquire_lock(symbol, file_interval)
+                    try:
+                        with lock:
+                            if path.exists():  # Re-check after acquiring lock
+                                path.unlink()
+                                deleted += 1
+                            key = name
+                            if key in self._freshness:
+                                del self._freshness[key]
+                    except Timeout:
+                        logger.warning(
+                            f"Timeout acquiring lock for {name} during clear"
+                        )
 
         if deleted > 0:
             self._save_freshness()
@@ -559,14 +661,28 @@ class ParquetCache:
     def clear_all(self) -> int:
         """Clear all cached data.
 
+        Note: This method does NOT acquire individual locks since it's intended
+        for maintenance/reset operations. Callers should ensure no other processes
+        are actively using the cache during clear_all().
+
         Returns:
             Number of files deleted
         """
         deleted = 0
 
         for path in self.ohlcv_dir.glob("*.parquet"):
-            path.unlink()
-            deleted += 1
+            try:
+                path.unlink()
+                deleted += 1
+            except OSError as e:
+                logger.warning(f"Failed to delete {path}: {e}")
+
+        # Also clean up any stale lock files
+        for lock_path in self.ohlcv_dir.glob("*.parquet.lock"):
+            try:
+                lock_path.unlink()
+            except OSError:
+                pass  # Lock file may still be held
 
         self._freshness = {}
         self._save_freshness()
