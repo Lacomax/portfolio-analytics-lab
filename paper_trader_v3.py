@@ -6727,8 +6727,9 @@ def main():
                     cwd=Path(__file__).parent,
                 )
                 time.sleep(2)
-        except Exception:
-            pass
+        except Exception as e:
+            # P2-11 FIX: Log daemon stop failures instead of silent pass
+            print(f"  - Note: Could not stop daemon: {e}")
 
         # 3. Delete old state files and backups
         state_files = glob.glob(str(STATE_FILE.parent / "paper_trading_v3*"))
@@ -6787,8 +6788,9 @@ def main():
             )
             if "Started" in result.stdout:
                 print("  - Started telegram_daemon")
-        except Exception:
-            pass  # Telegram might not be needed
+        except Exception as e:
+            # P2-11 FIX: Log telegram start failures
+            print(f"  - Note: Could not start telegram_daemon: {e}")
 
         print("\nReset complete!")
         print("TIP: Use --reset --pause to keep kill switch active after reset")

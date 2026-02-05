@@ -2634,12 +2634,39 @@ class IBKRLiveTrader:
         except Exception as e:
             logger.error(f"Error saving state: {e}")
 
+    def _rotate_decisions_file(self) -> None:
+        """P2-12 FIX: Rotate decisions file if too large (>10MB)."""
+        try:
+            if (
+                IB_LIVE_DECISIONS_FILE.exists()
+                and IB_LIVE_DECISIONS_FILE.stat().st_size > 10 * 1024 * 1024
+            ):
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup = IB_LIVE_DECISIONS_FILE.with_suffix(f".{timestamp}.backup")
+                IB_LIVE_DECISIONS_FILE.rename(backup)
+                logger.info(f"Rotated decisions file to {backup}")
+
+                # Clean old backups (keep last 3)
+                backups = sorted(
+                    IB_LIVE_DECISIONS_FILE.parent.glob("ib_live_decisions.*.backup")
+                )
+                for old_backup in backups[:-3]:
+                    try:
+                        old_backup.unlink()
+                    except OSError:
+                        pass
+        except Exception as e:
+            logger.error(f"Error rotating decisions file: {e}")
+
     def _log_decision(
         self, decision_type: str, symbol: str, signal: dict, extra: Any = None
     ):
         """Log trading decision to JSONL file."""
         try:
             IB_LIVE_DECISIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+            # P2-12 FIX: Rotate before logging to prevent unbounded growth
+            self._rotate_decisions_file()
 
             entry = {
                 "timestamp": datetime.now().isoformat(),
@@ -2968,8 +2995,11 @@ class IBKRLiveTrader:
                                 if self.connector:
                                     try:
                                         self.connector.disconnect()
-                                    except Exception:
-                                        pass
+                                    except Exception as e:
+                                        # P2-11 FIX: Log disconnect failures at DEBUG
+                                        logger.debug(
+                                            f"Disconnect during health recovery failed: {e}"
+                                        )
                                 continue
                             self._last_health_check = now
                     else:
@@ -3025,8 +3055,9 @@ class IBKRLiveTrader:
                         logger.info("Attempting reconnection after CancelledError...")
                         try:
                             self.disconnect()
-                        except Exception:
-                            pass  # Ignore disconnect errors
+                        except Exception as e:
+                            # P2-11 FIX: Log disconnect failures at DEBUG
+                            logger.debug(f"Disconnect after CancelledError failed: {e}")
                         time.sleep(5)
                         # Connection will be retried in next loop iteration
 
@@ -3058,8 +3089,11 @@ class IBKRLiveTrader:
                         if not self.dry_run:
                             try:
                                 self.disconnect()
-                            except Exception:
-                                pass  # Ignore disconnect errors during recovery
+                            except Exception as e:
+                                # P2-11 FIX: Log disconnect failures at DEBUG
+                                logger.debug(
+                                    f"Disconnect during error recovery failed: {e}"
+                                )
                             time.sleep(5)
                     else:
                         # Short pause before retry

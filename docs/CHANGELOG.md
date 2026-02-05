@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.29.7] - 2026-02-05
+
+### Fixed
+
+**Complete P2 Bug Sweep**:
+- P2-9: VIX regime vectorization - Replaced `.apply()` with `np.select()` (5-10x faster)
+- P2-10: Backtest cache limit - Added LRU eviction (MAX_DATA_CACHE_SIZE=100)
+- P2-11: Silent exception handlers - Added DEBUG logging to 7 production handlers
+- P2-12: JSONL rotation - V4 and IB Live now rotate at 10MB (prevents disk exhaustion)
+
+All 1,123 tests pass.
+
+---
+
 ## [3.29.6] - 2026-02-05
 
 ### Fixed

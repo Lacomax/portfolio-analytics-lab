@@ -1219,6 +1219,9 @@ class PaperTraderV4:
     ) -> None:
         """Log a trading decision to JSONL file."""
         try:
+            # P2-12 FIX: Rotate before logging to prevent unbounded growth
+            self._rotate_decisions_file()
+
             entry = {
                 "timestamp": datetime.now().isoformat(),
                 "type": decision_type,

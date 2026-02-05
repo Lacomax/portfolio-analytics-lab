@@ -315,18 +315,18 @@ def calculate_regime_series(vix_df: pd.DataFrame, config: TradingConfig) -> pd.S
     VIX_ELEVATED = 25.0
     VIX_PANIC = 35.0
 
-    def get_regime(vix_val):
-        if vix_val >= VIX_PANIC:
-            return "EXTREME_BEAR"
-        elif vix_val >= VIX_ELEVATED:
-            return "BEAR"
-        elif vix_val <= VIX_COMPLACENT:
-            return "BULL"
-        else:
-            return "NEUTRAL"
-
-    # Create regime series indexed by date (tz-naive for compatibility)
-    regime_series = vix_df["close"].apply(get_regime)
+    # P2-9 FIX: Vectorized regime classification (replaces slow .apply())
+    vix_close = vix_df["close"]
+    conditions = [
+        vix_close >= VIX_PANIC,  # Highest priority
+        vix_close >= VIX_ELEVATED,
+        vix_close <= VIX_COMPLACENT,
+    ]
+    choices = ["EXTREME_BEAR", "BEAR", "BULL"]
+    regime_series = pd.Series(
+        np.select(conditions, choices, default="NEUTRAL"),
+        index=vix_df.index,
+    )
     dates = pd.to_datetime(vix_df["date"])
     # Convert to tz-naive if tz-aware
     if dates.dt.tz is not None:

@@ -20,9 +20,10 @@ import warnings
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 warnings.filterwarnings("ignore")
+
+from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
@@ -32,6 +33,9 @@ from src.config import get_config
 from src.indicators.core import atr as calculate_atr
 from src.indicators.core import sma
 from src.signals.unified_scorer import UnifiedSignalScorer
+
+# P2-10 FIX: Maximum cache size to prevent memory growth during long sweeps
+MAX_DATA_CACHE_SIZE = 100
 
 # Load configuration
 _cfg = get_config()
@@ -138,12 +142,15 @@ class ConservativeParameterSweep:
         self.months = months
         self.verbose = verbose
         self.unified = UnifiedSignalScorer()
-        self.data_cache = {}  # Cache downloaded data
+        # P2-10 FIX: Use OrderedDict for LRU eviction with size limit
+        self.data_cache: OrderedDict[str, pd.DataFrame] = OrderedDict()
 
-    def _fetch_data(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
-        """Fetch data with caching"""
+    def _fetch_data(self, symbol: str, interval: str) -> pd.DataFrame | None:
+        """Fetch data with caching (LRU eviction at MAX_DATA_CACHE_SIZE)."""
         cache_key = f"{symbol}_{interval}"
         if cache_key in self.data_cache:
+            # Move to end (most recently used)
+            self.data_cache.move_to_end(cache_key)
             return self.data_cache[cache_key]
 
         try:
@@ -152,6 +159,11 @@ class ConservativeParameterSweep:
             df = yf.Ticker(symbol).history(start=start, end=end, interval=interval)
             if df.empty or len(df) < 60:
                 return None
+
+            # P2-10 FIX: Evict oldest entries if cache is full
+            while len(self.data_cache) >= MAX_DATA_CACHE_SIZE:
+                self.data_cache.popitem(last=False)  # Remove oldest
+
             self.data_cache[cache_key] = df
             return df
         except Exception:
@@ -174,8 +186,8 @@ class ConservativeParameterSweep:
     ) -> BacktestResult:
         """Run a single backtest with specified parameters"""
 
-        positions: Dict[str, Position] = {}
-        trades: List[Trade] = []
+        positions: dict[str, Position] = {}
+        trades: list[Trade] = []
         equity = INITIAL_CAPITAL
         equity_curve = [INITIAL_CAPITAL]
 
@@ -186,7 +198,7 @@ class ConservativeParameterSweep:
         def can_enter_position(symbol: str, is_crypto: bool) -> bool:
             return not len(positions) >= MAX_POSITIONS
 
-        def check_entry(signal, symbol: str, regime: str) -> Tuple[bool, str, float]:
+        def check_entry(signal, symbol: str, regime: str) -> tuple[bool, str, float]:
             """CONSERVATIVE entry logic with parameter variations"""
             if not signal or symbol in QUANTUM_SYMBOLS:
                 return False, None, 1.0
@@ -491,11 +503,11 @@ class ConservativeParameterSweep:
 
     def run_sweep(
         self,
-        score_thresholds: List[int],
-        atr_multipliers: List[float],
-        rr_ratios: List[float],
-        correlation_thresholds: List[float],
-    ) -> List[BacktestResult]:
+        score_thresholds: list[int],
+        atr_multipliers: list[float],
+        rr_ratios: list[float],
+        correlation_thresholds: list[float],
+    ) -> list[BacktestResult]:
         """Run full parameter sweep"""
 
         total_combos = (
@@ -535,7 +547,7 @@ class ConservativeParameterSweep:
         print(f"\nCompleted {len(results)} backtests\n")
         return results
 
-    def print_results(self, results: List[BacktestResult]):
+    def print_results(self, results: list[BacktestResult]):
         """Print summary table of results"""
 
         if not results:
@@ -685,7 +697,7 @@ class ConservativeParameterSweep:
             )
             print(f"  P&L: ${by_pnl[0].total_pnl:,.0f}")
 
-    def save_results(self, results: List[BacktestResult], filename: str = None):
+    def save_results(self, results: list[BacktestResult], filename: str = None):
         """Save results to JSON file"""
         if filename is None:
             filename = f"backtests/logs/con_sweep_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"

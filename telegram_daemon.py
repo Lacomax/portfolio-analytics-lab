@@ -940,8 +940,9 @@ class TradingTelegramBot:
                     text="Error interno. Por favor intenta de nuevo.",
                     parse_mode=None,
                 )
-        except Exception:
-            pass  # Don't crash the error handler
+        except Exception as e:
+            # P2-11 FIX: Log error handler failures at DEBUG (don't crash, but record)
+            logger.debug(f"Error handler failed to send error message: {e}")
 
     def start(self) -> None:
         """Start the Telegram bot with all handlers and scheduled jobs (E5).
@@ -2218,8 +2219,9 @@ Kill switch - para trading
             logger.warning(f"Button callback timed out for action: {data}")
             try:
                 await query.edit_message_text(text="Timeout procesando solicitud.")
-            except Exception:
-                pass
+            except Exception as e:
+                # P2-11 FIX: Log timeout message send failures
+                logger.debug(f"Failed to send timeout message: {e}")
         except Exception as e:
             logger.exception(f"Error in button_callback: {e}")
             try:
