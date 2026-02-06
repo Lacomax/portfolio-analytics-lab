@@ -189,6 +189,11 @@ class IBKRConnector:
         # Farm status tracking (set by IB info codes 2104/2108)
         self.market_data_farm_ok: bool = False
 
+        # Error 326 tracking: set by _on_error callback, checked by connect() loop
+        self._error_326_seen: bool = False
+        # Suppress auto-reconnect during initial connect() loop
+        self._initial_connecting: bool = False
+
         # Register cleanup on process exit
         self._register_cleanup()
 
@@ -227,15 +232,20 @@ class IBKRConnector:
         except Exception:
             pass  # Stale session might already be gone, or connect failed
 
-    def _try_connect_with_id(self, cid: int) -> bool:
+    def _try_connect_with_id(
+        self, cid: int, connect_timeout: int | None = None
+    ) -> bool:
         """Attempt connection with a specific client ID.
 
         Args:
             cid: Client ID to use
+            connect_timeout: Override timeout for this attempt (uses self.timeout if None)
 
         Returns:
             True if connected successfully
         """
+        timeout = connect_timeout if connect_timeout is not None else self.timeout
+
         # Create fresh IB instance
         if self.ib is None:
             self.ib = IB()
@@ -247,7 +257,7 @@ class IBKRConnector:
             host=self.host,
             port=self.port,
             clientId=cid,
-            timeout=self.timeout,
+            timeout=timeout,
             readonly=self.readonly,
         )
 
@@ -315,68 +325,92 @@ class IBKRConnector:
             max_retries if max_retries is not None else self.max_reconnect_attempts
         )
 
-        for attempt in range(max_attempts):
-            if attempt > 0:
-                # Exponential backoff between retry rounds: 5s, 10s, 20s, 30s (max)
-                wait_time = min(5 * (2 ** (attempt - 1)), zombie_wait_seconds)
-                logger.info(
-                    f"Retry round {attempt + 1}/{max_attempts} in {wait_time}s..."
-                )
-                time.sleep(wait_time)
-
-            self.status = ConnectionStatus.CONNECTING
-
-            # Step 1: Try to clear stale session on base ID
-            self._clear_stale_session(self.base_client_id)
-
-            # Step 2: Try base_client_id, then fallback IDs
-            for offset in range(self.max_client_id_offset + 1):
-                cid = self.base_client_id + offset
-
-                try:
-                    # Reset IB instance for each ID attempt
-                    self.ib = None
-
+        self._initial_connecting = True
+        try:
+            for attempt in range(max_attempts):
+                if attempt > 0:
+                    # Exponential backoff between retry rounds: 5s, 10s, 20s, 30s (max)
+                    wait_time = min(5 * (2 ** (attempt - 1)), zombie_wait_seconds)
                     logger.info(
-                        f"Connecting to IB at {self.host}:{self.port} "
-                        f"(client_id={cid}, round {attempt + 1}/{max_attempts})..."
+                        f"Retry round {attempt + 1}/{max_attempts} in {wait_time}s..."
                     )
+                    time.sleep(wait_time)
 
-                    if self._try_connect_with_id(cid):
-                        return True
+                self.status = ConnectionStatus.CONNECTING
 
-                    # Connected but isConnected() returned False
-                    logger.warning(
-                        f"[WARN] Connection to client_id={cid} did not verify"
-                    )
+                # Step 1: Try to clear stale session on base ID
+                self._clear_stale_session(self.base_client_id)
 
-                except Exception as e:
-                    error_msg = str(e).lower()
+                # Step 2: Try base_client_id, then fallback IDs
+                for offset in range(self.max_client_id_offset + 1):
+                    cid = self.base_client_id + offset
 
-                    # Error 326: client ID already in use
-                    if "clientid" in error_msg or "already in use" in error_msg:
+                    # Reset Error 326 flag before each ID attempt
+                    self._error_326_seen = False
+
+                    try:
+                        # Reset IB instance for each ID attempt
+                        self.ib = None
+
+                        # Use shorter timeout for fallback IDs (Error 326 comes in <2s)
+                        connect_timeout = self.timeout if offset == 0 else 10
+
+                        logger.info(
+                            f"Connecting to IB at {self.host}:{self.port} "
+                            f"(client_id={cid}, round {attempt + 1}/{max_attempts})..."
+                        )
+
+                        if self._try_connect_with_id(
+                            cid, connect_timeout=connect_timeout
+                        ):
+                            return True
+
+                        # Connected but isConnected() returned False
                         logger.warning(
-                            f"[ZOMBIE] client_id={cid} in use, " f"trying next..."
+                            f"[WARN] Connection to client_id={cid} did not verify"
+                        )
+
+                    except Exception as e:
+                        # Check Error 326 flag (set by _on_error callback)
+                        # This is the primary detection: ib_async fires Error 326 via
+                        # callback, then the blocking connect() eventually times out
+                        # with an empty TimeoutError — so string matching doesn't work.
+                        if self._error_326_seen:
+                            logger.warning(
+                                f"[ZOMBIE] client_id={cid} in use, trying next..."
+                            )
+                            self.ib = None
+                            continue  # Try next client ID
+
+                        # Fallback: also check exception string
+                        error_msg = str(e).lower()
+                        if "clientid" in error_msg or "already in use" in error_msg:
+                            logger.warning(
+                                f"[ZOMBIE] client_id={cid} in use, trying next..."
+                            )
+                            self.ib = None
+                            continue  # Try next client ID
+
+                        # Other connection error — don't try more IDs, go to next retry round
+                        logger.error(
+                            f"[ERR] Connection error with client_id={cid}: {e}"
                         )
                         self.ib = None
-                        continue  # Try next client ID
+                        break  # Exit ID loop, go to next retry round
 
-                    # Other connection error — don't try more IDs, go to next retry round
-                    logger.error(f"[ERR] Connection error with client_id={cid}: {e}")
-                    self.ib = None
-                    break  # Exit ID loop, go to next retry round
-
-            # All IDs exhausted for this round
-            if attempt >= max_attempts - 1:
-                self.status = ConnectionStatus.ERROR
-                raise IBKRConnectionError(
-                    f"Failed to connect after {max_attempts} rounds "
-                    f"(tried client_ids {self.base_client_id}-"
-                    f"{self.base_client_id + self.max_client_id_offset}). "
-                    f"Restart IB Gateway or check config.",
-                    host=self.host,
-                    port=self.port,
-                )
+                # All IDs exhausted for this round
+                if attempt >= max_attempts - 1:
+                    self.status = ConnectionStatus.ERROR
+                    raise IBKRConnectionError(
+                        f"Failed to connect after {max_attempts} rounds "
+                        f"(tried client_ids {self.base_client_id}-"
+                        f"{self.base_client_id + self.max_client_id_offset}). "
+                        f"Restart IB Gateway or check config.",
+                        host=self.host,
+                        port=self.port,
+                    )
+        finally:
+            self._initial_connecting = False
 
         self.status = ConnectionStatus.ERROR
         return False
@@ -801,8 +835,12 @@ class IBKRConnector:
         if self.on_disconnected_callback:
             self.on_disconnected_callback()
 
-        # Auto-reconectar si está habilitado (but not if we're already reconnecting)
-        if self.auto_reconnect and not self._reconnecting:
+        # Auto-reconectar si está habilitado (but not during initial connect or reconnect)
+        if (
+            self.auto_reconnect
+            and not self._reconnecting
+            and not self._initial_connecting
+        ):
             logger.info("Auto-reconnect enabled, attempting to reconnect...")
             self.reconnect()
 
@@ -829,6 +867,12 @@ class IBKRConnector:
             elif errorCode in (2107, 2108):
                 self.market_data_farm_ok = False
             return
+
+        # Error 326: client ID already in use — set flag for connect() loop
+        if errorCode == 326:
+            self._error_326_seen = True
+            logger.warning(f"IB Error 326: Client ID already in use (reqId={reqId})")
+            return  # Not a real error, handled by connect() fallback
 
         logger.error(f"IB Error {errorCode}: {errorString} (reqId={reqId})")
 
